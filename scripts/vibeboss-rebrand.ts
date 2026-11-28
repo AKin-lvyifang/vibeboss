@@ -11,6 +11,7 @@ const roots = [
   "apps/server/src",
   "apps/desktop/src",
   "apps/web/src/i18n/translations",
+  "apps/mobile/src/i18n/translations",
   ...readdirSync("packages").map((name) => join("packages", name, "src")),
 ];
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
