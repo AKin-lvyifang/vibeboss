@@ -180,7 +180,8 @@ export function PersonalMemoryCard(props: {
       <div className="p-3">
         <Textarea
           aria-label={gt("Personal memory")}
-          className="min-h-96"
+          fill
+          className="h-96"
           value={text}
           onChange={(event) => props.onChange(event.target.value)}
         />

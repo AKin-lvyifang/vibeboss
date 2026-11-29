@@ -385,7 +385,8 @@ export function RolesRulesPage() {
                   <Textarea
                     ref={leadRulesRef}
                     aria-label={gt("Lead rules")}
-                    className="min-h-96"
+                    fill
+                    className="h-96"
                     value={config.leadRules}
                     onChange={(event) => update({ leadRules: event.target.value })}
                   />
@@ -407,7 +408,8 @@ export function RolesRulesPage() {
                 <div className="p-3">
                   <Textarea
                     aria-label={gt("Global rules for {agent}", { agent: file.label })}
-                    className="min-h-80"
+                    fill
+                    className="h-80"
                     value={config.perAgent[file.targetId] ?? ""}
                     onChange={(event) =>
                       update({

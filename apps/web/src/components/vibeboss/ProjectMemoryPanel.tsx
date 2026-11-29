@@ -270,6 +270,7 @@ function MemoryDocument(props: {
             <Textarea
               autoFocus
               aria-label={props.title}
+              fill
               className="min-h-80 flex-1"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
