@@ -2852,15 +2852,7 @@ export const layerWsRpc = (
         [WS_METHODS.vibebossKnowledgeSetSelection]: (input) =>
           withVibeBossServices(VibeBossKnowledgeSelection.setSelection(input)),
         [WS_METHODS.vibebossKnowledgePrepareFeishuSync]: () =>
-          withVibeBossServices(
-            VibeBossKnowledgeCloud.getCloudState().pipe(
-              Effect.flatMap((cloud) =>
-                VibeBossKnowledge.prepareFeishuSync(
-                  cloud.publish.targetId !== null && cloud.publish.sourceLinked,
-                ),
-              ),
-            ),
-          ),
+          withVibeBossServices(VibeBossKnowledge.prepareFeishuSync()),
         [WS_METHODS.vibebossMemoryGetState]: (input) =>
           withVibeBossServices(
             memoryRoot(input.projectId).pipe(Effect.flatMap(VibeBossMemory.getState)),
@@ -2913,10 +2905,14 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossKnowledgeCloud.getCloudState()),
         [WS_METHODS.vibebossKnowledgeCloudSave]: (input) =>
           withVibeBossServices(VibeBossKnowledgeCloud.saveCloud(input)),
+        [WS_METHODS.vibebossKnowledgePluginInstall]: (input) =>
+          withVibeBossServices(VibeBossKnowledgeCloud.installPlugin(input.folder)),
+        [WS_METHODS.vibebossKnowledgePluginRemove]: (input) =>
+          withVibeBossServices(VibeBossKnowledgeCloud.removePlugin(input.id)),
         [WS_METHODS.vibebossKnowledgeCloudSearchCatalog]: (input) =>
           withVibeBossServices(VibeBossKnowledgeCloud.searchCatalog(input)),
-        [WS_METHODS.vibebossKnowledgeCloudPrepareCatalog]: () =>
-          withVibeBossServices(VibeBossKnowledgeCloud.prepareCatalog()),
+        [WS_METHODS.vibebossKnowledgeCloudPrepareCatalog]: (input) =>
+          withVibeBossServices(VibeBossKnowledgeCloud.prepareCatalog(input)),
         // The organizer asks the model picked on the Knowledge page, else the text generation model.
         [WS_METHODS.vibebossKnowledgeOrganize]: (input) =>
           withVibeBossServices(

@@ -32,6 +32,9 @@ import {
   VibeBossKnowledgeCloudCatalogInput,
   VibeBossKnowledgeCloudCatalogResult,
   VibeBossKnowledgeCloudCatalogTask,
+  VibeBossKnowledgeCloudPrepareInput,
+  VibeBossKnowledgePluginInstallInput,
+  VibeBossKnowledgePluginRemoveInput,
   VibeBossKnowledgeCloudSaveInput,
   VibeBossKnowledgeCloudState,
   VibeBossKnowledgeFeishuSyncTask,
@@ -577,6 +580,8 @@ export const WS_METHODS = {
   vibebossKnowledgePrepareFeishuSync: "vibeboss.knowledge.prepareFeishuSync",
   vibebossKnowledgeCloudGetState: "vibeboss.knowledge.cloud.getState",
   vibebossKnowledgeCloudSave: "vibeboss.knowledge.cloud.save",
+  vibebossKnowledgePluginInstall: "vibeboss.knowledge.plugin.install",
+  vibebossKnowledgePluginRemove: "vibeboss.knowledge.plugin.remove",
   vibebossKnowledgeCloudSearchCatalog: "vibeboss.knowledge.cloud.searchCatalog",
   vibebossKnowledgeCloudPrepareCatalog: "vibeboss.knowledge.cloud.prepareCatalog",
   vibebossMemoryGetState: "vibeboss.memory.getState",
@@ -2042,6 +2047,18 @@ const WsVibeBossKnowledgeCloudSaveRpc = Rpc.make(WS_METHODS.vibebossKnowledgeClo
   error: vibeBossKnowledgeError,
 });
 
+const WsVibeBossKnowledgePluginInstallRpc = Rpc.make(WS_METHODS.vibebossKnowledgePluginInstall, {
+  payload: VibeBossKnowledgePluginInstallInput,
+  success: VibeBossKnowledgeCloudState,
+  error: vibeBossKnowledgeError,
+});
+
+const WsVibeBossKnowledgePluginRemoveRpc = Rpc.make(WS_METHODS.vibebossKnowledgePluginRemove, {
+  payload: VibeBossKnowledgePluginRemoveInput,
+  success: VibeBossKnowledgeCloudState,
+  error: vibeBossKnowledgeError,
+});
+
 const WsVibeBossKnowledgeCloudSearchCatalogRpc = Rpc.make(
   WS_METHODS.vibebossKnowledgeCloudSearchCatalog,
   {
@@ -2054,7 +2071,7 @@ const WsVibeBossKnowledgeCloudSearchCatalogRpc = Rpc.make(
 const WsVibeBossKnowledgeCloudPrepareCatalogRpc = Rpc.make(
   WS_METHODS.vibebossKnowledgeCloudPrepareCatalog,
   {
-    payload: Schema.Struct({}),
+    payload: VibeBossKnowledgeCloudPrepareInput,
     success: VibeBossKnowledgeCloudCatalogTask,
     error: vibeBossKnowledgeError,
   },
@@ -2933,6 +2950,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossKnowledgePrepareFeishuSyncRpc,
   WsVibeBossKnowledgeCloudGetStateRpc,
   WsVibeBossKnowledgeCloudSaveRpc,
+  WsVibeBossKnowledgePluginInstallRpc,
+  WsVibeBossKnowledgePluginRemoveRpc,
   WsVibeBossKnowledgeCloudSearchCatalogRpc,
   WsVibeBossKnowledgeCloudPrepareCatalogRpc,
   WsVibeBossMemoryGetStateRpc,

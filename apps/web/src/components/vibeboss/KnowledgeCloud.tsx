@@ -1,22 +1,15 @@
-// VibeBoss: the "Cloud" tab of the Knowledge page. Cloud libraries live in the company's Xiaobang
-// service; here the user only picks which ones conversations may search and follows the steps that
-// publish the local folder to their own library.
+// VibeBoss: the "Cloud" tab of the Knowledge page. A cloud source is a link the user pasted, or a
+// library listed by an installed knowledge plugin. VibeBoss never reads them; agents reach them with
+// their own MCP tools, and here the user only picks which ones conversations may search.
 import type {
   EnvironmentId,
   VibeBossKnowledgeCloudLibrary,
   VibeBossKnowledgeCloudState,
+  VibeBossKnowledgePlugin,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import {
-  CheckIcon,
-  ChevronRightIcon,
-  CloudOffIcon,
-  ExternalLinkIcon,
-  GlobeIcon,
-  LockIcon,
-  RouteIcon,
-} from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ExternalLinkIcon, LinkIcon, PuzzleIcon, RouteIcon } from "lucide-react";
+import { useState } from "react";
 
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -25,56 +18,43 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../ui/empty";
 import { Input } from "../ui/input";
-import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { VibeBossSubPage } from "./VibeBossShared";
 
-const CONSOLE_URL = "https://xiaobang.ctripcorp.com/admin/knowledge";
-
 type Library = VibeBossKnowledgeCloudLibrary;
-export type CloudPage = "picker" | "publish" | null;
+type CloudState = VibeBossKnowledgeCloudState;
+export type CloudPage = "add" | null;
 
 const ROW = "flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm";
 const ROW_ICON =
   "flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-4";
+const CARD = "flex flex-col overflow-hidden rounded-xl border";
+
+const keyOf = (library: Library) => `${library.source ?? ""}\n${library.id}`;
+const sameLibrary = (a: Library, b: Library) => keyOf(a) === keyOf(b);
+
+function openExternal(url: string) {
+  void readLocalApi()?.shell.openExternal(url);
+}
 
 function StatusBadge({ library }: { readonly library: Library }) {
-  return library.status === "ready" ? (
-    <Badge variant="success">
-      <T>Searchable</T>
-    </Badge>
-  ) : (
+  if (library.status === "ready") return null;
+  return (
     <Badge variant="warning">
       {library.status === "building" ? <T>Building</T> : <T>No documents</T>}
     </Badge>
   );
 }
 
-function openExternal(url: string) {
-  void readLocalApi()?.shell.openExternal(url);
-}
-
-function Stat(props: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <dt className="text-muted-foreground text-sm">{props.label}</dt>
-      <dd className="font-semibold text-3xl text-foreground tabular-nums">{props.children}</dd>
-    </div>
-  );
-}
-
-/** One added library: a row that opens to what it is and how to remove it. */
-function LibraryRow(props: { readonly library: Library; readonly onRemove: () => void }) {
+/** One added source: a row that opens to what it is and what can be done with it. */
+function LibraryRow(props: {
+  readonly library: Library;
+  readonly plugin: VibeBossKnowledgePlugin | undefined;
+  readonly onCheck: () => void;
+  readonly onRemove: () => void;
+}) {
   const [open, setOpen] = useState(false);
-  const { library } = props;
+  const { library, plugin } = props;
   return (
     <>
       <button
@@ -83,20 +63,30 @@ function LibraryRow(props: { readonly library: Library; readonly onRemove: () =>
         onClick={() => setOpen(!open)}
         className={cn(ROW, "outline-none hover:bg-accent/50 focus-visible:bg-accent/50")}
       >
-        <span className={ROW_ICON}>
-          {library.visibility === "private" ? <LockIcon /> : <GlobeIcon />}
-        </span>
         <span className="min-w-0 flex-1 truncate">{library.name}</span>
         <StatusBadge library={library} />
       </button>
       {open ? (
         <div className="flex flex-col gap-2 bg-muted/50 px-4 py-3 text-sm">
           {library.description !== "" ? <p>{library.description}</p> : null}
-          <p className="break-all font-mono text-muted-foreground text-xs">{library.id}</p>
-          <div className="flex gap-2">
-            <Button size="xs" variant="outline" onClick={() => openExternal(CONSOLE_URL)}>
-              <ExternalLinkIcon />
-              <T>Open console</T>
+          <p className="break-all font-mono text-muted-foreground text-xs">
+            {library.url ?? library.id}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {library.url ? (
+              <Button size="xs" variant="outline" onClick={() => openExternal(library.url!)}>
+                <ExternalLinkIcon />
+                <T>Open link</T>
+              </Button>
+            ) : null}
+            {plugin?.consoleUrl ? (
+              <Button size="xs" variant="outline" onClick={() => openExternal(plugin.consoleUrl!)}>
+                <ExternalLinkIcon />
+                <T>Open console</T>
+              </Button>
+            ) : null}
+            <Button size="xs" variant="outline" onClick={props.onCheck}>
+              <T>Check access</T>
             </Button>
             <Button size="xs" variant="ghost" onClick={props.onRemove}>
               <T>Remove</T>
@@ -109,489 +99,302 @@ function LibraryRow(props: { readonly library: Library; readonly onRemove: () =>
 }
 
 export function KnowledgeCloudTab(props: {
-  readonly state: VibeBossKnowledgeCloudState;
-  readonly onOpen: (page: Exclude<CloudPage, null>) => void;
-  readonly onRemove: (library: Library) => void;
-  readonly onRecheck: () => void;
+  readonly state: CloudState;
+  readonly hasSyncedFiles: boolean;
+  readonly onSave: (libraries: ReadonlyArray<Library>) => void;
+  readonly onCheck: (library: Library) => void;
+  readonly onSync: () => void;
 }) {
   const gt = useGT();
   const { state } = props;
-  if (!state.configured) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <CloudOffIcon />
-          </EmptyMedia>
-          <EmptyTitle>
-            <T>Xiaobang is not connected</T>
-          </EmptyTitle>
-          <EmptyDescription>
-            <T>
-              Cloud libraries are reached through the Xiaobang MCP server in Claude. Sign in to it
-              in Claude, then check again.
-            </T>
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button variant="outline" onClick={props.onRecheck}>
-            <T>Check again</T>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
-  }
-  const target = state.libraries.find((library) => library.id === state.publish.targetId);
-  const groups = (["private", "public"] as const)
-    .map((visibility) => ({
-      visibility,
-      libraries: state.libraries.filter((library) => library.visibility === visibility),
-    }))
-    .filter((group) => group.libraries.length > 0);
+  const folderUrl = state.feishuFolderUrl;
+  const folderAdded = folderUrl !== null && state.libraries.some((item) => item.url === folderUrl);
+  const groups = [
+    ...state.plugins.map((plugin) => ({
+      key: plugin.id,
+      title: plugin.name,
+      plugin,
+      libraries: state.libraries.filter((library) => library.source === plugin.id),
+    })),
+    {
+      key: "",
+      title: gt("Links", { $context: "cloud knowledge sources added as links" }),
+      plugin: undefined,
+      libraries: state.libraries.filter((library) => !library.source),
+    },
+  ].filter((group) => group.libraries.length > 0);
   return (
     <>
-      <dl className="flex gap-12">
-        <Stat label={gt("Added")}>{state.libraries.length}</Stat>
-        <Stat label={gt("Searchable")}>
-          {state.libraries.filter((library) => library.status === "ready").length}
-        </Stat>
-        <Stat label={gt("Visible in Xiaobang")}>
-          <button
-            type="button"
-            onClick={() => props.onOpen("picker")}
-            className="outline-none hover:underline focus-visible:underline"
-          >
-            {state.catalogUpdatedAt === null ? "–" : state.catalogTotal}
-          </button>
-        </Stat>
-      </dl>
-      {target !== undefined && !state.publish.sourceLinked ? (
-        <button
-          type="button"
-          onClick={() => props.onOpen("publish")}
-          className="flex w-full items-center gap-2.5 rounded-xl border px-4 py-2.5 text-left text-sm outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
-        >
+      {folderAdded ? null : (
+        <div className="flex w-full items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm">
           <span className={ROW_ICON}>
             <RouteIcon />
           </span>
           <span className="min-w-0 flex-1">
-            <T>
-              Publishing the local knowledge base to <Var>{target.name}</Var> needs 1 manual step.
-            </T>
+            {folderUrl === null ? (
+              <T>Sync the local knowledge base to a Feishu folder to use it as a cloud source.</T>
+            ) : (
+              <T>The local knowledge base is synced to a Feishu folder.</T>
+            )}
           </span>
-          <span className={ROW_ICON}>
-            <ChevronRightIcon />
-          </span>
-        </button>
-      ) : null}
+          {folderUrl === null ? (
+            <Button size="xs" variant="outline" onClick={props.onSync}>
+              <T>Sync to Feishu</T>
+            </Button>
+          ) : (
+            <Button
+              size="xs"
+              onClick={() =>
+                props.onSave([
+                  ...state.libraries,
+                  {
+                    id: folderUrl,
+                    name: gt("Local knowledge base (Feishu)"),
+                    description: "",
+                    url: folderUrl,
+                    status: props.hasSyncedFiles ? "ready" : "empty",
+                  },
+                ])
+              }
+            >
+              <T>Add as cloud source</T>
+            </Button>
+          )}
+        </div>
+      )}
       {groups.length === 0 ? (
         <p className="rounded-xl border px-4 py-6 text-center text-muted-foreground text-sm">
-          <T>No cloud libraries</T>
+          <T>No cloud sources</T>
         </p>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {groups.map((group) => (
-            <div
-              key={group.visibility}
-              className="flex flex-col overflow-hidden rounded-xl border pb-2"
-            >
+            <div key={group.key} className={cn(CARD, "pb-2")}>
               <h3 className="flex items-baseline gap-2 px-4 pt-3 pb-1.5 font-medium text-sm">
-                {group.visibility === "private" ? <T>Private</T> : <T>Public</T>}
+                {group.title}
                 <span className="font-normal text-muted-foreground text-xs tabular-nums">
                   {group.libraries.length}
                 </span>
               </h3>
               {group.libraries.map((library) => (
                 <LibraryRow
-                  key={library.id}
+                  key={keyOf(library)}
                   library={library}
-                  onRemove={() => props.onRemove(library)}
+                  plugin={group.plugin}
+                  onCheck={() => props.onCheck(library)}
+                  onRemove={() =>
+                    props.onSave(state.libraries.filter((item) => !sameLibrary(item, library)))
+                  }
                 />
               ))}
             </div>
           ))}
         </div>
       )}
-      {target !== undefined && state.publish.sourceLinked ? (
-        <p className="text-muted-foreground text-xs">
-          <T>
-            The local knowledge base is published to <Var>{target.name}</Var>.
-          </T>{" "}
-          <button
-            type="button"
-            onClick={() => props.onOpen("publish")}
-            className="text-primary outline-none hover:underline focus-visible:underline"
-          >
-            <T>View steps</T>
-          </button>
-        </p>
-      ) : null}
     </>
   );
 }
 
-function Step(props: {
-  readonly index: number;
-  readonly done: boolean;
-  readonly title: ReactNode;
-  readonly kind: ReactNode;
-  readonly warn?: boolean;
-  readonly children: ReactNode;
-  readonly actions?: ReactNode;
-}) {
+function LinkForm(props: { readonly onAdd: (library: Library) => void }) {
+  const gt = useGT();
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const valid = name.trim() !== "" && /^https?:\/\/\S+$/.test(url.trim());
   return (
-    <div className="flex items-start gap-3 border-b px-4 py-3.5 last:border-b-0">
-      <span
-        className={cn(
-          "flex size-6 shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-muted-foreground text-xs [&_svg]:size-3.5",
-          props.done && "bg-success/16 text-success-foreground",
-        )}
-      >
-        {props.done ? <CheckIcon /> : props.index}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h3 className="flex items-center gap-2 font-medium text-sm">
-          {props.title}
-          <Badge variant={props.warn ? "warning" : "outline"}>{props.kind}</Badge>
-        </h3>
-        <p className="text-muted-foreground text-sm">{props.children}</p>
-        {props.actions ? <div className="mt-1 flex flex-wrap gap-2">{props.actions}</div> : null}
+    <form
+      className={cn(CARD, "gap-2 p-4")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!valid) return;
+        const link = url.trim();
+        props.onAdd({ id: link, name: name.trim(), description: "", url: link, status: "ready" });
+        setName("");
+        setUrl("");
+      }}
+    >
+      <h3 className="flex items-center gap-2 font-medium text-sm">
+        <LinkIcon className="size-4 text-muted-foreground" />
+        <T>Add a link</T>
+      </h3>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          className="min-w-40 flex-1"
+          value={name}
+          aria-label={gt("Name")}
+          placeholder={gt("Name")}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <Input
+          className="min-w-64 flex-[2]"
+          value={url}
+          aria-label={gt("Link")}
+          placeholder={gt("Feishu folder or wiki link")}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+        <Button type="submit" disabled={!valid}>
+          <T>Add</T>
+        </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
-function PublishSteps(props: {
-  readonly state: VibeBossKnowledgeCloudState;
-  readonly synced: number;
-  readonly unsynced: number;
-  readonly onSync: () => void;
-  readonly onLinked: (linked: boolean) => void;
-}) {
-  const { state } = props;
-  const target = state.libraries.find((library) => library.id === state.publish.targetId);
-  const folderUrl = state.feishuFolderUrl;
-  return (
-    <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-6 py-6">
-        <div className="overflow-hidden rounded-xl border">
-          <Step
-            index={1}
-            done={folderUrl !== null && props.unsynced === 0}
-            title={<T>Sync to Feishu</T>}
-            kind={<T>Automatic</T>}
-            actions={
-              <>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={props.unsynced === 0}
-                  onClick={props.onSync}
-                >
-                  <T>Sync to Feishu</T>
-                </Button>
-                {folderUrl !== null ? (
-                  <Button size="xs" variant="outline" onClick={() => openExternal(folderUrl)}>
-                    <ExternalLinkIcon />
-                    <T>Open folder</T>
-                  </Button>
-                ) : null}
-              </>
-            }
-          >
-            {folderUrl === null ? (
-              <T>The local knowledge base is synced to one Feishu folder, "VibeBoss 知识库".</T>
-            ) : (
-              <T>
-                <Var>{props.synced}</Var> files are in the Feishu folder "VibeBoss 知识库".
-              </T>
-            )}
-          </Step>
-          <Step
-            index={2}
-            done={state.publish.sourceLinked}
-            warn={!state.publish.sourceLinked}
-            title={<T>Add as a data source</T>}
-            kind={<T>Manual, once</T>}
-            actions={
-              state.publish.sourceLinked ? (
-                <Button size="xs" variant="outline" onClick={() => props.onLinked(false)}>
-                  <T>Unmark</T>
-                </Button>
-              ) : (
-                <>
-                  {folderUrl !== null ? (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() => void navigator.clipboard.writeText(folderUrl)}
-                    >
-                      <T>Copy link</T>
-                    </Button>
-                  ) : null}
-                  <Button size="xs" variant="outline" onClick={() => openExternal(CONSOLE_URL)}>
-                    <ExternalLinkIcon />
-                    <T>Open console</T>
-                  </Button>
-                  <Button size="xs" onClick={() => props.onLinked(true)}>
-                    <T>Mark as done</T>
-                  </Button>
-                </>
-              )
-            }
-          >
-            {state.publish.sourceLinked ? (
-              <T>Added in the Xiaobang console.</T>
-            ) : (
-              <T>
-                In the Xiaobang console, add that Feishu folder as a data source of{" "}
-                <Var>{target?.name ?? ""}</Var>.
-              </T>
-            )}
-          </Step>
-          <Step
-            index={3}
-            done={false}
-            title={<T>Cloud library update</T>}
-            kind={<T>Automatic</T>}
-            actions={
-              state.publish.sourceLinked ? (
-                <Button size="xs" variant="outline" onClick={() => openExternal(CONSOLE_URL)}>
-                  <ExternalLinkIcon />
-                  <T>Rebuild now</T>
-                </Button>
-              ) : undefined
-            }
-          >
-            <T>
-              The library updates on its own schedule and is searchable once done. To use it sooner,
-              rebuild it in the console.
-            </T>
-          </Step>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-type Visibility = "all" | "private" | "public";
-
-function Picker(props: {
+function PluginPicker(props: {
   readonly environmentId: EnvironmentId;
-  readonly state: VibeBossKnowledgeCloudState;
+  readonly plugin: VibeBossKnowledgePlugin;
+  readonly added: ReadonlyArray<Library>;
   readonly onToggle: (library: Library) => void;
   readonly onFetch: () => void;
+  readonly onRemovePlugin: () => void;
 }) {
   const gt = useGT();
+  const { plugin } = props;
   const [query, setQuery] = useState("");
-  const [visibility, setVisibility] = useState<Visibility>("all");
   const [onlyReady, setOnlyReady] = useState(false);
   const { data } = useEnvironmentQuery(
     vibeBossEnvironment.knowledgeCloudCatalog({
       environmentId: props.environmentId,
-      input: { query, visibility, onlyReady },
+      input: { pluginId: plugin.id, query, onlyReady },
     }),
   );
-  const added = new Set(props.state.libraries.map((library) => library.id));
-  if (props.state.catalogUpdatedAt === null) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>
-            <T>No library list yet</T>
-          </EmptyTitle>
-          <EmptyDescription>
-            <T>
-              Claude fetches the list from Xiaobang in a new conversation. Come back here when it
-              finishes.
-            </T>
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={props.onFetch}>
-            <T>Fetch list</T>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
-  }
-  const filtered = query.trim() !== "" || visibility !== "all" || onlyReady;
+  const fetched = plugin.catalogUpdatedAt !== null;
   return (
-    <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-6">
-        <Input
-          type="search"
-          value={query}
-          aria-label={gt("Search cloud libraries")}
-          placeholder={gt("Search name or description")}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <div className="flex flex-wrap items-center gap-3">
-          <ToggleGroup
-            value={[visibility]}
-            onValueChange={(value) => {
-              const next = value[0] as Visibility | undefined;
-              if (next) setVisibility(next);
-            }}
-          >
-            <ToggleGroupItem value="all">
-              <T>All</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="private">
-              <T>Private</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="public">
-              <T>Public</T>
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <Button
-            size="sm"
-            variant="outline"
-            aria-pressed={onlyReady}
-            onClick={() => setOnlyReady(!onlyReady)}
-          >
-            <T>Searchable only</T>
+    <div className={cn(CARD, "gap-3 p-4")}>
+      <h3 className="flex items-center gap-2 font-medium text-sm">
+        <PuzzleIcon className="size-4 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{plugin.name}</span>
+        {plugin.consoleUrl ? (
+          <Button size="xs" variant="ghost" onClick={() => openExternal(plugin.consoleUrl!)}>
+            <ExternalLinkIcon />
+            <T>Open console</T>
           </Button>
-          <span className="flex-1" />
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {data === null ? null : filtered ? (
-              <T>
-                <Var>{data.total}</Var> in total, <Var>{data.matched}</Var> match
-              </T>
-            ) : (
-              <T>
-                <Var>{data.total}</Var> in total, first <Var>{data.items.length}</Var> shown
-              </T>
-            )}
-          </span>
-        </div>
-        {data !== null && data.items.length === 0 ? (
-          <p className="rounded-xl border px-4 py-6 text-center text-muted-foreground text-sm">
-            <T>No matching cloud libraries</T>
-          </p>
-        ) : (
-          <div className="overflow-hidden rounded-xl border py-1">
-            {(data?.items ?? []).map((library) => (
-              <div key={library.id} className={ROW}>
-                <span className={ROW_ICON}>
-                  {library.visibility === "private" ? <LockIcon /> : <GlobeIcon />}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{library.name}</span>
-                <StatusBadge library={library} />
-                <Button
-                  size="xs"
-                  variant={added.has(library.id) ? "outline" : "default"}
-                  onClick={() => props.onToggle(library)}
-                >
-                  {added.has(library.id) ? <T>Remove</T> : <T>Add</T>}
-                </Button>
-              </div>
-            ))}
+        ) : null}
+        <Button size="xs" variant={fetched ? "ghost" : "default"} onClick={props.onFetch}>
+          {fetched ? <T>Refresh list</T> : <T>Fetch list</T>}
+        </Button>
+        <Button size="xs" variant="ghost" onClick={props.onRemovePlugin}>
+          <T>Uninstall</T>
+        </Button>
+      </h3>
+      {plugin.description !== "" ? (
+        <p className="text-muted-foreground text-sm">{plugin.description}</p>
+      ) : null}
+      {fetched ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="search"
+              className="min-w-48 flex-1"
+              value={query}
+              aria-label={gt("Search libraries")}
+              placeholder={gt("Search name or description")}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={onlyReady}
+              onClick={() => setOnlyReady(!onlyReady)}
+            >
+              <T>Searchable only</T>
+            </Button>
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {data === null ? null : (
+                <T>
+                  <Var>{data.matched}</Var> / <Var>{data.total}</Var>
+                </T>
+              )}
+            </span>
           </div>
-        )}
-      </div>
+          {data !== null && data.items.length === 0 ? (
+            <p className="py-4 text-center text-muted-foreground text-sm">
+              <T>No matching libraries</T>
+            </p>
+          ) : (
+            <div className="-mx-4">
+              {(data?.items ?? []).map((library) => {
+                const isAdded = props.added.some((item) => sameLibrary(item, library));
+                return (
+                  <div key={library.id} className={ROW}>
+                    <span className="min-w-0 flex-1 truncate">{library.name}</span>
+                    <StatusBadge library={library} />
+                    <Button
+                      size="xs"
+                      variant={isAdded ? "outline" : "default"}
+                      onClick={() => props.onToggle(library)}
+                    >
+                      {isAdded ? <T>Remove</T> : <T>Add</T>}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }
 
-/** The cloud tab's second-level pages: picking libraries, and the publish steps. */
+/** The cloud tab's second-level page: adding links, picking plugin libraries, managing plugins. */
 export function KnowledgeCloudPages(props: {
   readonly environmentId: EnvironmentId | null;
   readonly page: CloudPage;
-  readonly state: VibeBossKnowledgeCloudState | null;
-  readonly synced: number;
-  readonly unsynced: number;
+  readonly state: CloudState | null;
   readonly onClose: () => void;
-  readonly onSaved: () => void;
-  readonly onSync: () => void;
-  readonly onFetchCatalog: () => void;
+  readonly onSave: (libraries: ReadonlyArray<Library>) => void;
+  readonly onFetchCatalog: (plugin: VibeBossKnowledgePlugin) => void;
+  readonly onChanged: () => void;
 }) {
   const gt = useGT();
-  const save = useAtomCommand(vibeBossEnvironment.saveKnowledgeCloud);
+  const install = useAtomCommand(vibeBossEnvironment.installKnowledgePlugin);
+  const uninstall = useAtomCommand(vibeBossEnvironment.removeKnowledgePlugin);
   const { environmentId, state } = props;
-  const persist = async (next: Pick<VibeBossKnowledgeCloudState, "libraries" | "publish">) => {
+  const installPlugin = async () => {
     if (environmentId === null) return;
-    await save({ environmentId, input: { libraries: next.libraries, publish: next.publish } });
-    props.onSaved();
-  };
-  const toggle = (library: Library) => {
-    if (state === null) return;
-    const libraries = state.libraries.some((item) => item.id === library.id)
-      ? state.libraries.filter((item) => item.id !== library.id)
-      : [...state.libraries, library];
-    // The first private library the user adds is the one their own folder publishes to.
-    const stillThere = libraries.some((item) => item.id === state.publish.targetId);
-    const targetId = stillThere
-      ? state.publish.targetId
-      : (libraries.find((item) => item.visibility === "private")?.id ?? null);
-    void persist({
-      libraries,
-      publish: { targetId, sourceLinked: stillThere && state.publish.sourceLinked },
-    });
+    const folder = await readLocalApi()?.dialogs.pickFolder();
+    if (!folder) return;
+    await install({ environmentId, input: { folder } });
+    props.onChanged();
   };
   return (
-    <>
-      <VibeBossSubPage
-        open={props.page === "picker"}
-        title={gt("Add cloud libraries")}
-        onClose={props.onClose}
-        actions={
-          state?.catalogUpdatedAt ? (
-            <Button size="sm" variant="ghost" onClick={props.onFetchCatalog}>
-              <T>Refresh list</T>
-            </Button>
-          ) : undefined
-        }
-      >
-        {environmentId !== null && state !== null ? (
-          <Picker
-            environmentId={environmentId}
-            state={state}
-            onToggle={toggle}
-            onFetch={props.onFetchCatalog}
-          />
-        ) : null}
-      </VibeBossSubPage>
-      <VibeBossSubPage
-        open={props.page === "publish"}
-        title={gt("Publish to the cloud")}
-        onClose={props.onClose}
-      >
-        {state !== null ? (
-          <PublishSteps
-            state={state}
-            synced={props.synced}
-            unsynced={props.unsynced}
-            onSync={props.onSync}
-            onLinked={(sourceLinked) =>
-              void persist({
-                libraries: state.libraries,
-                publish: { ...state.publish, sourceLinked },
-              })
-            }
-          />
-        ) : null}
-      </VibeBossSubPage>
-    </>
+    <VibeBossSubPage
+      open={props.page === "add"}
+      title={gt("Add cloud sources")}
+      onClose={props.onClose}
+      actions={
+        <Button size="sm" variant="ghost" onClick={() => void installPlugin()}>
+          <PuzzleIcon />
+          <T>Install plugin</T>
+        </Button>
+      }
+    >
+      {environmentId !== null && state !== null ? (
+        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 py-6">
+            <LinkForm onAdd={(library) => props.onSave([...state.libraries, library])} />
+            {state.plugins.map((plugin) => (
+              <PluginPicker
+                key={plugin.id}
+                environmentId={environmentId}
+                plugin={plugin}
+                added={state.libraries}
+                onFetch={() => props.onFetchCatalog(plugin)}
+                onToggle={(library) =>
+                  props.onSave(
+                    state.libraries.some((item) => sameLibrary(item, library))
+                      ? state.libraries.filter((item) => !sameLibrary(item, library))
+                      : [...state.libraries, library],
+                  )
+                }
+                onRemovePlugin={() =>
+                  void uninstall({ environmentId, input: { id: plugin.id } }).then(props.onChanged)
+                }
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </VibeBossSubPage>
   );
 }
-
-/** Removing a library also drops it as the publish target when it was one. */
-export function withoutLibrary(
-  state: VibeBossKnowledgeCloudState,
-  library: Library,
-): Pick<VibeBossKnowledgeCloudState, "libraries" | "publish"> {
-  const libraries = state.libraries.filter((item) => item.id !== library.id);
-  const kept = state.publish.targetId !== library.id;
-  return {
-    libraries,
-    publish: {
-      targetId: kept
-        ? state.publish.targetId
-        : (libraries.find((item) => item.visibility === "private")?.id ?? null),
-      sourceLinked: kept && state.publish.sourceLinked,
-    },
-  };
-}
-
-export { CONSOLE_URL as XIAOBANG_CONSOLE_URL };

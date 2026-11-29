@@ -64,6 +64,14 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:knowledge-cloud-save",
       tag: WS_METHODS.vibebossKnowledgeCloudSave,
     }),
+    installKnowledgePlugin: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-plugin-install",
+      tag: WS_METHODS.vibebossKnowledgePluginInstall,
+    }),
+    removeKnowledgePlugin: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-plugin-remove",
+      tag: WS_METHODS.vibebossKnowledgePluginRemove,
+    }),
     knowledgeCloudCatalog: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:knowledge-cloud-catalog",
       tag: WS_METHODS.vibebossKnowledgeCloudSearchCatalog,

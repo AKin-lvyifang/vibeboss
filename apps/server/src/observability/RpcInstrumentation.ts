@@ -232,6 +232,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossKnowledgePrepareFeishuSync]: "server",
   [WS_METHODS.vibebossKnowledgeCloudGetState]: "server",
   [WS_METHODS.vibebossKnowledgeCloudSave]: "server",
+  [WS_METHODS.vibebossKnowledgePluginInstall]: "server",
+  [WS_METHODS.vibebossKnowledgePluginRemove]: "server",
   [WS_METHODS.vibebossKnowledgeCloudSearchCatalog]: "server",
   [WS_METHODS.vibebossKnowledgeCloudPrepareCatalog]: "server",
   [WS_METHODS.vibebossMemoryGetState]: "server",

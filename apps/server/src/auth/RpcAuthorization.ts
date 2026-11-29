@@ -218,6 +218,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vibebossKnowledgePrepareFeishuSync]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossKnowledgeCloudGetState]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossKnowledgeCloudSave]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossKnowledgePluginInstall]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossKnowledgePluginRemove]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossKnowledgeCloudSearchCatalog]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossKnowledgeCloudPrepareCatalog]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossMemoryGetState]: AuthOrchestrationReadScope,

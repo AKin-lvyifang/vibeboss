@@ -97,12 +97,17 @@ export const VibeBossKnowledgeUndoInput = Schema.Struct({ logId: Schema.String }
 export type VibeBossKnowledgeUndoInput = typeof VibeBossKnowledgeUndoInput.Type;
 
 /** Whether a conversation's agent is told about the knowledge base, and which part of it. */
-/** A knowledge base hosted by the company's Xiaobang service, reached through an agent's MCP tools. */
+/**
+ * A cloud knowledge source: a library an agent's MCP tools listed, or a link the user pasted (a
+ * Feishu folder, a wiki space…). VibeBoss never reads it; agents reach it with their own tools.
+ */
 export const VibeBossKnowledgeCloudLibrary = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   description: Schema.String,
-  visibility: Schema.Literals(["public", "private"]),
+  url: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The MCP server or service that reaches it, as the listing agent named it; empty for a link. */
+  source: Schema.optional(Schema.String),
   /** "ready" can be searched; the others return nothing yet. */
   status: Schema.Literals(["ready", "building", "empty"]),
 });
@@ -154,36 +159,37 @@ export const VibeBossKnowledgeFeishuSyncTask = Schema.Struct({
 });
 export type VibeBossKnowledgeFeishuSyncTask = typeof VibeBossKnowledgeFeishuSyncTask.Type;
 
-/** Publishing the local folder to the user's own cloud library goes through a Feishu folder. */
-export const VibeBossKnowledgeCloudPublish = Schema.Struct({
-  targetId: Schema.NullOr(Schema.String),
-  /** The user says they added the Feishu folder as the library's data source in the console. */
-  sourceLinked: Schema.Boolean,
-});
-export type VibeBossKnowledgeCloudPublish = typeof VibeBossKnowledgeCloudPublish.Type;
-
-export const VibeBossKnowledgeCloudState = Schema.Struct({
-  /** The Xiaobang MCP server is set up for Claude; signing in happens in Claude. */
-  configured: Schema.Boolean,
-  libraries: Schema.Array(VibeBossKnowledgeCloudLibrary),
-  publish: VibeBossKnowledgeCloudPublish,
-  /** The Feishu folder local files are synced to, once a sync has created it. */
-  feishuFolderUrl: Schema.NullOr(Schema.String),
+/**
+ * An installed knowledge plugin: a folder with a manifest that teaches agents one service's MCP
+ * tools (how to list its libraries and search them). Without one, cloud sources are plain links.
+ */
+export const VibeBossKnowledgePlugin = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  consoleUrl: Schema.NullOr(Schema.String),
   /** How many libraries the last catalog fetch saw, and when; null until one has run. */
   catalogTotal: Schema.Number,
   catalogUpdatedAt: Schema.NullOr(Schema.String),
+});
+export type VibeBossKnowledgePlugin = typeof VibeBossKnowledgePlugin.Type;
+
+export const VibeBossKnowledgeCloudState = Schema.Struct({
+  libraries: Schema.Array(VibeBossKnowledgeCloudLibrary),
+  plugins: Schema.Array(VibeBossKnowledgePlugin),
+  /** The Feishu folder local files are synced to, once a sync has created it. */
+  feishuFolderUrl: Schema.NullOr(Schema.String),
 });
 export type VibeBossKnowledgeCloudState = typeof VibeBossKnowledgeCloudState.Type;
 
 export const VibeBossKnowledgeCloudSaveInput = Schema.Struct({
   libraries: Schema.Array(VibeBossKnowledgeCloudLibrary),
-  publish: VibeBossKnowledgeCloudPublish,
 });
 export type VibeBossKnowledgeCloudSaveInput = typeof VibeBossKnowledgeCloudSaveInput.Type;
 
 export const VibeBossKnowledgeCloudCatalogInput = Schema.Struct({
+  pluginId: Schema.String,
   query: Schema.String,
-  visibility: Schema.Literals(["all", "public", "private"]),
   onlyReady: Schema.Boolean,
 });
 export type VibeBossKnowledgeCloudCatalogInput = typeof VibeBossKnowledgeCloudCatalogInput.Type;
@@ -195,6 +201,19 @@ export const VibeBossKnowledgeCloudCatalogResult = Schema.Struct({
   items: Schema.Array(VibeBossKnowledgeCloudLibrary),
 });
 export type VibeBossKnowledgeCloudCatalogResult = typeof VibeBossKnowledgeCloudCatalogResult.Type;
+
+export const VibeBossKnowledgePluginInstallInput = Schema.Struct({ folder: Schema.String });
+export type VibeBossKnowledgePluginInstallInput = typeof VibeBossKnowledgePluginInstallInput.Type;
+
+export const VibeBossKnowledgePluginRemoveInput = Schema.Struct({ id: Schema.String });
+export type VibeBossKnowledgePluginRemoveInput = typeof VibeBossKnowledgePluginRemoveInput.Type;
+
+/** With `check`, the task asks an agent whether its tools can read that one source instead. */
+export const VibeBossKnowledgeCloudPrepareInput = Schema.Struct({
+  pluginId: Schema.optional(Schema.String),
+  check: Schema.optional(VibeBossKnowledgeCloudLibrary),
+});
+export type VibeBossKnowledgeCloudPrepareInput = typeof VibeBossKnowledgeCloudPrepareInput.Type;
 
 /** The first message of the conversation that fetches the catalog through the agent's MCP tools. */
 export const VibeBossKnowledgeCloudCatalogTask = Schema.Struct({ prompt: Schema.String });

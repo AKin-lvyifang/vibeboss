@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import { readFolder } from "./Knowledge.ts";
-import { addedLibraries, cloudNote } from "./KnowledgeCloud.ts";
+import { addedLibraries, cloudNote, pluginInstructions } from "./KnowledgeCloud.ts";
 import { DEFAULT_CATEGORIES, INDEX_FILE } from "./KnowledgeNaming.ts";
 
 const MAX_THREADS = 500;
@@ -175,7 +175,10 @@ export const promptNote = Effect.fn("VibeBossKnowledgeSelection.promptNote")(
     if (!selection.enabled) return "";
     const chosen = selection.cloud ?? [];
     const cloud = cloudNote(
-      (yield* addedLibraries()).filter((library) => chosen.includes(library.id)),
+      (yield* addedLibraries()).filter(
+        (library) => library.status === "ready" && chosen.includes(library.id),
+      ),
+      yield* pluginInstructions(),
     );
     const folder = yield* readFolder();
     const local =

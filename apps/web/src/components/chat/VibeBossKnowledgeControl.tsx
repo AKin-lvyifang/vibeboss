@@ -64,8 +64,6 @@ export function VibeBossKnowledgeControl(props: {
   readonly projectId: ProjectId | null;
   readonly size: ComposerControlSize;
   readonly hidden: boolean;
-  /** Cloud libraries are reached through Claude's MCP server, so only Claude can search them. */
-  readonly cloudAvailable: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -88,7 +86,7 @@ export function VibeBossKnowledgeControl(props: {
   const chosenCloud = libraries.filter(
     (library) => library.status === "ready" && (selection.cloud ?? []).includes(library.id),
   );
-  const activeCloud = props.cloudAvailable ? chosenCloud.length : 0;
+  const activeCloud = chosenCloud.length;
   const loading = selection.enabled && (selected.length > 0 || activeCloud > 0);
 
   const save = async (
@@ -183,15 +181,10 @@ export function VibeBossKnowledgeControl(props: {
                   <MenuGroupLabel>
                     <T>Cloud</T>
                   </MenuGroupLabel>
-                  {props.cloudAvailable ? null : (
-                    <MenuItem disabled>
-                      <T>Available with Claude only.</T>
-                    </MenuItem>
-                  )}
                   {libraries.map((library) => (
                     <MenuCheckboxItem
-                      key={library.id}
-                      disabled={!props.cloudAvailable || library.status !== "ready"}
+                      key={`${library.source ?? ""}:${library.id}`}
+                      disabled={library.status !== "ready"}
                       checked={chosenCloud.some((item) => item.id === library.id)}
                       onCheckedChange={(checked) =>
                         void save({

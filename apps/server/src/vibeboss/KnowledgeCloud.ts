@@ -1,19 +1,18 @@
-// VibeBoss: the company's Xiaobang knowledge bases, used beside the local folder. VibeBoss never
-// calls Xiaobang itself; agents reach it through the MCP server set up for them. What lives here
-// is only what the user picked: which libraries to offer, and how the local folder gets published.
-import * as NodeOS from "node:os";
-
+// VibeBoss: cloud knowledge sources used beside the local folder. VibeBoss never reads them; agents
+// reach them with their own MCP tools. A source is a link the user pasted, or a library listed by an
+// installed knowledge plugin: a manifest that teaches agents one service's tools.
 import type {
   VibeBossKnowledgeCloudCatalogInput,
   VibeBossKnowledgeCloudCatalogResult,
   VibeBossKnowledgeCloudLibrary,
+  VibeBossKnowledgeCloudPrepareInput,
   VibeBossKnowledgeCloudSaveInput,
   VibeBossKnowledgeCloudState,
+  VibeBossKnowledgePlugin,
 } from "@t3tools/contracts";
 import {
   VibeBossError,
   VibeBossKnowledgeCloudLibrary as CloudLibrarySchema,
-  VibeBossKnowledgeCloudPublish,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,24 +23,34 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import { readFolder } from "./Knowledge.ts";
 
-const MCP_URL_PART = "xiaobang-mcp";
+export const PLUGIN_MANIFEST = "vibeboss-knowledge-plugin.json";
 const CATALOG_PAGE = 20;
 
 const Store = Schema.Struct({
-  version: Schema.Literal(1),
   libraries: Schema.Array(CloudLibrarySchema),
-  publish: VibeBossKnowledgeCloudPublish,
 });
 type Store = typeof Store.Type;
-const EMPTY: Store = {
-  version: 1,
-  libraries: [],
-  publish: { targetId: null, sourceLinked: false },
-};
+const EMPTY: Store = { libraries: [] };
+
+/** What a plugin folder's manifest holds; agent-facing text is the plugin author's own. */
+const Manifest = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.optional(Schema.String),
+  consoleUrl: Schema.optional(Schema.String),
+  /** Which tool lists the service's libraries, and how to page through it. */
+  listInstructions: Schema.String,
+  /** Which tool searches a library and reads a document, and how to pass the library ID. */
+  searchInstructions: Schema.String,
+});
+type Manifest = typeof Manifest.Type;
 
 const decodeStore = Schema.decodeUnknownOption(Schema.fromJsonString(Store));
 const encodeStore = Schema.encodeEffect(Schema.fromJsonString(Store));
+const decodeManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Manifest));
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const paths = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -49,9 +58,11 @@ const paths = Effect.gen(function* () {
   const dir = path.join(config.stateDir, "vibeboss");
   return {
     store: path.join(dir, "knowledge-cloud.json"),
-    catalog: path.join(dir, "knowledge-cloud-catalog.json"),
+    plugins: path.join(dir, "knowledge-plugins"),
   };
 });
+
+const fail = (detail: string) => (cause: unknown) => new VibeBossError({ detail, cause });
 
 const readJson = Effect.fn("VibeBossKnowledgeCloud.readJson")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -65,56 +76,76 @@ const loadStore = Effect.fn("VibeBossKnowledgeCloud.loadStore")(function* () {
   return Option.isNone(raw) ? EMPTY : Option.getOrElse(decodeStore(raw.value), () => EMPTY);
 });
 
+const writeStore = Effect.fn("VibeBossKnowledgeCloud.writeStore")(function* (store: Store) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = (yield* paths).store;
+  const json = yield* encodeStore(store).pipe(Effect.mapError(fail("保存云端知识库设置失败")));
+  yield* fs
+    .makeDirectory(path.dirname(file), { recursive: true })
+    .pipe(
+      Effect.andThen(fs.writeFileString(file, `${json}\n`)),
+      Effect.mapError(fail("保存云端知识库设置失败")),
+    );
+});
+
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
-/** One catalog entry as the agent saved it from Xiaobang's `list-knowledge-bases`. */
-export function catalogLibrary(entry: unknown): VibeBossKnowledgeCloudLibrary | null {
+/** One catalog entry as the listing agent wrote it, in the shape `catalogPrompt` asks for. */
+export function catalogLibrary(
+  entry: unknown,
+  source: string,
+): VibeBossKnowledgeCloudLibrary | null {
   if (entry === null || typeof entry !== "object") return null;
-  const id = text(Reflect.get(entry, "knowledgeId"));
-  const name = text(Reflect.get(entry, "displayName"));
+  const id = text(Reflect.get(entry, "id"));
+  const name = text(Reflect.get(entry, "name"));
   if (id === "" || name === "") return null;
-  const build = text(Reflect.get(entry, "buildStatus"));
   return {
     id,
     name,
     description: text(Reflect.get(entry, "description")),
-    visibility: Reflect.get(entry, "visibility") === "private" ? "private" : "public",
+    url: text(Reflect.get(entry, "url")) || null,
+    source,
     status:
       Reflect.get(entry, "ready") === true
         ? "ready"
-        : build === "queued" || build === "running" || build === "building"
+        : Reflect.get(entry, "building") === true
           ? "building"
           : "empty",
   };
 }
 
-const loadCatalog = Effect.fn("VibeBossKnowledgeCloud.loadCatalog")(function* () {
-  const json = yield* readJson((yield* paths).catalog);
+const catalogFile = Effect.fn("VibeBossKnowledgeCloud.catalogFile")(function* (pluginId: string) {
+  const path = yield* Path.Path;
+  return path.join((yield* paths).plugins, pluginId, "catalog.json");
+});
+
+const loadCatalog = Effect.fn("VibeBossKnowledgeCloud.loadCatalog")(function* (pluginId: string) {
+  const json = yield* readJson(yield* catalogFile(pluginId));
   if (Option.isNone(json) || json.value === null || typeof json.value !== "object") {
     return { updatedAt: null as string | null, items: [] as Array<VibeBossKnowledgeCloudLibrary> };
   }
   const raw: unknown = Reflect.get(json.value, "items");
   const items = (Array.isArray(raw) ? raw : []).flatMap((entry) => {
-    const library = catalogLibrary(entry);
+    const library = catalogLibrary(entry, pluginId);
     return library === null ? [] : [library];
   });
   return { updatedAt: text(Reflect.get(json.value, "updatedAt")) || null, items };
 });
 
-/** True when Claude's own config names the Xiaobang MCP server; signing in happens in Claude. */
-const mcpConfigured = Effect.fn("VibeBossKnowledgeCloud.mcpConfigured")(function* () {
+const loadManifests = Effect.fn("VibeBossKnowledgeCloud.loadManifests")(function* () {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const json = yield* readJson(path.join(NodeOS.homedir(), ".claude.json"));
-  if (Option.isNone(json) || json.value === null || typeof json.value !== "object") return false;
-  const servers: unknown = Reflect.get(json.value, "mcpServers");
-  if (servers === null || typeof servers !== "object") return false;
-  return Object.entries(servers).some(
-    ([name, server]) =>
-      name.includes(MCP_URL_PART) ||
-      (server !== null &&
-        typeof server === "object" &&
-        text(Reflect.get(server, "url")).includes(MCP_URL_PART)),
-  );
+  const dir = (yield* paths).plugins;
+  const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
+  const manifests: Array<Manifest> = [];
+  for (const name of [...names].toSorted()) {
+    const raw = yield* fs.readFileString(path.join(dir, name, PLUGIN_MANIFEST)).pipe(Effect.option);
+    if (Option.isNone(raw)) continue;
+    const manifest = decodeManifest(raw.value);
+    if (Option.isSome(manifest) && manifest.value.id === name) manifests.push(manifest.value);
+  }
+  return manifests;
 });
 
 const feishuFolderUrl = Effect.fn("VibeBossKnowledgeCloud.feishuFolderUrl")(function* () {
@@ -128,16 +159,30 @@ const feishuFolderUrl = Effect.fn("VibeBossKnowledgeCloud.feishuFolderUrl")(func
 });
 
 const buildState = Effect.fn("VibeBossKnowledgeCloud.buildState")(function* (store: Store) {
-  const catalog = yield* loadCatalog();
-  // The catalog knows a library's latest build state; what the user saved may be days old.
-  const fresh = new Map(catalog.items.map((item) => [item.id, item]));
+  const manifests = yield* loadManifests();
+  const plugins: Array<VibeBossKnowledgePlugin> = [];
+  // A plugin's catalog knows a library's latest build state; what the user saved may be days old.
+  const fresh = new Map<string, VibeBossKnowledgeCloudLibrary>();
+  for (const manifest of manifests) {
+    const catalog = yield* loadCatalog(manifest.id);
+    for (const item of catalog.items) fresh.set(`${manifest.id}\n${item.id}`, item);
+    plugins.push({
+      id: manifest.id,
+      name: manifest.name,
+      description: manifest.description ?? "",
+      consoleUrl: manifest.consoleUrl ?? null,
+      catalogTotal: catalog.items.length,
+      catalogUpdatedAt: catalog.updatedAt,
+    });
+  }
+  const installed = new Set(manifests.map((manifest) => manifest.id));
   const state: VibeBossKnowledgeCloudState = {
-    configured: yield* mcpConfigured(),
-    libraries: store.libraries.map((library) => fresh.get(library.id) ?? library),
-    publish: store.publish,
+    // A plugin library stays saved after its plugin is removed, but is offered only with it.
+    libraries: store.libraries
+      .filter((library) => (library.source ? installed.has(library.source) : !!library.url))
+      .map((library) => fresh.get(`${library.source ?? ""}\n${library.id}`) ?? library),
+    plugins,
     feishuFolderUrl: yield* feishuFolderUrl(),
-    catalogTotal: catalog.items.length,
-    catalogUpdatedAt: catalog.updatedAt,
   };
   return state;
 });
@@ -146,7 +191,7 @@ export const getCloudState = Effect.fn("VibeBossKnowledgeCloud.getState")(functi
   return yield* buildState(yield* loadStore());
 });
 
-/** The libraries the user added, for the composer's menu and the prompt note. */
+/** The sources the user added, for the composer's menu and the prompt note. */
 export const addedLibraries = Effect.fn("VibeBossKnowledgeCloud.addedLibraries")(
   function* () {
     return (yield* getCloudState()).libraries;
@@ -157,26 +202,63 @@ export const addedLibraries = Effect.fn("VibeBossKnowledgeCloud.addedLibraries")
 export const saveCloud = Effect.fn("VibeBossKnowledgeCloud.save")(function* (
   input: VibeBossKnowledgeCloudSaveInput,
 ) {
+  const kept = (yield* loadStore()).libraries;
+  const shown = new Set((yield* getCloudState()).libraries.map(libraryKey));
+  // Libraries of a removed plugin are hidden, not dropped; reinstalling brings them back.
+  const store: Store = {
+    libraries: [...kept.filter((library) => !shown.has(libraryKey(library))), ...input.libraries],
+  };
+  yield* writeStore(store);
+  return yield* buildState(store);
+});
+
+const libraryKey = (library: VibeBossKnowledgeCloudLibrary) =>
+  `${library.source ?? ""}\n${library.id}`;
+
+/** Copies a plugin folder's manifest in, replacing an installed plugin with the same ID. */
+export const installPlugin = Effect.fn("VibeBossKnowledgeCloud.installPlugin")(function* (
+  folder: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = (yield* paths).store;
-  const store: Store = { version: 1, libraries: input.libraries, publish: input.publish };
-  const fail = (cause: unknown) => new VibeBossError({ detail: "保存云端知识库设置失败", cause });
-  const json = yield* encodeStore(store).pipe(Effect.mapError(fail));
+  const raw = yield* fs
+    .readFileString(path.join(folder, PLUGIN_MANIFEST))
+    .pipe(Effect.mapError(fail(`这个文件夹里没有 ${PLUGIN_MANIFEST}，不是知识库插件。`)));
+  const manifest = decodeManifest(raw);
+  if (Option.isNone(manifest) || !PLUGIN_ID.test(manifest.value.id)) {
+    return yield* new VibeBossError({ detail: `${PLUGIN_MANIFEST} 的格式不对，无法安装。` });
+  }
+  const target = path.join((yield* paths).plugins, manifest.value.id);
   yield* fs
-    .makeDirectory(path.dirname(file), { recursive: true })
-    .pipe(Effect.andThen(fs.writeFileString(file, `${json}\n`)), Effect.mapError(fail));
-  return yield* buildState(store);
+    .makeDirectory(target, { recursive: true })
+    .pipe(
+      Effect.andThen(fs.writeFileString(path.join(target, PLUGIN_MANIFEST), raw)),
+      Effect.mapError(fail("安装知识库插件失败")),
+    );
+  return yield* getCloudState();
+});
+
+export const removePlugin = Effect.fn("VibeBossKnowledgeCloud.removePlugin")(function* (
+  id: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (!PLUGIN_ID.test(id)) return yield* new VibeBossError({ detail: "插件 ID 不对。" });
+  yield* fs
+    .remove(path.join((yield* paths).plugins, id), { recursive: true, force: true })
+    .pipe(Effect.mapError(fail("移除知识库插件失败")));
+  return yield* getCloudState();
 });
 
 export const searchCatalog = Effect.fn("VibeBossKnowledgeCloud.searchCatalog")(function* (
   input: VibeBossKnowledgeCloudCatalogInput,
 ) {
-  const catalog = yield* loadCatalog();
+  const catalog = PLUGIN_ID.test(input.pluginId)
+    ? yield* loadCatalog(input.pluginId)
+    : { items: [] as Array<VibeBossKnowledgeCloudLibrary> };
   const query = input.query.trim().toLowerCase();
   const matches = catalog.items.filter(
     (item) =>
-      (input.visibility === "all" || item.visibility === input.visibility) &&
       (!input.onlyReady || item.status === "ready") &&
       (query === "" || `${item.name} ${item.description} ${item.id}`.toLowerCase().includes(query)),
   );
@@ -188,28 +270,100 @@ export const searchCatalog = Effect.fn("VibeBossKnowledgeCloud.searchCatalog")(f
   return result;
 });
 
-/** The message that has an agent fetch every visible library and save the list for the picker. */
-export const prepareCatalog = Effect.fn("VibeBossKnowledgeCloud.prepareCatalog")(function* () {
-  const file = (yield* paths).catalog;
+/**
+ * The first message of a conversation that either has an agent list a plugin's libraries into its
+ * catalog, or checks whether the agent's tools can read one source.
+ */
+export const prepareCatalog = Effect.fn("VibeBossKnowledgeCloud.prepareCatalog")(function* (
+  input: VibeBossKnowledgeCloudPrepareInput,
+) {
+  if (input.check !== undefined) {
+    const manifest = input.check.source
+      ? (yield* loadManifests()).find((item) => item.id === input.check?.source)
+      : undefined;
+    return { prompt: checkPrompt(input.check, manifest) };
+  }
+  const manifest = (yield* loadManifests()).find((item) => item.id === input.pluginId);
+  if (manifest === undefined) {
+    return yield* new VibeBossError({ detail: "没有找到这个知识库插件，请重新安装。" });
+  }
+  const file = yield* catalogFile(manifest.id);
   return {
     prompt: [
-      "用程小帮 MCP 的 list-knowledge-bases 工具，把我能看到的知识库全部列出来（limit 填 100，从 page 1 翻到最后一页，不要只取第一页）。",
-      `然后把结果写进 ${file}，内容是一个 JSON 对象：{"updatedAt":"当前时间，ISO 8601 格式","items":[…]}，items 里原样放每个知识库的 knowledgeId、displayName、description、visibility、ready、buildStatus 六个字段，不要改名、不要省略。`,
-      "写完只告诉我一共多少个、其中多少个可检索。没有程小帮工具或提示未登录时，直接告诉我需要先在 Claude 里登录程小帮 MCP。",
-    ].join("\n"),
+      `List every knowledge library you can reach in ${manifest.name}.`,
+      manifest.listInstructions,
+      `Then write ${file} as one JSON object: {"updatedAt": "<current time, ISO 8601>", "items": [...]}, one item per library: {"id": the ID its tools use, "name", "description", "url": a link or null, "ready": true if it can be searched now, "building": true if it is still being built}. Keep every library; do not summarize or skip any.`,
+      "Reply only with how many libraries you found and how many are ready. If the tools are missing or ask you to sign in, say so and stop.",
+    ].join("\n\n"),
   };
 });
 
-/** What a conversation that also uses cloud libraries is told, after the local part. */
-export function cloudNote(libraries: ReadonlyArray<VibeBossKnowledgeCloudLibrary>): string {
-  if (libraries.length === 0) return "";
+function checkPrompt(library: VibeBossKnowledgeCloudLibrary, manifest: Manifest | undefined) {
   return [
-    "<cloud_knowledge_bases>",
-    "这个会话还加载了下面这些程小帮云端知识库，放的是团队资料：",
-    ...libraries.map((library) => `- ${library.name}（${library.id}）：${library.description}`),
-    "要查团队资料时，用程小帮 MCP 的 search-knowledge 工具，knowledgeIds 只填上面列出的 ID，不要搜别的库；需要全文再用 get-document。本地资料仍用 knowledge_search。",
-    "用到云端内容时同样在那句话后面标来源，写成（程小帮 · 库名 · 文档标题）。",
-    "没有程小帮工具时，告诉用户云端知识库这次用不了，只用本地的。",
-    "</cloud_knowledge_bases>",
-  ].join("\n");
+    `Check whether your tools can read this knowledge source: ${library.name}${library.url ? ` (${library.url})` : ""}${manifest ? ` in ${manifest.name}, ID ${library.id}` : ""}.`,
+    manifest
+      ? manifest.searchInstructions
+      : "Use whatever MCP tools you have that can open it, for example a Feishu/Lark docs MCP for a Feishu folder or wiki space.",
+    "Try one small read or search, then tell me in two or three sentences whether it works and what you saw. If no tool can reach it, say which MCP server I should connect and how to sign in, then stop.",
+  ].join("\n\n");
 }
+
+/** What a conversation that also uses cloud sources is told, after the local part. */
+export function cloudNote(
+  libraries: ReadonlyArray<VibeBossKnowledgeCloudLibrary>,
+  plugins: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly searchInstructions: string;
+  }>,
+): string {
+  if (libraries.length === 0) return "";
+  const lines = [
+    "<cloud_knowledge_bases>",
+    "This conversation also loads these cloud knowledge sources:",
+  ];
+  for (const plugin of plugins) {
+    const own = libraries.filter((library) => library.source === plugin.id);
+    if (own.length === 0) continue;
+    lines.push("", `In ${plugin.name}: ${plugin.searchInstructions}`);
+    for (const library of own) {
+      lines.push(
+        `- ${library.name} (ID ${library.id})${library.description ? `: ${library.description}` : ""}`,
+      );
+    }
+  }
+  const links = libraries.filter((library) => !library.source);
+  if (links.length > 0) {
+    lines.push(
+      "",
+      "Links: read these with whatever MCP tools you have that can open them (for example a Feishu/Lark docs MCP for a Feishu folder or wiki space).",
+    );
+    for (const library of links) {
+      lines.push(
+        `- ${library.name}: ${library.url ?? ""}${library.description ? ` (${library.description})` : ""}`,
+      );
+    }
+  }
+  lines.push(
+    "",
+    "Search only inside the sources listed above. Local material still uses knowledge_search.",
+    "When you use cloud content, cite it after the sentence as (source name · document title).",
+    "If no tool can reach a source, tell the user it is unavailable this time and use local material only.",
+    "</cloud_knowledge_bases>",
+  );
+  return lines.join("\n");
+}
+
+/** The installed plugins' search instructions, for `cloudNote`. */
+export const pluginInstructions = Effect.fn("VibeBossKnowledgeCloud.pluginInstructions")(
+  function* () {
+    return (yield* loadManifests()).map((manifest) => ({
+      id: manifest.id,
+      name: manifest.name,
+      searchInstructions: manifest.searchInstructions,
+    }));
+  },
+  Effect.orElseSucceed(
+    (): ReadonlyArray<{ id: string; name: string; searchInstructions: string }> => [],
+  ),
+);

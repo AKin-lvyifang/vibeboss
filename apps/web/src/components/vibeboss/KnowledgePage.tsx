@@ -1,5 +1,6 @@
 import type {
   EnvironmentId,
+  VibeBossKnowledgeCloudLibrary,
   VibeBossKnowledgeDoc,
   VibeBossKnowledgeLogEntry,
   VibeBossKnowledgeState,
@@ -9,7 +10,6 @@ import { T, useGT, Var } from "gt-react";
 import {
   ChevronDownIcon,
   CloudIcon,
-  ExternalLinkIcon,
   FolderOpenIcon,
   HardDriveIcon,
   LibraryIcon,
@@ -43,13 +43,7 @@ import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
-import {
-  type CloudPage,
-  KnowledgeCloudPages,
-  KnowledgeCloudTab,
-  withoutLibrary,
-  XIAOBANG_CONSOLE_URL,
-} from "./KnowledgeCloud";
+import { type CloudPage, KnowledgeCloudPages, KnowledgeCloudTab } from "./KnowledgeCloud";
 import { KnowledgeGraphPage } from "./KnowledgeGraph";
 import { KnowledgeList } from "./KnowledgeList";
 import { KnowledgeOverview } from "./KnowledgeOverview";
@@ -395,11 +389,20 @@ export function KnowledgePage() {
     if (task._tag !== "Success") return;
     await startConversation(task.value.prompt);
   };
-  // Claude lists the libraries with its Xiaobang tools and saves them where the picker reads.
-  const fetchCatalog = async () => {
+  // A plugin's libraries are listed by an agent with that service's tools, in a conversation.
+  const prepareCloudTask = async (input: {
+    pluginId?: string;
+    check?: VibeBossKnowledgeCloudLibrary;
+  }) => {
     if (environmentId === null) return;
-    const task = await prepareCatalog({ environmentId, input: {} });
+    const task = await prepareCatalog({ environmentId, input });
     if (task._tag === "Success") await startConversation(task.value.prompt);
+  };
+  const saveCloudLibraries = (libraries: ReadonlyArray<VibeBossKnowledgeCloudLibrary>) => {
+    if (environmentId === null) return;
+    void saveCloud({ environmentId, input: { libraries: [...libraries] } }).then(() =>
+      cloud.refresh(),
+    );
   };
 
   const runUndo = async (entry: VibeBossKnowledgeLogEntry) => {
@@ -423,12 +426,10 @@ export function KnowledgePage() {
             environmentId={environmentId}
             page={cloudPage}
             state={cloud.data}
-            synced={(data?.docs ?? []).filter((doc) => doc.feishu === "synced").length}
-            unsynced={unsynced.length}
             onClose={() => setCloudPage(null)}
-            onSaved={() => cloud.refresh()}
-            onSync={() => void startFeishuSync()}
-            onFetchCatalog={() => void fetchCatalog()}
+            onSave={saveCloudLibraries}
+            onFetchCatalog={(plugin) => void prepareCloudTask({ pluginId: plugin.id })}
+            onChanged={() => cloud.refresh()}
           />
         </>
       }
@@ -443,21 +444,9 @@ export function KnowledgePage() {
             >
               <RefreshCwIcon />
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void readLocalApi()?.shell.openExternal(XIAOBANG_CONSOLE_URL)}
-            >
-              <ExternalLinkIcon />
-              <T>Open console</T>
-            </Button>
-            <Button
-              size="sm"
-              disabled={cloud.data?.configured !== true}
-              onClick={() => setCloudPage("picker")}
-            >
+            <Button size="sm" onClick={() => setCloudPage("add")}>
               <PlusIcon />
-              <T>Add cloud libraries</T>
+              <T>Add cloud sources</T>
             </Button>
           </>
         ) : environmentId !== null && data && folder !== null ? (
@@ -546,12 +535,10 @@ export function KnowledgePage() {
           ) : cloud.data ? (
             <KnowledgeCloudTab
               state={cloud.data}
-              onOpen={setCloudPage}
-              onRecheck={() => cloud.refresh()}
-              onRemove={(library) => {
-                const next = withoutLibrary(cloud.data!, library);
-                void saveCloud({ environmentId, input: next }).then(() => cloud.refresh());
-              }}
+              hasSyncedFiles={(data?.docs ?? []).some((doc) => doc.feishu === "synced")}
+              onSave={saveCloudLibraries}
+              onCheck={(library) => void prepareCloudTask({ check: library })}
+              onSync={() => void startFeishuSync()}
             />
           ) : null}
         </>
