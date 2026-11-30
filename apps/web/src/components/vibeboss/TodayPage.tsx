@@ -93,7 +93,7 @@ export function TodayPage() {
             </Toggle>
           </ToggleGroup>
           <span className="flex-1" />
-          <Button size="sm" variant="outline" onClick={() => setGoalsOpen(true)}>
+          <Button size="sm" variant="outline" onClick={() => setGoalsOpen(!goalsOpen)}>
             <TargetIcon />
             <T>Goals & principles</T>
           </Button>
@@ -102,26 +102,36 @@ export function TodayPage() {
           <div className="flex flex-1 items-center justify-center">
             <Spinner />
           </div>
-        ) : tab === "meetings" ? (
-          <TodayMeetings environmentId={environmentId} now={now} />
         ) : (
-          <TodayBody
-            environmentId={environmentId}
-            state={state}
-            refresh={refresh}
-            onOpenGoals={() => setGoalsOpen(true)}
-            onLogin={() => void openLogin()}
-          />
+          <div className="flex min-h-0 flex-1">
+            {tab === "meetings" ? (
+              <TodayMeetings
+                environmentId={environmentId}
+                now={now}
+                detailHidden={goalsOpen}
+                onDetailOpen={() => setGoalsOpen(false)}
+              />
+            ) : (
+              <TodayBody
+                environmentId={environmentId}
+                state={state}
+                refresh={refresh}
+                detailHidden={goalsOpen}
+                onDetailOpen={() => setGoalsOpen(false)}
+                onOpenGoals={() => setGoalsOpen(true)}
+                onLogin={() => void openLogin()}
+              />
+            )}
+            {goalsOpen ? (
+              <TodayGoals
+                environmentId={environmentId}
+                state={state}
+                onClose={() => setGoalsOpen(false)}
+                onSaved={refresh}
+              />
+            ) : null}
+          </div>
         )}
-        {environmentId !== null && state !== undefined && state !== null ? (
-          <TodayGoals
-            open={goalsOpen}
-            environmentId={environmentId}
-            state={state}
-            onClose={() => setGoalsOpen(false)}
-            onSaved={refresh}
-          />
-        ) : null}
       </div>
       {environmentId !== null && login !== null ? (
         <TodayLoginDialog
@@ -141,6 +151,8 @@ function TodayBody(props: {
   readonly state: VibeBossTodayState;
   readonly refresh: () => void;
   readonly onOpenGoals: () => void;
+  readonly detailHidden: boolean;
+  readonly onDetailOpen: () => void;
   readonly onLogin: () => void;
 }) {
   const gt = useGT();
@@ -188,7 +200,10 @@ function TodayBody(props: {
       selected={todo.id === selectedId}
       now={now}
       weekdays={weekdays}
-      onSelect={() => setSelectedId(todo.id === selectedId ? null : todo.id)}
+      onSelect={() => {
+        props.onDetailOpen();
+        setSelectedId(todo.id === selectedId && !props.detailHidden ? null : todo.id);
+      }}
       onToggleDone={() => void toggleDone(todo)}
       onToggleFlag={() => void patch(todo, { tier: todo.tier === "hi" ? "mid" : "hi" })}
     />
@@ -313,7 +328,7 @@ function TodayBody(props: {
           ) : null}
         </div>
       </div>
-      {selected !== null ? (
+      {selected !== null && !props.detailHidden ? (
         <TodayTodoDetail
           key={selected.id}
           todo={selected}

@@ -1,15 +1,16 @@
 import type { EnvironmentId, VibeBossTodayState } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
+import { XIcon } from "lucide-react";
+import { useState } from "react";
 
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
+import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { joinGoals, splitGoals } from "./todayWeek";
-import { VibeBossSubPage } from "./VibeBossShared";
 
-/** Goals and principles: plain prose the Lark agent ranks to-dos by, edited in place. */
+/** Goals and principles: plain prose the Lark agent ranks to-dos by, edited in a side panel. */
 export function TodayGoals(props: {
-  readonly open: boolean;
   readonly environmentId: EnvironmentId;
   readonly state: VibeBossTodayState;
   readonly onClose: () => void;
@@ -17,7 +18,9 @@ export function TodayGoals(props: {
 }) {
   const gt = useGT();
   const save = useAtomCommand(vibeBossEnvironment.saveTodayGoals);
-  const sections = splitGoals(props.state.goals);
+  const [draft, setDraft] = useState(() => splitGoals(props.state.goals));
+  const [saving, setSaving] = useState(false);
+  const changed = joinGoals(draft) !== joinGoals(splitGoals(props.state.goals));
   const by =
     props.state.goalsUpdatedBy === null
       ? null
@@ -34,34 +37,44 @@ export function TodayGoals(props: {
           minute: "2-digit",
         });
 
-  const commit = async (index: number, body: string) => {
-    const current = sections[index];
-    if (current === undefined || current.body === body.trim()) return;
-    const next = sections.map((section, i) => (i === index ? { ...section, body } : section));
-    await save({ environmentId: props.environmentId, input: { goals: joinGoals(next) } });
+  const submit = async () => {
+    setSaving(true);
+    const result = await save({
+      environmentId: props.environmentId,
+      input: { goals: joinGoals(draft) },
+    });
+    setSaving(false);
+    if (result._tag !== "Success") return;
     props.onSaved();
+    props.onClose();
   };
 
   return (
-    <VibeBossSubPage open={props.open} title={gt("Goals & principles")} onClose={props.onClose}>
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-6">
+    <aside className="flex w-[420px] shrink-0 flex-col border-l bg-background">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
+        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt("Goals & principles")}</h2>
+        <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={props.onClose}>
+          <XIcon />
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="flex flex-col gap-5">
           <p className="text-muted-foreground text-sm">
             <T>
               To-dos are ranked by this. Edit it here, or tell any agent in a conversation what
               changed.
             </T>
           </p>
-          {sections.map((section, index) => (
-            <section
-              key={`${section.title}-${props.state.goalsUpdatedAt ?? ""}`}
-              className="flex flex-col gap-2"
-            >
-              <h2 className="font-medium text-sm">{section.title}</h2>
+          {draft.map((section, index) => (
+            <section key={section.title} className="flex flex-col gap-2">
+              <h3 className="font-medium text-sm">{section.title}</h3>
               <Textarea
-                defaultValue={section.body}
+                value={section.body}
                 aria-label={section.title}
-                onBlur={(event) => void commit(index, event.target.value)}
+                onChange={(event) => {
+                  const body = event.target.value;
+                  setDraft(draft.map((item, i) => (i === index ? { ...item, body } : item)));
+                }}
               />
             </section>
           ))}
@@ -74,6 +87,14 @@ export function TodayGoals(props: {
           ) : null}
         </div>
       </div>
-    </VibeBossSubPage>
+      <div className="flex shrink-0 justify-end gap-2 border-t px-4 py-3">
+        <Button variant="outline" onClick={props.onClose}>
+          <T>Cancel</T>
+        </Button>
+        <Button disabled={!changed || saving} onClick={() => void submit()}>
+          <T>Save</T>
+        </Button>
+      </div>
+    </aside>
   );
 }
