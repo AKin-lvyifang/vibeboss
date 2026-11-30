@@ -116,6 +116,8 @@ export const VibeBossTodayLogin = Schema.Struct({
   /** The QR code as a data URL while waiting. */
   qr: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
+  /** Whether Doubao Work is signed in right now, so callers need no separate status read. */
+  signedIn: Schema.Boolean,
 });
 export type VibeBossTodayLogin = typeof VibeBossTodayLogin.Type;
 

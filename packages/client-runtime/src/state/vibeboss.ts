@@ -163,6 +163,11 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:today-login-state",
       tag: WS_METHODS.vibebossTodayLoginState,
     }),
+    todayLoginStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today-login-status",
+      tag: WS_METHODS.vibebossTodayLoginState,
+      staleTimeMs: 0,
+    }),
     resolveNativeTranscript: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:resolve-native-transcript",
       tag: WS_METHODS.vibebossResolveNativeTranscript,

@@ -2832,7 +2832,7 @@ export const layerWsRpc = (
         [WS_METHODS.vibebossTodayLoginStart]: () =>
           Effect.sync(() => VibeBossLarkAgent.startLogin()),
         [WS_METHODS.vibebossTodayLoginState]: () =>
-          Effect.sync(() => VibeBossLarkAgent.loginState()),
+          Effect.promise(() => VibeBossLarkAgent.loginState()),
         [WS_METHODS.vibebossTodayMeetings]: (input) =>
           withVibeBossServices(VibeBossToday.meetings(input.from, input.to)),
         [WS_METHODS.vibebossTodayOpenPrivacy]: (input) =>

@@ -105,6 +105,7 @@ import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { DoubaoAccountRow, isDoubaoInstance } from "../vibeboss/DoubaoAccountRow";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
@@ -1434,6 +1435,8 @@ function ProviderInstanceRow({
               })
             }
           />
+        ) : mode === "editor" && !readOnly && liveProvider && isDoubaoInstance(instance) ? (
+          <DoubaoAccountRow environmentId={environmentId} environmentLabel={environmentLabel} />
         ) : mode === "editor" &&
           !readOnly &&
           liveProvider &&

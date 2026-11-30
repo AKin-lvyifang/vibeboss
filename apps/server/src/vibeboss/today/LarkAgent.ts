@@ -90,18 +90,21 @@ export async function signedIn(fresh = false): Promise<boolean> {
   return ok;
 }
 
-let login: VibeBossTodayLogin = { phase: "idle", qr: null, message: null };
+let login: Omit<VibeBossTodayLogin, "signedIn"> = { phase: "idle", qr: null, message: null };
 let loginChild: NodeChildProcess.ChildProcess | null = null;
 
-export const loginState = () => login;
+export const loginState = async (): Promise<VibeBossTodayLogin> => ({
+  ...login,
+  signedIn: login.phase === "done" || (login.phase !== "waiting" && (await signedIn())),
+});
 
 /** Starts a QR sign-in, or returns the one already waiting. */
 export function startLogin(): VibeBossTodayLogin {
   if (!installed()) {
     login = { phase: "failed", qr: null, message: "这台电脑没有安装 Doubao Work" };
-    return login;
+    return { ...login, signedIn: false };
   }
-  if (login.phase === "waiting" && loginChild !== null) return login;
+  if (login.phase === "waiting" && loginChild !== null) return { ...login, signedIn: false };
   login = { phase: "waiting", qr: null, message: null };
   const child = NodeChildProcess.spawn(BINARY, ["auth", "login", "--qr=png"], {
     cwd: NodeOS.homedir(),
@@ -137,5 +140,5 @@ export function startLogin(): VibeBossTodayLogin {
           };
     });
   });
-  return login;
+  return { ...login, signedIn: false };
 }
