@@ -227,9 +227,7 @@ function MeetingRow(props: {
     ? gt("Canceled")
     : meeting.myStatus === "declined"
       ? gt("Declined")
-      : meeting.myStatus === "pending"
-        ? gt("Not answered")
-        : "";
+      : "";
   return (
     <button
       type="button"
@@ -384,9 +382,19 @@ function MeetingDetail(props: {
             <UsersIcon className="size-4" />
           </dt>
           <dd>
-            {gt("{count} people", { count: meeting.attendees })}
-            {meeting.myStatus !== null ? (
-              <span className="text-muted-foreground"> · {status[meeting.myStatus]}</span>
+            {meeting.people.length > 0 ? (
+              <span className="flex flex-wrap gap-1.5">
+                {meeting.people.map((name) => (
+                  <span key={name} className="rounded-md bg-accent px-2 py-0.5">
+                    {name}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              gt("{count} people", { count: meeting.attendees })
+            )}
+            {meeting.myStatus !== null && meeting.myStatus !== "pending" ? (
+              <span className="mt-1 block text-muted-foreground">{status[meeting.myStatus]}</span>
             ) : null}
           </dd>
         </dl>

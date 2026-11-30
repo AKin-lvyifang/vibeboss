@@ -23,6 +23,46 @@ const decodeEntities = (text: string) =>
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"');
 
+const shortName = (name: string) =>
+  name.match(/[（(]([^()（）]+)[)）]/)?.[1]?.trim() ?? name.trim();
+
+/**
+ * Lark writes its own block into a synced event's notes: a sync notice, the time, the video link,
+ * the meeting ID and the attendee list. Pull the attendees out and keep only the real description.
+ */
+function splitLarkNotes(notes: string): { people: Array<string>; description: string } {
+  const lines = notes.split("\n");
+  const people: Array<string> = [];
+  const kept: Array<string> = [];
+  let inAttendees = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    const attendeeStart = line.match(/^(?:参与者|Attendees)\s*[•·]?\s*(.*)$/);
+    if (attendeeStart) {
+      inAttendees = true;
+      const first = attendeeStart[1]?.replace(/^[•·]\s*/, "") ?? "";
+      if (first !== "") people.push(shortName(first.replace(/\s*(组织者|Organizer)\s*$/, "")));
+      continue;
+    }
+    if (inAttendees && /^[•·]/.test(line)) {
+      people.push(shortName(line.replace(/^[•·]\s*/, "").replace(/\s*(组织者|Organizer)\s*$/, "")));
+      continue;
+    }
+    inAttendees = false;
+    if (
+      /^此日程同步自飞书|^This event is synced from|^时间\s|^视频会议\s|^会议\s*ID\s|^重复性\s|^查看所有参与者信息|^View all attendees/.test(
+        line,
+      )
+    ) {
+      continue;
+    }
+    kept.push(raw);
+  }
+  return { people: [...new Set(people.filter(Boolean))], description: kept.join("\n").trim() };
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const STATUS_RANK = { accepted: 0, tentative: 1, pending: 2, declined: 3 } as const;
 
 /**
@@ -51,6 +91,7 @@ export function toMeetings(
     .map((event) => {
       const notes = decodeEntities(event.notes).trim();
       const title = event.title.trim();
+      const lark = splitLarkNotes(notes);
       return {
         id: event.id,
         title,
@@ -59,9 +100,12 @@ export function toMeetings(
         allDay: event.allDay,
         location: event.location,
         calendar: event.calendar,
-        notes,
+        notes: lark.description
+          .replace(new RegExp(`^${escapeRegExp(title)}\\s*(\\n|$)`), "")
+          .trim(),
         joinUrl: [event.url, event.location, notes].join(" ").match(JOIN_URL)?.[0] ?? "",
-        attendees: event.attendees,
+        attendees: Math.max(event.attendees, lark.people.length),
+        people: lark.people,
         organizer:
           event.organizer.replace(/\s*[（(][^()（）]*[)）]\s*$/, "").trim() || event.organizer,
         canceled: event.canceled,

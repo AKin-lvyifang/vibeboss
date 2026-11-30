@@ -77,7 +77,10 @@ export interface MacReminder {
   readonly dueHasTime?: boolean;
 }
 
-export const events = (from: string, to: string) => run<Array<MacEvent>>(["events", from, to]);
+// The helper's ISO parser takes whole seconds only, which is all a calendar range needs.
+const wholeSeconds = (iso: string) => iso.replace(/\.\d+(?=Z|[+-]\d{2}:?\d{2}$)/, "");
+export const events = (from: string, to: string) =>
+  run<Array<MacEvent>>(["events", wholeSeconds(from), wholeSeconds(to)]);
 export const reminders = () => run<Array<MacReminder>>(["reminders"]);
 export const completeReminder = (id: string, done: boolean) =>
   run<{ ok: boolean }>(["complete", id, String(done)]);

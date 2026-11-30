@@ -128,6 +128,8 @@ export const VibeBossTodayMeeting = Schema.Struct({
   /** A video meeting link found in the event. */
   joinUrl: Schema.String,
   attendees: Schema.Number,
+  /** Attendee names, when the event lists them (Lark-synced events do, in their notes). */
+  people: Schema.Array(Schema.String),
   organizer: Schema.String,
   canceled: Schema.Boolean,
   myStatus: Schema.NullOr(Schema.Literals(["accepted", "tentative", "declined", "pending"])),

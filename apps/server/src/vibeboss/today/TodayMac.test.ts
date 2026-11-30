@@ -34,6 +34,23 @@ it("keeps one copy of a duplicated meeting and finds its video link", () => {
   assert.strictEqual(meetings[0]!.organizer, "Simon Sang");
 });
 
+it("pulls attendees out of a Lark-synced event and keeps only the description", () => {
+  const [meeting] = toMeetings(
+    [
+      event({
+        title: "订单检测对齐",
+        notes:
+          "订单检测对齐\r\n此日程同步自飞书，编辑后不会生效\r\n时间      2026年11月30日\r\n视频会议    https://vc.larkenterprise.com/j/601122438\r\n会议 ID   601122438\r\n参与者     • Laughing YU (余磊) 组织者\r\n• Yifang LV (吕一方)\r\n• YING ZHOU (周莹)\r\n查看所有参与者信息<https://applink.larkenterprise.com/x>\r\n请先看文档",
+      }),
+    ],
+    {},
+  );
+  assert.deepStrictEqual(meeting!.people, ["余磊", "吕一方", "周莹"]);
+  assert.strictEqual(meeting!.attendees, 3);
+  assert.strictEqual(meeting!.notes, "请先看文档");
+  assert.strictEqual(meeting!.joinUrl, "https://vc.larkenterprise.com/j/601122438");
+});
+
 const reminder = (over: Partial<MacReminder>): MacReminder => ({
   id: "r1",
   title: "报销打车票",
