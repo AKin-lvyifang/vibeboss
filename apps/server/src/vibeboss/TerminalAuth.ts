@@ -15,8 +15,13 @@ import type { ProviderAuthController } from "../provider/ProviderAuthService.ts"
 // Matches the contract's cap on terminal interaction output.
 const MAX_OUTPUT = 16_000;
 
+const API_KEY_METHOD = "api-key";
+const API_KEY_FIELD = "apiKey";
+
 interface Flow {
   readonly id: string;
+  /** Terminal flows run the login command; API key flows wait for a pasted key. */
+  readonly kind: "terminal" | "apiKey";
   readonly owner: string;
   readonly phase: ProviderAuthState["phase"];
   readonly output: string;
@@ -39,6 +44,13 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
   readonly cwd: string;
   /** Re-checks the provider after the login changes. */
   readonly onCredentialsChanged: Effect.Effect<void>;
+  /** Offers a second method that signs in with a pasted API key instead of the terminal. */
+  readonly apiKey?: {
+    /** Names the terminal method beside the API key one, e.g. "ChatGPT". */
+    readonly terminalMethodName: string;
+    readonly fieldLabel: string;
+    readonly login: (apiKey: string) => Effect.Effect<void, ProviderSetupError>;
+  };
 }) {
   // Optional so hosts and tests without terminals keep working; they just offer no sign-in.
   const ptyOption = yield* Effect.serviceOption(PtyAdapter.PtyAdapter);
@@ -54,8 +66,20 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
   const fail = (operation: string, detail: string) =>
     new ProviderSetupError({ instanceId: input.instanceId, operation, detail });
 
+  const methods: ProviderAuthState["methods"] = input.apiKey
+    ? [
+        {
+          id: "terminal",
+          name: input.apiKey.terminalMethodName,
+          description: null,
+          type: "terminal",
+        },
+        { id: API_KEY_METHOD, name: "API key", description: null, type: "credentials" },
+      ]
+    : undefined;
   const toState = (flow: Flow | null, owner: string): ProviderAuthState => {
     const mine = flow !== null && flow.owner === owner;
+    const waiting = mine && flow.phase === "waiting";
     return {
       instanceId: input.instanceId,
       phase: flow?.phase ?? "idle",
@@ -64,10 +88,16 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
       expiresAt: null,
       message: flow?.message ?? null,
       credentialOwner: "provider",
-      interaction:
-        mine && flow.phase === "waiting"
-          ? { type: "terminal", id: flow.id, output: flow.output, outputOffset: flow.offset }
-          : null,
+      ...(methods ? { methods } : {}),
+      interaction: !waiting
+        ? null
+        : flow.kind === "apiKey"
+          ? {
+              type: "credentials",
+              id: flow.id,
+              fields: [{ name: API_KEY_FIELD, label: input.apiKey!.fieldLabel, secret: true }],
+            }
+          : { type: "terminal", id: flow.id, output: flow.output, outputOffset: flow.offset },
     };
   };
   const current = (owner: string) =>
@@ -110,11 +140,28 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
       );
 
   const flowPrefix = input.agent.toLowerCase();
-  const start = Effect.fn("TerminalAuth.start")(function* (owner: string) {
+  const start = Effect.fn("TerminalAuth.start")(function* (
+    owner: string,
+    _stopSessions?: Effect.Effect<void, ProviderSetupError>,
+    methodId?: string,
+  ) {
     yield* stop;
     const id = `${flowPrefix}-login-${++sequence}`;
+    if (input.apiKey && methodId === API_KEY_METHOD) {
+      yield* SubscriptionRef.set<Flow | null>(flowRef, {
+        id,
+        kind: "apiKey",
+        owner,
+        phase: "waiting",
+        output: "",
+        offset: 0,
+        message: null,
+      });
+      return yield* current(owner);
+    }
     yield* SubscriptionRef.set<Flow | null>(flowRef, {
       id,
+      kind: "terminal",
       owner,
       phase: "waiting",
       output: "",
@@ -125,6 +172,7 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
       Effect.tapError((error) =>
         SubscriptionRef.set<Flow | null>(flowRef, {
           id,
+          kind: "terminal",
           owner,
           phase: "failed",
           output: "",
@@ -165,10 +213,38 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
     request: ProviderAuthRespondInput,
   ) {
     const flow = yield* SubscriptionRef.get(flowRef);
+    const response = request.response;
+    if (
+      input.apiKey &&
+      flow?.kind === "apiKey" &&
+      flow.id === request.flowId &&
+      flow.owner === owner &&
+      flow.phase === "waiting" &&
+      response.type === "credentials"
+    ) {
+      const apiKey = response.values[API_KEY_FIELD]?.trim() ?? "";
+      if (!apiKey) return yield* fail("respond", "Enter an API key.");
+      const settle = (change: (flow: Flow) => Flow) =>
+        SubscriptionRef.update(flowRef, (latest) =>
+          latest?.id === flow.id ? change(latest) : latest,
+        );
+      yield* settle((latest) => ({ ...latest, phase: "verifying" }));
+      const exit = yield* Effect.exit(input.apiKey.login(apiKey));
+      yield* settle((latest) =>
+        exit._tag === "Success"
+          ? { ...latest, phase: "succeeded", message: null }
+          : {
+              ...latest,
+              phase: "failed",
+              message: `${input.agent} could not save the API key. Check it and try again.`,
+            },
+      );
+      if (exit._tag === "Success") yield* input.onCredentialsChanged;
+      return yield* current(owner);
+    }
     if (flow?.id !== request.flowId || flow.owner !== owner || running === undefined) {
       return yield* fail("respond", "This sign-in has ended. Start it again.");
     }
-    const response = request.response;
     if (response.type === "terminal") {
       if (response.size) running.resize(response.size.cols, response.size.rows);
       if (response.data.length > 0)
