@@ -8,6 +8,8 @@ import { DoubaoIcon, type Icon } from "../Icons";
 export interface AcpLocalPreset {
   readonly id: string;
   readonly name: string;
+  /** Other names people search for, such as the Chinese product name. */
+  readonly aliases: ReadonlyArray<string>;
   readonly description: () => string;
   readonly website: string;
   readonly commandPath: string;
@@ -19,6 +21,7 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
   {
     id: "doubao",
     name: "Doubao Work",
+    aliases: ["豆包工作"],
     description: () => m(msg("Doubao CLI for your Lark calendar, tasks and docs")),
     website: "https://www.npmjs.com/package/@bytedance/doubao-cli",
     // Where the npm package installs its runtime; works whether or not `doubao` is on PATH.
@@ -74,7 +77,7 @@ export function acpLocalPresetForIconKey(key: string | undefined): AcpLocalPrese
 export function matchesAcpLocalPreset(preset: AcpLocalPreset, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [preset.id, preset.name, preset.description()].some((text) =>
+  return [preset.id, preset.name, ...preset.aliases, preset.description()].some((text) =>
     text.toLowerCase().includes(needle),
   );
 }
