@@ -397,6 +397,11 @@ const startup = Effect.gen(function* () {
       );
     }
   }
+  // VibeBoss: self-signed builds have no Team ID, so macOS asks for the login keychain password
+  // after every update. Chromium keeps its storage key out of the keychain instead.
+  if (environment.platform === "darwin") {
+    yield* electronApp.appendCommandLineSwitch("use-mock-keychain");
+  }
   const userDataPath = yield* appIdentity.resolveUserDataPath;
   yield* electronApp.setPath("userData", userDataPath);
   yield* logStartupInfo("runtime logging configured", { logDir: environment.logDir });
