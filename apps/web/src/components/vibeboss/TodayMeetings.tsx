@@ -44,6 +44,8 @@ const TIER_RAIL = {
 export function TodayMeetings(props: {
   readonly environmentId: EnvironmentId;
   readonly now: Date;
+  readonly detailHidden: boolean;
+  readonly onDetailOpen: () => void;
 }) {
   const gt = useGT();
   const weekdays = useWeekdays();
@@ -139,7 +141,10 @@ export function TodayMeetings(props: {
               now={now}
               isToday={day === isoDate(now)}
               selectedId={selectedId}
-              onSelect={(id) => setSelectedId(id === selectedId ? null : id)}
+              onSelect={(id) => {
+                props.onDetailOpen();
+                setSelectedId(id === selectedId && !props.detailHidden ? null : id);
+              }}
             />
           ) : (
             <WeekGrid
@@ -148,7 +153,10 @@ export function TodayMeetings(props: {
               weekdays={weekdays}
               today={isoDate(now)}
               selectedId={selectedId}
-              onSelect={(id) => setSelectedId(id === selectedId ? null : id)}
+              onSelect={(id) => {
+                props.onDetailOpen();
+                setSelectedId(id === selectedId && !props.detailHidden ? null : id);
+              }}
               onPickDay={(picked) => {
                 setDay(picked);
                 setMode("day");
@@ -157,7 +165,7 @@ export function TodayMeetings(props: {
           )}
         </div>
       </div>
-      {selected !== null ? (
+      {selected !== null && !props.detailHidden ? (
         <MeetingDetail
           key={selected.id}
           meeting={selected}
