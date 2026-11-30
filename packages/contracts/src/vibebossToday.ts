@@ -1,0 +1,114 @@
+import * as Schema from "effect/Schema";
+
+/** How much of the user's attention a to-do needs: important, normal, or nothing to do. */
+export const VibeBossTodayTier = Schema.Literals(["hi", "mid", "lo"]);
+export type VibeBossTodayTier = typeof VibeBossTodayTier.Type;
+
+/** A deadline: a calendar day plus a time of day, "HH:MM" (18:00 when none was given). */
+export const VibeBossTodayDue = Schema.Struct({
+  date: Schema.String,
+  time: Schema.String,
+});
+export type VibeBossTodayDue = typeof VibeBossTodayDue.Type;
+
+/** One original chat message behind a to-do. Facts copied by the fetch, never written by a model. */
+export const VibeBossTodayMessage = Schema.Struct({
+  id: Schema.String,
+  chat: Schema.String,
+  sender: Schema.String,
+  at: Schema.String,
+  text: Schema.String,
+  link: Schema.String,
+});
+export type VibeBossTodayMessage = typeof VibeBossTodayMessage.Type;
+
+export const VibeBossTodayTodo = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  project: Schema.String,
+  tier: VibeBossTodayTier,
+  due: Schema.NullOr(VibeBossTodayDue),
+  /** People this to-do involves, by name. */
+  people: Schema.Array(Schema.String),
+  done: Schema.Boolean,
+  createdAt: Schema.String,
+  doneAt: Schema.optional(Schema.String),
+  source: Schema.Literals(["lark", "manual"]),
+  /** Why the agent gave it this tier. */
+  why: Schema.String,
+  background: Schema.String,
+  asks: Schema.Array(Schema.String),
+  waiting: Schema.String,
+  /** The chat the to-do came from, for grouping and "open in Lark". */
+  chat: Schema.String,
+  messages: Schema.Array(VibeBossTodayMessage),
+});
+export type VibeBossTodayTodo = typeof VibeBossTodayTodo.Type;
+
+/** An extraction in progress: first the agent runs the fetch, then it judges the messages. */
+export const VibeBossTodayRun = Schema.Struct({
+  phase: Schema.Literals(["fetching", "judging"]),
+  startedAt: Schema.String,
+});
+export type VibeBossTodayRun = typeof VibeBossTodayRun.Type;
+
+export const VibeBossTodayLastRun = Schema.Struct({
+  at: Schema.String,
+  added: Schema.Number,
+  messages: Schema.Number,
+  /** Chats or searches the fetch could not read, e.g. a group that blocks copying. */
+  gaps: Schema.Array(Schema.String),
+  error: Schema.NullOr(Schema.String),
+});
+export type VibeBossTodayLastRun = typeof VibeBossTodayLastRun.Type;
+
+/** The Lark agent's sign-in, checked by VibeBoss itself. */
+export const VibeBossTodayAgent = Schema.Struct({
+  installed: Schema.Boolean,
+  signedIn: Schema.Boolean,
+});
+export type VibeBossTodayAgent = typeof VibeBossTodayAgent.Type;
+
+export const VibeBossTodayState = Schema.Struct({
+  todos: Schema.Array(VibeBossTodayTodo),
+  projects: Schema.Array(Schema.String),
+  /** Goals and principles: plain prose the agent ranks by. */
+  goals: Schema.String,
+  goalsUpdatedAt: Schema.NullOr(Schema.String),
+  /** Who changed the goals last: "user" or the agent's conversation title. */
+  goalsUpdatedBy: Schema.NullOr(Schema.String),
+  running: Schema.NullOr(VibeBossTodayRun),
+  lastRun: Schema.NullOr(VibeBossTodayLastRun),
+  /** Daily extraction time, "HH:MM". */
+  dailyAt: Schema.String,
+  agent: VibeBossTodayAgent,
+});
+export type VibeBossTodayState = typeof VibeBossTodayState.Type;
+
+export const VibeBossTodayTodoPatch = Schema.Struct({
+  title: Schema.optional(Schema.String),
+  project: Schema.optional(Schema.String),
+  tier: Schema.optional(VibeBossTodayTier),
+  due: Schema.optional(Schema.NullOr(VibeBossTodayDue)),
+  people: Schema.optional(Schema.Array(Schema.String)),
+  done: Schema.optional(Schema.Boolean),
+});
+export type VibeBossTodayTodoPatch = typeof VibeBossTodayTodoPatch.Type;
+
+export const VibeBossTodayUpdateInput = Schema.Struct({
+  id: Schema.String,
+  patch: VibeBossTodayTodoPatch,
+});
+export type VibeBossTodayUpdateInput = typeof VibeBossTodayUpdateInput.Type;
+
+export const VibeBossTodaySaveGoalsInput = Schema.Struct({ goals: Schema.String });
+export type VibeBossTodaySaveGoalsInput = typeof VibeBossTodaySaveGoalsInput.Type;
+
+/** Sign-in by QR code: VibeBoss runs the agent's login and shows its code. */
+export const VibeBossTodayLogin = Schema.Struct({
+  phase: Schema.Literals(["idle", "waiting", "done", "failed"]),
+  /** The QR code as a data URL while waiting. */
+  qr: Schema.NullOr(Schema.String),
+  message: Schema.NullOr(Schema.String),
+});
+export type VibeBossTodayLogin = typeof VibeBossTodayLogin.Type;

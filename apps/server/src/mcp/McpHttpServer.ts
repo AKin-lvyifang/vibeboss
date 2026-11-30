@@ -88,6 +88,8 @@ import { ProjectMemoryToolkit } from "./toolkits/memory/tools.ts";
 import * as ProjectMemoryHandlers from "./toolkits/memory/handlers.ts";
 import { PersonalMemoryToolkit } from "./toolkits/personalMemory/tools.ts";
 import * as PersonalMemoryHandlers from "./toolkits/personalMemory/handlers.ts";
+import { TodayToolkit } from "./toolkits/today/tools.ts";
+import * as TodayHandlers from "./toolkits/today/handlers.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
@@ -1556,6 +1558,8 @@ const layerPersonalMemoryToolkit = toolkitRegistration(
   PersonalMemoryToolkit,
   PersonalMemoryHandlers.layer,
 );
+// VibeBoss: any agent reads and rewrites the goals the Today page ranks to-dos by.
+const layerTodayToolkit = toolkitRegistration(TodayToolkit, TodayHandlers.layer);
 
 export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
 
@@ -1641,6 +1645,7 @@ export const layerTools = Layer.mergeAll(
   layerDemoToolkit,
   layerProjectMemoryToolkit,
   layerPersonalMemoryToolkit,
+  layerTodayToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,

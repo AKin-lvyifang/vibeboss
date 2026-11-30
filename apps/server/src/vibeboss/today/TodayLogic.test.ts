@@ -1,0 +1,84 @@
+// @effect-diagnostics globalDate:off - checks the local-time window helper with fixed dates.
+import { assert, it } from "@effect/vitest";
+
+import { draftsToTodos, type Facts, parseReply, shortName, windowStart } from "./TodayLogic.ts";
+
+const fact = (id: string, at: string, sender = "Laughing YU (余磊)") => ({
+  id,
+  chatId: "oc_1",
+  chat: "PC Agent 核心群",
+  chatType: "group",
+  sender,
+  senderType: "user",
+  at,
+  text: `text ${id}`,
+  link: `https://applink.feishu.cn/client/chat/open?openChatId=oc_1&position=${id}`,
+});
+
+const facts: Facts = {
+  messages: [fact("om_1", "2026-11-29 11:00"), fact("om_2", "2026-11-29 10:00")],
+  gaps: [],
+};
+
+const make = (drafts: ReadonlyArray<object>, known: ReadonlyArray<string> = []) => {
+  let n = 0;
+  return draftsToTodos({
+    drafts,
+    facts,
+    known: new Set(known),
+    projectRules: {},
+    now: "2026-11-30T00:00:00.000Z",
+    newId: () => `t${++n}`,
+  });
+};
+
+it("copies facts from the fetch and drops drafts citing unknown messages", () => {
+  const todos = make([
+    {
+      messageId: "om_1",
+      relatedMessageIds: ["om_2", "om_x"],
+      title: "参加讨论会",
+      tier: "hi",
+      due: { date: "2026-11-30", time: null },
+      people: ["余磊"],
+    },
+    { messageId: "om_made_up", title: "编出来的" },
+  ]);
+  assert.strictEqual(todos.length, 1);
+  const todo = todos[0]!;
+  assert.deepStrictEqual(
+    todo.messages.map((message) => message.id),
+    ["om_2", "om_1"],
+  );
+  assert.strictEqual(todo.messages[1]!.link, facts.messages[0]!.link);
+  assert.strictEqual(todo.messages[1]!.sender, "余磊");
+  assert.deepStrictEqual(todo.due, { date: "2026-11-30", time: "18:00" });
+  assert.strictEqual(todo.project, "杂事");
+});
+
+it("never repeats a message already turned into a to-do", () => {
+  assert.strictEqual(make([{ messageId: "om_1", title: "a" }], ["om_1"]).length, 0);
+  assert.strictEqual(
+    make([
+      { messageId: "om_1", title: "a" },
+      { messageId: "om_1", title: "b" },
+    ]).length,
+    1,
+  );
+});
+
+it("reads the JSON block out of a reply", () => {
+  assert.deepStrictEqual(parseReply('好的\n```json\n[{"title":"x"}]\n```'), [{ title: "x" }]);
+  assert.strictEqual(parseReply("没有"), null);
+});
+
+it("keeps the bracketed name and bounds the fetch window", () => {
+  assert.strictEqual(shortName("geping wang (王格平)"), "王格平");
+  assert.strictEqual(shortName("王敏"), "王敏");
+  const now = new Date("2026-11-30T08:30:00Z");
+  assert.strictEqual(now.getTime() - windowStart(now, null).getTime(), 48 * 3_600_000);
+  assert.strictEqual(
+    now.getTime() - windowStart(now, "2026-11-01T00:00:00Z").getTime(),
+    72 * 3_600_000,
+  );
+});

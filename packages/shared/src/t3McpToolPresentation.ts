@@ -443,6 +443,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     ["Update", "Updating", "Updated", "personal memory"],
     "personal-memory",
   ),
+  today_goals: tool(["Use", "Using", "Used", "goals and principles"], "project-read"),
   project_memory_archive: tool(
     ["Archive", "Archiving", "Archived", "a project memory task"],
     "project-memory",

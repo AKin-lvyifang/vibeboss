@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, SunIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -247,7 +247,8 @@ type VibeBossNavTarget =
   | "/usage"
   | "/agents"
   | "/capabilities"
-  | "/knowledge";
+  | "/knowledge"
+  | "/today";
 
 /** VibeBoss destinations as labelled rows under the search box, like a desktop app's nav. */
 export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
@@ -256,6 +257,7 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
+    { to: "/today", label: gt("Today"), icon: <SunIcon /> },
     { to: "/settings/scheduled-tasks", label: gt("Scheduled tasks"), icon: <CalendarClockIcon /> },
     { to: "/agents", label: gt("Roles & rules"), icon: <BotIcon /> },
     { to: "/capabilities", label: gt("Skills, MCP & plugins"), icon: <BlocksIcon /> },

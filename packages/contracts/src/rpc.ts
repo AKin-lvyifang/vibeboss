@@ -58,6 +58,12 @@ import {
   VibeBossMemoryWriteInput,
 } from "./vibebossMemory.ts";
 import {
+  VibeBossTodayLogin,
+  VibeBossTodaySaveGoalsInput,
+  VibeBossTodayState,
+  VibeBossTodayUpdateInput,
+} from "./vibebossToday.ts";
+import {
   PeerLink,
   PeerLinkClientPairingInput,
   PeerLinkLinkPairingInput,
@@ -605,6 +611,12 @@ export const WS_METHODS = {
   vibebossMemoryTidy: "vibeboss.memory.tidy",
   vibebossPersonalMemoryGetState: "vibeboss.personalMemory.getState",
   vibebossPersonalMemoryRun: "vibeboss.personalMemory.run",
+  vibebossTodayGetState: "vibeboss.today.getState",
+  vibebossTodayUpdate: "vibeboss.today.update",
+  vibebossTodaySaveGoals: "vibeboss.today.saveGoals",
+  vibebossTodayExtract: "vibeboss.today.extract",
+  vibebossTodayLoginStart: "vibeboss.today.loginStart",
+  vibebossTodayLoginState: "vibeboss.today.loginState",
 
   providerUploadFeedback: "provider.uploadFeedback",
   providerMcpSignInStart: "provider.mcpSignIn.start",
@@ -2093,6 +2105,38 @@ const WsVibeBossPersonalMemoryRunRpc = Rpc.make(WS_METHODS.vibebossPersonalMemor
   success: VibeBossPersonalMemoryState,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
+const todayError = Schema.Union([VibeBossError, EnvironmentAuthorizationError]);
+const WsVibeBossTodayGetStateRpc = Rpc.make(WS_METHODS.vibebossTodayGetState, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayState,
+  error: todayError,
+});
+const WsVibeBossTodayUpdateRpc = Rpc.make(WS_METHODS.vibebossTodayUpdate, {
+  payload: VibeBossTodayUpdateInput,
+  success: VibeBossTodayState,
+  error: todayError,
+});
+const WsVibeBossTodaySaveGoalsRpc = Rpc.make(WS_METHODS.vibebossTodaySaveGoals, {
+  payload: VibeBossTodaySaveGoalsInput,
+  success: VibeBossTodayState,
+  error: todayError,
+});
+/** Starts an extraction in the background and answers at once with its progress. */
+const WsVibeBossTodayExtractRpc = Rpc.make(WS_METHODS.vibebossTodayExtract, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayState,
+  error: todayError,
+});
+const WsVibeBossTodayLoginStartRpc = Rpc.make(WS_METHODS.vibebossTodayLoginStart, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayLogin,
+  error: todayError,
+});
+const WsVibeBossTodayLoginStateRpc = Rpc.make(WS_METHODS.vibebossTodayLoginState, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayLogin,
+  error: todayError,
+});
 const WsVibeBossMemoryGetLogRpc = Rpc.make(WS_METHODS.vibebossMemoryGetLog, {
   payload: VibeBossMemoryProjectInput,
   success: VibeBossMemoryLog,
@@ -3033,6 +3077,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossMemoryTidyRpc,
   WsVibeBossPersonalMemoryGetStateRpc,
   WsVibeBossPersonalMemoryRunRpc,
+  WsVibeBossTodayGetStateRpc,
+  WsVibeBossTodayUpdateRpc,
+  WsVibeBossTodaySaveGoalsRpc,
+  WsVibeBossTodayExtractRpc,
+  WsVibeBossTodayLoginStartRpc,
+  WsVibeBossTodayLoginStateRpc,
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,

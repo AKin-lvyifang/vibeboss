@@ -140,6 +140,8 @@ import * as VibeBossMemory from "./vibeboss/ProjectMemory.ts";
 import * as VibeBossMemoryTidy from "./vibeboss/ProjectMemoryTidy.ts";
 import * as VibeBossPersonalMemory from "./vibeboss/PersonalMemory.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
+import * as VibeBossLarkAgent from "./vibeboss/today/LarkAgent.ts";
+import * as VibeBossToday from "./vibeboss/today/Today.ts";
 import { smallModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -2810,6 +2812,19 @@ export const layerWsRpc = (
               return yield* VibeBossPersonalMemory.start(input.mode, deps);
             }),
           ),
+        [WS_METHODS.vibebossTodayGetState]: () =>
+          withVibeBossServices(
+            VibeBossToday.touch().pipe(Effect.andThen(VibeBossToday.getState())),
+          ),
+        [WS_METHODS.vibebossTodayUpdate]: (input) =>
+          withVibeBossServices(VibeBossToday.update(input)),
+        [WS_METHODS.vibebossTodaySaveGoals]: (input) =>
+          withVibeBossServices(VibeBossToday.saveGoals(input.goals, "user")),
+        [WS_METHODS.vibebossTodayExtract]: () => withVibeBossServices(VibeBossToday.startExtract()),
+        [WS_METHODS.vibebossTodayLoginStart]: () =>
+          Effect.sync(() => VibeBossLarkAgent.startLogin()),
+        [WS_METHODS.vibebossTodayLoginState]: () =>
+          Effect.sync(() => VibeBossLarkAgent.loginState()),
         [WS_METHODS.vibebossSyncRules]: () =>
           withVibeBossServices(
             providerRegistry.getProviders.pipe(Effect.flatMap(VibeBoss.syncRules)),

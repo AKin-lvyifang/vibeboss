@@ -1,0 +1,458 @@
+import type {
+  EnvironmentId,
+  VibeBossTodayLogin,
+  VibeBossTodayState,
+  VibeBossTodayTodo,
+  VibeBossTodayTodoPatch,
+} from "@t3tools/contracts";
+import { T, useGT, Var } from "gt-react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleAlertIcon,
+  FlagIcon,
+  ListTodoIcon,
+  RefreshCwIcon,
+  TargetIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { isElectron } from "../../env";
+import { cn } from "../../lib/utils";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { vibeBossEnvironment } from "../../state/vibeboss";
+import { Button } from "../ui/button";
+import { SidebarInset } from "../ui/sidebar";
+import { Spinner } from "../ui/spinner";
+import { toastManager } from "../ui/toast";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { TodayGoals } from "./TodayGoals";
+import { TodayLoginDialog } from "./TodayLoginDialog";
+import { TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
+import { currentFocus, dueLabel, rolledOver, weekStart, weekView } from "./todayWeek";
+
+const POLL_MS = 3000;
+
+export function TodayPage() {
+  const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
+  const query = useEnvironmentQuery(
+    environmentId === null ? null : vibeBossEnvironment.today({ environmentId, input: {} }),
+  );
+  const state = query.data;
+  const { refresh } = query;
+  const running = state?.running ?? null;
+  const [goalsOpen, setGoalsOpen] = useState(false);
+  const [login, setLogin] = useState<VibeBossTodayLogin | null>(null);
+  const startLogin = useAtomCommand(vibeBossEnvironment.startTodayLogin);
+  const openLogin = async () => {
+    if (environmentId === null) return;
+    const result = await startLogin({ environmentId, input: {} });
+    if (result._tag === "Success") setLogin(result.value);
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server extracts in the background; poll until it ends
+  useEffect(() => {
+    if (running === null) return;
+    const timer = setInterval(refresh, POLL_MS);
+    return () => {
+      clearInterval(timer);
+      refresh();
+    };
+  }, [running, refresh]);
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <WorkspacePageHeader electron={isElectron} className="border-b">
+          <h1 className="flex-1 truncate font-medium text-sm">{gt("Today")}</h1>
+          <Button size="sm" variant="outline" onClick={() => setGoalsOpen(true)}>
+            <TargetIcon />
+            <T>Goals & principles</T>
+          </Button>
+        </WorkspacePageHeader>
+        {environmentId === null || state === undefined || state === null ? (
+          <div className="flex flex-1 items-center justify-center">
+            <Spinner />
+          </div>
+        ) : (
+          <TodayBody
+            environmentId={environmentId}
+            state={state}
+            refresh={refresh}
+            onOpenGoals={() => setGoalsOpen(true)}
+            onLogin={() => void openLogin()}
+          />
+        )}
+        {environmentId !== null && state !== undefined && state !== null ? (
+          <TodayGoals
+            open={goalsOpen}
+            environmentId={environmentId}
+            state={state}
+            onClose={() => setGoalsOpen(false)}
+            onSaved={refresh}
+          />
+        ) : null}
+      </div>
+      {environmentId !== null && login !== null ? (
+        <TodayLoginDialog
+          environmentId={environmentId}
+          initial={login}
+          onRefresh={() => void openLogin()}
+          onClose={() => setLogin(null)}
+          onSignedIn={refresh}
+        />
+      ) : null}
+    </SidebarInset>
+  );
+}
+
+function TodayBody(props: {
+  readonly environmentId: EnvironmentId;
+  readonly state: VibeBossTodayState;
+  readonly refresh: () => void;
+  readonly onOpenGoals: () => void;
+  readonly onLogin: () => void;
+}) {
+  const gt = useGT();
+  const weekdays = useWeekdays();
+  const { environmentId, state, refresh } = props;
+  const update = useAtomCommand(vibeBossEnvironment.updateToday);
+  const extract = useAtomCommand(vibeBossEnvironment.extractToday);
+  const [week, setWeek] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showSkipped, setShowSkipped] = useState(false);
+  const [showDone, setShowDone] = useState(false);
+  const [now] = useState(() => new Date());
+  const start = weekStart(now, week);
+  const view = weekView(state.todos, state.projects, start, now);
+  const selected = state.todos.find((todo) => todo.id === selectedId) ?? null;
+  const focus = currentFocus(state.goals);
+  const end = new Date(start.getTime() + 6 * 86_400_000);
+  const range = `${start.getMonth() + 1}-${start.getDate()} ~ ${end.getMonth() + 1}-${end.getDate()}`;
+
+  const patch = async (todo: VibeBossTodayTodo, next: VibeBossTodayTodoPatch) => {
+    await update({ environmentId, input: { id: todo.id, patch: next } });
+    refresh();
+  };
+
+  const toggleDone = async (todo: VibeBossTodayTodo) => {
+    const done = !todo.done;
+    await patch(todo, { done });
+    if (!done) return;
+    toastManager.add({
+      type: "success",
+      title: gt("Done: {title}", { title: todo.title }),
+      actionProps: { children: gt("Undo"), onClick: () => void patch(todo, { done: false }) },
+    });
+  };
+
+  const runExtract = async () => {
+    await extract({ environmentId, input: {} });
+    refresh();
+  };
+
+  const row = (todo: VibeBossTodayTodo) => (
+    <TodoRow
+      key={todo.id}
+      todo={todo}
+      selected={todo.id === selectedId}
+      now={now}
+      weekdays={weekdays}
+      onSelect={() => setSelectedId(todo.id === selectedId ? null : todo.id)}
+      onToggleDone={() => void toggleDone(todo)}
+      onToggleFlag={() => void patch(todo, { tier: todo.tier === "hi" ? "mid" : "hi" })}
+    />
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
+          {focus !== "" ? (
+            <button
+              type="button"
+              className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3 text-left hover:bg-accent/50"
+              onClick={props.onOpenGoals}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="font-medium text-sm">
+                  <T>Current focus</T>
+                </div>
+                <p className="mt-1 text-sm">{focus}</p>
+              </div>
+              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          ) : null}
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt("Previous week")}
+              onClick={() => setWeek(week - 1)}
+            >
+              <ChevronLeftIcon />
+            </Button>
+            <span className="font-medium text-sm">
+              {week === 0
+                ? gt("This week")
+                : week === -1
+                  ? gt("Last week")
+                  : week === 1
+                    ? gt("Next week")
+                    : ""}
+            </span>
+            <span className="ml-2 text-muted-foreground text-sm tabular-nums">{range}</span>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt("Next week")}
+              onClick={() => setWeek(week + 1)}
+            >
+              <ChevronRightIcon />
+            </Button>
+            <span className="flex-1" />
+            <ExtractStatus
+              state={state}
+              onExtract={() => void runExtract()}
+              onLogin={props.onLogin}
+            />
+          </div>
+          {state.lastRun !== null && state.lastRun.gaps.length > 0 ? (
+            <p className="flex items-start gap-2 text-muted-foreground text-xs">
+              <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              <span>
+                <T>
+                  Couldn't read: <Var>{state.lastRun.gaps.join("; ")}</Var>. Check these in Lark
+                  yourself.
+                </T>
+              </span>
+            </p>
+          ) : null}
+          {view.groups.length === 0 && view.skipped.length === 0 && view.done.length === 0 ? (
+            <EmptyWeek state={state} />
+          ) : null}
+          {view.groups.map((group) => {
+            const important = group.todos.filter((todo) => todo.tier === "hi").length;
+            return (
+              <section key={group.project} className="flex flex-col gap-2">
+                <h2 className="flex items-center gap-2 font-medium text-sm">
+                  {group.project}
+                  <span className="font-normal text-muted-foreground text-xs">
+                    {group.todos.length}
+                  </span>
+                  {important > 0 ? (
+                    <span className="flex items-center gap-0.5 font-normal text-warning text-xs">
+                      <FlagIcon className="size-3" />
+                      {important}
+                    </span>
+                  ) : null}
+                </h2>
+                <div className="overflow-hidden rounded-lg border bg-card">
+                  {group.todos.map(row)}
+                </div>
+              </section>
+            );
+          })}
+          {view.skipped.length > 0 ? (
+            <Fold
+              label={gt("Nothing to do")}
+              count={view.skipped.length}
+              open={showSkipped}
+              onToggle={() => setShowSkipped(!showSkipped)}
+            >
+              {view.skipped.map(row)}
+            </Fold>
+          ) : null}
+          {view.done.length > 0 ? (
+            <Fold
+              label={gt("Completed")}
+              count={view.done.length}
+              open={showDone}
+              onToggle={() => setShowDone(!showDone)}
+            >
+              {view.done.map(row)}
+            </Fold>
+          ) : null}
+        </div>
+      </div>
+      {selected !== null ? (
+        <TodayTodoDetail
+          key={selected.id}
+          todo={selected}
+          projects={state.projects}
+          now={now}
+          onPatch={(next) => void patch(selected, next)}
+          onClose={() => setSelectedId(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ExtractStatus(props: {
+  readonly state: VibeBossTodayState;
+  readonly onExtract: () => void;
+  readonly onLogin: () => void;
+}) {
+  const gt = useGT();
+  const { state } = props;
+  if (!state.agent.installed) return null;
+  if (state.running !== null) {
+    return (
+      <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
+        <Spinner className="size-3.5" />
+        {state.running.phase === "fetching"
+          ? gt("Reading Lark messages")
+          : gt("Sorting out to-dos")}
+      </span>
+    );
+  }
+  if (!state.agent.signedIn) {
+    return (
+      <Button size="sm" variant="ghost-muted" onClick={props.onLogin}>
+        <CircleAlertIcon className="text-warning" />
+        <T>豆包工作 is signed out</T>
+      </Button>
+    );
+  }
+  const last = state.lastRun;
+  const lastText =
+    last === null
+      ? gt("Every day at {time}", { time: state.dailyAt })
+      : last.error !== null
+        ? last.error
+        : gt("{count} new · {time}", {
+            count: last.added,
+            time: new Date(last.at).toLocaleString(undefined, {
+              month: "numeric",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          });
+  return (
+    <span className="flex items-center gap-2">
+      <span className={cn("text-xs", last?.error ? "text-destructive" : "text-muted-foreground")}>
+        {lastText}
+      </span>
+      <Button size="sm" variant="outline" onClick={props.onExtract}>
+        <RefreshCwIcon />
+        <T>Extract now</T>
+      </Button>
+    </span>
+  );
+}
+
+function EmptyWeek(props: { readonly state: VibeBossTodayState }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center text-muted-foreground text-sm">
+      <ListTodoIcon className="size-5" />
+      {props.state.agent.installed ? (
+        <T>
+          No to-dos this week. 豆包工作 reads your Lark chats every day and lists what needs you.
+        </T>
+      ) : (
+        <T>
+          Install 豆包工作 and sign in: it reads your Lark chats every day and lists what needs you.
+        </T>
+      )}
+    </div>
+  );
+}
+
+function Fold(props: {
+  readonly label: string;
+  readonly count: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-muted-foreground text-sm hover:bg-accent/50"
+        onClick={props.onToggle}
+      >
+        <ChevronRightIcon
+          className={cn("size-4 transition-transform", props.open && "rotate-90")}
+        />
+        <span className="flex-1">{props.label}</span>
+        <span className="text-xs tabular-nums">{props.count}</span>
+      </button>
+      {props.open ? <div className="border-t">{props.children}</div> : null}
+    </div>
+  );
+}
+
+function TodoRow(props: {
+  readonly todo: VibeBossTodayTodo;
+  readonly selected: boolean;
+  readonly now: Date;
+  readonly weekdays: ReadonlyArray<string>;
+  readonly onSelect: () => void;
+  readonly onToggleDone: () => void;
+  readonly onToggleFlag: () => void;
+}) {
+  const gt = useGT();
+  const { todo } = props;
+  const people = todo.people.slice(0, 2).join("、") + (todo.people.length > 2 ? " …" : "");
+  const rolled = rolledOver(todo, props.now);
+  return (
+    <div
+      className={cn(
+        "group flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0 hover:bg-accent/40",
+        props.selected && "bg-accent/60",
+      )}
+    >
+      <button
+        type="button"
+        aria-label={todo.done ? gt("Mark not done") : gt("Mark done")}
+        className={cn(
+          "size-4.5 shrink-0 rounded-full border-2 border-input hover:border-foreground",
+          todo.done && "border-success bg-success",
+        )}
+        onClick={props.onToggleDone}
+      />
+      <button
+        type="button"
+        className={cn(
+          "min-w-0 flex-1 truncate text-left text-sm",
+          todo.done && "text-muted-foreground line-through",
+        )}
+        onClick={props.onSelect}
+      >
+        {todo.title}
+      </button>
+      <span className="max-w-32 truncate text-muted-foreground text-xs">{people}</span>
+      <button
+        type="button"
+        aria-label={todo.tier === "hi" ? gt("Not important") : gt("Mark important")}
+        className={cn(
+          "grid size-6 place-items-center rounded-md hover:bg-accent",
+          todo.tier === "hi"
+            ? "text-warning"
+            : "text-muted-foreground opacity-0 group-hover:opacity-60",
+        )}
+        onClick={props.onToggleFlag}
+      >
+        <FlagIcon className="size-3.5" />
+      </button>
+      <span
+        className={cn(
+          "w-24 shrink-0 text-right text-xs tabular-nums",
+          rolled ? "text-warning" : "text-muted-foreground",
+        )}
+      >
+        {todo.due === null
+          ? ""
+          : rolled
+            ? gt("Was due {date}", { date: todo.due.date.slice(5) })
+            : dueLabel(todo.due, props.now, props.weekdays)}
+      </span>
+    </div>
+  );
+}
