@@ -31,7 +31,7 @@ export function TodayLoginDialog(props: {
     if (result._tag !== "Success") return;
     setPolled(result.value);
     if (result.value.phase !== "done") return;
-    toastManager.add({ type: "success", title: gt("豆包工作 is signed in") });
+    toastManager.add({ type: "success", title: gt("Doubao Work is signed in") });
     props.onSignedIn();
     props.onClose();
   });
@@ -49,7 +49,7 @@ export function TodayLoginDialog(props: {
           <DialogTitle>
             <span className="flex items-center gap-2">
               <DoubaoIcon className="size-5" />
-              <T>Sign in to 豆包工作</T>
+              <T>Sign in to Doubao Work</T>
             </span>
           </DialogTitle>
         </DialogHeader>

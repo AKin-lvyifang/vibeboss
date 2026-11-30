@@ -366,7 +366,7 @@ function ExtractStatus(props: {
     return (
       <Button size="sm" variant="ghost-muted" onClick={props.onLogin}>
         <CircleAlertIcon className="text-warning" />
-        <T>豆包工作 is signed out</T>
+        <T>Doubao Work is signed out</T>
       </Button>
     );
   }
@@ -406,7 +406,7 @@ function AddDoubaoButton() {
       variant="outline"
       render={<Link to="/settings/providers" search={{ add: "doubao" }} />}
     >
-      <T>Add 豆包工作 in providers</T>
+      <T>Add Doubao Work in providers</T>
     </Button>
   );
 }
@@ -418,16 +418,17 @@ function EmptyWeek(props: { readonly state: VibeBossTodayState }) {
       <ListTodoIcon className="size-5" />
       {agent.installed && !agent.added ? (
         <>
-          <T>To-dos come from your Lark chats, read by 豆包工作. Add it in providers first.</T>
+          <T>To-dos come from your Lark chats, read by Doubao Work. Add it in providers first.</T>
           <AddDoubaoButton />
         </>
       ) : agent.installed ? (
         <T>
-          No to-dos this week. 豆包工作 reads your Lark chats every day and lists what needs you.
+          No to-dos this week. Doubao Work reads your Lark chats every day and lists what needs you.
         </T>
       ) : (
         <T>
-          Install 豆包工作 and sign in: it reads your Lark chats every day and lists what needs you.
+          Install Doubao Work and sign in: it reads your Lark chats every day and lists what needs
+          you.
         </T>
       )}
     </div>

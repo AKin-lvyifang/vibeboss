@@ -319,7 +319,7 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   if (rawFacts === null) {
     const why = fetch.timedOut
       ? "读取飞书超时"
-      : LarkAgent.replyText(fetch.stdout) || "豆包工作没有运行取数脚本";
+      : LarkAgent.replyText(fetch.stdout) || "Doubao Work 没有运行取数脚本";
     return yield* new VibeBossError({ detail: why.slice(0, 200) });
   }
   const facts = (yield* decodeJson(rawFacts).pipe(
@@ -349,7 +349,7 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
     const drafts = parseReply(LarkAgent.replyText(judged.stdout));
     if (drafts === null) {
       return yield* new VibeBossError({
-        detail: judged.timedOut ? "整理待办超时" : "豆包工作的回复里没有待办清单",
+        detail: judged.timedOut ? "整理待办超时" : "Doubao Work 的回复里没有待办清单",
       });
     }
     const latest = yield* readStore();
@@ -378,13 +378,13 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
 export const startExtract = Effect.fn("Today.startExtract")(function* () {
   if (running !== null) return yield* getState();
   if (!(yield* providerAdded)) {
-    return yield* new VibeBossError({ detail: "先在「智能体提供方」里添加豆包工作" });
+    return yield* new VibeBossError({ detail: "先在「智能体提供方」里添加 Doubao Work" });
   }
   if (!LarkAgent.installed()) {
-    return yield* new VibeBossError({ detail: "这台电脑没有安装豆包工作" });
+    return yield* new VibeBossError({ detail: "这台电脑没有安装 Doubao Work" });
   }
   if (!(yield* Effect.promise(() => LarkAgent.signedIn(true)))) {
-    return yield* new VibeBossError({ detail: "豆包工作未登录" });
+    return yield* new VibeBossError({ detail: "Doubao Work 未登录" });
   }
   running = { phase: "fetching", startedAt: nowIso() };
   const context = yield* Effect.context<

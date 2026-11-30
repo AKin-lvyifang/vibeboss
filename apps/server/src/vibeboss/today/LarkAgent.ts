@@ -1,4 +1,4 @@
-// VibeBoss: the agent that holds the user's Lark identity (豆包工作 today). Lark's user identity
+// VibeBoss: the agent that holds the user's Lark identity (Doubao Work today). Lark's user identity
 // only works inside that agent, so VibeBoss runs its CLI directly: sign-in check, QR sign-in,
 // and one-shot prompts. The CLI reads piped stdin until EOF, so stdin is always closed or fed.
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - a plain child-process adapter: spawns the CLI, kills it on timeout, caches its sign-in briefly.
@@ -98,7 +98,7 @@ export const loginState = () => login;
 /** Starts a QR sign-in, or returns the one already waiting. */
 export function startLogin(): VibeBossTodayLogin {
   if (!installed()) {
-    login = { phase: "failed", qr: null, message: "这台电脑没有安装豆包工作" };
+    login = { phase: "failed", qr: null, message: "这台电脑没有安装 Doubao Work" };
     return login;
   }
   if (login.phase === "waiting" && loginChild !== null) return login;

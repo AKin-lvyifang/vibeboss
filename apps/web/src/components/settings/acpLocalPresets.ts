@@ -18,7 +18,7 @@ export interface AcpLocalPreset {
 export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
   {
     id: "doubao",
-    name: "豆包工作",
+    name: "Doubao Work",
     description: () => m(msg("Doubao CLI for your Lark calendar, tasks and docs")),
     website: "https://www.npmjs.com/package/@bytedance/doubao-cli",
     // Where the npm package installs its runtime; works whether or not `doubao` is on PATH.
