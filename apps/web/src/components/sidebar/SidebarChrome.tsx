@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon, SunIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -47,6 +47,7 @@ import { CalendarClockIcon } from "../animate-ui/icons/calendar-clock";
 import { ChartNoAxesColumnIcon } from "../animate-ui/icons/chart-no-axes-column";
 import { CircleAlertIcon } from "../animate-ui/icons/circle-alert";
 import { LibraryIcon } from "../animate-ui/icons/library";
+import { SunIcon } from "../animate-ui/icons/sun";
 import { RouteIcon } from "../animate-ui/icons/route";
 import { SettingsIcon } from "../animate-ui/icons/settings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
