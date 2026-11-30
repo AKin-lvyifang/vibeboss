@@ -5,6 +5,7 @@ VibeBoss 是基于 T3 Code 的分支，对外只叫 VibeBoss（界面里不出�
 - 先用 T3 已有的能力和规范（组件、设置、RPC、`delegate_task`、Boring sidebar 等），缺什么再加；不另起一套。
 - 新功能放新文件（`vibeboss/`、`VibeBoss*`），上游文件只加入口；要藏的上游功能用过滤，不删。这样合并上游时冲突少。
 - 合并上游后跑 `vp run vibeboss:rebrand`，再按改动总览各节的“上游注意”检查。保留 `LICENSE` 里 T3 的版权声明（MIT 要求）。
+- 用户能看到的地方严禁出现「T3 Code」（界面、翻译、系统权限弹窗、安装包说明）。新写的文案直接写 VibeBoss；提交前检查会跑 `vp run vibeboss:brand-check` 拦住漏网的；发版前用 `--artifact` 查安装包（见 docs/更新/2026-11-26-自动更新.md）。
 - 每轮改动登记在 `docs/更新/<日期>-<主题>.md`：需求、复用的 T3 能力、改了哪些文件、跟进上游时要注意什么。方案和评审放 `docs/claude建议/`。
 - 总览见 [docs/更新/2026-11-24-VibeBoss-M1魔改范围.md](docs/更新/2026-11-24-VibeBoss-M1魔改范围.md)。
 

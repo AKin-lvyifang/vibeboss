@@ -1,11 +1,18 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a one-shot rename script; sync Node APIs keep it small.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalProcess:off - a one-shot rename script; sync Node APIs keep it small.
 // VibeBoss: rewrites upstream "T3 Code" / "T3 <thing>" wording; idempotent, re-run after upstream merges.
 // Web components are skipped because gt keys hash their English source; translations carry that copy.
+// `--check` changes nothing and fails when any file still needs a rename (the commit hook runs it);
+// `--artifact <app.zip>` also fails when the packaged app's Info.plist (macOS permission prompts) says T3.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 const { readdirSync, readFileSync, statSync, writeFileSync } = NodeFS;
 const { join } = NodePath;
+
+const check = process.argv.includes("--check");
+const artifactIndex = process.argv.indexOf("--artifact");
+const artifact = artifactIndex === -1 ? undefined : process.argv[artifactIndex + 1];
 
 const roots = [
   "apps/server/src",
@@ -14,13 +21,28 @@ const roots = [
   "apps/mobile/src/i18n/translations",
   ...readdirSync("packages").map((name) => join("packages", name, "src")),
 ];
+// Packaging scripts write text users see (macOS permission prompts, app description). Only their
+// string literals are renamed, so comments about upstream and paths in tests stay as they are.
+const literalOnlyFiles = ["scripts/build-desktop-artifact.ts"];
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
 const rules: ReadonlyArray<readonly [RegExp, string]> = [
   [/T3 Code/g, "VibeBoss"],
   [/\bT3(?= (?!Connect\b|Chat\b)[A-Za-z一-鿿])/g, "VibeBoss"],
 ];
+const rename = (text: string) =>
+  rules.reduce((current, [pattern, value]) => current.replace(pattern, value), text);
+const renameLiterals = (text: string) =>
+  text.replace(/"(?:[^"\\\n]|\\.)*"/g, (literal) => literal.replace(/T3 Code/g, "VibeBoss"));
 
-let files = 0;
+const pending: string[] = [];
+const apply = (path: string, transform: (text: string) => string) => {
+  const before = readFileSync(path, "utf8");
+  const after = transform(before);
+  if (after === before) return;
+  pending.push(path);
+  if (!check) writeFileSync(path, after);
+};
+
 const walk = (dir: string) => {
   let entries: string[];
   try {
@@ -33,15 +55,34 @@ const walk = (dir: string) => {
     if (name === "node_modules" || name === "dist" || name === "triage") continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path);
-    else if (extensions.test(name)) {
-      const before = readFileSync(path, "utf8");
-      const after = rules.reduce((text, [pattern, value]) => text.replace(pattern, value), before);
-      if (after !== before) {
-        writeFileSync(path, after);
-        files++;
-      }
-    }
+    else if (extensions.test(name)) apply(path, rename);
   }
 };
 roots.forEach(walk);
-console.log(`vibeboss-rebrand: updated ${files} files`);
+literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
+
+let failed = false;
+if (check && pending.length > 0) {
+  console.error(
+    `vibeboss-rebrand: "T3 Code" wording in ${pending.length} files; run \`vp run vibeboss:rebrand\`:\n${pending.join("\n")}`,
+  );
+  failed = true;
+}
+if (artifact !== undefined) {
+  const plist = NodeChildProcess.execFileSync(
+    "unzip",
+    ["-p", artifact, "*.app/Contents/Info.plist"],
+    {
+      encoding: "utf8",
+    },
+  );
+  const lines = plist.split("\n").filter((line) => /T3 Code/.test(line));
+  if (lines.length > 0) {
+    console.error(`vibeboss-rebrand: the packaged Info.plist says T3 Code:\n${lines.join("\n")}`);
+    failed = true;
+  } else {
+    console.log("vibeboss-rebrand: packaged Info.plist is clean");
+  }
+}
+if (failed) process.exit(1);
+if (!check) console.log(`vibeboss-rebrand: updated ${pending.length} files`);
