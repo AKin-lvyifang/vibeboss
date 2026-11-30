@@ -55,6 +55,8 @@ describe("thread details items", () => {
       "repositories",
       "servers",
       "automations",
+      "team",
+      "deliverables",
     ]);
   });
 
