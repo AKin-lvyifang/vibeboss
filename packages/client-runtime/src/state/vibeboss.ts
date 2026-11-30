@@ -125,6 +125,31 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:personal-memory-run",
       tag: WS_METHODS.vibebossPersonalMemoryRun,
     }),
+    today: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today",
+      tag: WS_METHODS.vibebossTodayGetState,
+      staleTimeMs: 0,
+    }),
+    updateToday: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-update",
+      tag: WS_METHODS.vibebossTodayUpdate,
+    }),
+    saveTodayGoals: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-save-goals",
+      tag: WS_METHODS.vibebossTodaySaveGoals,
+    }),
+    extractToday: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-extract",
+      tag: WS_METHODS.vibebossTodayExtract,
+    }),
+    startTodayLogin: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-login-start",
+      tag: WS_METHODS.vibebossTodayLoginStart,
+    }),
+    todayLogin: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-login-state",
+      tag: WS_METHODS.vibebossTodayLoginState,
+    }),
     resolveNativeTranscript: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:resolve-native-transcript",
       tag: WS_METHODS.vibebossResolveNativeTranscript,

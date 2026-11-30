@@ -1,0 +1,357 @@
+// VibeBoss: the Today page. To-dos come from the user's Lark chats: the Lark agent runs a fixed
+// fetch script with its own identity, then judges the facts in a second, tool-free prompt.
+// Goals and principles are plain prose the user or any agent edits; the agent ranks by them.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - ids for to-dos; the fetch window and daily run use the machine's local clock and time zone.
+import * as NodeCrypto from "node:crypto";
+
+import {
+  VibeBossError,
+  type VibeBossTodayLastRun,
+  type VibeBossTodayRun,
+  type VibeBossTodayState,
+  VibeBossTodayTier,
+  VibeBossTodayTodo,
+  type VibeBossTodayUpdateInput,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import * as ServerConfig from "../../config.ts";
+import * as LarkAgent from "./LarkAgent.ts";
+import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
+import {
+  type Correction,
+  draftsToTodos,
+  type Facts,
+  gapLabels,
+  humanMessages,
+  judgePrompt,
+  knownMessageIds,
+  localDate,
+  localIso,
+  parseReply,
+  windowStart,
+} from "./TodayLogic.ts";
+
+const DAILY_AT = "08:30";
+const FETCH_TIMEOUT_MS = 8 * 60_000;
+const JUDGE_TIMEOUT_MS = 8 * 60_000;
+const CORRECTIONS_KEPT = 20;
+const DONE_KEPT_DAYS = 30;
+
+const DEFAULT_GOALS = `## 现在的重点
+
+
+## 长期方向
+
+
+## 我怎么判断轻重
+阻塞别人的事优先，哪怕不大。只抄送我的会和群消息，看纪要就行。团建、接龙这类行政事务不用做。
+`;
+
+const Store = Schema.Struct({
+  todos: Schema.Array(VibeBossTodayTodo),
+  projects: Schema.Array(Schema.String),
+  /** Chat name → project, learned when the user moves a to-do. */
+  projectRules: Schema.Record(Schema.String, Schema.String),
+  corrections: Schema.Array(
+    Schema.Struct({ title: Schema.String, chat: Schema.String, tier: VibeBossTodayTier }),
+  ),
+  lastRun: Schema.NullOr(
+    Schema.Struct({
+      at: Schema.String,
+      added: Schema.Number,
+      messages: Schema.Number,
+      gaps: Schema.Array(Schema.String),
+      error: Schema.NullOr(Schema.String),
+    }),
+  ),
+  lastSuccessAt: Schema.NullOr(Schema.String),
+  goalsUpdatedAt: Schema.NullOr(Schema.String),
+  goalsUpdatedBy: Schema.NullOr(Schema.String),
+});
+type Store = typeof Store.Type;
+const decodeStore = Schema.decodeUnknownOption(Schema.fromJsonString(Store));
+const encodeStore = Schema.encodeSync(Schema.fromJsonString(Store));
+const isVibeBossError = Schema.is(VibeBossError);
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+const EMPTY: Store = {
+  todos: [],
+  projects: [],
+  projectRules: {},
+  corrections: [],
+  lastRun: null,
+  lastSuccessAt: null,
+  goalsUpdatedAt: null,
+  goalsUpdatedBy: null,
+};
+
+const fail = (detail: string) => (cause: unknown) => new VibeBossError({ detail, cause });
+
+const files = Effect.gen(function* () {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  const dir = path.join(stateDir, "vibeboss", "today");
+  return {
+    dir,
+    store: path.join(dir, "today.json"),
+    goals: path.join(dir, "goals.md"),
+    work: path.join(dir, "work"),
+  };
+});
+
+const readText = Effect.fn("Today.readText")(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return null;
+  return yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => null));
+});
+
+const writeText = Effect.fn("Today.writeText")(function* (file: string, text: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs
+    .makeDirectory(path.dirname(file), { recursive: true })
+    .pipe(Effect.andThen(fs.writeFileString(file, text)), Effect.mapError(fail("保存待办失败")));
+});
+
+const readStore = Effect.fn("Today.readStore")(function* () {
+  const raw = yield* readText((yield* files).store);
+  if (raw === null) return EMPTY;
+  const decoded = decodeStore(raw);
+  return decoded._tag === "Some" ? decoded.value : EMPTY;
+});
+
+const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
+  const cutoff = Date.now() - DONE_KEPT_DAYS * 86_400_000;
+  const todos = store.todos.filter(
+    (todo) => !todo.done || todo.doneAt === undefined || Date.parse(todo.doneAt) > cutoff,
+  );
+  yield* writeText((yield* files).store, `${encodeStore({ ...store, todos })}\n`);
+});
+
+const readGoals = Effect.fn("Today.readGoals")(function* () {
+  return (yield* readText((yield* files).goals)) ?? DEFAULT_GOALS;
+});
+
+const nowIso = () => new Date().toISOString();
+
+let running: VibeBossTodayRun | null = null;
+
+export const getState = Effect.fn("Today.getState")(function* () {
+  const store = yield* readStore();
+  const signedIn = yield* Effect.promise(() => LarkAgent.signedIn());
+  return {
+    todos: store.todos,
+    projects: store.projects,
+    goals: yield* readGoals(),
+    goalsUpdatedAt: store.goalsUpdatedAt,
+    goalsUpdatedBy: store.goalsUpdatedBy,
+    running,
+    lastRun: store.lastRun as VibeBossTodayLastRun | null,
+    dailyAt: DAILY_AT,
+    agent: { installed: LarkAgent.installed(), signedIn },
+  } satisfies VibeBossTodayState;
+});
+
+export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayUpdateInput) {
+  const store = yield* readStore();
+  const todo = store.todos.find((item) => item.id === input.id);
+  if (todo === undefined) return yield* new VibeBossError({ detail: "这条待办已经不在了" });
+  const { patch } = input;
+  const project = patch.project?.trim();
+  const next: VibeBossTodayTodo = {
+    ...todo,
+    ...(patch.title === undefined ? {} : { title: patch.title.trim() || todo.title }),
+    ...(project ? { project } : {}),
+    ...(patch.tier === undefined ? {} : { tier: patch.tier }),
+    ...(patch.due === undefined ? {} : { due: patch.due }),
+    ...(patch.people === undefined
+      ? {}
+      : { people: [...new Set(patch.people.map((name) => name.trim()).filter(Boolean))] }),
+    ...(patch.done === undefined
+      ? {}
+      : patch.done
+        ? { done: true, doneAt: nowIso() }
+        : { done: false, doneAt: undefined }),
+  };
+  const learnsProject = project !== undefined && project !== todo.project && todo.chat !== "";
+  const correction: Correction | null =
+    patch.tier !== undefined && patch.tier !== todo.tier
+      ? { title: todo.title, chat: todo.chat, tier: patch.tier }
+      : null;
+  yield* writeStore({
+    ...store,
+    todos: store.todos.map((item) => (item.id === todo.id ? next : item)),
+    projects:
+      project && !store.projects.includes(project) ? [...store.projects, project] : store.projects,
+    projectRules: learnsProject
+      ? { ...store.projectRules, [todo.chat]: project }
+      : store.projectRules,
+    corrections:
+      correction === null
+        ? store.corrections
+        : [correction, ...store.corrections.filter((item) => item.title !== todo.title)].slice(
+            0,
+            CORRECTIONS_KEPT,
+          ),
+  });
+  return yield* getState();
+});
+
+/** Saves the goals text; `by` is "user" or the agent's conversation title. */
+export const saveGoals = Effect.fn("Today.saveGoals")(function* (goals: string, by: string) {
+  yield* writeText((yield* files).goals, goals.endsWith("\n") ? goals : `${goals}\n`);
+  const store = yield* readStore();
+  yield* writeStore({ ...store, goalsUpdatedAt: nowIso(), goalsUpdatedBy: by });
+  return yield* getState();
+});
+
+export const goalsText = readGoals;
+
+const runExtraction = Effect.fn("Today.runExtraction")(function* () {
+  const paths = yield* files;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const store = yield* readStore();
+  const now = new Date();
+  const start = localIso(windowStart(now, store.lastSuccessAt));
+  const end = localIso(now);
+  const script = path.join(paths.work, "fetch.py");
+  const factsFile = path.join(paths.work, "facts.json");
+  yield* writeText(script, LARK_FETCH_SCRIPT);
+  yield* fs.remove(factsFile).pipe(Effect.ignore);
+
+  const fetch = yield* Effect.promise(() =>
+    LarkAgent.run(
+      [
+        "-C",
+        paths.work,
+        "-p",
+        `在当前目录运行这条命令，不要做任何别的事，运行完只回复它输出的最后一行：python3 fetch.py '${start}' '${end}'`,
+        "--output-format",
+        "json",
+      ],
+      { timeoutMs: FETCH_TIMEOUT_MS, cwd: paths.work },
+    ),
+  );
+  const rawFacts = yield* readText(factsFile);
+  if (rawFacts === null) {
+    const why = fetch.timedOut
+      ? "读取飞书超时"
+      : LarkAgent.replyText(fetch.stdout) || "豆包工作没有运行取数脚本";
+    return yield* new VibeBossError({ detail: why.slice(0, 200) });
+  }
+  const facts = (yield* decodeJson(rawFacts).pipe(
+    Effect.mapError(fail("取到的飞书消息格式不对")),
+  )) as Facts;
+  const gaps = gapLabels(facts);
+  const humans = humanMessages(facts);
+
+  let added: Array<VibeBossTodayTodo> = [];
+  if (humans.length > 0) {
+    running = { phase: "judging", startedAt: running?.startedAt ?? nowIso() };
+    const prompt = judgePrompt({
+      facts,
+      goals: yield* readGoals(),
+      projects: store.projects,
+      projectRules: store.projectRules,
+      corrections: store.corrections,
+      today: localDate(now),
+    });
+    const judged = yield* Effect.promise(() =>
+      LarkAgent.run(["-C", paths.work, "-p", "-", "--output-format", "json"], {
+        timeoutMs: JUDGE_TIMEOUT_MS,
+        input: prompt,
+        cwd: paths.work,
+      }),
+    );
+    const drafts = parseReply(LarkAgent.replyText(judged.stdout));
+    if (drafts === null) {
+      return yield* new VibeBossError({
+        detail: judged.timedOut ? "整理待办超时" : "豆包工作的回复里没有待办清单",
+      });
+    }
+    const latest = yield* readStore();
+    added = draftsToTodos({
+      drafts,
+      facts,
+      known: knownMessageIds(latest.todos),
+      projectRules: latest.projectRules,
+      now: nowIso(),
+      newId: () => NodeCrypto.randomUUID(),
+    });
+  }
+  const latest = yield* readStore();
+  const projects = [...latest.projects];
+  for (const todo of added) if (!projects.includes(todo.project)) projects.push(todo.project);
+  yield* writeStore({
+    ...latest,
+    todos: [...added, ...latest.todos],
+    projects,
+    lastRun: { at: nowIso(), added: added.length, messages: humans.length, gaps, error: null },
+    lastSuccessAt: now.toISOString(),
+  });
+});
+
+/** Starts an extraction in the background; fails when one is running or the agent is signed out. */
+export const startExtract = Effect.fn("Today.startExtract")(function* () {
+  if (running !== null) return yield* getState();
+  if (!LarkAgent.installed()) {
+    return yield* new VibeBossError({ detail: "这台电脑没有安装豆包工作" });
+  }
+  if (!(yield* Effect.promise(() => LarkAgent.signedIn(true)))) {
+    return yield* new VibeBossError({ detail: "豆包工作未登录" });
+  }
+  running = { phase: "fetching", startedAt: nowIso() };
+  const context = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+  >();
+  yield* runExtraction().pipe(
+    Effect.catchCause((cause) =>
+      Effect.gen(function* () {
+        const reason = cause.reasons.find((item) => item._tag === "Fail");
+        const detail =
+          reason !== undefined && reason._tag === "Fail" && isVibeBossError(reason.error)
+            ? reason.error.detail
+            : "提取失败";
+        const store = yield* readStore();
+        yield* writeStore({
+          ...store,
+          lastRun: { at: nowIso(), added: 0, messages: 0, gaps: [], error: detail },
+        });
+        yield* Effect.logWarning("today extraction failed", { cause });
+      }).pipe(Effect.ignore),
+    ),
+    Effect.ensuring(Effect.sync(() => (running = null))),
+    Effect.provideContext(context),
+    Effect.forkDetach,
+  );
+  return yield* getState();
+});
+
+/**
+ * Whether the daily run is due: the user has opened Today before, the agent is signed in, and
+ * nothing ran since today's run time.
+ */
+export const extractDue = Effect.fn("Today.extractDue")(function* () {
+  if (running !== null || !LarkAgent.installed()) return false;
+  const raw = yield* readText((yield* files).store);
+  if (raw === null) return false;
+  const now = new Date();
+  const [hours, minutes] = DAILY_AT.split(":").map(Number);
+  const runAt = new Date(now);
+  runAt.setHours(hours ?? 8, minutes ?? 30, 0, 0);
+  if (now < runAt) return false;
+  const store = yield* readStore();
+  const last = store.lastRun === null ? 0 : Date.parse(store.lastRun.at);
+  if (last >= runAt.getTime()) return false;
+  return yield* Effect.promise(() => LarkAgent.signedIn(true));
+});
+
+/** Marks Today as in use, so the daily run starts. */
+export const touch = Effect.fn("Today.touch")(function* () {
+  if ((yield* readText((yield* files).store)) === null) yield* writeStore(EMPTY);
+});

@@ -1,0 +1,224 @@
+// VibeBoss: the deterministic half of the Today extraction. The fetch gives facts, the agent
+// judges; this file builds the judging prompt, checks every message id the agent cites against the
+// facts, copies facts onto the to-do, and merges without duplicates or overwriting user edits.
+// @effect-diagnostics globalDate:off - local-time formatting for lark-cli, which wants the machine's offset.
+import type {
+  VibeBossTodayMessage,
+  VibeBossTodayTier,
+  VibeBossTodayTodo,
+} from "@t3tools/contracts";
+
+export interface FactMessage {
+  readonly id: string;
+  readonly chatId: string;
+  readonly chat: string;
+  readonly chatType: string;
+  readonly sender: string;
+  readonly senderType: string;
+  readonly at: string;
+  readonly text: string;
+  readonly link: string;
+  readonly deleted?: boolean;
+  readonly pinned?: boolean;
+  readonly at_me?: boolean;
+  readonly p2p?: boolean;
+}
+
+export interface Facts {
+  readonly messages: ReadonlyArray<FactMessage>;
+  readonly gaps: ReadonlyArray<{
+    readonly scope: string;
+    readonly chat?: string;
+    readonly error: string;
+  }>;
+}
+
+/** A tier the user set by hand, shown to the agent as an example. */
+export interface Correction {
+  readonly title: string;
+  readonly chat: string;
+  readonly tier: VibeBossTodayTier;
+}
+
+const DEFAULT_TIME = "18:00";
+const PROMPT_TEXT_MAX = 600;
+const TIERS = new Set(["hi", "mid", "lo"]);
+
+/** Messages people wrote; bots and system notices only add noise. */
+export const humanMessages = (facts: Facts) =>
+  facts.messages.filter((message) => message.senderType === "user" && message.deleted !== true);
+
+export const gapLabels = (facts: Facts) =>
+  facts.gaps.map((gap) => (gap.chat ? `${gap.chat}：${gap.error}` : `${gap.scope}：${gap.error}`));
+
+/** Lark display names look like "Laughing YU (余磊)"; keep the name in brackets when there is one. */
+export const shortName = (name: string) =>
+  name.match(/[（(]([^()（）]+)[)）]\s*$/)?.[1]?.trim() ?? name.trim();
+
+export function judgePrompt(input: {
+  readonly facts: Facts;
+  readonly goals: string;
+  readonly projects: ReadonlyArray<string>;
+  readonly projectRules: Readonly<Record<string, string>>;
+  readonly corrections: ReadonlyArray<Correction>;
+  readonly today: string;
+}): string {
+  const lines = humanMessages(input.facts).map((message) => {
+    const tags = (["pinned", "at_me", "p2p"] as const).filter((key) => message[key] === true);
+    const text = message.text.replace(/\s+/g, " ").slice(0, PROMPT_TEXT_MAX);
+    return `[${message.id}] ${message.at} 〔${message.chat}〕${message.sender}（${tags.join(",")}）：${text}`;
+  });
+  const rules = Object.entries(input.projectRules).map(
+    ([chat, project]) => `- 〔${chat}〕里的事归入「${project}」`,
+  );
+  const corrections = input.corrections.map(
+    (item) =>
+      `- 〔${item.chat}〕「${item.title}」：${{ hi: "重要", mid: "普通", lo: "不用做" }[item.tier]}`,
+  );
+  return [
+    "你是用户的工作管家。下面是用户飞书里最近的消息，只有事实。找出需要用户本人动手的事，整理成待办。不要运行任何工具。",
+    `今天是 ${input.today}。`,
+    "",
+    "【用户的目标与原则】",
+    input.goals.trim() || "（暂无）",
+    "",
+    `【已有项目】${input.projects.join("、") || "（暂无）"}。优先归入已有项目，确实不属于任何一个时再新建，名字要短。`,
+    ...(rules.length > 0 ? ["用户定过的归属：", ...rules] : []),
+    ...(corrections.length > 0 ? ["", "【用户改过的轻重，照这个口径判断】", ...corrections] : []),
+    "",
+    "【消息】每行：[消息编号] 时间 〔会话〕发送人（来源）：内容",
+    ...lines,
+    "",
+    "【输出】只输出一个 JSON 代码块，不要别的文字：",
+    "```json",
+    '[{"messageId":"上面出现过的消息编号，选最能代表这件事的一条","relatedMessageIds":["同一件事的其他消息编号"],"title":"一句话动作，20 字内","project":"项目名","tier":"hi|mid|lo","due":{"date":"YYYY-MM-DD","time":"HH:MM 或 null"} 或 null,"people":["和这件事有关的人，只写名字"],"why":"为什么是这个轻重，一句话","background":"来龙去脉，2 到 3 句","asks":["要用户做的具体事"],"waiting":"谁在等、什么时候要"}]',
+    "```",
+    "tier：hi＝重要（要用户亲自推进、给结论，或有人在等他），mid＝普通（要做但常规），lo＝不用做（只是知会）。同一件事只出一条。没有待办就输出 []。",
+  ].join("\n");
+}
+
+interface Draft {
+  readonly messageId?: unknown;
+  readonly relatedMessageIds?: unknown;
+  readonly title?: unknown;
+  readonly project?: unknown;
+  readonly tier?: unknown;
+  readonly due?: unknown;
+  readonly people?: unknown;
+  readonly why?: unknown;
+  readonly background?: unknown;
+  readonly asks?: unknown;
+  readonly waiting?: unknown;
+}
+
+const str = (value: unknown, max = 400) =>
+  typeof value === "string" ? value.trim().slice(0, max) : "";
+const strings = (value: unknown, max: number) =>
+  Array.isArray(value)
+    ? value
+        .map((item) => str(item, 200))
+        .filter((item) => item !== "")
+        .slice(0, max)
+    : [];
+
+/** The JSON array in the agent's reply, from a ```json block or the first bracket on. */
+export function parseReply(text: string): ReadonlyArray<Draft> | null {
+  const block = text.match(/```(?:json)?\s*([\s\S]*?)```/)?.[1] ?? text.slice(text.indexOf("["));
+  try {
+    const parsed: unknown = JSON.parse(block.trim());
+    return Array.isArray(parsed) ? (parsed as Array<Draft>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function due(value: unknown): VibeBossTodayTodo["due"] {
+  if (value === null || typeof value !== "object") return null;
+  const { date, time } = value as { date?: unknown; time?: unknown };
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return {
+    date,
+    time: typeof time === "string" && /^\d{2}:\d{2}$/.test(time) ? time : DEFAULT_TIME,
+  };
+}
+
+const toMessage = (fact: FactMessage): VibeBossTodayMessage => ({
+  id: fact.id,
+  chat: fact.chat,
+  sender: shortName(fact.sender),
+  at: fact.at,
+  text: fact.text,
+  link: fact.link,
+});
+
+/**
+ * Turns the agent's drafts into to-dos. A draft citing a message the fetch did not return is
+ * dropped, so every id, sender, time and link comes from the facts.
+ */
+export function draftsToTodos(input: {
+  readonly drafts: ReadonlyArray<Draft>;
+  readonly facts: Facts;
+  readonly known: ReadonlySet<string>;
+  readonly projectRules: Readonly<Record<string, string>>;
+  readonly now: string;
+  readonly newId: () => string;
+}): Array<VibeBossTodayTodo> {
+  const byId = new Map(input.facts.messages.map((message) => [message.id, message]));
+  const taken = new Set(input.known);
+  const todos: Array<VibeBossTodayTodo> = [];
+  for (const draft of input.drafts) {
+    const main = byId.get(str(draft.messageId));
+    const title = str(draft.title, 60);
+    if (main === undefined || title === "" || taken.has(main.id)) continue;
+    const related = strings(draft.relatedMessageIds, 8)
+      .map((id) => byId.get(id))
+      .filter((fact): fact is FactMessage => fact !== undefined && fact.id !== main.id);
+    const messages = [main, ...related].toSorted((a, b) => a.at.localeCompare(b.at));
+    messages.forEach((message) => taken.add(message.id));
+    const tier = str(draft.tier);
+    todos.push({
+      id: input.newId(),
+      title,
+      project: input.projectRules[main.chat] ?? (str(draft.project, 20) || "杂事"),
+      tier: TIERS.has(tier) ? (tier as VibeBossTodayTier) : "mid",
+      due: due(draft.due),
+      people: [...new Set(strings(draft.people, 6).map(shortName))],
+      done: false,
+      createdAt: input.now,
+      source: "lark",
+      why: str(draft.why, 200),
+      background: str(draft.background, 600),
+      asks: strings(draft.asks, 6),
+      waiting: str(draft.waiting, 200),
+      chat: main.chat,
+      messages: messages.map(toMessage),
+    });
+  }
+  return todos;
+}
+
+/** Message ids already turned into to-dos, done or not, so a later run never repeats them. */
+export const knownMessageIds = (todos: ReadonlyArray<VibeBossTodayTodo>) =>
+  new Set(todos.flatMap((todo) => todo.messages.map((message) => message.id)));
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** A local ISO time with its UTC offset, as lark-cli expects. */
+export function localIso(date: Date): string {
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+export const localDate = (date: Date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+const HOUR = 3_600_000;
+
+/** From the last successful run (with a small overlap), at most 72 hours back, 48 hours the first time. */
+export function windowStart(now: Date, lastSuccessAt: string | null): Date {
+  const last = lastSuccessAt === null ? Number.NaN : Date.parse(lastSuccessAt);
+  const from = Number.isNaN(last) ? now.getTime() - 48 * HOUR : last - HOUR / 6;
+  return new Date(Math.max(from, now.getTime() - 72 * HOUR));
+}
