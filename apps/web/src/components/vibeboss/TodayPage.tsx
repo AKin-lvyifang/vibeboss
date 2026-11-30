@@ -27,9 +27,11 @@ import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { TodayGoals } from "./TodayGoals";
 import { TodayLoginDialog } from "./TodayLoginDialog";
+import { TodayMeetings } from "./TodayMeetings";
 import { TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
 import { currentFocus, dueLabel, rolledOver, weekStart, weekView } from "./todayWeek";
 
@@ -45,6 +47,9 @@ export function TodayPage() {
   const { refresh } = query;
   const running = state?.running ?? null;
   const [goalsOpen, setGoalsOpen] = useState(false);
+  const [tab, setTab] = useState<"meetings" | "todos">("meetings");
+  const [now] = useState(() => new Date());
+  const openTodos = state?.todos.filter((todo) => !todo.done && todo.tier !== "lo").length ?? 0;
   const [login, setLogin] = useState<VibeBossTodayLogin | null>(null);
   const startLogin = useAtomCommand(vibeBossEnvironment.startTodayLogin);
   const openLogin = async () => {
@@ -67,7 +72,26 @@ export function TodayPage() {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <WorkspacePageHeader electron={isElectron} className="border-b">
-          <h1 className="flex-1 truncate font-medium text-sm">{gt("Today")}</h1>
+          <h1 className="truncate font-medium text-sm">{gt("Today")}</h1>
+          <ToggleGroup
+            aria-label={gt("Today")}
+            className="ml-3"
+            value={[tab]}
+            onValueChange={(next) => {
+              if (next[0] === "meetings" || next[0] === "todos") setTab(next[0]);
+            }}
+          >
+            <Toggle value="meetings">
+              <T>Meetings</T>
+            </Toggle>
+            <Toggle value="todos">
+              <T>To-dos</T>
+              {openTodos > 0 ? (
+                <span className="text-muted-foreground tabular-nums">{openTodos}</span>
+              ) : null}
+            </Toggle>
+          </ToggleGroup>
+          <span className="flex-1" />
           <Button size="sm" variant="outline" onClick={() => setGoalsOpen(true)}>
             <TargetIcon />
             <T>Goals & principles</T>
@@ -77,6 +101,8 @@ export function TodayPage() {
           <div className="flex flex-1 items-center justify-center">
             <Spinner />
           </div>
+        ) : tab === "meetings" ? (
+          <TodayMeetings environmentId={environmentId} now={now} />
         ) : (
           <TodayBody
             environmentId={environmentId}

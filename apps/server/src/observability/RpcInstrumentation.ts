@@ -257,6 +257,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossTodayExtract]: "server",
   [WS_METHODS.vibebossTodayLoginStart]: "server",
   [WS_METHODS.vibebossTodayLoginState]: "server",
+  [WS_METHODS.vibebossTodayMeetings]: "server",
+  [WS_METHODS.vibebossTodaySetMeetingTier]: "server",
   [WS_METHODS.mcpAppsToolInfo]: "provider",
   [WS_METHODS.mcpAppsUpdateModelContext]: "provider",
   [WS_METHODS.mcpAppsReadResource]: "provider",
