@@ -18,7 +18,8 @@ export function isSidebarUtilityPage(pathname: string) {
     pathname === "/agents" ||
     pathname === "/rules" ||
     pathname === "/capabilities" ||
-    pathname === "/knowledge"
+    pathname === "/knowledge" ||
+    pathname === "/today"
   );
 }
 
