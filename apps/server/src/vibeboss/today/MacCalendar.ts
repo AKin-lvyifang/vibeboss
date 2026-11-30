@@ -84,3 +84,15 @@ export const events = (from: string, to: string) =>
 export const reminders = () => run<Array<MacReminder>>(["reminders"]);
 export const completeReminder = (id: string, done: boolean) =>
   run<{ ok: boolean }>(["complete", id, String(done)]);
+
+const PRIVACY_URLS = {
+  calendars: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars",
+  reminders: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders",
+} as const;
+
+/** Opens the macOS privacy pane where VibeBoss already appears with a switch to turn on. */
+export function openPrivacy(pane: keyof typeof PRIVACY_URLS): Promise<void> {
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile("open", [PRIVACY_URLS[pane]], () => resolve());
+  });
+}

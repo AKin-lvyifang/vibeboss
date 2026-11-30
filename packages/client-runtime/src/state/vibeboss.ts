@@ -155,6 +155,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:today-meeting-tier",
       tag: WS_METHODS.vibebossTodaySetMeetingTier,
     }),
+    openTodayPrivacy: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-open-privacy",
+      tag: WS_METHODS.vibebossTodayOpenPrivacy,
+    }),
     todayLogin: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:today-login-state",
       tag: WS_METHODS.vibebossTodayLoginState,

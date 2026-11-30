@@ -84,6 +84,8 @@ export const VibeBossTodayState = Schema.Struct({
   /** Daily extraction time, "HH:MM". */
   dailyAt: Schema.String,
   agent: VibeBossTodayAgent,
+  /** Whether the Mac's reminders could be read; "denied" until the user allows access. */
+  reminders: Schema.Literals(["ok", "denied", "unavailable"]),
 });
 export type VibeBossTodayState = typeof VibeBossTodayState.Type;
 
@@ -153,3 +155,9 @@ export const VibeBossTodayMeetingTierInput = Schema.Struct({
   tier: VibeBossTodayTier,
 });
 export type VibeBossTodayMeetingTierInput = typeof VibeBossTodayMeetingTierInput.Type;
+
+/** A macOS privacy pane VibeBoss opens so the user can allow access. */
+export const VibeBossTodayPrivacyInput = Schema.Struct({
+  pane: Schema.Literals(["calendars", "reminders"]),
+});
+export type VibeBossTodayPrivacyInput = typeof VibeBossTodayPrivacyInput.Type;

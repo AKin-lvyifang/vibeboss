@@ -153,12 +153,15 @@ let running: VibeBossTodayRun | null = null;
 
 const REMINDER_SYNC_MS = 30_000;
 let reminderSyncedAt = 0;
+let remindersStatus: "ok" | "denied" | "unavailable" = "unavailable";
 
 /** Pulls the Mac's reminders into the to-do list, at most every 30 seconds. */
 const syncMacReminders = Effect.fn("Today.syncMacReminders")(function* () {
-  if (Date.now() - reminderSyncedAt < REMINDER_SYNC_MS) return;
+  // Until access is allowed, check on every read so the page notices the switch right away.
+  if (remindersStatus === "ok" && Date.now() - reminderSyncedAt < REMINDER_SYNC_MS) return;
   reminderSyncedAt = Date.now();
   const result = yield* Effect.promise(() => MacCalendar.reminders());
+  remindersStatus = result.status;
   if (result.status !== "ok") return;
   const store = yield* readStore();
   const synced = syncReminders({
@@ -209,6 +212,7 @@ export const getState = Effect.fn("Today.getState")(function* () {
     lastRun: store.lastRun as VibeBossTodayLastRun | null,
     dailyAt: DAILY_AT,
     agent: { installed: LarkAgent.installed(), signedIn },
+    reminders: remindersStatus,
   } satisfies VibeBossTodayState;
 });
 
@@ -418,4 +422,13 @@ export const extractDue = Effect.fn("Today.extractDue")(function* () {
 /** Marks Today as in use, so the daily run starts. */
 export const touch = Effect.fn("Today.touch")(function* () {
   if ((yield* readText((yield* files).store)) === null) yield* writeStore(EMPTY);
+});
+
+/** Opens the privacy pane, then checks again on the next read. */
+export const openPrivacy = Effect.fn("Today.openPrivacy")(function* (
+  pane: "calendars" | "reminders",
+) {
+  yield* Effect.promise(() => MacCalendar.openPrivacy(pane));
+  reminderSyncedAt = 0;
+  return {};
 });

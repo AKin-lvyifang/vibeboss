@@ -23,6 +23,7 @@ import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { TodayMacAccess } from "./TodayMacAccess";
 import { useWeekdays } from "./TodayTodoDetail";
 import { isoDate, weekStart } from "./todayWeek";
 
@@ -121,19 +122,16 @@ export function TodayMeetings(props: {
             <div className="flex justify-center py-12">
               <Spinner />
             </div>
+          ) : result.status === "denied" ? (
+            <TodayMacAccess
+              environmentId={environmentId}
+              pane="calendars"
+              onRecheck={query.refresh}
+            />
           ) : result.status !== "ok" ? (
             <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center text-muted-foreground text-sm">
               <CalendarXIcon className="size-5" />
-              {result.status === "denied" ? (
-                <T>
-                  VibeBoss can't read your calendar yet. Allow it in System Settings › Privacy &
-                  Security › Calendars, then come back.
-                </T>
-              ) : (
-                <T>
-                  Meetings come from the Mac's Calendar app, so they show in the Mac desktop app.
-                </T>
-              )}
+              <T>Meetings come from the Mac's Calendar app, so they show in the Mac desktop app.</T>
             </div>
           ) : mode === "day" ? (
             <DayList

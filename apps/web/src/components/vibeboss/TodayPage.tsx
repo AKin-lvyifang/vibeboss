@@ -31,6 +31,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { TodayGoals } from "./TodayGoals";
 import { TodayLoginDialog } from "./TodayLoginDialog";
+import { TodayMacAccess } from "./TodayMacAccess";
 import { TodayMeetings } from "./TodayMeetings";
 import { TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
 import { currentFocus, dueLabel, rolledOver, weekStart, weekView } from "./todayWeek";
@@ -246,6 +247,14 @@ function TodayBody(props: {
               onLogin={props.onLogin}
             />
           </div>
+          {state.reminders === "denied" ? (
+            <TodayMacAccess
+              environmentId={environmentId}
+              pane="reminders"
+              compact
+              onRecheck={refresh}
+            />
+          ) : null}
           {state.lastRun !== null && state.lastRun.gaps.length > 0 ? (
             <p className="flex items-start gap-2 text-muted-foreground text-xs">
               <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />

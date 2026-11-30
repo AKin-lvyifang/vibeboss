@@ -62,6 +62,7 @@ import {
   VibeBossTodayMeetings,
   VibeBossTodayMeetingsInput,
   VibeBossTodayMeetingTierInput,
+  VibeBossTodayPrivacyInput,
   VibeBossTodaySaveGoalsInput,
   VibeBossTodayState,
   VibeBossTodayUpdateInput,
@@ -622,6 +623,7 @@ export const WS_METHODS = {
   vibebossTodayLoginState: "vibeboss.today.loginState",
   vibebossTodayMeetings: "vibeboss.today.meetings",
   vibebossTodaySetMeetingTier: "vibeboss.today.setMeetingTier",
+  vibebossTodayOpenPrivacy: "vibeboss.today.openPrivacy",
 
   providerUploadFeedback: "provider.uploadFeedback",
   providerMcpSignInStart: "provider.mcpSignIn.start",
@@ -2152,6 +2154,11 @@ const WsVibeBossTodaySetMeetingTierRpc = Rpc.make(WS_METHODS.vibebossTodaySetMee
   success: Schema.Struct({}),
   error: todayError,
 });
+const WsVibeBossTodayOpenPrivacyRpc = Rpc.make(WS_METHODS.vibebossTodayOpenPrivacy, {
+  payload: VibeBossTodayPrivacyInput,
+  success: Schema.Struct({}),
+  error: todayError,
+});
 const WsVibeBossMemoryGetLogRpc = Rpc.make(WS_METHODS.vibebossMemoryGetLog, {
   payload: VibeBossMemoryProjectInput,
   success: VibeBossMemoryLog,
@@ -3100,6 +3107,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayLoginStateRpc,
   WsVibeBossTodayMeetingsRpc,
   WsVibeBossTodaySetMeetingTierRpc,
+  WsVibeBossTodayOpenPrivacyRpc,
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
