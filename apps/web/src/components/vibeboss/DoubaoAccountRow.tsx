@@ -54,14 +54,17 @@ export function DoubaoAccountRow(props: {
           </span>
         }
         control={
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={signedIn === null}
-            onClick={() => void openLogin()}
-          >
-            {signedIn ? gt("Change account") : gt("Sign in")}
-          </Button>
+          // `doubao auth login` exits at once while signed in, so there is no account switch here.
+          signedIn ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={signedIn === null}
+              onClick={() => void openLogin()}
+            >
+              {gt("Sign in")}
+            </Button>
+          )
         }
       />
       {login !== null ? (
