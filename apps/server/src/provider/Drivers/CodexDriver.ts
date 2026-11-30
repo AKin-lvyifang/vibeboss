@@ -1,5 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
-import { CodexSettings, ProviderDriverKind } from "@t3tools/contracts";
+import { CodexSettings, ProviderDriverKind, ProviderSetupError } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Signature from "effect/crypto/Signature";
@@ -41,6 +41,7 @@ import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { makeTerminalAuth } from "../../vibeboss/TerminalAuth.ts";
+import * as ProcessRunner from "../../processRunner.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
@@ -439,17 +440,48 @@ export const CodexDriver: ProviderDriver<
       );
     }
     // The auth.json watcher above refreshes the status once the login writes it.
+    const authEnv = effectiveConfig.homePath
+      ? { ...processEnv, CODEX_HOME: effectiveConfig.homePath }
+      : processEnv;
+    const processRunner = yield* ProcessRunner.make().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
     const auth = yield* makeTerminalAuth({
       instanceId,
       agent: "Codex",
       loginArgs: ["login"],
       logoutArgs: ["logout"],
       binaryPath: effectiveConfig.binaryPath,
-      env: effectiveConfig.homePath
-        ? { ...processEnv, CODEX_HOME: effectiveConfig.homePath }
-        : processEnv,
+      env: authEnv,
       cwd: yield* HostProcess.HomeDirectory,
       onCredentialsChanged: snapshot.refresh.pipe(Effect.ignore),
+      apiKey: {
+        terminalMethodName: "ChatGPT",
+        fieldLabel: "OpenAI API key",
+        // The key goes through stdin so it never appears in process arguments.
+        login: (apiKey) =>
+          processRunner
+            .run({
+              command: effectiveConfig.binaryPath,
+              args: ["login", "--with-api-key"],
+              env: authEnv,
+              stdin: apiKey,
+              timeout: "30 seconds",
+            })
+            .pipe(
+              Effect.flatMap((result) =>
+                result.code === 0 ? Effect.void : Effect.fail(result.stderr),
+              ),
+              Effect.mapError(
+                () =>
+                  new ProviderSetupError({
+                    instanceId,
+                    operation: "respond",
+                    detail: "Codex could not save the API key.",
+                  }),
+              ),
+            ),
+      },
     });
     return {
       instanceId,

@@ -5,7 +5,22 @@ import {
   resolveAcpRegistryWizardNavigation,
   resolveWizardNavigation,
   updateProviderIdentityDraft,
+  withPrivateCodexLogin,
 } from "./AddProviderInstanceDialog.logic";
+
+describe("withPrivateCodexLogin", () => {
+  it("gives an added Codex instance its own login home", () => {
+    expect(withPrivateCodexLogin("codex_api", { setupMode: "existing" })).toEqual({
+      setupMode: "existing",
+      shadowHomePath: "~/.codex-t3/codex_api",
+    });
+  });
+
+  it("keeps a home the user chose", () => {
+    const config = { setupMode: "existing", homePath: "~/work-codex" };
+    expect(withPrivateCodexLogin("codex_api", config)).toBe(config);
+  });
+});
 
 describe("resolveWizardNavigation", () => {
   const invalidId = { instanceIdError: "Instance ID is required." };

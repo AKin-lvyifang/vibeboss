@@ -166,7 +166,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
         driver: "codex",
         enabled: true,
         displayName: "Codex",
-        config: { setupMode: "existing" },
+        config: { setupMode: "existing", shadowHomePath: "~/.codex-t3/codex_3" },
       },
     });
   });

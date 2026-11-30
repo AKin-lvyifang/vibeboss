@@ -122,3 +122,17 @@ export function resolveAcpRegistryWizardNavigation(
     prerequisite: { step: 0, error: validation.selectionError },
   });
 }
+
+/**
+ * VibeBoss: an added Codex instance keeps its own login (shadow home) unless a home was chosen,
+ * so signing it in, e.g. with an API key, never replaces the login other Codex instances use.
+ */
+export function withPrivateCodexLogin(
+  instanceId: string,
+  config: Record<string, unknown>,
+): Record<string, unknown> {
+  const filled = (key: string) =>
+    typeof config[key] === "string" && (config[key] as string).trim().length > 0;
+  if (filled("homePath") || filled("shadowHomePath")) return config;
+  return { ...config, shadowHomePath: `~/.codex-t3/${instanceId}` };
+}
