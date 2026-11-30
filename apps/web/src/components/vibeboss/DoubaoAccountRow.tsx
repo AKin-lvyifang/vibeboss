@@ -2,6 +2,7 @@ import type { EnvironmentId, ProviderInstanceConfig, VibeBossTodayLogin } from "
 import { useGT } from "gt-react";
 import { useState } from "react";
 
+import { ensureLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
@@ -21,7 +22,7 @@ export function isDoubaoInstance(instance: Pick<ProviderInstanceConfig, "driver"
   );
 }
 
-/** The provider settings Account row for Doubao Work: shows its sign-in and opens the QR login. */
+/** The provider settings Account row for Doubao Work: shows its sign-in, opens the QR login, signs out. */
 export function DoubaoAccountRow(props: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
@@ -31,6 +32,8 @@ export function DoubaoAccountRow(props: {
     vibeBossEnvironment.todayLoginStatus({ environmentId: props.environmentId, input: {} }),
   );
   const start = useAtomCommand(vibeBossEnvironment.startTodayLogin);
+  const logout = useAtomCommand(vibeBossEnvironment.logoutToday);
+  const [signingOut, setSigningOut] = useState(false);
   const [login, setLogin] = useState<VibeBossTodayLogin | null>(null);
 
   const signedIn = query.data?.signedIn ?? (query.error ? false : null);
@@ -38,6 +41,17 @@ export function DoubaoAccountRow(props: {
   const openLogin = async () => {
     const result = await start({ environmentId: props.environmentId, input: {} });
     if (result._tag === "Success") setLogin(result.value);
+  };
+
+  const signOut = async () => {
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      gt("Sign out of Doubao Work? Today stops reading Lark until you sign in again."),
+    );
+    if (!confirmed) return;
+    setSigningOut(true);
+    await logout({ environmentId: props.environmentId, input: {} });
+    setSigningOut(false);
+    query.refresh();
   };
 
   return (
@@ -54,8 +68,12 @@ export function DoubaoAccountRow(props: {
           </span>
         }
         control={
-          // `doubao auth login` exits at once while signed in, so there is no account switch here.
-          signedIn ? null : (
+          // `doubao auth login` exits at once while signed in, so switching is sign out, then in.
+          signedIn ? (
+            <Button size="sm" variant="ghost" disabled={signingOut} onClick={() => void signOut()}>
+              {gt("Sign out")}
+            </Button>
+          ) : (
             <Button
               size="sm"
               variant="outline"

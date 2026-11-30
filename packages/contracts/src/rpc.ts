@@ -621,6 +621,7 @@ export const WS_METHODS = {
   vibebossTodayExtract: "vibeboss.today.extract",
   vibebossTodayLoginStart: "vibeboss.today.loginStart",
   vibebossTodayLoginState: "vibeboss.today.loginState",
+  vibebossTodayLogout: "vibeboss.today.logout",
   vibebossTodayMeetings: "vibeboss.today.meetings",
   vibebossTodaySetMeetingTier: "vibeboss.today.setMeetingTier",
   vibebossTodayOpenPrivacy: "vibeboss.today.openPrivacy",
@@ -2144,6 +2145,11 @@ const WsVibeBossTodayLoginStateRpc = Rpc.make(WS_METHODS.vibebossTodayLoginState
   success: VibeBossTodayLogin,
   error: todayError,
 });
+const WsVibeBossTodayLogoutRpc = Rpc.make(WS_METHODS.vibebossTodayLogout, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayLogin,
+  error: todayError,
+});
 const WsVibeBossTodayMeetingsRpc = Rpc.make(WS_METHODS.vibebossTodayMeetings, {
   payload: VibeBossTodayMeetingsInput,
   success: VibeBossTodayMeetings,
@@ -3105,6 +3111,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayExtractRpc,
   WsVibeBossTodayLoginStartRpc,
   WsVibeBossTodayLoginStateRpc,
+  WsVibeBossTodayLogoutRpc,
   WsVibeBossTodayMeetingsRpc,
   WsVibeBossTodaySetMeetingTierRpc,
   WsVibeBossTodayOpenPrivacyRpc,

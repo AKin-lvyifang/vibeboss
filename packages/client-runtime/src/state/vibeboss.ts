@@ -163,6 +163,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:today-login-state",
       tag: WS_METHODS.vibebossTodayLoginState,
     }),
+    logoutToday: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-logout",
+      tag: WS_METHODS.vibebossTodayLogout,
+    }),
     todayLoginStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:today-login-status",
       tag: WS_METHODS.vibebossTodayLoginState,

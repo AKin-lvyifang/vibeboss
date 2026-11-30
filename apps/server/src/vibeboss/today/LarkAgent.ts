@@ -98,6 +98,15 @@ export const loginState = async (): Promise<VibeBossTodayLogin> => ({
   signedIn: login.phase === "done" || (login.phase !== "waiting" && (await signedIn())),
 });
 
+/** Signs out of Doubao Work, ending any QR sign-in still waiting. */
+export async function logout(): Promise<VibeBossTodayLogin> {
+  loginChild?.kill("SIGTERM");
+  loginChild = null;
+  login = { phase: "idle", qr: null, message: null };
+  if (installed()) await run(["auth", "logout"], { timeoutMs: 20_000 });
+  return { ...login, signedIn: await signedIn(true) };
+}
+
 /** Starts a QR sign-in, or returns the one already waiting. */
 export function startLogin(): VibeBossTodayLogin {
   if (!installed()) {
@@ -128,6 +137,8 @@ export function startLogin(): VibeBossTodayLogin {
   const timer = setTimeout(() => child.kill("SIGTERM"), LOGIN_TIMEOUT_MS);
   child.on("close", (code) => {
     clearTimeout(timer);
+    // Sign-out already reset the state; a killed child must not mark it failed.
+    if (loginChild !== child) return;
     loginChild = null;
     void signedIn(true).then((ok) => {
       login = ok
