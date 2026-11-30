@@ -18,7 +18,12 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "mobile-app",
   "workflows-beta",
   "workflow-skipped-runs",
+  // Rows keep VibeBoss's own layout; the upstream row editor stays out of the way.
+  "sidebar-row-layout",
 ]);
+
+/** Moving a thread to another linked machine; VibeBoss runs on one computer, so the menu item is hidden. */
+export const VIBEBOSS_THREAD_HANDOFF = false;
 
 /** T3's anonymous usage analytics report to T3's servers; VibeBoss turns them off and hides the notices. */
 export const VIBEBOSS_T3_TELEMETRY = false;

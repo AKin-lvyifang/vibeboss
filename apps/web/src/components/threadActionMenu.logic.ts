@@ -3,6 +3,7 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+import { VIBEBOSS_THREAD_HANDOFF } from "../vibeboss";
 
 export type ThreadActionMenuId =
   | "find"
@@ -261,7 +262,7 @@ export function buildThreadActionMenuItems(
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),
-    ...(state.canContinueElsewhere
+    ...(VIBEBOSS_THREAD_HANDOFF && state.canContinueElsewhere
       ? [
           {
             id: "continue-elsewhere" as const,

@@ -75,7 +75,8 @@ describe("buildThreadActionMenuItems", () => {
     });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
-    expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+    // VibeBoss hides moving a thread to another machine.
+    expect(items.find((item) => item.id === "continue-elsewhere")).toBeUndefined();
   });
 
   it.each([
