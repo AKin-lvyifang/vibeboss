@@ -13,11 +13,9 @@ const refuse = (message: string) =>
 const MAX_CHARS = 8000;
 
 export const layer = McpToolAccess.toLayer(TodayToolkit, {
-  today_goals_read: McpToolAccess.actsAsCaller(() =>
-    Today.goalsText().pipe(Effect.map((text) => ({ text }))),
-  ),
-  today_goals_write: McpToolAccess.actsAsCaller((input) =>
+  today_goals: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      if (input.text === undefined) return { text: yield* Today.goalsText() };
       const text = input.text.trim();
       if (text === "") return yield* refuse("The goals text is empty; send the whole text.");
       if (text.length > MAX_CHARS) return yield* refuse(`Keep it under ${MAX_CHARS} characters.`);
@@ -32,7 +30,7 @@ export const layer = McpToolAccess.toLayer(TodayToolkit, {
       yield* Today.saveGoals(text, shell?.title ?? "智能体").pipe(
         Effect.mapError((error) => refuse(error.detail)),
       );
-      return { characters: text.length };
+      return { text };
     }),
   ),
 });

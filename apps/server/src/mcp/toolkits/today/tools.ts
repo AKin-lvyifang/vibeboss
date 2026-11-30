@@ -18,29 +18,17 @@ const dependencies = [
   ServerConfig.ServerConfig,
 ];
 
-const TodayGoalsReadTool = Tool.make("today_goals_read", {
+const TodayGoalsTool = Tool.make("today_goals", {
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies,
   description:
-    "Read the user's goals and principles from the Today page: plain prose under `## ` headings (current focus, long-term direction, how they judge what matters). To-dos are ranked by it.",
-  parameters: Schema.Struct({}),
+    "The user's goals and principles on the Today page: plain prose under `## ` headings (current focus, long-term direction, how they judge what matters); to-dos are ranked by it. Call without `text` to read it. Only when the user asks for a change, send the whole rewritten `text`: change the affected sentences in place (replace ones the change contradicts instead of adding rules) and keep the headings.",
+  parameters: Schema.Struct({ text: Schema.optional(Schema.String) }),
   success: Schema.Struct({ text: Schema.String }),
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const TodayGoalsWriteTool = Tool.make("today_goals_write", {
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-  description:
-    "Rewrite the user's goals and principles on the Today page, only when the user asks for a change. Read it first, change the affected sentences in place (replace ones the change contradicts instead of adding rules), keep the `## ` headings, and send the whole text.",
-  parameters: Schema.Struct({ text: Schema.String }),
-  success: Schema.Struct({ characters: Schema.Number }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const TodayToolkit = Toolkit.make(TodayGoalsReadTool, TodayGoalsWriteTool);
+export const TodayToolkit = Toolkit.make(TodayGoalsTool);
