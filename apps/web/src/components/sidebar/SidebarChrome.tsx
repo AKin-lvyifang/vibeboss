@@ -29,7 +29,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarTrigger,
-  useSidebar,
+  useSidebarMobile,
 } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
@@ -254,7 +254,7 @@ type VibeBossNavTarget =
 export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
   const navigate = useNavigate();
   const gt = useGT();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
     { to: "/today", label: gt("Today"), icon: <SunIcon /> },
@@ -289,7 +289,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });

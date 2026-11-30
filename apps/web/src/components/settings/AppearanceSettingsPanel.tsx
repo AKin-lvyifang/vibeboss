@@ -39,6 +39,8 @@ import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { VibeBossAppearanceSection } from "./VibeBossAppearanceSection";
+import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -347,6 +349,7 @@ export function AppearanceSettingsPanel() {
           }
         />
         <ThreadDetailsItemsRow />
+        {VIBEBOSS_HIDDEN_SETTING_ROWS.has("sidebar-row-layout") ? null : <SidebarRowLayoutRow />}
         <SettingsRow
           {...searchableSetting("effort-display")}
           description={gt(
