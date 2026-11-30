@@ -1,3 +1,4 @@
+import { type ProviderInstanceConfig, ProviderInstanceId } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
@@ -23,9 +24,29 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     // Where the npm package installs its runtime; works whether or not `doubao` is on PATH.
     commandPath: "~/Library/Application Support/doubao_cli/app/current/doubao",
     commandArgs: ["acp", "serve"],
-    Icon: DoubaoIcon,
+    // A getter: Icons can still be loading when this module runs (lib/utils reaches it in a cycle).
+    get Icon() {
+      return DoubaoIcon;
+    },
   },
 ];
+
+/** The id of a local ACP instance that launches this preset, if one is configured. */
+export function acpLocalPresetInstanceId(
+  providerInstances: Readonly<Record<string, ProviderInstanceConfig>>,
+  presetId: string,
+): ProviderInstanceId | undefined {
+  const entry = Object.entries(providerInstances).find(([, instance]) => {
+    const config = instance.config as Readonly<Record<string, unknown>> | undefined;
+    const commandPath = typeof config?.commandPath === "string" ? config.commandPath : null;
+    return (
+      instance.driver === "acpRegistry" &&
+      config?.source === "local" &&
+      acpLocalPresetForCommand(commandPath)?.id === presetId
+    );
+  });
+  return entry ? ProviderInstanceId.make(entry[0]) : undefined;
+}
 
 const PRESET_ICON_KEY_PREFIX = "vibeboss-preset:";
 

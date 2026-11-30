@@ -5,6 +5,7 @@ import type {
   VibeBossTodayTodo,
   VibeBossTodayTodoPatch,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -350,6 +351,7 @@ function ExtractStatus(props: {
   const gt = useGT();
   const { state } = props;
   if (!state.agent.installed) return null;
+  if (!state.agent.added) return <AddDoubaoButton />;
   if (state.running !== null) {
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
@@ -396,11 +398,30 @@ function ExtractStatus(props: {
   );
 }
 
+/** Today pulls Lark to-dos through the Doubao Work provider, so it is set up in one place. */
+function AddDoubaoButton() {
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      render={<Link to="/settings/providers" search={{ add: "doubao" }} />}
+    >
+      <T>Add 豆包工作 in providers</T>
+    </Button>
+  );
+}
+
 function EmptyWeek(props: { readonly state: VibeBossTodayState }) {
+  const { agent } = props.state;
   return (
     <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center text-muted-foreground text-sm">
       <ListTodoIcon className="size-5" />
-      {props.state.agent.installed ? (
+      {agent.installed && !agent.added ? (
+        <>
+          <T>To-dos come from your Lark chats, read by 豆包工作. Add it in providers first.</T>
+          <AddDoubaoButton />
+        </>
+      ) : agent.installed ? (
         <T>
           No to-dos this week. 豆包工作 reads your Lark chats every day and lists what needs you.
         </T>

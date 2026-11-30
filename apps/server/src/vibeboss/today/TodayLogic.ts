@@ -222,3 +222,27 @@ export function windowStart(now: Date, lastSuccessAt: string | null): Date {
   const from = Number.isNaN(last) ? now.getTime() - 48 * HOUR : last - HOUR / 6;
   return new Date(Math.max(from, now.getTime() - 72 * HOUR));
 }
+
+interface ProviderInstanceLike {
+  readonly driver: string;
+  readonly enabled?: boolean | undefined;
+  readonly config?: unknown;
+}
+
+/**
+ * Whether the user added Doubao Work under providers and left it on. Today pulls Lark to-dos only
+ * then, so there is one place to set the agent up. Matched by executable name, like the web preset.
+ */
+export function doubaoProviderAdded(instances: Readonly<Record<string, ProviderInstanceLike>>) {
+  return Object.values(instances).some((instance) => {
+    const config = instance.config as Readonly<Record<string, unknown>> | undefined;
+    const command = typeof config?.commandPath === "string" ? config.commandPath : "";
+    const executable = command.trim().split(/[\\/]/).pop() ?? "";
+    return (
+      instance.driver === "acpRegistry" &&
+      instance.enabled !== false &&
+      config?.source === "local" &&
+      executable.replace(/\.(?:exe|cmd)$/i, "").toLowerCase() === "doubao"
+    );
+  });
+}

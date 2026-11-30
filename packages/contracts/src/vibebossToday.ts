@@ -66,6 +66,8 @@ export type VibeBossTodayLastRun = typeof VibeBossTodayLastRun.Type;
 
 /** The Lark agent's sign-in, checked by VibeBoss itself. */
 export const VibeBossTodayAgent = Schema.Struct({
+  /** Doubao Work is added under providers and on; Today extracts only then. */
+  added: Schema.Boolean,
   installed: Schema.Boolean,
   signedIn: Schema.Boolean,
 });

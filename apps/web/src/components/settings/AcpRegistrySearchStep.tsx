@@ -35,7 +35,7 @@ import { providerClients } from "./providerDriverMeta";
 import {
   ACP_LOCAL_PRESETS,
   type AcpLocalPreset,
-  acpLocalPresetForCommand,
+  acpLocalPresetInstanceId,
   matchesAcpLocalPreset,
 } from "./acpLocalPresets";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -145,21 +145,6 @@ interface AcpRegistrySearchStepProps {
   readonly onManualConfiguration: () => void;
   readonly onLocalConfiguration?: () => void;
   readonly onPresetSelected?: (preset: AcpLocalPreset) => void;
-}
-
-function isConfiguredAcpLocalPreset(
-  providerInstances: Readonly<Record<string, ProviderInstanceConfig>>,
-  presetId: string,
-): boolean {
-  return Object.values(providerInstances).some((instance) => {
-    const config = instance.config as Readonly<Record<string, unknown>> | undefined;
-    const commandPath = typeof config?.commandPath === "string" ? config.commandPath : null;
-    return (
-      instance.driver === "acpRegistry" &&
-      config?.source === "local" &&
-      acpLocalPresetForCommand(commandPath)?.id === presetId
-    );
-  });
 }
 
 export function AcpRegistrySearchStep({
@@ -289,7 +274,8 @@ export function AcpRegistrySearchStep({
           <ScrollArea scrollFade className="max-h-64">
             <div className="pr-2.5">
               {presets.map((preset) => {
-                const alreadyAdded = isConfiguredAcpLocalPreset(providerInstances, preset.id);
+                const alreadyAdded =
+                  acpLocalPresetInstanceId(providerInstances, preset.id) !== undefined;
                 return (
                   <AgentRow
                     key={`preset:${preset.id}`}

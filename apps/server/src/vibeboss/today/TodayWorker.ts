@@ -5,12 +5,16 @@ import type * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 
 import type * as ServerConfig from "../../config.ts";
+import type * as ServerSettings from "../../serverSettings.ts";
 import { forkParked } from "../../serverActivation.ts";
 import * as Today from "./Today.ts";
 
 export const start = Effect.fn("VibeBossTodayWorker.start")(function* () {
   const context = yield* Effect.context<
-    ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+    | ServerConfig.ServerConfig
+    | ServerSettings.ServerSettingsService
+    | FileSystem.FileSystem
+    | Path.Path
   >();
   const round = Effect.gen(function* () {
     if (yield* Today.extractDue()) yield* Today.startExtract();
