@@ -1,7 +1,14 @@
 // @effect-diagnostics globalDate:off - checks the local-time window helper with fixed dates.
 import { assert, it } from "@effect/vitest";
 
-import { draftsToTodos, type Facts, parseReply, shortName, windowStart } from "./TodayLogic.ts";
+import {
+  doubaoProviderAdded,
+  draftsToTodos,
+  type Facts,
+  parseReply,
+  shortName,
+  windowStart,
+} from "./TodayLogic.ts";
 
 const fact = (id: string, at: string, sender = "Laughing YU (余磊)") => ({
   id,
@@ -80,5 +87,26 @@ it("keeps the bracketed name and bounds the fetch window", () => {
   assert.strictEqual(
     now.getTime() - windowStart(now, "2026-11-01T00:00:00Z").getTime(),
     72 * 3_600_000,
+  );
+});
+
+it("finds Doubao Work among providers only when it is added and on", () => {
+  const doubao = {
+    driver: "acpRegistry",
+    config: {
+      source: "local",
+      commandPath: "~/Library/Application Support/doubao_cli/app/current/doubao",
+    },
+  };
+  assert.isTrue(doubaoProviderAdded({ doubao }));
+  assert.isFalse(doubaoProviderAdded({}));
+  assert.isFalse(doubaoProviderAdded({ doubao: { ...doubao, enabled: false } }));
+  assert.isFalse(
+    doubaoProviderAdded({
+      other: {
+        driver: "acpRegistry",
+        config: { source: "local", commandPath: "/bin/doubao-helper" },
+      },
+    }),
   );
 });

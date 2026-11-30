@@ -19,12 +19,14 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as LarkAgent from "./LarkAgent.ts";
 import * as MacCalendar from "./MacCalendar.ts";
 import { syncReminders, toMeetings } from "./TodayMac.ts";
 import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
 import {
   type Correction,
+  doubaoProviderAdded,
   draftsToTodos,
   type Facts,
   gapLabels,
@@ -198,6 +200,14 @@ export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
   return {};
 });
 
+const providerAdded = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  return yield* settings.getSettings.pipe(
+    Effect.map((current) => doubaoProviderAdded(current.providerInstances)),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 export const getState = Effect.fn("Today.getState")(function* () {
   yield* syncMacReminders();
   const store = yield* readStore();
@@ -211,7 +221,7 @@ export const getState = Effect.fn("Today.getState")(function* () {
     running,
     lastRun: store.lastRun as VibeBossTodayLastRun | null,
     dailyAt: DAILY_AT,
-    agent: { installed: LarkAgent.installed(), signedIn },
+    agent: { added: yield* providerAdded, installed: LarkAgent.installed(), signedIn },
     reminders: remindersStatus,
   } satisfies VibeBossTodayState;
 });
@@ -367,6 +377,9 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
 /** Starts an extraction in the background; fails when one is running or the agent is signed out. */
 export const startExtract = Effect.fn("Today.startExtract")(function* () {
   if (running !== null) return yield* getState();
+  if (!(yield* providerAdded)) {
+    return yield* new VibeBossError({ detail: "先在「智能体提供方」里添加豆包工作" });
+  }
   if (!LarkAgent.installed()) {
     return yield* new VibeBossError({ detail: "这台电脑没有安装豆包工作" });
   }
@@ -405,7 +418,7 @@ export const startExtract = Effect.fn("Today.startExtract")(function* () {
  * nothing ran since today's run time.
  */
 export const extractDue = Effect.fn("Today.extractDue")(function* () {
-  if (running !== null || !LarkAgent.installed()) return false;
+  if (running !== null || !LarkAgent.installed() || !(yield* providerAdded)) return false;
   const raw = yield* readText((yield* files).store);
   if (raw === null) return false;
   const now = new Date();

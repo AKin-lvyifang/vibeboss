@@ -1612,10 +1612,18 @@ export const layerWsRpc = (
       const vibeBossPath = yield* Path.Path;
       const vibeBossTextGeneration = yield* Effect.serviceOption(TextGeneration.TextGeneration);
       const withVibeBossServices = <A, E>(
-        effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig>,
+        effect: Effect.Effect<
+          A,
+          E,
+          | FileSystem.FileSystem
+          | Path.Path
+          | ServerConfig.ServerConfig
+          | ServerSettings.ServerSettingsService
+        >,
       ) =>
         effect.pipe(
           Effect.provideService(ServerConfig.ServerConfig, config),
+          Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
           Effect.provideService(FileSystem.FileSystem, vibeBossFileSystem),
           Effect.provideService(Path.Path, vibeBossPath),
         );

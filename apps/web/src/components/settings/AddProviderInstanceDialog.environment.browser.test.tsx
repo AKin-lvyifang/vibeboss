@@ -87,6 +87,7 @@ vi.mock(import("./ProviderWizardAuthenticationStep"), async (original) => ({
 }));
 
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import { ACP_LOCAL_PRESETS } from "./acpLocalPresets";
 
 const remoteEnvironmentId = EnvironmentId.make("remote-device");
 
@@ -289,6 +290,36 @@ describe("AddProviderInstanceDialog environment routing", () => {
     });
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
     expect(signInStep()).toBeNull();
+  });
+
+  it("opens on a local preset ready to add", async () => {
+    setup();
+    const preset = ACP_LOCAL_PRESETS[0]!;
+    await using _screen = await render(
+      <AddProviderInstanceDialog
+        open
+        environmentId={remoteEnvironmentId}
+        environmentLabel="Remote device"
+        preset={preset}
+        onOpenChange={actions.onOpenChange}
+      />,
+    );
+    await click("Add instance");
+
+    expect(settingsHooks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "create",
+        instance: expect.objectContaining({
+          driver: "acpRegistry",
+          displayName: preset.name,
+          config: {
+            source: "local",
+            commandPath: preset.commandPath,
+            commandArgs: [...preset.commandArgs],
+          },
+        }),
+      }),
+    );
   });
 
   it("rejects a queued save after the provider grant is revoked", async () => {

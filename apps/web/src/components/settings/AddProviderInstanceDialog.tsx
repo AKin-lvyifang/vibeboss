@@ -154,6 +154,8 @@ interface AddProviderInstanceDialogProps {
   readonly onCreated?: (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => void;
   /** Opens with "Show more" expanded, so the ACP Registry search is in view. */
   readonly showMoreProviders?: boolean;
+  /** Opens on this local ACP preset's details, ready to add. */
+  readonly preset?: AcpLocalPreset;
 }
 
 export function AddProviderInstanceDialog({
@@ -163,6 +165,7 @@ export function AddProviderInstanceDialog({
   onOpenChange,
   onCreated,
   showMoreProviders: initialShowMoreProviders = false,
+  preset: initialPreset,
 }: AddProviderInstanceDialogProps) {
   const gt = useGT();
   const m = useMessages();
@@ -171,7 +174,34 @@ export function AddProviderInstanceDialog({
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
 
-  const [wizardStep, setWizardStep] = useState(0);
+  // Reserve Codex/Claude default ids because they run before configuration; other unconfigured slots are
+  // available.
+  const existingIds = new Set([
+    "codex",
+    "claudeAgent",
+    ...Object.keys(settings.providerInstances ?? {}),
+  ]);
+  const presetConfig = (preset: AcpLocalPreset) => ({
+    [ACP_REGISTRY_DRIVER_KIND]: {
+      source: "local",
+      commandPath: preset.commandPath,
+      commandArgs: [...preset.commandArgs],
+    },
+  });
+  const presetIdentity = (
+    drafts: Readonly<Record<string, ProviderIdentityDraft>>,
+    preset: AcpLocalPreset,
+  ) =>
+    updateProviderIdentityDraft(drafts, ACP_REGISTRY_DRIVER_KIND, {
+      label: preset.name,
+      instanceIdOverride: deriveAvailableInstanceId(
+        (candidateLabel) => deriveInstanceId(ACP_REGISTRY_DRIVER_KIND, candidateLabel),
+        preset.id,
+        existingIds,
+      ),
+    });
+
+  const [wizardStep, setWizardStep] = useState(initialPreset ? 1 : 0);
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
@@ -182,32 +212,27 @@ export function AddProviderInstanceDialog({
     isManagedDriverAllowed(managedPolicy, option.driverKind),
   );
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
-  const [driver, setDriver] = useState<ProviderDriverKind>(
-    () =>
-      (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
-      (acpRegistryAllowed ? ACP_REGISTRY_DRIVER_KIND : DEFAULT_DRIVER_KIND),
+  const [driver, setDriver] = useState<ProviderDriverKind>(() =>
+    initialPreset
+      ? ACP_REGISTRY_DRIVER_KIND
+      : ((featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
+        (acpRegistryAllowed ? ACP_REGISTRY_DRIVER_KIND : DEFAULT_DRIVER_KIND)),
   );
   const [identityByDriver, setIdentityByDriver] = useState<Record<string, ProviderIdentityDraft>>(
-    {},
+    () => (initialPreset ? presetIdentity({}, initialPreset) : {}),
   );
   const [selectedAcp, setSelectedAcp] = useState<AcpRegistrySearchAgent | null>(null);
   const [localEnvironment, setLocalEnvironment] = useState<
     ReadonlyArray<ProviderInstanceEnvironmentVariable>
   >([]);
-  const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(false);
+  const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(!!initialPreset);
   const [showMoreProviders, setShowMoreProviders] = useState(initialShowMoreProviders);
-  const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>({});
+  const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>(
+    () => (initialPreset ? presetConfig(initialPreset) : {}),
+  );
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [createdInstanceId, setCreatedInstanceId] = useState<ProviderInstanceId | null>(null);
-
-  // Reserve Codex/Claude default ids because they run before configuration; other unconfigured slots are
-  // available.
-  const existingIds = new Set([
-    "codex",
-    "claudeAgent",
-    ...Object.keys(settings.providerInstances ?? {}),
-  ]);
 
   const driverOption = providerClients.get(driver) ?? DEFAULT_DRIVER_OPTION;
   const isAcpRegistry = driver === ACP_REGISTRY_DRIVER_KIND;
@@ -384,24 +409,8 @@ export function AddProviderInstanceDialog({
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     setSelectedAcp(null);
     setIsManualAcpConfiguration(true);
-    setConfigByDriver((existing) => ({
-      ...existing,
-      [ACP_REGISTRY_DRIVER_KIND]: {
-        source: "local",
-        commandPath: preset.commandPath,
-        commandArgs: [...preset.commandArgs],
-      },
-    }));
-    setIdentityByDriver((existing) =>
-      updateProviderIdentityDraft(existing, ACP_REGISTRY_DRIVER_KIND, {
-        label: preset.name,
-        instanceIdOverride: deriveAvailableInstanceId(
-          (candidateLabel) => deriveInstanceId(ACP_REGISTRY_DRIVER_KIND, candidateLabel),
-          preset.id,
-          existingIds,
-        ),
-      }),
-    );
+    setConfigByDriver((existing) => ({ ...existing, ...presetConfig(preset) }));
+    setIdentityByDriver((existing) => presetIdentity(existing, preset));
     setLocalEnvironment([]);
     setHasAttemptedSubmit(false);
     setWizardStep(1);
