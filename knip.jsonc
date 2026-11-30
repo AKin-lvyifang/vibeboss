@@ -98,6 +98,8 @@
         "src/mac-permission-preload.ts!",
         "src/vibeboss-hud-preload.ts!",
         "src/preview/Annotation.css!",
+        // VibeBoss: the dev launchers and packaging run it by path.
+        "scripts/build-vibeboss-eventkit.mjs",
       ],
       // The injected runtime resolves Playwright by string; release tooling runs
       // electron-builder from this workspace, outside its package scripts.
