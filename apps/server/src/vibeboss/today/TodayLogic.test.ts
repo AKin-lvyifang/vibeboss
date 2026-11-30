@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off - checks the local-time window helper with fixed dates.
 import { assert, it } from "@effect/vitest";
 
 import { draftsToTodos, type Facts, parseReply, shortName, windowStart } from "./TodayLogic.ts";
