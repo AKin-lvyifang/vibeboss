@@ -2487,6 +2487,22 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
 }) {
   if (input.platform !== "mac") return;
   const path = yield* Path.Path;
+  // VibeBoss: the Today page's calendar and reminders helper ships beside Apple Speech, so the
+  // existing extra-resources entry copies it. It needs only the Command Line Tools.
+  yield* runCommand(
+    ChildProcess.make(
+      "node",
+      [
+        path.join(input.repoRoot, "apps/desktop/scripts/build-vibeboss-eventkit.mjs"),
+        "--arch",
+        input.arch,
+        "--output",
+        path.join(input.stageResourcesDir, "apple-speech", "vibeboss-eventkit"),
+      ],
+      { cwd: input.repoRoot },
+    ),
+    { label: "build macOS EventKit helper", verbose: input.verbose },
+  );
   // VibeBoss: building the helper needs Xcode 26. Without it, ship no helper; the app then
   // reports Apple Speech as unavailable, as it already does on macOS before 26.
   if (yield* Config.Boolean("VIBEBOSS_SKIP_APPLE_SPEECH").pipe(Config.withDefault(false))) {
@@ -2939,6 +2955,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "Commands you run in T3 Code may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
           "Commands you run in T3 Code may need to add events to your calendars.",
+        // VibeBoss: the Today page lists reminders as to-dos and completes them.
+        NSRemindersUsageDescription: "T3 Code shows your reminders as to-dos on the Today page.",
+        NSRemindersFullAccessUsageDescription:
+          "T3 Code shows your reminders as to-dos on the Today page and marks them done.",
         NSScreenCaptureUsageDescription:
           "T3 Code captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:

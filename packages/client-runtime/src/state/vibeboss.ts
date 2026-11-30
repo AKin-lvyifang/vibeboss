@@ -146,6 +146,19 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:today-login-start",
       tag: WS_METHODS.vibebossTodayLoginStart,
     }),
+    todayMeetings: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today-meetings",
+      tag: WS_METHODS.vibebossTodayMeetings,
+      staleTimeMs: 60_000,
+    }),
+    setTodayMeetingTier: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-meeting-tier",
+      tag: WS_METHODS.vibebossTodaySetMeetingTier,
+    }),
+    openTodayPrivacy: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-open-privacy",
+      tag: WS_METHODS.vibebossTodayOpenPrivacy,
+    }),
     todayLogin: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:today-login-state",
       tag: WS_METHODS.vibebossTodayLoginState,

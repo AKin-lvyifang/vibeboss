@@ -33,7 +33,9 @@ export const VibeBossTodayTodo = Schema.Struct({
   done: Schema.Boolean,
   createdAt: Schema.String,
   doneAt: Schema.optional(Schema.String),
-  source: Schema.Literals(["lark", "manual"]),
+  source: Schema.Literals(["lark", "reminders", "manual"]),
+  /** The Mac reminder behind a "reminders" to-do; completing one completes the other. */
+  reminderId: Schema.optional(Schema.String),
   /** Why the agent gave it this tier. */
   why: Schema.String,
   background: Schema.String,
@@ -82,6 +84,8 @@ export const VibeBossTodayState = Schema.Struct({
   /** Daily extraction time, "HH:MM". */
   dailyAt: Schema.String,
   agent: VibeBossTodayAgent,
+  /** Whether the Mac's reminders could be read; "denied" until the user allows access. */
+  reminders: Schema.Literals(["ok", "denied", "unavailable"]),
 });
 export type VibeBossTodayState = typeof VibeBossTodayState.Type;
 
@@ -112,3 +116,48 @@ export const VibeBossTodayLogin = Schema.Struct({
   message: Schema.NullOr(Schema.String),
 });
 export type VibeBossTodayLogin = typeof VibeBossTodayLogin.Type;
+
+/** One calendar event from the Mac's calendars (Exchange, iCloud, Lark-synced). */
+export const VibeBossTodayMeeting = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  start: Schema.String,
+  end: Schema.String,
+  allDay: Schema.Boolean,
+  location: Schema.String,
+  calendar: Schema.String,
+  notes: Schema.String,
+  /** A video meeting link found in the event. */
+  joinUrl: Schema.String,
+  attendees: Schema.Number,
+  /** Attendee names, when the event lists them (Lark-synced events do, in their notes). */
+  people: Schema.Array(Schema.String),
+  organizer: Schema.String,
+  canceled: Schema.Boolean,
+  myStatus: Schema.NullOr(Schema.Literals(["accepted", "tentative", "declined", "pending"])),
+  /** Important, normal, or no need to go; remembered per meeting title. */
+  tier: VibeBossTodayTier,
+});
+export type VibeBossTodayMeeting = typeof VibeBossTodayMeeting.Type;
+
+export const VibeBossTodayMeetingsInput = Schema.Struct({ from: Schema.String, to: Schema.String });
+export type VibeBossTodayMeetingsInput = typeof VibeBossTodayMeetingsInput.Type;
+
+export const VibeBossTodayMeetings = Schema.Struct({
+  /** "denied": the user has not allowed calendar access; "unavailable": not a Mac. */
+  status: Schema.Literals(["ok", "denied", "unavailable"]),
+  meetings: Schema.Array(VibeBossTodayMeeting),
+});
+export type VibeBossTodayMeetings = typeof VibeBossTodayMeetings.Type;
+
+export const VibeBossTodayMeetingTierInput = Schema.Struct({
+  title: Schema.String,
+  tier: VibeBossTodayTier,
+});
+export type VibeBossTodayMeetingTierInput = typeof VibeBossTodayMeetingTierInput.Type;
+
+/** A macOS privacy pane VibeBoss opens so the user can allow access. */
+export const VibeBossTodayPrivacyInput = Schema.Struct({
+  pane: Schema.Literals(["calendars", "reminders"]),
+});
+export type VibeBossTodayPrivacyInput = typeof VibeBossTodayPrivacyInput.Type;

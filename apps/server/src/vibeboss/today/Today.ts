@@ -20,6 +20,8 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
 import * as LarkAgent from "./LarkAgent.ts";
+import * as MacCalendar from "./MacCalendar.ts";
+import { syncReminders, toMeetings } from "./TodayMac.ts";
 import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
 import {
   type Correction,
@@ -71,6 +73,15 @@ const Store = Schema.Struct({
   lastSuccessAt: Schema.NullOr(Schema.String),
   goalsUpdatedAt: Schema.NullOr(Schema.String),
   goalsUpdatedBy: Schema.NullOr(Schema.String),
+  /** Meeting title → tier the user picked; recurring meetings keep it. */
+  meetingTiers: Schema.optional(Schema.Record(Schema.String, VibeBossTodayTier)),
+  /** Reminder id → its title and deadline as last read from the Mac. */
+  reminderSeen: Schema.optional(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ title: Schema.String, due: Schema.NullOr(Schema.String) }),
+    ),
+  ),
 });
 type Store = typeof Store.Type;
 const decodeStore = Schema.decodeUnknownOption(Schema.fromJsonString(Store));
@@ -140,7 +151,55 @@ const nowIso = () => new Date().toISOString();
 
 let running: VibeBossTodayRun | null = null;
 
+const REMINDER_SYNC_MS = 30_000;
+let reminderSyncedAt = 0;
+let remindersStatus: "ok" | "denied" | "unavailable" = "unavailable";
+
+/** Pulls the Mac's reminders into the to-do list, at most every 30 seconds. */
+const syncMacReminders = Effect.fn("Today.syncMacReminders")(function* () {
+  // Until access is allowed, check on every read so the page notices the switch right away.
+  if (remindersStatus === "ok" && Date.now() - reminderSyncedAt < REMINDER_SYNC_MS) return;
+  reminderSyncedAt = Date.now();
+  const result = yield* Effect.promise(() => MacCalendar.reminders());
+  remindersStatus = result.status;
+  if (result.status !== "ok") return;
+  const store = yield* readStore();
+  const synced = syncReminders({
+    todos: store.todos,
+    reminders: result.value,
+    seen: store.reminderSeen ?? {},
+    now: nowIso(),
+    newId: () => NodeCrypto.randomUUID(),
+  });
+  if (
+    !synced.changed &&
+    Object.keys(synced.seen).length === Object.keys(store.reminderSeen ?? {}).length
+  )
+    return;
+  const projects = [...store.projects];
+  for (const todo of synced.todos)
+    if (!projects.includes(todo.project)) projects.push(todo.project);
+  yield* writeStore({ ...store, todos: synced.todos, projects, reminderSeen: synced.seen });
+});
+
+export const meetings = Effect.fn("Today.meetings")(function* (from: string, to: string) {
+  const result = yield* Effect.promise(() => MacCalendar.events(from, to));
+  if (result.status !== "ok") return { status: result.status, meetings: [] };
+  const store = yield* readStore();
+  return { status: "ok" as const, meetings: toMeetings(result.value, store.meetingTiers ?? {}) };
+});
+
+export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
+  title: string,
+  tier: VibeBossTodayTier,
+) {
+  const store = yield* readStore();
+  yield* writeStore({ ...store, meetingTiers: { ...store.meetingTiers, [title]: tier } });
+  return {};
+});
+
 export const getState = Effect.fn("Today.getState")(function* () {
+  yield* syncMacReminders();
   const store = yield* readStore();
   const signedIn = yield* Effect.promise(() => LarkAgent.signedIn());
   return {
@@ -153,6 +212,7 @@ export const getState = Effect.fn("Today.getState")(function* () {
     lastRun: store.lastRun as VibeBossTodayLastRun | null,
     dailyAt: DAILY_AT,
     agent: { installed: LarkAgent.installed(), signedIn },
+    reminders: remindersStatus,
   } satisfies VibeBossTodayState;
 });
 
@@ -161,6 +221,14 @@ export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayU
   const todo = store.todos.find((item) => item.id === input.id);
   if (todo === undefined) return yield* new VibeBossError({ detail: "这条待办已经不在了" });
   const { patch } = input;
+  if (patch.done !== undefined && todo.reminderId !== undefined) {
+    const result = yield* Effect.promise(() =>
+      MacCalendar.completeReminder(todo.reminderId ?? "", patch.done === true),
+    );
+    if (result.status !== "ok") {
+      return yield* new VibeBossError({ detail: "没能在提醒事项里改这一条" });
+    }
+  }
   const project = patch.project?.trim();
   const next: VibeBossTodayTodo = {
     ...todo,
@@ -354,4 +422,13 @@ export const extractDue = Effect.fn("Today.extractDue")(function* () {
 /** Marks Today as in use, so the daily run starts. */
 export const touch = Effect.fn("Today.touch")(function* () {
   if ((yield* readText((yield* files).store)) === null) yield* writeStore(EMPTY);
+});
+
+/** Opens the privacy pane, then checks again on the next read. */
+export const openPrivacy = Effect.fn("Today.openPrivacy")(function* (
+  pane: "calendars" | "reminders",
+) {
+  yield* Effect.promise(() => MacCalendar.openPrivacy(pane));
+  reminderSyncedAt = 0;
+  return {};
 });
