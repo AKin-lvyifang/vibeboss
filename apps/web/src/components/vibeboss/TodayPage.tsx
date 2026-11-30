@@ -35,7 +35,7 @@ import { TodayLoginDialog } from "./TodayLoginDialog";
 import { TodayMacAccess } from "./TodayMacAccess";
 import { TodayMeetings } from "./TodayMeetings";
 import { TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
-import { currentFocus, dueLabel, rolledOver, weekStart, weekView } from "./todayWeek";
+import { currentFocus, dueLabel, isoDate, rolledOver, weekStart, weekView } from "./todayWeek";
 
 const POLL_MS = 3000;
 
@@ -167,10 +167,19 @@ function TodayBody(props: {
   const [showDone, setShowDone] = useState(false);
   const [now] = useState(() => new Date());
   const start = weekStart(now, week);
-  const view = weekView(state.todos, state.projects, start, now);
-  const selected = state.todos.find((todo) => todo.id === selectedId) ?? null;
-  const focus = currentFocus(state.goals);
   const end = new Date(start.getTime() + 6 * 86_400_000);
+  const archive = useEnvironmentQuery(
+    vibeBossEnvironment.todayArchive({
+      environmentId,
+      input: { from: isoDate(start), to: isoDate(weekStart(now, week + 1)) },
+    }),
+  );
+  const archived = archive.data?.todos ?? [];
+  const todos = [...state.todos, ...archived];
+  const view = weekView(todos, state.projects, start, now);
+  const selected = todos.find((todo) => todo.id === selectedId) ?? null;
+  const readOnly = (todo: VibeBossTodayTodo) => archived.includes(todo);
+  const focus = currentFocus(state.goals);
   const range = `${start.getMonth() + 1}-${start.getDate()} ~ ${end.getMonth() + 1}-${end.getDate()}`;
 
   const patch = async (todo: VibeBossTodayTodo, next: VibeBossTodayTodoPatch) => {
@@ -201,6 +210,7 @@ function TodayBody(props: {
       selected={todo.id === selectedId}
       now={now}
       weekdays={weekdays}
+      readOnly={readOnly(todo)}
       onSelect={() => {
         props.onDetailOpen();
         setSelectedId(todo.id === selectedId && !props.detailHidden ? null : todo.id);
@@ -335,6 +345,7 @@ function TodayBody(props: {
           todo={selected}
           projects={state.projects}
           now={now}
+          readOnly={readOnly(selected)}
           onPatch={(next) => void patch(selected, next)}
           onClose={() => setSelectedId(null)}
         />
@@ -465,6 +476,7 @@ function TodoRow(props: {
   readonly selected: boolean;
   readonly now: Date;
   readonly weekdays: ReadonlyArray<string>;
+  readonly readOnly: boolean;
   readonly onSelect: () => void;
   readonly onToggleDone: () => void;
   readonly onToggleFlag: () => void;
@@ -483,9 +495,11 @@ function TodoRow(props: {
       <button
         type="button"
         aria-label={todo.done ? gt("Mark not done") : gt("Mark done")}
+        disabled={props.readOnly}
         className={cn(
-          "size-4.5 shrink-0 rounded-full border-2 border-input hover:border-foreground",
+          "size-4.5 shrink-0 rounded-full border-2 border-input enabled:hover:border-foreground",
           todo.done && "border-success bg-success",
+          props.readOnly && "opacity-50",
         )}
         onClick={props.onToggleDone}
       />
@@ -503,11 +517,14 @@ function TodoRow(props: {
       <button
         type="button"
         aria-label={todo.tier === "hi" ? gt("Not important") : gt("Mark important")}
+        disabled={props.readOnly}
         className={cn(
-          "grid size-6 place-items-center rounded-md hover:bg-accent",
+          "grid size-6 place-items-center rounded-md enabled:hover:bg-accent",
           todo.tier === "hi"
             ? "text-warning"
-            : "text-muted-foreground opacity-0 group-hover:opacity-60",
+            : props.readOnly
+              ? "invisible"
+              : "text-muted-foreground opacity-0 group-hover:opacity-60",
         )}
         onClick={props.onToggleFlag}
       >

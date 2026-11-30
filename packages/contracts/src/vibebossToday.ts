@@ -47,6 +47,18 @@ export const VibeBossTodayTodo = Schema.Struct({
 });
 export type VibeBossTodayTodo = typeof VibeBossTodayTodo.Type;
 
+/**
+ * The local day a to-do belongs to in the week view: its deadline, or for one without a deadline,
+ * the day it was done (or created, while open).
+ */
+export const todayTodoDate = (todo: VibeBossTodayTodo): string => {
+  if (todo.due !== null) return todo.due.date;
+  // @effect-diagnostics-next-line globalDate:off - a plain local-day label, shared by server and web.
+  const at = new Date(todo.doneAt ?? todo.createdAt);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+};
+
 /** An extraction in progress: first the agent runs the fetch, then it judges the messages. */
 export const VibeBossTodayRun = Schema.Struct({
   phase: Schema.Literals(["fetching", "judging"]),
@@ -143,6 +155,14 @@ export const VibeBossTodayMeeting = Schema.Struct({
   tier: VibeBossTodayTier,
 });
 export type VibeBossTodayMeeting = typeof VibeBossTodayMeeting.Type;
+
+/** Local days, "YYYY-MM-DD": `from` inclusive, `to` exclusive. */
+export const VibeBossTodayArchiveInput = Schema.Struct({ from: Schema.String, to: Schema.String });
+export type VibeBossTodayArchiveInput = typeof VibeBossTodayArchiveInput.Type;
+
+/** Done to-dos moved out of the live list after a while; kept for looking back, never edited. */
+export const VibeBossTodayArchive = Schema.Struct({ todos: Schema.Array(VibeBossTodayTodo) });
+export type VibeBossTodayArchive = typeof VibeBossTodayArchive.Type;
 
 export const VibeBossTodayMeetingsInput = Schema.Struct({ from: Schema.String, to: Schema.String });
 export type VibeBossTodayMeetingsInput = typeof VibeBossTodayMeetingsInput.Type;

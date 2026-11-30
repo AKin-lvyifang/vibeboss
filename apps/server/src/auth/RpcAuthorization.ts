@@ -246,6 +246,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vibebossTodayLoginState]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayLogout]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayMeetings]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossTodayArchive]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodaySetMeetingTier]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayOpenPrivacy]: AuthSettingsWriteScope,
   [WS_METHODS.mcpAppsToolInfo]: AuthOrchestrationReadScope,

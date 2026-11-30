@@ -7,6 +7,7 @@ import {
   type Facts,
   parseReply,
   shortName,
+  splitExpired,
   windowStart,
 } from "./TodayLogic.ts";
 
@@ -108,5 +109,32 @@ it("finds Doubao Work among providers only when it is added and on", () => {
         config: { source: "local", commandPath: "/bin/doubao-helper" },
       },
     }),
+  );
+});
+
+it("moves only to-dos done before the cutoff out of the live list", () => {
+  const base = make([{ messageId: "om_1", title: "x" }])[0]!;
+  const todo = (id: string, done: boolean, doneAt?: string) => ({
+    ...base,
+    id,
+    done,
+    ...(doneAt === undefined ? {} : { doneAt }),
+  });
+  const cutoff = Date.parse("2026-11-01T00:00:00Z");
+  const { live, expired } = splitExpired(
+    [
+      todo("old", true, "2026-10-01T00:00:00Z"),
+      todo("recent", true, "2026-11-20T00:00:00Z"),
+      todo("open", false),
+    ],
+    cutoff,
+  );
+  assert.deepStrictEqual(
+    live.map((item) => item.id),
+    ["recent", "open"],
+  );
+  assert.deepStrictEqual(
+    expired.map((item) => item.id),
+    ["old"],
   );
 });

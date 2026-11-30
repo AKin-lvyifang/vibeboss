@@ -246,3 +246,10 @@ export function doubaoProviderAdded(instances: Readonly<Record<string, ProviderI
     );
   });
 }
+
+/** Splits off done to-dos finished at or before `cutoffMs`, which leave the live list. */
+export function splitExpired(todos: ReadonlyArray<VibeBossTodayTodo>, cutoffMs: number) {
+  const isExpired = (todo: VibeBossTodayTodo) =>
+    todo.done && todo.doneAt !== undefined && Date.parse(todo.doneAt) <= cutoffMs;
+  return { live: todos.filter((todo) => !isExpired(todo)), expired: todos.filter(isExpired) };
+}

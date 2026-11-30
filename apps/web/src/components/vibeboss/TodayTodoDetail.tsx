@@ -34,6 +34,8 @@ export function TodayTodoDetail(props: {
   readonly todo: VibeBossTodayTodo;
   readonly projects: ReadonlyArray<string>;
   readonly now: Date;
+  /** Archived to-dos are kept for looking back and can't be changed. */
+  readonly readOnly: boolean;
   readonly onPatch: (patch: VibeBossTodayTodoPatch) => void;
   readonly onClose: () => void;
 }) {
@@ -54,50 +56,52 @@ export function TodayTodoDetail(props: {
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <dl className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-3 text-sm">
-          <dt className="text-muted-foreground">
-            <FlagIcon className="size-4" />
-          </dt>
-          <dd>
-            <ToggleGroup
-              aria-label={gt("Importance")}
-              value={[todo.tier]}
-              onValueChange={(next) => {
-                const tier = tiers.find(([key]) => key === next[0])?.[0];
-                if (tier !== undefined) onPatch({ tier });
-              }}
-            >
-              {tiers.map(([key, label, icon]) => (
-                <Toggle key={key} value={key} className="whitespace-nowrap">
-                  {icon}
-                  {label}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          </dd>
-          <dt className="text-muted-foreground">
-            <CalendarIcon className="size-4" />
-          </dt>
-          <dd>
-            <DuePicker todo={todo} now={props.now} onPatch={onPatch} />
-          </dd>
-          <dt className="text-muted-foreground">
-            <UsersIcon className="size-4" />
-          </dt>
-          <dd>
-            <PeopleEditor people={todo.people} onChange={(people) => onPatch({ people })} />
-          </dd>
-          <dt className="text-muted-foreground">
-            <FolderIcon className="size-4" />
-          </dt>
-          <dd>
-            <ProjectEditor
-              project={todo.project}
-              projects={props.projects}
-              onChange={(project) => onPatch({ project })}
-            />
-          </dd>
-        </dl>
+        <fieldset disabled={props.readOnly} className="min-w-0">
+          <dl className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-3 text-sm">
+            <dt className="text-muted-foreground">
+              <FlagIcon className="size-4" />
+            </dt>
+            <dd>
+              <ToggleGroup
+                aria-label={gt("Importance")}
+                value={[todo.tier]}
+                onValueChange={(next) => {
+                  const tier = tiers.find(([key]) => key === next[0])?.[0];
+                  if (tier !== undefined) onPatch({ tier });
+                }}
+              >
+                {tiers.map(([key, label, icon]) => (
+                  <Toggle key={key} value={key} className="whitespace-nowrap">
+                    {icon}
+                    {label}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
+            </dd>
+            <dt className="text-muted-foreground">
+              <CalendarIcon className="size-4" />
+            </dt>
+            <dd>
+              <DuePicker todo={todo} now={props.now} onPatch={onPatch} />
+            </dd>
+            <dt className="text-muted-foreground">
+              <UsersIcon className="size-4" />
+            </dt>
+            <dd>
+              <PeopleEditor people={todo.people} onChange={(people) => onPatch({ people })} />
+            </dd>
+            <dt className="text-muted-foreground">
+              <FolderIcon className="size-4" />
+            </dt>
+            <dd>
+              <ProjectEditor
+                project={todo.project}
+                projects={props.projects}
+                onChange={(project) => onPatch({ project })}
+              />
+            </dd>
+          </dl>
+        </fieldset>
         {todo.why !== "" ? (
           <p className="mt-4 rounded-lg border bg-card px-3 py-2.5 text-sm">{todo.why}</p>
         ) : null}

@@ -2836,6 +2836,8 @@ export const layerWsRpc = (
         [WS_METHODS.vibebossTodayLogout]: () => Effect.promise(() => VibeBossLarkAgent.logout()),
         [WS_METHODS.vibebossTodayMeetings]: (input) =>
           withVibeBossServices(VibeBossToday.meetings(input.from, input.to)),
+        [WS_METHODS.vibebossTodayArchive]: (input) =>
+          withVibeBossServices(VibeBossToday.archived(input.from, input.to)),
         [WS_METHODS.vibebossTodayOpenPrivacy]: (input) =>
           withVibeBossServices(VibeBossToday.openPrivacy(input.pane)),
         [WS_METHODS.vibebossTodaySetMeetingTier]: (input) =>

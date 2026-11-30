@@ -11,6 +11,7 @@ import {
   type VibeBossTodayState,
   VibeBossTodayTier,
   VibeBossTodayTodo,
+  todayTodoDate,
   type VibeBossTodayUpdateInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -36,6 +37,7 @@ import {
   localDate,
   localIso,
   parseReply,
+  splitExpired,
   windowStart,
 } from "./TodayLogic.ts";
 
@@ -87,6 +89,9 @@ const Store = Schema.Struct({
 });
 type Store = typeof Store.Type;
 const decodeStore = Schema.decodeUnknownOption(Schema.fromJsonString(Store));
+const Archive = Schema.Array(VibeBossTodayTodo);
+const decodeArchive = Schema.decodeUnknownOption(Schema.fromJsonString(Archive));
+const encodeArchive = Schema.encodeSync(Schema.fromJsonString(Archive));
 const encodeStore = Schema.encodeSync(Schema.fromJsonString(Store));
 const isVibeBossError = Schema.is(VibeBossError);
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
@@ -112,6 +117,7 @@ const files = Effect.gen(function* () {
     dir,
     store: path.join(dir, "today.json"),
     goals: path.join(dir, "goals.md"),
+    archive: path.join(dir, "archive.json"),
     work: path.join(dir, "work"),
   };
 });
@@ -137,12 +143,31 @@ const readStore = Effect.fn("Today.readStore")(function* () {
   return decoded._tag === "Some" ? decoded.value : EMPTY;
 });
 
+const readArchive = Effect.fn("Today.readArchive")(function* () {
+  const raw = yield* readText((yield* files).archive);
+  if (raw === null) return [];
+  const decoded = decodeArchive(raw);
+  return decoded._tag === "Some" ? decoded.value : [];
+});
+
+/** Done to-dos past DONE_KEPT_DAYS move to the archive, written first so none are lost. */
 const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
-  const cutoff = Date.now() - DONE_KEPT_DAYS * 86_400_000;
-  const todos = store.todos.filter(
-    (todo) => !todo.done || todo.doneAt === undefined || Date.parse(todo.doneAt) > cutoff,
-  );
-  yield* writeText((yield* files).store, `${encodeStore({ ...store, todos })}\n`);
+  const { live, expired } = splitExpired(store.todos, Date.now() - DONE_KEPT_DAYS * 86_400_000);
+  if (expired.length > 0) {
+    const ids = new Set(expired.map((todo) => todo.id));
+    const kept = (yield* readArchive()).filter((todo) => !ids.has(todo.id));
+    yield* writeText((yield* files).archive, `${encodeArchive([...kept, ...expired])}\n`);
+  }
+  yield* writeText((yield* files).store, `${encodeStore({ ...store, todos: live })}\n`);
+});
+
+/** Archived to-dos whose day falls in [from, to). Read-only: update only finds live to-dos. */
+export const archived = Effect.fn("Today.archived")(function* (from: string, to: string) {
+  const todos = (yield* readArchive()).filter((todo) => {
+    const date = todayTodoDate(todo);
+    return date >= from && date < to;
+  });
+  return { todos };
 });
 
 const readGoals = Effect.fn("Today.readGoals")(function* () {

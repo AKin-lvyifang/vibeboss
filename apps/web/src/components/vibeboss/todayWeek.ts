@@ -1,4 +1,4 @@
-import type { VibeBossTodayDue, VibeBossTodayTodo } from "@t3tools/contracts";
+import { todayTodoDate, type VibeBossTodayDue, type VibeBossTodayTodo } from "@t3tools/contracts";
 
 const DAY = 86_400_000;
 export const DEFAULT_DUE_TIME = "18:00";
@@ -30,7 +30,8 @@ const dueKey = (todo: VibeBossTodayTodo) =>
 
 /**
  * The to-dos one week shows. The current week also holds open to-dos without a deadline and those
- * whose deadline passed, so nothing unfinished drops out of sight.
+ * whose deadline passed, so nothing unfinished drops out of sight. Done to-dos without a deadline
+ * sit in the week they were done.
  */
 export function weekView(
   todos: ReadonlyArray<VibeBossTodayTodo>,
@@ -42,7 +43,8 @@ export function weekView(
   const to = isoDate(new Date(start.getTime() + 7 * DAY));
   const current = isoDate(weekStart(now, 0)) === from;
   const inWeek = (todo: VibeBossTodayTodo) => {
-    if (todo.due !== null && todo.due.date >= from && todo.due.date < to) return true;
+    const date = todayTodoDate(todo);
+    if ((todo.done || todo.due !== null) && date >= from && date < to) return true;
     return current && !todo.done && (todo.due === null || todo.due.date < from);
   };
   const shown = todos.filter(inWeek);
