@@ -109,7 +109,7 @@ const EMPTY: Store = {
 
 const fail = (detail: string) => (cause: unknown) => new VibeBossError({ detail, cause });
 
-const files = Effect.gen(function* () {
+export const files = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
   const dir = path.join(stateDir, "vibeboss", "today");
@@ -119,6 +119,8 @@ const files = Effect.gen(function* () {
     goals: path.join(dir, "goals.md"),
     archive: path.join(dir, "archive.json"),
     work: path.join(dir, "work"),
+    insights: path.join(dir, "insights"),
+    insightWork: path.join(dir, "insight-work"),
   };
 });
 
@@ -225,7 +227,7 @@ export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
   return {};
 });
 
-const providerAdded = Effect.gen(function* () {
+export const providerAdded = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   return yield* settings.getSettings.pipe(
     Effect.map((current) => doubaoProviderAdded(current.providerInstances)),

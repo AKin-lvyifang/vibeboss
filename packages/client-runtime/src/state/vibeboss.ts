@@ -156,6 +156,15 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       tag: WS_METHODS.vibebossTodayArchive,
       staleTimeMs: 60_000,
     }),
+    todayInsights: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today-insights",
+      tag: WS_METHODS.vibebossTodayInsights,
+      staleTimeMs: 60_000,
+    }),
+    generateTodayInsight: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-insight-generate",
+      tag: WS_METHODS.vibebossTodayInsightGenerate,
+    }),
     setTodayMeetingTier: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:today-meeting-tier",
       tag: WS_METHODS.vibebossTodaySetMeetingTier,

@@ -185,3 +185,56 @@ export const VibeBossTodayPrivacyInput = Schema.Struct({
   pane: Schema.Literals(["calendars", "reminders"]),
 });
 export type VibeBossTodayPrivacyInput = typeof VibeBossTodayPrivacyInput.Type;
+
+/** One thing to keep an eye on today. A to-do's title and deadline are copied, not written by a model. */
+export const VibeBossTodayInsightFocus = Schema.Struct({
+  title: Schema.String,
+  note: Schema.String,
+  due: Schema.NullOr(VibeBossTodayDue),
+});
+export type VibeBossTodayInsightFocus = typeof VibeBossTodayInsightFocus.Type;
+
+/** A short remark: a bold lead and the sentence after it, or a risk card's title and body. */
+export const VibeBossTodayInsightNote = Schema.Struct({
+  lead: Schema.String,
+  text: Schema.String,
+});
+export type VibeBossTodayInsightNote = typeof VibeBossTodayInsightNote.Type;
+
+/** The work insight for one day: what matters, who is waiting, what to watch out for. */
+export const VibeBossTodayInsight = Schema.Struct({
+  date: Schema.String,
+  generatedAt: Schema.String,
+  /** What the agent read to write it. */
+  counts: Schema.Struct({
+    messages: Schema.Number,
+    todos: Schema.Number,
+    meetings: Schema.Number,
+  }),
+  summary: Schema.String,
+  focus: Schema.Array(VibeBossTodayInsightFocus),
+  waitingLead: Schema.String,
+  /** Messages still waiting for the user's reply, copied from the fetch. */
+  waiting: Schema.Array(VibeBossTodayMessage),
+  notes: Schema.Array(VibeBossTodayInsightNote),
+  risks: Schema.Array(VibeBossTodayInsightNote),
+});
+export type VibeBossTodayInsight = typeof VibeBossTodayInsight.Type;
+
+/** The day to show, "YYYY-MM-DD"; null for today. */
+export const VibeBossTodayInsightsInput = Schema.Struct({ date: Schema.NullOr(Schema.String) });
+export type VibeBossTodayInsightsInput = typeof VibeBossTodayInsightsInput.Type;
+
+export const VibeBossTodayInsights = Schema.Struct({
+  today: Schema.String,
+  /** Days that have an insight, newest first. */
+  dates: Schema.Array(Schema.String),
+  insight: Schema.NullOr(VibeBossTodayInsight),
+  /** Today's insight is being written. */
+  running: Schema.Boolean,
+  /** Why today's last attempt failed. */
+  error: Schema.NullOr(Schema.String),
+  /** Written on workdays at this time, "HH:MM". */
+  dailyAt: Schema.String,
+});
+export type VibeBossTodayInsights = typeof VibeBossTodayInsights.Type;

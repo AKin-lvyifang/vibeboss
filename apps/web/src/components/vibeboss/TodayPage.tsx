@@ -31,6 +31,7 @@ import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { TodayGoals } from "./TodayGoals";
+import { TodayInsight } from "./TodayInsight";
 import { TodayLoginDialog } from "./TodayLoginDialog";
 import { TodayMacAccess } from "./TodayMacAccess";
 import { TodayMeetings } from "./TodayMeetings";
@@ -49,7 +50,7 @@ export function TodayPage() {
   const { refresh } = query;
   const running = state?.running ?? null;
   const [goalsOpen, setGoalsOpen] = useState(false);
-  const [tab, setTab] = useState<"meetings" | "todos">("meetings");
+  const [tab, setTab] = useState<"meetings" | "todos" | "insight">("meetings");
   const [now] = useState(() => new Date());
   const openTodos = state?.todos.filter((todo) => !todo.done && todo.tier !== "lo").length ?? 0;
   const [login, setLogin] = useState<VibeBossTodayLogin | null>(null);
@@ -80,7 +81,8 @@ export function TodayPage() {
             className="ml-3"
             value={[tab]}
             onValueChange={(next) => {
-              if (next[0] === "meetings" || next[0] === "todos") setTab(next[0]);
+              const value = next[0];
+              if (value === "meetings" || value === "todos" || value === "insight") setTab(value);
             }}
           >
             <Toggle value="meetings">
@@ -91,6 +93,9 @@ export function TodayPage() {
               {openTodos > 0 ? (
                 <span className="text-muted-foreground tabular-nums">{openTodos}</span>
               ) : null}
+            </Toggle>
+            <Toggle value="insight">
+              <T>Work insight</T>
             </Toggle>
           </ToggleGroup>
           <span className="flex-1" />
@@ -111,6 +116,14 @@ export function TodayPage() {
                 now={now}
                 detailHidden={goalsOpen}
                 onDetailOpen={() => setGoalsOpen(false)}
+              />
+            ) : tab === "insight" ? (
+              <TodayInsight
+                environmentId={environmentId}
+                state={state}
+                now={now}
+                onLogin={() => void openLogin()}
+                addDoubao={<AddDoubaoButton />}
               />
             ) : (
               <TodayBody

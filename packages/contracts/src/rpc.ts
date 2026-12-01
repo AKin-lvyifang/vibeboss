@@ -58,6 +58,8 @@ import {
   VibeBossMemoryWriteInput,
 } from "./vibebossMemory.ts";
 import {
+  VibeBossTodayInsights,
+  VibeBossTodayInsightsInput,
   VibeBossTodayLogin,
   VibeBossTodayMeetings,
   VibeBossTodayMeetingsInput,
@@ -628,6 +630,8 @@ export const WS_METHODS = {
   vibebossTodayArchive: "vibeboss.today.archive",
   vibebossTodaySetMeetingTier: "vibeboss.today.setMeetingTier",
   vibebossTodayOpenPrivacy: "vibeboss.today.openPrivacy",
+  vibebossTodayInsights: "vibeboss.today.insights",
+  vibebossTodayInsightGenerate: "vibeboss.today.insightGenerate",
 
   providerUploadFeedback: "provider.uploadFeedback",
   providerMcpSignInStart: "provider.mcpSignIn.start",
@@ -2173,6 +2177,17 @@ const WsVibeBossTodayOpenPrivacyRpc = Rpc.make(WS_METHODS.vibebossTodayOpenPriva
   success: Schema.Struct({}),
   error: todayError,
 });
+const WsVibeBossTodayInsightsRpc = Rpc.make(WS_METHODS.vibebossTodayInsights, {
+  payload: VibeBossTodayInsightsInput,
+  success: VibeBossTodayInsights,
+  error: todayError,
+});
+/** Starts writing today's insight in the background and answers at once. */
+const WsVibeBossTodayInsightGenerateRpc = Rpc.make(WS_METHODS.vibebossTodayInsightGenerate, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayInsights,
+  error: todayError,
+});
 const WsVibeBossMemoryGetLogRpc = Rpc.make(WS_METHODS.vibebossMemoryGetLog, {
   payload: VibeBossMemoryProjectInput,
   success: VibeBossMemoryLog,
@@ -3124,6 +3139,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayArchiveRpc,
   WsVibeBossTodaySetMeetingTierRpc,
   WsVibeBossTodayOpenPrivacyRpc,
+  WsVibeBossTodayInsightsRpc,
+  WsVibeBossTodayInsightGenerateRpc,
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,

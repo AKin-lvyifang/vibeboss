@@ -132,6 +132,19 @@ export function parseReply(text: string): ReadonlyArray<Draft> | null {
   }
 }
 
+/** The JSON object in the agent's reply, from a ```json block or the first brace on. */
+export function parseReplyObject(text: string): Readonly<Record<string, unknown>> | null {
+  const block = text.match(/```(?:json)?\s*([\s\S]*?)```/)?.[1] ?? text.slice(text.indexOf("{"));
+  try {
+    const parsed: unknown = JSON.parse(block.trim());
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function due(value: unknown): VibeBossTodayTodo["due"] {
   if (value === null || typeof value !== "object") return null;
   const { date, time } = value as { date?: unknown; time?: unknown };
