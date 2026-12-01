@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { EnvironmentId, type ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 
 import { AddProviderInstanceDialog } from "../components/settings/AddProviderInstanceDialog";
@@ -10,6 +12,9 @@ import {
   acpLocalPresetInstanceId,
 } from "../components/settings/acpLocalPresets";
 import { useEnvironmentSettings } from "../hooks/useSettings";
+
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
 
 function SettingsProvidersRoute() {
   const target = Route.useSearch();
@@ -93,14 +98,21 @@ function EnvironmentProviders(props: {
 }
 
 export const Route = createFileRoute("/_chat/settings/providers")({
-  validateSearch: (raw: Record<string, unknown>) => ({
-    ...(typeof raw.environmentId === "string" && raw.environmentId.trim()
-      ? { environmentId: EnvironmentId.make(raw.environmentId) }
-      : {}),
-    ...(typeof raw.instanceId === "string" && raw.instanceId.trim()
-      ? { instanceId: ProviderInstanceId.make(raw.instanceId) }
-      : {}),
-    ...(typeof raw.add === "string" && raw.add.trim() ? { add: raw.add } : {}),
-  }),
+  validateSearch: (
+    raw: Record<string, unknown>,
+  ): {
+    environmentId?: EnvironmentId | undefined;
+    instanceId?: ProviderInstanceId | undefined;
+    add?: string;
+  } => {
+    const environmentId = Option.getOrUndefined(decodeEnvironmentId(raw.environmentId));
+    return {
+      ...(environmentId ? { environmentId } : {}),
+      // An explicit undefined stops an invalid raw id from surviving the router's search merge.
+      instanceId: Option.getOrUndefined(decodeProviderInstanceId(raw.instanceId)),
+      // VibeBoss: `add` opens the add-provider dialog on a preset.
+      ...(typeof raw.add === "string" && raw.add.trim() ? { add: raw.add } : {}),
+    };
+  },
   component: SettingsProvidersRoute,
 });
