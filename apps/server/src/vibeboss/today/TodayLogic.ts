@@ -3,6 +3,7 @@
 // facts, copies facts onto the to-do, and merges without duplicates or overwriting user edits.
 // @effect-diagnostics globalDate:off - local-time formatting for lark-cli, which wants the machine's offset.
 import type {
+  VibeBossTodayExtractSchedule,
   VibeBossTodayMessage,
   VibeBossTodayTier,
   VibeBossTodayTodo,
@@ -215,6 +216,36 @@ export const localDate = (date: Date) =>
   `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
 const HOUR = 3_600_000;
+
+export const DEFAULT_EXTRACT_SCHEDULE: VibeBossTodayExtractSchedule = {
+  enabled: true,
+  times: ["08:30"],
+  days: "daily",
+};
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Valid, unique times in the order the user added them; null when none is left. */
+export function cleanTimes(times: ReadonlyArray<string>): string[] | null {
+  const kept = [...new Set(times.filter((time) => TIME.test(time)))];
+  return kept.length === 0 ? null : kept;
+}
+
+/** The latest scheduled time today that has passed, or null when none has or the day is skipped. */
+export function extractSlot(schedule: VibeBossTodayExtractSchedule, now: Date): Date | null {
+  if (!schedule.enabled) return null;
+  const weekday = now.getDay();
+  if (schedule.days === "workdays" && (weekday === 0 || weekday === 6)) return null;
+  let latest: Date | null = null;
+  for (const time of schedule.times) {
+    if (!TIME.test(time)) continue;
+    const [hours = 0, minutes = 0] = time.split(":").map(Number);
+    const at = new Date(now);
+    at.setHours(hours, minutes, 0, 0);
+    if (at <= now && (latest === null || at > latest)) latest = at;
+  }
+  return latest;
+}
 
 /** From the last successful run (with a small overlap), at most 72 hours back, 48 hours the first time. */
 export function windowStart(now: Date, lastSuccessAt: string | null): Date {

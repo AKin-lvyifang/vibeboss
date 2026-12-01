@@ -9,6 +9,7 @@ import {
   type VibeBossTodayLastRun,
   type VibeBossTodayRun,
   type VibeBossTodayState,
+  VibeBossTodayExtractSchedule,
   VibeBossTodayInsightSchedule,
   VibeBossTodayTier,
   VibeBossTodayTodo,
@@ -27,8 +28,11 @@ import * as MacCalendar from "./MacCalendar.ts";
 import { syncReminders, toMeetings } from "./TodayMac.ts";
 import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
 import {
+  cleanTimes,
   type Correction,
+  DEFAULT_EXTRACT_SCHEDULE,
   doubaoProviderAdded,
+  extractSlot,
   draftsToTodos,
   type Facts,
   gapLabels,
@@ -42,7 +46,6 @@ import {
   windowStart,
 } from "./TodayLogic.ts";
 
-const DAILY_AT = "08:30";
 const FETCH_TIMEOUT_MS = 8 * 60_000;
 const JUDGE_TIMEOUT_MS = 8 * 60_000;
 const CORRECTIONS_KEPT = 20;
@@ -87,6 +90,7 @@ const Store = Schema.Struct({
       Schema.Struct({ title: Schema.String, due: Schema.NullOr(Schema.String) }),
     ),
   ),
+  extractSchedule: Schema.optional(VibeBossTodayExtractSchedule),
   insightSchedule: Schema.optional(VibeBossTodayInsightSchedule),
   /** The last insight run, so a failed scheduled run is not retried every round. */
   insightTriedAt: Schema.optional(Schema.String),
@@ -252,7 +256,7 @@ export const getState = Effect.fn("Today.getState")(function* () {
     goalsUpdatedBy: store.goalsUpdatedBy,
     running,
     lastRun: store.lastRun as VibeBossTodayLastRun | null,
-    dailyAt: DAILY_AT,
+    schedule: store.extractSchedule ?? DEFAULT_EXTRACT_SCHEDULE,
     agent: { added: yield* providerAdded, installed: LarkAgent.installed(), signedIn },
     reminders: remindersStatus,
   } satisfies VibeBossTodayState;
@@ -456,20 +460,27 @@ export const startExtract = Effect.fn("Today.startExtract")(function* () {
   return yield* getState();
 });
 
+export const setExtractSchedule = Effect.fn("Today.setExtractSchedule")(function* (
+  schedule: VibeBossTodayExtractSchedule,
+) {
+  const times = cleanTimes(schedule.times);
+  if (times === null) return yield* new VibeBossError({ detail: "至少留一个时间" });
+  const store = yield* readStore();
+  yield* writeStore({ ...store, extractSchedule: { ...schedule, times } });
+  return yield* getState();
+});
+
 /**
- * Whether the daily run is due: the user has opened Today before, the agent is signed in, and
- * nothing ran since today's run time.
+ * Whether a scheduled run is due: the user has opened Today before, the agent is signed in, and
+ * nothing ran since the latest scheduled time that has passed today.
  */
 export const extractDue = Effect.fn("Today.extractDue")(function* () {
   if (running !== null || !LarkAgent.installed() || !(yield* providerAdded)) return false;
   const raw = yield* readText((yield* files).store);
   if (raw === null) return false;
-  const now = new Date();
-  const [hours, minutes] = DAILY_AT.split(":").map(Number);
-  const runAt = new Date(now);
-  runAt.setHours(hours ?? 8, minutes ?? 30, 0, 0);
-  if (now < runAt) return false;
   const store = yield* readStore();
+  const runAt = extractSlot(store.extractSchedule ?? DEFAULT_EXTRACT_SCHEDULE, new Date());
+  if (runAt === null) return false;
   const last = store.lastRun === null ? 0 : Date.parse(store.lastRun.at);
   if (last >= runAt.getTime()) return false;
   return yield* Effect.promise(() => LarkAgent.signedIn(true));

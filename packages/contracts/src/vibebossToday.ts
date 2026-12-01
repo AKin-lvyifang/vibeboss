@@ -85,6 +85,14 @@ export const VibeBossTodayAgent = Schema.Struct({
 });
 export type VibeBossTodayAgent = typeof VibeBossTodayAgent.Type;
 
+/** When to-dos are pulled from Lark: one or more times of day, on workdays or every day. */
+export const VibeBossTodayExtractSchedule = Schema.Struct({
+  enabled: Schema.Boolean,
+  times: Schema.Array(Schema.String),
+  days: Schema.Literals(["workdays", "daily"]),
+});
+export type VibeBossTodayExtractSchedule = typeof VibeBossTodayExtractSchedule.Type;
+
 export const VibeBossTodayState = Schema.Struct({
   todos: Schema.Array(VibeBossTodayTodo),
   projects: Schema.Array(Schema.String),
@@ -95,8 +103,7 @@ export const VibeBossTodayState = Schema.Struct({
   goalsUpdatedBy: Schema.NullOr(Schema.String),
   running: Schema.NullOr(VibeBossTodayRun),
   lastRun: Schema.NullOr(VibeBossTodayLastRun),
-  /** Daily extraction time, "HH:MM". */
-  dailyAt: Schema.String,
+  schedule: VibeBossTodayExtractSchedule,
   agent: VibeBossTodayAgent,
   /** Whether the Mac's reminders could be read; "denied" until the user allows access. */
   reminders: Schema.Literals(["ok", "denied", "unavailable"]),

@@ -154,6 +154,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:today-extract",
       tag: WS_METHODS.vibebossTodayExtract,
     }),
+    setTodayExtractSchedule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-extract-schedule",
+      tag: WS_METHODS.vibebossTodayExtractSchedule,
+    }),
     startTodayLogin: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:today-login-start",
       tag: WS_METHODS.vibebossTodayLoginStart,
