@@ -183,7 +183,7 @@ export function withMcpDisabled(config: Json, name: string, enabled: boolean): J
 
 const pluginShortName = (key: string) => key.split("@")[0] ?? key;
 
-const readText = Effect.fn("VibeBossCapabilities.readText")(function* (file: string) {
+export const readText = Effect.fn("VibeBossCapabilities.readText")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   return yield* fs.readFileString(file).pipe(Effect.option);
 });
@@ -197,12 +197,12 @@ const parseJson = (text: string): Json | null => {
   }
 };
 
-const readJson = Effect.fn("VibeBossCapabilities.readJson")(function* (file: string) {
+export const readJson = Effect.fn("VibeBossCapabilities.readJson")(function* (file: string) {
   const text = yield* readText(file);
   return Option.isNone(text) ? {} : (parseJson(text.value) ?? {});
 });
 
-const listDirNames = Effect.fn("VibeBossCapabilities.listDirNames")(function* (dir: string) {
+export const listDirNames = Effect.fn("VibeBossCapabilities.listDirNames")(function* (dir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
@@ -288,19 +288,31 @@ const entry = (
   ...(content === undefined ? {} : { content }),
 });
 
-const homes = Effect.gen(function* () {
+export const homes = Effect.gen(function* () {
   const { home, claude, codex } = yield* agentHomes;
   const paths = yield* resolvePaths;
   const path = yield* Path.Path;
+  const gemini = path.join(home, ".gemini");
   return {
     home,
     claude,
     codex,
+    gemini,
+    /** Folders each agent reads skills from; VibeBoss installs into the first. */
+    skillDirs: {
+      claude: [path.join(claude, "skills")],
+      codex: [path.join(home, ".agents", "skills"), path.join(codex, "skills")],
+      agy: [
+        path.join(gemini, "antigravity-cli", "skills"),
+        path.join(gemini, "skills"),
+        path.join(gemini, "config", "skills"),
+      ],
+    } satisfies Record<VibeBossAgentKind, ReadonlyArray<string>>,
     claudeJson: path.join(home, ".claude.json"),
     claudeSettings: path.join(claude, "settings.json"),
     claudePlugins: path.join(claude, "plugins", "installed_plugins.json"),
     codexConfig: path.join(codex, "config.toml"),
-    agyMcp: path.join(home, ".gemini", "config", "mcp_config.json"),
+    agyMcp: path.join(gemini, "config", "mcp_config.json"),
     parked: path.join(paths.dir, "parked-mcp.json"),
     mcpTools: mcpToolsFile(path, path.dirname(paths.dir)),
     backupsDir: path.join(paths.backupsDir, "capabilities"),
@@ -308,7 +320,7 @@ const homes = Effect.gen(function* () {
   };
 });
 
-type Homes = Effect.Success<typeof homes>;
+export type Homes = Effect.Success<typeof homes>;
 
 /** Claude plugin keys (`name@marketplace`) with where each is installed. */
 function claudePluginInstalls(json: Json): Array<{ key: string; installPath: string | null }> {
@@ -332,7 +344,7 @@ const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* 
   const mcpTokens = (name: string) =>
     typeof counts[name] === "number" ? counts[name] * TOKENS_PER_MCP_TOOL : null;
   const entries: Array<Entry> = [];
-  for (const skill of yield* listSkills([path.join(h.claude, "skills")])) {
+  for (const skill of yield* listSkills(h.skillDirs.claude)) {
     const on = overrides[skill.name] !== "off";
     entries.push(entry("skills", skill.name, "claude", on, skillTokens(skill), true, skill.text));
   }
@@ -360,12 +372,10 @@ const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* 
 });
 
 const codexEntries = Effect.fn("VibeBossCapabilities.codexEntries")(function* (h: Homes) {
-  const path = yield* Path.Path;
   const config = Option.getOrElse(yield* readText(h.codexConfig), () => "");
   const disabled = codexDisabledSkills(config);
   const entries: Array<Entry> = [];
-  const dirs = [path.join(h.home, ".agents", "skills"), path.join(h.codex, "skills")];
-  for (const skill of yield* listSkills(dirs)) {
+  for (const skill of yield* listSkills(h.skillDirs.codex)) {
     const on = !disabled.has(skill.name);
     entries.push(entry("skills", skill.name, "codex", on, skillTokens(skill), true, skill.text));
   }
@@ -382,14 +392,8 @@ const codexEntries = Effect.fn("VibeBossCapabilities.codexEntries")(function* (h
 
 const agyEntries = Effect.fn("VibeBossCapabilities.agyEntries")(function* (h: Homes) {
   const path = yield* Path.Path;
-  const gemini = path.join(h.home, ".gemini");
   const entries: Array<Entry> = [];
-  const dirs = [
-    path.join(gemini, "skills"),
-    path.join(gemini, "config", "skills"),
-    path.join(gemini, "antigravity-cli", "skills"),
-  ];
-  for (const skill of yield* listSkills(dirs)) {
+  for (const skill of yield* listSkills(h.skillDirs.agy)) {
     entries.push(entry("skills", skill.name, "agy", true, skillTokens(skill), false, skill.text));
   }
   const mcp = yield* readJson(h.agyMcp);
@@ -397,7 +401,7 @@ const agyEntries = Effect.fn("VibeBossCapabilities.agyEntries")(function* (h: Ho
     const on = !(isRecord(server) && server.disabled === true);
     entries.push(entry("mcpServers", name, "agy", on, null, true));
   }
-  for (const name of yield* listDirNames(path.join(gemini, "config", "plugins"))) {
+  for (const name of yield* listDirNames(path.join(h.gemini, "config", "plugins"))) {
     entries.push(entry("plugins", name, "agy", true, null, false));
   }
   return entries;
@@ -446,7 +450,7 @@ export const listCapabilities = Effect.fn("VibeBossCapabilities.list")(function*
   ]);
 });
 
-const writeWithBackup = Effect.fn("VibeBossCapabilities.writeWithBackup")(function* (
+export const writeWithBackup = Effect.fn("VibeBossCapabilities.writeWithBackup")(function* (
   h: Homes,
   file: string,
   text: string,
@@ -465,10 +469,13 @@ const writeWithBackup = Effect.fn("VibeBossCapabilities.writeWithBackup")(functi
   yield* fs.writeFileString(file, text);
 });
 
-const writeJson = (h: Homes, file: string, json: Json) => writeWithBackup(h, file, jsonText(json));
+export const writeJson = (h: Homes, file: string, json: Json) =>
+  writeWithBackup(h, file, jsonText(json));
 
 /** Fails rather than overwrite a config file VibeBoss cannot parse. */
-const readJsonStrict = Effect.fn("VibeBossCapabilities.readJsonStrict")(function* (file: string) {
+export const readJsonStrict = Effect.fn("VibeBossCapabilities.readJsonStrict")(function* (
+  file: string,
+) {
   const text = yield* readText(file);
   if (Option.isNone(text) || text.value.trim() === "") return {};
   const json = parseJson(text.value);

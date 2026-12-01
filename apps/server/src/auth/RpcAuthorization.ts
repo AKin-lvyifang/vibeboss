@@ -214,6 +214,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vibebossSyncRules]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossListCapabilities]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossSetCapability]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossListBuiltins]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossInstallBuiltin]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossResolveNativeTranscript]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossReviewRules]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossKnowledgeGetState]: AuthOrchestrationReadScope,

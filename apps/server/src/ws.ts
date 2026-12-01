@@ -131,6 +131,7 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
+import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import * as VibeBossKnowledge from "./vibeboss/Knowledge.ts";
 import * as VibeBossKnowledgeCloud from "./vibeboss/KnowledgeCloud.ts";
@@ -2858,6 +2859,10 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossCapabilities.listCapabilities()),
         [WS_METHODS.vibebossSetCapability]: (input) =>
           withVibeBossServices(VibeBossCapabilities.setCapability(input)),
+        [WS_METHODS.vibebossListBuiltins]: () =>
+          withVibeBossServices(VibeBossBuiltins.listBuiltins()),
+        [WS_METHODS.vibebossInstallBuiltin]: (input) =>
+          withVibeBossServices(VibeBossBuiltins.installBuiltin(input)),
         [WS_METHODS.vibebossResolveNativeTranscript]: (input) =>
           withVibeBossServices(VibeBoss.resolveNativeTranscript(input)),
         // The rules check asks the model picked on the Rules page, else the text generation model.

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 替换：产品名 + Demo -->
+<title>产品 Demo</title>
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<style>
+/* ===== Token：默认中性配色。项目有正式配色时，按「配色 × 明暗」逐组替换并在 PALETTES 里登记 ===== */
+:root{--r:12px;font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+:root[data-palette="default"][data-scheme="light"]{color-scheme:light;--bg:#fff;--pane:#f7f7f6;--ink:#2b2f2e;--secondary:#5f6663;--muted:#6b726f;--line:#e6e8e6;--soft:#f1f2f1;--accent:#2f6f66;--accent-soft:#e8f1ee;--on-accent:#fff;--warn:#97573a}
+:root[data-palette="default"][data-scheme="dark"]{color-scheme:dark;--bg:#191919;--pane:#242424;--ink:#eee;--secondary:#b7b7b7;--muted:#999;--line:#414141;--soft:#2a2a2a;--accent:#dedee3;--accent-soft:#343436;--on-accent:#212123;--warn:#d9a083}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:none;background:var(--soft)}
+input,textarea{font:inherit;color:inherit}
+svg{width:15px;height:15px;stroke-width:1.7;flex:none}
+h1,h2,h3,p{margin:0}
+[hidden]{display:none!important}
+/* ===== Demo 条与说明框（不属于产品界面） ===== */
+.demo-bar{height:30px;flex:none;display:flex;align-items:center;justify-content:center;gap:12px;font-size:11px;color:var(--muted);background:var(--pane);border-bottom:1px solid var(--line)}
+.demo-bar .seg-ctl button{padding:1px 8px;border-radius:6px;color:var(--secondary)}
+.demo-bar .seg-ctl button.on{background:var(--bg);color:var(--ink)}
+.note{border:1px dashed var(--muted);border-radius:10px;padding:10px 12px;color:var(--secondary);font-size:12px;line-height:1.7;margin-bottom:22px}
+.note b{color:var(--ink)}
+/* ===== 宿主外壳：通用顶栏 + 主区 + 右侧详情栏。换宿主只改这一段和对应 HTML ===== */
+.topbar{height:48px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600}
+.tabs{display:flex;gap:2px}
+.tabs button{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;color:var(--secondary)}
+.tabs button:hover,.tabs button.on{background:var(--soft);color:var(--ink)}
+.topbar .right{margin-left:auto;display:flex;gap:4px}
+.app{flex:1;display:flex;min-height:0}
+.main{flex:1;min-width:0;overflow:auto}
+.board-inner{max-width:920px;margin:0 auto;padding:28px 32px 40px}
+.side{width:360px;border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column}
+/* ===== 通用组件 ===== */
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}
+.head-l{display:flex;align-items:flex-start;gap:8px}
+.head h1{font-size:22px;font-weight:600}
+.head .date{color:var(--muted);margin-top:2px}
+.head-actions{display:flex;gap:8px;align-items:center}
+.icon-btn{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--secondary);flex:none}
+.icon-btn:hover{background:var(--soft)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line);white-space:nowrap}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.small{height:26px;padding:0 10px;font-size:12px}
+.text-btn{display:inline-flex;align-items:center;gap:4px;color:var(--secondary);font-size:12px;padding:3px 6px;border-radius:6px}
+.text-btn:hover{background:var(--soft);color:var(--ink)}
+section{margin-bottom:26px}
+.sec-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.sec-head h2{font-size:13px;font-weight:600}
+.sec-head .right{margin-left:auto}
+.count{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.card{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:10px;cursor:pointer}
+.card:hover,.card.sel,.row.click:hover,.row.sel{background:var(--soft)}
+.who{display:flex;align-items:center;gap:8px;min-width:0}
+.role{font-size:12px;color:var(--secondary)}
+.status{margin-left:auto;display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);white-space:nowrap}
+.status.wait,.status.stop{color:var(--warn)}
+.status svg{width:13px;height:13px}
+.status.run svg,.spin svg{animation:spin 1.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.status.run svg,.spin svg{animation:none}}
+.title{font-weight:600;line-height:1.4}
+.step,.sub{color:var(--secondary)}
+.sub{font-size:12px}
+.opts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rows{border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.row{display:flex;align-items:center;gap:10px;padding:9px 14px}
+.row.click{cursor:pointer}
+.row+.row{border-top:1px solid var(--line)}
+.grow{flex:1;min-width:0}
+.time{color:var(--muted);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.lead{width:26px;height:26px;display:grid;place-items:center;color:var(--secondary);flex:none}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:22px}
+.stat{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.stat strong{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.stat span{color:var(--secondary);font-size:12px}
+.seg-ctl{display:inline-flex;background:var(--soft);border-radius:8px;padding:2px}
+.seg-ctl span{padding:3px 10px;border-radius:6px;font-size:12px;color:var(--secondary)}
+.seg-ctl span.on{background:var(--bg);color:var(--ink)}
+/* ===== 右侧详情栏 ===== */
+.side-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.side-head .n{font-weight:600}
+.side-body{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+.side-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid var(--line)}
+@media (max-width:980px){.side{width:300px}.stats{grid-template-columns:1fr}}
+@media (max-width:760px){.side{display:none}}
+.by{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);color:var(--ink);font-size:13px;font-weight:600}.by svg{width:14px;height:14px}.by.final{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+</style>
+</head>
+<body>
+<div class="demo-bar"><!-- 替换：出稿标签。图标取自 ~/.fdesign/agents/ 并内联；定稿改成 <span class="by final">定稿</span> --><span class="by">出稿智能体</span>Demo · 合成数据，仅演示结构 · 虚线框是给你看的说明 · 用料：原生 HTML · 默认审美 · Lucide <span class="seg-ctl" id="palette"></span><span class="seg-ctl" id="scheme"><button data-v="light">浅色</button><button data-v="dark">深色</button></span></div>
+<header class="topbar"><span class="brand"><i data-lucide="box"></i>产品名</span><nav class="tabs" id="tabs"></nav><span class="right"><button class="icon-btn" aria-label="搜索"><i data-lucide="search"></i></button><button class="icon-btn" aria-label="设置"><i data-lucide="settings"></i></button></span></header>
+<div class="app">
+  <main class="main"><div class="board-inner" id="board"></div></main>
+  <aside class="side" id="side"></aside>
+</div>
+<script>
+/* ===== 配色登记：[CSS 里的 data-palette 值, 显示名]。只有一套时配色切换自动隐藏 ===== */
+const PALETTES = [["default","默认"]];
+
+/* ===== 数据：替换为本次 Demo 的合成数据（具体、真实概念、覆盖各状态） ===== */
+const ITEMS = [
+  {id:"a",owner:"运营",status:"wait",title:"10 月会员续费提醒文案",step:"两版文案待选",opts:["选 A 版","选 B 版"],result:"已发送 1,284 人",
+   log:[["10:02","生成两版文案"],["10:05","等待确认"]]},
+  {id:"b",owner:"数据",status:"run",title:"9 月留存报表",step:"汇总第 3 / 5 张表",elapsed:"2 分钟",result:"报表已生成",log:[["10:10","开始汇总"]]},
+  {id:"c",owner:"客服",status:"done",title:"本周工单分类",result:"分类 312 条 · 3 条待人工",time:"09:12",log:[["09:00","开始"],["09:12","完成"]]}
+];
+const NAV = [["home","layout-grid","总览"],["detail","bar-chart-3","报表"]];
+let view="home", sel="a";
+const $ = id => document.getElementById(id);
+const item = id => ITEMS.find(x=>x.id===id);
+const statusHtml = t => t.status==="wait" ? `<span class="status wait"><i data-lucide="hand"></i>等你回应</span>`
+  : t.status==="run" ? `<span class="status run"><i data-lucide="loader-circle"></i>${t.elapsed||"进行中"}</span>`
+  : t.status==="stop" ? `<span class="status stop"><i data-lucide="circle-pause"></i>已中断</span>`
+  : `<span class="status">${t.time||"刚刚"}</span>`;
+const note = html => `<div class="note">${html}</div>`;
+
+/* ===== 页面：每个导航都要有可看的目标页 ===== */
+const PAGES = {
+  home: () => note("<b>点进来是：</b>……<br><b>交互：</b>……<br><b>变化：</b>……")+`
+    <div class="head"><div><h1>总览</h1><div class="date">10 月 16 日 星期四</div></div><div class="head-actions"><button class="btn primary"><i data-lucide="plus"></i>新建</button></div></div>
+    <section><div class="sec-head"><h2>进行中</h2><span class="count">${ITEMS.filter(t=>t.status!=="done").length}</span></div><div class="grid">${ITEMS.filter(t=>t.status!=="done").map(t=>`
+      <div class="card ${sel===t.id?"sel":""}" data-sel="${t.id}"><div class="who"><span class="role">${t.owner}</span>${statusHtml(t)}</div><div><div class="title">${t.title}</div><div class="step">${t.step}</div></div>
+      ${t.opts?`<div class="opts">${t.opts.map(o=>`<button class="btn small" data-ans="${t.id}" data-o="${o}">${o}</button>`).join("")}</div>`:""}</div>`).join("")}</div></section>
+    <section><div class="sec-head"><h2>今天完成</h2></div><div class="rows">${ITEMS.filter(t=>t.status==="done").map(t=>`
+      <div class="row click ${sel===t.id?"sel":""}" data-sel="${t.id}"><span class="lead"><i data-lucide="circle-check"></i></span><div class="grow"><div>${t.title}</div><div class="sub">${t.owner} · ${t.result}</div></div><span class="time">${t.time}</span></div>`).join("")}</div></section>`,
+  detail: () => `<div class="head"><div class="head-l"><button class="icon-btn" data-nav="home" aria-label="返回"><i data-lucide="arrow-left"></i></button><h1>报表</h1></div><div class="head-actions"><button class="btn primary">导出</button></div></div>`
+    + note("<b>点进来是：</b>……<br><b>变化：</b>……")
+    + `<div class="stats"><div class="stat"><strong>68%</strong><span>30 日留存</span></div><div class="stat"><strong>1,284</strong><span>待续费会员</span></div><div class="stat"><strong>3</strong><span>待人工工单</span></div></div>`
+};
+
+/* ===== 右侧详情栏 ===== */
+function renderSide(){
+  const t=item(sel);
+  $("side").innerHTML=`<div class="side-head"><div class="grow"><div class="n">${t.title}</div><div class="sub">${t.owner}</div></div>${statusHtml(t)}</div>
+    <div class="side-body"><div class="rows">${t.log.map(([tm,txt])=>`<div class="row"><span class="time">${tm}</span><div class="grow">${txt}</div></div>`).join("")}</div></div>
+    <div class="side-foot"><button class="btn">稍后</button><button class="btn primary">打开</button></div>`;
+}
+function render(){
+  $("tabs").innerHTML=NAV.map(([id,i,n])=>`<button class="${view===id?"on":""}" data-nav="${id}"><i data-lucide="${i}"></i>${n}</button>`).join("");
+  $("board").innerHTML=PAGES[view](); renderSide(); lucide.createIcons();
+}
+/* ===== 交互：只做关键流程；异步用 setTimeout 模拟 ===== */
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-ans],[data-sel],[data-nav]"); if(!el) return; const d=el.dataset;
+  if(d.ans){ e.stopPropagation(); const t=item(d.ans); t.log.push([ "刚刚","选择："+d.o]); t.status="run"; t.step="正在处理"; t.elapsed="刚刚"; delete t.opts; sel=t.id; render();
+    setTimeout(()=>{ t.status="done"; t.time="刚刚"; t.log.push(["刚刚",t.result]); render(); },2600); return; }
+  if(d.sel){ sel=d.sel; render(); return; }
+  if(d.nav){ view=d.nav; render(); }
+});
+/* ===== 配色 × 明暗：初值跟随系统，Demo 条分段控件切换 ===== */
+const R=document.documentElement; R.dataset.palette=PALETTES[0][0]; R.dataset.scheme=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+$("palette").innerHTML=PALETTES.map(([v,n])=>`<button data-v="${v}">${n}</button>`).join(""); $("palette").hidden=PALETTES.length<2;
+const syncTheme=()=>["palette","scheme"].forEach(k=>$(k).querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v===R.dataset[k])));
+["palette","scheme"].forEach(k=>$(k).onclick=e=>{ const b=e.target.closest("button"); if(b){ R.dataset[k]=b.dataset.v; syncTheme(); } });
+syncTheme();
+render();
+</script>
+</body>
+</html>

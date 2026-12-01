@@ -1,4 +1,4 @@
-import type { VibeBossCapabilitySection } from "@t3tools/contracts";
+import type { VibeBossBuiltin, VibeBossCapabilitySection } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ArrowDownWideNarrowIcon, ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
@@ -8,6 +8,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
@@ -15,14 +16,18 @@ import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import {
   agentForInstance,
   agentUsage,
+  builtinState,
   HIGH_USAGE_SHARE,
   installOf,
   type PageAgent,
   type PageItem,
   pageAgents,
+  missingBuiltins,
   pageItems,
+  recommendedMissing,
   SECTIONS,
 } from "./CapabilitiesPage.logic";
+import { LarkMcpDialog } from "./LarkMcpDialog";
 import {
   ProviderIcon,
   providerName,
@@ -155,6 +160,13 @@ export function CapabilitiesPage() {
     environmentId === null ? null : vibeBossEnvironment.capabilities({ environmentId, input: {} }),
   );
   const setCapability = useAtomCommand(vibeBossEnvironment.setCapability);
+  const builtinsQuery = useEnvironmentQuery(
+    environmentId === null ? null : vibeBossEnvironment.builtins({ environmentId, input: {} }),
+  );
+  const builtins = builtinsQuery.data;
+  const installBuiltin = useAtomCommand(vibeBossEnvironment.installBuiltin);
+  const [installing, setInstalling] = useState(false);
+  const [larkMcpOpen, setLarkMcpOpen] = useState(false);
   const agents = pageAgents(useEnabledProviders());
   const items = pageItems(data, agents);
   const config = vibeboss?.config;
@@ -182,8 +194,9 @@ export function CapabilitiesPage() {
   const toggle = async (target: VibeBossCapabilitySection, item: PageItem, enabled: boolean) => {
     if (environmentId === null || selected?.kind == null) return;
     const input = { section: target, name: item.name, kind: selected.kind, enabled };
-    await setCapability({ environmentId, input });
+    const result = await setCapability({ environmentId, input });
     refresh();
+    if (result._tag !== "Success") return;
     toastManager.add({
       type: "success",
       title: enabled
@@ -199,7 +212,72 @@ export function CapabilitiesPage() {
     });
   };
 
+  const kind = selected?.kind ?? null;
+
+  const install = async (ids: ReadonlyArray<string>, mcpUrl?: string) => {
+    if (environmentId === null || kind === null || ids.length === 0) return false;
+    setInstalling(true);
+    const input = { ids: [...ids], kind, ...(mcpUrl === undefined ? {} : { mcpUrl }) };
+    const result = await installBuiltin({ environmentId, input });
+    setInstalling(false);
+    refresh();
+    builtinsQuery.refresh();
+    if (result._tag !== "Success") return false;
+    toastManager.add({
+      type: "success",
+      title:
+        ids.length === 1
+          ? gt("Installed {name}. New sessions pick it up.", { name: ids[0] ?? "" })
+          : gt("Installed {count} items. New sessions pick them up.", { count: ids.length }),
+    });
+    return true;
+  };
+
+  const builtinById = (id: string) => builtins?.items.find((builtin) => builtin.id === id);
+  const recommended = recommendedMissing(builtins ?? null, kind);
+
+  const installButton = (builtin: VibeBossBuiltin, update = false) => {
+    const blocked = builtin.needs === "lark-cli" && builtins?.larkCli !== true;
+    const button = (
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={blocked || installing}
+        onClick={() =>
+          builtin.needs === "mcp-url" ? setLarkMcpOpen(true) : void install([builtin.id])
+        }
+      >
+        {update ? <T>Update</T> : <T>Install</T>}
+      </Button>
+    );
+    return blocked ? (
+      <SharedTooltipTrigger
+        label={gt("Install the Lark CLI first: npm install -g @larksuite/cli")}
+        render={<span />}
+      >
+        {button}
+      </SharedTooltipTrigger>
+    ) : (
+      button
+    );
+  };
+
+  const builtinBadge = (name: string) => {
+    const state = builtinState(builtinById(name), kind);
+    if (state === "installed") {
+      return (
+        <Badge variant="outline">
+          <T>Built-in</T>
+        </Badge>
+      );
+    }
+    const builtin = builtinById(name);
+    return state === "outdated" && builtin ? installButton(builtin, true) : null;
+  };
+
   const usage = selected ? agentUsage(items, selected.key) : null;
+  const extraBuiltins =
+    filter === "all" ? missingBuiltins(builtins ?? null, items[section], section, kind) : [];
   const list = items[section]
     .filter((item) => matches(item, filter))
     .toSorted((left, right) =>
@@ -215,7 +293,12 @@ export function CapabilitiesPage() {
   const switchFor = (target: VibeBossCapabilitySection, item: PageItem) => {
     const install = selected ? installOf(item, selected.key) : undefined;
     if (!selected || !install) {
-      return <span className="w-8" />;
+      const builtin = builtinById(item.name);
+      return builtin && builtinState(builtin, kind) === "missing" ? (
+        installButton(builtin)
+      ) : (
+        <span className="w-8" />
+      );
     }
     const control = (
       <Switch
@@ -385,6 +468,16 @@ export function CapabilitiesPage() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        {recommended.length > 0 ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={installing}
+            onClick={() => void install(recommended)}
+          >
+            {gt("Install recommended ({count})", { count: recommended.length })}
+          </Button>
+        ) : null}
         <button
           type="button"
           aria-pressed={byUsage}
@@ -399,7 +492,19 @@ export function CapabilitiesPage() {
         </button>
       </div>
       <section className="overflow-hidden rounded-xl border">
-        {list.length === 0 ? (
+        {extraBuiltins.map((builtin) => (
+          <div key={builtin.id} className="flex items-center gap-3 border-b px-4 py-2.5">
+            <span className="min-w-0 truncate text-sm">{builtin.id}</span>
+            <Badge variant="outline">
+              <T>Built-in</T>
+            </Badge>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
+              {builtin.description}
+            </span>
+            {installButton(builtin)}
+          </div>
+        ))}
+        {list.length === 0 && extraBuiltins.length === 0 ? (
           <p className="px-4 py-6 text-center text-muted-foreground text-sm">
             <T>Nothing here</T>
           </p>
@@ -424,6 +529,7 @@ export function CapabilitiesPage() {
                     <T>Versions differ</T>
                   </Badge>
                 ) : null}
+                {builtinBadge(item.name)}
                 <InstallIcons item={item} agents={agents} />
                 {tokensFor(item)}
                 {switchFor(section, item)}
@@ -432,6 +538,13 @@ export function CapabilitiesPage() {
           })
         )}
       </section>
+      {larkMcpOpen && selected ? (
+        <LarkMcpDialog
+          agent={providerName(selected.provider)}
+          onClose={() => setLarkMcpOpen(false)}
+          onInstall={(url) => install(["lark-mcp"], url)}
+        />
+      ) : null}
     </VibeBossPage>
   );
 }

@@ -2,6 +2,8 @@ import {
   estimateTextTokens,
   type ServerProvider,
   type VibeBossAgentKind,
+  type VibeBossBuiltin,
+  type VibeBossBuiltins,
   type VibeBossCapabilities,
   type VibeBossCapabilitySection,
 } from "@t3tools/contracts";
@@ -145,4 +147,41 @@ export function agentUsage(items: PageItems, agent: string): AgentUsage {
     unknown,
     top: top.toSorted((left, right) => right.tokens - left.tokens).slice(0, 6),
   };
+}
+
+export const builtinState = (
+  builtin: VibeBossBuiltin | undefined,
+  kind: VibeBossAgentKind | null,
+) =>
+  kind === null ? undefined : builtin?.installs.find((install) => install.kind === kind)?.state;
+
+/** Built-ins the agent lacks that no listed row stands for yet. */
+export function missingBuiltins(
+  builtins: VibeBossBuiltins | null,
+  items: ReadonlyArray<PageItem>,
+  section: VibeBossCapabilitySection,
+  kind: VibeBossAgentKind | null,
+): Array<VibeBossBuiltin> {
+  const listed = new Set(items.map((item) => item.name));
+  return (builtins?.items ?? []).filter(
+    (builtin) =>
+      builtin.section === section &&
+      !listed.has(builtin.id) &&
+      builtinState(builtin, kind) === "missing",
+  );
+}
+
+/** One click installs these: recommended, missing, and installable without asking anything. */
+export function recommendedMissing(
+  builtins: VibeBossBuiltins | null,
+  kind: VibeBossAgentKind | null,
+): Array<string> {
+  return (builtins?.items ?? [])
+    .filter(
+      (builtin) =>
+        builtin.recommended &&
+        builtinState(builtin, kind) === "missing" &&
+        (builtin.needs === "none" || (builtin.needs === "lark-cli" && builtins?.larkCli === true)),
+    )
+    .map((builtin) => builtin.id);
 }

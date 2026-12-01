@@ -20,6 +20,8 @@ import {
 import {
   VibeBossCapabilities,
   VibeBossSetCapabilityInput,
+  VibeBossBuiltins,
+  VibeBossInstallBuiltinInput,
   VibeBossError,
   VibeBossNativeTranscriptInput,
   VibeBossNativeTranscriptResult,
@@ -597,6 +599,8 @@ export const WS_METHODS = {
   vibebossSyncRules: "vibeboss.syncRules",
   vibebossListCapabilities: "vibeboss.listCapabilities",
   vibebossSetCapability: "vibeboss.setCapability",
+  vibebossListBuiltins: "vibeboss.listBuiltins",
+  vibebossInstallBuiltin: "vibeboss.installBuiltin",
   vibebossResolveNativeTranscript: "vibeboss.resolveNativeTranscript",
   vibebossReviewRules: "vibeboss.reviewRules",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
@@ -2024,6 +2028,18 @@ const WsVibeBossSetCapabilityRpc = Rpc.make(WS_METHODS.vibebossSetCapability, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossListBuiltinsRpc = Rpc.make(WS_METHODS.vibebossListBuiltins, {
+  payload: Schema.Struct({}),
+  success: VibeBossBuiltins,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossInstallBuiltinRpc = Rpc.make(WS_METHODS.vibebossInstallBuiltin, {
+  payload: VibeBossInstallBuiltinInput,
+  success: VibeBossBuiltins,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossResolveNativeTranscriptRpc = Rpc.make(WS_METHODS.vibebossResolveNativeTranscript, {
   payload: VibeBossNativeTranscriptInput,
   success: VibeBossNativeTranscriptResult,
@@ -3119,6 +3135,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossSyncRulesRpc,
   WsVibeBossListCapabilitiesRpc,
   WsVibeBossSetCapabilityRpc,
+  WsVibeBossListBuiltinsRpc,
+  WsVibeBossInstallBuiltinRpc,
   WsVibeBossResolveNativeTranscriptRpc,
   WsVibeBossReviewRulesRpc,
   WsVibeBossKnowledgeGetStateRpc,

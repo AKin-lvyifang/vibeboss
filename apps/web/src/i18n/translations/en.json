@@ -13827,5 +13827,14 @@
   "363f6e6a0b0388ea": "Collapse",
   "42a7c553631e88ad": "Top usage",
   "6f1b661d2c2cb538": "Unknown",
-  "683c53375f6f8703": "Sort by usage"
+  "683c53375f6f8703": "Sort by usage",
+  "30e314682db70434": "Installed {name}. New sessions pick it up.",
+  "a6b668ed714fe085": "Installed {count} items. New sessions pick them up.",
+  "94355dc2934a9f9e": "Install the Lark CLI first: npm install -g @larksuite/cli",
+  "74062af08e8046fa": "Install recommended ({count})",
+  "6b1da89bf7daab6e": "Update",
+  "b848773fd942cc02": "Install",
+  "55065e941535c2b9": "Connect Lark MCP to {agent}",
+  "2d73e13257cb7d78": "MCP address",
+  "a60371dda7e2dcf3": "Create a remote MCP server in Lark, then paste its address here."
 }

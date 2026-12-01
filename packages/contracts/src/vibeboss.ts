@@ -148,6 +148,42 @@ export const VibeBossSetCapabilityInput = Schema.Struct({
 });
 export type VibeBossSetCapabilityInput = typeof VibeBossSetCapabilityInput.Type;
 
+/**
+ * A built-in item's copy in one agent: `own` is a same-named item the user installed themselves,
+ * which VibeBoss never overwrites.
+ */
+export const VibeBossBuiltinInstall = Schema.Struct({
+  kind: VibeBossAgentKind,
+  state: Schema.Literals(["missing", "installed", "outdated", "own"]),
+});
+export type VibeBossBuiltinInstall = typeof VibeBossBuiltinInstall.Type;
+
+/** A skill or MCP server VibeBoss ships for users to install into their agents. */
+export const VibeBossBuiltin = Schema.Struct({
+  id: Schema.String,
+  section: Schema.Literals(["skills", "mcpServers"]),
+  description: Schema.String,
+  recommended: Schema.Boolean,
+  /** What installing needs first: the Lark CLI, or the user's own MCP address. */
+  needs: Schema.Literals(["none", "lark-cli", "mcp-url"]),
+  installs: Schema.Array(VibeBossBuiltinInstall),
+});
+export type VibeBossBuiltin = typeof VibeBossBuiltin.Type;
+
+export const VibeBossBuiltins = Schema.Struct({
+  items: Schema.Array(VibeBossBuiltin),
+  larkCli: Schema.Boolean,
+});
+export type VibeBossBuiltins = typeof VibeBossBuiltins.Type;
+
+/** Copies built-in items into one agent's own folders or config; only on the user's request. */
+export const VibeBossInstallBuiltinInput = Schema.Struct({
+  ids: Schema.Array(Schema.String),
+  kind: VibeBossAgentKind,
+  mcpUrl: Schema.optional(Schema.String),
+});
+export type VibeBossInstallBuiltinInput = typeof VibeBossInstallBuiltinInput.Type;
+
 /** One finding of the rules check. `target` is "shared", "lead" or an agent's rule target id. */
 export const VibeBossRuleSuggestion = Schema.Struct({
   id: Schema.String,
