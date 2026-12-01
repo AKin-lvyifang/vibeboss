@@ -198,6 +198,7 @@ import {
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
+import { recordMcpToolCounts } from "../../vibeboss/VibeBossCapabilities.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
@@ -6310,6 +6311,24 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
+  // Tool counts let the capabilities page estimate each MCP server's context cost.
+  const recordClaudeMcpToolCounts = (message: {
+    readonly tools?: ReadonlyArray<string>;
+    readonly mcp_servers?: ReadonlyArray<{ readonly name: string; readonly status: string }>;
+  }) =>
+    recordMcpToolCounts(
+      path.dirname(attachmentsDir),
+      "claude",
+      Object.fromEntries(
+        (message.mcp_servers ?? [])
+          .filter((server) => server.status === "connected" && server.name !== CLAUDE_T3_MCP_SERVER)
+          .map((server) => {
+            const prefix = claudeMcpToolPrefix(server.name);
+            const tools = (message.tools ?? []).filter((tool) => tool.startsWith(prefix));
+            return [server.name, tools.length] as const;
+          }),
+      ),
+    );
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
   ).pipe(
@@ -14550,6 +14569,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             return context;
           });
           yield* querySession.messages.pipe(
+            Stream.tap((message) =>
+              message.type === "system" && message.subtype === "init"
+                ? recordClaudeMcpToolCounts(message).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    Effect.provideService(Path.Path, path),
+                    Effect.ignore,
+                  )
+                : Effect.void,
+            ),
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
                 Effect.suspend(() => {

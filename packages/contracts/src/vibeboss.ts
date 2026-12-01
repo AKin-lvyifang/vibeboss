@@ -102,12 +102,24 @@ export const VibeBossSyncResult = Schema.Struct({
 });
 export type VibeBossSyncResult = typeof VibeBossSyncResult.Type;
 
+/** One agent's copy of a skill, MCP server or plugin. */
+export const VibeBossCapabilityInstall = Schema.Struct({
+  kind: VibeBossAgentKind,
+  enabled: Schema.Boolean,
+  /** Estimated tokens it keeps in the agent's context while on; null when it can't be estimated. */
+  tokens: Schema.NullOr(Schema.Number),
+  /** VibeBoss can turn it on and off in the agent's own config. */
+  editable: Schema.Boolean,
+});
+export type VibeBossCapabilityInstall = typeof VibeBossCapabilityInstall.Type;
+
 /** A skill, MCP server or plugin and the agents that have it installed. */
 export const VibeBossCapability = Schema.Struct({
   name: Schema.String,
   kinds: Schema.Array(VibeBossAgentKind),
   /** Installed under the same name for several agents with different contents. */
   differs: Schema.Boolean,
+  installs: Schema.Array(VibeBossCapabilityInstall),
 });
 export type VibeBossCapability = typeof VibeBossCapability.Type;
 
@@ -117,6 +129,60 @@ export const VibeBossCapabilities = Schema.Struct({
   plugins: Schema.Array(VibeBossCapability),
 });
 export type VibeBossCapabilities = typeof VibeBossCapabilities.Type;
+
+/** Rough token count: CJK characters run about one token each, other text about four characters a token. */
+export function estimateTextTokens(text: string): number {
+  const cjk = text.match(/[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/g)?.length ?? 0;
+  return Math.ceil(cjk + (text.length - cjk) / 4);
+}
+
+export const VibeBossCapabilitySection = Schema.Literals(["skills", "mcpServers", "plugins"]);
+export type VibeBossCapabilitySection = typeof VibeBossCapabilitySection.Type;
+
+/** Turns one item on or off in one agent's own config; new sessions pick it up. */
+export const VibeBossSetCapabilityInput = Schema.Struct({
+  section: VibeBossCapabilitySection,
+  name: Schema.String,
+  kind: VibeBossAgentKind,
+  enabled: Schema.Boolean,
+});
+export type VibeBossSetCapabilityInput = typeof VibeBossSetCapabilityInput.Type;
+
+/**
+ * A built-in item's copy in one agent: `own` is a same-named item the user installed themselves,
+ * which VibeBoss never overwrites.
+ */
+export const VibeBossBuiltinInstall = Schema.Struct({
+  kind: VibeBossAgentKind,
+  state: Schema.Literals(["missing", "installed", "outdated", "own"]),
+});
+export type VibeBossBuiltinInstall = typeof VibeBossBuiltinInstall.Type;
+
+/** A skill or MCP server VibeBoss ships for users to install into their agents. */
+export const VibeBossBuiltin = Schema.Struct({
+  id: Schema.String,
+  section: Schema.Literals(["skills", "mcpServers"]),
+  description: Schema.String,
+  recommended: Schema.Boolean,
+  /** What installing needs first: the Lark CLI, or the user's own MCP address. */
+  needs: Schema.Literals(["none", "lark-cli", "mcp-url"]),
+  installs: Schema.Array(VibeBossBuiltinInstall),
+});
+export type VibeBossBuiltin = typeof VibeBossBuiltin.Type;
+
+export const VibeBossBuiltins = Schema.Struct({
+  items: Schema.Array(VibeBossBuiltin),
+  larkCli: Schema.Boolean,
+});
+export type VibeBossBuiltins = typeof VibeBossBuiltins.Type;
+
+/** Copies built-in items into one agent's own folders or config; only on the user's request. */
+export const VibeBossInstallBuiltinInput = Schema.Struct({
+  ids: Schema.Array(Schema.String),
+  kind: VibeBossAgentKind,
+  mcpUrl: Schema.optional(Schema.String),
+});
+export type VibeBossInstallBuiltinInput = typeof VibeBossInstallBuiltinInput.Type;
 
 /** One finding of the rules check. `target` is "shared", "lead" or an agent's rule target id. */
 export const VibeBossRuleSuggestion = Schema.Struct({

@@ -203,6 +203,8 @@ export default defineConfig({
       "apps/mobile/modules/t3-highlights/cpp/generated/**",
       "apps/mobile/modules/t3-highlights/nitrogen/generated/**",
       "*.icon/**",
+      // Built-in skills ship byte-for-byte as their authors wrote them.
+      "apps/server/resources/builtin-skills/**",
     ],
     sortPackageJson: {},
     overrides: [

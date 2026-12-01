@@ -24,6 +24,18 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-data:vibeboss:capabilities",
       tag: WS_METHODS.vibebossListCapabilities,
     }),
+    setCapability: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:set-capability",
+      tag: WS_METHODS.vibebossSetCapability,
+    }),
+    builtins: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:builtins",
+      tag: WS_METHODS.vibebossListBuiltins,
+    }),
+    installBuiltin: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:install-builtin",
+      tag: WS_METHODS.vibebossInstallBuiltin,
+    }),
     reviewRules: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:review-rules",
       tag: WS_METHODS.vibebossReviewRules,

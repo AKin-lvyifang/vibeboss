@@ -1,4 +1,4 @@
-import type { ProviderDriverKind, ServerProvider, VibeBossAgentKind } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
@@ -14,40 +14,17 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
-export const AGENT_KINDS: ReadonlyArray<VibeBossAgentKind> = ["claude", "codex", "agy"];
-
-// Product names stay English in every language.
-const AGENT_LABEL: Record<VibeBossAgentKind, string> = {
-  claude: "Claude",
-  codex: "Codex",
-  agy: "Agy",
-};
-
-const AGENT_DRIVER: Record<VibeBossAgentKind, ProviderDriverKind> = {
-  claude: "claudeAgent" as ProviderDriverKind,
-  codex: "codex" as ProviderDriverKind,
-  agy: "antigravity" as ProviderDriverKind,
-};
-
 const DRIVER_LABEL: Partial<Record<string, string>> = {
   claudeAgent: "Claude",
   codex: "Codex",
   antigravity: "Agy",
 };
 
-export function AgentIcon({ kind, dim = false }: { kind: VibeBossAgentKind; dim?: boolean }) {
-  return (
-    <span className={dim ? "opacity-25" : undefined}>
-      <ProviderInstanceIcon driverKind={AGENT_DRIVER[kind]} displayName={AGENT_LABEL[kind]} />
-    </span>
-  );
-}
-
-function providerName(provider: ServerProvider): string {
+export function providerName(provider: ServerProvider): string {
   return provider.displayName ?? DRIVER_LABEL[provider.driver] ?? provider.instanceId;
 }
 
-function ProviderIcon({ provider }: { provider: ServerProvider }) {
+export function ProviderIcon({ provider }: { provider: ServerProvider }) {
   return (
     <ProviderInstanceIcon
       driverKind={provider.driver}

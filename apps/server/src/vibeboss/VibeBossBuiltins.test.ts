@@ -1,0 +1,128 @@
+// @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off -- points HOME at a scratch folder.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ServerConfig from "../config.ts";
+import builtinSkillFiles from "./builtinSkills.json" with { type: "json" };
+import { bundleVersion, installBuiltin, listBuiltins } from "./VibeBossBuiltins.ts";
+
+const inHome = <A, E>(
+  files: Record<string, string>,
+  effect: Effect.Effect<A, E, ServerConfig.ServerConfig | NodeServices.NodeServices>,
+) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const previous = process.env.HOME;
+      const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vb-builtin-home-"));
+      for (const [file, text] of Object.entries(files)) {
+        NodeFS.mkdirSync(NodePath.dirname(NodePath.join(home, file)), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(home, file), text);
+      }
+      process.env.HOME = home;
+      return { previous, home };
+    }),
+    ({ home }) => effect.pipe(Effect.map((result) => ({ result, home }))),
+    ({ previous }) =>
+      Effect.sync(() => {
+        process.env.HOME = previous;
+      }),
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        ServerConfig.layerTest(process.cwd(), { prefix: "vb-builtin-state-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
+const stateOf = (
+  list: Effect.Success<ReturnType<typeof listBuiltins>>,
+  id: string,
+  kind: "claude" | "codex" | "agy",
+) => list.items.find((item) => item.id === id)?.installs.find((i) => i.kind === kind)?.state;
+
+it("ships the packed skills exactly as resources/builtin-skills has them", () => {
+  const script = NodePath.join(import.meta.dirname, "../../scripts/vibeboss-builtin-skills.ts");
+  NodeChildProcess.execFileSync(process.execPath, [script, "--check"]);
+  assert.include(Object.keys(builtinSkillFiles), "write-a-prd");
+  assert.notInclude(Object.keys(builtinSkillFiles["human-doc-writing"]), "user/preferences.md");
+});
+
+it.effect(
+  "installs a bundled skill, leaves the user's same-named skill alone, and flags updates",
+  () =>
+    Effect.gen(function* () {
+      const { result, home } = yield* inHome(
+        { ".agents/skills/write-a-prd/SKILL.md": "mine" },
+        Effect.gen(function* () {
+          const before = yield* listBuiltins();
+          yield* installBuiltin({ ids: ["write-a-prd", "human-doc-writing"], kind: "codex" });
+          const after = yield* installBuiltin({ ids: ["write-a-prd"], kind: "claude" });
+          NodeFS.writeFileSync(
+            NodePath.join(
+              process.env.HOME ?? "",
+              ".claude/skills/write-a-prd/.vibeboss-builtin.json",
+            ),
+            JSON.stringify({ id: "write-a-prd", version: "old" }),
+          );
+          const stale = yield* listBuiltins();
+          return { before, after, stale };
+        }),
+      );
+      assert.strictEqual(stateOf(result.before, "write-a-prd", "codex"), "own");
+      assert.strictEqual(stateOf(result.before, "write-a-prd", "claude"), "missing");
+      assert.strictEqual(stateOf(result.after, "write-a-prd", "claude"), "installed");
+      assert.strictEqual(stateOf(result.after, "human-doc-writing", "codex"), "installed");
+      const read = (file: string) => NodeFS.readFileSync(NodePath.join(home, file), "utf8");
+      assert.strictEqual(read(".agents/skills/write-a-prd/SKILL.md"), "mine");
+      assert.strictEqual(
+        read(".claude/skills/write-a-prd/SKILL.md"),
+        builtinSkillFiles["write-a-prd"]["SKILL.md"],
+      );
+      assert.isTrue(
+        NodeFS.existsSync(NodePath.join(home, ".agents/skills/human-doc-writing/user")),
+      );
+      assert.strictEqual(stateOf(result.stale, "write-a-prd", "claude"), "outdated");
+      assert.notStrictEqual(bundleVersion(builtinSkillFiles["write-a-prd"]), "old");
+    }),
+);
+
+it.effect("adds the Lark MCP server with the user's address and skips one already set up", () =>
+  Effect.gen(function* () {
+    const { result, home } = yield* inHome(
+      { ".claude.json": JSON.stringify({ mcpServers: { feishu: { url: "x" } } }) },
+      Effect.gen(function* () {
+        const failed = yield* installBuiltin({ ids: ["lark-mcp"], kind: "codex" }).pipe(
+          Effect.flip,
+        );
+        const after = yield* installBuiltin({
+          ids: ["lark-mcp"],
+          kind: "codex",
+          mcpUrl: " https://mcp.example.com/abc ",
+        });
+        yield* installBuiltin({ ids: ["lark-mcp"], kind: "claude", mcpUrl: "https://e.com" });
+        return { failed, after };
+      }),
+    );
+    assert.include(result.failed.detail, "MCP 地址");
+    assert.strictEqual(stateOf(result.after, "lark-mcp", "codex"), "installed");
+    assert.strictEqual(stateOf(result.after, "lark-mcp", "claude"), "own");
+    const read = (file: string) => NodeFS.readFileSync(NodePath.join(home, file), "utf8");
+    assert.include(
+      read(".codex/config.toml"),
+      '[mcp_servers.lark-mcp]\nurl = "https://mcp.example.com/abc"',
+    );
+    assert.deepStrictEqual(JSON.parse(read(".claude.json")), {
+      mcpServers: { feishu: { url: "x" } },
+    });
+  }),
+);
