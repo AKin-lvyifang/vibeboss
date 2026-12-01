@@ -2,8 +2,10 @@
 import { assert, it } from "@effect/vitest";
 
 import {
+  cleanTimes,
   doubaoProviderAdded,
   draftsToTodos,
+  extractSlot,
   type Facts,
   parseReply,
   shortName,
@@ -137,4 +139,21 @@ it("moves only to-dos done before the cutoff out of the live list", () => {
     expired.map((item) => item.id),
     ["old"],
   );
+});
+
+it("extractSlot picks the latest scheduled time that has passed today", () => {
+  const schedule = { enabled: true, times: ["14:00", "08:30", "18:00"], days: "daily" as const };
+  const at = (hours: number, minutes: number) => new Date(2026, 11, 1, hours, minutes);
+  assert.isNull(extractSlot(schedule, at(8, 0)));
+  assert.strictEqual(extractSlot(schedule, at(8, 30))?.getTime(), at(8, 30).getTime());
+  assert.strictEqual(extractSlot(schedule, at(15, 10))?.getTime(), at(14, 0).getTime());
+  assert.isNull(extractSlot({ ...schedule, enabled: false }, at(15, 10)));
+  const saturday = new Date(2026, 11, 5, 15, 10);
+  assert.isNull(extractSlot({ ...schedule, days: "workdays" }, saturday));
+  assert.isNotNull(extractSlot(schedule, saturday));
+});
+
+it("cleanTimes drops invalid and repeated times and keeps the user's order", () => {
+  assert.deepStrictEqual(cleanTimes(["14:00", "08:30", "14:00", "25:00", ""]), ["14:00", "08:30"]);
+  assert.isNull(cleanTimes(["", "9:00"]));
 });

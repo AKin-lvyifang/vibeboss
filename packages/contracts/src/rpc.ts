@@ -66,6 +66,7 @@ import {
   VibeBossTodayMeetingsInput,
   VibeBossTodayArchive,
   VibeBossTodayArchiveInput,
+  VibeBossTodayExtractSchedule,
   VibeBossTodayInsightSchedule,
   VibeBossTodayInsights,
   VibeBossTodayInsightsInput,
@@ -630,6 +631,7 @@ export const WS_METHODS = {
   vibebossTodayUpdate: "vibeboss.today.update",
   vibebossTodaySaveGoals: "vibeboss.today.saveGoals",
   vibebossTodayExtract: "vibeboss.today.extract",
+  vibebossTodayExtractSchedule: "vibeboss.today.extractSchedule",
   vibebossTodayLoginStart: "vibeboss.today.loginStart",
   vibebossTodayLoginState: "vibeboss.today.loginState",
   vibebossTodayLogout: "vibeboss.today.logout",
@@ -2168,6 +2170,11 @@ const WsVibeBossTodayExtractRpc = Rpc.make(WS_METHODS.vibebossTodayExtract, {
   success: VibeBossTodayState,
   error: todayError,
 });
+const WsVibeBossTodayExtractScheduleRpc = Rpc.make(WS_METHODS.vibebossTodayExtractSchedule, {
+  payload: VibeBossTodayExtractSchedule,
+  success: VibeBossTodayState,
+  error: todayError,
+});
 const WsVibeBossTodayLoginStartRpc = Rpc.make(WS_METHODS.vibebossTodayLoginStart, {
   payload: Schema.Struct({}),
   success: VibeBossTodayLogin,
@@ -3176,6 +3183,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayInsightsRpc,
   WsVibeBossTodayInsightGenerateRpc,
   WsVibeBossTodayInsightScheduleRpc,
+  WsVibeBossTodayExtractScheduleRpc,
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,

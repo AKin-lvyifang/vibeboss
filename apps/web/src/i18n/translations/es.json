@@ -13203,6 +13203,16 @@
       "v": "v"
     }
   ],
+  "e899a3b19e557cec": "Workdays {time}",
+  "a05803b109ab31bb": "Every day {time}",
+  "7138697961c9f81c": "Extraction schedule",
+  "9b8d0aa8eb45defc": "Remove time",
+  "98e95191ecca16d8": "Repeat",
+  "d149a8c61d161c2c": "Extract automatically",
+  "6fbc16eb1eeb41a1": "Add time",
+  "32f9e30cd9e86199": "Repeat",
+  "a5d3ca5f78f39bd7": "Workdays",
+  "d46a5c1810ce27f2": "Every day",
   "3741c7753b04f6a2": "you",
   "4d9e27cbf81138dc": "Goals & principles",
   "8055ef04f444050a": "To-dos are ranked by this. Edit it here, or tell any agent in a conversation what changed.",
@@ -13221,8 +13231,6 @@
     }
   ],
   "6dde8da22693599e": "{month}/{day} work insight",
-  "e899a3b19e557cec": "Workdays {time}",
-  "a05803b109ab31bb": "Every day {time}",
   "4648fc08801b48d7": "Reading Lark messages",
   "72d97b18a87de125": "Writing the report",
   "8987b65d5631bb17": "Generate now",
@@ -13237,7 +13245,6 @@
   "267ebf0c6dc93145": "Done yesterday",
   "5fa0c90b2964b2fb": "{count} checked off. This week: {done} done, {open} left.",
   "9e5c4c7e90b85372": "Schedule",
-  "98e95191ecca16d8": "Repeat",
   "e7a578c7f4512b74": [
     "Doubao Work · written at ",
     {
@@ -13303,9 +13310,6 @@
     "s · from Lark chats, to-dos and meetings"
   ],
   "8270fbc0c260ad43": "Write automatically",
-  "32f9e30cd9e86199": "Repeat",
-  "a5d3ca5f78f39bd7": "Workdays",
-  "d46a5c1810ce27f2": "Every day",
   "4e63d2b5690278eb": "Doubao Work is signed in",
   "f3e8fe1d9dad7a8c": "The QR code expired",
   "9e22c687c4a5b07a": "Sign-in QR code",
@@ -13340,7 +13344,6 @@
   "b04b031cce7d793e": "Last week",
   "09f5ef12117bfcc4": "Nothing to do",
   "cb978333e56d7b03": "Sorting out to-dos",
-  "ec19de85039d2e9f": "Every day at {time}",
   "04f886f5d12b78c6": "{count} new · {time}",
   "11d0e9c39e7cebcc": "Mark not done",
   "9fd97bfb755a1379": "Mark done",

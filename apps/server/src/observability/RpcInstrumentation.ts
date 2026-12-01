@@ -258,6 +258,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossTodayUpdate]: "server",
   [WS_METHODS.vibebossTodaySaveGoals]: "server",
   [WS_METHODS.vibebossTodayExtract]: "server",
+  [WS_METHODS.vibebossTodayExtractSchedule]: "server",
   [WS_METHODS.vibebossTodayLoginStart]: "server",
   [WS_METHODS.vibebossTodayLoginState]: "server",
   [WS_METHODS.vibebossTodayLogout]: "server",

@@ -1,4 +1,4 @@
-// VibeBoss: starts the daily Today extraction and work insight once their times have passed.
+// VibeBoss: starts the scheduled Today extractions and work insight once their times have passed.
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";

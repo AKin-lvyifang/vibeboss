@@ -30,6 +30,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ExtractScheduleButton, ExtractSchedulePanel } from "./TodayExtractSchedule";
 import { TodayGoals } from "./TodayGoals";
 import { TodayInsight, useInsightSeen } from "./TodayInsight";
 import { TodayLoginDialog } from "./TodayLoginDialog";
@@ -191,6 +192,7 @@ function TodayBody(props: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [now] = useState(() => new Date());
   const start = weekStart(now, week);
   const end = new Date(start.getTime() + 6 * 86_400_000);
@@ -239,6 +241,7 @@ function TodayBody(props: {
       readOnly={readOnly(todo)}
       onSelect={() => {
         props.onDetailOpen();
+        setScheduleOpen(false);
         setSelectedId(todo.id === selectedId && !props.detailHidden ? null : todo.id);
       }}
       onToggleDone={() => void toggleDone(todo)}
@@ -296,6 +299,11 @@ function TodayBody(props: {
             <ExtractStatus
               state={state}
               onExtract={() => void runExtract()}
+              onSchedule={() => {
+                props.onDetailOpen();
+                setSelectedId(null);
+                setScheduleOpen(!scheduleOpen || props.detailHidden);
+              }}
               onLogin={props.onLogin}
             />
           </div>
@@ -365,6 +373,14 @@ function TodayBody(props: {
           ) : null}
         </div>
       </div>
+      {scheduleOpen && !props.detailHidden ? (
+        <ExtractSchedulePanel
+          environmentId={environmentId}
+          schedule={state.schedule}
+          onSaved={refresh}
+          onClose={() => setScheduleOpen(false)}
+        />
+      ) : null}
       {selected !== null && !props.detailHidden ? (
         <TodayTodoDetail
           key={selected.id}
@@ -383,6 +399,7 @@ function TodayBody(props: {
 function ExtractStatus(props: {
   readonly state: VibeBossTodayState;
   readonly onExtract: () => void;
+  readonly onSchedule: () => void;
   readonly onLogin: () => void;
 }) {
   const gt = useGT();
@@ -410,7 +427,7 @@ function ExtractStatus(props: {
   const last = state.lastRun;
   const lastText =
     last === null
-      ? gt("Every day at {time}", { time: state.dailyAt })
+      ? null
       : last.error !== null
         ? last.error
         : gt("{count} new · {time}", {
@@ -424,9 +441,12 @@ function ExtractStatus(props: {
           });
   return (
     <span className="flex items-center gap-2">
-      <span className={cn("text-xs", last?.error ? "text-destructive" : "text-muted-foreground")}>
-        {lastText}
-      </span>
+      <ExtractScheduleButton schedule={state.schedule} onClick={props.onSchedule} />
+      {lastText !== null ? (
+        <span className={cn("text-xs", last?.error ? "text-destructive" : "text-muted-foreground")}>
+          {lastText}
+        </span>
+      ) : null}
       <Button size="sm" variant="outline" onClick={props.onExtract}>
         <RefreshCwIcon />
         <T>Extract now</T>
