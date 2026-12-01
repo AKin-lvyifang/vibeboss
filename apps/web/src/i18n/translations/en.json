@@ -11952,6 +11952,13 @@
   "5167a1eea984981d": "Mascot image",
   "32beb74d03c6ffa4": "Avatar shape",
   "7adf99824eb968ec": "Avatar size",
+  "077cff11bd08f3da": "Follow system",
+  "aa0d2c256a45c0e9": "Direct",
+  "71b238bd12ca1925": "Custom proxy",
+  "91bd8ae34502cfc4": "Network egress",
+  "7c991a3efb4b4d67": "Applies to text generators, memory tidying, and agents started afterwards. Follow system uses this machine's proxy when it has one, otherwise connects directly.",
+  "4e72e1737da67a94": "Reset network egress to default",
+  "9410fa0369770529": "Proxy address",
   "0424112d5a0ecd71": "Auto",
   "3f0e1b77e45d53a9": "Tap to toggle, hold to talk",
   "45928549c050a1b4": "Hold",
@@ -12346,6 +12353,8 @@
   "4a172e139167badc": "new worktrees start remote origin latest fetched branch local",
   "30aac12099fcaf53": "Add project starts in",
   "70bcb8df9015ae2a": "base directory folder browser path home",
+  "ef6388653eed1819": "proxy pac clash vpn tun outbound direct system openai api region country",
+  "b01cb0ca255e46a4": "custom http proxy url host port",
   "061cb86367f49363": "ghq clone destination host owner repository root layout",
   "2bb905a7e7cddff7": "ask before thread pinned section",
   "53390c9ebb75f5d3": "ask before thread second click inline action",
@@ -13202,6 +13211,92 @@
       "v": "v"
     }
   ],
+  "6dde8da22693599e": "{month}/{day} work insight",
+  "e899a3b19e557cec": "Workdays {time}",
+  "a05803b109ab31bb": "Every day {time}",
+  "4648fc08801b48d7": "Reading Lark messages",
+  "72d97b18a87de125": "Writing the report",
+  "8987b65d5631bb17": "Generate now",
+  "0c56a27fb6da4824": "In one line",
+  "109305f1e4ea8f71": "Watch today",
+  "558aaa07064ab5f1": ": {text}",
+  "cdfde8588699b522": "Waiting for your reply",
+  "6eaf1e64056047dc": "Watch out",
+  "c3c72f1d1349cda6": "Meetings clash at {time}: {titles}",
+  "75fbd1420033ee4e": "Updates for you",
+  "d25f12215b75dfcb": "Done since Friday",
+  "267ebf0c6dc93145": "Done yesterday",
+  "5fa0c90b2964b2fb": "{count} checked off. This week: {done} done, {open} left.",
+  "9e5c4c7e90b85372": "Schedule",
+  "98e95191ecca16d8": "Repeat",
+  "e7a578c7f4512b74": [
+    "Doubao Work · written at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · read",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " Lark messages,",
+    " ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " to-dos, ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " ",
+    "meetings"
+  ],
+  "f1b20923096a555b": "Regenerate",
+  "a04840afa4f805eb": "No report this day.",
+  "0f4bbc64435a7948": "Install Doubao Work and sign in: it writes this report every day.",
+  "daa7e0352cc176f8": "The report is written by Doubao Work. Add it in providers first.",
+  "ebcc421dfdf692e4": "Add Doubao Work in providers",
+  "767d40f343fae06e": "Doubao Work is signed out",
+  "aca4550f1992400e": [
+    "Written at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "0bb208d8aca05bc3": "Overdue.",
+  "892aea1362103a57": "Not moving for days.",
+  "85e19eb0b6507444": [
+    "Couldn't read: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Check these in Lark yourself."
+  ],
+  "bc530782d78c7859": [
+    "Doubao Work · took ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "s · from Lark chats, to-dos and meetings"
+  ],
+  "8270fbc0c260ad43": "Write automatically",
+  "32f9e30cd9e86199": "Repeat",
+  "a5d3ca5f78f39bd7": "Workdays",
+  "d46a5c1810ce27f2": "Every day",
   "4e63d2b5690278eb": "Doubao Work is signed in",
   "f3e8fe1d9dad7a8c": "The QR code expired",
   "9e22c687c4a5b07a": "Sign-in QR code",
@@ -13235,7 +13330,6 @@
   "8a6702269eab1eef": "This week",
   "b04b031cce7d793e": "Last week",
   "09f5ef12117bfcc4": "Nothing to do",
-  "4648fc08801b48d7": "Reading Lark messages",
   "cb978333e56d7b03": "Sorting out to-dos",
   "ec19de85039d2e9f": "Every day at {time}",
   "04f886f5d12b78c6": "{count} new · {time}",
@@ -13246,20 +13340,10 @@
   "38df024e2856399c": "Was due {date}",
   "95f0f891ddfcc59f": "Meetings",
   "814e279cb2aa2ff7": "To-dos",
+  "7e1bf0b081bb42cb": "Work insight",
   "86e9333078cd3bb6": "Goals & principles",
   "70b4668458314992": "Current focus",
-  "85e19eb0b6507444": [
-    "Couldn't read: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    ". Check these in Lark yourself."
-  ],
-  "767d40f343fae06e": "Doubao Work is signed out",
   "cb3b6ac0bd1ab006": "Extract now",
-  "ebcc421dfdf692e4": "Add Doubao Work in providers",
   "6c5728dc3329e268": "To-dos come from your Lark chats, read by Doubao Work. Add it in providers first.",
   "3c3653107e57f430": "No to-dos this week. Doubao Work reads your Lark chats every day and lists what needs you.",
   "ad86c910677e79b9": "Install Doubao Work and sign in: it reads your Lark chats every day and lists what needs you.",
@@ -13729,14 +13813,5 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide",
-  "077cff11bd08f3da": "Follow system",
-  "aa0d2c256a45c0e9": "Direct",
-  "71b238bd12ca1925": "Custom proxy",
-  "91bd8ae34502cfc4": "Network egress",
-  "7c991a3efb4b4d67": "Applies to text generators, memory tidying, and agents started afterwards. Follow system uses this machine's proxy when it has one, otherwise connects directly.",
-  "4e72e1737da67a94": "Reset network egress to default",
-  "9410fa0369770529": "Proxy address",
-  "ef6388653eed1819": "proxy pac clash vpn tun outbound direct system openai api region country",
-  "b01cb0ca255e46a4": "custom http proxy url host port"
+  "9e91e9a77b664e4e": "Could not start a review guide"
 }

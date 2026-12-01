@@ -9,6 +9,7 @@ import {
   type VibeBossTodayLastRun,
   type VibeBossTodayRun,
   type VibeBossTodayState,
+  VibeBossTodayInsightSchedule,
   VibeBossTodayTier,
   VibeBossTodayTodo,
   todayTodoDate,
@@ -86,6 +87,10 @@ const Store = Schema.Struct({
       Schema.Struct({ title: Schema.String, due: Schema.NullOr(Schema.String) }),
     ),
   ),
+  insightSchedule: Schema.optional(VibeBossTodayInsightSchedule),
+  /** The last insight run, so a failed scheduled run is not retried every round. */
+  insightTriedAt: Schema.optional(Schema.String),
+  insightError: Schema.optional(Schema.NullOr(Schema.String)),
 });
 type Store = typeof Store.Type;
 const decodeStore = Schema.decodeUnknownOption(Schema.fromJsonString(Store));
@@ -109,7 +114,7 @@ const EMPTY: Store = {
 
 const fail = (detail: string) => (cause: unknown) => new VibeBossError({ detail, cause });
 
-const files = Effect.gen(function* () {
+export const files = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
   const dir = path.join(stateDir, "vibeboss", "today");
@@ -119,16 +124,18 @@ const files = Effect.gen(function* () {
     goals: path.join(dir, "goals.md"),
     archive: path.join(dir, "archive.json"),
     work: path.join(dir, "work"),
+    insights: path.join(dir, "insights"),
+    insightWork: path.join(dir, "insight-work"),
   };
 });
 
-const readText = Effect.fn("Today.readText")(function* (file: string) {
+export const readText = Effect.fn("Today.readText")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return null;
   return yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => null));
 });
 
-const writeText = Effect.fn("Today.writeText")(function* (file: string, text: string) {
+export const writeText = Effect.fn("Today.writeText")(function* (file: string, text: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs
@@ -136,7 +143,7 @@ const writeText = Effect.fn("Today.writeText")(function* (file: string, text: st
     .pipe(Effect.andThen(fs.writeFileString(file, text)), Effect.mapError(fail("保存待办失败")));
 });
 
-const readStore = Effect.fn("Today.readStore")(function* () {
+export const readStore = Effect.fn("Today.readStore")(function* () {
   const raw = yield* readText((yield* files).store);
   if (raw === null) return EMPTY;
   const decoded = decodeStore(raw);
@@ -151,7 +158,7 @@ const readArchive = Effect.fn("Today.readArchive")(function* () {
 });
 
 /** Done to-dos past DONE_KEPT_DAYS move to the archive, written first so none are lost. */
-const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
+export const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
   const { live, expired } = splitExpired(store.todos, Date.now() - DONE_KEPT_DAYS * 86_400_000);
   if (expired.length > 0) {
     const ids = new Set(expired.map((todo) => todo.id));
@@ -225,7 +232,7 @@ export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
   return {};
 });
 
-const providerAdded = Effect.gen(function* () {
+export const providerAdded = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   return yield* settings.getSettings.pipe(
     Effect.map((current) => doubaoProviderAdded(current.providerInstances)),
@@ -314,16 +321,16 @@ export const saveGoals = Effect.fn("Today.saveGoals")(function* (goals: string, 
 
 export const goalsText = readGoals;
 
-const runExtraction = Effect.fn("Today.runExtraction")(function* () {
-  const paths = yield* files;
+/** Has the Lark agent run the fixed fetch script in `dir` for [start, end) and reads its facts. */
+export const fetchFacts = Effect.fn("Today.fetchFacts")(function* (
+  dir: string,
+  start: string,
+  end: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const store = yield* readStore();
-  const now = new Date();
-  const start = localIso(windowStart(now, store.lastSuccessAt));
-  const end = localIso(now);
-  const script = path.join(paths.work, "fetch.py");
-  const factsFile = path.join(paths.work, "facts.json");
+  const script = path.join(dir, "fetch.py");
+  const factsFile = path.join(dir, "facts.json");
   yield* writeText(script, LARK_FETCH_SCRIPT);
   yield* fs.remove(factsFile).pipe(Effect.ignore);
 
@@ -331,13 +338,13 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
     LarkAgent.run(
       [
         "-C",
-        paths.work,
+        dir,
         "-p",
         `在当前目录运行这条命令，不要做任何别的事，运行完只回复它输出的最后一行：python3 fetch.py '${start}' '${end}'`,
         "--output-format",
         "json",
       ],
-      { timeoutMs: FETCH_TIMEOUT_MS, cwd: paths.work },
+      { timeoutMs: FETCH_TIMEOUT_MS, cwd: dir },
     ),
   );
   const rawFacts = yield* readText(factsFile);
@@ -347,9 +354,20 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
       : LarkAgent.replyText(fetch.stdout) || "Doubao Work 没有运行取数脚本";
     return yield* new VibeBossError({ detail: why.slice(0, 200) });
   }
-  const facts = (yield* decodeJson(rawFacts).pipe(
+  return (yield* decodeJson(rawFacts).pipe(
     Effect.mapError(fail("取到的飞书消息格式不对")),
   )) as Facts;
+});
+
+const runExtraction = Effect.fn("Today.runExtraction")(function* () {
+  const paths = yield* files;
+  const store = yield* readStore();
+  const now = new Date();
+  const facts = yield* fetchFacts(
+    paths.work,
+    localIso(windowStart(now, store.lastSuccessAt)),
+    localIso(now),
+  );
   const gaps = gapLabels(facts);
   const humans = humanMessages(facts);
 

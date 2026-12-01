@@ -142,6 +142,7 @@ import * as VibeBossPersonalMemory from "./vibeboss/PersonalMemory.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
 import * as VibeBossLarkAgent from "./vibeboss/today/LarkAgent.ts";
 import * as VibeBossToday from "./vibeboss/today/Today.ts";
+import * as VibeBossTodayInsight from "./vibeboss/today/TodayInsight.ts";
 import { smallModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -2842,6 +2843,12 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossToday.openPrivacy(input.pane)),
         [WS_METHODS.vibebossTodaySetMeetingTier]: (input) =>
           withVibeBossServices(VibeBossToday.setMeetingTier(input.title, input.tier)),
+        [WS_METHODS.vibebossTodayInsights]: (input) =>
+          withVibeBossServices(VibeBossTodayInsight.insights(input.date)),
+        [WS_METHODS.vibebossTodayInsightGenerate]: () =>
+          withVibeBossServices(VibeBossTodayInsight.startInsight()),
+        [WS_METHODS.vibebossTodayInsightSchedule]: (input) =>
+          withVibeBossServices(VibeBossTodayInsight.setSchedule(input)),
         [WS_METHODS.vibebossSyncRules]: () =>
           withVibeBossServices(
             providerRegistry.getProviders.pipe(Effect.flatMap(VibeBoss.syncRules)),
