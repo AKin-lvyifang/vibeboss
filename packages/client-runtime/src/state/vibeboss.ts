@@ -24,6 +24,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-data:vibeboss:capabilities",
       tag: WS_METHODS.vibebossListCapabilities,
     }),
+    setCapability: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:set-capability",
+      tag: WS_METHODS.vibebossSetCapability,
+    }),
     reviewRules: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:review-rules",
       tag: WS_METHODS.vibebossReviewRules,

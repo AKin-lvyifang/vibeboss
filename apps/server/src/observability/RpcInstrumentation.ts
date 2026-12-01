@@ -226,6 +226,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossSaveConfig]: "server",
   [WS_METHODS.vibebossSyncRules]: "server",
   [WS_METHODS.vibebossListCapabilities]: "server",
+  [WS_METHODS.vibebossSetCapability]: "server",
   [WS_METHODS.vibebossResolveNativeTranscript]: "server",
   [WS_METHODS.vibebossReviewRules]: "server",
   [WS_METHODS.vibebossKnowledgeGetState]: "server",

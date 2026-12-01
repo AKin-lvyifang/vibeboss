@@ -5,9 +5,6 @@ import {
   type ModelSelection,
   ProviderInstanceId,
   type ServerProvider,
-  type VibeBossAgentKind,
-  type VibeBossCapabilities,
-  type VibeBossCapability,
   type VibeBossConfig,
   VibeBossConfig as VibeBossConfigSchema,
   VibeBossError,
@@ -30,7 +27,6 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import { reviewRules, ruleSections } from "./RuleReview.ts";
 
-const KINDS: ReadonlyArray<VibeBossAgentKind> = ["claude", "codex", "agy"];
 const GENERATED_MARKER = "<!-- 由 VibeBoss 生成，别手改；改规则去 VibeBoss 的「规则」页 -->";
 
 const DEFAULT_LEAD_RULES = [
@@ -173,7 +169,7 @@ interface Paths {
   readonly target: (id: RuleTargetId) => string;
 }
 
-const resolvePaths = Effect.gen(function* () {
+export const resolvePaths = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
   const real = yield* ruleFilePaths;
@@ -570,130 +566,6 @@ export const syncRules = Effect.fn("VibeBoss.syncRules")(function* (
   }
   const state = yield* buildState(paths, config, providers);
   const result: VibeBossSyncResult = { state, backups };
-  return result;
-});
-
-const listDirNames = Effect.fn("VibeBoss.listDirNames")(function* (dir: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
-  const dirs: Array<string> = [];
-  for (const name of names) {
-    if (name.startsWith(".")) continue;
-    const info = yield* fs.stat(path.join(dir, name)).pipe(Effect.option);
-    if (Option.isSome(info) && info.value.type === "Directory") dirs.push(name);
-  }
-  return dirs;
-});
-
-// Skill files are small; comparing their text directly tells whether same-named copies differ.
-const fileDigest = Effect.fn("VibeBoss.fileDigest")(function* (file: string) {
-  const fs = yield* FileSystem.FileSystem;
-  return yield* fs.readFileString(file).pipe(
-    Effect.map((text): string | null => text.trim()),
-    Effect.orElseSucceed(() => null),
-  );
-});
-
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-
-const readJsonKeys = (file: string, pick: (json: Record<string, unknown>) => unknown) =>
-  fileDigest(file).pipe(
-    Effect.map((text) => {
-      const json = text === null ? Option.none() : decodeJson(text);
-      if (Option.isNone(json) || json.value === null || typeof json.value !== "object") return [];
-      const value = pick(json.value as Record<string, unknown>);
-      return value !== null && typeof value === "object" ? Object.keys(value) : [];
-    }),
-  );
-
-const readTomlTables = (file: string, prefix: string) =>
-  fileDigest(file).pipe(
-    Effect.map((text) => {
-      if (text === null) return [];
-      const names = new Set<string>();
-      const pattern = new RegExp(
-        `^\\[${prefix.replace(".", "\\.")}\\.("([^"]+)"|([^\\].]+))`,
-        "gm",
-      );
-      for (const match of text.matchAll(pattern)) names.add(match[2] ?? match[3] ?? "");
-      names.delete("");
-      return [...names];
-    }),
-  );
-
-function mergeCapabilities(
-  byKind: Record<VibeBossAgentKind, ReadonlyArray<string>>,
-  digests?: Map<string, Set<string>>,
-): Array<VibeBossCapability> {
-  const names = new Map<string, Set<VibeBossAgentKind>>();
-  for (const kind of KINDS) {
-    for (const name of byKind[kind]) {
-      const kinds = names.get(name) ?? new Set();
-      kinds.add(kind);
-      names.set(name, kinds);
-    }
-  }
-  return [...names.entries()]
-    .map(([name, kinds]) => ({
-      name,
-      kinds: KINDS.filter((kind) => kinds.has(kind)),
-      differs: (digests?.get(name)?.size ?? 0) > 1,
-    }))
-    .toSorted((left, right) => left.name.localeCompare(right.name));
-}
-
-/** Reads what each agent has installed. Read-only; paths follow each CLI's defaults. */
-export const listCapabilities = Effect.fn("VibeBoss.listCapabilities")(function* () {
-  const path = yield* Path.Path;
-  const { home, claude: claudeHome, codex: codexHome } = yield* agentHomes;
-  const skillDirs: Record<VibeBossAgentKind, ReadonlyArray<string>> = {
-    claude: [path.join(claudeHome, "skills")],
-    codex: [path.join(home, ".agents", "skills"), path.join(codexHome, "skills")],
-    agy: [path.join(home, ".gemini", "skills"), path.join(home, ".gemini", "config", "skills")],
-  };
-  const skillsByKind = { claude: [], codex: [], agy: [] } as Record<
-    VibeBossAgentKind,
-    Array<string>
-  >;
-  const digests = new Map<string, Set<string>>();
-  for (const kind of KINDS) {
-    for (const dir of skillDirs[kind]) {
-      for (const name of yield* listDirNames(dir)) {
-        if (skillsByKind[kind].includes(name)) continue;
-        skillsByKind[kind].push(name);
-        const digest = yield* fileDigest(path.join(dir, name, "SKILL.md"));
-        if (digest !== null) {
-          const set = digests.get(name) ?? new Set();
-          set.add(digest);
-          digests.set(name, set);
-        }
-      }
-    }
-  }
-  const mcpByKind: Record<VibeBossAgentKind, ReadonlyArray<string>> = {
-    claude: yield* readJsonKeys(path.join(home, ".claude.json"), (json) => json.mcpServers),
-    codex: yield* readTomlTables(path.join(codexHome, "config.toml"), "mcp_servers"),
-    agy: yield* readJsonKeys(
-      path.join(home, ".gemini", "config", "mcp_config.json"),
-      (json) => json.mcpServers,
-    ),
-  };
-  const pluginsByKind: Record<VibeBossAgentKind, ReadonlyArray<string>> = {
-    claude: (yield* readJsonKeys(
-      path.join(claudeHome, "plugins", "installed_plugins.json"),
-      (json) => ("plugins" in json ? json.plugins : json),
-    )).map((name) => name.split("@")[0] ?? name),
-    codex: (yield* readTomlTables(path.join(codexHome, "config.toml"), "plugins")).map(
-      (name) => name.split("@")[0] ?? name,
-    ),
-    agy: yield* listDirNames(path.join(home, ".gemini", "config", "plugins")),
-  };
-  const result: VibeBossCapabilities = {
-    skills: mergeCapabilities(skillsByKind, digests),
-    mcpServers: mergeCapabilities(mcpByKind),
-    plugins: mergeCapabilities(pluginsByKind),
-  };
   return result;
 });
 

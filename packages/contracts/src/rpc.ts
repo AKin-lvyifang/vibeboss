@@ -19,6 +19,7 @@ import {
 } from "./mcpApps.ts";
 import {
   VibeBossCapabilities,
+  VibeBossSetCapabilityInput,
   VibeBossError,
   VibeBossNativeTranscriptInput,
   VibeBossNativeTranscriptResult,
@@ -595,6 +596,7 @@ export const WS_METHODS = {
   vibebossSaveConfig: "vibeboss.saveConfig",
   vibebossSyncRules: "vibeboss.syncRules",
   vibebossListCapabilities: "vibeboss.listCapabilities",
+  vibebossSetCapability: "vibeboss.setCapability",
   vibebossResolveNativeTranscript: "vibeboss.resolveNativeTranscript",
   vibebossReviewRules: "vibeboss.reviewRules",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
@@ -2016,6 +2018,12 @@ const WsVibeBossListCapabilitiesRpc = Rpc.make(WS_METHODS.vibebossListCapabiliti
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossSetCapabilityRpc = Rpc.make(WS_METHODS.vibebossSetCapability, {
+  payload: VibeBossSetCapabilityInput,
+  success: VibeBossCapabilities,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossResolveNativeTranscriptRpc = Rpc.make(WS_METHODS.vibebossResolveNativeTranscript, {
   payload: VibeBossNativeTranscriptInput,
   success: VibeBossNativeTranscriptResult,
@@ -3110,6 +3118,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossSaveConfigRpc,
   WsVibeBossSyncRulesRpc,
   WsVibeBossListCapabilitiesRpc,
+  WsVibeBossSetCapabilityRpc,
   WsVibeBossResolveNativeTranscriptRpc,
   WsVibeBossReviewRulesRpc,
   WsVibeBossKnowledgeGetStateRpc,
