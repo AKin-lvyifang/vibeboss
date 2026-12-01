@@ -20,7 +20,7 @@ import {
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
 import fanggeHalfUrl from "../../assets/vibeboss-fangge-half.webp";
-import { useMascotLift, useMascotSide } from "../../vibebossAppearance";
+import { useMascotLift, useMascotSide, useSplashImage } from "../../vibebossAppearance";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -62,6 +62,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   const gt = useGT();
   const [mascotSide] = useMascotSide();
   const [mascotLift] = useMascotLift();
+  // The image uploaded in Settings → Appearance replaces the built-in figure here too.
+  const [splashImage] = useSplashImage();
   const pillLabel =
     environmentIdentificationMode === "pill"
       ? resolveEnvironmentIdentificationPillLabel(stageLabel)
@@ -80,11 +82,13 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         className="sidebar-stage-backdrop pointer-events-none absolute inset-x-0 top-0 z-0 h-20 select-none overflow-hidden bg-linear-to-r from-brand-band via-brand-band-soft to-transparent"
       >
         <img
-          src={fanggeHalfUrl}
+          src={splashImage ?? fanggeHalfUrl}
           alt=""
           draggable={false}
           className={cn(
-            "absolute h-20 w-auto",
+            "absolute",
+            // An upload can have any shape: fix its width and crop what a short image lacks in height.
+            splashImage === null ? "h-20 w-auto" : "h-auto min-h-20 w-24 object-cover object-top",
             // Over the title the mascot stays faint so the name remains readable.
             mascotSide === "right" ? "right-2 opacity-90" : "left-0 opacity-40",
           )}
