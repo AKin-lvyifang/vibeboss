@@ -322,13 +322,16 @@ function render() {
   }
   root.style.setProperty("--bar", `${layout.barHeight}px`);
   root.style.setProperty("--panel", `${PANEL_WIDTH}px`);
+  // Each side stays within the panel, so a long status never pushes the bar out of the window.
+  root.style.setProperty("--ear-max", `${(PANEL_WIDTH - layout.notchWidth) / 2}px`);
 
   const showOpen = open && snapshot.enabled;
   const collapsed = showOpen || !snapshot.enabled ? null : snapshot.collapsed;
   const left = h("div", "ear");
   const right = h("div", "ear");
   if (peekRow && !showOpen) {
-    left.append(avatar(snapshot, false) ?? "", h("b", "", peekRow.title));
+    // The row below already names the thread; repeating it here pushed the bar off-centre.
+    left.append(avatar(snapshot, false) ?? "");
     right.append(h("span", "ok", snapshot.labels.finished));
   } else if (collapsed) {
     const urgent = collapsed.tone === "attention" || collapsed.tone === "error";

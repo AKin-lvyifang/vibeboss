@@ -9,7 +9,9 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 
 .blob { position: absolute; top: 0; background: #000; overflow: hidden; }
 .stage { position: absolute; top: 0; left: 0; width: 0; }
-.ear { position: absolute; top: 0; height: var(--bar); display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
+.ear { position: absolute; top: 0; height: var(--bar); max-width: var(--ear-max); display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
+.ear > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ear > .avatar { flex: none; }
 .ear:empty { display: none; }
 /* The face sits low in the avatar, so the text drops a little to meet it. */
 .ear > :not(.avatar) { position: relative; top: 2px; }
