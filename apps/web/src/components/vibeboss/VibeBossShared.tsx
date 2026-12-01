@@ -127,8 +127,13 @@ export function VibeBossPage({
 }) {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <WorkspacePageHeader electron={isElectron} className="border-b">
+      <div className="group/vbpage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        {/* Desktop drag hit-testing ignores z-index: while a sub page covers this header, its
+            drag region would swallow clicks on the sub page's Back button and actions. */}
+        <WorkspacePageHeader
+          electron={isElectron}
+          className="border-b group-has-[>[data-vibeboss-subpage]]/vbpage:[-webkit-app-region:initial]!"
+        >
           <h1 className="flex-1 truncate font-medium text-sm">{title}</h1>
           {actions}
         </WorkspacePageHeader>
@@ -155,6 +160,7 @@ export function VibeBossSubPage(props: {
       <AnimatePresence>
         {props.open ? (
           <motion.div
+            data-vibeboss-subpage=""
             className="absolute inset-0 z-10 flex flex-col bg-background"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
