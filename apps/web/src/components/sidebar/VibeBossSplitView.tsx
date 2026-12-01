@@ -15,6 +15,7 @@ import type { CustomSection } from "../../vibebossSplitView";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { SidebarProjectMemoryButton } from "../vibeboss/SidebarProjectMemoryButton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 function IconAction({
@@ -68,28 +69,66 @@ export function SplitProjectList(props: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
   selectedKey: string | null;
   onSelect: (group: SidebarProjectSnapshot) => void;
+  onOpenMemory: (group: SidebarProjectSnapshot) => void;
 }) {
   return (
     <ul className="flex flex-col gap-px px-2 pb-2">
       {props.groups.map((group) => (
-        <li key={group.projectKey} className="list-none">
-          <button
-            type="button"
-            aria-current={props.selectedKey === group.projectKey}
-            onClick={() => props.onSelect(group)}
-            className={cn(
-              "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              props.selectedKey === group.projectKey
-                ? "bg-sidebar-row-active font-medium text-sidebar-foreground"
-                : "text-sidebar-foreground/90 hover:bg-sidebar-row-hover",
-            )}
-          >
-            <ProjectFavicon project={group} className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{group.displayName}</span>
-          </button>
-        </li>
+        <SplitProjectRow
+          key={group.projectKey}
+          group={group}
+          selected={props.selectedKey === group.projectKey}
+          onSelect={props.onSelect}
+          onOpenMemory={props.onOpenMemory}
+        />
       ))}
     </ul>
+  );
+}
+
+function SplitProjectRow(props: {
+  group: SidebarProjectSnapshot;
+  selected: boolean;
+  onSelect: (group: SidebarProjectSnapshot) => void;
+  onOpenMemory: (group: SidebarProjectSnapshot) => void;
+}) {
+  const { group } = props;
+  const rowId = `split-project:${group.projectKey}`;
+  const [touched, setTouched] = useState(false);
+  return (
+    <li
+      className="group/split-project relative list-none"
+      onPointerEnter={() => setTouched(true)}
+      onFocus={() => setTouched(true)}
+    >
+      <button
+        type="button"
+        data-sidebar-row={rowId}
+        aria-current={props.selected}
+        onClick={() => props.onSelect(group)}
+        className={cn(
+          "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          props.selected
+            ? "bg-sidebar-row-active font-medium text-sidebar-foreground"
+            : "text-sidebar-foreground/90 hover:bg-sidebar-row-hover",
+        )}
+      >
+        <ProjectFavicon project={group} className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate group-hover/split-project:pr-6">
+          {group.displayName}
+        </span>
+      </button>
+      <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/split-project:opacity-100 pointer-coarse:opacity-100">
+        <SidebarProjectMemoryButton
+          environmentId={group.environmentId}
+          projectId={group.id}
+          projectName={group.displayName}
+          rowId={rowId}
+          active={touched}
+          onOpen={() => props.onOpenMemory(group)}
+        />
+      </span>
+    </li>
   );
 }
 
