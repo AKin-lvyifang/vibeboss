@@ -13204,6 +13204,92 @@
       "v": "v"
     }
   ],
+  "6dde8da22693599e": "{month}/{day} work insight",
+  "e899a3b19e557cec": "Workdays {time}",
+  "a05803b109ab31bb": "Every day {time}",
+  "4648fc08801b48d7": "Reading Lark messages",
+  "72d97b18a87de125": "Writing the report",
+  "8987b65d5631bb17": "Generate now",
+  "0c56a27fb6da4824": "In one line",
+  "109305f1e4ea8f71": "Watch today",
+  "558aaa07064ab5f1": ": {text}",
+  "cdfde8588699b522": "Waiting for your reply",
+  "6eaf1e64056047dc": "Watch out",
+  "c3c72f1d1349cda6": "Meetings clash at {time}: {titles}",
+  "75fbd1420033ee4e": "Updates for you",
+  "d25f12215b75dfcb": "Done since Friday",
+  "267ebf0c6dc93145": "Done yesterday",
+  "5fa0c90b2964b2fb": "{count} checked off. This week: {done} done, {open} left.",
+  "9e5c4c7e90b85372": "Schedule",
+  "98e95191ecca16d8": "Repeat",
+  "e7a578c7f4512b74": [
+    "Doubao Work · written at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · read",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " Lark messages,",
+    " ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " to-dos, ",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    " ",
+    "meetings"
+  ],
+  "f1b20923096a555b": "Regenerate",
+  "a04840afa4f805eb": "No report this day.",
+  "0f4bbc64435a7948": "Install Doubao Work and sign in: it writes this report every day.",
+  "daa7e0352cc176f8": "The report is written by Doubao Work. Add it in providers first.",
+  "ebcc421dfdf692e4": "Add Doubao Work in providers",
+  "767d40f343fae06e": "Doubao Work is signed out",
+  "aca4550f1992400e": [
+    "Written at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "0bb208d8aca05bc3": "Overdue.",
+  "892aea1362103a57": "Not moving for days.",
+  "85e19eb0b6507444": [
+    "Couldn't read: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ". Check these in Lark yourself."
+  ],
+  "bc530782d78c7859": [
+    "Doubao Work · took ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "s · from Lark chats, to-dos and meetings"
+  ],
+  "8270fbc0c260ad43": "Write automatically",
+  "32f9e30cd9e86199": "Repeat",
+  "a5d3ca5f78f39bd7": "Workdays",
+  "d46a5c1810ce27f2": "Every day",
   "4e63d2b5690278eb": "Doubao Work is signed in",
   "f3e8fe1d9dad7a8c": "The QR code expired",
   "9e22c687c4a5b07a": "Sign-in QR code",
@@ -13237,7 +13323,6 @@
   "8a6702269eab1eef": "This week",
   "b04b031cce7d793e": "Last week",
   "09f5ef12117bfcc4": "Nothing to do",
-  "4648fc08801b48d7": "Reading Lark messages",
   "cb978333e56d7b03": "Sorting out to-dos",
   "ec19de85039d2e9f": "Every day at {time}",
   "04f886f5d12b78c6": "{count} new · {time}",
@@ -13248,20 +13333,10 @@
   "38df024e2856399c": "Was due {date}",
   "95f0f891ddfcc59f": "Meetings",
   "814e279cb2aa2ff7": "To-dos",
+  "7e1bf0b081bb42cb": "Work insight",
   "86e9333078cd3bb6": "Goals & principles",
   "70b4668458314992": "Current focus",
-  "85e19eb0b6507444": [
-    "Couldn't read: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    ". Check these in Lark yourself."
-  ],
-  "767d40f343fae06e": "Doubao Work is signed out",
   "cb3b6ac0bd1ab006": "Extract now",
-  "ebcc421dfdf692e4": "Add Doubao Work in providers",
   "6c5728dc3329e268": "To-dos come from your Lark chats, read by Doubao Work. Add it in providers first.",
   "3c3653107e57f430": "No to-dos this week. Doubao Work reads your Lark chats every day and lists what needs you.",
   "ad86c910677e79b9": "Install Doubao Work and sign in: it reads your Lark chats every day and lists what needs you.",

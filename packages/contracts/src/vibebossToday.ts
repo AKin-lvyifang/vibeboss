@@ -185,3 +185,73 @@ export const VibeBossTodayPrivacyInput = Schema.Struct({
   pane: Schema.Literals(["calendars", "reminders"]),
 });
 export type VibeBossTodayPrivacyInput = typeof VibeBossTodayPrivacyInput.Type;
+
+/** When the daily work insight is written: a time of day, on workdays or every day. */
+export const VibeBossTodayInsightSchedule = Schema.Struct({
+  enabled: Schema.Boolean,
+  time: Schema.String,
+  days: Schema.Literals(["workdays", "daily"]),
+});
+export type VibeBossTodayInsightSchedule = typeof VibeBossTodayInsightSchedule.Type;
+
+/** One sentence of the insight. The agent writes `text`; the to-do and messages are copied facts. */
+export const VibeBossTodayInsightLine = Schema.Struct({
+  text: Schema.String,
+  todoId: Schema.NullOr(Schema.String),
+  /** The to-do's title when the report was written, shown if the to-do is gone since. */
+  title: Schema.String,
+  messages: Schema.Array(VibeBossTodayMessage),
+});
+export type VibeBossTodayInsightLine = typeof VibeBossTodayInsightLine.Type;
+
+export const VibeBossTodayInsightTodoRef = Schema.Struct({
+  todoId: Schema.String,
+  title: Schema.String,
+  /** Overdue: the original deadline; stalled: when it was created. */
+  since: Schema.String,
+});
+export type VibeBossTodayInsightTodoRef = typeof VibeBossTodayInsightTodoRef.Type;
+
+/** A daily written report. Overdue, stalled, clashes and counts are computed, not judged. */
+export const VibeBossTodayInsight = Schema.Struct({
+  date: Schema.String,
+  generatedAt: Schema.String,
+  durationMs: Schema.Number,
+  read: Schema.Struct({ messages: Schema.Number, todos: Schema.Number, meetings: Schema.Number }),
+  lead: Schema.String,
+  focus: Schema.Array(VibeBossTodayInsightLine),
+  replies: Schema.Array(VibeBossTodayInsightLine),
+  clashes: Schema.Array(
+    Schema.Struct({ start: Schema.String, titles: Schema.Array(Schema.String) }),
+  ),
+  overdue: Schema.Array(VibeBossTodayInsightTodoRef),
+  stalled: Schema.Array(VibeBossTodayInsightTodoRef),
+  risks: Schema.Array(VibeBossTodayInsightLine),
+  updates: Schema.Array(VibeBossTodayInsightLine),
+  done: Schema.Array(
+    Schema.Struct({ title: Schema.String, at: Schema.String, people: Schema.Array(Schema.String) }),
+  ),
+  week: Schema.Struct({ done: Schema.Number, open: Schema.Number }),
+  advice: Schema.Array(Schema.String),
+  gaps: Schema.Array(Schema.String),
+});
+export type VibeBossTodayInsight = typeof VibeBossTodayInsight.Type;
+
+export const VibeBossTodayInsightsInput = Schema.Struct({ date: Schema.NullOr(Schema.String) });
+export type VibeBossTodayInsightsInput = typeof VibeBossTodayInsightsInput.Type;
+
+export const VibeBossTodayInsights = Schema.Struct({
+  /** Days with a report, newest first. */
+  days: Schema.Array(Schema.String),
+  /** The asked day's report, or the newest one when no day is asked. */
+  report: Schema.NullOr(VibeBossTodayInsight),
+  schedule: VibeBossTodayInsightSchedule,
+  running: Schema.NullOr(
+    Schema.Struct({
+      phase: Schema.Literals(["fetching", "writing"]),
+      startedAt: Schema.String,
+    }),
+  ),
+  lastError: Schema.NullOr(Schema.String),
+});
+export type VibeBossTodayInsights = typeof VibeBossTodayInsights.Type;

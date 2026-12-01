@@ -63,6 +63,9 @@ import {
   VibeBossTodayMeetingsInput,
   VibeBossTodayArchive,
   VibeBossTodayArchiveInput,
+  VibeBossTodayInsightSchedule,
+  VibeBossTodayInsights,
+  VibeBossTodayInsightsInput,
   VibeBossTodayMeetingTierInput,
   VibeBossTodayPrivacyInput,
   VibeBossTodaySaveGoalsInput,
@@ -628,6 +631,9 @@ export const WS_METHODS = {
   vibebossTodayArchive: "vibeboss.today.archive",
   vibebossTodaySetMeetingTier: "vibeboss.today.setMeetingTier",
   vibebossTodayOpenPrivacy: "vibeboss.today.openPrivacy",
+  vibebossTodayInsights: "vibeboss.today.insights",
+  vibebossTodayInsightGenerate: "vibeboss.today.insightGenerate",
+  vibebossTodayInsightSchedule: "vibeboss.today.insightSchedule",
 
   providerUploadFeedback: "provider.uploadFeedback",
   providerMcpSignInStart: "provider.mcpSignIn.start",
@@ -2173,6 +2179,22 @@ const WsVibeBossTodayOpenPrivacyRpc = Rpc.make(WS_METHODS.vibebossTodayOpenPriva
   success: Schema.Struct({}),
   error: todayError,
 });
+const WsVibeBossTodayInsightsRpc = Rpc.make(WS_METHODS.vibebossTodayInsights, {
+  payload: VibeBossTodayInsightsInput,
+  success: VibeBossTodayInsights,
+  error: todayError,
+});
+/** Starts writing today's insight in the background and answers at once with its progress. */
+const WsVibeBossTodayInsightGenerateRpc = Rpc.make(WS_METHODS.vibebossTodayInsightGenerate, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayInsights,
+  error: todayError,
+});
+const WsVibeBossTodayInsightScheduleRpc = Rpc.make(WS_METHODS.vibebossTodayInsightSchedule, {
+  payload: VibeBossTodayInsightSchedule,
+  success: VibeBossTodayInsights,
+  error: todayError,
+});
 const WsVibeBossMemoryGetLogRpc = Rpc.make(WS_METHODS.vibebossMemoryGetLog, {
   payload: VibeBossMemoryProjectInput,
   success: VibeBossMemoryLog,
@@ -3124,6 +3146,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayArchiveRpc,
   WsVibeBossTodaySetMeetingTierRpc,
   WsVibeBossTodayOpenPrivacyRpc,
+  WsVibeBossTodayInsightsRpc,
+  WsVibeBossTodayInsightGenerateRpc,
+  WsVibeBossTodayInsightScheduleRpc,
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
