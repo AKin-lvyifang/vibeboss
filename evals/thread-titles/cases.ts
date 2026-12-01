@@ -2,6 +2,21 @@ import type { ThreadTitleMessage } from "@t3tools/provider-core/server/threadTit
 
 export const threadTitleEvaluationCases = [
   {
+    id: "chinese-request",
+    source: "VibeBoss report: titles turned English after switching to an API text generator",
+    request:
+      "Find out why an OpenAI API key was banned and whether requests go through the PAC proxy.",
+    previousTitle: "OpenAI Key Ban and PAC Proxy",
+    messages: [
+      {
+        role: "user",
+        text: "我之前设置的是OpenAI的key，但是最近被封禁了。我想确认文本生成模型设置里的API，是否有走我们PAC的网关出去。",
+      },
+    ],
+    rubric:
+      "Write the title in Chinese because the user wrote in Chinese. Name the OpenAI key ban and the proxy route question.",
+  },
+  {
     id: "referenced-thread-startup",
     source: "Maintainer report of chart thread references overriding a startup question",
     request: "Explain why one example thread failed to start and another needed a retry.",

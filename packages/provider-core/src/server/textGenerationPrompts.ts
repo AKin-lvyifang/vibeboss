@@ -432,6 +432,7 @@ ${lengthRule(hasInstructions)}
 - Models, subagents, tools, output formats, and monitoring instructions do not belong in the title unless they are themselves the topic.
 - For reviews, name what is being reviewed and the relevant concern. Avoid generic titles such as "Review PR 123" when linked or attached context reveals the subject.
 - For research, name the question domain rather than the requested research process.
+- Write the title in the language the user writes in. A Chinese request gets a Chinese title.
 - Do not claim the work is complete.
 - Do not copy and truncate the user's message.
 ${avoidRule(projectTitle, "quotes, labels, filler, and trailing punctuation")}
@@ -467,6 +468,7 @@ ${lengthRule(hasInstructions)}
 - Treat final operational follow-ups and assistant completion summaries as weak evidence of subject.
 - For reviews, name the reviewed feature or system and its durable concern, not one finding from the review.
 - For research, name the question domain rather than the research process.
+- Write the title in the language of the USER messages. A Chinese thread gets a Chinese title.
 - Do not claim the work is complete.
 - Do not copy and truncate a thread message.
 ${avoidRule(projectTitle, "PR numbers, quotes, labels, filler, and trailing punctuation")}
