@@ -244,6 +244,7 @@ import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementSer
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as VibeBossMemoryTidyWorker from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
+import * as VibeBossNetworkEgress from "./vibeboss/NetworkEgress.ts";
 import * as VibeBossTodayWorker from "./vibeboss/today/TodayWorker.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -695,6 +696,8 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
 const layerMemoryTidyWorker = Layer.effectDiscard(VibeBossMemoryTidyWorker.start());
 // VibeBoss: tidies personal memory once a day when there are new conversations.
 const layerPersonalMemoryWorker = Layer.effectDiscard(VibeBossPersonalMemoryWorker.start());
+// VibeBoss: applies the network egress setting to fetch and to agents started afterwards.
+const layerNetworkEgress = Layer.effectDiscard(VibeBossNetworkEgress.start());
 // VibeBoss: pulls the day's to-dos from Lark once its time has passed.
 const layerTodayWorker = Layer.effectDiscard(VibeBossTodayWorker.start());
 
@@ -756,6 +759,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerIdleCompactionWorker,
   layerMemoryTidyWorker,
   layerPersonalMemoryWorker,
+  layerNetworkEgress,
   layerTodayWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(

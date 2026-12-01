@@ -37,6 +37,7 @@ export type SettingsPath =
   | "/settings/worktrees"
   | "/settings/connections"
   | "/settings/access"
+  | "/settings/network"
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
@@ -115,6 +116,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
+  "/settings/network": msg("Network"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -169,7 +171,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    paths: ["/settings/connections", "/settings/access", "/settings/network", "/settings/secrets"],
   },
   {
     heading: msg("More"),
@@ -978,6 +980,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("base directory folder browser path home")],
   },
   {
+    id: "network-egress",
+    title: msg("Network egress"),
+    to: "/settings/network",
+    scope: "environment",
+    searchTerms: [msg("proxy pac clash vpn tun outbound direct system openai api region country")],
+  },
+  {
+    id: "network-proxy-url",
+    title: msg("Proxy address"),
+    to: "/settings/network",
+    scope: "environment",
+    searchTerms: [msg("custom http proxy url host port")],
+  },
+  {
     id: "ghq-clone-layout",
     title: msg("Clone into host folders"),
     to: "/settings/threads",
@@ -1627,6 +1643,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
+  "/settings/network": "environment",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/maintenance": null,

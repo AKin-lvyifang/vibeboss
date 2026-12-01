@@ -13729,5 +13729,14 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "077cff11bd08f3da": "Follow system",
+  "aa0d2c256a45c0e9": "Direct",
+  "71b238bd12ca1925": "Custom proxy",
+  "91bd8ae34502cfc4": "Network egress",
+  "7c991a3efb4b4d67": "Applies to text generators, memory tidying, and agents started afterwards. Follow system uses this machine's proxy when it has one, otherwise connects directly.",
+  "4e72e1737da67a94": "Reset network egress to default",
+  "9410fa0369770529": "Proxy address",
+  "ef6388653eed1819": "proxy pac clash vpn tun outbound direct system openai api region country",
+  "b01cb0ca255e46a4": "custom http proxy url host port"
 }
