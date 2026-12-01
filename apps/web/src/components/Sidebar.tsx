@@ -4094,6 +4094,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             groups={scopeGroups}
             selectedKey={splitProject?.projectKey ?? null}
             onSelect={(group) => setProjectScopeKeys([group.projectKey])}
+            onOpenMemory={(group) =>
+              openProjectMemory(
+                group,
+                threads
+                  .filter(
+                    (thread) =>
+                      thread.archivedAt === null &&
+                      group.memberProjectRefs.some(
+                        (ref) =>
+                          ref.environmentId === thread.environmentId &&
+                          ref.projectId === thread.projectId,
+                      ),
+                  )
+                  .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0],
+              )
+            }
           />
         ) : (
           threadList
