@@ -28,13 +28,17 @@ const literalOnlyFiles = ["scripts/build-desktop-artifact.ts"];
 const docFiles = [
   "CONTRIBUTING.md",
   "SECURITY.md",
-  ".github/SECURITY.md",
+  "docs/README.md",
+  "apps/mobile/README.md",
   ".github/pull_request_template.md",
   ".github/ISSUE_TEMPLATE/bug_report.yml",
   ".github/ISSUE_TEMPLATE/config.yml",
 ];
 // Upstream files VibeBoss deleted; a merge that brings one back must drop it again.
-const removedFiles = [".github/ISSUE_TEMPLATE/via-triage.yml"];
+const removedFiles = [".github/ISSUE_TEMPLATE/via-triage.yml", ".github/SECURITY.md"];
+// docs/user is upstream's guide to T3 Code. VibeBoss keeps its own telemetry page and the page a
+// server test reads; every other file a merge adds there is dropped again.
+const userDocsKept = new Set(["telemetry.md", "t3-connect-troubleshooting.md"]);
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
 const rules: ReadonlyArray<readonly [RegExp, string]> = [
   [/T3 Code/g, "VibeBoss"],
@@ -72,9 +76,14 @@ const walk = (dir: string) => {
 roots.forEach(walk);
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 docFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, rename));
-for (const path of removedFiles.filter((file) => existsSync(file))) {
+const strayUserDocs = existsSync("docs/user")
+  ? readdirSync("docs/user")
+      .filter((name) => !userDocsKept.has(name))
+      .map((name) => join("docs/user", name))
+  : [];
+for (const path of [...removedFiles.filter((file) => existsSync(file)), ...strayUserDocs]) {
   pending.push(path);
-  if (!check) rmSync(path);
+  if (!check) rmSync(path, { recursive: true });
 }
 
 let failed = false;
