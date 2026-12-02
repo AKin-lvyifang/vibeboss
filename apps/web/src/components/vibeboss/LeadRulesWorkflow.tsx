@@ -25,6 +25,7 @@ type GraphNode = Graph["nodes"][number];
 type NodeKind = GraphNode["kind"];
 
 const POLL_MS = 2000;
+const RETRY_POLL_MS = 60_000;
 const NODE_W = 160;
 const NODE_H = 52;
 const COL_W = 196;
@@ -349,12 +350,19 @@ export function LeadRulesWorkflow(props: {
   const data = workflow.data;
   const generating = data?.generating === true;
   const subtitle = useNodeSubtitle(props.environmentId, props.config, data?.graph ?? null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the server while it draws
+  // Fast while drawing; slowly while the chart is out of date or the last read failed, so a draw
+  // that failed and is retried later still shows up.
+  const pollMs = generating
+    ? POLL_MS
+    : data?.stale === true || workflow.error !== null
+      ? RETRY_POLL_MS
+      : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the server for the chart it draws in the background
   useEffect(() => {
-    if (!generating) return;
-    const timer = setInterval(workflow.refresh, POLL_MS);
+    if (pollMs === null) return;
+    const timer = setInterval(workflow.refresh, pollMs);
     return () => clearInterval(timer);
-  }, [generating, workflow.refresh]);
+  }, [pollMs, workflow.refresh]);
 
   if (data === null) {
     return workflow.error ? (

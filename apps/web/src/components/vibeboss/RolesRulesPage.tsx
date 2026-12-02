@@ -36,10 +36,13 @@ import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { applyRuleSuggestion } from "../../vibebossRuleEdits";
 import {
+  applyEdits,
   editsBetween,
   isConfigConflict,
+  mergeEdits,
   pendingEdits,
   toPatch,
+  withoutSent,
   type ConfigEdits,
 } from "../../vibebossConfigEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
@@ -331,21 +334,41 @@ export function RolesRulesPage() {
   const modelReviewing = modelStartedAt !== null;
   // Only the fields edited here are kept, so what agents or another window saved meanwhile shows
   // through, and a save cannot carry an old copy of it back.
-  const edits = data === null ? storedEdits : pendingEdits(data.config, storedEdits);
+  // A save that went through, shown until the reload brings the server's copy of it.
+  const [landed, setLanded] = useState<{
+    readonly from: string;
+    readonly version: string;
+    readonly edits: ConfigEdits;
+  } | null>(null);
+  const overlay =
+    landed !== null && data !== null && data.configVersion === landed.from ? landed : null;
+  const saved = data === null ? null : applyEdits(data.config, overlay?.edits ?? null);
+  const savedVersion = overlay?.version ?? data?.configVersion ?? null;
+  const edits = saved === null ? storedEdits : pendingEdits(saved, storedEdits);
   const dirty = edits !== null;
   const setEdits = (next: ConfigEdits | null) => setRulesPage({ edits: next });
 
-  /** Saves just these fields against the version read; on a conflict, reloads and keeps edits. */
+  /**
+   * Saves just these fields against the version read. A failed save keeps them as edits, under
+   * anything typed since, so they can be saved again after the reload.
+   */
   const savePatch = async (patch: ConfigEdits) => {
-    if (environmentId === null || data === null) return false;
+    if (environmentId === null || data === null || savedVersion === null) return false;
+    const from = data.configVersion;
     const result = await saveConfig({
       environmentId,
-      input: { expectedVersion: data.configVersion, patch: toPatch(patch) },
+      input: { expectedVersion: savedVersion, patch: toPatch(patch) },
     });
     if (result._tag === "Success") {
+      setLanded({
+        from,
+        version: result.value.configVersion,
+        edits: mergeEdits(overlay?.edits ?? null, patch),
+      });
       refresh();
       return true;
     }
+    setEdits(mergeEdits(patch, useRulesPageStore.getState().edits));
     if (isAtomCommandInterrupted(result)) return false;
     const failure = squashAtomCommandFailure(result);
     toastManager.add(
@@ -364,12 +387,11 @@ export function RolesRulesPage() {
     return false;
   };
   const saveEdits = async () => {
-    const pending =
-      data === null ? null : pendingEdits(data.config, useRulesPageStore.getState().edits);
+    const pending = saved === null ? null : pendingEdits(saved, useRulesPageStore.getState().edits);
     if (pending === null) return true;
-    const saved = await savePatch(pending);
-    if (saved) setEdits(null);
-    return saved;
+    const ok = await savePatch(pending);
+    if (ok) setEdits(withoutSent(useRulesPageStore.getState().edits, pending));
+    return ok;
   };
   const setTab = (next: string) => {
     setRulesPage({ tab: next });
@@ -391,7 +413,7 @@ export function RolesRulesPage() {
     environmentId ?? ("" as EnvironmentId),
     (settings) => settings.tasteMemoryEnabled,
   );
-  const config = data === null ? null : { ...data.config, ...edits };
+  const config = saved === null ? null : applyEdits(saved, edits);
   const files = data?.files ?? [];
   const outOfSync = files.some((file) => !file.inSync);
   const tab = selectedTab === TASTE_TAB && !tasteEnabled ? SHARED_TAB : (selectedTab ?? SHARED_TAB);
@@ -402,7 +424,7 @@ export function RolesRulesPage() {
 
   const update = (next: Partial<VibeBossConfig>) => {
     if (config === null) return;
-    setEdits({ ...edits, ...next });
+    setEdits(mergeEdits(edits, next));
   };
 
   // The check reads the saved rules, so unsaved edits are saved first. State goes to the store,
@@ -441,7 +463,7 @@ export function RolesRulesPage() {
     if (config === null) return;
     const next = suggestions.reduce(applyRuleSuggestion, config);
     setRulesPage({
-      edits: { ...edits, ...editsBetween(config, next) },
+      edits: mergeEdits(edits, editsBetween(config, next)),
       handled: [...handled, ...suggestions.map((item) => item.id)],
       applied: applied + suggestions.length,
     });
@@ -452,8 +474,8 @@ export function RolesRulesPage() {
 
   // Saved at once and on their own, so unsaved rule edits stay a draft.
   const saveMemorySettings = async (next: Partial<VibeBossConfig>) => {
-    if (data === null) return;
-    await savePatch(editsBetween(data.config, { ...data.config, ...next }));
+    if (saved === null) return;
+    await savePatch(editsBetween(saved, { ...saved, ...next }));
   };
 
   // An agent or a run rewrote personal memory on the server; an unsaved edit of it would hide that.
@@ -690,7 +712,7 @@ export function RolesRulesPage() {
                     value={config.perAgent[file.targetId] ?? ""}
                     onChange={(event) =>
                       update({
-                        perAgent: { ...config.perAgent, [file.targetId]: event.target.value },
+                        perAgent: { [file.targetId]: event.target.value },
                       })
                     }
                   />

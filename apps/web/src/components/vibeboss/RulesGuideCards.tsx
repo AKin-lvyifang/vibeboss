@@ -82,9 +82,11 @@ function RulesDetectedLine(props: {
   const gt = useGT();
   const locale = useLocale();
   const agentName = useAgentName();
-  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(
-    props.providerIds.map(agentName),
-  );
+  // Chinese lists read better joined by 、 alone than with a final 和.
+  const names = new Intl.ListFormat(locale, {
+    type: "conjunction",
+    style: locale.startsWith("zh") ? "narrow" : "long",
+  }).format(props.providerIds.map(agentName));
   const count = props.memberCount;
   return (
     <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
@@ -178,14 +180,16 @@ function RulesWrittenReceipt(props: {
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border bg-card px-3 py-2.5 text-sm">
-      <p className="flex items-center gap-2">
-        <CheckIcon className="size-4 shrink-0 text-success" />
-        {restored === null ? (
-          <T>Members and lead rules written, workflow updated.</T>
-        ) : (
-          <T>Members and lead rules restored.</T>
-        )}
-      </p>
+      {restored !== null && restored.length > 0 ? null : (
+        <p className="flex items-center gap-2">
+          <CheckIcon className="size-4 shrink-0 text-success" />
+          {restored === null ? (
+            <T>Members and lead rules written.</T>
+          ) : (
+            <T>Members and lead rules restored.</T>
+          )}
+        </p>
+      )}
       <div className="flex gap-1">
         {restored === null ? (
           <Button

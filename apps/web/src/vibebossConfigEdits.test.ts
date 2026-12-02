@@ -1,7 +1,15 @@
 import type { VibeBossConfig } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
-import { editsBetween, isConfigConflict, pendingEdits, toPatch } from "./vibebossConfigEdits";
+import {
+  applyEdits,
+  editsBetween,
+  isConfigConflict,
+  mergeEdits,
+  pendingEdits,
+  toPatch,
+  withoutSent,
+} from "./vibebossConfigEdits";
 
 const saved = {
   version: 1,
@@ -35,4 +43,42 @@ it("sends a cleared optional field as null", () => {
 it("recognizes a version conflict", () => {
   expect(isConfigConflict({ _tag: "VibeBossError", code: "config_conflict" })).toBe(true);
   expect(isConfigConflict({ _tag: "VibeBossError" })).toBe(false);
+});
+
+it("after a conflict, sends only the agents edited here and shows the others as saved", () => {
+  const before = { ...saved, perAgent: { claude: "旧 Claude", codex: "旧 Codex" } };
+  const edits = editsBetween(before, {
+    ...before,
+    perAgent: { ...before.perAgent, codex: "新 Codex" },
+  });
+  expect(edits).toEqual({ perAgent: { codex: "新 Codex" } });
+  const reloaded = { ...before, perAgent: { claude: "别人存的 Claude", codex: "旧 Codex" } };
+  const retry = pendingEdits(reloaded, edits);
+  expect(toPatch(retry ?? {})).toEqual({ perAgent: { codex: "新 Codex" } });
+  expect(applyEdits(reloaded, retry).perAgent).toEqual({
+    claude: "别人存的 Claude",
+    codex: "新 Codex",
+  });
+});
+
+it("keeps what was typed while a save was in flight", () => {
+  const sent = { leadRules: "先给结论", perAgent: { codex: "a" } };
+  const typedSince = { leadRules: "先给结论，再说风险", perAgent: { codex: "a", claude: "b" } };
+  expect(withoutSent(typedSince, sent)).toEqual({
+    leadRules: "先给结论，再说风险",
+    perAgent: { claude: "b" },
+  });
+  expect(withoutSent(sent, sent)).toBeNull();
+});
+
+it("keeps a failed automatic save as an edit, under anything typed since", () => {
+  const failed = {
+    reviewModel: { providerInstanceId: "codex", model: "y", effort: "" },
+    leadRules: "旧",
+  };
+  const typed = { leadRules: "新" };
+  expect(mergeEdits(failed, typed)).toEqual({
+    reviewModel: { providerInstanceId: "codex", model: "y", effort: "" },
+    leadRules: "新",
+  });
 });
