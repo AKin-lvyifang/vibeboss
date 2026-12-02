@@ -18,6 +18,8 @@ const refuse = (message: string) =>
 /** Must match `VIBEBOSS_DEMO_DIR` in the web app's `vibebossDemos.ts`. */
 const DEMO_DIR = ".vibeboss/demo";
 const SLOTS = [1, 2, 3] as const;
+/** The panel draws these drivers' own icon and name; others show the provider's display name. */
+const SIGNED_BY_DRIVER = new Set<string>(["claudeAgent", "codex", "antigravity"]);
 
 /** Thread ids hold `:`, which Windows forbids in file names. Must match `demoFolderName` on the web. */
 const demoFolderName = (threadId: string) => threadId.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -51,8 +53,13 @@ const demoPanel = Effect.gen(function* () {
   // The slot is signed with the agent making this call, not the one that opened it.
   const instanceId = scope.thread.providerInstanceId;
   const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+  const provider = providers.find((candidate) => candidate.instanceId === instanceId);
   const callerAgent =
-    providers.find((provider) => provider.instanceId === instanceId)?.driver ?? instanceId;
+    provider === undefined
+      ? instanceId
+      : SIGNED_BY_DRIVER.has(provider.driver)
+        ? provider.driver
+        : (provider.displayName ?? provider.driver);
   return { fs, path, root, folder, agent: callerAgent };
 });
 

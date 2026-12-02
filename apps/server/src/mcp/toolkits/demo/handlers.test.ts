@@ -29,6 +29,7 @@ const lead = ThreadId.make("thread:lead");
 const member = ThreadId.make("thread:member");
 const claude = ProviderInstanceId.make("claudeAgent");
 const gemini = ProviderInstanceId.make("antigravity");
+const doubao = ProviderInstanceId.make("acpRegistry_doubao");
 
 const shell = (
   id: ThreadId,
@@ -51,10 +52,18 @@ const shell = (
     pendingBackgroundTasks: [],
   }) as unknown as OrchestrationV2ThreadShell;
 
-const shells = [shell(lead, claude, null), shell(member, gemini, lead)];
+const shells = [
+  shell(lead, claude, null),
+  shell(member, gemini, lead),
+  shell(ThreadId.make("thread:doubao"), doubao, lead),
+];
 
-const provider = (instanceId: ProviderInstanceId, driver: string) =>
-  ({ instanceId, driver: ProviderDriverKind.make(driver) }) as unknown as ServerProvider;
+const provider = (instanceId: ProviderInstanceId, driver: string, displayName: string) =>
+  ({
+    instanceId,
+    driver: ProviderDriverKind.make(driver),
+    displayName,
+  }) as unknown as ServerProvider;
 
 const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell) => {
   const dependencies = Layer.mergeAll(
@@ -79,8 +88,9 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell) => {
     }),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
       getProviders: Effect.succeed([
-        provider(claude, "claudeAgent"),
-        provider(gemini, "antigravity"),
+        provider(claude, "claudeAgent", "Claude"),
+        provider(gemini, "antigravity", "Antigravity"),
+        provider(doubao, "acpRegistry", "Doubao Work"),
       ]),
     }),
     NodeServices.layer,
@@ -132,6 +142,12 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
       progress: 100,
       title: "今天 & 总览（定稿 v2）",
     });
+
+    const asDoubao = yield* callAs(root, shells[2]!);
+    yield* asDoubao.call(
+      asDoubao.toolkit.handle("demo_progress", { slot: opened.slot, progress: 50 }),
+    );
+    expect(yield* status(opened.slot)).toEqual({ agent: "Doubao Work", progress: 50 });
 
     const reserved = yield* asLead.call(
       asLead.toolkit.handle("demo_open", { agent: "antigravity", waiting: true }),
