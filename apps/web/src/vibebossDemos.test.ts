@@ -27,7 +27,15 @@ it("clamps progress and keeps a demo without progress loading", () => {
   expect(parseDemoStatus("[1]")).toMatchObject({ agentKind: "other", progress: 0 });
 });
 
+it("reads the submitted page's title", () => {
+  expect(parseDemoStatus('{"agent":"claude","progress":100,"title":" 定稿 v2 "}')?.title).toBe(
+    "定稿 v2",
+  );
+  expect(parseDemoStatus('{"agent":"claude","progress":100}')?.title).toBeNull();
+});
+
 it("names the agents VibeBoss runs", () => {
+  expect(demoAgentKind("claudeAgent")).toBe("claude");
   expect(demoAgentKind("agy")).toBe("antigravity");
   expect(demoAgentKind("GPT-6.2 Sol")).toBe("codex");
 });

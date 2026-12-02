@@ -3,7 +3,7 @@
  * `demo_progress` and `demo_submit` tools, which keep each thread's demos in its own folder:
  *
  *   .vibeboss/demo/<threadId>/<1|2|3>/index.html
- *   .vibeboss/demo/<threadId>/<1|2|3>/status.json  {"agent":"claude","progress":40}
+ *   .vibeboss/demo/<threadId>/<1|2|3>/status.json  {"agent":"claude","progress":100,"title":"…"}
  */
 const VIBEBOSS_DEMO_DIR = ".vibeboss/demo";
 export const VIBEBOSS_DEMO_SLOTS = [1, 2, 3] as const;
@@ -16,6 +16,8 @@ export interface DemoStatus {
   readonly agentKind: DemoAgentKind;
   readonly progress: number;
   readonly waiting: boolean;
+  /** The submitted page's `<title>`. */
+  readonly title: string | null;
   /** Changes whenever the agent rewrites the status, so a regenerated demo reloads. */
   readonly version: string;
 }
@@ -56,6 +58,8 @@ export function parseDemoStatus(contents: string): DemoStatus | null {
       ? Math.min(100, Math.max(0, Math.round(rawProgress)))
       : 0,
     waiting: record.waiting === true,
+    title:
+      typeof record.title === "string" && record.title.trim() !== "" ? record.title.trim() : null,
     version: contents.trim(),
   };
 }

@@ -17,6 +17,7 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { Progress, ProgressTrack, ProgressValue } from "~/components/ui/progress";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { readThreadPreviewState } from "~/previewStateStore";
@@ -270,9 +271,17 @@ function DemoCard(props: {
           {entry.slot}
         </span>
         <DemoAgentIcon status={entry.status} />
-        <span className="truncate">
+        <span className="shrink-0">
           <DemoAgentName status={entry.status} />
         </span>
+        {ready && entry.status.title !== null ? (
+          <SharedTooltipTrigger
+            render={<span className="truncate font-normal text-muted-foreground" />}
+            label={entry.status.title}
+          >
+            · {entry.status.title}
+          </SharedTooltipTrigger>
+        ) : null}
       </div>
     </button>
   );

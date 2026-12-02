@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -47,7 +48,12 @@ const demoPanel = Effect.gen(function* () {
   // The panel reads the same root the conversation works in: its worktree when it has one.
   const root = owner.worktreePath ?? project.value.workspaceRoot;
   const folder = path.join(root, DEMO_DIR, demoFolderName(owner.id));
-  return { fs, path, root, folder };
+  // The slot is signed with the agent making this call, not the one that opened it.
+  const instanceId = scope.thread.providerInstanceId;
+  const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+  const callerAgent =
+    providers.find((provider) => provider.instanceId === instanceId)?.driver ?? instanceId;
+  return { fs, path, root, folder, agent: callerAgent };
 });
 
 type Panel = Effect.Success<typeof demoPanel>;
@@ -56,10 +62,31 @@ const Status = Schema.Struct({
   agent: Schema.String,
   progress: Schema.Number,
   waiting: Schema.optionalKey(Schema.Boolean),
+  title: Schema.optionalKey(Schema.String),
 });
 type Status = typeof Status.Type;
 const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(Status));
 const encodeStatus = Schema.encodeEffect(Schema.fromJsonString(Status));
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+  nbsp: " ",
+};
+
+export function pageTitle(html: string): string | null {
+  const raw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+  if (raw === undefined) return null;
+  const title = raw
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return title === "" ? null : title;
+}
 
 const fileError = (error: { readonly message: string }) =>
   refuse(`Could not read or write the demo files: ${error.message}`);
@@ -117,7 +144,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
         );
       }
       yield* writeStatus(panel, free, {
-        agent: agent.trim() || "agent",
+        agent: agent?.trim() || panel.agent,
         progress: 0,
         ...(waiting === true ? { waiting: true } : {}),
       });
@@ -127,21 +154,28 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
   demo_progress: McpToolAccess.actsAsCaller(({ slot, progress }) =>
     Effect.gen(function* () {
       const panel = yield* demoPanel;
-      const status = yield* openedSlot(panel, slot);
+      yield* openedSlot(panel, slot);
       const value = Math.min(99, Math.max(0, Math.round(progress)));
-      yield* writeStatus(panel, slot, { agent: status.agent, progress: value });
+      yield* writeStatus(panel, slot, { agent: panel.agent, progress: value });
       return { slot, progress: value };
     }),
   ),
   demo_submit: McpToolAccess.actsAsCaller(({ slot }) =>
     Effect.gen(function* () {
       const panel = yield* demoPanel;
-      const status = yield* openedSlot(panel, slot);
+      yield* openedSlot(panel, slot);
       const page = pageFile(panel, slot);
       if (!(yield* panel.fs.exists(page).pipe(Effect.mapError(fileError)))) {
         return yield* refuse(`${page} has not been written yet. Write it, then submit.`);
       }
-      yield* writeStatus(panel, slot, { agent: status.agent, progress: 100 });
+      const title = pageTitle(
+        yield* panel.fs.readFileString(page).pipe(Effect.mapError(fileError)),
+      );
+      yield* writeStatus(panel, slot, {
+        agent: panel.agent,
+        progress: 100,
+        ...(title === null ? {} : { title }),
+      });
       return { slot, page };
     }),
   ),
