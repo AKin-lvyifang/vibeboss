@@ -1,0 +1,49 @@
+# VibeBoss: 每个 PR 自动跑代码规范检查（格式、规范、类型、品牌词），结果显示在 PR 的「检查」里。
+# 只跑程序，不调用任何 AI。测试暂不跑：main 上还有已知失败的旧测试，跑了每个 PR 都会是红的。
+name: VibeBoss 代码检查
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vibeboss-pr-check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 代码检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - name: Install
+        run: vp install
+
+      - name: 格式和代码规范
+        run: vp check
+
+      - name: 类型检查
+        run: vp run -r --concurrency-limit 4 typecheck
+
+      - name: 品牌词检查
+        run: vp run vibeboss:brand-check
