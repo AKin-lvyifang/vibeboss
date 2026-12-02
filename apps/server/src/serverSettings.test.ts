@@ -203,8 +203,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal((yield* TasteStore.get(db, entry.id))!.weeklyHits[0]?.injections, 1);
       }).pipe(
         Effect.scoped,
-        Effect.provide(layerServerSettings()),
-        Effect.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+        Effect.provide(
+          Layer.merge(layerServerSettings(), Layer.mock(SecretResolver.SecretResolver)({})),
+        ),
       ),
   );
   it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
