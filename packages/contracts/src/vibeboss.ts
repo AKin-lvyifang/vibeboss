@@ -98,7 +98,8 @@ export const VibeBossSaveConfigInput = Schema.Struct({
   expectedVersion: Schema.NonEmptyString,
   patch: Schema.Struct({
     leadRules: Schema.optionalKey(Schema.String),
-    perAgent: Schema.optionalKey(VibeBossConfig.fields.perAgent),
+    /** Only supplied target IDs change. A null value removes the declaration. */
+    perAgent: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
     lead: Schema.optionalKey(VibeBossLead),
     members: Schema.optionalKey(VibeBossConfig.fields.members),
     sharedRules: Schema.optionalKey(Schema.NullOr(Schema.String)),

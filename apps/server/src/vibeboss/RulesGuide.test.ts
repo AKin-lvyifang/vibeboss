@@ -194,6 +194,41 @@ it.effect("rejects interleaved page saves, then changes only the re-read fields"
   ),
 );
 
+it.effect(
+  "merges agent declarations after another window saves, including individual deletions",
+  () =>
+    inPreview(
+      Effect.gen(function* () {
+        const paths = yield* Rules.resolvePaths;
+        yield* Versions.atomic(
+          paths.configPath,
+          JSON.stringify({
+            ...initial,
+            perAgent: { codex: "old", claude: "old", hermes: "remove", agy: "keep" },
+          }),
+        );
+        const first = yield* Rules.getState([]),
+          second = yield* Rules.getState([]);
+        yield* Personal.saveUserConfig(
+          { expectedVersion: first.configVersion, patch: { perAgent: { codex: "first window" } } },
+          [],
+        );
+        const patch = { perAgent: { claude: "", hermes: null } };
+        const stale = yield* Effect.result(
+          Personal.saveUserConfig({ expectedVersion: second.configVersion, patch }, []),
+        );
+        expect(stale).toMatchObject({ _tag: "Failure", failure: { code: "config_conflict" } });
+        const fresh = yield* Rules.getState([]);
+        yield* Personal.saveUserConfig({ expectedVersion: fresh.configVersion, patch }, []);
+        expect((yield* Rules.readConfig()).perAgent).toEqual({
+          codex: "first window",
+          claude: "",
+          agy: "keep",
+        });
+      }),
+    ),
+);
+
 it.effect("retries the same failed workflow after a cooldown and caches its successful graph", () =>
   inPreview(
     Effect.gen(function* () {

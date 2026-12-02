@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - uniquely identify the accepted provider send on retry.
 import * as NodeCrypto from "node:crypto";
 import type { RunId, ThreadId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -20,6 +21,7 @@ type Delivery = {
 
 export function delivery(
   db: SqlClient.SqlClient,
+  cycleEnded: Deferred.Deferred<void>,
   threadId: ThreadId,
   runId: RunId,
   matched: readonly string[],
@@ -50,9 +52,10 @@ export function delivery(
     ON CONFLICT(thread_id,run_id) DO UPDATE SET matched=excluded.matched, selected=excluded.selected,
     at=excluded.at,latency_ms=excluded.latency_ms,delivered=1,delivery_id=excluded.delivery_id`;
   const accepted = Effect.gen(function* () {
-    if (recorded) return;
+    if (recorded || Deferred.isDoneUnsafe(cycleEnded)) return;
     previous = yield* db.withTransaction(
       Effect.gen(function* () {
+        if (Deferred.isDoneUnsafe(cycleEnded)) return;
         const [old] =
           yield* db<Delivery>`SELECT delivery_id,matched,selected,at,latency_ms FROM vibeboss_taste_runs
         WHERE thread_id=${threadId} AND run_id=${runId} AND delivered=1`;
@@ -72,6 +75,7 @@ export function delivery(
     );
     recorded = true;
   }).pipe(
+    Effect.raceFirst(Deferred.await(cycleEnded)),
     Effect.catchCause(() => Effect.logWarning("Could not record accepted taste memory delivery")),
   );
   const dropped = Effect.gen(function* () {
