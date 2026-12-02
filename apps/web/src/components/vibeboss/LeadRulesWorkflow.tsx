@@ -16,6 +16,7 @@ import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Button } from "../ui/button";
+import { ScrollArea } from "../ui/scroll-area";
 import { Spinner } from "../ui/spinner";
 import { AsideField, VibeBossAside, providerName, useEnabledProviders } from "./VibeBossShared";
 
@@ -146,8 +147,8 @@ function edgeGeometry(from: Placed, to: Placed, looping: boolean) {
   };
 }
 
-/** Shrinks the chart to the card's width, down to this; narrower than that, the card scrolls. */
-const MIN_SCALE = 0.5;
+/** Shrinks the chart to the card's width only while node titles stay about 12px; then it scrolls. */
+const MIN_SCALE = 0.85;
 
 function WorkflowDiagram(props: {
   readonly graph: Graph;
@@ -170,6 +171,19 @@ function WorkflowDiagram(props: {
     });
   }, []);
   const scale = available === null ? 1 : Math.max(MIN_SCALE, Math.min(1, available / width));
+  const lead = placed.find((item) => item.node.kind === "lead") ?? null;
+  const leadLeft = lead === null ? null : lead.x * scale;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a chart wider than the card opens scrolled to the lead, the node the rest hangs off
+  useEffect(() => {
+    const element = frameRef.current?.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    );
+    if (!element || leadLeft === null) return;
+    const leadRight = leadLeft + NODE_W * scale;
+    const visible =
+      leadLeft >= element.scrollLeft && leadRight <= element.scrollLeft + element.clientWidth;
+    if (!visible) element.scrollLeft = Math.max(0, leadLeft - PAD * 2);
+  }, [leadLeft, scale]);
   const edges = props.graph.edges.flatMap((edge) => {
     const from = byId.get(edge.from);
     const to = byId.get(edge.to);
@@ -178,99 +192,104 @@ function WorkflowDiagram(props: {
     return [{ edge, from, looping, ...edgeGeometry(from, to, looping) }];
   });
   return (
-    <div ref={frameRef} className="overflow-x-auto">
-      <div style={{ width: width * scale, height: height * scale }}>
-        <div
-          className="relative origin-top-left"
-          style={{ width, height, transform: scale === 1 ? undefined : `scale(${scale})` }}
-        >
-          {lanes.map((lane, i) => (
-            <div
-              key={lane.id || "default"}
-              className={cn("absolute inset-x-0 flex", i > 0 && "border-t border-dashed")}
-              style={{ top: lane.y, height: lane.height }}
-            >
-              <div className="flex w-20 items-center px-3 text-muted-foreground text-xs">
-                <span className="line-clamp-3">{lane.title}</span>
+    <div ref={frameRef}>
+      <ScrollArea scrollFade className="h-auto">
+        <div className="pb-2" style={{ width: width * scale, height: height * scale + 8 }}>
+          <div
+            className="relative origin-top-left"
+            style={{ width, height, transform: scale === 1 ? undefined : `scale(${scale})` }}
+          >
+            {lanes.map((lane, i) => (
+              <div
+                key={lane.id || "default"}
+                className={cn("absolute inset-x-0 flex", i > 0 && "border-t border-dashed")}
+                style={{ top: lane.y, height: lane.height }}
+              >
+                <div className="flex w-20 items-center px-3 text-muted-foreground text-xs">
+                  <span className="line-clamp-3">{lane.title}</span>
+                </div>
               </div>
-            </div>
-          ))}
-          <svg aria-hidden className="absolute inset-0" width={width} height={height}>
-            <defs>
-              <marker
-                id="wf-arrow"
-                markerWidth="6"
-                markerHeight="6"
-                refX="5"
-                refY="3"
-                orient="auto"
-              >
-                <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-muted-foreground/60" />
-              </marker>
-              <marker
-                id="wf-arrow-active"
-                markerWidth="6"
-                markerHeight="6"
-                refX="5"
-                refY="3"
-                orient="auto"
-              >
-                <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-primary" />
-              </marker>
-            </defs>
-            {edges.map(({ edge, from, looping, d }) => {
-              const active = selected !== null && (edge.from === selected || edge.to === selected);
+            ))}
+            <svg aria-hidden className="absolute inset-0" width={width} height={height}>
+              <defs>
+                <marker
+                  id="wf-arrow"
+                  markerWidth="6"
+                  markerHeight="6"
+                  refX="5"
+                  refY="3"
+                  orient="auto"
+                >
+                  <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-muted-foreground/60" />
+                </marker>
+                <marker
+                  id="wf-arrow-active"
+                  markerWidth="6"
+                  markerHeight="6"
+                  refX="5"
+                  refY="3"
+                  orient="auto"
+                >
+                  <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-primary" />
+                </marker>
+              </defs>
+              {edges.map(({ edge, from, looping, d }) => {
+                const active =
+                  selected !== null && (edge.from === selected || edge.to === selected);
+                return (
+                  <path
+                    key={`${edge.from}>${edge.to}`}
+                    d={d}
+                    fill="none"
+                    strokeWidth={1.25}
+                    strokeDasharray={looping || from.node.kind === "memory" ? "4 3" : undefined}
+                    markerEnd={`url(#${active ? "wf-arrow-active" : "wf-arrow"})`}
+                    className={active ? "stroke-primary" : "stroke-muted-foreground/50"}
+                  />
+                );
+              })}
+            </svg>
+            {edges.map(({ edge, label }) =>
+              edge.label ? (
+                <span
+                  key={`${edge.from}>${edge.to}:label`}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded bg-background px-1 text-muted-foreground text-xs"
+                  style={{ left: label.x, top: label.y }}
+                >
+                  {edge.label}
+                </span>
+              ) : null,
+            )}
+            {placed.map(({ node, x, y }) => {
+              const Icon = KIND_ICON[node.kind];
+              const subtitle = props.subtitle(node);
               return (
-                <path
-                  key={`${edge.from}>${edge.to}`}
-                  d={d}
-                  fill="none"
-                  strokeWidth={1.25}
-                  strokeDasharray={looping || from.node.kind === "memory" ? "4 3" : undefined}
-                  markerEnd={`url(#${active ? "wf-arrow-active" : "wf-arrow"})`}
-                  className={active ? "stroke-primary" : "stroke-muted-foreground/50"}
-                />
+                <button
+                  key={node.id}
+                  type="button"
+                  onClick={() => props.onSelect(node.id)}
+                  className={cn(
+                    "absolute flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 text-left shadow-xs/5 hover:border-primary/60",
+                    node.kind === "memory" && "border-dashed",
+                    selected === node.id && "border-primary ring-2 ring-primary/20",
+                  )}
+                  style={{ left: x, top: y, width: NODE_W, height: NODE_H }}
+                >
+                  <Icon className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-sm">{node.title}</span>
+                    {subtitle ? (
+                      <span className="block truncate text-muted-foreground text-xs">
+                        {subtitle}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
               );
             })}
-          </svg>
-          {edges.map(({ edge, label }) =>
-            edge.label ? (
-              <span
-                key={`${edge.from}>${edge.to}:label`}
-                className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded bg-background px-1 text-muted-foreground text-xs"
-                style={{ left: label.x, top: label.y }}
-              >
-                {edge.label}
-              </span>
-            ) : null,
-          )}
-          {placed.map(({ node, x, y }) => {
-            const Icon = KIND_ICON[node.kind];
-            const subtitle = props.subtitle(node);
-            return (
-              <button
-                key={node.id}
-                type="button"
-                onClick={() => props.onSelect(node.id)}
-                className={cn(
-                  "absolute flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 text-left shadow-xs/5 hover:border-primary/60",
-                  node.kind === "memory" && "border-dashed",
-                  selected === node.id && "border-primary ring-2 ring-primary/20",
-                )}
-                style={{ left: x, top: y, width: NODE_W, height: NODE_H }}
-              >
-                <Icon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-xs">{node.title}</span>
-                  {subtitle ? (
-                    <span className="block truncate text-muted-foreground text-xs">{subtitle}</span>
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
+          </div>
         </div>
-      </div>
+      </ScrollArea>
     </div>
   );
 }
