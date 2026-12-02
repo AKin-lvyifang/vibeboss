@@ -1,9 +1,12 @@
 import type { VibeBossConfig, VibeBossSaveConfigInput } from "@t3tools/contracts";
 
-/** The fields the Rules page edits; a save sends only the ones that changed. */
-const EDITABLE = [
+/**
+ * Unsaved Rules page edits, one draft per field: each agent's rules are their own field. Every
+ * change takes a new sequence number, so a save clears only the drafts nobody touched after it
+ * went out, whatever their values are.
+ */
+const SCALAR = [
   "leadRules",
-  "perAgent",
   "lead",
   "members",
   "sharedRules",
@@ -11,83 +14,90 @@ const EDITABLE = [
   "memoryApi",
   "memoryAutoTidy",
 ] as const;
-type Editable = (typeof EDITABLE)[number];
+type Scalar = (typeof SCALAR)[number];
+const AGENT = "perAgent:";
 
-/**
- * Unsaved edits laid over the saved config. `perAgent` holds only the agents edited here: the
- * server merges it by key, so another agent's rules saved meanwhile are never sent back.
- */
-export type ConfigEdits = Partial<Pick<VibeBossConfig, Editable>>;
+export type ConfigEdits = Partial<Pick<VibeBossConfig, Scalar>> & {
+  readonly perAgent?: Readonly<Record<string, string>>;
+};
+export interface FieldDraft {
+  readonly value: unknown;
+  readonly seq: number;
+}
+export type ConfigDrafts = Readonly<Record<string, FieldDraft>>;
 type Patch = VibeBossSaveConfigInput["patch"];
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-export function applyEdits(saved: VibeBossConfig, edits: ConfigEdits | null): VibeBossConfig {
-  if (edits === null) return saved;
-  return {
-    ...saved,
-    ...edits,
-    perAgent: { ...saved.perAgent, ...edits.perAgent },
-  };
-}
-
-/** Later edits win; agents' rules combine by agent. */
-export function mergeEdits(earlier: ConfigEdits | null, later: ConfigEdits | null): ConfigEdits {
-  const perAgent =
-    earlier?.perAgent || later?.perAgent ? { ...earlier?.perAgent, ...later?.perAgent } : null;
-  return { ...earlier, ...later, ...(perAgent === null ? {} : { perAgent }) };
-}
-
-/** Fields of `next` that differ from `saved`; for agents' rules, only the agents that differ. */
-export function editsBetween(saved: VibeBossConfig, next: VibeBossConfig): ConfigEdits {
-  const edits: Record<string, unknown> = {};
-  for (const key of EDITABLE) {
-    if (key === "perAgent") {
-      const changed = Object.entries(next.perAgent).filter(
-        ([agent, text]) => saved.perAgent[agent] !== text,
-      );
-      if (changed.length > 0) edits.perAgent = Object.fromEntries(changed);
-    } else if (!same(saved[key], next[key])) {
-      edits[key] = next[key];
-    }
+function fieldsOf(edits: ConfigEdits): Array<readonly [string, unknown]> {
+  const fields: Array<readonly [string, unknown]> = [];
+  for (const key of SCALAR) if (key in edits) fields.push([key, edits[key]]);
+  for (const [agent, text] of Object.entries(edits.perAgent ?? {})) {
+    fields.push([`${AGENT}${agent}`, text]);
   }
+  return fields;
+}
+
+/** Records each edited field as the latest draft of it, changed back to its old value or not. */
+export function recordEdits(
+  drafts: ConfigDrafts,
+  seq: number,
+  edits: ConfigEdits,
+): { readonly drafts: ConfigDrafts; readonly seq: number } {
+  const next: Record<string, FieldDraft> = { ...drafts };
+  let last = seq;
+  for (const [key, value] of fieldsOf(edits)) next[key] = { value, seq: ++last };
+  return { drafts: next, seq: last };
+}
+
+/** Drafted fields show their draft; every other field shows the server's latest value. */
+export function withDrafts(config: VibeBossConfig, drafts: ConfigDrafts): VibeBossConfig {
+  const fields: Record<string, unknown> = {};
+  const perAgent: Record<string, string> = { ...config.perAgent };
+  for (const [key, draft] of Object.entries(drafts)) {
+    if (key.startsWith(AGENT)) perAgent[key.slice(AGENT.length)] = draft.value as string;
+    else fields[key] = draft.value;
+  }
+  return { ...config, ...fields, perAgent };
+}
+
+/** The drafts a save sends, with the sequence each had when it went out. */
+export function draftsToSend(drafts: ConfigDrafts, keys: ReadonlyArray<string> | "all") {
+  return Object.fromEntries(
+    Object.entries(drafts).filter(([key]) => keys === "all" || keys.includes(key)),
+  ) as ConfigDrafts;
+}
+
+/** Only the fields sent; agents' rules only for the agents sent, which the server merges by key. */
+export function toPatch(sent: ConfigDrafts): Patch {
+  const patch: Record<string, unknown> = {};
+  const perAgent: Record<string, string> = {};
+  for (const [key, { value }] of Object.entries(sent)) {
+    if (key.startsWith(AGENT)) perAgent[key.slice(AGENT.length)] = value as string;
+    else patch[key] = value === undefined ? null : value;
+  }
+  if (Object.keys(perAgent).length > 0) patch.perAgent = perAgent;
+  return patch as Patch;
+}
+
+/** After a save went through: drops the drafts it carried unless they changed since. */
+export function settleSaved(drafts: ConfigDrafts, sent: ConfigDrafts): ConfigDrafts {
+  return Object.fromEntries(
+    Object.entries(drafts).filter(([key, draft]) => sent[key]?.seq !== draft.seq),
+  );
+}
+
+/** Fields of `next` that differ from `config`: what an applied suggestion changed. */
+export function editsBetween(config: VibeBossConfig, next: VibeBossConfig): ConfigEdits {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const edits: Record<string, unknown> = {};
+  for (const key of SCALAR) if (!same(config[key], next[key])) edits[key] = next[key];
+  const agents = Object.entries(next.perAgent).filter(
+    ([agent, text]) => config.perAgent[agent] !== text,
+  );
+  if (agents.length > 0) edits.perAgent = Object.fromEntries(agents);
   return edits as ConfigEdits;
 }
 
-/** Leaves out edits that already match the saved config; null when nothing is left. */
-export function pendingEdits(saved: VibeBossConfig, edits: ConfigEdits | null): ConfigEdits | null {
-  if (edits === null) return null;
-  const left = editsBetween(saved, applyEdits(saved, edits));
-  return Object.keys(left).length === 0 ? null : left;
-}
-
-/** What is left of `current` once `sent` is saved: edits made after the save went out stay. */
-export function withoutSent(current: ConfigEdits | null, sent: ConfigEdits): ConfigEdits | null {
-  if (current === null) return null;
-  const left: Record<string, unknown> = {};
-  for (const key of EDITABLE) {
-    if (!(key in current)) continue;
-    if (key === "perAgent") {
-      const agents = Object.entries(current.perAgent ?? {}).filter(
-        ([agent, text]) => sent.perAgent?.[agent] !== text,
-      );
-      if (agents.length > 0) left.perAgent = Object.fromEntries(agents);
-    } else if (!(key in sent) || !same(current[key], sent[key])) {
-      left[key] = current[key];
-    }
-  }
-  return Object.keys(left).length === 0 ? null : (left as ConfigEdits);
-}
-
-/** A cleared optional field is sent as null, so the server removes it instead of keeping it. */
-export function toPatch(edits: ConfigEdits): Patch {
-  const patch: Record<string, unknown> = {};
-  for (const key of EDITABLE) {
-    if (!(key in edits)) continue;
-    patch[key] = edits[key] === undefined ? null : edits[key];
-  }
-  return patch as Patch;
-}
+export const draftKeysOf = (edits: ConfigEdits) => fieldsOf(edits).map(([key]) => key);
 
 export const isConfigConflict = (error: unknown) =>
   typeof error === "object" &&

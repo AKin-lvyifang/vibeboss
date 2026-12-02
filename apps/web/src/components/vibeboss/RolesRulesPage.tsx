@@ -16,7 +16,7 @@ import {
   MessagesSquareIcon,
   UserRoundIcon,
 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn, randomUUID } from "../../lib/utils";
@@ -36,13 +36,14 @@ import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { applyRuleSuggestion } from "../../vibebossRuleEdits";
 import {
-  applyEdits,
+  draftKeysOf,
+  draftsToSend,
   editsBetween,
   isConfigConflict,
-  mergeEdits,
-  pendingEdits,
+  recordEdits,
+  settleSaved,
   toPatch,
-  withoutSent,
+  withDrafts,
   type ConfigEdits,
 } from "../../vibebossConfigEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
@@ -322,7 +323,8 @@ export function RolesRulesPage() {
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
   const {
-    edits: storedEdits,
+    drafts,
+    landed,
     review,
     handled,
     applied,
@@ -332,43 +334,46 @@ export function RolesRulesPage() {
     tab: selectedTab,
   } = useRulesPageStore();
   const modelReviewing = modelStartedAt !== null;
-  // Only the fields edited here are kept, so what agents or another window saved meanwhile shows
-  // through, and a save cannot carry an old copy of it back.
-  // A save that went through, shown until the reload brings the server's copy of it.
-  const [landed, setLanded] = useState<{
-    readonly from: string;
-    readonly version: string;
-    readonly edits: ConfigEdits;
-  } | null>(null);
-  const overlay =
-    landed !== null && data !== null && data.configVersion === landed.from ? landed : null;
-  const saved = data === null ? null : applyEdits(data.config, overlay?.edits ?? null);
-  const savedVersion = overlay?.version ?? data?.configVersion ?? null;
-  const edits = saved === null ? storedEdits : pendingEdits(saved, storedEdits);
-  const dirty = edits !== null;
-  const setEdits = (next: ConfigEdits | null) => setRulesPage({ edits: next });
+  const dataVersion = data?.configVersion ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a save queued behind another goes out against the version read last, not the one its click saw
+  useEffect(() => {
+    setRulesPage({ dataVersion });
+  }, [dataVersion]);
+  const server =
+    landed !== null && data !== null && data.configVersion === landed.basis ? landed.state : data;
+  const dirty = Object.keys(drafts).length > 0;
+  const edit = (edits: ConfigEdits) => {
+    const state = useRulesPageStore.getState();
+    setRulesPage(recordEdits(state.drafts, state.seq, edits));
+  };
+  const saveChain = useRef<Promise<boolean>>(Promise.resolve(true));
 
   /**
-   * Saves just these fields against the version read. A failed save keeps them as edits, under
-   * anything typed since, so they can be saved again after the reload.
+   * Sends the latest drafts of these fields. On success only the drafts not edited since it went
+   * out are cleared; on failure every draft stays to save again after the reload.
    */
-  const savePatch = async (patch: ConfigEdits) => {
-    if (environmentId === null || data === null || savedVersion === null) return false;
-    const from = data.configVersion;
+  const sendDrafts = async (keys: ReadonlyArray<string> | "all") => {
+    const state = useRulesPageStore.getState();
+    const sent = draftsToSend(state.drafts, keys);
+    if (Object.keys(sent).length === 0) return true;
+    const basis = state.dataVersion;
+    const expected =
+      state.landed !== null && state.landed.basis === basis
+        ? state.landed.state.configVersion
+        : basis;
+    if (environmentId === null || expected === null) return false;
     const result = await saveConfig({
       environmentId,
-      input: { expectedVersion: savedVersion, patch: toPatch(patch) },
+      input: { expectedVersion: expected, patch: toPatch(sent) },
     });
     if (result._tag === "Success") {
-      setLanded({
-        from,
-        version: result.value.configVersion,
-        edits: mergeEdits(overlay?.edits ?? null, patch),
+      setRulesPage({
+        drafts: settleSaved(useRulesPageStore.getState().drafts, sent),
+        landed: basis === null ? null : { basis, state: result.value },
       });
       refresh();
       return true;
     }
-    setEdits(mergeEdits(patch, useRulesPageStore.getState().edits));
     if (isAtomCommandInterrupted(result)) return false;
     const failure = squashAtomCommandFailure(result);
     toastManager.add(
@@ -386,13 +391,13 @@ export function RolesRulesPage() {
     refresh();
     return false;
   };
-  const saveEdits = async () => {
-    const pending = saved === null ? null : pendingEdits(saved, useRulesPageStore.getState().edits);
-    if (pending === null) return true;
-    const ok = await savePatch(pending);
-    if (ok) setEdits(withoutSent(useRulesPageStore.getState().edits, pending));
-    return ok;
+  /** Saves go out one at a time, each with the drafts as they are when its turn comes. */
+  const saveDrafts = (keys: ReadonlyArray<string> | "all") => {
+    const run = saveChain.current.then(() => sendDrafts(keys));
+    saveChain.current = run.catch(() => false);
+    return run;
   };
+  const saveEdits = () => saveDrafts("all");
   const setTab = (next: string) => {
     setRulesPage({ tab: next });
     setAside(null);
@@ -413,7 +418,7 @@ export function RolesRulesPage() {
     environmentId ?? ("" as EnvironmentId),
     (settings) => settings.tasteMemoryEnabled,
   );
-  const config = saved === null ? null : applyEdits(saved, edits);
+  const config = server === null ? null : withDrafts(server.config, drafts);
   const files = data?.files ?? [];
   const outOfSync = files.some((file) => !file.inSync);
   const tab = selectedTab === TASTE_TAB && !tasteEnabled ? SHARED_TAB : (selectedTab ?? SHARED_TAB);
@@ -422,9 +427,8 @@ export function RolesRulesPage() {
   const hasInvalidName =
     config !== null && config.members.some((member) => invalidMemberName(config, member.name));
 
-  const update = (next: Partial<VibeBossConfig>) => {
-    if (config === null) return;
-    setEdits(mergeEdits(edits, next));
+  const update = (next: ConfigEdits) => {
+    if (config !== null) edit(next);
   };
 
   // The check reads the saved rules, so unsaved edits are saved first. State goes to the store,
@@ -462,8 +466,8 @@ export function RolesRulesPage() {
   const accept = (suggestions: ReadonlyArray<VibeBossRuleSuggestion>) => {
     if (config === null) return;
     const next = suggestions.reduce(applyRuleSuggestion, config);
+    edit(editsBetween(config, next));
     setRulesPage({
-      edits: mergeEdits(edits, editsBetween(config, next)),
       handled: [...handled, ...suggestions.map((item) => item.id)],
       applied: applied + suggestions.length,
     });
@@ -474,8 +478,9 @@ export function RolesRulesPage() {
 
   // Saved at once and on their own, so unsaved rule edits stay a draft.
   const saveMemorySettings = async (next: Partial<VibeBossConfig>) => {
-    if (saved === null) return;
-    await savePatch(editsBetween(saved, { ...saved, ...next }));
+    const edits: ConfigEdits = next;
+    edit(edits);
+    await saveDrafts(draftKeysOf(edits));
   };
 
   // An agent or a run rewrote personal memory on the server; an unsaved edit of it would hide that.
@@ -483,7 +488,8 @@ export function RolesRulesPage() {
 
   // Saved at once and on its own, so unsaved rule edits stay a draft.
   const saveReviewModel = async (reviewModel: VibeBossReviewModel) => {
-    await savePatch({ reviewModel });
+    edit({ reviewModel });
+    await saveDrafts(["reviewModel"]);
   };
 
   const labelOf = (target: string) =>
@@ -680,7 +686,7 @@ export function RolesRulesPage() {
                 selectedNode={aside?.kind === "node" ? aside.id : null}
                 onSelectNode={(id) => setAside(id === null ? null : { kind: "node", id })}
                 onRestored={(synced) => {
-                  setEdits(null);
+                  setRulesPage({ drafts: {} });
                   refresh();
                   rulesWorkflow.refresh();
                   if (synced) {

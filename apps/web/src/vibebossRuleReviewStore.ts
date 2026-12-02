@@ -1,16 +1,22 @@
 // VibeBoss: the Rules page's check and unsaved edits live outside the page, so leaving the page,
 // reloading, or restarting keeps the findings and the accepted edits. A check still running is not
 // kept across a reload; its answer would have nowhere to go.
-import type { VibeBossRuleReview } from "@t3tools/contracts";
+import type { VibeBossRuleReview, VibeBossState } from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
-import type { ConfigEdits } from "./vibebossConfigEdits";
+import type { ConfigDrafts } from "./vibebossConfigEdits";
 
 interface RulesPageState {
-  /** Unsaved edits, laid over whatever the server has now; null when there are none. */
-  readonly edits: ConfigEdits | null;
+  /** Unsaved edits, one per field, laid over whatever the server has now. */
+  readonly drafts: ConfigDrafts;
+  /** Last edit's sequence number; only ever grows. */
+  readonly seq: number;
+  /** The config version the page last read, so a queued save goes out against the latest. */
+  readonly dataVersion: string | null;
+  /** A save that went through, shown until a reload of `basis` brings the server's copy. */
+  readonly landed: { readonly basis: string; readonly state: VibeBossState } | null;
   readonly review: VibeBossRuleReview | null;
   /** Ids of findings already applied or kept as is. */
   readonly handled: ReadonlyArray<string>;
@@ -27,7 +33,10 @@ interface RulesPageState {
 export const useRulesPageStore = create<RulesPageState>()(
   persist(
     (): RulesPageState => ({
-      edits: null,
+      drafts: {},
+      seq: 0,
+      dataVersion: null,
+      landed: null,
       review: null,
       handled: [],
       applied: 0,
@@ -37,12 +46,13 @@ export const useRulesPageStore = create<RulesPageState>()(
       tab: null,
     }),
     {
-      name: "vibeboss:rules-page:v2",
+      name: "vibeboss:rules-page:v3",
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: ({ edits, review, handled, applied, lastModelMs }) => ({
-        edits,
+      partialize: ({ drafts, seq, review, handled, applied, lastModelMs }) => ({
+        drafts,
+        seq,
         review,
         handled,
         applied,
