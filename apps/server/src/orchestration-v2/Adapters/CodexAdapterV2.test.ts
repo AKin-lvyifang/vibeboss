@@ -40,6 +40,7 @@ import * as CodexReplay from "effect-codex-app-server/replay";
 import * as CodexError from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as DateTime from "effect/DateTime";
+import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
 import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -1825,6 +1826,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
+    environment: NodeJS.ProcessEnv = {},
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1885,7 +1887,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CODEX_SETTINGS,
-        environment: {},
+        environment,
         clientFactory,
         ...(onUsageLimits ? { onUsageLimits } : {}),
         ...(models ? { models } : {}),
@@ -4566,7 +4568,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  it.effect.each(["empty", "error", "hung"] as const)(
+  it.effect.each(["empty", "error", "hung", "unloaded", "queued", "custom home"] as const)(
     "counts a ready MCP server once without blocking the thread (%s catalog)",
     (catalog) =>
       Effect.gen(function* () {
@@ -4598,52 +4600,60 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ready(serverName),
           ready("project"),
           ready("t3-code"),
-          {
-            type: "expect_outbound",
-            label: "config/read",
-            frame: {
-              id: 3,
-              method: "config/read",
-              params: { cwd: "/workspace", includeLayers: true },
-            },
-          },
-          {
-            type: "emit_inbound",
-            label: "config/read",
-            frame: {
-              id: 3,
-              result: {
-                config: {},
-                origins: {},
-                layers: [
-                  {
-                    name: { type: "user", file: "/config.toml" },
-                    version: "1",
-                    config: { mcp_servers: { calendar: {}, project: {} } },
-                  },
-                  {
-                    name: { type: "project", dotCodexFolder: "/workspace/.codex" },
-                    version: "2",
-                    config: { mcp_servers: { project: {} } },
-                  },
-                ],
-              },
-            },
-          },
         ];
-        if (catalog === "hung") {
-          entries.push(...preamble.slice(5).map((entry) => withReplayRequestId(entry, 4)), {
-            type: "emit_inbound",
-            label: "complete",
-            frame: {
-              method: "turn/completed",
-              params: {
-                threadId: nativeThreadId,
-                turn: makeCodexReplayTurn({ id: "counts-turn", status: "completed" }),
+        if (catalog !== "custom home")
+          entries.push(
+            {
+              type: "expect_outbound",
+              label: "config/read",
+              frame: {
+                id: 3,
+                method: "config/read",
+                params: { cwd: "/workspace", includeLayers: true },
               },
             },
-          });
-        } else {
+            {
+              type: "emit_inbound",
+              label: "config/read",
+              frame: {
+                id: 3,
+                result: {
+                  config: {},
+                  origins: {},
+                  layers: [
+                    {
+                      name: { type: "user", file: "/config.toml" },
+                      version: "1",
+                      config: { mcp_servers: { calendar: {}, project: {} } },
+                    },
+                    {
+                      name: { type: "project", dotCodexFolder: "/workspace/.codex" },
+                      version: "2",
+                      config: { mcp_servers: { project: {} } },
+                    },
+                  ],
+                },
+              },
+            },
+          );
+        if (catalog === "hung" || catalog === "custom home") {
+          entries.push(
+            ...preamble
+              .slice(5)
+              .map((entry) => withReplayRequestId(entry, catalog === "hung" ? 4 : 3)),
+            {
+              type: "emit_inbound",
+              label: "complete",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: "counts-turn", status: "completed" }),
+                },
+              },
+            },
+          );
+        } else if (catalog !== "unloaded") {
           entries.push(
             {
               type: "expect_outbound",
@@ -4672,34 +4682,73 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
           );
         }
+        if (catalog === "unloaded" || catalog === "queued") {
+          const id = catalog === "queued" ? 5 : 4;
+          entries.push(
+            {
+              type: "expect_outbound",
+              label: "unsubscribe",
+              frame: { id, method: "thread/unsubscribe", params: { threadId: nativeThreadId } },
+            },
+            {
+              type: "emit_inbound",
+              label: "unsubscribe",
+              frame: { id, result: { status: "notLoaded" } },
+            },
+          );
+        }
+        const allowCatalog = yield* Deferred.make<void>();
+        const readyHandled = yield* Deferred.make<void>();
         const requested = yield* Deferred.make<void>();
-        const timedOut = yield* Deferred.make<void>();
+        const queryInterrupted = yield* Deferred.make<void>();
         const catalogResponse = yield* Deferred.make<void>();
         let cacheReads = 0;
         const saved = yield* Deferred.make<void>();
         const queries: Array<unknown> = [];
+        const layerReads: Array<unknown> = [];
         const fs = yield* FileSystem.FileSystem;
+        const environment: NodeJS.ProcessEnv = {};
+        if (catalog === "custom home") {
+          environment.CODEX_HOME = yield* fs.makeTempDirectoryScoped();
+          yield* fs.writeFileString(
+            environment.CODEX_HOME + "/config.toml",
+            '[mcp_servers.calendar]\ncommand = "private-calendar"\n',
+          );
+        }
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({ scenario: `mcp-counts-${catalog}`, entries }),
           undefined,
           (method, p) => {
+            if (method === "config/read" && Predicate.isObject(p) && p.includeLayers === true)
+              layerReads.push(p);
             if (method !== "mcpServerStatus/list") return Effect.void;
             queries.push(p);
-            return Deferred.succeed(requested, undefined).pipe(
-              Effect.andThen(
-                catalog === "hung"
-                  ? Effect.never.pipe(
-                      Effect.onInterrupt(() => Deferred.succeed(timedOut, undefined)),
-                    )
-                  : Effect.void,
-              ),
+            const started = Deferred.succeed(requested, undefined).pipe(Effect.asVoid);
+            return catalog === "hung" || catalog === "unloaded"
+              ? started.pipe(
+                  Effect.andThen(Effect.never),
+                  Effect.onInterrupt(() => Deferred.succeed(queryInterrupted, undefined)),
+                )
+              : started;
+          },
+          undefined,
+          (entry) => {
+            if (catalog === "custom home" && entry.label === "ready")
+              return Deferred.await(allowCatalog);
+            if (entry.label !== "catalog") return Effect.void;
+            return (catalog === "queued" ? Deferred.await(allowCatalog) : Effect.void).pipe(
+              Effect.andThen(Deferred.succeed(catalogResponse, undefined)),
+              Effect.asVoid,
             );
           },
           undefined,
-          (entry) =>
-            entry.label === "catalog"
-              ? Deferred.succeed(catalogResponse, undefined).pipe(Effect.asVoid)
+          undefined,
+          (method) =>
+            method === "mcpServer/startupStatus/updated"
+              ? Deferred.succeed(readyHandled, undefined).pipe(Effect.asVoid)
               : Effect.void,
+          undefined,
+          environment,
         ).pipe(
           Effect.provideService(FileSystem.FileSystem, {
             ...fs,
@@ -4719,26 +4768,62 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 ),
           }),
         );
-        yield* Deferred.await(requested);
         const file = harness.serverConfig.stateDir + "/vibeboss/mcp-tools.json";
-        if (catalog === "empty") {
+        if (catalog === "custom home" || catalog === "queued") {
+          yield* fs.makeDirectory(harness.serverConfig.stateDir + "/vibeboss", { recursive: true });
+          yield* fs.writeFileString(file, JSON.stringify({ codex: { calendar: 9 } }));
+        }
+        const firstTurn = Effect.gen(function* () {
+          yield* harness.runtime.startTurn(
+            makeCodexTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make("counts"),
+              text: "work",
+            }),
+          );
+          yield* harness.firstTerminal;
+        });
+        if (catalog === "custom home") {
+          yield* Deferred.succeed(allowCatalog, undefined);
+          yield* Deferred.await(readyHandled);
+          yield* firstTurn;
+          assert.deepEqual(layerReads, []);
+          assert.deepEqual(queries, []);
+          assert.equal(cacheReads, 0);
+          assert.deepEqual(JSON.parse(yield* fs.readFileString(file)), { codex: { calendar: 9 } });
+          return;
+        }
+        yield* Deferred.await(requested);
+        if (catalog === "queued" || catalog === "unloaded") {
+          const unload = harness.runtime.unloadThread;
+          assert.isDefined(unload);
+          if (catalog === "queued") {
+            yield* withWorkspaceLease(
+              file,
+              Effect.gen(function* () {
+                yield* Deferred.succeed(allowCatalog, undefined);
+                yield* Deferred.await(catalogResponse);
+                yield* TestClock.adjust(0);
+                yield* unload({ providerThread: harness.providerThread });
+              }),
+            );
+            const persisted = yield* withWorkspaceLease(file, fs.readFileString(file));
+            assert.deepEqual(JSON.parse(persisted), { codex: { calendar: 9 } });
+          } else {
+            yield* unload({ providerThread: harness.providerThread });
+            assert.isTrue(yield* Deferred.isDone(queryInterrupted));
+          }
+        } else if (catalog === "empty") {
           yield* Deferred.await(saved);
           assert.deepEqual(JSON.parse(yield* fs.readFileString(file)), { codex: { calendar: 0 } });
         } else {
           if (catalog === "hung") {
-            yield* harness.runtime.startTurn(
-              makeCodexTestTurnInput({
-                threadId: harness.threadId,
-                providerThread: harness.providerThread,
-                now: yield* DateTime.now,
-                attemptId: RunAttemptId.make("counts"),
-                text: "work",
-              }),
-            );
-            yield* harness.firstTerminal;
-            assert.isFalse(yield* Deferred.isDone(timedOut));
+            yield* firstTurn;
+            assert.isFalse(yield* Deferred.isDone(queryInterrupted));
             yield* TestClock.adjust("5 seconds");
-            yield* Deferred.await(timedOut);
+            yield* Deferred.await(queryInterrupted);
           }
           if (catalog === "error") {
             yield* Deferred.await(catalogResponse);

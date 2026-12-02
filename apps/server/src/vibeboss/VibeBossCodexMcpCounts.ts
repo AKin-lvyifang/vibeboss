@@ -1,7 +1,8 @@
 import type * as CodexClient from "effect-codex-app-server/client";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -9,40 +10,37 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export function makeCodexMcpCounts<E>(
   client: CodexClient.CodexAppServerClient["Service"],
   scope: Scope.Scope,
-  record: (name: string, count: number) => Effect.Effect<void, E>,
+  record: (name: string, count: number, isCurrent: () => boolean) => Effect.Effect<void, E>,
 ) {
   type Eligibility = Effect.Effect<ReadonlySet<string>>;
-  const threads = new Map<
-    string,
-    {
-      loaded: Deferred.Deferred<Eligibility>;
-      attempts: Map<string, symbol>;
-      injected: Set<string>;
-    }
-  >();
+  const makeState = (injected = new Set<string>()) => ({
+    scope: Scope.forkUnsafe(scope, "parallel"),
+    loaded: Deferred.makeUnsafe<Eligibility>(),
+    attempts: new Map<string, symbol>(),
+    injected,
+  });
+  const threads = new Map<string, ReturnType<typeof makeState>>();
   const forThread = (id: string) => {
     const existing = threads.get(id);
     if (existing) return existing;
-    const state = {
-      loaded: Deferred.makeUnsafe<Eligibility>(),
-      attempts: new Map<string, symbol>(),
-      injected: new Set<string>(),
-    };
+    const state = makeState();
     threads.set(id, state);
     return state;
   };
   return {
-    forget: (id: string) => threads.delete(id),
-    resuming: (id: string) => {
+    forget: Effect.fnUntraced(function* (id: string) {
+      const prior = threads.get(id);
+      if (!prior) return;
+      threads.delete(id);
+      yield* Scope.close(prior.scope, Exit.void);
+    }),
+    resuming: Effect.fnUntraced(function* (id: string) {
       const prior = threads.get(id);
       if (!prior) return;
       // An in-place resume can keep MCP overrides from the earlier load.
-      threads.set(id, {
-        loaded: Deferred.makeUnsafe<Eligibility>(),
-        attempts: new Map(),
-        injected: prior.injected,
-      });
-    },
+      threads.set(id, makeState(prior.injected));
+      yield* Scope.close(prior.scope, Exit.void);
+    }),
     loaded: Effect.fnUntraced(function* (id: string, thread: unknown, overrides: unknown) {
       // A ready notification can precede the thread/start or thread/resume response.
       const state = forThread(id);
@@ -88,7 +86,10 @@ export function makeCodexMcpCounts<E>(
       if (state.attempts.has(name)) return;
       const attempt = Symbol();
       state.attempts.set(name, attempt);
-      const current = () => threads.get(id) === state && state.attempts.get(name) === attempt;
+      const current = () =>
+        scope.state._tag !== "Closed" &&
+        threads.get(id) === state &&
+        state.attempts.get(name) === attempt;
       yield* Effect.gen(function* () {
         const readEligibility = yield* Deferred.await(state.loaded);
         const eligible = yield* readEligibility;
@@ -100,9 +101,9 @@ export function makeCodexMcpCounts<E>(
         });
         const server = data.find((item) => item.name === name);
         if (server?.runtimeStatus === "connected" && server.toolsError == null && current()) {
-          yield* record(name, Object.keys(server.tools).length);
+          yield* record(name, Object.keys(server.tools).length, current);
         }
-      }).pipe(Effect.timeout("5 seconds"), Effect.ignore, Effect.forkIn(scope));
+      }).pipe(Effect.timeout("5 seconds"), Effect.ignore, Effect.forkIn(state.scope));
     }),
   };
 }

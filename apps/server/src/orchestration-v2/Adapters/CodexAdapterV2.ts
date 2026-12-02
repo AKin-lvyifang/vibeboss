@@ -2317,8 +2317,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const mcpCounts =
           codexHome && path.resolve(expandHomePath(codexHome, home)) !== path.join(home, ".codex")
             ? undefined
-            : makeCodexMcpCounts(client, scope, (name, count) =>
-                recordMcpToolCounts(serverConfig.stateDir, "codex", { [name]: count }).pipe(
+            : makeCodexMcpCounts(client, scope, (name, count, isCurrent) =>
+                recordMcpToolCounts(
+                  serverConfig.stateDir,
+                  "codex",
+                  { [name]: count },
+                  isCurrent,
+                ).pipe(
                   Effect.provideService(FileSystem.FileSystem, fileSystem),
                   Effect.provideService(Path.Path, path),
                 ),
@@ -6033,7 +6038,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         // their command items, while the shared provider session stays alive.
         yield* client.handleServerNotification("thread/closed", (payload) =>
           Effect.gen(function* () {
-            mcpCounts?.forget(payload.threadId);
+            if (mcpCounts) yield* mcpCounts.forget(payload.threadId);
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
             pinnedStdioMcpServers.delete(payload.threadId);
@@ -8377,7 +8382,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           stdioMcpServers: ReadonlyArray<string>,
           params: Record<string, unknown>,
         ) {
-          mcpCounts?.resuming(threadId);
+          if (mcpCounts) yield* mcpCounts.resuming(threadId);
           const resume = client.raw.request("thread/resume", { threadId, ...params });
           return yield* resume.pipe(
             Effect.catchTags({
@@ -8411,7 +8416,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const unsubscribeNativeThread = Effect.fn("CodexAdapterV2.unsubscribeNativeThread")(
           function* (nativeThreadId: string) {
             // A resume may already wait on the pending entry; replacing it would strand that wait.
-            mcpCounts?.forget(nativeThreadId);
+            if (mcpCounts) yield* mcpCounts.forget(nativeThreadId);
             const pending = threadClosings.get(nativeThreadId);
             const closing = pending ?? Deferred.makeUnsafe<void>();
             threadClosings.set(nativeThreadId, closing);
@@ -9243,7 +9248,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // unarchives it on the next turn.
               if (unloadInput.archive === true) {
                 yield* client.request("thread/archive", { threadId: nativeThreadId });
-                mcpCounts?.forget(nativeThreadId);
+                if (mcpCounts) yield* mcpCounts.forget(nativeThreadId);
                 pinnedStdioMcpServers.delete(nativeThreadId);
               } else {
                 const closing = yield* unsubscribeNativeThread(nativeThreadId);

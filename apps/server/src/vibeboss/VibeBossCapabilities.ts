@@ -249,6 +249,7 @@ export const recordMcpToolCounts = Effect.fn("VibeBossCapabilities.recordMcpTool
   stateDir: string,
   kind: VibeBossAgentKind,
   counts: Record<string, number>,
+  isCurrent: () => boolean = () => true,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -258,6 +259,7 @@ export const recordMcpToolCounts = Effect.fn("VibeBossCapabilities.recordMcpTool
     file,
     Effect.scoped(
       Effect.gen(function* () {
+        if (!isCurrent()) return;
         const previous = yield* fs
           .readFileString(file)
           .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("")));
@@ -268,7 +270,7 @@ export const recordMcpToolCounts = Effect.fn("VibeBossCapabilities.recordMcpTool
         yield* fs.makeDirectory(directory, { recursive: true });
         const temp = yield* fs.makeTempFileScoped({ directory, prefix: ".mcp-tools-" });
         yield* fs.writeFileString(temp, jsonText({ ...current, [kind]: { ...saved, ...counts } }));
-        yield* fs.rename(temp, file);
+        if (isCurrent()) yield* fs.rename(temp, file);
       }),
     ),
   );
