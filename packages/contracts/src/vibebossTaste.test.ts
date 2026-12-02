@@ -41,6 +41,12 @@ it("bounds editable fields and batch reads and requires a version to edit", () =
   expect(readRuns({ threadId: "t", runIds: Array(201).fill("r") })._tag).toBe("None");
 });
 
+const decodePatch = Schema.decodeUnknownSync(VibeBossSaveConfigInput);
+it("preserves individual agent updates and deletions in the transmitted patch", () => {
+  const request = { expectedVersion: "base", patch: { perAgent: { codex: "", claude: null } } };
+  expect(decodePatch(request)).toEqual(request);
+});
+
 const decodeGraph = Schema.decodeUnknownOption(WorkflowGraph);
 const save = Schema.decodeUnknownOption(VibeBossSaveConfigInput);
 it("requires a read version for settings patches and preserves localized workflow markers", () => {

@@ -54,7 +54,15 @@ interface Active {
 const states = new Map<string, Active>();
 export const active = (root: string) => states.get(root);
 export const activate = (root: string, state: Active) => states.set(root, state);
-export const deactivate = (root: string) => states.delete(root);
+/** Revoke pending sends immediately, before the worker processes the settings notification. */
+export function stopCycle(root: string) {
+  const state = states.get(root);
+  if (state) Deferred.doneUnsafe(state.stop, Effect.void);
+}
+export function deactivate(root: string) {
+  stopCycle(root);
+  states.delete(root);
+}
 export const refresh = Effect.fn("TasteRecall.refresh")(function* (root: string) {
   const state = active(root);
   if (state) state.entries = yield* Store.entries(state.db);
@@ -70,7 +78,7 @@ export function prepareTurn(
   } | null,
 ) {
   const state = active(root);
-  if (!state?.entries.length) return null;
+  if (!state?.entries.length || Deferred.isDoneUnsafe(state.stop)) return null;
   const task = input();
   return task?.text.trim()
     ? forTurn(state, threadId, runId, task.text, recentMessages(task.messages, task.id))
@@ -139,6 +147,7 @@ function selection(
       : "",
     ...delivery(
       state.db,
+      state.stop,
       threadId,
       runId,
       matched,

@@ -1,8 +1,13 @@
+import * as TasteRecall from "./vibeboss/TasteRecall.ts";
+import * as TasteStore from "./vibeboss/TasteStore.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { deriveProviderInstanceConfigMap } from "./provider/ProviderInstanceRegistryHydration.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
+  ThreadId,
+  RunId,
   globalIdleCompaction,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -150,6 +155,58 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect(
+    "discards taste acknowledgments after disable, even after the next enabling cycle starts",
+    () =>
+      Effect.gen(function* () {
+        const settings = yield* ServerSettingsModule.ServerSettingsService;
+        const root = (yield* ServerConfig.ServerConfig).stateDir,
+          db = yield* SqlClient.SqlClient;
+        const entry = yield* TasteStore.create(db, {
+          scene: "UI",
+          title: "buttons",
+          recallWhen: "UI",
+          want: "clear labels",
+          avoid: "duplicate labels",
+        });
+        const thread = ThreadId.make("taste-cycle"),
+          run = RunId.make("taste-run");
+        const select = () =>
+          TasteRecall.prepareTurn(root, thread, run, () => ({ text: "UI", id: "m", messages: [] }));
+        const activate = Effect.gen(function* () {
+          TasteRecall.activate(root, {
+            db,
+            settings: yield* settings.getSettings,
+            entries: [entry],
+            resolver: yield* SecretResolver.SecretResolver,
+            stop: yield* Deferred.make<void>(),
+          });
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
+        yield* settings.updateSettings({ tasteMemoryEnabled: true });
+        yield* activate;
+        const early = yield* select()!,
+          late = yield* select()!;
+        assert.include(early!.note, entry.want);
+        yield* settings.updateSettings({ tasteMemoryEnabled: false });
+        // No worker has consumed the settings change yet.
+        assert.isNull(select());
+        yield* early!.accepted;
+        yield* settings.updateSettings({ tasteMemoryEnabled: true });
+        yield* activate;
+        yield* late!.accepted;
+        assert.isEmpty(yield* db`SELECT 1 FROM vibeboss_taste_runs`);
+        assert.isEmpty((yield* TasteStore.get(db, entry.id))!.weeklyHits);
+        const current = yield* select()!;
+        yield* current!.accepted;
+        assert.lengthOf(yield* db`SELECT 1 FROM vibeboss_taste_runs`, 1);
+        assert.equal((yield* TasteStore.get(db, entry.id))!.weeklyHits[0]?.injections, 1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerServerSettings()),
+        Effect.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+      ),
+  );
   it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

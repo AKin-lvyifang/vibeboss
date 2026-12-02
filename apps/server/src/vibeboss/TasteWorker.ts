@@ -271,22 +271,32 @@ export const start = Effect.fn("TasteWorker.start")(function* () {
     }
     if (prev) {
       Recall.deactivate(root);
-      yield* Deferred.succeed(prev.stop, undefined);
     }
     if (!cfg.tasteMemoryEnabled) {
       yield* db`UPDATE vibeboss_taste_state SET enabled=0 WHERE id=1 AND enabled=1`;
       return;
     }
-    const since = DateTime.formatIso(yield* DateTime.now);
-    yield* db`INSERT INTO vibeboss_taste_state(id,since,enabled) VALUES(1,${since},1) ON CONFLICT(id) DO UPDATE SET since=CASE WHEN enabled=1 THEN since ELSE excluded.since END,enabled=1`;
     const stop = yield* Deferred.make<void>();
-    Recall.activate(root, {
-      db,
-      resolver,
-      settings: cfg,
-      entries: yield* Store.entries(db),
-      stop,
-    });
+    // A buffered "on" event may arrive after "off". Publish the new cycle under the settings lock.
+    const opened = yield* settingsService.withSettingsSnapshot((current) =>
+      Effect.gen(function* () {
+        if (!current.tasteMemoryEnabled) return false;
+        const since = DateTime.formatIso(yield* DateTime.now);
+        yield* db`INSERT INTO vibeboss_taste_state(id,since,enabled) VALUES(1,${since},1) ON CONFLICT(id) DO UPDATE SET since=CASE WHEN enabled=1 THEN since ELSE excluded.since END,enabled=1`;
+        Recall.activate(root, {
+          db,
+          resolver,
+          settings: current,
+          entries: yield* Store.entries(db),
+          stop,
+        });
+        return true;
+      }),
+    );
+    if (!opened) {
+      initialized = false;
+      return;
+    }
     const completions = Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
       event.type === "run.updated" && event.payload.status === "completed"
         ? Queue.offer(wake, undefined).pipe(Effect.asVoid)

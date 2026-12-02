@@ -440,10 +440,16 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
       detail: "配置已更新，请重新读取后保存。",
     });
   }
-  const { sharedRules, reviewModel, memoryApi, memoryAutoTidy, ...required } = patch;
+  const { sharedRules, reviewModel, memoryApi, memoryAutoTidy, perAgent, ...required } = patch;
+  const declarations = new Map(Object.entries(current.perAgent));
+  for (const [target, text] of Object.entries(perAgent ?? {})) {
+    if (text === null) declarations.delete(target);
+    else declarations.set(target, text);
+  }
   const config = {
     ...current,
     ...required,
+    perAgent: Object.fromEntries(declarations),
     sharedRules: sharedRules === null ? undefined : (sharedRules ?? current.sharedRules),
     reviewModel: reviewModel === null ? undefined : (reviewModel ?? current.reviewModel),
     memoryApi: memoryApi === null ? undefined : (memoryApi ?? current.memoryApi),
