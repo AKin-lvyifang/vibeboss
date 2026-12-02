@@ -1,0 +1,364 @@
+import type { EnvironmentId, VibeBossConfig } from "@t3tools/contracts";
+import type { WorkflowGraph } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import {
+  BotIcon,
+  CrownIcon,
+  ShieldCheckIcon,
+  PaletteIcon,
+  UserRoundIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect } from "react";
+
+import { cn } from "../../lib/utils";
+import { useEnvironmentQuery } from "../../state/query";
+import { vibeBossEnvironment } from "../../state/vibeboss";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
+import { AsideField, VibeBossAside, providerName, useEnabledProviders } from "./VibeBossShared";
+
+type Graph = typeof WorkflowGraph.Type;
+type GraphNode = Graph["nodes"][number];
+type NodeKind = GraphNode["kind"];
+
+const POLL_MS = 2000;
+const NODE_W = 168;
+const NODE_H = 52;
+const COL_W = 212;
+const ROW_H = 72;
+const LANE_LABEL_W = 104;
+const PAD = 16;
+
+const KIND_ICON: Record<NodeKind, LucideIcon> = {
+  user: UserRoundIcon,
+  lead: CrownIcon,
+  member: BotIcon,
+  gate: ShieldCheckIcon,
+  memory: PaletteIcon,
+};
+
+function useRulesWorkflow(environmentId: EnvironmentId) {
+  return useEnvironmentQuery(vibeBossEnvironment.rulesWorkflow({ environmentId, input: {} }));
+}
+
+interface Placed {
+  readonly node: GraphNode;
+  readonly x: number;
+  readonly y: number;
+}
+
+interface Lane {
+  readonly id: string;
+  readonly title: string;
+  readonly y: number;
+  readonly height: number;
+}
+
+/** Columns follow the longest path from a start; edges that loop back keep their place. */
+function layoutWorkflow(graph: Graph) {
+  const ids = graph.nodes.map((node) => node.id);
+  const out = new Map<string, string[]>(ids.map((id) => [id, []]));
+  for (const edge of graph.edges) out.get(edge.from)?.push(edge.to);
+  const state = new Map<string, 1 | 2>();
+  const back = new Set<string>();
+  const visit = (id: string) => {
+    state.set(id, 1);
+    for (const to of out.get(id) ?? []) {
+      if (state.get(to) === 1) back.add(`${id}>${to}`);
+      else if (!state.has(to)) visit(to);
+    }
+    state.set(id, 2);
+  };
+  for (const id of ids) if (!state.has(id)) visit(id);
+
+  const depth = new Map<string, number>(ids.map((id) => [id, 0]));
+  for (let pass = 0; pass < ids.length; pass++) {
+    for (const edge of graph.edges) {
+      if (back.has(`${edge.from}>${edge.to}`) || !depth.has(edge.to)) continue;
+      const next = (depth.get(edge.from) ?? 0) + 1;
+      if (next > (depth.get(edge.to) ?? 0)) depth.set(edge.to, next);
+    }
+  }
+
+  const known = new Set(graph.lanes.map((lane) => lane.id));
+  const laneOf = (node: GraphNode) => (node.lane && known.has(node.lane) ? node.lane : "");
+  const laneDefs = [
+    ...(graph.nodes.some((node) => laneOf(node) === "") ? [{ id: "", title: "" }] : []),
+    ...graph.lanes,
+  ];
+  const placed: Placed[] = [];
+  const lanes: Lane[] = [];
+  let y = 0;
+  for (const lane of laneDefs) {
+    const slots = new Map<number, number>();
+    const members = graph.nodes.filter((node) => laneOf(node) === lane.id);
+    if (members.length === 0) continue;
+    for (const node of members) {
+      const column = depth.get(node.id) ?? 0;
+      const slot = slots.get(column) ?? 0;
+      slots.set(column, slot + 1);
+      placed.push({
+        node,
+        x: LANE_LABEL_W + PAD + column * COL_W,
+        y: y + PAD + slot * ROW_H,
+      });
+    }
+    const height = Math.max(...slots.values()) * ROW_H + PAD * 2 - (ROW_H - NODE_H);
+    lanes.push({ id: lane.id, title: lane.title, y, height });
+    y += height;
+  }
+  const columns = Math.max(0, ...depth.values()) + 1;
+  return {
+    placed,
+    lanes,
+    back,
+    width: LANE_LABEL_W + PAD * 2 + (columns - 1) * COL_W + NODE_W,
+    height: y,
+  };
+}
+
+function edgePath(from: Placed, to: Placed, looping: boolean) {
+  const y1 = from.y + NODE_H / 2;
+  const y2 = to.y + NODE_H / 2;
+  if (looping) {
+    const x1 = from.x + NODE_W / 2;
+    const x2 = to.x + NODE_W / 2;
+    const bottom = Math.max(from.y, to.y) + NODE_H + 14;
+    return `M ${x1} ${from.y + NODE_H} L ${x1} ${bottom} L ${x2} ${bottom} L ${x2} ${to.y + NODE_H}`;
+  }
+  const x1 = from.x + NODE_W;
+  const x2 = to.x;
+  if (Math.abs(y1 - y2) < 1) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const mx = Math.round(x2 - (COL_W - NODE_W) / 2);
+  const r = Math.min(8, Math.abs(y2 - y1) / 2);
+  const dy = y2 > y1 ? 1 : -1;
+  return `M ${x1} ${y1} L ${mx - r} ${y1} Q ${mx} ${y1} ${mx} ${y1 + dy * r} L ${mx} ${y2 - dy * r} Q ${mx} ${y2} ${mx + r} ${y2} L ${x2} ${y2}`;
+}
+
+function WorkflowDiagram(props: {
+  readonly graph: Graph;
+  readonly subtitle: (node: GraphNode) => string | null;
+  readonly selectedId: string | null;
+  readonly onSelect: (id: string) => void;
+}) {
+  const { placed, lanes, back, width, height } = layoutWorkflow(props.graph);
+  const byId = new Map(placed.map((item) => [item.node.id, item]));
+  const selected = props.selectedId;
+  return (
+    <div className="overflow-x-auto">
+      <div className="relative" style={{ width, height }}>
+        {lanes.map((lane, i) => (
+          <div
+            key={lane.id || "default"}
+            className={cn("absolute inset-x-0 flex", i > 0 && "border-t border-dashed")}
+            style={{ top: lane.y, height: lane.height }}
+          >
+            <div className="flex w-26 items-center px-3 text-muted-foreground text-xs">
+              <span className="line-clamp-3">{lane.title}</span>
+            </div>
+          </div>
+        ))}
+        <svg aria-hidden className="absolute inset-0" width={width} height={height}>
+          <defs>
+            <marker id="wf-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+              <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-muted-foreground/60" />
+            </marker>
+            <marker
+              id="wf-arrow-active"
+              markerWidth="6"
+              markerHeight="6"
+              refX="5"
+              refY="3"
+              orient="auto"
+            >
+              <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-primary" />
+            </marker>
+          </defs>
+          {props.graph.edges.map((edge) => {
+            const from = byId.get(edge.from);
+            const to = byId.get(edge.to);
+            if (!from || !to) return null;
+            const looping = back.has(`${edge.from}>${edge.to}`);
+            const active = selected !== null && (edge.from === selected || edge.to === selected);
+            return (
+              <path
+                key={`${edge.from}>${edge.to}`}
+                d={edgePath(from, to, looping)}
+                fill="none"
+                strokeWidth={1.25}
+                strokeDasharray={looping || from.node.kind === "memory" ? "4 3" : undefined}
+                markerEnd={`url(#${active ? "wf-arrow-active" : "wf-arrow"})`}
+                className={active ? "stroke-primary" : "stroke-muted-foreground/50"}
+              />
+            );
+          })}
+        </svg>
+        {placed.map(({ node, x, y }) => {
+          const Icon = KIND_ICON[node.kind];
+          const subtitle = props.subtitle(node);
+          return (
+            <button
+              key={node.id}
+              type="button"
+              onClick={() => props.onSelect(node.id)}
+              className={cn(
+                "absolute flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 text-left shadow-xs/5 hover:border-primary/60",
+                node.kind === "memory" && "border-dashed",
+                selected === node.id && "border-primary ring-2 ring-primary/20",
+              )}
+              style={{ left: x, top: y, width: NODE_W, height: NODE_H }}
+            >
+              <Icon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-xs">{node.title}</span>
+                {subtitle ? (
+                  <span className="block truncate text-muted-foreground text-xs">{subtitle}</span>
+                ) : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function memberNameOf(config: VibeBossConfig) {
+  return (id: string | undefined) =>
+    id === undefined ? null : (config.members.find((member) => member.id === id)?.name ?? null);
+}
+
+/** The agent's full name under a lead or member node, the entry count under taste memory. */
+function useNodeSubtitle(
+  environmentId: EnvironmentId,
+  config: VibeBossConfig,
+  graph: Graph | null,
+): (node: GraphNode) => string | null {
+  const gt = useGT();
+  const providers = useEnabledProviders();
+  const hasMemory = graph?.nodes.some((node) => node.kind === "memory") === true;
+  const taste = useEnvironmentQuery(
+    hasMemory ? vibeBossEnvironment.tasteList({ environmentId, input: {} }) : null,
+  );
+  const agentName = (instanceId: string | undefined) => {
+    const provider = providers.find((item) => item.instanceId === instanceId);
+    if (!provider) return null;
+    return (
+      provider.displayName ??
+      (provider.driver === "antigravity" ? "Antigravity" : providerName(provider))
+    );
+  };
+  const count = taste.data?.entries.length ?? null;
+  return (node) =>
+    node.kind === "lead"
+      ? agentName(config.lead.providerInstanceId)
+      : node.kind === "member"
+        ? agentName(
+            config.members.find((member) => member.id === node.memberId)?.providerInstanceId,
+          )
+        : node.kind === "memory" && count !== null
+          ? gt`${{ count }} in total`
+          : null;
+}
+
+/** The lead rules drawn as a read-only swimlane chart; it is redrawn after the rules are saved. */
+export function LeadRulesWorkflow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly config: VibeBossConfig;
+  readonly selectedId: string | null;
+  readonly onSelect: (id: string) => void;
+}) {
+  const workflow = useRulesWorkflow(props.environmentId);
+  const data = workflow.data;
+  const generating = data?.generating === true;
+  const subtitle = useNodeSubtitle(props.environmentId, props.config, data?.graph ?? null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the server while it draws
+  useEffect(() => {
+    if (!generating) return;
+    const timer = setInterval(workflow.refresh, POLL_MS);
+    return () => clearInterval(timer);
+  }, [generating, workflow.refresh]);
+
+  if (data === null) {
+    return workflow.error ? (
+      <p className="p-4 text-destructive text-sm">{workflow.error}</p>
+    ) : (
+      <div className="flex justify-center p-10">
+        <Spinner />
+      </div>
+    );
+  }
+  if (data.graph === null) {
+    return (
+      <div className="flex flex-col items-center gap-2 p-10 text-muted-foreground text-sm">
+        {generating ? (
+          <>
+            <Spinner />
+            <T>Drawing the workflow from your lead rules…</T>
+          </>
+        ) : (
+          <T>Save the lead rules and the workflow is drawn from them.</T>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col">
+      {generating || data.stale ? (
+        <div className="flex items-center gap-2 border-b px-4 py-2 text-muted-foreground text-xs">
+          {generating ? <Spinner className="size-3" /> : null}
+          {generating ? (
+            <T>Redrawing from the rules you saved.</T>
+          ) : (
+            <T>Drawn from an earlier version of the rules.</T>
+          )}
+        </div>
+      ) : null}
+      <div className="p-3">
+        <WorkflowDiagram
+          graph={data.graph}
+          subtitle={subtitle}
+          selectedId={props.selectedId}
+          onSelect={props.onSelect}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function WorkflowNodeAside(props: {
+  readonly environmentId: EnvironmentId;
+  readonly config: VibeBossConfig;
+  readonly nodeId: string;
+  readonly onClose: () => void;
+  readonly onEditRules: () => void;
+}) {
+  const gt = useGT();
+  const workflow = useRulesWorkflow(props.environmentId);
+  const node = workflow.data?.graph?.nodes.find((item) => item.id === props.nodeId);
+  if (!node) return null;
+  const member = memberNameOf(props.config)(node.memberId);
+  const lane = workflow.data?.graph?.lanes.find((item) => item.id === node.lane);
+  return (
+    <VibeBossAside
+      title={node.title}
+      onClose={props.onClose}
+      footer={
+        <Button size="sm" variant="outline" onClick={props.onEditRules}>
+          <T>Edit rules</T>
+        </Button>
+      }
+    >
+      {member || lane ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground text-sm">
+          {member ? <span className="font-mono">@{member}</span> : null}
+          {lane ? <span>{lane.title}</span> : null}
+        </div>
+      ) : null}
+      <AsideField label={gt`Rule`}>
+        <p className="whitespace-pre-wrap text-sm leading-6">{node.note ?? node.title}</p>
+      </AsideField>
+    </VibeBossAside>
+  );
+}

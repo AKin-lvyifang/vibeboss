@@ -23,6 +23,7 @@ import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { memo, use, useState, type ReactNode } from "react";
+import { TasteInjectionLine } from "../vibeboss/TasteInjectionLine";
 import {
   createMessageAttachmentPreviewProjector,
   selectMessageImageResources,
@@ -269,6 +270,8 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const ctx = use(TimelineRowCtx);
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
+  const tasteRun =
+    row.message.runId === null ? undefined : ctx.tasteInjections?.get(row.message.runId);
   return (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
@@ -276,6 +279,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
       ) : null}
       <UserMessageContent row={row} />
+      {tasteRun ? <TasteInjectionLine run={tasteRun} /> : null}
     </>
   );
 }

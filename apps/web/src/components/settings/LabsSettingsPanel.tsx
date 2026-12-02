@@ -25,6 +25,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { TasteMemoryRow } from "./VibeBossTasteSettings";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -39,6 +40,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
+        <TasteMemoryRow />
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {VIBEBOSS_HIDDEN_SETTING_ROWS.has("guest-links") ? null : hasCloudPublicConfig() ? (

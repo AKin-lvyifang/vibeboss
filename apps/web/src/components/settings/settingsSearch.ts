@@ -639,6 +639,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
   },
   {
+    id: "taste-memory",
+    title: msg("Taste memory"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [msg("beta corrections habits preferences remember inject lead rules")],
+  },
+  {
     id: "prompt-suggestions-beta",
     title: msg("Suggest next prompt"),
     to: "/settings/labs",
@@ -1199,6 +1206,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
     providerSettingsOnly: true,
     textGeneratorsOnly: true,
+  },
+  {
+    id: "judge-model",
+    title: msg("Judge model"),
+    to: "/settings/providers",
+    searchTerms: [msg("taste memory systemone drex openai compatible pick select relevance")],
+    providerSettingsOnly: true,
   },
   {
     id: "provider-health-check-interval",
