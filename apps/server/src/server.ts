@@ -242,6 +242,9 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
+import * as DemoWorker from "./vibeboss/DemoWorker.ts";
+import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
+import * as TasteWorker from "./vibeboss/TasteWorker.ts";
 import * as VibeBossMemoryTidyWorker from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
 import * as VibeBossNetworkEgress from "./vibeboss/NetworkEgress.ts";
@@ -757,6 +760,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
+  Layer.effectDiscard(DemoWorker.start()),
+  Layer.effectDiscard(RuleWorkflow.start()),
+  Layer.effectDiscard(TasteWorker.start()),
   layerMemoryTidyWorker,
   layerPersonalMemoryWorker,
   layerNetworkEgress,

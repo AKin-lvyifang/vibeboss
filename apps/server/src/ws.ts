@@ -130,6 +130,12 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
+import * as TasteStore from "./vibeboss/TasteStore.ts";
+import * as TasteRecall from "./vibeboss/TasteRecall.ts";
+import * as JudgeModel from "./vibeboss/JudgeModel.ts";
+import * as RulesGuide from "./vibeboss/RulesGuide.ts";
+import * as RulesVersions from "./vibeboss/RulesVersions.ts";
+import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
@@ -331,6 +337,8 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+
+const isVibeBossError = Schema.is(VibeBossError);
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -1687,6 +1695,21 @@ export const layerWsRpc = (
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
+      const tasteResult = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.mapError((cause) =>
+            isVibeBossError(cause) ? cause : new VibeBossError({ detail: "操作未完成，请重试。" }),
+          ),
+        );
+      const ownerSources = [
+        "desktop-bootstrap",
+        "reusable-dev-token",
+        "reusable-dev-token-child",
+        EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
+      ].includes(currentSession.subject);
+      const refreshedTaste = <A, E>(effect: Effect.Effect<A, E>) =>
+        tasteResult(effect.pipe(Effect.tap(() => TasteRecall.refresh(config.stateDir))));
+
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -2834,6 +2857,68 @@ export const layerWsRpc = (
         [WS_METHODS.mcpAppsCallTool]: (input) => mcpAppRequests.callTool(input),
         [WS_METHODS.mcpAppsToolInfo]: (input) => mcpAppRequests.toolInfo(input),
         [WS_METHODS.mcpAppsUpdateModelContext]: (input) => mcpAppRequests.updateModelContext(input),
+        [WS_METHODS.vibebossTasteList]: () =>
+          tasteResult(
+            Effect.gen(function* () {
+              const rows = yield* TasteStore.entries(sql);
+              return {
+                enabled: (yield* serverSettings.getSettings).tasteMemoryEnabled,
+                entries: ownerSources ? rows : rows.map((e) => ({ ...e, sources: [] })),
+                scenes: [...new Set(rows.map((e) => e.scene))],
+              };
+            }),
+          ),
+        [WS_METHODS.vibebossTasteCreate]: (i) => refreshedTaste(TasteStore.create(sql, i.fields)),
+        [WS_METHODS.vibebossTasteUpdate]: (i) =>
+          refreshedTaste(TasteStore.change(sql, i)).pipe(
+            Effect.map((e) => (ownerSources ? e : { ...e, sources: [] })),
+          ),
+        [WS_METHODS.vibebossTasteRemove]: (i) =>
+          refreshedTaste(TasteStore.change(sql, i)).pipe(Effect.asVoid),
+        [WS_METHODS.vibebossTasteTurnInjections]: (i) => tasteResult(TasteStore.history(sql, i)),
+        [WS_METHODS.vibebossJudgeTest]: () =>
+          tasteResult(
+            serverSettings.getSettings.pipe(
+              Effect.flatMap(JudgeModel.test),
+              Effect.provideService(SecretResolver.SecretResolver, secretResolver),
+            ),
+          ),
+        [WS_METHODS.vibebossRulesStartGuide]: (i) =>
+          withVibeBossServices(
+            tasteResult(
+              RulesGuide.start(i).pipe(
+                Effect.provideService(ProjectService.ProjectService, projectService),
+                Effect.provideService(ManagedProjectFolders.ManagedProjectFolders, managedFolders),
+                Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+                Effect.provide(intakeContext),
+              ),
+            ),
+          ),
+        [WS_METHODS.vibebossRulesHistory]: () =>
+          withVibeBossServices(
+            Effect.gen(function* () {
+              return yield* RulesVersions.history(
+                (yield* VibeBoss.resolvePaths).dir,
+                yield* VibeBoss.readConfig(),
+              );
+            }),
+          ),
+        [WS_METHODS.vibebossRulesRestore]: (i) =>
+          withVibeBossServices(
+            providerRegistry.getProviders.pipe(Effect.flatMap((p) => RulesGuide.restore(i, p))),
+          ),
+        [WS_METHODS.vibebossRulesWorkflow]: () =>
+          withVibeBossServices(
+            tasteResult(
+              Effect.gen(function* () {
+                return yield* RuleWorkflow.workflow(
+                  (yield* VibeBoss.resolvePaths).dir,
+                  yield* VibeBoss.readConfig(),
+                  (yield* serverSettings.getSettings).tasteMemoryEnabled,
+                );
+              }),
+            ),
+          ),
         [WS_METHODS.vibebossGetState]: () =>
           withVibeBossServices(
             providerRegistry.getProviders.pipe(Effect.flatMap(VibeBoss.getState)),
@@ -2896,7 +2981,9 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossTodayInsight.setSchedule(input)),
         [WS_METHODS.vibebossSyncRules]: () =>
           withVibeBossServices(
-            providerRegistry.getProviders.pipe(Effect.flatMap(VibeBoss.syncRules)),
+            RulesVersions.serialized(
+              providerRegistry.getProviders.pipe(Effect.flatMap(VibeBoss.syncRules)),
+            ),
           ),
         [WS_METHODS.vibebossListCapabilities]: () =>
           withVibeBossServices(VibeBossCapabilities.listCapabilities()),

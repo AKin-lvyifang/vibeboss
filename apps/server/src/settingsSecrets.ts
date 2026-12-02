@@ -344,7 +344,13 @@ export function withoutRedirectedSecrets(
     judgeModel:
       next.judgeModel?.protocol === "systemone"
         ? rebound(next.judgeModel, current.judgeModel, "apiKey", "baseUrl")
-        : next.judgeModel,
+        : next.judgeModel
+          ? {
+              protocol: next.judgeModel.protocol,
+              generatorId: next.judgeModel.generatorId,
+              model: next.judgeModel.model,
+            }
+          : null,
     providerInstances: Object.fromEntries(
       Object.entries(next.providerInstances).map(([instanceId, instance]) => {
         const fields = providerSecretDestinations.get(instance.driver);

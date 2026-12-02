@@ -19,6 +19,7 @@ import { resolveSelectableModel } from "@t3tools/shared/model";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Versions from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -209,7 +210,7 @@ const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(VibeBossConfigSch
 const writeConfig = (file: string, config: VibeBossConfig) =>
   encodeConfig(config).pipe(
     Effect.mapError(fail("保存配置失败")),
-    Effect.flatMap((json) => writeText(file, `${json}\n`)),
+    Effect.flatMap((json) => Versions.atomic(file, `${json}\n`)),
   );
 
 const decodeConfig = Schema.decodeUnknownOption(Schema.fromJsonString(VibeBossConfigSchema));
@@ -510,13 +511,23 @@ export const readConfig = Effect.fn("VibeBoss.readConfig")(function* () {
   return yield* loadConfig(yield* resolvePaths);
 });
 
+export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
+  config: VibeBossConfig,
+) {
+  const paths = yield* resolvePaths;
+  const before = yield* loadConfig(paths);
+  const changed = Versions.version(before) !== Versions.version(config);
+  if (changed) yield* Versions.snapshot(paths.dir, before);
+  yield* writeConfig(paths.configPath, config);
+  if (changed) Versions.onChange.get(paths.dir)?.(config);
+});
+
 export const saveConfig = Effect.fn("VibeBoss.saveConfig")(function* (
   config: VibeBossConfig,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const paths = yield* resolvePaths;
-  yield* writeConfig(paths.configPath, config);
-  return yield* buildState(paths, config, providers);
+  yield* persistConfig(config);
+  return yield* buildState(yield* resolvePaths, config, providers);
 });
 
 /** The Rules page's check over the saved rules of the enabled agents. */
@@ -543,27 +554,41 @@ export const reviewRuleConfig = Effect.fn("VibeBoss.reviewRuleConfig")(function*
 });
 
 /** Writes the enabled agents' rule files, backing up any file whose content would change. */
-export const syncRules = Effect.fn("VibeBoss.syncRules")(function* (
+export const syncRuleFiles = Effect.fn("VibeBoss.syncRuleFiles")(function* (
   providers: ReadonlyArray<ServerProvider>,
+  allowPartial: boolean,
 ) {
   const paths = yield* resolvePaths;
   const path = yield* Path.Path;
   const config = yield* loadConfig(paths);
   const leadId = leadTargetId(config, providers);
   const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(":", "-");
-  const backups: Array<string> = [];
+  const backups: string[] = [];
+  const pendingFiles: string[] = [];
   for (const target of enabledRuleTargets(providers)) {
     const file = paths.target(target.id);
-    const current = yield* readTextIfExists(file);
-    const generated = renderRuleFile(config, target.id, target.id === leadId, providers);
-    if (current === generated) continue;
-    if (current !== null) {
-      const backup = path.join(paths.backupsDir, stamp, `${target.id}-${path.basename(file)}`);
-      yield* writeText(backup, current);
-      backups.push(backup);
-    }
-    yield* writeText(file, generated);
+    const sync = Effect.gen(function* () {
+      const current = yield* readTextIfExists(file);
+      const generated = renderRuleFile(config, target.id, target.id === leadId, providers);
+      if (current === generated) return;
+      if (current !== null) {
+        const backup = path.join(paths.backupsDir, stamp, `${target.id}-${path.basename(file)}`);
+        yield* writeText(backup, current);
+        backups.push(backup);
+      }
+      yield* writeText(file, generated);
+    });
+    if (allowPartial) {
+      if ((yield* Effect.result(sync))._tag === "Failure") pendingFiles.push(file);
+    } else yield* sync;
   }
+  return { paths, config, backups, pendingFiles };
+});
+
+export const syncRules = Effect.fn("VibeBoss.syncRules")(function* (
+  providers: ReadonlyArray<ServerProvider>,
+) {
+  const { paths, config, backups } = yield* syncRuleFiles(providers, false);
   const state = yield* buildState(paths, config, providers);
   const result: VibeBossSyncResult = { state, backups };
   return result;

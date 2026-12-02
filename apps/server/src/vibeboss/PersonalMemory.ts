@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { serialized } from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -436,7 +437,7 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
   const state: VibeBossState = yield* VibeBoss.saveConfig(config, providers);
   yield* logChange(before, config.sharedRules ?? "", { author: "user", source: "" });
   return state;
-});
+}, serialized);
 
 /** An agent's edit through the tool; fails with a message the agent can act on. */
 export const update = Effect.fn("PersonalMemory.update")(function* (
@@ -452,7 +453,7 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
   });
   yield* commit(next, change, providers);
   return { characters: next.length };
-});
+}, serialized);
 
 // One run at a time for the whole server; the page reads its progress.
 let running: VibeBossPersonalMemoryRun | null = null;
@@ -617,15 +618,18 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
   );
   const doc = parseMergeAnswer(answer, current, keep);
   const newest = messages.at(-1)?.createdAt ?? meta.watermark;
-  yield* writeMeta({
-    lastTidyAt: DateTime.formatIso(yield* DateTime.now),
-    ...(newest === undefined ? {} : { watermark: newest }),
-  });
   if (typeof doc !== "string") return yield* new VibeBossError({ detail: doc.error });
-  yield* commit(
-    doc,
-    { author: mode, source: deps.modelLabel, conversations },
-    yield* deps.providers,
+  const providers = yield* deps.providers;
+  yield* serialized(
+    Effect.gen(function* () {
+      if (((yield* VibeBoss.readConfig()).sharedRules ?? "") !== current)
+        return yield* new VibeBossError({ detail: "个人记忆已更新，请重新整理。" });
+      yield* commit(doc, { author: mode, source: deps.modelLabel, conversations }, providers);
+      yield* writeMeta({
+        lastTidyAt: DateTime.formatIso(yield* DateTime.now),
+        ...(newest === undefined ? {} : { watermark: newest }),
+      });
+    }),
   );
 });
 

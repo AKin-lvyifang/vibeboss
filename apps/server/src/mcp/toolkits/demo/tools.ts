@@ -4,6 +4,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -19,6 +20,7 @@ const shared = {
     ThreadManagementService.ThreadManagementService,
     ProjectService.ProjectService,
     ProviderRegistry.ProviderRegistry,
+    SqlClient.SqlClient,
     FileSystem.FileSystem,
     Path.Path,
   ],

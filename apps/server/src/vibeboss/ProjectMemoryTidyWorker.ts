@@ -1,6 +1,6 @@
 // VibeBoss: runs the automatic project memory tidy. Every half hour it tidies the projects that are
 // due, with the small model VibeBoss uses for thread titles. Without text generation it does nothing.
-import { VibeBossError } from "@t3tools/contracts";
+import { VibeBossError, textGeneratorForSelection } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -27,7 +27,13 @@ export function smallModelAsk(services: {
       Effect.flatMap(([settings, providers]) =>
         services.textGeneration.generateTranscriptionPostProcessing({
           cwd: services.cwd,
-          prompt,
+          prompt: textGeneratorForSelection(
+            settings,
+            settings.textGenerationModelSelection.instanceId,
+          )
+            ? prompt +
+              '\n\nReply with only a JSON object {"transcription": "..."} whose string holds your whole answer.'
+            : prompt,
           modelSelection: reviewModelSelection(
             undefined,
             providers,

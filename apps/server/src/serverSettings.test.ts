@@ -2232,6 +2232,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect(
+    "stores and redacts a SystemOne judge secret and clears it when its destination changes",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService,
+          fs = yield* FileSystem.FileSystem,
+          config = yield* ServerConfig.ServerConfig;
+        const judge = {
+          protocol: "systemone" as const,
+          model: "test",
+          baseUrl: "https://first.example",
+          apiKey: "judge-only-test-value",
+        };
+        const saved = yield* service.updateSettings({ judgeModel: judge });
+        const visible = ServerSettingsModule.redactServerSettingsForClient(saved, {
+          secretReferences: true,
+        }).judgeModel;
+        assert.equal(visible?.protocol === "systemone" && visible.apiKey, SECRET_REDACTED);
+        assert.notInclude(yield* fs.readFileString(config.settingsPath), judge.apiKey);
+        const changed = yield* service.updateSettings({
+          judgeModel: { ...judge, apiKey: SECRET_REDACTED, baseUrl: "https://second.example" },
+        });
+        assert.equal(changed.judgeModel?.protocol === "systemone" && changed.judgeModel.apiKey, "");
+        yield* service.updateSettings({ judgeModel: null });
+        assert.isNull((yield* service.getSettings).judgeModel);
+      }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
   it.effect("knows every strictly decoded field that can hold a secret reference", () =>
     Effect.sync(() => {
       // Shipped clients decode these as strings. Each must be covered by the older-client case above.
@@ -2241,6 +2268,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "cloudSpeechCredentials.openrouter",
         "easDeviceHosts.[].accessToken",
         "simlockDeviceHosts.[].agentToken",
+        "judgeModel.apiKey",
         "usageLimitSources.*.managementKey",
         "textGenerators.*.apiKey",
       ]);

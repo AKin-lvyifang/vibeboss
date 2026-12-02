@@ -87,6 +87,8 @@ import { DemoToolkit } from "./toolkits/demo/tools.ts";
 import * as DemoHandlers from "./toolkits/demo/handlers.ts";
 import { ProjectMemoryToolkit } from "./toolkits/memory/tools.ts";
 import * as ProjectMemoryHandlers from "./toolkits/memory/handlers.ts";
+import { TasteToolkit } from "./toolkits/taste/tools.ts";
+import * as TasteHandlers from "./toolkits/taste/handlers.ts";
 import { PersonalMemoryToolkit } from "./toolkits/personalMemory/tools.ts";
 import * as PersonalMemoryHandlers from "./toolkits/personalMemory/handlers.ts";
 import { TodayToolkit } from "./toolkits/today/tools.ts";
@@ -1676,6 +1678,7 @@ export const layerTools = Layer.mergeAll(
   layerKnowledgeToolkit,
   layerDemoToolkit,
   layerProjectMemoryToolkit,
+  toolkitRegistration(TasteToolkit, TasteHandlers.layer),
   layerPersonalMemoryToolkit,
   layerTodayToolkit,
   layerPreviewControlsRegistration,
