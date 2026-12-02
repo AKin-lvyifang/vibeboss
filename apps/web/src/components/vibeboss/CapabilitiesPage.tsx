@@ -1,5 +1,5 @@
 import type { VibeBossBuiltin, VibeBossCapabilitySection } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { ArrowDownWideNarrowIcon, ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -38,16 +38,16 @@ import {
 
 type Filter = "all" | "shared" | "own" | "differs";
 
-const SECTION_LABEL: Record<Exclude<VibeBossCapabilitySection, "mcpServers">, string> = {
-  skills: msg("Skills"),
-  plugins: msg("Plugins"),
+const SECTION_LABEL: Record<Exclude<VibeBossCapabilitySection, "mcpServers">, string | Msg> = {
+  skills: msg`Skills`,
+  plugins: msg`Plugins`,
 };
 
-const FILTER_LABEL: Record<Filter, string> = {
-  all: msg("All", { $context: "filter showing every item" }),
-  shared: msg("Shared", { $context: "filter: installed for more than one agent" }),
-  own: msg("Only one agent"),
-  differs: msg("Versions differ"),
+const FILTER_LABEL: Record<Filter, string | Msg> = {
+  all: msg({ context: "filter showing every item" })`All`,
+  shared: msg({ context: "filter: installed for more than one agent" })`Shared`,
+  own: msg`Only one agent`,
+  differs: msg`Versions differ`,
 };
 
 const SEGMENT_CLASS: Record<VibeBossCapabilitySection, string> = {
@@ -132,7 +132,7 @@ function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> 
           label={
             install.enabled
               ? providerName(agent.provider)
-              : gt("{agent} · off", { agent: providerName(agent.provider) })
+              : gt`${{ agent: providerName(agent.provider) }} · off`
           }
           render={
             <span
@@ -185,7 +185,7 @@ export function CapabilitiesPage() {
 
   const roles = (agent: PageAgent) =>
     [
-      ...(agent.key === leadKey ? [gt("Lead", { $context: "the agent the user talks to" })] : []),
+      ...(agent.key === leadKey ? [gt({ context: "the agent the user talks to" })`Lead`] : []),
       ...(config?.members ?? [])
         .filter((member) => agent.instanceIds.includes(member.providerInstanceId))
         .map((member) => `@${member.name}`),
@@ -200,10 +200,10 @@ export function CapabilitiesPage() {
     toastManager.add({
       type: "success",
       title: enabled
-        ? gt("Turned on {name}. New sessions pick it up.", { name: item.name })
-        : gt("Turned off {name}. New sessions pick it up.", { name: item.name }),
+        ? gt`Turned on ${{ name: item.name }}. New sessions pick it up.`
+        : gt`Turned off ${{ name: item.name }}. New sessions pick it up.`,
       actionProps: {
-        children: gt("Undo"),
+        children: gt`Undo`,
         onClick: () =>
           void setCapability({ environmentId, input: { ...input, enabled: !enabled } }).then(
             refresh,
@@ -227,8 +227,8 @@ export function CapabilitiesPage() {
       type: "success",
       title:
         ids.length === 1
-          ? gt("Installed {name}. New sessions pick it up.", { name: ids[0] ?? "" })
-          : gt("Installed {count} items. New sessions pick them up.", { count: ids.length }),
+          ? gt`Installed ${{ name: ids[0] ?? "" }}. New sessions pick it up.`
+          : gt`Installed ${{ count: ids.length }} items. New sessions pick them up.`,
     });
     return true;
   };
@@ -252,7 +252,7 @@ export function CapabilitiesPage() {
     );
     return blocked ? (
       <SharedTooltipTrigger
-        label={gt("Install the Lark CLI first: npm install -g @larksuite/cli")}
+        label={gt`Install the Lark CLI first: npm install -g @larksuite/cli`}
         render={<span />}
       >
         {button}
@@ -313,7 +313,7 @@ export function CapabilitiesPage() {
       <span className="flex w-8 justify-center">{control}</span>
     ) : (
       <SharedTooltipTrigger
-        label={gt("Manage in {agent}", { agent: providerName(selected.provider) })}
+        label={gt`Manage in ${{ agent: providerName(selected.provider) }}`}
         render={<span className="flex w-8 justify-center" />}
       >
         {control}
@@ -326,7 +326,7 @@ export function CapabilitiesPage() {
     if (!install) return <span className="w-16" />;
     return install.tokens === null ? (
       <SharedTooltipTrigger
-        label={gt("Shown after a session has used it")}
+        label={gt`Shown after a session has used it`}
         render={<span className="w-16 text-right text-muted-foreground text-xs" />}
       >
         <T>Unknown</T>
@@ -347,7 +347,7 @@ export function CapabilitiesPage() {
 
   return (
     <VibeBossPage
-      title={gt("Skills, MCP & plugins")}
+      title={gt`Skills, MCP & plugins`}
       actions={
         selected ? (
           <AgentStack agents={agents} selected={selected.key} roles={roles} onSelect={setPicked} />
@@ -359,7 +359,7 @@ export function CapabilitiesPage() {
         <section className="rounded-xl border px-4 py-3.5">
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="font-medium text-sm">
-              {gt("{agent} context usage", { agent: providerName(selected.provider) })}
+              {gt`${{ agent: providerName(selected.provider) }} context usage`}
             </h2>
             <span
               className={cn(
@@ -368,15 +368,9 @@ export function CapabilitiesPage() {
               )}
             >
               {high ? <TriangleAlertIcon className="size-3.5" /> : null}
-              {high ? gt("High", { $context: "context usage is high" }) + " · " : null}
-              {gt("About {used} / {window} tokens ({share})", {
-                used: formatNumber(usage.total),
-                window: formatNumber(selected.window),
-                share: formatShare(usage.total, selected.window),
-              })}
-              {usage.unknown > 0
-                ? " · " + gt("{count} more unknown", { count: usage.unknown })
-                : null}
+              {high ? gt({ context: "context usage is high" })`High` + " · " : null}
+              {gt`About ${{ used: formatNumber(usage.total) }} / ${{ window: formatNumber(selected.window) }} tokens (${{ share: formatShare(usage.total, selected.window) }})`}
+              {usage.unknown > 0 ? " · " + gt`${{ count: usage.unknown }} more unknown` : null}
             </span>
           </div>
           <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-muted">
@@ -412,7 +406,7 @@ export function CapabilitiesPage() {
               aria-expanded={showTop}
               onClick={() => setShowTop((value) => !value)}
             >
-              {showTop ? gt("Collapse") : gt("Top usage")}
+              {showTop ? gt`Collapse` : gt`Top usage`}
               <ChevronDownIcon className={cn("size-3.5", showTop && "rotate-180")} />
             </button>
           </div>
@@ -475,7 +469,7 @@ export function CapabilitiesPage() {
             disabled={installing}
             onClick={() => void install(recommended)}
           >
-            {gt("Install recommended ({count})", { count: recommended.length })}
+            {gt`Install recommended (${{ count: recommended.length }})`}
           </Button>
         ) : null}
         <button

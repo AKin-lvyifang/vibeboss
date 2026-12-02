@@ -51,3 +51,8 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+# VibeBoss 研发记录只留本机
+/.vibeboss-memory/
+/docs/claude建议/
+/docs/更新/

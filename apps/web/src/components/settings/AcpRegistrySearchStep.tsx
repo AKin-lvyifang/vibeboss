@@ -16,7 +16,7 @@ import type {
   ProviderInstanceConfig,
 } from "@t3tools/contracts";
 import { ExternalLinkIcon, SearchIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 
 import { useDeadlinePassed } from "../../hooks/useDeadline";
@@ -191,7 +191,7 @@ export function AcpRegistrySearchStep({
           </InputGroupAddon>
           {/* Native search inputs clear on Escape even during IME composition. */}
           <InputGroupInput
-            aria-label={gt("Search ACP Registry")}
+            aria-label={gt`Search ACP Registry`}
             maxLength={ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH}
             disabled={preparingId !== null}
             enterKeyHint="search"
@@ -206,7 +206,7 @@ export function AcpRegistrySearchStep({
               event.preventDefault();
               if (query) registry.type("");
             }}
-            placeholder={gt("Search agents…")}
+            placeholder={gt`Search agents…`}
             role="searchbox"
             size="sm"
             type="text"
@@ -237,14 +237,17 @@ export function AcpRegistrySearchStep({
 
       <div className="sr-only" role="status">
         {isInitialSearch
-          ? gt("Searching the ACP Registry.")
+          ? gt`Searching the ACP Registry.`
           : isRefreshing
-            ? gt("Refreshing ACP Registry results.")
+            ? gt`Refreshing ACP Registry results.`
             : results
-              ? gt(
-                  "{count, plural, one {{count} compatible agent found.} other {{count} compatible agents found.}}",
+              ? gt`${plural(
                   { count: resultCount },
-                )
+                  {
+                    one: part`${{ count: resultCount }} compatible agent found.`,
+                    other: part`${{ count: resultCount }} compatible agents found.`,
+                  },
+                )}`
               : ""}
       </div>
 
@@ -341,11 +344,11 @@ function AcpRegistryAgentRow({
       alreadyAdded={alreadyAdded}
       canAdd={canAdd}
       isPreparing={isPreparing}
-      progressLabel={agent.distribution === "binary" ? gt("Downloading") : gt("Preparing")}
+      progressLabel={agent.distribution === "binary" ? gt`Downloading` : gt`Preparing`}
       preparingAriaLabel={
         agent.distribution === "binary"
-          ? gt("Downloading {name}", { name: agent.name })
-          : gt("Preparing {name}", { name: agent.name })
+          ? gt`Downloading ${{ name: agent.name }}`
+          : gt`Preparing ${{ name: agent.name }}`
       }
       onAdd={() => onAdd(agent)}
     />
@@ -397,7 +400,7 @@ function AgentRow({
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={gt("About {name}", { name })}
+                  aria-label={gt`About ${{ name }}`}
                   render={<a href={aboutUrl} target="_blank" rel="noreferrer" />}
                 >
                   <ExternalLinkIcon />
@@ -415,10 +418,10 @@ function AgentRow({
           <Button
             aria-label={
               alreadyAdded
-                ? gt("Already added {name}", { name })
+                ? gt`Already added ${{ name }}`
                 : isPreparing
                   ? preparingAriaLabel
-                  : gt("Add {name}", { name })
+                  : gt`Add ${{ name }}`
             }
             disabled={!canAdd || alreadyAdded}
             onClick={onAdd}
@@ -426,10 +429,10 @@ function AgentRow({
             variant={isPreparing ? "secondary" : "outline"}
           >
             {alreadyAdded
-              ? gt("Added")
+              ? gt`Added`
               : isPreparing
                 ? progressLabel
-                : gt("Add", { $context: "verb, adds an agent" })}
+                : gt({ context: "verb, adds an agent" })`Add`}
           </Button>
         </div>
       </div>

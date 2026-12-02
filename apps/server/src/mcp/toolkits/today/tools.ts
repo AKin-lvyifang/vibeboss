@@ -8,6 +8,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const dependencies = [
@@ -16,6 +17,7 @@ const dependencies = [
   FileSystem.FileSystem,
   Path.Path,
   ServerConfig.ServerConfig,
+  ServerSettings.ServerSettingsService,
 ];
 
 const TodayGoalsTool = Tool.make("today_goals", {

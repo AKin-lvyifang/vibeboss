@@ -25,38 +25,34 @@ export function RuleReviewPanel(props: {
   const modelReviewing = props.modelStartedAt !== null;
   const open = props.review.suggestions.filter((item) => !props.handled.has(item.id));
   const kindLabel: Record<VibeBossRuleSuggestion["kind"], string> = {
-    cli: gt("Calls an agent from the command line"),
-    duplicate: gt("Repeats personal memory"),
-    shared: gt("Several agents repeat it"),
-    conflict: gt("Conflicts with another rule"),
-    outdated: gt("Out of date"),
-    other: gt("Other", { $context: "kind of rules-check finding" }),
+    cli: gt`Calls an agent from the command line`,
+    duplicate: gt`Repeats personal memory`,
+    shared: gt`Several agents repeat it`,
+    conflict: gt`Conflicts with another rule`,
+    outdated: gt`Out of date`,
+    other: gt({ context: "kind of rules-check finding" })`Other`,
   };
   const action = (item: VibeBossRuleSuggestion) =>
     item.kind === "shared"
-      ? gt("Move into personal memory")
+      ? gt`Move into personal memory`
       : item.replacement === null
-        ? gt("Remove this line")
-        : gt("Change it", { $context: "apply a suggested rewrite of a rule line" });
+        ? gt`Remove this line`
+        : gt({ context: "apply a suggested rewrite of a rule line" })`Change it`;
   const where = (item: VibeBossRuleSuggestion) =>
     item.kind === "shared"
-      ? gt("{agents} → Personal memory", {
-          agents: item.removals.map((removal) => props.labelOf(removal.target)).join("、"),
-        })
+      ? gt`${{ agents: item.removals.map((removal) => props.labelOf(removal.target)).join("、") }} → Personal memory`
       : props.labelOf(item.target);
 
   return (
     <section className="overflow-hidden rounded-xl border">
       <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
-        <span className="flex-1 text-sm font-medium">
-          {gt("{count} findings", { count: open.length })}
-        </span>
+        <span className="flex-1 text-sm font-medium">{gt`${{ count: open.length }} findings`}</span>
         {open.length > 0 ? (
           <Button size="sm" variant="ghost" onClick={() => props.onAccept(open)}>
             <T>Apply all</T>
           </Button>
         ) : null}
-        <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={props.onClose}>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
       </div>
@@ -139,9 +135,7 @@ function ModelProgress(props: { readonly startedAt: number; readonly expectedMs:
         />
       </div>
       <p className="text-muted-foreground text-xs">
-        {gt("The small model is still checking ({seconds}s); its findings will be added here.", {
-          seconds,
-        })}
+        {gt`The small model is still checking (${{ seconds }}s); its findings will be added here.`}
       </p>
     </div>
   );

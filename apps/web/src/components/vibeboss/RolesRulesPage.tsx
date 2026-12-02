@@ -215,9 +215,9 @@ export function RolesRulesPage() {
 
   const labelOf = (target: string) =>
     target === "shared"
-      ? gt("Personal memory")
+      ? gt`Personal memory`
       : target === "lead"
-        ? gt("Lead rules")
+        ? gt`Lead rules`
         : (files.find((item) => item.targetId === target)?.label ?? target);
 
   const saveAndSync = async () => {
@@ -243,7 +243,7 @@ export function RolesRulesPage() {
 
   return (
     <VibeBossPage
-      title={gt("Roles & rules")}
+      title={gt`Roles & rules`}
       actions={
         <>
           {backups !== null ? (
@@ -384,7 +384,7 @@ export function RolesRulesPage() {
                 <div className="p-3">
                   <Textarea
                     ref={leadRulesRef}
-                    aria-label={gt("Lead rules")}
+                    aria-label={gt`Lead rules`}
                     fill
                     className="h-96"
                     value={config.leadRules}
@@ -407,7 +407,7 @@ export function RolesRulesPage() {
                 ) : null}
                 <div className="p-3">
                   <Textarea
-                    aria-label={gt("Global rules for {agent}", { agent: file.label })}
+                    aria-label={gt`Global rules for ${{ agent: file.label }}`}
                     fill
                     className="h-80"
                     value={config.perAgent[file.targetId] ?? ""}
@@ -424,9 +424,7 @@ export function RolesRulesPage() {
                   </AppendedBlock>
                 ) : null}
                 <AppendedBlock label={<T>Added to every agent</T>}>
-                  {gt(
-                    "When the lead sends you a task, do only that task and do not delegate further.",
-                  )}
+                  {gt`When the lead sends you a task, do only that task and do not delegate further.`}
                 </AppendedBlock>
               </div>
             ) : null}

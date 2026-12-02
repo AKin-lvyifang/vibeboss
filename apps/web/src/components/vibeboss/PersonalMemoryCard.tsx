@@ -120,7 +120,7 @@ export function PersonalMemoryCard(props: {
             <MessagesSquareIcon />
             <T>Build from past conversations</T>
           </RunButton>
-          <Button variant="outline" onClick={() => props.onChange(`# ${gt("About me")}\n\n`)}>
+          <Button variant="outline" onClick={() => props.onChange(`# ${gt`About me`}\n\n`)}>
             <T>Write it myself</T>
           </Button>
         </div>
@@ -179,7 +179,7 @@ export function PersonalMemoryCard(props: {
       </div>
       <div className="p-3">
         <Textarea
-          aria-label={gt("Personal memory")}
+          aria-label={gt`Personal memory`}
           fill
           className="h-96"
           value={text}
@@ -234,7 +234,7 @@ function RunButton(props: {
             <Button
               size={small ? "icon-sm" : "icon"}
               variant={variant}
-              aria-label={gt("API model for personal memory")}
+              aria-label={gt`API model for personal memory`}
             />
           }
         >
@@ -343,22 +343,19 @@ function HistoryList(props: { readonly entries: ReadonlyArray<VibeBossPersonalMe
   const who = (entry: VibeBossPersonalMemoryLogEntry) => {
     switch (entry.author) {
       case "agent":
-        return gt("Lead", { $context: "the lead agent that wrote personal memory" });
+        return gt({ context: "the lead agent that wrote personal memory" })`Lead`;
       case "user":
-        return gt("You");
+        return gt`You`;
       case "tidy":
-        return gt("Tidy");
+        return gt`Tidy`;
       case "generate":
-        return gt("Built from conversations");
+        return gt`Built from conversations`;
     }
   };
   const detail = (entry: VibeBossPersonalMemoryLogEntry) =>
     entry.conversations === undefined
       ? entry.source
-      : gt("{count} conversations · {model}", {
-          count: entry.conversations,
-          model: entry.source,
-        });
+      : gt`${{ count: entry.conversations }} conversations · ${{ model: entry.source }}`;
   return (
     <div className="flex flex-col divide-y">
       {props.entries.map((entry) => (

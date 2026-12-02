@@ -127,7 +127,7 @@ function DemoAgentName({ status }: { readonly status: DemoStatus }) {
     case "antigravity":
       return "Antigravity";
     case "other":
-      return status.agent || gt("Agent");
+      return status.agent || gt`Agent`;
   }
 }
 
@@ -158,7 +158,7 @@ function DemoLoading({ status }: { readonly status: DemoStatus }) {
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
         {status.waiting ? (
           <span className="rounded-lg bg-muted/85 px-3 py-1.5 text-muted-foreground text-sm">
-            {gt("Waiting")}
+            {gt`Waiting`}
           </span>
         ) : (
           <div className="w-48 max-w-full rounded-xl bg-muted/85 px-4 py-3">
@@ -252,7 +252,7 @@ function DemoCard(props: {
   return (
     <button
       type="button"
-      aria-label={gt("Demo {slot}", { slot: entry.slot })}
+      aria-label={gt`Demo ${{ slot: entry.slot }}`}
       onClick={() => props.onOpen(entry)}
       className="group flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-left outline-none transition-[border-color,box-shadow] hover:border-input hover:shadow-md/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
@@ -341,8 +341,8 @@ export function DemoPanel(props: {
           <EmptyMedia variant="icon">
             <LayoutGrid />
           </EmptyMedia>
-          <EmptyTitle>{gt("No demos yet")}</EmptyTitle>
-          <EmptyDescription>{gt("Demos show here as agents hand them in.")}</EmptyDescription>
+          <EmptyTitle>{gt`No demos yet`}</EmptyTitle>
+          <EmptyDescription>{gt`Demos show here as agents hand them in.`}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );

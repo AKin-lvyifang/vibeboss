@@ -1,18 +1,12 @@
+import { mFallback } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { MessageResolver } from "./i18n/messages";
 import {
   buildHudSnapshot,
   hudDoneKey,
   type HudSnapshotInput,
   type HudThread,
 } from "./vibebossHud.logic";
-
-// Fills `{name}` placeholders so assertions read like the bar does.
-const resolve = ((message: string, variables?: Record<string, unknown>) =>
-  String(message).replace(/\{(\w+)\}/g, (_, name: string) =>
-    String(variables?.[name] ?? ""),
-  )) as unknown as MessageResolver;
 
 function thread(id: string, overrides: Partial<HudThread> = {}): HudThread {
   return {
@@ -43,7 +37,7 @@ function snapshot(threads: HudThread[], overrides: Partial<HudSnapshotInput> = {
     dismissedDoneKeys: new Set(),
     usage: [],
     appearance: { enabled: true, doNotDisturb: false, avatar: null, avatarShape: "square" },
-    resolve,
+    resolve: mFallback,
     ...overrides,
   });
 }

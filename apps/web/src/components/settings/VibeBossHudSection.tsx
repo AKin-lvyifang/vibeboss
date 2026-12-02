@@ -145,18 +145,18 @@ export function VibeBossHudSection() {
     aspect,
   );
   const shapeLabels: Record<HudAvatarShape, string> = {
-    square: gt("Square"),
-    circle: gt("Circle"),
+    square: gt`Square`,
+    circle: gt`Circle`,
   };
 
   return (
-    <SettingsSection id="appearance-vibeboss-hud" title={gt("Menu bar strip")}>
+    <SettingsSection id="appearance-vibeboss-hud" title={gt`Menu bar strip`}>
       <SettingsRow
         {...searchableSetting("vibeboss-hud")}
-        description={gt("Shows which threads need you, on top of the menu bar.")}
+        description={gt`Shows which threads need you, on top of the menu bar.`}
         control={
           <Switch
-            aria-label={gt("Show the menu bar strip")}
+            aria-label={gt`Show the menu bar strip`}
             checked={enabled}
             onCheckedChange={setEnabled}
           />
@@ -164,10 +164,10 @@ export function VibeBossHudSection() {
       />
       <SettingsRow
         {...searchableSetting("vibeboss-hud-do-not-disturb")}
-        description={gt("Shows only the avatar, for when you share your screen.")}
+        description={gt`Shows only the avatar, for when you share your screen.`}
         control={
           <Switch
-            aria-label={gt("Do not disturb")}
+            aria-label={gt`Do not disturb`}
             checked={doNotDisturb}
             disabled={!enabled}
             onCheckedChange={setDoNotDisturb}
@@ -176,11 +176,11 @@ export function VibeBossHudSection() {
       />
       <SettingsRow
         {...searchableSetting("vibeboss-hud-avatar")}
-        description={gt("Drag on the image to choose the part the strip shows.")}
+        description={gt`Drag on the image to choose the part the strip shows.`}
         resetAction={
           storedCrop !== null || shape !== "square" ? (
             <SettingResetButton
-              ariaLabel={gt("Reset strip avatar to default")}
+              ariaLabel={gt`Reset strip avatar to default`}
               onClick={() => {
                 setStoredCrop(null);
                 setShape("square");
@@ -195,7 +195,7 @@ export function VibeBossHudSection() {
               crop={crop}
               aspect={aspect}
               shape={shape}
-              label={gt("Mascot image")}
+              label={gt`Mascot image`}
               onAspect={(next) => setLoaded({ image, aspect: next })}
               onChange={setStoredCrop}
             />
@@ -210,7 +210,7 @@ export function VibeBossHudSection() {
                   if (value === "square" || value === "circle") setShape(value);
                 }}
               >
-                <SelectTrigger size="sm" aria-label={gt("Avatar shape")}>
+                <SelectTrigger size="sm" aria-label={gt`Avatar shape`}>
                   <SelectValue>{(value: HudAvatarShape) => shapeLabels[value]}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -219,7 +219,7 @@ export function VibeBossHudSection() {
                 </SelectPopup>
               </Select>
               <input
-                aria-label={gt("Avatar size")}
+                aria-label={gt`Avatar size`}
                 className="settings-slider min-w-0"
                 max={Math.round(Math.min(1, aspect) * 100)}
                 min={HUD_AVATAR_CROP_MIN_SIZE * 100}

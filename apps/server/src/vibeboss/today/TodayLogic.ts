@@ -5,6 +5,7 @@
 import type {
   VibeBossTodayExtractSchedule,
   VibeBossTodayMessage,
+  VibeBossTodayTodoPatch,
   VibeBossTodayTier,
   VibeBossTodayTodo,
 } from "@t3tools/contracts";
@@ -56,8 +57,26 @@ export const gapLabels = (facts: Facts) =>
 export const shortName = (name: string) =>
   name.match(/[（(]([^()（）]+)[)）]\s*$/)?.[1]?.trim() ?? name.trim();
 
+const eligibleSource = (todo: VibeBossTodayTodo) =>
+  todo.source !== "reminders" && todo.reminderId === undefined;
+
+export function followupCandidates(todos: readonly VibeBossTodayTodo[], nowMs: number) {
+  const cutoff = nowMs - 7 * 86_400_000;
+  return todos
+    .filter((todo) => {
+      if (!eligibleSource(todo)) return false;
+      if (!todo.done) return true;
+      const completed = Date.parse(todo.doneAt ?? "");
+      return completed >= cutoff && completed <= nowMs;
+    })
+    .toSorted((a, b) => Date.parse(b.doneAt ?? b.createdAt) - Date.parse(a.doneAt ?? a.createdAt))
+    .slice(0, 80)
+    .map((todo, i) => ({ alias: `T${i + 1}`, todo }));
+}
+
 export function judgePrompt(input: {
   readonly facts: Facts;
+  readonly candidates: ReturnType<typeof followupCandidates>;
   readonly goals: string;
   readonly projects: ReadonlyArray<string>;
   readonly projectRules: Readonly<Record<string, string>>;
@@ -87,18 +106,26 @@ export function judgePrompt(input: {
     ...(rules.length > 0 ? ["用户定过的归属：", ...rules] : []),
     ...(corrections.length > 0 ? ["", "【用户改过的轻重，照这个口径判断】", ...corrections] : []),
     "",
+    "【已有待办】",
+    ...input.candidates.map(
+      ({ alias, todo }) =>
+        `[${alias}] ${todo.title}（${todo.project}·${todo.done ? "已完成" : todo.tier === "lo" ? "不用做" : "未完成"}）`,
+    ),
+    "新消息属于已有待办、且还需要用户动手时，必须填写 todo，值为对应别名；新待办省略 todo；同一件事只出一次。只是收尾（好的、谢谢、已解决）就跳过。所有草稿必须有标题。",
     "【消息】每行：[消息编号] 时间 〔会话〕发送人（来源）：内容",
     ...lines,
     "",
     "【输出】只输出一个 JSON 代码块，不要别的文字：",
     "```json",
-    '[{"messageId":"上面出现过的消息编号，选最能代表这件事的一条","relatedMessageIds":["同一件事的其他消息编号"],"title":"一句话动作，20 字内","project":"项目名","tier":"hi|mid|lo","due":{"date":"YYYY-MM-DD","time":"HH:MM 或 null"} 或 null,"people":["和这件事有关的人，只写名字"],"why":"为什么是这个轻重，一句话","background":"来龙去脉，2 到 3 句","asks":["要用户做的具体事"],"waiting":"谁在等、什么时候要"}]',
+    `[{"todo":"${input.candidates[0]?.alias ?? "T1"}","messageId":"上面出现过的消息编号，选最能代表这件事的一条","relatedMessageIds":["同一件事的其他消息编号"],"title":"一句话动作，20 字内","project":"项目名","tier":"hi|mid|lo","due":{"date":"YYYY-MM-DD","time":"HH:MM 或 null"} 或 null,"people":["和这件事有关的人，只写名字"],"why":"为什么是这个轻重，一句话","background":"来龙去脉，2 到 3 句","asks":["要用户做的具体事"],"waiting":"谁在等、什么时候要"}]`,
     "```",
+    "todo 只在属于已有待办时填，值只写别名本身（如 T1）；新待办不要这个字段。",
     "tier：hi＝重要（要用户亲自推进、给结论，或有人在等他），mid＝普通（要做但常规），lo＝不用做（只是知会）。同一件事只出一条。没有待办就输出 []。",
   ].join("\n");
 }
 
-interface Draft {
+export interface Draft {
+  readonly todo?: unknown;
   readonly messageId?: unknown;
   readonly relatedMessageIds?: unknown;
   readonly title?: unknown;
@@ -156,28 +183,63 @@ const toMessage = (fact: FactMessage): VibeBossTodayMessage => ({
  * Turns the agent's drafts into to-dos. A draft citing a message the fetch did not return is
  * dropped, so every id, sender, time and link comes from the facts.
  */
-export function draftsToTodos(input: {
+export function applyTodoDrafts(input: {
   readonly drafts: ReadonlyArray<Draft>;
   readonly facts: Facts;
-  readonly known: ReadonlySet<string>;
+  readonly candidates: ReturnType<typeof followupCandidates>;
+  readonly todos: readonly VibeBossTodayTodo[];
   readonly projectRules: Readonly<Record<string, string>>;
   readonly now: string;
   readonly newId: () => string;
-}): Array<VibeBossTodayTodo> {
-  const byId = new Map(input.facts.messages.map((message) => [message.id, message]));
-  const taken = new Set(input.known);
-  const todos: Array<VibeBossTodayTodo> = [];
+}) {
+  const byId = new Map(humanMessages(input.facts).map((message) => [message.id, message]));
+  const taken = knownMessageIds([
+    ...input.todos,
+    ...input.candidates.map((candidate) => candidate.todo),
+  ]);
+  const latest = new Map(input.todos.map((todo) => [todo.id, todo]));
+  const aliases = new Map(input.candidates.map(({ alias, todo }) => [alias, todo]));
+  const added: VibeBossTodayTodo[] = [];
+  const updated = new Set<string>();
   for (const draft of input.drafts) {
-    const main = byId.get(str(draft.messageId));
+    if (!draft || typeof draft !== "object") continue;
+    const primary = byId.get(str(draft.messageId));
     const title = str(draft.title, 60);
-    if (main === undefined || title === "" || taken.has(main.id)) continue;
-    const related = strings(draft.relatedMessageIds, 8)
-      .map((id) => byId.get(id))
-      .filter((fact): fact is FactMessage => fact !== undefined && fact.id !== main.id);
-    const messages = [main, ...related].toSorted((a, b) => a.at.localeCompare(b.at));
-    messages.forEach((message) => taken.add(message.id));
+    if (!primary || !title) continue;
+    const fresh = taken.has(primary.id) ? [] : [primary];
+    const cited = new Set([primary.id]);
+    if (Array.isArray(draft.relatedMessageIds)) {
+      let related = 0;
+      for (const raw of draft.relatedMessageIds) {
+        const id = str(raw, 200);
+        const fact = byId.get(id);
+        if (!fact || taken.has(id) || cited.has(id)) continue;
+        cited.add(id);
+        fresh.push(fact);
+        if (++related === 8) break;
+      }
+    }
+    const main = fresh[0];
+    if (!main) continue;
+    fresh.forEach((message) => taken.add(message.id));
+    const messages = fresh.map(toMessage);
+    const snapshot = aliases.get(str(draft.todo).match(/^T\d+/)?.[0] ?? "");
+    const target = snapshot && latest.get(snapshot.id);
+    if (snapshot && target && eligibleSource(target)) {
+      const keepDone = target.done && (!snapshot.done || target.doneAt !== snapshot.doneAt);
+      latest.set(target.id, {
+        ...target,
+        ...(keepDone ? {} : { newsAt: input.now }),
+        ...(target.done && !keepDone ? { done: false, doneAt: undefined } : {}),
+        messages: [
+          ...new Map([...target.messages, ...messages].map((m) => [m.id, m])).values(),
+        ].sort((a, b) => a.at.localeCompare(b.at)),
+      });
+      updated.add(target.id);
+      continue;
+    }
     const tier = str(draft.tier);
-    todos.push({
+    added.push({
       id: input.newId(),
       title,
       project: input.projectRules[main.chat] ?? (str(draft.project, 20) || "杂事"),
@@ -192,14 +254,14 @@ export function draftsToTodos(input: {
       asks: strings(draft.asks, 6),
       waiting: str(draft.waiting, 200),
       chat: main.chat,
-      messages: messages.map(toMessage),
+      messages: messages.sort((a, b) => a.at.localeCompare(b.at)),
     });
   }
-  return todos;
+  return { todos: [...added, ...latest.values()], added: added.length, updated: updated.size };
 }
 
 /** Message ids already turned into to-dos, done or not, so a later run never repeats them. */
-export const knownMessageIds = (todos: ReadonlyArray<VibeBossTodayTodo>) =>
+const knownMessageIds = (todos: ReadonlyArray<VibeBossTodayTodo>) =>
   new Set(todos.flatMap((todo) => todo.messages.map((message) => message.id)));
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -284,3 +346,6 @@ export function splitExpired(todos: ReadonlyArray<VibeBossTodayTodo>, cutoffMs: 
     todo.done && todo.doneAt !== undefined && Date.parse(todo.doneAt) <= cutoffMs;
   return { live: todos.filter((todo) => !isExpired(todo)), expired: todos.filter(isExpired) };
 }
+
+export const acknowledgeNews = (todo: VibeBossTodayTodo, patch: VibeBossTodayTodoPatch) =>
+  patch.done === true || patch.seenNewsAt === todo.newsAt ? undefined : todo.newsAt;

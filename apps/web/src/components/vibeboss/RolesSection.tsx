@@ -137,7 +137,7 @@ export function RolesSection({
                 <Cell>
                   <Input
                     size="sm"
-                    aria-label={gt("Name")}
+                    aria-label={gt`Name`}
                     aria-invalid={invalidName(member.name)}
                     value={member.name}
                     placeholder="worker"
@@ -193,7 +193,7 @@ export function RolesSection({
                   <Button
                     size="icon-sm"
                     variant="ghost"
-                    aria-label={gt("Remove {name}", { name: member.name })}
+                    aria-label={gt`Remove ${{ name: member.name }}`}
                     onClick={() =>
                       update({
                         members: config.members.filter((item) => item.id !== member.id),

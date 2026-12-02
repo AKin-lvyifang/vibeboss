@@ -52,14 +52,14 @@ export function KnowledgeOverview(props: { readonly docs: ReadonlyArray<VibeBoss
   return (
     <section className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
       <dl className="flex gap-12">
-        <Stat label={gt("Files")} value={props.docs.length} />
-        <Stat label={gt("Updated this week")} value={thisWeek} />
-        <Stat label={gt("Unorganized")} value={props.docs.filter((doc) => !doc.organized).length} />
+        <Stat label={gt`Files`} value={props.docs.length} />
+        <Stat label={gt`Updated this week`} value={thisWeek} />
+        <Stat label={gt`Unorganized`} value={props.docs.filter((doc) => !doc.organized).length} />
       </dl>
       <div className="flex flex-col gap-1.5">
         <div
           role="img"
-          aria-label={gt("Updates in the last 26 weeks")}
+          aria-label={gt`Updates in the last 26 weeks`}
           className="grid grid-flow-col grid-rows-7 gap-0.75"
         >
           {days.map((key) => (

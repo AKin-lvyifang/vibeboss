@@ -45,7 +45,7 @@ export function DoubaoAccountRow(props: {
 
   const signOut = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt("Sign out of Doubao Work? Today stops reading Lark until you sign in again."),
+      gt`Sign out of Doubao Work? Today stops reading Lark until you sign in again.`,
     );
     if (!confirmed) return;
     setSigningOut(true);
@@ -57,21 +57,21 @@ export function DoubaoAccountRow(props: {
   return (
     <>
       <SettingsRow
-        title={gt("Account")}
+        title={gt`Account`}
         description={
           <span role="status">
             {signedIn === null
-              ? gt("Checking your account…")
+              ? gt`Checking your account…`
               : signedIn
-                ? gt("Signed in.")
-                : gt("Sign in on {environment}.", { environment: props.environmentLabel })}
+                ? gt`Signed in.`
+                : gt`Sign in on ${{ environment: props.environmentLabel }}.`}
           </span>
         }
         control={
           // `doubao auth login` exits at once while signed in, so switching is sign out, then in.
           signedIn ? (
             <Button size="sm" variant="ghost" disabled={signingOut} onClick={() => void signOut()}>
-              {gt("Sign out")}
+              {gt`Sign out`}
             </Button>
           ) : (
             <Button
@@ -80,7 +80,7 @@ export function DoubaoAccountRow(props: {
               disabled={signedIn === null}
               onClick={() => void openLogin()}
             >
-              {gt("Sign in")}
+              {gt`Sign in`}
             </Button>
           )
         }

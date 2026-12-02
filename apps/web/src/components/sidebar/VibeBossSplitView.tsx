@@ -57,7 +57,7 @@ export function SidebarSessionsHeading(props: { split: boolean; onToggleSplit: (
       <span className="flex-1 font-medium text-sm text-sidebar-foreground">
         {props.split ? <T>Projects</T> : <T>Threads</T>}
       </span>
-      <IconAction label={gt("Split by project")} active={props.split} onClick={props.onToggleSplit}>
+      <IconAction label={gt`Split by project`} active={props.split} onClick={props.onToggleSplit}>
         <Columns2Icon aria-hidden />
       </IconAction>
     </div>
@@ -145,14 +145,14 @@ export function SplitColumnHeader(props: {
         <ProjectFavicon project={props.project} className="size-4 shrink-0" />
       ) : null}
       <span className="min-w-0 flex-1 truncate font-medium text-sm">
-        {props.project?.displayName ?? gt("Pick a project")}
+        {props.project?.displayName ?? gt`Pick a project`}
       </span>
-      <IconAction label={gt("New section")} onClick={props.onAddSection}>
+      <IconAction label={gt`New section`} onClick={props.onAddSection}>
         <ListPlusIcon aria-hidden />
       </IconAction>
       {props.project ? (
         <IconAction
-          label={gt("New thread in {project}", { project: props.project.displayName })}
+          label={gt`New thread in ${{ project: props.project.displayName }}`}
           onClick={props.onNewThread}
         >
           <SquarePenIcon aria-hidden />
@@ -177,7 +177,7 @@ export function CustomSectionHeader(props: {
   const [name, setName] = useState(props.section.name);
   const commit = () => {
     setEditing(false);
-    const next = name.trim() || props.section.name || gt("New section");
+    const next = name.trim() || props.section.name || gt`New section`;
     setName(next);
     if (next !== props.section.name) props.onRename(next);
   };
@@ -187,7 +187,7 @@ export function CustomSectionHeader(props: {
       {editing ? (
         <input
           autoFocus
-          aria-label={gt("Section name")}
+          aria-label={gt`Section name`}
           className="h-8 w-full rounded-md border border-sidebar-border bg-transparent px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           value={name}
           onChange={(event) => setName(event.currentTarget.value)}
@@ -222,8 +222,8 @@ export function CustomSectionHeader(props: {
                     variant="ghost-muted"
                     aria-label={
                       props.section.pinned
-                        ? gt("Unpin section {name}", { name: props.section.name })
-                        : gt("Pin section {name}", { name: props.section.name })
+                        ? gt`Unpin section ${{ name: props.section.name }}`
+                        : gt`Pin section ${{ name: props.section.name }}`
                     }
                     onClick={props.onTogglePin}
                   />
@@ -232,7 +232,7 @@ export function CustomSectionHeader(props: {
                 {props.section.pinned ? <PinOffIcon aria-hidden /> : <PinIcon aria-hidden />}
               </TooltipTrigger>
               <TooltipPopup>
-                {props.section.pinned ? gt("Unpin section") : gt("Pin section to the top")}
+                {props.section.pinned ? gt`Unpin section` : gt`Pin section to the top`}
               </TooltipPopup>
             </Tooltip>
             <Tooltip>
@@ -241,7 +241,7 @@ export function CustomSectionHeader(props: {
                   <Button
                     size="icon-xs"
                     variant="ghost-muted"
-                    aria-label={gt("Remove section {name}", { name: props.section.name })}
+                    aria-label={gt`Remove section ${{ name: props.section.name }}`}
                     onClick={props.onRemove}
                   />
                 }

@@ -1,5 +1,5 @@
 import type { VibeBossKnowledgeDoc, VibeBossKnowledgeDocType } from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, Var, plural, part } from "gt-react";
 import {
   ChevronRightIcon,
   CloudCheckIcon,
@@ -43,7 +43,7 @@ function DocRow(props: { readonly doc: VibeBossKnowledgeDoc; readonly onOpen: ()
         <span
           role="img"
           aria-label={
-            props.doc.feishu === "synced" ? gt("On Feishu") : gt("Changed since the last sync")
+            props.doc.feishu === "synced" ? gt`On Feishu` : gt`Changed since the last sync`
           }
           className={cn(ROW_ICON, props.doc.feishu === "changed" && "text-warning-foreground")}
         >
@@ -70,9 +70,7 @@ function TopicRow(props: {
         </span>
         <span className="min-w-0 flex-1 truncate">{props.topic}</span>
         <span className="shrink-0 text-muted-foreground text-xs">
-          {gt("{count, plural, one {{count} version} other {{count} versions}}", {
-            count: props.versions.length,
-          })}
+          {gt`${plural({ count: props.versions.length }, { one: part`${{ count: props.versions.length }} version`, other: part`${{ count: props.versions.length }} versions` })}`}
         </span>
       </button>
       {open ? (
@@ -155,7 +153,7 @@ export function KnowledgeList(props: {
       {[...categories.entries()].map(([category, groups]) => (
         <section key={category} className="flex flex-col gap-3">
           <h2 className="flex items-baseline gap-2 px-1 font-medium text-sm">
-            {category === "" ? gt("Unorganized") : category}
+            {category === "" ? gt`Unorganized` : category}
             <span className="font-normal text-muted-foreground text-xs tabular-nums">
               {[...groups.values()].reduce(
                 (sum, topics) =>
@@ -173,7 +171,7 @@ export function KnowledgeList(props: {
               return (
                 <GroupCard
                   key={group}
-                  title={group === "" ? (category === "" ? gt("New files") : category) : group}
+                  title={group === "" ? (category === "" ? gt`New files` : category) : group}
                   entries={entries}
                   count={entries.reduce((count, entry) => count + entry.docs.length, 0)}
                   onOpen={props.onOpen}

@@ -25,7 +25,7 @@ export function TodayGoals(props: {
     props.state.goalsUpdatedBy === null
       ? null
       : props.state.goalsUpdatedBy === "user"
-        ? gt("you")
+        ? gt`you`
         : props.state.goalsUpdatedBy;
   const at =
     props.state.goalsUpdatedAt === null
@@ -52,8 +52,8 @@ export function TodayGoals(props: {
   return (
     <aside className="flex w-[420px] shrink-0 flex-col border-l bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt("Goals & principles")}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={props.onClose}>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Goals & principles`}</h2>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
       </div>

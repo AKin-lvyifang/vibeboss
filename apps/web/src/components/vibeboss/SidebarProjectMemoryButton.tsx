@@ -38,7 +38,7 @@ export function SidebarProjectMemoryButton(props: {
               data-sidebar-action-for={props.rowId}
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt("Project memory of {project}", { project: props.projectName })}
+              aria-label={gt`Project memory of ${{ project: props.projectName }}`}
               onClick={props.onOpen}
             />
           }

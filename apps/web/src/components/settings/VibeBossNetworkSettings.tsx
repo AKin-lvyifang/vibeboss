@@ -21,25 +21,23 @@ export function VibeBossNetworkSettingsPanel() {
   const updateSettings = useUpdateScopedSettings();
   const modeLabel = (mode: NetworkEgressMode) =>
     mode === "system"
-      ? gt("Follow system", { $context: "network egress option" })
+      ? gt({ context: "network egress option" })`Follow system`
       : mode === "direct"
-        ? gt("Direct", { $context: "network egress option: no proxy" })
-        : gt("Custom proxy", { $context: "network egress option" });
+        ? gt({ context: "network egress option: no proxy" })`Direct`
+        : gt({ context: "network egress option" })`Custom proxy`;
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="network-egress-section" hideTitle title={gt("Network egress")}>
+      <SettingsSection id="network-egress-section" hideTitle title={gt`Network egress`}>
         <SettingsRow
           serverScoped
           settingKeys={["networkEgressMode"]}
           {...searchableSetting("network-egress")}
-          description={gt(
-            "Applies to text generators, memory tidying, and agents started afterwards. Follow system uses this machine's proxy when it has one, otherwise connects directly.",
-          )}
+          description={gt`Applies to text generators, memory tidying, and agents started afterwards. Follow system uses this machine's proxy when it has one, otherwise connects directly.`}
           resetAction={
             settings.networkEgressMode !== DEFAULT_UNIFIED_SETTINGS.networkEgressMode ? (
               <SettingResetButton
-                ariaLabel={gt("Reset network egress to default")}
+                ariaLabel={gt`Reset network egress to default`}
                 onClick={() =>
                   updateSettings({ networkEgressMode: DEFAULT_UNIFIED_SETTINGS.networkEgressMode })
                 }
@@ -53,7 +51,7 @@ export function VibeBossNetworkSettingsPanel() {
                 if (value !== null) updateSettings({ networkEgressMode: value });
               }}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Network egress")}>
+              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Network egress`}>
                 <SelectValue>{modeLabel(settings.networkEgressMode)}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -79,7 +77,7 @@ export function VibeBossNetworkSettingsPanel() {
                 onCommit={(next) => updateSettings({ networkEgressProxyUrl: next.trim() })}
                 placeholder="http://127.0.0.1:7890"
                 spellCheck={false}
-                aria-label={gt("Proxy address")}
+                aria-label={gt`Proxy address`}
               />
             }
           />

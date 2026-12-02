@@ -10,11 +10,11 @@ export function VibeBossSelectionSideChatButton({ onClick }: { onClick: () => vo
       type="button"
       size="xs"
       variant="glass"
-      aria-label={gt("Cite selection in a new side chat")}
+      aria-label={gt`Cite selection in a new side chat`}
       onClick={onClick}
     >
       <MessagesSquareIcon aria-hidden="true" className="size-3.5" />
-      {gt("Side chat")}
+      {gt`Side chat`}
     </Button>
   );
 }

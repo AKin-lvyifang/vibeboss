@@ -30,7 +30,7 @@ export function RuleCheckButton(props: {
             <Button
               size="icon-sm"
               variant="outline"
-              aria-label={gt("Model used by the rules check")}
+              aria-label={gt`Model used by the rules check`}
             />
           }
         >

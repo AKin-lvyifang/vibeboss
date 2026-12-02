@@ -10,6 +10,7 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { extractInlineCodeSpans, extractMarkdownLinkHrefs } from "@t3tools/shared/markdownLinks";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -29,11 +30,13 @@ import { resolveInlineCodeFileLinkMeta, resolveMarkdownFileLinkMeta } from "../.
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useEnvironmentProviders } from "../../state/environments";
 import { useQuietThreadProjection } from "../../state/entities";
+import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { FILESYSTEM_METADATA_BATCH_LIMIT } from "@t3tools/contracts";
 import {
   type DeliverableKind,
   type TeamMember,
@@ -70,7 +73,6 @@ interface Group<T> {
 
 interface DeliverableFile {
   readonly path: string;
-  readonly openPath: string;
   readonly name: string;
   readonly kind: DeliverableKind;
 }
@@ -178,7 +180,7 @@ export function ThreadTeamSection(props: {
   return (
     <ThreadDetailsSection
       headingId="thread-details-team-heading"
-      title={gt("Team")}
+      title={gt`Team`}
       data-thread-team-panel
     >
       <div className="flex flex-col">
@@ -193,8 +195,8 @@ export function ThreadTeamSection(props: {
                 name={group.name}
                 meta={
                   running > 0
-                    ? gt("{count} running", { count: running })
-                    : gt("All done", { $context: "every delegated task finished" })
+                    ? gt`${{ count: running }} running`
+                    : gt({ context: "every delegated task finished" })`All done`
                 }
               />
               {group.items.map((item) => {
@@ -215,7 +217,7 @@ export function ThreadTeamSection(props: {
                     <span aria-hidden className="w-4 shrink-0" />
                     <StatusIcon status={item.subagent.status} />
                     <span className="min-w-0 flex-1 truncate font-normal">
-                      {item.title || gt("Subagent")}
+                      {item.title || gt`Subagent`}
                     </span>
                     {model ? (
                       <span className="shrink-0 text-xs text-muted-foreground">{model}</span>
@@ -250,7 +252,6 @@ function deliverablesOf(
     files.delete(meta.targetPath);
     files.set(meta.targetPath, {
       path: meta.targetPath,
-      openPath: meta.workspaceRelativePath ?? meta.targetPath,
       name: meta.basename,
       kind,
     });
@@ -354,7 +355,13 @@ export function ThreadDeliverablesSection(props: {
       });
       return;
     }
-    useRightPanelStore.getState().openFile(threadRef, file.openPath);
+    // Inside the lead's folder the panel keys tabs by relative path, as chat links do; a child's
+    // worktree or a folder outside the project only opens by absolute path.
+    const relative = workspaceRelativeFilePath(
+      file.path,
+      projection?.thread.worktreePath ?? props.cwd,
+    );
+    useRightPanelStore.getState().openFile(threadRef, relative ?? file.path);
   };
 
   return (
@@ -376,7 +383,7 @@ export function ThreadDeliverablesSection(props: {
         const groups: ReadonlyArray<Group<DeliverableFile>> = [
           {
             key: "lead",
-            name: gt("Lead", { $context: "the agent the user talks to in a VibeBoss team" }),
+            name: gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`,
             driver: lead?.driver ?? null,
             items: filesOf(props.threadId).filter((file) => !childPaths.has(file.path)),
           },
@@ -384,40 +391,78 @@ export function ThreadDeliverablesSection(props: {
             key: group.key,
             name: group.name,
             driver: group.driver,
-            items: group.items.flatMap((item) => filesOf(item.childThreadId)),
+            // Newest delegation first, so a file several of them touched keeps its latest row.
+            items: uniqueByPath(
+              group.items.toReversed().flatMap((item) => filesOf(item.childThreadId)),
+            ),
           })),
         ].filter((group) => group.items.length > 0);
         if (groups.length === 0) return null;
         return (
-          <ThreadDetailsSection
-            headingId="thread-details-deliverables-heading"
-            title={gt("Deliverables")}
-            data-thread-deliverables-panel
-          >
-            <div className="flex flex-col">
-              {groups.map((group) => (
-                <div key={group.key} className="flex flex-col">
-                  <GroupHeading driver={group.driver} name={group.name} />
-                  {group.items.map((file) => {
-                    const Icon = KIND_ICON[file.kind];
-                    return (
-                      <ThreadDetailsControl
-                        key={file.path}
-                        title={file.openPath}
-                        onClick={() => open(file)}
-                      >
-                        <span aria-hidden className="w-4 shrink-0" />
-                        <Icon aria-hidden className="size-3.5 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate font-normal">{file.name}</span>
-                      </ThreadDetailsControl>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </ThreadDetailsSection>
+          <DeliverableGroups environmentId={props.environmentId} groups={groups} open={open} />
         );
       }}
     </CollectThreadFiles>
+  );
+}
+
+function uniqueByPath(files: ReadonlyArray<DeliverableFile>): ReadonlyArray<DeliverableFile> {
+  const seen = new Set<string>();
+  return files.filter((file) => !seen.has(file.path) && seen.add(file.path));
+}
+
+/** Drops files that were moved or deleted since the agent made them. */
+function DeliverableGroups(props: {
+  readonly environmentId: EnvironmentId;
+  readonly groups: ReadonlyArray<Group<DeliverableFile>>;
+  readonly open: (file: DeliverableFile) => void;
+}) {
+  const gt = useGT();
+  const paths = [
+    ...new Set(props.groups.flatMap((group) => group.items.map((file) => file.path))),
+  ].slice(0, FILESYSTEM_METADATA_BATCH_LIMIT);
+  const metadata = useEnvironmentQuery(
+    filesystemEnvironment.getMetadata({ environmentId: props.environmentId, input: { paths } }),
+  );
+  if (metadata.isPending && metadata.data === null) return null;
+  // A failed refresh keeps the last result; show everything rather than hide by stale data.
+  const entries = metadata.error === null ? metadata.data?.entries : undefined;
+  const exists = (file: DeliverableFile) => {
+    if (entries === undefined) return true;
+    const index = paths.indexOf(file.path);
+    return index === -1 || entries[index] != null;
+  };
+  const groups = props.groups
+    .map((group) => ({ ...group, items: group.items.filter(exists) }))
+    .filter((group) => group.items.length > 0);
+  if (groups.length === 0) return null;
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-deliverables-heading"
+      title={gt`Deliverables`}
+      data-thread-deliverables-panel
+    >
+      <div className="flex flex-col">
+        {groups.map((group) => (
+          <div key={group.key} className="flex flex-col">
+            <GroupHeading driver={group.driver} name={group.name} />
+            {group.items.map((file) => {
+              const Icon = KIND_ICON[file.kind];
+              return (
+                <ThreadDetailsControl
+                  key={file.path}
+                  title={file.path}
+                  onClick={() => props.open(file)}
+                >
+                  <span aria-hidden className="w-4 shrink-0" />
+                  <Icon aria-hidden className="size-3.5 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate font-normal">{file.name}</span>
+                </ThreadDetailsControl>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </ThreadDetailsSection>
   );
 }

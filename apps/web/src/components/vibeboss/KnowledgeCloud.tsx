@@ -118,7 +118,7 @@ export function KnowledgeCloudTab(props: {
     })),
     {
       key: "",
-      title: gt("Links", { $context: "cloud knowledge sources added as links" }),
+      title: gt({ context: "cloud knowledge sources added as links" })`Links`,
       plugin: undefined,
       libraries: state.libraries.filter((library) => !library.source),
     },
@@ -149,7 +149,7 @@ export function KnowledgeCloudTab(props: {
                   ...state.libraries,
                   {
                     id: folderUrl,
-                    name: gt("Local knowledge base (Feishu)"),
+                    name: gt`Local knowledge base (Feishu)`,
                     description: "",
                     url: folderUrl,
                     status: props.hasSyncedFiles ? "ready" : "empty",
@@ -220,15 +220,15 @@ function LinkForm(props: { readonly onAdd: (library: Library) => void }) {
         <Input
           className="min-w-40 flex-1"
           value={name}
-          aria-label={gt("Name")}
-          placeholder={gt("Name")}
+          aria-label={gt`Name`}
+          placeholder={gt`Name`}
           onChange={(event) => setName(event.target.value)}
         />
         <Input
           className="min-w-64 flex-[2]"
           value={url}
-          aria-label={gt("Link")}
-          placeholder={gt("Feishu folder or wiki link")}
+          aria-label={gt`Link`}
+          placeholder={gt`Feishu folder or wiki link`}
           onChange={(event) => setUrl(event.target.value)}
         />
         <Button type="submit" disabled={!valid}>
@@ -286,8 +286,8 @@ function PluginPicker(props: {
               type="search"
               className="min-w-48 flex-1"
               value={query}
-              aria-label={gt("Search libraries")}
-              placeholder={gt("Search name or description")}
+              aria-label={gt`Search libraries`}
+              placeholder={gt`Search name or description`}
               onChange={(event) => setQuery(event.target.value)}
             />
             <Button
@@ -360,7 +360,7 @@ export function KnowledgeCloudPages(props: {
   return (
     <VibeBossSubPage
       open={props.page === "add"}
-      title={gt("Add cloud sources")}
+      title={gt`Add cloud sources`}
       onClose={props.onClose}
       actions={
         <Button size="sm" variant="ghost" onClick={() => void installPlugin()}>

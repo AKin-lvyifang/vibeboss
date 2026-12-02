@@ -216,10 +216,8 @@ export function useThreadActionMenu(input: {
           });
           if (found._tag !== "Success" || found.value.path === null) {
             failureToast(
-              m(msg("Record not found")),
-              new Error(
-                m(msg("This agent has not saved a record for this thread on the machine.")),
-              ),
+              m(msg`Record not found`),
+              new Error(m(msg`This agent has not saved a record for this thread on the machine.`)),
             );
             return;
           }
@@ -354,7 +352,7 @@ export function useThreadActionMenu(input: {
         case "archive": {
           if (confirmThreadArchive) {
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg('Archive thread "{title}"?', { title: thread.title }))),
+              api.dialogs.confirm(m(msg`Archive thread "${{ title: thread.title }}"?`)),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
@@ -379,7 +377,7 @@ export function useThreadActionMenu(input: {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
-                  m(msg('Delete thread "{title}"?', { title: thread.title })),
+                  m(msg`Delete thread "${{ title: thread.title }}"?`),
                   m(msg("This permanently clears conversation history for this thread.")),
                 ].join("\n"),
                 { variant: "destructive" },

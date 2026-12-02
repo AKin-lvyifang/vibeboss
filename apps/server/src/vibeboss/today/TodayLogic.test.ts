@@ -1,10 +1,14 @@
 // @effect-diagnostics globalDate:off - checks the local-time window helper with fixed dates.
+import { todayTodoDate, type VibeBossTodayTodo } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 
 import {
   cleanTimes,
   doubaoProviderAdded,
-  draftsToTodos,
+  applyTodoDrafts,
+  followupCandidates,
+  judgePrompt,
+  acknowledgeNews,
   extractSlot,
   type Facts,
   parseReply,
@@ -30,16 +34,17 @@ const facts: Facts = {
   gaps: [],
 };
 
-const make = (drafts: ReadonlyArray<object>, known: ReadonlyArray<string> = []) => {
+const make = (drafts: ReadonlyArray<object>, todos: readonly VibeBossTodayTodo[] = []) => {
   let n = 0;
-  return draftsToTodos({
+  return applyTodoDrafts({
     drafts,
     facts,
-    known: new Set(known),
+    todos,
+    candidates: [],
     projectRules: {},
     now: "2026-11-30T00:00:00.000Z",
     newId: () => `t${++n}`,
-  });
+  }).todos;
 };
 
 it("copies facts from the fetch and drops drafts citing unknown messages", () => {
@@ -67,7 +72,8 @@ it("copies facts from the fetch and drops drafts citing unknown messages", () =>
 });
 
 it("never repeats a message already turned into a to-do", () => {
-  assert.strictEqual(make([{ messageId: "om_1", title: "a" }], ["om_1"]).length, 0);
+  const existing = make([{ messageId: "om_1", title: "a" }]);
+  assert.deepStrictEqual(make([{ messageId: "om_1", title: "a" }], existing), existing);
   assert.strictEqual(
     make([
       { messageId: "om_1", title: "a" },
@@ -156,4 +162,189 @@ it("extractSlot picks the latest scheduled time that has passed today", () => {
 it("cleanTimes drops invalid and repeated times and keeps the user's order", () => {
   assert.deepStrictEqual(cleanTimes(["14:00", "08:30", "14:00", "25:00", ""]), ["14:00", "08:30"]);
   assert.isNull(cleanTimes(["", "9:00"]));
+});
+
+const now = "2026-12-02T12:00:00.000Z";
+const original = make([{ messageId: "om_1", title: "原任务" }])[0]!;
+const draft = {
+  todo: "T1",
+  messageId: "om_1",
+  relatedMessageIds: ["om_2", "om_2"],
+  title: "补充材料",
+};
+function merge(
+  snapshot = original,
+  latest: readonly VibeBossTodayTodo[] = [snapshot],
+  drafts = [draft],
+) {
+  return applyTodoDrafts({
+    facts,
+    drafts,
+    candidates: followupCandidates([snapshot], Date.parse(now)),
+    todos: latest,
+    projectRules: {},
+    now,
+    newId: () => "new",
+  });
+}
+
+it("attaches fresh related evidence when the primary is known and preserves user edits", () => {
+  const edited = { ...original, title: "改过的标题", tier: "hi" as const };
+  const result = merge(original, [edited]);
+  assert.strictEqual(result.updated, 1);
+  assert.strictEqual(result.added, 0);
+  assert.deepStrictEqual(result.todos[0], {
+    ...edited,
+    newsAt: now,
+    messages: result.todos[0]!.messages,
+  });
+  assert.deepStrictEqual(
+    result.todos[0]!.messages.map((message) => message.id),
+    ["om_2", "om_1"],
+  );
+  assert.strictEqual(merge(original, result.todos).updated, 0);
+});
+
+it("reads the alias even when the model copies extra words after it", () => {
+  const result = merge(original, [original], [{ ...draft, todo: "T1 或省略" }]);
+  assert.strictEqual(result.updated, 1);
+  assert.strictEqual(result.added, 0);
+});
+
+it("reopens previously completed work but honors completion during judging", () => {
+  const done = { ...original, done: true, doneAt: "2026-12-01T10:00:00Z" };
+  const reopened = merge(done).todos[0]!;
+  assert.isFalse(reopened.done);
+  assert.isUndefined(reopened.doneAt);
+  assert.strictEqual(reopened.newsAt, now);
+  for (const snapshot of [original, { ...done, doneAt: "2026-11-30T10:00:00Z" }]) {
+    const kept = merge(snapshot, [done]).todos[0]!;
+    assert.isTrue(kept.done);
+    assert.strictEqual(kept.doneAt, done.doneAt);
+    assert.isUndefined(kept.newsAt);
+    assert.lengthOf(kept.messages, 2);
+  }
+});
+
+it("creates a titled fallback when the alias is unknown, archived or linked to Reminders", () => {
+  for (const result of [
+    merge(original, []),
+    merge(original, [original], [{ ...draft, todo: "T99" }]),
+    merge(original, [{ ...original, reminderId: "mac" }]),
+  ]) {
+    assert.strictEqual(result.updated, 0);
+    assert.strictEqual(result.added, 1);
+    assert.strictEqual(result.todos[0]!.title, draft.title);
+  }
+  assert.strictEqual(merge(original, [], [{ ...draft, title: "" }]).added, 0);
+});
+
+it("counts two drafts for the same target once", () => {
+  const empty = { ...original, messages: [] };
+  const result = merge(
+    empty,
+    [empty],
+    ["om_1", "om_2"].map((messageId) => ({ ...draft, messageId, relatedMessageIds: [] })),
+  );
+  assert.strictEqual(result.updated, 1);
+  assert.lengthOf(result.todos[0]!.messages, 2);
+});
+
+it("limits aliases to the latest 80 eligible tasks and includes the seven-day boundary", () => {
+  const eligible = {
+    ...original,
+    source: "manual" as const,
+    done: true,
+    doneAt: "2026-11-25T12:00:00.000Z",
+  };
+  const candidates = followupCandidates(
+    [
+      eligible,
+      { ...eligible, doneAt: "2026-11-25T11:59:59Z" },
+      { ...eligible, doneAt: undefined },
+      { ...original, source: "reminders" },
+      { ...original, reminderId: "mac" },
+    ],
+    Date.parse(now),
+  );
+  assert.deepStrictEqual(candidates, [{ alias: "T1", todo: eligible }]);
+  const many = Array.from({ length: 81 }, (_, i) => ({
+    ...original,
+    id: String(i),
+    createdAt: new Date(i * 1000).toISOString(),
+  }));
+  const capped = followupCandidates(many, Date.parse(now));
+  assert.lengthOf(capped, 80);
+  assert.strictEqual(capped[0]?.todo.id, "80");
+  assert.strictEqual(capped[79]?.alias, "T80");
+});
+
+it("acknowledges only the progress actually seen or a completed task", () => {
+  const todo = { ...original, newsAt: now };
+  assert.strictEqual(acknowledgeNews(todo, { seenNewsAt: original.createdAt }), now);
+  assert.isUndefined(acknowledgeNews(todo, { seenNewsAt: now }));
+  assert.isUndefined(acknowledgeNews(todo, { done: true }));
+});
+
+it("groups open work by the later local day, preserving a future due date", () => {
+  const todo = { ...original, newsAt: "2026-12-02T12:00:00", tier: "lo" as const };
+  assert.strictEqual(todayTodoDate(todo), "2026-12-02");
+  assert.strictEqual(
+    todayTodoDate({ ...todo, due: { date: "2026-12-08", time: "12:00" } }),
+    "2026-12-08",
+  );
+  assert.strictEqual(
+    todayTodoDate({ ...todo, done: true, doneAt: "2026-12-01T12:00:00" }),
+    "2026-12-01",
+  );
+});
+
+it("takes eight fresh related facts after filtering known and repeated references", () => {
+  const followups = Array.from({ length: 10 }, (_, i) => fact("new" + i, now));
+  const result = applyTodoDrafts({
+    facts: { messages: [...facts.messages, ...followups], gaps: [] },
+    drafts: [
+      {
+        ...draft,
+        relatedMessageIds: [
+          ...Array<string>(8).fill("om_1"),
+          "new0",
+          "new0",
+          ...followups.map((m) => m.id),
+        ],
+      },
+    ],
+    candidates: followupCandidates([original], Date.parse(now)),
+    todos: [original],
+    projectRules: {},
+    now,
+    newId: () => "new",
+  });
+  assert.deepStrictEqual(
+    result.todos[0]?.messages.map((m) => m.id),
+    ["om_1", ...followups.slice(0, 8).map((m) => m.id)],
+  );
+});
+
+it("shows the optional todo alias in the output example and requires it for matches", () => {
+  const prompt = judgePrompt({
+    facts,
+    candidates: followupCandidates([original], Date.parse(now)),
+    goals: "",
+    projects: [],
+    projectRules: {},
+    corrections: [],
+    today: now,
+  });
+  assert.include(prompt.split("【输出】")[1]!, '"todo":"T1",');
+  assert.match(prompt, /必须填[^。]*todo/);
+});
+
+it("admits a completion at the snapshot time but not one millisecond later", () => {
+  const done = { ...original, done: true, doneAt: now };
+  const future = { ...done, id: "future", doneAt: new Date(Date.parse(now) + 1).toISOString() };
+  assert.deepStrictEqual(
+    followupCandidates([future, done], Date.parse(now)).map((c) => c.todo.id),
+    [done.id],
+  );
 });

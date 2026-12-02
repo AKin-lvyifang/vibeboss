@@ -35,7 +35,7 @@ export function VibeBossAppearanceSection() {
   const [mascotSide, setMascotSide] = useMascotSide();
   const [mascotLift, setMascotLift] = useMascotLift();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const sideLabels: Record<MascotSide, string> = { left: gt("Left"), right: gt("Right") };
+  const sideLabels: Record<MascotSide, string> = { left: gt`Left`, right: gt`Right` };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
@@ -45,8 +45,8 @@ export function VibeBossAppearanceSection() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not use this file"),
-          description: gt("Choose an image or GIF under 2 MB."),
+          title: gt`Could not use this file`,
+          description: gt`Choose an image or GIF under 2 MB.`,
         }),
       );
       return;
@@ -56,16 +56,14 @@ export function VibeBossAppearanceSection() {
 
   return (
     <>
-      <SettingsSection id="appearance-vibeboss" title={gt("Mascot")}>
+      <SettingsSection id="appearance-vibeboss" title={gt`Mascot`}>
         <SettingsRow
           {...searchableSetting("vibeboss-splash")}
-          description={gt(
-            "Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.",
-          )}
+          description={gt`Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.`}
           resetAction={
             splashImage !== null ? (
               <SettingResetButton
-                ariaLabel={gt("Reset splash screen to default")}
+                ariaLabel={gt`Reset splash screen to default`}
                 onClick={() => setSplashImage(null)}
               />
             ) : null
@@ -86,18 +84,18 @@ export function VibeBossAppearanceSection() {
               />
               <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}>
                 <UploadIcon />
-                {gt("Upload")}
+                {gt`Upload`}
               </Button>
             </div>
           }
         />
         <SettingsRow
           {...searchableSetting("vibeboss-mascot-position")}
-          description={gt("Where the mascot sits in the top-left corner of the sidebar.")}
+          description={gt`Where the mascot sits in the top-left corner of the sidebar.`}
           resetAction={
             mascotSide !== "right" || mascotLift !== DEFAULT_MASCOT_LIFT ? (
               <SettingResetButton
-                ariaLabel={gt("Reset mascot position to default")}
+                ariaLabel={gt`Reset mascot position to default`}
                 onClick={() => {
                   setMascotSide("right");
                   setMascotLift(DEFAULT_MASCOT_LIFT);
@@ -113,7 +111,7 @@ export function VibeBossAppearanceSection() {
                   if (value === "left" || value === "right") setMascotSide(value);
                 }}
               >
-                <SelectTrigger size="sm" aria-label={gt("Mascot side")} className="w-24">
+                <SelectTrigger size="sm" aria-label={gt`Mascot side`} className="w-24">
                   <SelectValue>{(value: MascotSide) => sideLabels[value]}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -122,7 +120,7 @@ export function VibeBossAppearanceSection() {
                 </SelectPopup>
               </Select>
               <input
-                aria-label={gt("Mascot height")}
+                aria-label={gt`Mascot height`}
                 className="settings-slider min-w-0 flex-1"
                 max={MASCOT_LIFT_MAX}
                 min={MASCOT_LIFT_MIN}

@@ -1,12 +1,13 @@
 // VibeBoss: one setting decides where this server's own requests (text generators, memory tidy)
 // and the agents it starts go out. "system" keeps whatever the machine already uses.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
 
 import type { NetworkEgressMode, ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Undici from "undici";
 
 import * as ServerSettingsService from "../serverSettings.ts";
@@ -47,26 +48,26 @@ export function parseScutilProxy(output: string): string | null {
   return null;
 }
 
-function readMacSystemProxy(platform: NodeJS.Platform): string | null {
+const readMacSystemProxy = Effect.fn("VibeBossNetworkEgress.readMacSystemProxy")(function* (
+  platform: NodeJS.Platform,
+) {
   if (platform !== "darwin") return null;
-  try {
-    return parseScutilProxy(
-      NodeChildProcess.execFileSync("scutil", ["--proxy"], { encoding: "utf8", timeout: 2_000 }),
-    );
-  } catch {
-    return null;
-  }
-}
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* spawner.string(ChildProcess.make("scutil", ["--proxy"])).pipe(
+    Effect.timeout("2 seconds"),
+    Effect.map(parseScutilProxy),
+    Effect.orElseSucceed(() => null),
+  );
+});
 
 export function resolveEgressProxy(
   mode: NetworkEgressMode,
   proxyUrl: string,
   systemEnv: ProxyEnv,
-  readSystemProxy: () => string | null,
 ): string | null {
   if (mode === "direct") return null;
   if (mode === "proxy") return proxyUrl.trim() || null;
-  return PROXY_VARS.map((name) => systemEnv[name]).find(Boolean) ?? readSystemProxy();
+  return PROXY_VARS.map((name) => systemEnv[name]).find(Boolean) ?? null;
 }
 
 // Logs only host:port; a proxy URL may carry credentials.
@@ -113,12 +114,14 @@ export const start = Effect.fn("VibeBossNetworkEgress.start")(function* () {
   const platform = yield* HostProcess.Platform;
   let applied: string | undefined;
   const apply = Effect.fn("VibeBossNetworkEgress.apply")(function* (settings: ServerSettings) {
-    const proxy = resolveEgressProxy(
+    const configuredProxy = resolveEgressProxy(
       settings.networkEgressMode,
       settings.networkEgressProxyUrl,
       startupProxyEnv,
-      () => readMacSystemProxy(platform),
     );
+    const proxy =
+      configuredProxy ??
+      (settings.networkEgressMode === "system" ? yield* readMacSystemProxy(platform) : null);
     const key = `${settings.networkEgressMode}:${proxy ?? ""}`;
     if (key === applied) return;
     applyProxy(settings.networkEgressMode, proxy);

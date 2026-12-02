@@ -27,7 +27,7 @@ import { DEFAULT_DUE_TIME, dueLabel, isoDate, parseDate } from "./todayWeek";
 
 export function useWeekdays(): ReadonlyArray<string> {
   const gt = useGT();
-  return [gt("Mon"), gt("Tue"), gt("Wed"), gt("Thu"), gt("Fri"), gt("Sat"), gt("Sun")];
+  return [gt`Mon`, gt`Tue`, gt`Wed`, gt`Thu`, gt`Fri`, gt`Sat`, gt`Sun`];
 }
 
 export function TodayTodoDetail(props: {
@@ -43,15 +43,15 @@ export function TodayTodoDetail(props: {
   const { todo, onPatch } = props;
   const [showMessages, setShowMessages] = useState(false);
   const tiers: ReadonlyArray<[VibeBossTodayTier, string, React.ReactNode]> = [
-    ["hi", gt("Important"), <FlagIcon key="hi" />],
-    ["mid", gt("Normal"), <BookmarkIcon key="mid" />],
-    ["lo", gt("Nothing to do"), <MinusIcon key="lo" />],
+    ["hi", gt`Important`, <FlagIcon key="hi" />],
+    ["mid", gt`Normal`, <BookmarkIcon key="mid" />],
+    ["lo", gt`Nothing to do`, <MinusIcon key="lo" />],
   ];
   return (
     <aside className="flex w-[380px] shrink-0 flex-col border-l bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
         <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{todo.title}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={props.onClose}>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
       </div>
@@ -63,7 +63,7 @@ export function TodayTodoDetail(props: {
             </dt>
             <dd>
               <ToggleGroup
-                aria-label={gt("Importance")}
+                aria-label={gt`Importance`}
                 value={[todo.tier]}
                 onValueChange={(next) => {
                   const tier = tiers.find(([key]) => key === next[0])?.[0];
@@ -144,10 +144,7 @@ export function TodayTodoDetail(props: {
                 className={cn("size-3.5 transition-transform", showMessages && "rotate-90")}
               />
               <span className="flex-1 truncate">
-                {gt("{chat} · {count} original messages", {
-                  chat: todo.chat,
-                  count: todo.messages.length,
-                })}
+                {gt`${{ chat: todo.chat }} · ${{ count: todo.messages.length }} original messages`}
               </span>
             </button>
             {showMessages ? (
@@ -198,10 +195,10 @@ function DuePicker(props: {
     <div className="flex items-center gap-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-          {due === null ? gt("No deadline") : dueLabel(due, props.now, weekdays).split(" ")[0]}
+          {due === null ? gt`No deadline` : dueLabel(due, props.now, weekdays).split(" ")[0]}
           {due === null ? null : <span className="text-muted-foreground">{due.date.slice(5)}</span>}
         </PopoverTrigger>
-        <PopoverPopup align="start" aria-label={gt("Choose a deadline")}>
+        <PopoverPopup align="start" aria-label={gt`Choose a deadline`}>
           <Calendar
             mode="single"
             weekStartsOn={1}
@@ -232,7 +229,7 @@ function DuePicker(props: {
           type="time"
           size="sm"
           className="w-28"
-          aria-label={gt("Time")}
+          aria-label={gt`Time`}
           defaultValue={due.time}
           onBlur={(event) => {
             const time = event.target.value;
@@ -267,7 +264,7 @@ function PeopleEditor(props: {
           {name}
           <button
             type="button"
-            aria-label={gt("Remove {name}", { name })}
+            aria-label={gt`Remove ${{ name }}`}
             className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-background hover:text-foreground"
             onClick={() => props.onChange(props.people.filter((item) => item !== name))}
           >
@@ -279,7 +276,7 @@ function PeopleEditor(props: {
         size="sm"
         className="w-28"
         value={draft}
-        placeholder={props.people.length === 0 ? gt("Add people") : gt("Add")}
+        placeholder={props.people.length === 0 ? gt`Add people` : gt`Add`}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={add}
         onKeyDown={(event) => {
@@ -303,7 +300,7 @@ function ProjectEditor(props: {
         size="sm"
         className="w-40"
         list={listId}
-        aria-label={gt("Project")}
+        aria-label={gt`Project`}
         defaultValue={props.project}
         onBlur={(event) => {
           const value = event.target.value.trim();

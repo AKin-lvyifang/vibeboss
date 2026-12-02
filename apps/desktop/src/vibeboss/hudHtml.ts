@@ -54,7 +54,9 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5
 .bar i.low { background: var(--warn); }
 .icon { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .icon svg, .icon img { width: 16px; height: 16px; }
-@media (prefers-reduced-motion: reduce) { .avatar.nod, .enter, .leave { animation: none; } }
+.icon.spin svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .avatar.nod, .enter, .leave, .icon.spin svg { animation: none; } }
 `;
 
 export const HUD_HTML = `<!doctype html><html><head><meta charset="utf-8">

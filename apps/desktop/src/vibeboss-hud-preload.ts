@@ -78,7 +78,7 @@ function rowElement(row: VibeBossHudRow, kind: string, snapshot: VibeBossHudSnap
       : kind === "error"
         ? icon(HUD_ICONS.alert, "err")
         : kind === "working"
-          ? icon(HUD_ICONS.working, "dim")
+          ? icon(HUD_ICONS.working, "dim spin")
           : icon(HUD_ICONS.done, "ok");
   const sub = h("div", "sub", row.question && row.detail ? labels.asks : null, row.detail);
   if (row.code) sub.append(" ", h("code", "", row.code));

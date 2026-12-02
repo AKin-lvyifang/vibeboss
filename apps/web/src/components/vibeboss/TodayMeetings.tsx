@@ -90,13 +90,13 @@ export function TodayMeetings(props: {
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={gt("Previous")}
+              aria-label={gt`Previous`}
               onClick={() => move(-1)}
             >
               <ChevronLeftIcon />
             </Button>
             <span className="min-w-28 text-center font-medium text-sm tabular-nums">{label}</span>
-            <Button size="icon-sm" variant="ghost" aria-label={gt("Next")} onClick={() => move(1)}>
+            <Button size="icon-sm" variant="ghost" aria-label={gt`Next`} onClick={() => move(1)}>
               <ChevronRightIcon />
             </Button>
             {day !== isoDate(now) ? (
@@ -106,7 +106,7 @@ export function TodayMeetings(props: {
             ) : null}
             <span className="flex-1" />
             <ToggleGroup
-              aria-label={gt("View")}
+              aria-label={gt`View`}
               value={[mode]}
               onValueChange={(next) => {
                 if (next[0] === "day" || next[0] === "week") setMode(next[0]);
@@ -230,9 +230,9 @@ function MeetingRow(props: {
   const gt = useGT();
   const { meeting } = props;
   const status = meeting.canceled
-    ? gt("Canceled")
+    ? gt`Canceled`
     : meeting.myStatus === "declined"
-      ? gt("Declined")
+      ? gt`Declined`
       : "";
   return (
     <button
@@ -246,7 +246,7 @@ function MeetingRow(props: {
     >
       <span className={cn("w-0.5 self-stretch rounded-full", TIER_RAIL[meeting.tier])} />
       <span className="w-24 shrink-0 text-muted-foreground text-xs tabular-nums">
-        {meeting.allDay ? gt("All day") : `${clock(meeting.start)} – ${clock(meeting.end)}`}
+        {meeting.allDay ? gt`All day` : `${clock(meeting.start)} – ${clock(meeting.end)}`}
       </span>
       <span className={cn("min-w-0 flex-1 truncate text-sm", meeting.canceled && "line-through")}>
         {meeting.title}
@@ -321,21 +321,21 @@ function MeetingDetail(props: {
   const { meeting } = props;
   const start = new Date(meeting.start);
   const tiers: ReadonlyArray<[VibeBossTodayTier, string, React.ReactNode]> = [
-    ["hi", gt("Important"), <FlagIcon key="hi" />],
-    ["mid", gt("Normal"), <BookmarkIcon key="mid" />],
-    ["lo", gt("No need to go"), <MinusIcon key="lo" />],
+    ["hi", gt`Important`, <FlagIcon key="hi" />],
+    ["mid", gt`Normal`, <BookmarkIcon key="mid" />],
+    ["lo", gt`No need to go`, <MinusIcon key="lo" />],
   ];
   const status = {
-    accepted: gt("Accepted"),
-    tentative: gt("Maybe"),
-    declined: gt("Declined"),
-    pending: gt("Not answered"),
+    accepted: gt`Accepted`,
+    tentative: gt`Maybe`,
+    declined: gt`Declined`,
+    pending: gt`Not answered`,
   } as const;
   return (
     <aside className="flex w-[380px] shrink-0 flex-col border-l bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
         <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{meeting.title}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={props.onClose}>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
       </div>
@@ -346,7 +346,7 @@ function MeetingDetail(props: {
           </dt>
           <dd>
             <ToggleGroup
-              aria-label={gt("Importance")}
+              aria-label={gt`Importance`}
               value={[meeting.tier]}
               onValueChange={(next) => {
                 const tier = tiers.find(([key]) => key === next[0])?.[0];
@@ -366,7 +366,7 @@ function MeetingDetail(props: {
           </dt>
           <dd className="tabular-nums">
             {props.weekdays[(start.getDay() + 6) % 7]} {start.getMonth() + 1}-{start.getDate()}{" "}
-            {meeting.allDay ? gt("All day") : `${clock(meeting.start)} – ${clock(meeting.end)}`}
+            {meeting.allDay ? gt`All day` : `${clock(meeting.start)} – ${clock(meeting.end)}`}
           </dd>
           {meeting.location !== "" ? (
             <>
@@ -381,7 +381,7 @@ function MeetingDetail(props: {
               <dt className="text-muted-foreground">
                 <UserIcon className="size-4" />
               </dt>
-              <dd>{gt("Organizer: {name}", { name: meeting.organizer })}</dd>
+              <dd>{gt`Organizer: ${{ name: meeting.organizer }}`}</dd>
             </>
           ) : null}
           <dt className="text-muted-foreground">
@@ -397,7 +397,7 @@ function MeetingDetail(props: {
                 ))}
               </span>
             ) : (
-              gt("{count} people", { count: meeting.attendees })
+              gt`${{ count: meeting.attendees }} people`
             )}
             {meeting.myStatus !== null && meeting.myStatus !== "pending" ? (
               <span className="mt-1 block text-muted-foreground">{status[meeting.myStatus]}</span>

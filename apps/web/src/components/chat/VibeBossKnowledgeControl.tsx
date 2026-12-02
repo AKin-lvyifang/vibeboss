@@ -114,7 +114,7 @@ export function VibeBossKnowledgeControl(props: {
         render={
           <ComposerControl
             size={props.size}
-            aria-label={loading ? gt("Knowledge: loaded") : gt("Knowledge: not loaded")}
+            aria-label={loading ? gt`Knowledge: loaded` : gt`Knowledge: not loaded`}
           />
         }
       >
@@ -131,10 +131,10 @@ export function VibeBossKnowledgeControl(props: {
               cloud: activeCloud,
               hasCloud: libraries.length > 0,
               text: {
-                everything: gt("All knowledge"),
-                allLocal: gt("All local"),
-                local: gt("Local", { $context: "knowledge kept on this computer" }),
-                cloud: gt("Cloud", { $context: "knowledge kept in the cloud" }),
+                everything: gt`All knowledge`,
+                allLocal: gt`All local`,
+                local: gt({ context: "knowledge kept on this computer" })`Local`,
+                cloud: gt({ context: "knowledge kept in the cloud" })`Cloud`,
               },
             })}
           </span>

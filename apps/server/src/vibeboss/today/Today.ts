@@ -6,7 +6,7 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   VibeBossError,
-  type VibeBossTodayLastRun,
+  VibeBossTodayLastRun,
   type VibeBossTodayRun,
   type VibeBossTodayState,
   VibeBossTodayExtractSchedule,
@@ -19,6 +19,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
@@ -33,12 +34,14 @@ import {
   DEFAULT_EXTRACT_SCHEDULE,
   doubaoProviderAdded,
   extractSlot,
-  draftsToTodos,
+  applyTodoDrafts,
+  followupCandidates,
+  type Draft,
   type Facts,
   gapLabels,
   humanMessages,
   judgePrompt,
-  knownMessageIds,
+  acknowledgeNews,
   localDate,
   localIso,
   parseReply,
@@ -69,15 +72,7 @@ const Store = Schema.Struct({
   corrections: Schema.Array(
     Schema.Struct({ title: Schema.String, chat: Schema.String, tier: VibeBossTodayTier }),
   ),
-  lastRun: Schema.NullOr(
-    Schema.Struct({
-      at: Schema.String,
-      added: Schema.Number,
-      messages: Schema.Number,
-      gaps: Schema.Array(Schema.String),
-      error: Schema.NullOr(Schema.String),
-    }),
-  ),
+  lastRun: Schema.NullOr(VibeBossTodayLastRun),
   lastSuccessAt: Schema.NullOr(Schema.String),
   goalsUpdatedAt: Schema.NullOr(Schema.String),
   goalsUpdatedBy: Schema.NullOr(Schema.String),
@@ -161,16 +156,34 @@ const readArchive = Effect.fn("Today.readArchive")(function* () {
   return decoded._tag === "Some" ? decoded.value : [];
 });
 
+const replaceJson = Effect.fn("Today.replaceJson")(function* (file: string, text: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const temporary = `${file}.${NodeCrypto.randomUUID()}.tmp`;
+  yield* writeText(temporary, text).pipe(
+    Effect.andThen(fs.rename(temporary, file).pipe(Effect.mapError(fail("保存待办失败")))),
+    Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
+  );
+});
+
 /** Done to-dos past DONE_KEPT_DAYS move to the archive, written first so none are lost. */
-export const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
+const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
   const { live, expired } = splitExpired(store.todos, Date.now() - DONE_KEPT_DAYS * 86_400_000);
   if (expired.length > 0) {
     const ids = new Set(expired.map((todo) => todo.id));
     const kept = (yield* readArchive()).filter((todo) => !ids.has(todo.id));
-    yield* writeText((yield* files).archive, `${encodeArchive([...kept, ...expired])}\n`);
+    yield* replaceJson((yield* files).archive, `${encodeArchive([...kept, ...expired])}\n`);
   }
-  yield* writeText((yield* files).store, `${encodeStore({ ...store, todos: live })}\n`);
+  yield* replaceJson((yield* files).store, `${encodeStore({ ...store, todos: live })}\n`);
 });
+
+const storeLock = Semaphore.makeUnsafe(1);
+export const modifyStore = Effect.fn("Today.modifyStore")(function* (
+  change: (store: Store) => Store,
+) {
+  const store = yield* readStore();
+  const next = change(store);
+  if (next !== store) yield* writeStore(next);
+}, storeLock.withPermits(1));
 
 /** Archived to-dos whose day falls in [from, to). Read-only: update only finds live to-dos. */
 export const archived = Effect.fn("Today.archived")(function* (from: string, to: string) {
@@ -201,23 +214,24 @@ const syncMacReminders = Effect.fn("Today.syncMacReminders")(function* () {
   const result = yield* Effect.promise(() => MacCalendar.reminders());
   remindersStatus = result.status;
   if (result.status !== "ok") return;
-  const store = yield* readStore();
-  const synced = syncReminders({
-    todos: store.todos,
-    reminders: result.value,
-    seen: store.reminderSeen ?? {},
-    now: nowIso(),
-    newId: () => NodeCrypto.randomUUID(),
+  yield* modifyStore((store) => {
+    const synced = syncReminders({
+      todos: store.todos,
+      reminders: result.value,
+      seen: store.reminderSeen ?? {},
+      now: nowIso(),
+      newId: () => NodeCrypto.randomUUID(),
+    });
+    if (
+      !synced.changed &&
+      Object.keys(synced.seen).length === Object.keys(store.reminderSeen ?? {}).length
+    )
+      return store;
+    const projects = [...store.projects];
+    for (const todo of synced.todos)
+      if (!projects.includes(todo.project)) projects.push(todo.project);
+    return { ...store, todos: synced.todos, projects, reminderSeen: synced.seen };
   });
-  if (
-    !synced.changed &&
-    Object.keys(synced.seen).length === Object.keys(store.reminderSeen ?? {}).length
-  )
-    return;
-  const projects = [...store.projects];
-  for (const todo of synced.todos)
-    if (!projects.includes(todo.project)) projects.push(todo.project);
-  yield* writeStore({ ...store, todos: synced.todos, projects, reminderSeen: synced.seen });
 });
 
 export const meetings = Effect.fn("Today.meetings")(function* (from: string, to: string) {
@@ -231,8 +245,10 @@ export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
   title: string,
   tier: VibeBossTodayTier,
 ) {
-  const store = yield* readStore();
-  yield* writeStore({ ...store, meetingTiers: { ...store.meetingTiers, [title]: tier } });
+  yield* modifyStore((store) => ({
+    ...store,
+    meetingTiers: { ...store.meetingTiers, [title]: tier },
+  }));
   return {};
 });
 
@@ -255,7 +271,7 @@ export const getState = Effect.fn("Today.getState")(function* () {
     goalsUpdatedAt: store.goalsUpdatedAt,
     goalsUpdatedBy: store.goalsUpdatedBy,
     running,
-    lastRun: store.lastRun as VibeBossTodayLastRun | null,
+    lastRun: store.lastRun,
     schedule: store.extractSchedule ?? DEFAULT_EXTRACT_SCHEDULE,
     agent: { added: yield* providerAdded, installed: LarkAgent.installed(), signedIn },
     reminders: remindersStatus,
@@ -263,63 +279,67 @@ export const getState = Effect.fn("Today.getState")(function* () {
 });
 
 export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayUpdateInput) {
-  const store = yield* readStore();
-  const todo = store.todos.find((item) => item.id === input.id);
-  if (todo === undefined) return yield* new VibeBossError({ detail: "这条待办已经不在了" });
-  const { patch } = input;
-  if (patch.done !== undefined && todo.reminderId !== undefined) {
-    const result = yield* Effect.promise(() =>
-      MacCalendar.completeReminder(todo.reminderId ?? "", patch.done === true),
-    );
-    if (result.status !== "ok") {
-      return yield* new VibeBossError({ detail: "没能在提醒事项里改这一条" });
+  yield* Effect.gen(function* () {
+    const store = yield* readStore();
+    const todo = store.todos.find((item) => item.id === input.id);
+    if (todo === undefined) return yield* new VibeBossError({ detail: "这条待办已经不在了" });
+    const { patch } = input;
+    if (patch.done !== undefined && todo.reminderId !== undefined) {
+      const result = yield* Effect.promise(() =>
+        MacCalendar.completeReminder(todo.reminderId ?? "", patch.done === true),
+      );
+      if (result.status !== "ok") {
+        return yield* new VibeBossError({ detail: "没能在提醒事项里改这一条" });
+      }
     }
-  }
-  const project = patch.project?.trim();
-  const next: VibeBossTodayTodo = {
-    ...todo,
-    ...(patch.title === undefined ? {} : { title: patch.title.trim() || todo.title }),
-    ...(project ? { project } : {}),
-    ...(patch.tier === undefined ? {} : { tier: patch.tier }),
-    ...(patch.due === undefined ? {} : { due: patch.due }),
-    ...(patch.people === undefined
-      ? {}
-      : { people: [...new Set(patch.people.map((name) => name.trim()).filter(Boolean))] }),
-    ...(patch.done === undefined
-      ? {}
-      : patch.done
-        ? { done: true, doneAt: nowIso() }
-        : { done: false, doneAt: undefined }),
-  };
-  const learnsProject = project !== undefined && project !== todo.project && todo.chat !== "";
-  const correction: Correction | null =
-    patch.tier !== undefined && patch.tier !== todo.tier
-      ? { title: todo.title, chat: todo.chat, tier: patch.tier }
-      : null;
-  yield* writeStore({
-    ...store,
-    todos: store.todos.map((item) => (item.id === todo.id ? next : item)),
-    projects:
-      project && !store.projects.includes(project) ? [...store.projects, project] : store.projects,
-    projectRules: learnsProject
-      ? { ...store.projectRules, [todo.chat]: project }
-      : store.projectRules,
-    corrections:
-      correction === null
-        ? store.corrections
-        : [correction, ...store.corrections.filter((item) => item.title !== todo.title)].slice(
-            0,
-            CORRECTIONS_KEPT,
-          ),
-  });
+    const project = patch.project?.trim();
+    const next: VibeBossTodayTodo = {
+      ...todo,
+      newsAt: acknowledgeNews(todo, patch),
+      ...(patch.title === undefined ? {} : { title: patch.title.trim() || todo.title }),
+      ...(project ? { project } : {}),
+      ...(patch.tier === undefined ? {} : { tier: patch.tier }),
+      ...(patch.due === undefined ? {} : { due: patch.due }),
+      ...(patch.people === undefined
+        ? {}
+        : { people: [...new Set(patch.people.map((name) => name.trim()).filter(Boolean))] }),
+      ...(patch.done === undefined
+        ? {}
+        : patch.done
+          ? { done: true, doneAt: nowIso() }
+          : { done: false, doneAt: undefined }),
+    };
+    const learnsProject = project !== undefined && project !== todo.project && todo.chat !== "";
+    const correction: Correction | null =
+      patch.tier !== undefined && patch.tier !== todo.tier
+        ? { title: todo.title, chat: todo.chat, tier: patch.tier }
+        : null;
+    yield* writeStore({
+      ...store,
+      todos: store.todos.map((item) => (item.id === todo.id ? next : item)),
+      projects:
+        project && !store.projects.includes(project)
+          ? [...store.projects, project]
+          : store.projects,
+      projectRules: learnsProject
+        ? { ...store.projectRules, [todo.chat]: project }
+        : store.projectRules,
+      corrections:
+        correction === null
+          ? store.corrections
+          : [correction, ...store.corrections.filter((item) => item.title !== todo.title)].slice(
+              0,
+              CORRECTIONS_KEPT,
+            ),
+    });
+  }).pipe(storeLock.withPermits(1));
   return yield* getState();
 });
 
 /** Saves the goals text; `by` is "user" or the agent's conversation title. */
 export const saveGoals = Effect.fn("Today.saveGoals")(function* (goals: string, by: string) {
   yield* writeText((yield* files).goals, goals.endsWith("\n") ? goals : `${goals}\n`);
-  const store = yield* readStore();
-  yield* writeStore({ ...store, goalsUpdatedAt: nowIso(), goalsUpdatedBy: by });
+  yield* modifyStore((store) => ({ ...store, goalsUpdatedAt: nowIso(), goalsUpdatedBy: by }));
   return yield* getState();
 });
 
@@ -365,7 +385,7 @@ export const fetchFacts = Effect.fn("Today.fetchFacts")(function* (
 
 const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   const paths = yield* files;
-  const store = yield* readStore();
+  const store = yield* readStore().pipe(storeLock.withPermits(1));
   const now = new Date();
   const facts = yield* fetchFacts(
     paths.work,
@@ -375,11 +395,13 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   const gaps = gapLabels(facts);
   const humans = humanMessages(facts);
 
-  let added: Array<VibeBossTodayTodo> = [];
+  const candidates = followupCandidates(store.todos, now.getTime());
+  let drafts: readonly Draft[] = [];
   if (humans.length > 0) {
     running = { phase: "judging", startedAt: running?.startedAt ?? nowIso() };
     const prompt = judgePrompt({
       facts,
+      candidates,
       goals: yield* readGoals(),
       projects: store.projects,
       projectRules: store.projectRules,
@@ -393,31 +415,44 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
         cwd: paths.work,
       }),
     );
-    const drafts = parseReply(LarkAgent.replyText(judged.stdout));
-    if (drafts === null) {
+    const parsed = parseReply(LarkAgent.replyText(judged.stdout));
+    if (parsed === null) {
       return yield* new VibeBossError({
         detail: judged.timedOut ? "整理待办超时" : "Doubao Work 的回复里没有待办清单",
       });
     }
-    const latest = yield* readStore();
-    added = draftsToTodos({
+    drafts = parsed;
+  }
+  yield* modifyStore((latest) => {
+    const result = applyTodoDrafts({
       drafts,
       facts,
-      known: knownMessageIds(latest.todos),
+      candidates,
+      todos: latest.todos,
       projectRules: latest.projectRules,
       now: nowIso(),
       newId: () => NodeCrypto.randomUUID(),
     });
-  }
-  const latest = yield* readStore();
-  const projects = [...latest.projects];
-  for (const todo of added) if (!projects.includes(todo.project)) projects.push(todo.project);
-  yield* writeStore({
-    ...latest,
-    todos: [...added, ...latest.todos],
-    projects,
-    lastRun: { at: nowIso(), added: added.length, messages: humans.length, gaps, error: null },
-    lastSuccessAt: now.toISOString(),
+    const projects = [
+      ...new Set([
+        ...latest.projects,
+        ...result.todos.slice(0, result.added).map((todo) => todo.project),
+      ]),
+    ];
+    return {
+      ...latest,
+      todos: result.todos,
+      projects,
+      lastRun: {
+        at: nowIso(),
+        added: result.added,
+        updated: result.updated,
+        messages: humans.length,
+        gaps,
+        error: null,
+      },
+      lastSuccessAt: now.toISOString(),
+    };
   });
 });
 
@@ -433,6 +468,7 @@ export const startExtract = Effect.fn("Today.startExtract")(function* () {
   if (!(yield* Effect.promise(() => LarkAgent.signedIn(true)))) {
     return yield* new VibeBossError({ detail: "Doubao Work 未登录" });
   }
+  if (running !== null) return yield* getState();
   running = { phase: "fetching", startedAt: nowIso() };
   const context = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
@@ -445,11 +481,10 @@ export const startExtract = Effect.fn("Today.startExtract")(function* () {
           reason !== undefined && reason._tag === "Fail" && isVibeBossError(reason.error)
             ? reason.error.detail
             : "提取失败";
-        const store = yield* readStore();
-        yield* writeStore({
+        yield* modifyStore((store) => ({
           ...store,
           lastRun: { at: nowIso(), added: 0, messages: 0, gaps: [], error: detail },
-        });
+        }));
         yield* Effect.logWarning("today extraction failed", { cause });
       }).pipe(Effect.ignore),
     ),
@@ -465,8 +500,7 @@ export const setExtractSchedule = Effect.fn("Today.setExtractSchedule")(function
 ) {
   const times = cleanTimes(schedule.times);
   if (times === null) return yield* new VibeBossError({ detail: "至少留一个时间" });
-  const store = yield* readStore();
-  yield* writeStore({ ...store, extractSchedule: { ...schedule, times } });
+  yield* modifyStore((store) => ({ ...store, extractSchedule: { ...schedule, times } }));
   return yield* getState();
 });
 
@@ -488,7 +522,9 @@ export const extractDue = Effect.fn("Today.extractDue")(function* () {
 
 /** Marks Today as in use, so the daily run starts. */
 export const touch = Effect.fn("Today.touch")(function* () {
-  if ((yield* readText((yield* files).store)) === null) yield* writeStore(EMPTY);
+  yield* Effect.gen(function* () {
+    if ((yield* readText((yield* files).store)) === null) yield* writeStore(EMPTY);
+  }).pipe(storeLock.withPermits(1));
 });
 
 /** Opens the privacy pane, then checks again on the next read. */

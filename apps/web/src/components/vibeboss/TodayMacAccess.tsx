@@ -39,7 +39,7 @@ export function TodayMacAccess(props: {
     await open({ environmentId: props.environmentId, input: { pane: props.pane } });
     setOpenedAt(Date.now());
   };
-  const what = props.pane === "calendars" ? gt("Calendars") : gt("Reminders");
+  const what = props.pane === "calendars" ? gt`Calendars` : gt`Reminders`;
   const button = (
     <Button
       size="sm"
@@ -56,8 +56,8 @@ export function TodayMacAccess(props: {
         <CalendarXIcon className="size-4 shrink-0 text-warning" />
         <span className="flex-1">
           {openedAt === null
-            ? gt("Allow VibeBoss in {what} to see your reminders here.", { what })
-            : gt("Turn on the switch next to VibeBoss. This updates by itself.")}
+            ? gt`Allow VibeBoss in ${{ what }} to see your reminders here.`
+            : gt`Turn on the switch next to VibeBoss. This updates by itself.`}
         </span>
         {button}
       </div>
@@ -68,8 +68,8 @@ export function TodayMacAccess(props: {
       <CalendarXIcon className="size-5 text-muted-foreground" />
       <p className="text-muted-foreground">
         {openedAt === null
-          ? gt("VibeBoss needs access to {what} to show your meetings.", { what })
-          : gt("Turn on the switch next to VibeBoss. This updates by itself.")}
+          ? gt`VibeBoss needs access to ${{ what }} to show your meetings.`
+          : gt`Turn on the switch next to VibeBoss. This updates by itself.`}
       </p>
       {button}
     </div>

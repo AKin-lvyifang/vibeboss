@@ -32,6 +32,7 @@ export const VibeBossTodayTodo = Schema.Struct({
   people: Schema.Array(Schema.String),
   done: Schema.Boolean,
   createdAt: Schema.String,
+  newsAt: Schema.optional(Schema.String),
   doneAt: Schema.optional(Schema.String),
   source: Schema.Literals(["lark", "reminders", "manual"]),
   /** The Mac reminder behind a "reminders" to-do; completing one completes the other. */
@@ -49,14 +50,18 @@ export type VibeBossTodayTodo = typeof VibeBossTodayTodo.Type;
 
 /**
  * The local day a to-do belongs to in the week view: its deadline, or for one without a deadline,
- * the day it was done (or created, while open).
+ * the day it was done (or created, while open). Unread progress brings open work forward.
  */
 export const todayTodoDate = (todo: VibeBossTodayTodo): string => {
-  if (todo.due !== null) return todo.due.date;
-  // @effect-diagnostics-next-line globalDate:off - a plain local-day label, shared by server and web.
-  const at = new Date(todo.doneAt ?? todo.createdAt);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  const localDay = (timestamp: string) => {
+    // @effect-diagnostics-next-line globalDate:off - group by the user's local calendar day.
+    const at = new Date(timestamp);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  };
+  const original = todo.due?.date ?? localDay(todo.doneAt ?? todo.createdAt);
+  const news = !todo.done && todo.newsAt ? localDay(todo.newsAt) : "";
+  return news > original ? news : original;
 };
 
 /** An extraction in progress: first the agent runs the fetch, then it judges the messages. */
@@ -69,6 +74,7 @@ export type VibeBossTodayRun = typeof VibeBossTodayRun.Type;
 export const VibeBossTodayLastRun = Schema.Struct({
   at: Schema.String,
   added: Schema.Number,
+  updated: Schema.optional(Schema.Number),
   messages: Schema.Number,
   /** Chats or searches the fetch could not read, e.g. a group that blocks copying. */
   gaps: Schema.Array(Schema.String),
@@ -116,6 +122,7 @@ export const VibeBossTodayTodoPatch = Schema.Struct({
   tier: Schema.optional(VibeBossTodayTier),
   due: Schema.optional(Schema.NullOr(VibeBossTodayDue)),
   people: Schema.optional(Schema.Array(Schema.String)),
+  seenNewsAt: Schema.optional(Schema.String),
   done: Schema.optional(Schema.Boolean),
 });
 export type VibeBossTodayTodoPatch = typeof VibeBossTodayTodoPatch.Type;

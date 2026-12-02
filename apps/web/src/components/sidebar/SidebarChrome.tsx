@@ -99,7 +99,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         <SidebarTrigger
           variant="ghost"
           className="relative top-auto translate-y-0"
-          aria-label={gt("Toggle main sidebar")}
+          aria-label={gt`Toggle main sidebar`}
         />
       </div>
       {/* No z-index here: the title must share a stacking context with the mascot to blend with it. */}
@@ -162,7 +162,7 @@ function HistoryNavigationButton({
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const enabled = useCanNavigateHistory(direction);
   const gt = useGT();
-  const label = direction === "back" ? gt("Go back") : gt("Go forward");
+  const label = direction === "back" ? gt`Go back` : gt`Go forward`;
   const shortcutLabel = shortcutLabelForCommand(
     keybindings,
     direction === "back" ? "navigation.back" : "navigation.forward",
@@ -200,7 +200,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
   return (
     <Link
-      aria-label={gt("VibeBoss home")}
+      aria-label={gt`VibeBoss home`}
       className={cn(
         "relative ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
@@ -262,11 +262,11 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const items: ReadonlyArray<{ to: VibeBossNavTarget; label: string; icon: ReactNode }> = [
-    { to: "/today", label: gt("Today"), icon: <SunIcon /> },
-    { to: "/settings/scheduled-tasks", label: gt("Scheduled tasks"), icon: <CalendarClockIcon /> },
-    { to: "/agents", label: gt("Roles & rules"), icon: <BotIcon /> },
-    { to: "/capabilities", label: gt("Skills, MCP & plugins"), icon: <BlocksIcon /> },
-    { to: "/knowledge", label: gt("Knowledge"), icon: <LibraryIcon /> },
+    { to: "/today", label: gt`Today`, icon: <SunIcon /> },
+    { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
+    { to: "/agents", label: gt`Roles & rules`, icon: <BotIcon /> },
+    { to: "/capabilities", label: gt`Skills, MCP & plugins`, icon: <BlocksIcon /> },
+    { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
   ];
   return (
     <SidebarMenu className="mt-1">
@@ -341,26 +341,26 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         <>
           <SidebarUtilityItem
             icon={<SettingsIcon />}
-            label={gt("Settings")}
+            label={gt`Settings`}
             onClick={handleSettingsClick}
           />
           {pullRequestsSupported ? (
             <SidebarUtilityItem
               icon={<RouteIcon />}
-              label={gt("Pull requests")}
+              label={gt`Pull requests`}
               onClick={handlePullRequestsClick}
             />
           ) : null}
           {issuesSupported ? (
             <SidebarUtilityItem
               icon={<CircleAlertIcon />}
-              label={gt("Issues", { $context: "sidebar link to the list of issues" })}
+              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
               onClick={handleIssuesClick}
             />
           ) : null}
           <SidebarUtilityItem
             icon={<ChartNoAxesColumnIcon />}
-            label={gt("Usage")}
+            label={gt`Usage`}
             onClick={() => {
               closeMobileSidebar();
               void navigate({ to: "/usage" });

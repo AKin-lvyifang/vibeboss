@@ -157,10 +157,7 @@ export function TodayInsight(props: {
             <header className="flex items-start gap-3 border-b pb-3.5">
               <div className="min-w-0 flex-1">
                 <h2 className="font-semibold text-xl leading-tight">
-                  {gt("{month}/{day} work insight", {
-                    month: parseDate(date).getMonth() + 1,
-                    day: parseDate(date).getDate(),
-                  })}
+                  {gt`${{ month: parseDate(date).getMonth() + 1 }}/${{ day: parseDate(date).getDate() }} work insight`}
                 </h2>
                 {report !== null ? (
                   <p className="mt-1 text-muted-foreground text-xs">
@@ -250,10 +247,10 @@ function ScheduleButton(props: {
     <Button size="sm" variant="ghost-muted" onClick={props.onClick}>
       <AlarmClockIcon />
       {!schedule.enabled
-        ? gt("Paused")
+        ? gt`Paused`
         : schedule.days === "workdays"
-          ? gt("Workdays {time}", { time: schedule.time })
-          : gt("Every day {time}", { time: schedule.time })}
+          ? gt`Workdays ${{ time: schedule.time }}`
+          : gt`Every day ${{ time: schedule.time }}`}
     </Button>
   );
 }
@@ -276,7 +273,7 @@ function TodayStatus(props: {
     return box(
       <span className="flex items-center gap-2">
         <Spinner className="size-4" />
-        {data.running.phase === "fetching" ? gt("Reading Lark messages") : gt("Writing the report")}
+        {data.running.phase === "fetching" ? gt`Reading Lark messages` : gt`Writing the report`}
       </span>,
     );
   }
@@ -320,7 +317,7 @@ function TodayStatus(props: {
       ) : null}
       <Button size="sm" variant="outline" onClick={props.onGenerate}>
         <RefreshCwIcon />
-        {data.lastError !== null ? gt("Retry") : gt("Generate now")}
+        {data.lastError !== null ? gt`Retry` : gt`Generate now`}
       </Button>
     </>,
   );
@@ -394,24 +391,24 @@ function Report(props: {
   return (
     <div>
       {report.lead !== "" ? (
-        <Section title={gt("In one line")}>
+        <Section title={gt`In one line`}>
           <p className="text-base">{report.lead}</p>
         </Section>
       ) : null}
       {report.focus.length > 0 ? (
-        <Section title={gt("Watch today")}>
+        <Section title={gt`Watch today`}>
           <ol className="list-decimal space-y-1.5 pl-5">
             {report.focus.map((line) => (
               <li key={line.todoId ?? line.text}>
                 {todoLink(line.todoId, line.title)}
-                {gt(": {text}", { text: line.text })}
+                {gt`: ${{ text: line.text }}`}
               </li>
             ))}
           </ol>
         </Section>
       ) : null}
       {report.replies.length > 0 ? (
-        <Section title={gt("Waiting for your reply")}>
+        <Section title={gt`Waiting for your reply`}>
           {report.replies.map((line) => (
             <div key={line.messages[0]?.id ?? line.text}>
               <p>{line.text}</p>
@@ -421,7 +418,7 @@ function Report(props: {
         </Section>
       ) : null}
       {watching > 0 ? (
-        <Section title={gt("Watch out")}>
+        <Section title={gt`Watch out`}>
           {report.clashes.map((clash) => (
             <p key={clash.start} className="mb-2">
               <button
@@ -429,10 +426,7 @@ function Report(props: {
                 className="text-left underline decoration-input underline-offset-4 hover:decoration-foreground"
                 onClick={props.onMeetings}
               >
-                {gt("Meetings clash at {time}: {titles}", {
-                  time: clash.start,
-                  titles: clash.titles.join("、"),
-                })}
+                {gt`Meetings clash at ${{ time: clash.start }}: ${{ titles: clash.titles.join("、") }}`}
               </button>
             </p>
           ))}
@@ -467,7 +461,7 @@ function Report(props: {
         </Section>
       ) : null}
       {report.updates.length > 0 ? (
-        <Section title={gt("Updates for you")}>
+        <Section title={gt`Updates for you`}>
           <ul className="list-disc space-y-1.5 pl-5">
             {report.updates.map((line) => {
               const first = line.messages[0];
@@ -490,13 +484,9 @@ function Report(props: {
           </ul>
         </Section>
       ) : null}
-      <Section title={monday ? gt("Done since Friday") : gt("Done yesterday")}>
+      <Section title={monday ? gt`Done since Friday` : gt`Done yesterday`}>
         <p>
-          {gt("{count} checked off. This week: {done} done, {open} left.", {
-            count: report.done.length,
-            done: report.week.done,
-            open: report.week.open,
-          })}
+          {gt`${{ count: report.done.length }} checked off. This week: ${{ done: report.week.done }} done, ${{ open: report.week.open }} left.`}
         </p>
         {report.done.length > 0 ? (
           <table className="mt-1 w-full text-left">
@@ -517,7 +507,7 @@ function Report(props: {
         ) : null}
       </Section>
       {report.advice.length > 0 ? (
-        <Section title={gt("Suggestions")}>
+        <Section title={gt`Suggestions`}>
           <ul className="list-disc space-y-1.5 pl-5">
             {report.advice.map((item) => (
               <li key={item}>{item}</li>
@@ -559,8 +549,8 @@ function SchedulePanel(props: {
   return (
     <aside className="flex w-[340px] shrink-0 flex-col border-l bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt("Schedule")}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={props.onClose}>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Schedule`}</h2>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
       </div>
@@ -584,7 +574,7 @@ function SchedulePanel(props: {
             size="sm"
             type="time"
             className="w-28"
-            aria-label={gt("Time", { $context: "time of day" })}
+            aria-label={gt({ context: "time of day" })`Time`}
             value={schedule.time}
             onChange={(event) => {
               if (/^\d{2}:\d{2}$/.test(event.target.value)) {
@@ -598,7 +588,7 @@ function SchedulePanel(props: {
             <T>Repeat</T>
           </span>
           <ToggleGroup
-            aria-label={gt("Repeat")}
+            aria-label={gt`Repeat`}
             value={[schedule.days]}
             onValueChange={(next) => {
               if (next[0] === "workdays" || next[0] === "daily") void change({ days: next[0] });

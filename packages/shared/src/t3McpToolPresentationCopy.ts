@@ -1,10 +1,10 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M, Msg } from "gt-i18n";
 
 import { resolveT3McpToolDefinition, type T3McpToolPresentation } from "./t3McpToolPresentation.ts";
 
 // Same English as each tool's displayName; a name missing here shows as authored.
-const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
+const DISPLAY_NAMES: ReadonlyMap<string, string | Msg> = new Map([
   ["Link a pull request", msg("Link a pull request")],
   ["Link pull requests", msg("Link pull requests")],
   ["Unlink a pull request", msg("Unlink a pull request")],
@@ -41,15 +41,15 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Update a scheduled task", msg("Update a scheduled task")],
   ["Delete a scheduled task", msg("Delete a scheduled task")],
   ["Ask for a secret", msg("Ask for a secret")],
-  ["Create VibeBoss threads", msg("Create VibeBoss threads")],
-  ["Start a VibeBoss thread", msg("Start a VibeBoss thread")],
-  ["List VibeBoss threads", msg("List VibeBoss threads")],
-  ["Read a VibeBoss thread", msg("Read a VibeBoss thread")],
-  ["Send to a VibeBoss thread", msg("Send to a VibeBoss thread")],
-  ["Wait for a VibeBoss thread", msg("Wait for a VibeBoss thread")],
+  ["Create VibeBoss threads", msg`Create VibeBoss threads`],
+  ["Start a VibeBoss thread", msg`Start a VibeBoss thread`],
+  ["List VibeBoss threads", msg`List VibeBoss threads`],
+  ["Read a VibeBoss thread", msg`Read a VibeBoss thread`],
+  ["Send to a VibeBoss thread", msg`Send to a VibeBoss thread`],
+  ["Wait for a VibeBoss thread", msg`Wait for a VibeBoss thread`],
   ["Stop a workflow", msg("Stop a workflow")],
   ["Update background waits", msg("Update background waits")],
-  ["Interrupt a VibeBoss thread", msg("Interrupt a VibeBoss thread")],
+  ["Interrupt a VibeBoss thread", msg`Interrupt a VibeBoss thread`],
   ["Hand off thread to a git worktree", msg("Hand off thread to a git worktree")],
   ["Get thread worktree status", msg("Get thread worktree status")],
   ["Get preview browser status", msg("Get preview browser status")],
@@ -96,7 +96,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Search thread content", msg("Search thread content")],
   ["Read thread transfers", msg("Read thread transfers")],
   ["Organize a thread", msg("Organize a thread")],
-  ["Update VibeBoss thread metadata", msg("Update VibeBoss thread metadata")],
+  ["Update VibeBoss thread metadata", msg`Update VibeBoss thread metadata`],
   ["List workspace branches", msg("List workspace branches")],
   ["List preview tabs", msg("List preview tabs")],
   ["Close a preview tab", msg("Close a preview tab")],
@@ -126,7 +126,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
 export function resolveT3McpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): T3McpToolPresentation | null {
   const definition = resolveT3McpToolDefinition(toolName, input);
   if (definition === null) return null;

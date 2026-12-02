@@ -76,8 +76,7 @@ export const setSchedule = Effect.fn("TodayInsight.setSchedule")(function* (
   if (!/^\d{2}:\d{2}$/.test(schedule.time)) {
     return yield* new VibeBossError({ detail: "时间格式不对" });
   }
-  const store = yield* Today.readStore();
-  yield* Today.writeStore({ ...store, insightSchedule: schedule });
+  yield* Today.modifyStore((store) => ({ ...store, insightSchedule: schedule }));
   return yield* insights(null);
 });
 
@@ -156,8 +155,8 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* () 
     return yield* new VibeBossError({ detail: "Doubao Work 未登录" });
   }
   running = { phase: "fetching", startedAt: new Date().toISOString() };
-  const store = yield* Today.readStore();
-  yield* Today.writeStore({ ...store, insightTriedAt: running.startedAt, insightError: null });
+  const triedAt = running.startedAt;
+  yield* Today.modifyStore((store) => ({ ...store, insightTriedAt: triedAt, insightError: null }));
   const context = yield* Effect.context<
     | FileSystem.FileSystem
     | Path.Path
@@ -172,8 +171,7 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* () 
           reason !== undefined && reason._tag === "Fail" && isVibeBossError(reason.error)
             ? reason.error.detail
             : "生成失败";
-        const latest = yield* Today.readStore();
-        yield* Today.writeStore({ ...latest, insightError: detail });
+        yield* Today.modifyStore((latest) => ({ ...latest, insightError: detail }));
         yield* Effect.logWarning("today insight failed", { cause });
       }).pipe(Effect.ignore),
     ),

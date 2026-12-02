@@ -49,7 +49,7 @@ function SimpleSelect(props: {
       </SelectTrigger>
       <SelectPopup>
         <SelectItem value={DEFAULT}>
-          <span className="text-muted-foreground">{gt("Default")}</span>
+          <span className="text-muted-foreground">{gt`Default`}</span>
         </SelectItem>
         {props.options.map((option) => (
           <SelectItem key={option.id} value={option.id}>
@@ -73,9 +73,9 @@ export function ModelSelect(props: {
     .map((item) => ({ id: item.slug, label: item.name }));
   return (
     <SimpleSelect
-      label={gt("Model")}
+      label={gt`Model`}
       value={model?.slug ?? ""}
-      display={model?.name ?? (props.value === "" ? gt("Default") : props.value)}
+      display={model?.name ?? (props.value === "" ? gt`Default` : props.value)}
       options={options}
       onChange={props.onChange}
     />
@@ -98,9 +98,9 @@ export function EffortSelect(props: {
   );
   return (
     <SimpleSelect
-      label={gt("Effort", { $context: "reasoning effort level of a model" })}
+      label={gt({ context: "reasoning effort level of a model" })`Effort`}
       value={level?.id ?? ""}
-      display={level?.label ?? (props.value === "" ? gt("Default") : props.value)}
+      display={level?.label ?? (props.value === "" ? gt`Default` : props.value)}
       options={levels}
       disabled={levels.length === 0}
       onChange={props.onChange}
@@ -123,7 +123,7 @@ export function NoteField(props: { value: string; onChange: (note: string) => vo
       <Input
         size="sm"
         autoFocus
-        aria-label={gt("Note")}
+        aria-label={gt`Note`}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
@@ -144,7 +144,7 @@ export function NoteField(props: { value: string; onChange: (note: string) => vo
       <Button
         size="icon-xs"
         variant="ghost-muted"
-        aria-label={gt("Edit note")}
+        aria-label={gt`Edit note`}
         onClick={() => {
           setText(props.value);
           setEditing(true);

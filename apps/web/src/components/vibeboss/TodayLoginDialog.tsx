@@ -31,7 +31,7 @@ export function TodayLoginDialog(props: {
     if (result._tag !== "Success") return;
     setPolled(result.value);
     if (result.value.phase !== "done") return;
-    toastManager.add({ type: "success", title: gt("Doubao Work is signed in") });
+    toastManager.add({ type: "success", title: gt`Doubao Work is signed in` });
     props.onSignedIn();
     props.onClose();
   });
@@ -57,7 +57,7 @@ export function TodayLoginDialog(props: {
           <div className="flex flex-col items-center gap-3 pb-2 text-center">
             {login.phase === "failed" ? (
               <div className="flex size-52 flex-col items-center justify-center gap-3 rounded-lg border text-sm">
-                {login.message ?? gt("The QR code expired")}
+                {login.message ?? gt`The QR code expired`}
                 <Button
                   size="sm"
                   variant="outline"
@@ -73,7 +73,7 @@ export function TodayLoginDialog(props: {
             ) : login.qr ? (
               <img
                 src={login.qr}
-                alt={gt("Sign-in QR code")}
+                alt={gt`Sign-in QR code`}
                 className="size-52 rounded-lg border bg-white object-contain p-2"
               />
             ) : (

@@ -117,6 +117,12 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         typeof surface.projectId === "string" &&
         (surface.view === undefined || typeof surface.view === "string")
       );
+    case "workflow-run":
+      return (
+        typeof surface.environmentId === "string" &&
+        typeof surface.runId === "string" &&
+        typeof surface.title === "string"
+      );
     default:
       return false;
   }

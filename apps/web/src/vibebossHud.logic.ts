@@ -198,38 +198,36 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
     .toSorted((left, right) => left.window.remainingPercent - right.window.remainingPercent)[0];
 
   const workingCount = workingRows.length;
-  const workingText =
-    workingCount > 0 ? resolve(msg("{count} at work"), { count: workingCount }) : "";
+  const workingText = workingCount > 0 ? resolve(msg`${{ count: workingCount }} at work`) : "";
   let collapsed: VibeBossHudSnapshot["collapsed"] = null;
   const firstAttention = attention[0];
   const firstError = errors[0];
   const firstWorking = working[0];
   if (firstAttention) {
     const agent = agentName(firstAttention);
-    const waiting = resolve(msg("{count} waiting"), { count: attention.length });
+    const waiting = resolve(msg`${{ count: attention.length }} waiting`);
     collapsed = {
       tone: "attention",
       left: clip(
         firstAttention.status === "approval"
-          ? resolve(msg("{agent} needs approval"), { agent })
-          : resolve(msg("{agent} has a question"), { agent }),
+          ? resolve(msg`${{ agent }} needs approval`)
+          : resolve(msg`${{ agent }} has a question`),
       ),
       right: workingText ? `${waiting} · ${workingText}` : waiting,
     };
   } else if (firstError) {
     collapsed = {
       tone: "error",
-      left: clip(resolve(msg("{agent} went wrong"), { agent: agentName(firstError) })),
+      left: clip(resolve(msg`${{ agent: agentName(firstError) }} went wrong`)),
       right: workingText,
     };
   } else if (lowUsage) {
     collapsed = {
       tone: "warning",
       left: clip(
-        resolve(msg("{name} has {percent}% left"), {
-          name: lowUsage.account.name,
-          percent: lowUsage.window.remainingPercent,
-        }),
+        resolve(
+          msg`${{ name: lowUsage.account.name }} has ${{ percent: lowUsage.window.remainingPercent }}% left`,
+        ),
       ),
       right: lowUsage.window.resets,
     };
@@ -254,23 +252,23 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
     groups: [
       {
         kind: "attention",
-        label: resolve(msg("Waiting for you")),
+        label: resolve(msg`Waiting for you`),
         rows: attention.map(attentionRow),
       },
       {
         kind: "error",
-        label: resolve(msg("Went wrong")),
+        label: resolve(msg`Went wrong`),
         rows: errors.map((entry) => ({
           ...baseRow(entry),
           detail: clip(
             entry.status === "limited"
-              ? resolve(msg("Usage limit reached"))
+              ? resolve(msg`Usage limit reached`)
               : (entry.thread.runtime?.lastError ?? ""),
           ),
         })),
       },
-      { kind: "working", label: resolve(msg("At work")), rows: workingRows },
-      { kind: "done", label: resolve(msg("Finished")), rows: done.map(baseRow) },
+      { kind: "working", label: resolve(msg`At work`), rows: workingRows },
+      { kind: "done", label: resolve(msg`Finished`), rows: done.map(baseRow) },
     ],
     usage: input.usage.map((account) => ({
       ...account,
@@ -278,19 +276,19 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       plan: clip(account.plan),
       windows: account.windows.slice(0, MAX_USAGE_WINDOWS).map((window) => ({
         ...window,
-        remaining: resolve(msg("{percent}% left"), { percent: window.remainingPercent }),
+        remaining: resolve(msg`${{ percent: window.remainingPercent }}% left`),
       })),
     })),
     labels: {
-      threads: resolve(msg("Threads")),
-      usage: resolve(msg("Quota left")),
-      approve: resolve(msg("Approve")),
-      decline: resolve(msg("Decline")),
-      clear: resolve(msg("Clear")),
-      idle: resolve(msg("Nothing needs you right now")),
-      finished: resolve(msg("Finished")),
-      asks: resolve(msg("Asks: ")),
-      noUsage: resolve(msg("No usage limits reported yet")),
+      threads: resolve(msg`Threads`),
+      usage: resolve(msg`Quota left`),
+      approve: resolve(msg`Approve`),
+      decline: resolve(msg`Decline`),
+      clear: resolve(msg`Clear`),
+      idle: resolve(msg`Nothing needs you right now`),
+      finished: resolve(msg`Finished`),
+      asks: resolve(msg`Asks: `),
+      noUsage: resolve(msg`No usage limits reported yet`),
     },
   };
 }

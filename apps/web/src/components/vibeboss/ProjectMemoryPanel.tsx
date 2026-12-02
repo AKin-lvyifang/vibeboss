@@ -87,11 +87,11 @@ function useKindLabel() {
   const gt = useGT();
   return (kind: VibeBossMemoryKind) =>
     ({
-      current: gt("Current state"),
-      decisions: gt("Decisions"),
-      spec: gt("Project specs"),
-      task: gt("Tasks"),
-      archive: gt("Archive", { $context: "noun, finished tasks" }),
+      current: gt`Current state`,
+      decisions: gt`Decisions`,
+      spec: gt`Project specs`,
+      task: gt`Tasks`,
+      archive: gt({ context: "noun, finished tasks" })`Archive`,
     })[kind];
 }
 
@@ -130,7 +130,7 @@ function MemoryTools(props: MemoryTarget & { folder: string; onTidied: () => voi
   return (
     <>
       <IconAction
-        label={tidying ? gt("Tidying…") : gt("Tidy", { $context: "verb, tidies project memory" })}
+        label={tidying ? gt`Tidying…` : gt({ context: "verb, tidies project memory" })`Tidy`}
         disabled={tidying}
         onClick={async () => {
           setTidying(true);
@@ -145,7 +145,7 @@ function MemoryTools(props: MemoryTarget & { folder: string; onTidied: () => voi
         <BrushCleaningIcon aria-hidden className={tidying ? "animate-pulse" : undefined} />
       </IconAction>
       <IconAction
-        label={gt("Open folder")}
+        label={gt`Open folder`}
         onClick={() =>
           void reveal({
             environmentId: props.environmentId,
@@ -167,7 +167,7 @@ function Header(props: { back?: () => void; title: string; children?: ReactNode 
         <Button
           size="icon-xs"
           variant="ghost-muted"
-          aria-label={gt("Back")}
+          aria-label={gt`Back`}
           onClick={props.back}
           className="-ms-2"
         >
@@ -226,7 +226,7 @@ function MemoryDocument(props: {
         {draft !== null ? (
           <>
             <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
-              {gt("Cancel")}
+              {gt`Cancel`}
             </Button>
             <Button size="xs" disabled={saving} onClick={() => void save()}>
               <T>Save</T>
@@ -236,7 +236,7 @@ function MemoryDocument(props: {
           <>
             {file.kind === "task" ? (
               <IconAction
-                label={gt("Archive", { $context: "verb, moves a finished task to the archive" })}
+                label={gt({ context: "verb, moves a finished task to the archive" })`Archive`}
                 onClick={async () => {
                   const result = await archive({
                     environmentId: target.environmentId,
@@ -249,7 +249,7 @@ function MemoryDocument(props: {
               </IconAction>
             ) : null}
             <IconAction
-              label={gt("Edit")}
+              label={gt`Edit`}
               disabled={content.data === undefined}
               onClick={() => setDraft(text)}
             >
@@ -441,10 +441,10 @@ function LogList(props: {
   }
   const author = (entry: VibeBossMemoryLogEntry) =>
     entry.author === "agent"
-      ? gt("Lead", { $context: "the lead agent that wrote project memory" })
+      ? gt({ context: "the lead agent that wrote project memory" })`Lead`
       : entry.author === "user"
-        ? gt("You")
-        : gt("VibeBoss");
+        ? gt`You`
+        : gt`VibeBoss`;
   if (log.data !== undefined && days.size === 0) {
     return (
       <p className="text-muted-foreground text-sm">
@@ -519,7 +519,7 @@ function EmptyMemory(props: MemoryTarget & { legacy: boolean; onCreated: () => v
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
       <BrainIcon aria-hidden className="size-7 text-muted-foreground" />
       <p className="text-muted-foreground text-sm">
-        {props.legacy ? gt("No memory yet. Codex memory found.") : gt("No memory yet")}
+        {props.legacy ? gt`No memory yet. Codex memory found.` : gt`No memory yet`}
       </p>
       <Button
         size="sm"
@@ -536,11 +536,11 @@ function EmptyMemory(props: MemoryTarget & { legacy: boolean; onCreated: () => v
       >
         {creating
           ? props.legacy
-            ? gt("Creating and importing…")
-            : gt("Creating…")
+            ? gt`Creating and importing…`
+            : gt`Creating…`
           : props.legacy
-            ? gt("Create memory and import")
-            : gt("Create memory")}
+            ? gt`Create memory and import`
+            : gt`Create memory`}
       </Button>
     </div>
   );
@@ -640,7 +640,7 @@ export function ProjectMemoryPanel(
   if (category === "log") {
     body = (
       <>
-        <Header title={gt("Update history")}>{tools}</Header>
+        <Header title={gt`Update history`}>{tools}</Header>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
           <LogList
             target={props}
@@ -678,7 +678,7 @@ export function ProjectMemoryPanel(
         <Header title={kindLabel(kind)}>
           {kind === "spec" || kind === "task" ? (
             <IconAction
-              label={kind === "spec" ? gt("New spec") : gt("New task")}
+              label={kind === "spec" ? gt`New spec` : gt`New task`}
               onClick={() => setAdding(true)}
             >
               <PlusIcon aria-hidden />
@@ -689,7 +689,7 @@ export function ProjectMemoryPanel(
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
           {adding ? (
             <NewFileInput
-              placeholder={kind === "spec" ? gt("Spec name, or folder/name") : gt("Task name")}
+              placeholder={kind === "spec" ? gt`Spec name, or folder/name` : gt`Task name`}
               onCancel={() => setAdding(false)}
               onCreate={(name) =>
                 void createFile(
@@ -740,7 +740,7 @@ export function ProjectMemoryPanel(
           ),
         )}
         <span className="flex-1" />
-        {navItem("log", gt("Update history"), HistoryIcon)}
+        {navItem("log", gt`Update history`, HistoryIcon)}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">{body}</div>
     </div>

@@ -84,9 +84,9 @@ export function TodayPage() {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <WorkspacePageHeader electron={isElectron} className="border-b">
-          <h1 className="truncate font-medium text-sm">{gt("Today")}</h1>
+          <h1 className="truncate font-medium text-sm">{gt`Today`}</h1>
           <ToggleGroup
-            aria-label={gt("Today")}
+            aria-label={gt`Today`}
             className="ml-3"
             value={[tab]}
             onValueChange={(next) => {
@@ -221,8 +221,8 @@ function TodayBody(props: {
     if (!done) return;
     toastManager.add({
       type: "success",
-      title: gt("Done: {title}", { title: todo.title }),
-      actionProps: { children: gt("Undo"), onClick: () => void patch(todo, { done: false }) },
+      title: gt`Done: ${{ title: todo.title }}`,
+      actionProps: { children: gt`Undo`, onClick: () => void patch(todo, { done: false }) },
     });
   };
 
@@ -242,7 +242,11 @@ function TodayBody(props: {
       onSelect={() => {
         props.onDetailOpen();
         setScheduleOpen(false);
-        setSelectedId(todo.id === selectedId && !props.detailHidden ? null : todo.id);
+        const opening = todo.id !== selectedId || props.detailHidden;
+        setSelectedId(opening ? todo.id : null);
+        if (opening && todo.newsAt !== undefined && !readOnly(todo)) {
+          void patch(todo, { seenNewsAt: todo.newsAt });
+        }
       }}
       onToggleDone={() => void toggleDone(todo)}
       onToggleFlag={() => void patch(todo, { tier: todo.tier === "hi" ? "mid" : "hi" })}
@@ -272,25 +276,25 @@ function TodayBody(props: {
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={gt("Previous week")}
+              aria-label={gt`Previous week`}
               onClick={() => setWeek(week - 1)}
             >
               <ChevronLeftIcon />
             </Button>
             <span className="font-medium text-sm">
               {week === 0
-                ? gt("This week")
+                ? gt`This week`
                 : week === -1
-                  ? gt("Last week")
+                  ? gt`Last week`
                   : week === 1
-                    ? gt("Next week")
+                    ? gt`Next week`
                     : ""}
             </span>
             <span className="ml-2 text-muted-foreground text-sm tabular-nums">{range}</span>
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={gt("Next week")}
+              aria-label={gt`Next week`}
               onClick={() => setWeek(week + 1)}
             >
               <ChevronRightIcon />
@@ -353,7 +357,7 @@ function TodayBody(props: {
           })}
           {view.skipped.length > 0 ? (
             <Fold
-              label={gt("Nothing to do")}
+              label={gt`Nothing to do`}
               count={view.skipped.length}
               open={showSkipped}
               onToggle={() => setShowSkipped(!showSkipped)}
@@ -363,7 +367,7 @@ function TodayBody(props: {
           ) : null}
           {view.done.length > 0 ? (
             <Fold
-              label={gt("Completed")}
+              label={gt`Completed`}
               count={view.done.length}
               open={showDone}
               onToggle={() => setShowDone(!showDone)}
@@ -410,9 +414,7 @@ function ExtractStatus(props: {
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
         <Spinner className="size-3.5" />
-        {state.running.phase === "fetching"
-          ? gt("Reading Lark messages")
-          : gt("Sorting out to-dos")}
+        {state.running.phase === "fetching" ? gt`Reading Lark messages` : gt`Sorting out to-dos`}
       </span>
     );
   }
@@ -430,15 +432,18 @@ function ExtractStatus(props: {
       ? null
       : last.error !== null
         ? last.error
-        : gt("{count} new · {time}", {
-            count: last.added,
-            time: new Date(last.at).toLocaleString(undefined, {
+        : (() => {
+            const time = new Date(last.at).toLocaleString(undefined, {
               month: "numeric",
               day: "numeric",
               hour: "2-digit",
               minute: "2-digit",
-            }),
-          });
+            });
+            const updated = last.updated ?? 0;
+            return updated > 0
+              ? gt`${{ count: last.added }} new · ${{ updated }} updated · ${{ time }}`
+              : gt`${{ count: last.added }} new · ${{ time }}`;
+          })();
   return (
     <span className="flex items-center gap-2">
       <ExtractScheduleButton schedule={state.schedule} onClick={props.onSchedule} />
@@ -540,7 +545,7 @@ function TodoRow(props: {
     >
       <button
         type="button"
-        aria-label={todo.done ? gt("Mark not done") : gt("Mark done")}
+        aria-label={todo.done ? gt`Mark not done` : gt`Mark done`}
         disabled={props.readOnly}
         className={cn(
           "size-4.5 shrink-0 rounded-full border-2 border-input enabled:hover:border-foreground",
@@ -557,12 +562,19 @@ function TodoRow(props: {
         )}
         onClick={props.onSelect}
       >
+        {todo.newsAt !== undefined && !todo.done ? (
+          <span
+            role="img"
+            aria-label={gt`New updates`}
+            className="mr-1.5 inline-block size-1.5 rounded-full bg-primary align-middle"
+          />
+        ) : null}
         {todo.title}
       </button>
       <span className="max-w-32 truncate text-muted-foreground text-xs">{people}</span>
       <button
         type="button"
-        aria-label={todo.tier === "hi" ? gt("Not important") : gt("Mark important")}
+        aria-label={todo.tier === "hi" ? gt`Not important` : gt`Mark important`}
         disabled={props.readOnly}
         className={cn(
           "grid size-6 place-items-center rounded-md enabled:hover:bg-accent",
@@ -585,7 +597,7 @@ function TodoRow(props: {
         {todo.due === null
           ? ""
           : rolled
-            ? gt("Was due {date}", { date: todo.due.date.slice(5) })
+            ? gt`Was due ${{ date: todo.due.date.slice(5) }}`
             : dueLabel(todo.due, props.now, props.weekdays)}
       </span>
     </div>

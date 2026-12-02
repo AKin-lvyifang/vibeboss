@@ -22,7 +22,7 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     id: "doubao",
     name: "Doubao Work",
     aliases: ["豆包工作"],
-    description: () => m(msg("Doubao CLI for your Lark calendar, tasks and docs")),
+    description: () => m(msg`Doubao CLI for your Lark calendar, tasks and docs`),
     website: "https://www.npmjs.com/package/@bytedance/doubao-cli",
     // Where the npm package installs its runtime; works whether or not `doubao` is on PATH.
     commandPath: "~/Library/Application Support/doubao_cli/app/current/doubao",

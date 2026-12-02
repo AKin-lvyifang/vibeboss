@@ -97,7 +97,7 @@ function OrganizeLog(props: {
                 size="xs"
                 variant="ghost"
                 disabled={props.busy}
-                aria-label={gt("Undo this organizer run")}
+                aria-label={gt`Undo this organizer run`}
                 onClick={() => props.onUndo(entry)}
               >
                 <T>Undo</T>
@@ -127,7 +127,7 @@ function OrganizeButton(props: {
       <GroupSeparator />
       <Popover>
         <PopoverTrigger
-          render={<Button size="icon-sm" variant="outline" aria-label={gt("Organizer model")} />}
+          render={<Button size="icon-sm" variant="outline" aria-label={gt`Organizer model`} />}
         >
           <ChevronDownIcon />
         </PopoverTrigger>
@@ -195,7 +195,7 @@ function KnowledgeSetup(props: {
           >
             <Input
               value={typed}
-              aria-label={gt("Folder path")}
+              aria-label={gt`Folder path`}
               placeholder={props.defaultFolder}
               onChange={(event) => setTyped(event.target.value)}
             />
@@ -276,8 +276,8 @@ function KnowledgeBody(props: {
             size="sm"
             type="search"
             value={search}
-            aria-label={gt("Search knowledge")}
-            placeholder={gt("Search")}
+            aria-label={gt`Search knowledge`}
+            placeholder={gt`Search`}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
@@ -413,7 +413,7 @@ export function KnowledgePage() {
 
   return (
     <VibeBossPage
-      title={gt("Knowledge")}
+      title={gt`Knowledge`}
       overlay={
         <>
           <KnowledgeGraphPage
@@ -439,7 +439,7 @@ export function KnowledgePage() {
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={gt("Refresh")}
+              aria-label={gt`Refresh`}
               onClick={() => cloud.refresh()}
             >
               <RefreshCwIcon />
@@ -467,7 +467,7 @@ export function KnowledgePage() {
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={gt("Refresh")}
+              aria-label={gt`Refresh`}
               onClick={() => refresh()}
             >
               <RefreshCwIcon />

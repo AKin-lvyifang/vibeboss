@@ -33,7 +33,7 @@ export function LarkMcpDialog(props: {
     <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
       <DialogPopup className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{gt("Connect Lark MCP to {agent}", { agent: props.agent })}</DialogTitle>
+          <DialogTitle>{gt`Connect Lark MCP to ${{ agent: props.agent }}`}</DialogTitle>
           <DialogDescription>
             <T>Create a remote MCP server in Lark, then paste its address here.</T>
           </DialogDescription>
@@ -43,7 +43,7 @@ export function LarkMcpDialog(props: {
             autoFocus
             value={url}
             placeholder="https://"
-            aria-label={gt("MCP address")}
+            aria-label={gt`MCP address`}
             onChange={(event) => setUrl(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && valid && !busy) void submit();

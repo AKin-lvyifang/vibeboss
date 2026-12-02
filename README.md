@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.33-0EA5E9?style=flat-square" alt="版本 0.1.33">
+  <img src="https://img.shields.io/badge/version-0.1.34-0EA5E9?style=flat-square" alt="版本 0.1.34">
   <img src="https://img.shields.io/badge/platform-macOS%20%2B%20Windows-16A34A?style=flat-square" alt="macOS 与 Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-475569?style=flat-square" alt="MIT 许可"></a>
 </p>
@@ -133,7 +133,7 @@ vp install
 VIBEBOSS_SKIP_APPLE_SPEECH=true node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64
 ```
 
-Windows 安装包在 GitHub Actions 的 “VibeBoss Windows” 流程里打。每一轮改动的范围和原因，记在 [docs/更新](docs/更新/2026-11-24-VibeBoss-M1魔改范围.md)。
+Windows 安装包在 GitHub Actions 的 “VibeBoss Windows” 流程里打。
 
 </details>
 

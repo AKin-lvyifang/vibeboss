@@ -23,10 +23,10 @@ export function ExtractScheduleButton(props: {
     <Button size="sm" variant="ghost-muted" onClick={props.onClick}>
       <AlarmClockIcon />
       {!schedule.enabled
-        ? gt("Paused")
+        ? gt`Paused`
         : schedule.days === "workdays"
-          ? gt("Workdays {time}", { time })
-          : gt("Every day {time}", { time })}
+          ? gt`Workdays ${{ time }}`
+          : gt`Every day ${{ time }}`}
     </Button>
   );
 }
@@ -50,8 +50,8 @@ export function ExtractSchedulePanel(props: {
   return (
     <aside className="flex w-[340px] shrink-0 flex-col border-l bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt("Extraction schedule")}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={props.onClose}>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Extraction schedule`}</h2>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
       </div>
@@ -77,7 +77,7 @@ export function ExtractSchedulePanel(props: {
                   size="sm"
                   type="time"
                   className="w-28"
-                  aria-label={gt("Time", { $context: "time of day" })}
+                  aria-label={gt({ context: "time of day" })`Time`}
                   value={time}
                   onChange={(event) => {
                     if (/^\d{2}:\d{2}$/.test(event.target.value)) {
@@ -88,7 +88,7 @@ export function ExtractSchedulePanel(props: {
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  aria-label={gt("Remove time")}
+                  aria-label={gt`Remove time`}
                   disabled={schedule.times.length === 1}
                   onClick={() =>
                     void change({ times: schedule.times.filter((_, i) => i !== index) })
@@ -116,7 +116,7 @@ export function ExtractSchedulePanel(props: {
             <T>Repeat</T>
           </span>
           <ToggleGroup
-            aria-label={gt("Repeat")}
+            aria-label={gt`Repeat`}
             value={[schedule.days]}
             onValueChange={(next) => {
               if (next[0] === "workdays" || next[0] === "daily") void change({ days: next[0] });

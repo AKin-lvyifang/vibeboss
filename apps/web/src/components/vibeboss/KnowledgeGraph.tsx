@@ -151,8 +151,8 @@ function KnowledgeGraph(props: {
   const gt = useGT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onOpenRef = useRef(props.onOpen);
-  const rootLabel = gt("Knowledge");
-  const unorganizedLabel = gt("Unorganized");
+  const rootLabel = gt`Knowledge`;
+  const unorganizedLabel = gt`Unorganized`;
   const { docs } = props;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the click handler current for the canvas listeners below
@@ -365,7 +365,7 @@ function KnowledgeGraph(props: {
     <canvas
       ref={canvasRef}
       role="img"
-      aria-label={gt("Knowledge graph")}
+      aria-label={gt`Knowledge graph`}
       className="block min-h-0 w-full flex-1"
     />
   );
@@ -380,7 +380,7 @@ export function KnowledgeGraphPage(props: {
 }) {
   const gt = useGT();
   return (
-    <VibeBossSubPage open={props.open} title={gt("Knowledge graph")} onClose={props.onClose}>
+    <VibeBossSubPage open={props.open} title={gt`Knowledge graph`} onClose={props.onClose}>
       <KnowledgeGraph docs={props.docs} onOpen={props.onOpen} />
     </VibeBossSubPage>
   );

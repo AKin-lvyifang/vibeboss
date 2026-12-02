@@ -60,7 +60,7 @@ export function ProviderSelect({
         if (typeof next === "string") onChange(next);
       }}
     >
-      <SelectTrigger size="sm" aria-label={gt("Agent")} className="w-full">
+      <SelectTrigger size="sm" aria-label={gt`Agent`} className="w-full">
         <SelectValue>
           {() =>
             selected ? (
@@ -69,9 +69,7 @@ export function ProviderSelect({
                 <span className="truncate">{providerName(selected)}</span>
               </span>
             ) : (
-              <span className="truncate text-warning">
-                {gt("{agent} is off", { agent: value })}
-              </span>
+              <span className="truncate text-warning">{gt`${{ agent: value }} is off`}</span>
             )
           }
         </SelectValue>
@@ -145,12 +143,7 @@ export function VibeBossSubPage(props: {
             transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
           >
             <WorkspacePageHeader electron={isElectron} className="border-b">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={gt("Back")}
-                onClick={props.onClose}
-              >
+              <Button size="icon-sm" variant="ghost" aria-label={gt`Back`} onClick={props.onClose}>
                 <ArrowLeftIcon />
               </Button>
               <h1 className="flex-1 truncate font-medium text-sm">{props.title}</h1>

@@ -11,31 +11,31 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "gitActions", label: msg("Git actions"), defaultVisible: true },
   {
     id: "changes",
-    label: msg("Changes", { $context: "thread details item: version control changes" }),
+    label: msg({ context: "thread details item: version control changes" })`Changes`,
     defaultVisible: true,
   },
   {
     id: "servers",
-    label: msg("Servers", { $context: "thread details item: running dev servers" }),
+    label: msg({ context: "thread details item: running dev servers" })`Servers`,
     defaultVisible: true,
   },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
   {
     id: "lineage",
-    label: msg("Lineage", { $context: "thread details item: parent and child agents" }),
+    label: msg({ context: "thread details item: parent and child agents" })`Lineage`,
     defaultVisible: true,
   },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   // VibeBoss: delegated work grouped by team member, and the files people open.
-  { id: "team", label: msg("Team"), defaultVisible: true },
-  { id: "deliverables", label: msg("Deliverables"), defaultVisible: true },
+  { id: "team", label: msg`Team`, defaultVisible: true },
+  { id: "deliverables", label: msg`Deliverables`, defaultVisible: true },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },
   // VibeBoss: show context use by default.
   { id: "context", label: msg("Context window"), defaultVisible: true },
   {
     id: "machineLoad",
-    label: msg("Machine load", { $context: "thread details item: CPU, memory and disk use" }),
+    label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
     defaultVisible: false,
   },
 ] as const;
@@ -93,12 +93,12 @@ export const THREAD_DETAILS_BLOCKS = [
   {
     id: "servers",
     group: null,
-    label: msg("Servers", { $context: "thread details item: running dev servers" }),
+    label: msg({ context: "thread details item: running dev servers" })`Servers`,
   },
   { id: "automations", group: null, label: msg("Automations") },
   // VibeBoss: delegated work grouped by team member, and the files people open.
-  { id: "team", group: null, label: msg("Team") },
-  { id: "deliverables", group: null, label: msg("Deliverables") },
+  { id: "team", group: null, label: msg`Team` },
+  { id: "deliverables", group: null, label: msg`Deliverables` },
   { id: "relationships", group: null, label: msg("Lineage and side chats") },
   { id: "tasks", group: null, label: msg("Agent tasks") },
   { id: "usage", group: null, label: msg("Usage limits") },
@@ -106,7 +106,7 @@ export const THREAD_DETAILS_BLOCKS = [
   {
     id: "machineLoad",
     group: null,
-    label: msg("Machine load", { $context: "thread details item: CPU, memory and disk use" }),
+    label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
   },
 ] as const;
 

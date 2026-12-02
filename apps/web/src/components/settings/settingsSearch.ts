@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/source-control-clients";
 import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import * as Schema from "effect/Schema";
-import { decodeMsg, msg, useMessages } from "gt-react";
+import { mFallback, msg, useMessages, type Msg } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
@@ -54,10 +54,10 @@ export type SettingsSearchScope =
 
 export interface SettingsSearchItem {
   readonly id: string;
-  readonly title: string;
+  readonly title: string | Msg;
   readonly to: SettingsPath;
   readonly targetId?: string;
-  readonly searchTerms?: ReadonlyArray<string>;
+  readonly searchTerms?: ReadonlyArray<string | Msg>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
@@ -98,7 +98,7 @@ export interface SettingsSearchAvailability {
   readonly hasSecretProvidersEnvironment?: boolean;
 }
 
-export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
+export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
@@ -116,7 +116,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
-  "/settings/network": msg("Network"),
+  "/settings/network": msg`Network`,
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -126,12 +126,10 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
-export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string>> = {
+export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   ...SETTINGS_SECTION_LABELS,
-  "/settings/source-control": msg("Source control & issues", {
-    $context: "settings navigation item",
-  }),
-  "/settings/access": msg("Sharing & access", { $context: "settings navigation item" }),
+  "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
+  "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
 };
 
 type SettingsNavGroup = {
@@ -237,8 +235,8 @@ export function sourceControlHostSearchItems(
       {
         id: sourceControlHostSettingsSearchId(definition.kind),
         title: credentials
-          ? msg("{label} accounts and token", { label: definition.label })
-          : msg("{label} credentials", { label: definition.label }),
+          ? msg`${{ label: definition.label }} accounts and token`
+          : msg`${{ label: definition.label }} credentials`,
         to: "/settings/source-control" as const,
         searchTerms: [
           credentials
@@ -374,37 +372,37 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "vibeboss-splash",
-    title: msg("Splash screen"),
+    title: msg`Splash screen`,
     to: "/settings/appearance",
-    searchTerms: [msg("startup loading image gif mascot")],
+    searchTerms: [msg`startup loading image gif mascot`],
   },
   {
     id: "vibeboss-mascot-position",
-    title: msg("Mascot position"),
+    title: msg`Mascot position`,
     to: "/settings/appearance",
-    searchTerms: [msg("sidebar avatar top left corner")],
+    searchTerms: [msg`sidebar avatar top left corner`],
   },
   {
     id: "vibeboss-hud",
-    title: msg("Menu bar strip"),
+    title: msg`Menu bar strip`,
     to: "/settings/appearance",
-    searchTerms: [msg("hud notch waiting approval progress usage")],
+    searchTerms: [msg`hud notch waiting approval progress usage`],
     macOnly: true,
     desktopOnly: true,
   },
   {
     id: "vibeboss-hud-do-not-disturb",
-    title: msg("Do not disturb"),
+    title: msg`Do not disturb`,
     to: "/settings/appearance",
-    searchTerms: [msg("hud notch screen sharing meeting privacy")],
+    searchTerms: [msg`hud notch screen sharing meeting privacy`],
     macOnly: true,
     desktopOnly: true,
   },
   {
     id: "vibeboss-hud-avatar",
-    title: msg("Strip avatar"),
+    title: msg`Strip avatar`,
     to: "/settings/appearance",
-    searchTerms: [msg("hud notch mascot image crop square circle")],
+    searchTerms: [msg`hud notch mascot image crop square circle`],
     macOnly: true,
     desktopOnly: true,
   },
@@ -707,6 +705,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/voice",
     scope: "project-defaults",
     searchTerms: [
+      msg("Shared dictionary"),
       msg("speech voice transcription vocabulary shared dictionary team environment glossary"),
     ],
   },
@@ -981,17 +980,17 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "network-egress",
-    title: msg("Network egress"),
+    title: msg`Network egress`,
     to: "/settings/network",
     scope: "environment",
-    searchTerms: [msg("proxy pac clash vpn tun outbound direct system openai api region country")],
+    searchTerms: [msg`proxy pac clash vpn tun outbound direct system openai api region country`],
   },
   {
     id: "network-proxy-url",
-    title: msg("Proxy address"),
+    title: msg`Proxy address`,
     to: "/settings/network",
     scope: "environment",
-    searchTerms: [msg("custom http proxy url host port")],
+    searchTerms: [msg`custom http proxy url host port`],
   },
   {
     id: "ghq-clone-layout",
@@ -1753,7 +1752,7 @@ export function isSettingsSearchScopeAvailable(
 
 function searchableSetting(id: SettingsSearchItemId): {
   readonly id: string;
-  readonly title: string;
+  readonly title: string | Msg;
 } {
   const { id: anchorId, title } = SEARCH_ITEMS_BY_ID.get(id)!;
   return { id: anchorId, title };
@@ -1818,7 +1817,7 @@ function titleMatchRank(title: string, query: string, queryTokens: ReadonlyArray
 export function searchSettings(
   query: string,
   items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS,
-  translate: (message: string) => string = (message) => message,
+  translate: (message: string | Msg) => string = mFallback,
 ): ReadonlyArray<SettingsSearchItem> {
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
@@ -1826,21 +1825,18 @@ export function searchSettings(
 
   return settingsForThisPlatform(items)
     .flatMap((item, index) => {
-      const title = normalizeSearchText(decodeMsg(item.title));
+      const title = normalizeSearchText(mFallback(item.title));
       // The title as displayed, so search also works in the active language.
       const displayedTitle = normalizeSearchText(translate(item.title));
       const navLabel = SETTINGS_NAV_LABELS[item.to];
       const displayedNavLabel = translate(navLabel);
       const fields = [
         title,
-        normalizeSearchText(SETTINGS_SECTION_LABELS[item.to]),
+        normalizeSearchText(mFallback(SETTINGS_SECTION_LABELS[item.to])),
         displayedTitle,
         normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
-        // Decode only the untranslated label: decodeMsg truncates a translation at its first colon.
-        normalizeSearchText(
-          displayedNavLabel === navLabel ? decodeMsg(navLabel) : displayedNavLabel,
-        ),
-        ...(item.searchTerms ?? []).map(normalizeSearchText),
+        normalizeSearchText(displayedNavLabel),
+        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mFallback(term))),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
