@@ -8,6 +8,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   return {
+    tasteCreate: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.create",
+      tag: WS_METHODS.vibebossTasteCreate,
+    }),
     tasteList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "vibeboss:taste.list",
       tag: WS_METHODS.vibebossTasteList,

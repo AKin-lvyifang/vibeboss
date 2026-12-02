@@ -223,6 +223,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.attachmentsDelete]: "workspace",
   [WS_METHODS.providerUploadFeedback]: "provider",
   [WS_METHODS.mcpAppsCallTool]: "provider",
+  [WS_METHODS.vibebossTasteCreate]: "server",
   [WS_METHODS.vibebossTasteList]: "server",
   [WS_METHODS.vibebossTasteUpdate]: "server",
   [WS_METHODS.vibebossTasteRemove]: "server",

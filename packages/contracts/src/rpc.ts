@@ -599,6 +599,7 @@ export const WS_METHODS = {
   mcpAppsReadResource: "mcpApps.readResource",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
 
+  vibebossTasteCreate: "vibeboss.taste.create",
   vibebossTasteList: "vibeboss.taste.list",
   vibebossTasteUpdate: "vibeboss.taste.update",
   vibebossTasteRemove: "vibeboss.taste.remove",
@@ -2038,6 +2039,11 @@ const WsMcpAppsReadResourceRpc = Rpc.make(WS_METHODS.mcpAppsReadResource, {
   error: Schema.Union([McpAppRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossTasteCreateRpc = Rpc.make(WS_METHODS.vibebossTasteCreate, {
+  payload: Schema.Struct({ fields: Taste.TasteFields }),
+  success: Taste.TasteEntry,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
 const WsVibeBossTasteListRpc = Rpc.make(WS_METHODS.vibebossTasteList, {
   payload: Schema.Struct({}),
   success: Taste.TasteList,
@@ -3230,6 +3236,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
+  WsVibeBossTasteCreateRpc,
   WsVibeBossTasteListRpc,
   WsVibeBossTasteUpdateRpc,
   WsVibeBossTasteRemoveRpc,
