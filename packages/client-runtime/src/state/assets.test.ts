@@ -344,16 +344,16 @@ type MintResult = AsyncResult.AsyncResult<{
   fileRevision?: string;
 }>;
 
-const minted = (n: number, fileRevision?: string): MintResult =>
+const minted = (n: number, fileRevision?: string, expiresAt = 60 * 60_000): MintResult =>
   AsyncResult.success({
     relativeUrl: `/a/${n}`,
-    expiresAt: 60 * 60_000,
+    expiresAt,
     ...(fileRevision === undefined ? {} : { fileRevision }),
   });
 
 // A stand-in for the asset URL query: a refresh starts a mint (counted, shown as
 // waiting) and `settle` completes the latest one.
-function setup(initial: MintResult) {
+function setup(initial: MintResult, now: () => number = () => 0) {
   let mints = 0;
   // Node removal runs on the registry's scheduler; `unmount` flushes it so the
   // next mount of the same revision builds a fresh node.
@@ -372,10 +372,7 @@ function setup(initial: MintResult) {
       registry.set(server, AsyncResult.waiting(registry.get(server)));
     },
   ).pipe(Atom.keepAlive);
-  const revisioned = makeRevisionedAssetUrlFamily(
-    () => query,
-    () => 0,
-  );
+  const revisioned = makeRevisionedAssetUrlFamily(() => query, now);
   const atom = (revision: string | null) =>
     revisioned({
       environmentId: revisionedEnvironmentId,
@@ -389,7 +386,8 @@ function setup(initial: MintResult) {
       for (const task of scheduled.splice(0)) task();
     };
   };
-  const settle = (fileRevision?: string) => registry.set(server, minted(mints + 1, fileRevision));
+  const settle = (fileRevision?: string, expiresAt?: number) =>
+    registry.set(server, minted(mints + 1, fileRevision, expiresAt));
   const url = (revision: string | null) => {
     const result = registry.get(atom(revision));
     return result._tag === "Success" ? result.value.relativeUrl : null;
@@ -476,5 +474,52 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+
+  it("withholds an expired URL on remount until a fresh one is minted", () => {
+    let clock = 0;
+    const { mount, settle, url, mints } = setup(minted(0, "file-a"), () => clock);
+
+    const opened = mount("mutation-1");
+    settle("file-a");
+    expect(url("mutation-1")).toBe("/a/0");
+    opened();
+
+    // Reopened after the hour-long grant ran out, with the file untouched.
+    clock = 76 * 60_000;
+    const reopened = mount("mutation-1");
+    expect(url("mutation-1")).toBeNull();
+    expect(mints()).toBe(2);
+
+    settle("file-a", clock + 60 * 60_000);
+    expect(url("mutation-1")).toBe("/a/3");
+    expect(mints()).toBe(2);
+    reopened();
+  });
+
+  it("withholds an expired URL while a new revision's mint is in flight", () => {
+    let clock = 0;
+    const { mount, settle, url } = setup(minted(0, "file-a"), () => clock);
+
+    const opened = mount("mutation-1");
+    settle("file-a");
+    opened();
+
+    clock = 76 * 60_000;
+    const edited = mount("mutation-2");
+    expect(url("mutation-2")).toBeNull();
+    settle("file-a", clock + 60 * 60_000);
+    expect(url("mutation-2")).toBe("/a/3");
+    edited();
+  });
+
+  it("accepts a fresh URL that a skewed clock reads as expired, without minting again", () => {
+    const { mount, settle, url, mints } = setup(minted(0), () => 2 * 60 * 60_000);
+
+    const opened = mount("mutation-1");
+    settle();
+    expect(mints()).toBe(1);
+    expect(url("mutation-1")).toBe("/a/2");
+    opened();
   });
 });

@@ -204,17 +204,35 @@ export function makeRevisionedAssetUrlFamily(
         const firstRead = !minted.has(resourceKey);
         let pending = minted.get(resourceKey) !== revision;
         const current = get.once(query);
+        // The value a mint was last asked to replace, so a skewed clock cannot mint forever.
+        let replacing: AssetCreateUrlResult | undefined;
+        const mint = (value: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>) => {
+          replacing = value._tag === "Success" ? value.value : undefined;
+          get.refresh(query);
+        };
         if (pending && (firstRead || isSettled(current))) {
           pending = false;
           minted.set(resourceKey, revision);
-          if (isSettled(current)) get.refresh(query);
+          if (isSettled(current)) mint(current);
         }
+        // A cached URL can outlive its grant: the server answers an expired one with 404, and a
+        // frame cannot report that. Hold it back until its successor arrives.
+        const unexpired = (value: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>) => {
+          if (value._tag !== "Success" || value.value.expiresAt - now() > KEEP_URL_MIN_LIFE_MS) {
+            return value;
+          }
+          if (value.waiting || value.value === replacing) return AsyncResult.initial(true);
+          if (replacing !== undefined) return value;
+          mint(value);
+          return AsyncResult.initial(true);
+        };
         let shownByResource = shownUnder.get(get.registry);
         if (shownByResource === undefined) {
           shownByResource = new Map();
           shownUnder.set(get.registry, shownByResource);
         }
-        const show = (value: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>) => {
+        const show = (latest: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>) => {
+          const value = unexpired(latest);
           const previous = shownByResource.get(resourceKey);
           const shown = previous === undefined ? value : keepUnchangedFile(previous, value, now());
           shownByResource.set(resourceKey, shown);
@@ -225,7 +243,7 @@ export function makeRevisionedAssetUrlFamily(
           if (!pending || !isSettled(value)) return;
           pending = false;
           minted.set(resourceKey, revision);
-          get.refresh(query);
+          mint(value);
         });
         return show(get.once(query));
       },
