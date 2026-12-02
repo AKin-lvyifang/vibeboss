@@ -10,6 +10,7 @@ import { atomic } from "./RulesVersions.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
+  OrchestrationV2ConversationMessageJson,
   ThreadId,
   RunId,
   ProviderInstanceId,
@@ -24,12 +25,14 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
-import migration from "../persistence/Migrations/126_VibeBossTaste.ts";
+import deliveryMigration from "../persistence/Migrations/127_VibeBossTasteDelivery.ts";
+import initialMigration from "../persistence/Migrations/126_VibeBossTaste.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
-import { assess, extract } from "./TasteWorker.ts";
+import { assess, extract, pendingMessages } from "./TasteWorker.ts";
 
+const migration = initialMigration.pipe(Effect.andThen(deliveryMigration));
 const services = Layer.merge(
   NodeSqliteClient.layer({ filename: ":memory:" }),
   Layer.mock(SecretResolver.SecretResolver)({}),
@@ -324,4 +327,103 @@ it.effect(
       expect(request?.headers.get("authorization")).toBe("Bearer example");
       expect(request?.redirect).toBe("error");
     }).pipe(Effect.provide(services)),
+);
+
+const decodeMessage = Schema.decodeUnknownSync(OrchestrationV2ConversationMessageJson);
+const encodeMessage = Schema.encodeSync(
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
+
+it.effect("filters guest forwards at the projection query before preference extraction", () =>
+  Effect.gen(function* () {
+    yield* migration;
+    const db = yield* SqlClient.SqlClient;
+    yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
+    yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT)`;
+    yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT)`;
+    yield* db`INSERT INTO orchestration_v2_projection_threads VALUES ('team','Team',NULL,'{}')`;
+    yield* db`INSERT INTO orchestration_v2_projection_runs VALUES ('run','completed')`;
+    const at = "1970-01-01T00:00:00.000Z";
+    yield* db`INSERT INTO vibeboss_taste_state VALUES (1,${at},1)`;
+    for (const id of ["owner", "forwarded"]) {
+      const text = "Always show a labeled button";
+      const msg = decodeMessage({
+        id,
+        threadId: "team",
+        runId: "run",
+        nodeId: null,
+        role: "user",
+        text,
+        createdBy: "user",
+        creationSource: "web",
+        attachments: [],
+        streaming: false,
+        createdAt: at,
+        updatedAt: at,
+        ...(id === "forwarded"
+          ? {
+              context: {
+                version: 1,
+                records: [],
+                guest: { guestMessageId: "guest-id", name: "Guest", text },
+              },
+            }
+          : {}),
+      });
+      yield* db`INSERT INTO orchestration_v2_projection_messages VALUES (${msg.id},${msg.threadId},${msg.runId},${msg.role},${at},${encodeMessage(msg)})`;
+    }
+    expect((yield* pendingMessages(db)).rows.map((row) => row.message_id)).toEqual(["owner"]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("records what the provider accepts on retry and undoes a dropped prompt", () =>
+  Effect.gen(function* () {
+    yield* migration;
+    const db = yield* SqlClient.SqlClient,
+      resolver = yield* SecretResolver.SecretResolver,
+      stop = yield* Deferred.make<void>();
+    const refused = yield* Store.create(db, fields);
+    const sent = yield* Store.create(db, { ...fields, want: "Use the new preference" });
+    const state = { db, resolver, stop, settings: DEFAULT_SERVER_SETTINGS, entries: [refused] };
+    const thread = ThreadId.make("thread"),
+      run = RunId.make("run"),
+      query = { threadId: thread, runIds: [run] };
+    const first = yield* Recall.forTurn(state, thread, run, fields.scene, []);
+    expect(first?.note).toContain(refused.want);
+    expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toHaveLength(0);
+    // An older server recorded its selection before the provider accepted it.
+    yield* db`INSERT INTO vibeboss_taste_runs(thread_id,run_id,matched,selected,at,latency_ms) VALUES(${thread},${run},${JSON.stringify([refused.id])},${JSON.stringify([refused.id])},'1970-01-01',1)`;
+    const accepted = yield* Recall.forTurn(
+      { ...state, entries: [sent] },
+      thread,
+      run,
+      fields.scene,
+      [],
+    );
+    expect(accepted?.note).toContain(sent.want);
+    yield* accepted!.accepted;
+    yield* accepted!.accepted;
+    expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([sent.id]);
+    expect((yield* Store.get(db, refused.id))?.weeklyHits).toHaveLength(0);
+    expect((yield* Store.get(db, sent.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 1,
+      injections: 1,
+    });
+    yield* first!.accepted;
+    expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([
+      refused.id,
+    ]);
+    expect((yield* Store.get(db, sent.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 0,
+      injections: 0,
+    });
+    yield* first!.dropped;
+    expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([sent.id]);
+    yield* accepted!.dropped;
+    expect((yield* Store.history(db, query)).runs).toHaveLength(0);
+    expect((yield* Store.get(db, sent.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 0,
+      injections: 0,
+    });
+  }).pipe(Effect.provide(services)),
 );

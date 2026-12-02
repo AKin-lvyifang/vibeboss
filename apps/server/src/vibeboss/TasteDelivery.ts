@@ -1,0 +1,96 @@
+// @effect-diagnostics nodeBuiltinImport:off - uniquely identify the accepted provider send on retry.
+import * as NodeCrypto from "node:crypto";
+import type { RunId, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import type * as SqlClient from "effect/sql/SqlClient";
+import * as Store from "./TasteStore.ts";
+
+const Ids = Schema.fromJsonString(Schema.Array(Schema.String));
+const decodeIds = Schema.decodeUnknownEffect(Ids);
+const encodeIds = Schema.encodeSync(Ids);
+type Delivery = {
+  delivery_id: string | null;
+  matched: string;
+  selected: string;
+  at: string;
+  latency_ms: number;
+};
+
+export function delivery(
+  db: SqlClient.SqlClient,
+  threadId: ThreadId,
+  runId: RunId,
+  matched: readonly string[],
+  selected: readonly string[],
+  latencyMs: number,
+) {
+  const id = NodeCrypto.randomUUID();
+  let recorded = false;
+  let previous: Delivery | undefined;
+  const count = Effect.fn("TasteDelivery.count")(function* (row: Delivery, delta: number) {
+    const sent = new Set(yield* decodeIds(row.selected));
+    for (const entryId of new Set([...(yield* decodeIds(row.matched)), ...sent])) {
+      const entry = yield* Store.get(db, entryId);
+      if (entry)
+        yield* Store.save(
+          db,
+          Store.counted(entry, Store.weekOf(row.at), {
+            tasks: delta,
+            injections: sent.has(entryId) ? delta : 0,
+          }),
+        );
+    }
+  });
+  const put = (
+    row: Delivery,
+  ) => db`INSERT INTO vibeboss_taste_runs(thread_id,run_id,matched,selected,at,latency_ms,delivered,delivery_id)
+    VALUES(${threadId},${runId},${row.matched},${row.selected},${row.at},${row.latency_ms},1,${row.delivery_id})
+    ON CONFLICT(thread_id,run_id) DO UPDATE SET matched=excluded.matched, selected=excluded.selected,
+    at=excluded.at,latency_ms=excluded.latency_ms,delivered=1,delivery_id=excluded.delivery_id`;
+  const accepted = Effect.gen(function* () {
+    if (recorded) return;
+    previous = yield* db.withTransaction(
+      Effect.gen(function* () {
+        const [old] =
+          yield* db<Delivery>`SELECT delivery_id,matched,selected,at,latency_ms FROM vibeboss_taste_runs
+        WHERE thread_id=${threadId} AND run_id=${runId} AND delivered=1`;
+        const row = {
+          delivery_id: id,
+          matched: encodeIds(matched),
+          selected: encodeIds(selected),
+          at: DateTime.formatIso(yield* DateTime.now),
+          latency_ms: latencyMs,
+        };
+        // The visible run and its statistics refer to the same accepted attempt, even on a retry.
+        if (old) yield* count(old, -1);
+        yield* put(row);
+        yield* count(row, 1);
+        return old;
+      }),
+    );
+    recorded = true;
+  }).pipe(
+    Effect.catchCause(() => Effect.logWarning("Could not record accepted taste memory delivery")),
+  );
+  const dropped = Effect.gen(function* () {
+    if (!recorded) return;
+    yield* db.withTransaction(
+      Effect.gen(function* () {
+        const [row] = yield* db<Delivery>`DELETE FROM vibeboss_taste_runs
+        WHERE thread_id=${threadId} AND run_id=${runId} AND delivery_id=${id}
+        RETURNING delivery_id,matched,selected,at,latency_ms`;
+        if (!row) return;
+        yield* count(row, -1);
+        if (previous) {
+          yield* put(previous);
+          yield* count(previous, 1);
+        }
+      }),
+    );
+  }).pipe(
+    Effect.catchCause(() => Effect.logWarning("Could not restore dropped taste memory delivery")),
+  );
+  return { accepted, dropped };
+}

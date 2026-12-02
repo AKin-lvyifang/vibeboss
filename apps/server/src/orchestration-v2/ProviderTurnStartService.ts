@@ -2521,6 +2521,7 @@ export const layer: Layer.Layer<
         });
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
+      let droppedTaste: Effect.Effect<void> | undefined;
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
@@ -2657,7 +2658,10 @@ export const layer: Layer.Layer<
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
-              if (taste) yield* taste.accepted;
+              if (taste) {
+                yield* taste.accepted;
+                droppedTaste = taste.dropped;
+              }
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(
@@ -2855,8 +2859,9 @@ export const layer: Layer.Layer<
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
         loadDroppedInlineHandoffs: () =>
           inlineDeliveryLock.withPermits(1)(
-            Effect.sync(() => {
+            Effect.gen(function* () {
               promptDroppedOnTerminal = true;
+              if (droppedTaste) yield* droppedTaste;
               return inlineDeliveredHandoffs;
             }),
           ),

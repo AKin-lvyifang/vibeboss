@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { recallQuestion } from "./TastePrompts.ts";
+import { delivery } from "./TasteDelivery.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 
@@ -42,7 +43,7 @@ function recentMessages(
 }
 type Db = SqlClient.SqlClient;
 type Resolver = SecretResolver.SecretResolver["Service"];
-type Selection = { note: string; accepted: Effect.Effect<void> };
+type Selection = { note: string; accepted: Effect.Effect<void>; dropped: Effect.Effect<void> };
 interface Active {
   db: Db;
   resolver: Resolver;
@@ -75,7 +76,6 @@ export function prepareTurn(
     ? forTurn(state, threadId, runId, task.text, recentMessages(task.messages, task.id))
     : null;
 }
-const ids = (raw: string) => JSON.parse(raw) as string[];
 const select = Effect.fn("TasteRecall.select")(function* (
   state: Active,
   threadId: ThreadId,
@@ -84,18 +84,10 @@ const select = Effect.fn("TasteRecall.select")(function* (
   recent: ReadonlyArray<string>,
 ) {
   const started = (yield* DateTime.now).epochMilliseconds,
-    db = state.db;
-  const previous = yield* db<{
-    selected: string;
-    matched: string;
-  }>`SELECT selected,matched FROM vibeboss_taste_runs WHERE thread_id=${threadId} AND run_id=${runId}`;
-  const ranked = rank(state.entries, text.slice(0, 2000));
-  const matched = previous[0]
-    ? ids(previous[0].matched)
-    : ranked.filter((x) => x.score > 0).map((x) => x.entry.id);
+    ranked = rank(state.entries, text.slice(0, 2000));
+  const matched = ranked.filter((x) => x.score > 0).map((x) => x.entry.id);
   let selected = matched.slice(0, 5);
-  if (previous[0]) selected = ids(previous[0].selected);
-  else if (state.settings.judgeModel) {
+  if (state.settings.judgeModel) {
     const candidates = ranked.slice(0, 80).map((x) => x.entry);
     const stateText = encodeJson({
       recent: recent.slice(-2).map((s) => s.slice(-400)),
@@ -124,61 +116,17 @@ const select = Effect.fn("TasteRecall.select")(function* (
   }
   const at = yield* DateTime.now;
   const latencyMs = at.epochMilliseconds - started;
-  const remember = rememberRun(
-    db,
-    threadId,
-    runId,
-    matched,
-    selected,
-    DateTime.formatIso(at),
-    latencyMs,
-  );
-  if (!previous.length) yield* remember;
-  return selection(state, threadId, runId, matched, selected, remember);
+  return selection(state, threadId, runId, matched, selected, latencyMs);
 });
-const rememberRun = (
-  db: Db,
-  threadId: ThreadId,
-  runId: RunId,
-  matched: readonly string[],
-  selected: readonly string[],
-  at: string,
-  latencyMs: number,
-) =>
-  db`INSERT OR IGNORE INTO vibeboss_taste_runs(thread_id,run_id,matched,selected,at,latency_ms) VALUES(${threadId},${runId},${encodeJson(matched)},${encodeJson(selected)},${at},${latencyMs})`;
 function selection(
   state: Active,
   threadId: ThreadId,
   runId: RunId,
   matched: readonly string[],
   selected: readonly string[],
-  remember: ReturnType<typeof rememberRun>,
+  latencyMs: number,
 ) {
   const entries = selected.flatMap((id) => state.entries.find((e) => e.id === id) ?? []);
-  const db = state.db;
-  const accepted = db
-    .withTransaction(
-      Effect.gen(function* () {
-        if (yield* Deferred.isDone(state.stop)) return;
-        yield* remember;
-        const changed = yield* db<{
-          at: string;
-        }>`UPDATE vibeboss_taste_runs SET delivered=1 WHERE thread_id=${threadId} AND run_id=${runId} AND delivered=0 RETURNING at`;
-        if (!changed[0]) return;
-        for (const id of new Set([...matched, ...entries.map((e) => e.id)])) {
-          const entry = yield* Store.get(db, id);
-          if (entry)
-            yield* Store.save(
-              db,
-              Store.counted(entry, Store.weekOf(changed[0].at), {
-                tasks: 1,
-                injections: entries.some((e) => e.id === id) ? 1 : 0,
-              }),
-            );
-        }
-      }),
-    )
-    .pipe(Effect.raceFirst(Deferred.await(state.stop)), Effect.ignore);
   return {
     note: entries.length
       ? "## 审美记忆（本轮相关）\n" +
@@ -189,7 +137,14 @@ function selection(
           )
           .join("\n")
       : "",
-    accepted,
+    ...delivery(
+      state.db,
+      threadId,
+      runId,
+      matched,
+      entries.map((e) => e.id),
+      latencyMs,
+    ),
   } satisfies Selection;
 }
 import { SecretResolver as SecretResolverTag } from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -203,28 +158,14 @@ export function forTurn(
   return select(state, threadId, runId, text, recent).pipe(
     Effect.timeoutOrElse({
       duration: "1500 millis",
-      orElse: Effect.fn("TasteRecall.fallback")(function* () {
-        const matched = rank(state.entries, text.slice(0, 2000))
-            .filter((r) => r.score > 0)
-            .map((r) => r.entry.id),
-          selected = matched.slice(0, 5);
-        return selection(
-          state,
-          threadId,
-          runId,
-          matched,
-          selected,
-          rememberRun(
-            state.db,
-            threadId,
-            runId,
-            matched,
-            selected,
-            DateTime.formatIso(yield* DateTime.now),
-            1500,
-          ),
-        );
-      }),
+      orElse: () =>
+        Effect.sync(() => {
+          const matched = rank(state.entries, text.slice(0, 2000))
+              .filter((r) => r.score > 0)
+              .map((r) => r.entry.id),
+            selected = matched.slice(0, 5);
+          return selection(state, threadId, runId, matched, selected, 1500);
+        }),
     }),
     Effect.raceFirst(Deferred.await(state.stop).pipe(Effect.as(null))),
     Effect.orElseSucceed(() => null),

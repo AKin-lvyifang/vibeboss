@@ -16,7 +16,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Config from "../../../config.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Providers from "../../../provider/ProviderRegistry.ts";
-import { DraftFields } from "../../../vibeboss/RulesGuide.ts";
+import { DraftFields, Proposed } from "../../../vibeboss/RulesGuide.ts";
 import * as Invocation from "../../McpInvocationContext.ts";
 const base = {
   failure: OrchestratorMcpFailure,
@@ -40,7 +40,8 @@ const read = Tool.make("vibeboss_rules_read", {
     leadRules: Schema.String,
     members: Schema.Array(VibeBossMember),
     personalSummary: Schema.String,
-    providers: Schema.Array(
+    memberCount: Schema.Number,
+    detectedProviders: Schema.Array(
       Schema.Struct({ id: Schema.String, models: Schema.Array(Schema.String) }),
     ),
     instructions: Schema.String,
@@ -48,12 +49,12 @@ const read = Tool.make("vibeboss_rules_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
-const draft = Tool.make("vibeboss_rules_draft", {
+const propose = Tool.make("vibeboss_rules_propose", {
   ...base,
   description:
-    "Prepare the current guide's draft. Show the returned preview verbatim and wait for confirmation.",
+    "Display the proposed team and rules in a draft card. Wait for explicit user confirmation before applying the draft.",
   parameters: DraftFields,
-  success: Schema.Struct({ preview: Schema.String }),
+  success: Proposed,
 })
   .annotate(Tool.Readonly, false)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
@@ -61,6 +62,7 @@ const write = Tool.make("vibeboss_rules_write", {
   ...base,
   description:
     "Apply the last displayed draft in this guide after the user explicitly confirms it with 就这样.",
+  parameters: Schema.Struct({ draftId: Schema.NonEmptyString }),
   success: RulesSaved,
 })
   .annotate(Tool.Readonly, false)
@@ -115,4 +117,4 @@ const update = Tool.make("taste_memory_update", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
-export const TasteToolkit = Toolkit.make(read, draft, write, history, restore, search, update);
+export const TasteToolkit = Toolkit.make(read, propose, write, history, restore, search, update);

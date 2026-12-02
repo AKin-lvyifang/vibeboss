@@ -7,7 +7,7 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   type ServerProvider,
-  type VibeBossConfig,
+  type VibeBossSaveConfigInput,
   VibeBossError,
   type VibeBossPersonalMemoryLogEntry,
   VibeBossPersonalMemoryLogEntry as LogEntrySchema,
@@ -18,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { serialized } from "./RulesVersions.ts";
+import { configVersion, serialized } from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -430,10 +430,27 @@ const commit = Effect.fn("PersonalMemory.commit")(function* (
 
 /** The Rules page's save: logs a hand edit of personal memory as the user's. */
 export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(function* (
-  config: VibeBossConfig,
+  { patch, expectedVersion }: VibeBossSaveConfigInput,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const before = (yield* VibeBoss.readConfig()).sharedRules ?? "";
+  const current = yield* VibeBoss.readConfig();
+  if (configVersion(current) !== expectedVersion) {
+    return yield* new VibeBossError({
+      code: "config_conflict",
+      detail: "配置已更新，请重新读取后保存。",
+    });
+  }
+  const { sharedRules, reviewModel, memoryApi, memoryAutoTidy, ...required } = patch;
+  const config = {
+    ...current,
+    ...required,
+    sharedRules: sharedRules === null ? undefined : (sharedRules ?? current.sharedRules),
+    reviewModel: reviewModel === null ? undefined : (reviewModel ?? current.reviewModel),
+    memoryApi: memoryApi === null ? undefined : (memoryApi ?? current.memoryApi),
+    memoryAutoTidy:
+      memoryAutoTidy === null ? undefined : (memoryAutoTidy ?? current.memoryAutoTidy),
+  };
+  const before = current.sharedRules ?? "";
   const state: VibeBossState = yield* VibeBoss.saveConfig(config, providers);
   yield* logChange(before, config.sharedRules ?? "", { author: "user", source: "" });
   return state;

@@ -37,31 +37,32 @@ const lead = Effect.gen(function* () {
 export const layer = Access.toLayer(TasteToolkit, {
   vibeboss_rules_read: Access.readsAsCaller(() =>
     Effect.gen(function* () {
-      yield* lead;
-      const cfg = yield* Rules.readConfig(),
+      const cfg = yield* Guide.read((yield* lead).id),
         providers = yield* (yield* Providers.ProviderRegistry).getProviders;
       return {
         ...Versions.fields(cfg),
         version: Versions.version(cfg),
         personalSummary: (cfg.sharedRules ?? "").slice(0, 2000),
         instructions: GUIDE_INSTRUCTIONS,
-        providers: providers
-          .filter((p) => p.enabled)
+        memberCount: cfg.members.length,
+        detectedProviders: providers
+          .filter((p) => p.enabled && p.installed)
           .map((p) => ({ id: p.instanceId, models: p.models.map((m) => m.slug) })),
       };
     }).pipe(Effect.mapError(translate)),
   ),
-  vibeboss_rules_draft: Access.actsAsCaller((i) =>
+  vibeboss_rules_propose: Access.actsAsCaller((i) =>
     Effect.gen(function* () {
-      return yield* Guide.draft((yield* lead).id, i);
+      return yield* Guide.propose((yield* lead).id, i);
     }).pipe(Effect.mapError(translate)),
   ),
-  vibeboss_rules_write: Access.actsAsCaller(() =>
+  vibeboss_rules_write: Access.actsAsCaller(({ draftId }) =>
     Effect.gen(function* () {
       const shell = yield* lead,
         p = yield* (yield* Threads.ThreadManagementService).getThreadProjection(shell.id);
       return yield* Guide.write(
         shell.id,
+        draftId,
         p.messages,
         yield* (yield* Providers.ProviderRegistry).getProviders,
       );
@@ -86,6 +87,7 @@ export const layer = Access.toLayer(TasteToolkit, {
         msg.scheduledTaskId ||
         msg.senderThreadId ||
         msg.linkedSender ||
+        msg.context?.guest ||
         !/^(?:请|帮我)?(?:恢复|还原|回到)(?:到)?上一版(?:主控)?(?:规则)?[。！!\s]*$/.test(
           msg.text.trim(),
         )

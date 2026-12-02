@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { NodeId, ThreadId } from "@t3tools/contracts";
+import { CommandId, NodeId, ThreadId } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import migration from "../persistence/Migrations/126_VibeBossTaste.ts";
+import * as DemoDelegation from "./DemoDelegation.ts";
 import * as Slots from "./DemoSlots.ts";
 import { settle } from "./DemoWorker.ts";
 it.effect(
@@ -72,3 +73,35 @@ it("hands back the actual percent-encoded task ID in a local member's filename",
   );
   expect(Slots.outputFile("../outside")).toMatch(/^\.vibeboss\/demo-out\/[0-9a-f]{64}\.html$/);
 });
+
+it.effect("releases a failed design reservation only when dispatch did not commit", () =>
+  Effect.gen(function* () {
+    yield* migration;
+    const db = yield* SqlClient.SqlClient;
+    const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const prepare = yield* DemoDelegation.make;
+    const demo = yield* prepare({
+      root,
+      parentId: ThreadId.make("parent"),
+      commandId: CommandId.make("cmd"),
+      providers: [],
+      instanceId: "codex",
+    });
+    const rows = db<{ task_id: string }>`SELECT task_id FROM vibeboss_demo_reservations`;
+    const [bound] = yield* rows;
+    expect(demo.instructions).toContain(Slots.outputFile(bound!.task_id, (yield* Path.Path).sep));
+    expect(demo.receipt({ taskId: bound!.task_id })).toEqual({
+      taskId: bound!.task_id,
+      demo: "reserved",
+    });
+    yield* demo.onFailure(Effect.succeed(true));
+    expect(yield* rows).toHaveLength(1);
+    yield* demo.onFailure(Effect.succeed(false));
+    expect(yield* rows).toHaveLength(0);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.merge(NodeServices.layer, NodeSqliteClient.layer({ filename: ":memory:" })),
+    ),
+  ),
+);
