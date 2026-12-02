@@ -1,0 +1,48 @@
+# VibeBoss: 研发记录只留本机，PR 不能新增或修改它们。路径清单和 .vite-hooks/pre-push 保持一致。
+name: VibeBoss 研发记录检查
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    name: 研发记录检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 检查 PR 里的文件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          bad=$(gh api "repos/$REPO/pulls/$PR/files" --paginate \
+            --jq '.[] | select(.status != "removed") | .filename' \
+            | grep -E '^(docs/更新/|docs/claude建议/|\.vibeboss-memory/|\.codex-memory/)' || true)
+          if [ -z "$bad" ]; then
+            echo "没有只留本机的研发记录。"
+            exit 0
+          fi
+          while IFS= read -r f; do echo "::error file=$f::研发记录只留在你自己电脑上，不能放进 PR / Private notes must stay local"; done <<< "$bad"
+          {
+            echo "## 这个 PR 带上了只留本机的研发记录"
+            echo
+            echo "下面这些文件是研发过程记录，只能留在你自己电脑上，不能放进 PR："
+            echo
+            echo "$bad" | sed 's/^/- `/; s/$/`/'
+            echo
+            echo "在你的分支上运行下面几行，再推送一次，这个检查就会通过（文件仍留在你电脑上）："
+            echo
+            echo '```bash'
+            echo 'git rm -r --cached --ignore-unmatch docs/更新 docs/claude建议 .vibeboss-memory .codex-memory'
+            echo 'git commit -m "chore: 去掉只留本机的研发记录"'
+            echo 'git push'
+            echo '```'
+            echo
+            echo "This PR includes private development notes (paths above). Run the commands above on your branch and push again; the files stay on your machine."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

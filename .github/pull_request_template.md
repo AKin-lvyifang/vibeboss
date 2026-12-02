@@ -1,4 +1,10 @@
 <!--
+VibeBoss：研发记录（docs/更新、docs/claude建议、.vibeboss-memory、.codex-memory）只留在你自己电脑上，不要放进 PR。
+PR 会自动检查，带上了会显示红叉，检查结果里有删除步骤，照着运行再推送一次即可。
+Private notes in those folders stay on your machine; the PR check shows how to remove them.
+-->
+
+<!--
 Read CONTRIBUTING.md before opening a PR. Review capacity is limited, and meeting
 the requirements does not guarantee review or merging. Solve one underlying problem.
 The same requirements apply to drafts. Draft status does not defer triage or closure.

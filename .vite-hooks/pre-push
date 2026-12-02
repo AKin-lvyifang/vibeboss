@@ -1,0 +1,17 @@
+# VibeBoss：研发记录（docs/更新、docs/claude建议、.vibeboss-memory、.codex-memory）只留本机，推送前拦住新增或修改它们的提交。
+# 路径清单和 .github/workflows/vibeboss-private-files.yml 保持一致。
+zero=0000000000000000000000000000000000000000
+bad=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$local_sha" = "$zero" ]; then continue; fi
+  for commit in $(git rev-list "$local_sha" --not --remotes); do
+    files=$(git diff-tree --no-commit-id --name-only -r -m --diff-filter=AM "$commit" -- docs/更新 docs/claude建议 .vibeboss-memory .codex-memory)
+    if [ -n "$files" ]; then
+      bad="$bad  $(git log -1 --format='%h %s' "$commit")\n"
+    fi
+  done
+done
+if [ -n "$bad" ]; then
+  printf "推送被拦下：下面的提交改了只留本机的研发记录（docs/更新、docs/claude建议、.vibeboss-memory、.codex-memory）。\n%b先把这些改动从提交里去掉再推。\n" "$bad" >&2
+  exit 1
+fi
