@@ -130,6 +130,7 @@ import {
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { UserMessageRow } from "./TimelineUserMessageRow";
+import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
 import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
 import {
   AssistantTimelineRow,
@@ -1708,6 +1709,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "html-render" ||
                   row.kind === "sent-message" ||
                   row.kind === "mcp-app" ||
+                  row.kind === "vibeboss-rules" ||
                   row.kind === "viewed-images"
                 ? "pb-2"
                 : "pb-4",
@@ -1760,6 +1762,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
+      {row.kind === "vibeboss-rules" ? <RulesGuideTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}

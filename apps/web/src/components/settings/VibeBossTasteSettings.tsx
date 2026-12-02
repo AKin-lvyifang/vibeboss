@@ -61,6 +61,8 @@ interface Draft {
   readonly baseUrl: string;
   readonly systemOneModel: string;
   readonly key: string | SecretReference;
+  /** Remove the saved key on save; an empty field otherwise keeps it. */
+  readonly clearKey: boolean;
   readonly generatorId: string;
   readonly generatorModel: string;
 }
@@ -71,6 +73,7 @@ function draftOf(saved: JudgeModel | null): Draft {
     baseUrl: saved?.protocol === "systemone" ? saved.baseUrl : SYSTEMONE_DEFAULTS.baseUrl,
     systemOneModel: saved?.protocol === "systemone" ? saved.model : SYSTEMONE_DEFAULTS.model,
     key: saved?.protocol === "systemone" && isSecretReference(saved.apiKey) ? saved.apiKey : "",
+    clearKey: false,
     generatorId: saved?.protocol === "openaiCompatible" ? saved.generatorId : "",
     generatorModel: saved?.protocol === "openaiCompatible" ? saved.model : "",
   };
@@ -126,10 +129,14 @@ export function JudgeModelSettings({
     [ProviderInstanceId, (typeof settings.textGenerators)[ProviderInstanceId]]
   >;
 
-  // A saved literal key arrives redacted; sending the marker back keeps it.
+  // A saved literal key arrives redacted: sending the marker back keeps it, an empty one clears it.
   const storedKey =
     saved?.protocol === "systemone" && typeof saved.apiKey === "string" ? saved.apiKey : "";
-  const apiKey = typeof draft.key === "string" ? draft.key.trim() || storedKey : draft.key;
+  const apiKey = draft.clearKey
+    ? ""
+    : typeof draft.key === "string"
+      ? draft.key.trim() || storedKey
+      : draft.key;
   const next: Option.Option<JudgeModel | null> =
     draft.protocol === "off"
       ? Option.some(null)
@@ -157,7 +164,7 @@ export function JudgeModelSettings({
     if (!canSave) return;
     updateSettings(
       { judgeModel: next.value },
-      { onSaved: () => setDraft((current) => ({ ...current, key: "" })) },
+      { onSaved: () => setDraft((current) => ({ ...current, key: "", clearKey: false })) },
     );
   };
 
@@ -232,18 +239,34 @@ export function JudgeModelSettings({
           )}
           {field(
             gt`API Key`,
-            <SecretSourceInput
-              size="sm"
-              aria-label={gt`API Key`}
-              placeholder={gt`Enter API Key`}
-              disabled={readOnly}
-              value={draft.key}
-              configured={storedKey !== ""}
-              sources={secretSources}
-              onChange={(event) => set({ key: event.target.value })}
-              onSecretChange={(secret) => set({ key: secret ?? "" })}
-              onValidityChange={setKeyValid}
-            />,
+            <div className="flex items-center gap-2">
+              <SecretSourceInput
+                size="sm"
+                aria-label={gt`API Key`}
+                placeholder={draft.clearKey ? gt`Cleared when you save` : gt`Enter API Key`}
+                disabled={readOnly}
+                value={draft.key}
+                configured={storedKey !== "" && !draft.clearKey}
+                sources={secretSources}
+                onChange={(event) => set({ key: event.target.value, clearKey: false })}
+                onSecretChange={(secret) => set({ key: secret ?? "", clearKey: false })}
+                onValidityChange={setKeyValid}
+              />
+              {storedKey !== "" ? (
+                <Button
+                  size="sm"
+                  variant={draft.clearKey ? "ghost" : "ghost-destructive"}
+                  disabled={readOnly}
+                  onClick={() => set({ key: "", clearKey: !draft.clearKey })}
+                >
+                  {draft.clearKey ? (
+                    <T context="undo clearing the saved API key">Keep</T>
+                  ) : (
+                    <T context="remove the saved API key">Clear</T>
+                  )}
+                </Button>
+              ) : null}
+            </div>,
           )}
         </>
       ) : null}

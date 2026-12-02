@@ -19525,12 +19525,15 @@
   "1741d88fbe3a1fe2": "Enter the endpoint",
   "7264ae31c598a38d": "Enter the model name",
   "cf89c6df711fce6a": "API Key",
+  "661e9a7ba90b752d": "Cleared when you save",
   "29246c1dc796d699": "Enter API Key",
   "7949e3e9b0d3ddc1": "Text generator",
   "61dc6cf43d68ef00": "Choose a text generator",
   "186228412d569286": ["Connected · ", ["latency"], " ms"],
   "b0e8e13b75d37065": "Off",
   "d81ec5649b565453": "OpenAI compatible",
+  "7625a9e3681d9bf4": "Keep",
+  "6dc8313f92fba2f4": "Clear",
   "ea0566f852f9a81d": "Add a text generator below first.",
   "d6feeda8ce006eb3": "Testing connection…",
   "5dd09ffd83fc623c": "Save to test the connection.",
@@ -21121,6 +21124,7 @@
   "1908d71f8751f132": ["Connect Lark MCP to ", ["agent"]],
   "3620aa63641e1b5a": "MCP address",
   "a60371dda7e2dcf3": "Create a remote MCP server in Lark, then paste its address here.",
+  "33b15ac544e76ba2": "In chats and delegations",
   "8bf8edb524c655a6": [["count"], " in total"],
   "871a23ac9044dbae": "Rule",
   "b045481705f79180": "Drawing the workflow from your lead rules…",
@@ -21271,6 +21275,26 @@
   "5824e34dce76a8ab": "Applied to the rules below. They reach each agent's rule file when you sync.",
   "e3f9be42a6c38f54": "Nothing to fix",
   "6ac9a6958a3df33a": "Keep as is",
+  "75a134678456cd41": [
+    "Detected ",
+    ["names"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 member now",
+        "other": [["count"], " members now"]
+      }
+    ]
+  ],
+  "0cdf57a16c873f7c": "These rule files are not synced yet:",
+  "290019d37d9198df": "Retry sync",
+  "a94f4f487f873c7c": "Draft",
+  "77778bad196b035f": "Members",
+  "912669c2c9a28a06": "Members and lead rules written, workflow updated.",
+  "540da41f95e26f6d": "Members and lead rules restored.",
+  "6502c22714ab1cb0": "Take a look",
   "cb25d3495d67db89": ["Project memory of ", ["project"]],
   "a3c02fbd808c4288": [
     "Project memory of ",

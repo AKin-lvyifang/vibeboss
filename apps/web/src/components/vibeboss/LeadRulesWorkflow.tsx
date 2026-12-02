@@ -120,6 +120,16 @@ function layoutWorkflow(graph: Graph) {
   };
 }
 
+/** The server adds the taste memory node and its edge without words, so the app names them. */
+function useGraphWords() {
+  const gt = useGT();
+  return {
+    title: (node: GraphNode) => (node.kind === "memory" ? gt`Taste memory` : node.title),
+    edgeLabel: (edge: Graph["edges"][number], from: GraphNode) =>
+      from.kind === "memory" ? gt`In chats and delegations` : edge.label,
+  };
+}
+
 /** The path, and the point on it where the edge's label sits. */
 function edgeGeometry(from: Placed, to: Placed, looping: boolean) {
   const y1 = from.y + NODE_H / 2;
@@ -156,6 +166,7 @@ function WorkflowDiagram(props: {
   readonly selectedId: string | null;
   readonly onSelect: (id: string) => void;
 }) {
+  const words = useGraphWords();
   const { placed, lanes, back, width, height } = layoutWorkflow(props.graph);
   const byId = new Map(placed.map((item) => [item.node.id, item]));
   const selected = props.selectedId;
@@ -249,14 +260,14 @@ function WorkflowDiagram(props: {
                 );
               })}
             </svg>
-            {edges.map(({ edge, label }) =>
-              edge.label ? (
+            {edges.map(({ edge, from, label }) =>
+              words.edgeLabel(edge, from.node) ? (
                 <span
                   key={`${edge.from}>${edge.to}:label`}
                   className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded bg-background px-1 text-muted-foreground text-xs"
                   style={{ left: label.x, top: label.y }}
                 >
-                  {edge.label}
+                  {words.edgeLabel(edge, from.node)}
                 </span>
               ) : null,
             )}
@@ -277,7 +288,7 @@ function WorkflowDiagram(props: {
                 >
                   <Icon className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-sm">{node.title}</span>
+                    <span className="block truncate font-medium text-sm">{words.title(node)}</span>
                     {subtitle ? (
                       <span className="block truncate text-muted-foreground text-xs">
                         {subtitle}
@@ -399,13 +410,14 @@ export function WorkflowNodeAside(props: {
   readonly onEditRules: () => void;
 }) {
   const gt = useGT();
+  const words = useGraphWords();
   const workflow = useRulesWorkflow(props.environmentId);
   const node = workflow.data?.graph?.nodes.find((item) => item.id === props.nodeId);
   if (!node) return null;
   const lane = workflow.data?.graph?.lanes.find((item) => item.id === node.lane);
   return (
     <VibeBossAside
-      title={node.title}
+      title={words.title(node)}
       onClose={props.onClose}
       footer={
         <Button size="sm" variant="outline" onClick={props.onEditRules}>
@@ -415,7 +427,7 @@ export function WorkflowNodeAside(props: {
     >
       {lane ? <p className="text-muted-foreground text-sm">{lane.title}</p> : null}
       <AsideField label={gt`Rule`}>
-        <p className="whitespace-pre-wrap text-sm leading-6">{node.note ?? node.title}</p>
+        <p className="whitespace-pre-wrap text-sm leading-6">{node.note ?? words.title(node)}</p>
       </AsideField>
     </VibeBossAside>
   );

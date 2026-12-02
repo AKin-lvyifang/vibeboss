@@ -34,6 +34,7 @@ import { applyRuleSuggestion } from "../../vibebossRuleEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
 import { PersonalMemoryCard } from "./PersonalMemoryCard";
+import { PendingSyncNotice } from "./RulesGuideCards";
 import { RuleCheckButton } from "./RuleCheckButton";
 import { RuleReviewPanel } from "./RuleReviewPanel";
 import { RolesSection, invalidMemberName } from "./RolesSection";
@@ -127,7 +128,8 @@ function LeadRulesCard(props: {
   readonly onViewChange: (view: "text" | "workflow") => void;
   readonly selectedNode: string | null;
   readonly onSelectNode: (id: string | null) => void;
-  readonly onRestored: () => void;
+  /** `synced` is false when some rule files still wait for a retry. */
+  readonly onRestored: (synced: boolean) => void;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -148,19 +150,22 @@ function LeadRulesCard(props: {
   };
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Kept until a guide opens, so retrying after a lost answer reuses the thread it started.
+  const [guideRequestId, setGuideRequestId] = useState<CommandId | null>(null);
+  const [unsynced, setUnsynced] = useState<ReadonlyArray<string> | null>(null);
   const previous =
     [...(history.data?.versions ?? [])].toSorted((a, b) => b.at.localeCompare(a.at))[0] ?? null;
   const empty = config.leadRules.trim() === "" && !writing;
 
   const guide = async () => {
     if (environmentId === null || busy) return;
+    const requestId = guideRequestId ?? CommandId.make(randomUUID());
+    setGuideRequestId(requestId);
     setBusy(true);
-    const result = await startGuide({
-      environmentId,
-      input: { requestId: CommandId.make(randomUUID()) },
-    });
+    const result = await startGuide({ environmentId, input: { requestId } });
     setBusy(false);
     if (result._tag !== "Success") return;
+    setGuideRequestId(null);
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams({ environmentId, threadId: result.value.threadId }),
@@ -176,7 +181,9 @@ function LeadRulesCard(props: {
     });
     setBusy(false);
     history.refresh();
-    if (result._tag === "Success") props.onRestored();
+    if (result._tag !== "Success") return;
+    setUnsynced(result.value.pendingFiles.length > 0 ? result.value.pendingFiles : null);
+    props.onRestored(result.value.pendingFiles.length === 0);
   };
 
   const guideButton = (
@@ -245,6 +252,15 @@ function LeadRulesCard(props: {
           </Menu>
         ) : null}
       </div>
+      {unsynced !== null && environmentId !== null ? (
+        <div className="border-b px-4 py-3">
+          <PendingSyncNotice
+            key={unsynced.join("\n")}
+            environmentId={environmentId}
+            files={unsynced}
+          />
+        </div>
+      ) : null}
       {view === "workflow" ? (
         environmentId === null ? null : (
           <LeadRulesWorkflow
@@ -626,14 +642,16 @@ export function RolesRulesPage() {
                 onViewChange={setLeadView}
                 selectedNode={aside?.kind === "node" ? aside.id : null}
                 onSelectNode={(id) => setAside(id === null ? null : { kind: "node", id })}
-                onRestored={() => {
+                onRestored={(synced) => {
                   setDraft(null);
                   refresh();
                   rulesWorkflow.refresh();
-                  toastManager.add({
-                    type: "success",
-                    title: gt`Members and lead rules restored.`,
-                  });
+                  if (synced) {
+                    toastManager.add({
+                      type: "success",
+                      title: gt`Members and lead rules restored.`,
+                    });
+                  }
                 }}
               />
             ) : file ? (
