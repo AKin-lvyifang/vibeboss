@@ -9,8 +9,9 @@ import {
   UserRoundIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { vibeBossEnvironment } from "../../state/vibeboss";
@@ -23,11 +24,11 @@ type GraphNode = Graph["nodes"][number];
 type NodeKind = GraphNode["kind"];
 
 const POLL_MS = 2000;
-const NODE_W = 168;
+const NODE_W = 160;
 const NODE_H = 52;
-const COL_W = 212;
+const COL_W = 196;
 const ROW_H = 72;
-const LANE_LABEL_W = 104;
+const LANE_LABEL_W = 80;
 const PAD = 16;
 
 const KIND_ICON: Record<NodeKind, LucideIcon> = {
@@ -118,23 +119,35 @@ function layoutWorkflow(graph: Graph) {
   };
 }
 
-function edgePath(from: Placed, to: Placed, looping: boolean) {
+/** The path, and the point on it where the edge's label sits. */
+function edgeGeometry(from: Placed, to: Placed, looping: boolean) {
   const y1 = from.y + NODE_H / 2;
   const y2 = to.y + NODE_H / 2;
   if (looping) {
     const x1 = from.x + NODE_W / 2;
     const x2 = to.x + NODE_W / 2;
     const bottom = Math.max(from.y, to.y) + NODE_H + 14;
-    return `M ${x1} ${from.y + NODE_H} L ${x1} ${bottom} L ${x2} ${bottom} L ${x2} ${to.y + NODE_H}`;
+    return {
+      d: `M ${x1} ${from.y + NODE_H} L ${x1} ${bottom} L ${x2} ${bottom} L ${x2} ${to.y + NODE_H}`,
+      label: { x: (x1 + x2) / 2, y: bottom },
+    };
   }
   const x1 = from.x + NODE_W;
   const x2 = to.x;
-  if (Math.abs(y1 - y2) < 1) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  if (Math.abs(y1 - y2) < 1) {
+    return { d: `M ${x1} ${y1} L ${x2} ${y2}`, label: { x: (x1 + x2) / 2, y: y1 } };
+  }
   const mx = Math.round(x2 - (COL_W - NODE_W) / 2);
   const r = Math.min(8, Math.abs(y2 - y1) / 2);
   const dy = y2 > y1 ? 1 : -1;
-  return `M ${x1} ${y1} L ${mx - r} ${y1} Q ${mx} ${y1} ${mx} ${y1 + dy * r} L ${mx} ${y2 - dy * r} Q ${mx} ${y2} ${mx + r} ${y2} L ${x2} ${y2}`;
+  return {
+    d: `M ${x1} ${y1} L ${mx - r} ${y1} Q ${mx} ${y1} ${mx} ${y1 + dy * r} L ${mx} ${y2 - dy * r} Q ${mx} ${y2} ${mx + r} ${y2} L ${x2} ${y2}`,
+    label: { x: mx, y: (y1 + y2) / 2 },
+  };
 }
+
+/** Shrinks the chart to the card's width, down to this; narrower than that, the card scrolls. */
+const MIN_SCALE = 0.5;
 
 function WorkflowDiagram(props: {
   readonly graph: Graph;
@@ -145,80 +158,118 @@ function WorkflowDiagram(props: {
   const { placed, lanes, back, width, height } = layoutWorkflow(props.graph);
   const byId = new Map(placed.map((item) => [item.node.id, item]));
   const selected = props.selectedId;
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the chart scales to whatever width the card has, which changes when the side panel opens
+  useEffect(() => {
+    const element = frameRef.current;
+    if (!element) return;
+    return observeResize(element, (entries) => {
+      const rect = entries.at(-1)?.contentRect;
+      if (rect) setAvailable(rect.width);
+    });
+  }, []);
+  const scale = available === null ? 1 : Math.max(MIN_SCALE, Math.min(1, available / width));
+  const edges = props.graph.edges.flatMap((edge) => {
+    const from = byId.get(edge.from);
+    const to = byId.get(edge.to);
+    if (!from || !to) return [];
+    const looping = back.has(`${edge.from}>${edge.to}`);
+    return [{ edge, from, looping, ...edgeGeometry(from, to, looping) }];
+  });
   return (
-    <div className="overflow-x-auto">
-      <div className="relative" style={{ width, height }}>
-        {lanes.map((lane, i) => (
-          <div
-            key={lane.id || "default"}
-            className={cn("absolute inset-x-0 flex", i > 0 && "border-t border-dashed")}
-            style={{ top: lane.y, height: lane.height }}
-          >
-            <div className="flex w-26 items-center px-3 text-muted-foreground text-xs">
-              <span className="line-clamp-3">{lane.title}</span>
-            </div>
-          </div>
-        ))}
-        <svg aria-hidden className="absolute inset-0" width={width} height={height}>
-          <defs>
-            <marker id="wf-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-              <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-muted-foreground/60" />
-            </marker>
-            <marker
-              id="wf-arrow-active"
-              markerWidth="6"
-              markerHeight="6"
-              refX="5"
-              refY="3"
-              orient="auto"
+    <div ref={frameRef} className="overflow-x-auto">
+      <div style={{ width: width * scale, height: height * scale }}>
+        <div
+          className="relative origin-top-left"
+          style={{ width, height, transform: scale === 1 ? undefined : `scale(${scale})` }}
+        >
+          {lanes.map((lane, i) => (
+            <div
+              key={lane.id || "default"}
+              className={cn("absolute inset-x-0 flex", i > 0 && "border-t border-dashed")}
+              style={{ top: lane.y, height: lane.height }}
             >
-              <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-primary" />
-            </marker>
-          </defs>
-          {props.graph.edges.map((edge) => {
-            const from = byId.get(edge.from);
-            const to = byId.get(edge.to);
-            if (!from || !to) return null;
-            const looping = back.has(`${edge.from}>${edge.to}`);
-            const active = selected !== null && (edge.from === selected || edge.to === selected);
+              <div className="flex w-20 items-center px-3 text-muted-foreground text-xs">
+                <span className="line-clamp-3">{lane.title}</span>
+              </div>
+            </div>
+          ))}
+          <svg aria-hidden className="absolute inset-0" width={width} height={height}>
+            <defs>
+              <marker
+                id="wf-arrow"
+                markerWidth="6"
+                markerHeight="6"
+                refX="5"
+                refY="3"
+                orient="auto"
+              >
+                <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-muted-foreground/60" />
+              </marker>
+              <marker
+                id="wf-arrow-active"
+                markerWidth="6"
+                markerHeight="6"
+                refX="5"
+                refY="3"
+                orient="auto"
+              >
+                <path d="M 0 0.5 L 5 3 L 0 5.5 z" className="fill-primary" />
+              </marker>
+            </defs>
+            {edges.map(({ edge, from, looping, d }) => {
+              const active = selected !== null && (edge.from === selected || edge.to === selected);
+              return (
+                <path
+                  key={`${edge.from}>${edge.to}`}
+                  d={d}
+                  fill="none"
+                  strokeWidth={1.25}
+                  strokeDasharray={looping || from.node.kind === "memory" ? "4 3" : undefined}
+                  markerEnd={`url(#${active ? "wf-arrow-active" : "wf-arrow"})`}
+                  className={active ? "stroke-primary" : "stroke-muted-foreground/50"}
+                />
+              );
+            })}
+          </svg>
+          {edges.map(({ edge, label }) =>
+            edge.label ? (
+              <span
+                key={`${edge.from}>${edge.to}:label`}
+                className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded bg-background px-1 text-muted-foreground text-xs"
+                style={{ left: label.x, top: label.y }}
+              >
+                {edge.label}
+              </span>
+            ) : null,
+          )}
+          {placed.map(({ node, x, y }) => {
+            const Icon = KIND_ICON[node.kind];
+            const subtitle = props.subtitle(node);
             return (
-              <path
-                key={`${edge.from}>${edge.to}`}
-                d={edgePath(from, to, looping)}
-                fill="none"
-                strokeWidth={1.25}
-                strokeDasharray={looping || from.node.kind === "memory" ? "4 3" : undefined}
-                markerEnd={`url(#${active ? "wf-arrow-active" : "wf-arrow"})`}
-                className={active ? "stroke-primary" : "stroke-muted-foreground/50"}
-              />
+              <button
+                key={node.id}
+                type="button"
+                onClick={() => props.onSelect(node.id)}
+                className={cn(
+                  "absolute flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 text-left shadow-xs/5 hover:border-primary/60",
+                  node.kind === "memory" && "border-dashed",
+                  selected === node.id && "border-primary ring-2 ring-primary/20",
+                )}
+                style={{ left: x, top: y, width: NODE_W, height: NODE_H }}
+              >
+                <Icon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-xs">{node.title}</span>
+                  {subtitle ? (
+                    <span className="block truncate text-muted-foreground text-xs">{subtitle}</span>
+                  ) : null}
+                </span>
+              </button>
             );
           })}
-        </svg>
-        {placed.map(({ node, x, y }) => {
-          const Icon = KIND_ICON[node.kind];
-          const subtitle = props.subtitle(node);
-          return (
-            <button
-              key={node.id}
-              type="button"
-              onClick={() => props.onSelect(node.id)}
-              className={cn(
-                "absolute flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 text-left shadow-xs/5 hover:border-primary/60",
-                node.kind === "memory" && "border-dashed",
-                selected === node.id && "border-primary ring-2 ring-primary/20",
-              )}
-              style={{ left: x, top: y, width: NODE_W, height: NODE_H }}
-            >
-              <Icon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-xs">{node.title}</span>
-                {subtitle ? (
-                  <span className="block truncate text-muted-foreground text-xs">{subtitle}</span>
-                ) : null}
-              </span>
-            </button>
-          );
-        })}
+        </div>
       </div>
     </div>
   );

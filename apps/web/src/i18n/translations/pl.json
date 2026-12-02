@@ -23746,6 +23746,7 @@
   "cccf871347f0bc9e": "Insert member",
   "afd36e97fd8cb88b": "No lead rules",
   "f62a13bf27b0e7f1": "Write manually",
+  "a94ec43b667e78fb": "Rules saved and synced, workflow updated.",
   "ea18a4e869d2de7d": [
     "Synced. Backed up ",
     {
@@ -23813,6 +23814,19 @@
       {
         "one": "Brought in 1 taste memory",
         "other": ["Brought in ", ["count"], " taste memories"]
+      }
+    ]
+  ],
+  "5cadacac0606fa44": [
+    "Sent to ",
+    ["member"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "brought in 1",
+        "other": ["brought in ", ["count"]]
       }
     ]
   ],

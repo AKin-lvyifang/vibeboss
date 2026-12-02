@@ -739,6 +739,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
         ? [row.message.runId]
         : [],
     ),
+    childThreadIds: rows.flatMap((row) =>
+      row.kind === "event"
+        ? [row.projectedItem, ...(row.subagents ?? [])].flatMap(({ item }) =>
+            item.type === "subagent" && item.childThreadId ? [item.childThreadId] : [],
+          )
+        : [],
+    ),
     working: isWorking,
   });
   const matchedApprovalRequestIds = new Set<string>();

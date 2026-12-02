@@ -316,6 +316,7 @@ export function RolesRulesPage() {
   };
   const [busy, setBusy] = useState(false);
   const [backups, setBackups] = useState<number | null>(null);
+  const [savedRules, setSavedRules] = useState(false);
   const [aside, setAside] = useState<Aside | null>(null);
   const [leadView, setLeadView] = useState<"text" | "workflow">("text");
   // Saving or restoring changes the rules these are drawn from.
@@ -439,6 +440,8 @@ export function RolesRulesPage() {
     if (environmentId === null) return;
     setBusy(true);
     setBackups(null);
+    setSavedRules(false);
+    const savingRules = draft !== null;
     if (draft !== null) {
       const saved = await saveConfig({ environmentId, input: { config: withSavedMemory(draft) } });
       if (saved._tag !== "Success") {
@@ -451,6 +454,7 @@ export function RolesRulesPage() {
     setBusy(false);
     if (synced._tag === "Success") {
       setBackups(synced.value.backups.length);
+      setSavedRules(savingRules);
       setRulesPage({ applied: 0 });
     }
     refresh();
@@ -487,7 +491,9 @@ export function RolesRulesPage() {
         <>
           {backups !== null ? (
             <span className="text-muted-foreground text-xs">
-              {backups > 0 ? (
+              {savedRules ? (
+                <T>Rules saved and synced, workflow updated.</T>
+              ) : backups > 0 ? (
                 <T>
                   Synced. Backed up <Var>{backups}</Var> original files.
                 </T>

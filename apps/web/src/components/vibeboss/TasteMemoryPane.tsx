@@ -252,10 +252,6 @@ function WeeklyBars({ entry }: { entry: TasteEntry }) {
   );
 }
 
-/** `author` is coming to the contract; until then an entry without quotes was added by hand. */
-const isManual = (entry: TasteEntry) =>
-  "author" in entry ? entry.author === "user" : entry.sources.length === 0;
-
 /** One entry: what to avoid and want can be changed, the rest is kept by the server. */
 export function TasteEntryAside(props: {
   readonly environmentId: EnvironmentId;
@@ -376,7 +372,7 @@ export function TasteEntryAside(props: {
           <WeeklyBars entry={entry} />
         </AsideField>
       ) : null}
-      {isManual(entry) ? (
+      {entry.author === "user" ? (
         <AsideField label={<T>Source</T>}>
           <p className="text-sm">
             <T>Added by hand</T>
