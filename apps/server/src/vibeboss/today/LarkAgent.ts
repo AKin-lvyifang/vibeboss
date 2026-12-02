@@ -3,6 +3,7 @@
 // and one-shot prompts. The CLI reads piped stdin until EOF, so stdin is always closed or fed.
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - a plain child-process adapter: spawns the CLI, kills it on timeout, caches its sign-in briefly.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -15,6 +16,10 @@ const BINARY = NodePath.join(
 );
 const STATUS_TTL_MS = 60_000;
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
+// Doubao Work ships as an npm package whose install script downloads the runtime (about 50 MB).
+const PACKAGE_URL = "https://registry.npmjs.org/@bytedance/doubao-cli/latest";
+const DOWNLOAD_TIMEOUT_MS = 2 * 60_000;
+const INSTALL_TIMEOUT_MS = 15 * 60_000;
 
 export const installed = () => NodeFS.existsSync(BINARY);
 
@@ -107,10 +112,91 @@ export async function logout(): Promise<VibeBossTodayLogin> {
   return { ...login, signedIn: await signedIn(true) };
 }
 
-/** Starts a QR sign-in, or returns the one already waiting. */
-export function startLogin(): VibeBossTodayLogin {
+function exec(
+  file: string,
+  args: ReadonlyArray<string>,
+  options: { readonly timeoutMs: number; readonly env?: NodeJS.ProcessEnv },
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    NodeChildProcess.execFile(
+      file,
+      [...args],
+      { timeout: options.timeoutMs, env: options.env, maxBuffer: 8 * 1024 * 1024 },
+      (error, _stdout, stderr) => {
+        if (error === null) return resolve();
+        const reason = stderr.trim().split("\n").at(-1);
+        reject(new Error(reason || error.message, { cause: error }));
+      },
+    );
+  });
+}
+
+/**
+ * Installs Doubao Work without npm: fetches the package from the npm registry, checks it against
+ * the registry's SHA-512, and runs its own install script, which downloads and verifies the
+ * runtime. curl does the downloads so they follow the same proxy settings as agents.
+ */
+async function install(): Promise<void> {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vibeboss-doubao-"));
+  try {
+    const curl = ["--fail", "--silent", "--show-error", "--location", "--proto", "=https"];
+    const metaFile = NodePath.join(directory, "package.json");
+    await exec("curl", [...curl, "--output", metaFile, PACKAGE_URL], {
+      timeoutMs: DOWNLOAD_TIMEOUT_MS,
+    });
+    const meta = JSON.parse(NodeFS.readFileSync(metaFile, "utf8")) as {
+      dist?: { tarball?: unknown; integrity?: unknown };
+    };
+    const tarball = meta.dist?.tarball;
+    const integrity = meta.dist?.integrity;
+    if (
+      typeof tarball !== "string" ||
+      !tarball.startsWith("https://registry.npmjs.org/") ||
+      typeof integrity !== "string" ||
+      !integrity.startsWith("sha512-")
+    ) {
+      throw new Error("安装包信息不完整");
+    }
+    const archive = NodePath.join(directory, "package.tgz");
+    await exec("curl", [...curl, "--output", archive, tarball], { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+    const digest = NodeCrypto.createHash("sha512")
+      .update(NodeFS.readFileSync(archive))
+      .digest("base64");
+    if (`sha512-${digest}` !== integrity) throw new Error("安装包校验没有通过");
+    await exec("tar", ["-xzf", archive, "-C", directory], { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+    // The packaged server is the app's own executable, which runs scripts only in this mode.
+    await exec(process.execPath, [NodePath.join(directory, "package/scripts/install.cjs")], {
+      timeoutMs: INSTALL_TIMEOUT_MS,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    });
+    if (!installed()) throw new Error("安装脚本运行完了，但没有找到 Doubao Work");
+  } finally {
+    NodeFS.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Starts a QR sign-in, or returns the one already waiting. Without Doubao Work on this computer
+ * it reports "missing"; with `installFirst` it installs it and then shows the code.
+ */
+export function startLogin(installFirst = false): VibeBossTodayLogin {
+  if (login.phase === "installing") return { ...login, signedIn: false };
   if (!installed()) {
-    login = { phase: "failed", qr: null, message: "这台电脑没有安装 Doubao Work" };
+    if (!installFirst) {
+      login = { phase: "missing", qr: null, message: null };
+      return { ...login, signedIn: false };
+    }
+    login = { phase: "installing", qr: null, message: null };
+    void install().then(
+      () => {
+        login = { phase: "idle", qr: null, message: null };
+        startLogin();
+      },
+      (error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        login = { phase: "failed", qr: null, message: `Doubao Work 没有装上：${reason}` };
+      },
+    );
     return { ...login, signedIn: false };
   }
   if (login.phase === "waiting" && loginChild !== null) return { ...login, signedIn: false };

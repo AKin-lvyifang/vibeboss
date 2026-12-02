@@ -331,7 +331,7 @@ function TodayBody(props: {
             </p>
           ) : null}
           {view.groups.length === 0 && view.skipped.length === 0 && view.done.length === 0 ? (
-            <EmptyWeek state={state} />
+            <EmptyWeek state={state} onInstall={props.onLogin} />
           ) : null}
           {view.groups.map((group) => {
             const important = group.todos.filter((todo) => todo.tier === "hi").length;
@@ -473,7 +473,7 @@ function AddDoubaoButton() {
   );
 }
 
-function EmptyWeek(props: { readonly state: VibeBossTodayState }) {
+function EmptyWeek(props: { readonly state: VibeBossTodayState; readonly onInstall: () => void }) {
   const { agent } = props.state;
   return (
     <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center text-muted-foreground text-sm">
@@ -488,10 +488,15 @@ function EmptyWeek(props: { readonly state: VibeBossTodayState }) {
           No to-dos this week. Doubao Work reads your Lark chats every day and lists what needs you.
         </T>
       ) : (
-        <T>
-          Install Doubao Work and sign in: it reads your Lark chats every day and lists what needs
-          you.
-        </T>
+        <>
+          <T>
+            Install Doubao Work and sign in: it reads your Lark chats every day and lists what needs
+            you.
+          </T>
+          <Button size="sm" variant="outline" onClick={props.onInstall}>
+            <T>Install Doubao Work</T>
+          </Button>
+        </>
       )}
     </div>
   );

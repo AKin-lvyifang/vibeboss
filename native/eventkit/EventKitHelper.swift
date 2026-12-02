@@ -1,6 +1,7 @@
 // VibeBoss: reads the Mac's calendars and reminders through EventKit and prints JSON.
 // Commands:
 //   events <fromISO> <toISO>        events in the range, from every calendar
+//   accounts                         how many calendar accounts (Exchange, iCloud, CalDAV) are set up
 //   reminders                        incomplete reminders, plus ones completed in the last 7 days
 //   complete <reminderId> <true|false>
 // Exit codes: 0 ok, 3 access denied, 1 other failure.
@@ -72,6 +73,17 @@ func listEvents(from: Date, to: Date) {
   emit(events)
 }
 
+/// Counts the accounts that sync event calendars. Local, subscribed and birthday calendars are
+/// on every Mac, so they do not show that the user's work calendar is connected.
+func countAccounts() {
+  guard requestAccess(.event) else { fail("calendar access denied", code: 3) }
+  let accounts = store.sources.filter { source in
+    (source.sourceType == .exchange || source.sourceType == .calDAV || source.sourceType == .mobileMe)
+      && !source.calendars(for: .event).isEmpty
+  }
+  emit(["accounts": accounts.count])
+}
+
 func listReminders() {
   guard requestAccess(.reminder) else { fail("reminders access denied", code: 3) }
   let weekAgo = Date().addingTimeInterval(-7 * 86400)
@@ -122,11 +134,13 @@ case "events":
     fail("usage: events <fromISO> <toISO>")
   }
   listEvents(from: from, to: to)
+case "accounts":
+  countAccounts()
 case "reminders":
   listReminders()
 case "complete":
   guard args.count >= 4 else { fail("usage: complete <id> <true|false>") }
   complete(args[2], args[3] == "true")
 default:
-  fail("usage: events <from> <to> | reminders | complete <id> <true|false>")
+  fail("usage: events <from> <to> | accounts | reminders | complete <id> <true|false>")
 }

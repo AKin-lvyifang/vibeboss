@@ -2875,8 +2875,8 @@ export const layerWsRpc = (
         [WS_METHODS.vibebossTodayExtract]: () => withVibeBossServices(VibeBossToday.startExtract()),
         [WS_METHODS.vibebossTodayExtractSchedule]: (input) =>
           withVibeBossServices(VibeBossToday.setExtractSchedule(input)),
-        [WS_METHODS.vibebossTodayLoginStart]: () =>
-          Effect.sync(() => VibeBossLarkAgent.startLogin()),
+        [WS_METHODS.vibebossTodayLoginStart]: (input) =>
+          Effect.sync(() => VibeBossLarkAgent.startLogin(input.install === true)),
         [WS_METHODS.vibebossTodayLoginState]: () =>
           Effect.promise(() => VibeBossLarkAgent.loginState()),
         [WS_METHODS.vibebossTodayLogout]: () => Effect.promise(() => VibeBossLarkAgent.logout()),

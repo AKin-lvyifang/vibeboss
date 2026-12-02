@@ -235,10 +235,16 @@ const syncMacReminders = Effect.fn("Today.syncMacReminders")(function* () {
 });
 
 export const meetings = Effect.fn("Today.meetings")(function* (from: string, to: string) {
-  const result = yield* Effect.promise(() => MacCalendar.events(from, to));
-  if (result.status !== "ok") return { status: result.status, meetings: [] };
+  const [result, connected] = yield* Effect.promise(() =>
+    Promise.all([MacCalendar.events(from, to), MacCalendar.connected()]),
+  );
+  if (result.status !== "ok") return { status: result.status, connected, meetings: [] };
   const store = yield* readStore();
-  return { status: "ok" as const, meetings: toMeetings(result.value, store.meetingTiers ?? {}) };
+  return {
+    status: "ok" as const,
+    connected,
+    meetings: toMeetings(result.value, store.meetingTiers ?? {}),
+  };
 });
 
 export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
@@ -527,9 +533,9 @@ export const touch = Effect.fn("Today.touch")(function* () {
   }).pipe(storeLock.withPermits(1));
 });
 
-/** Opens the privacy pane, then checks again on the next read. */
+/** Opens the System Settings pane, then checks again on the next read. */
 export const openPrivacy = Effect.fn("Today.openPrivacy")(function* (
-  pane: "calendars" | "reminders",
+  pane: "calendars" | "reminders" | "accounts",
 ) {
   yield* Effect.promise(() => MacCalendar.openPrivacy(pane));
   reminderSyncedAt = 0;
