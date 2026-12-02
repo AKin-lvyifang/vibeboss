@@ -84,6 +84,7 @@ export type VibeBossRuleFile = typeof VibeBossRuleFile.Type;
 
 export const VibeBossState = Schema.Struct({
   config: VibeBossConfig,
+  configVersion: Schema.String,
   files: Schema.Array(VibeBossRuleFile),
   /** Rule file of the lead's agent, or null when that agent is disabled or has no known file. */
   leadTargetId: Schema.NullOr(Schema.String),
@@ -93,7 +94,19 @@ export const VibeBossState = Schema.Struct({
 });
 export type VibeBossState = typeof VibeBossState.Type;
 
-export const VibeBossSaveConfigInput = Schema.Struct({ config: VibeBossConfig });
+export const VibeBossSaveConfigInput = Schema.Struct({
+  expectedVersion: Schema.NonEmptyString,
+  patch: Schema.Struct({
+    leadRules: Schema.optionalKey(Schema.String),
+    perAgent: Schema.optionalKey(VibeBossConfig.fields.perAgent),
+    lead: Schema.optionalKey(VibeBossLead),
+    members: Schema.optionalKey(VibeBossConfig.fields.members),
+    sharedRules: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    reviewModel: Schema.optionalKey(Schema.NullOr(VibeBossReviewModel)),
+    memoryApi: Schema.optionalKey(Schema.NullOr(VibeBossMemoryApi)),
+    memoryAutoTidy: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  }),
+});
 export type VibeBossSaveConfigInput = typeof VibeBossSaveConfigInput.Type;
 
 export const VibeBossSyncResult = Schema.Struct({
@@ -263,6 +276,7 @@ export const VibeBossPersonalMemoryRunInput = Schema.Struct({
 export type VibeBossPersonalMemoryRunInput = typeof VibeBossPersonalMemoryRunInput.Type;
 
 export class VibeBossError extends Schema.TaggedError<VibeBossError>()("VibeBossError", {
+  code: Schema.optionalKey(Schema.Literal("config_conflict")),
   detail: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {
