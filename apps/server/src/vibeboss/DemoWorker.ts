@@ -2,6 +2,7 @@ import type { NodeId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -72,16 +73,15 @@ export const start = Effect.fn("DemoWorker.start")(function* () {
         Effect.catchCause(() => Effect.logWarning("Could not reconcile demo slot")),
       );
   });
+  // The event stream only carries events after it subscribes, so a periodic sweep picks up
+  // tasks that finished between the startup scan and the subscription.
   yield* forkParked(
-    reconcile().pipe(
-      Effect.andThen(
-        Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-          event.type === "subagent.updated" &&
-          ["completed", "failed", "interrupted", "cancelled"].includes(event.payload.status)
-            ? reconcile(event.payload.id)
-            : Effect.void,
-        ),
-      ),
+    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+      event.type === "subagent.updated" &&
+      ["completed", "failed", "interrupted", "cancelled"].includes(event.payload.status)
+        ? reconcile(event.payload.id)
+        : Effect.void,
     ),
   );
+  yield* forkParked(reconcile().pipe(Effect.repeat(Schedule.spaced("1 minute"))));
 });

@@ -6,6 +6,7 @@ import {
   type VibeBossReviewModel,
   type VibeBossRuleSuggestion,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -152,6 +153,7 @@ function LeadRulesCard(props: {
   const navigate = useNavigate();
   const { environmentId, config } = props;
   const startGuide = useAtomCommand(vibeBossEnvironment.rulesStartGuide);
+  const canGuide = useAtomValue(vibeBossEnvironment.rulesStartGuide.permissionAtom(environmentId));
   const restore = useAtomCommand(vibeBossEnvironment.rulesRestore);
   const history = useEnvironmentQuery(
     environmentId === null ? null : vibeBossEnvironment.rulesHistory({ environmentId, input: {} }),
@@ -175,7 +177,7 @@ function LeadRulesCard(props: {
   const empty = config.leadRules.trim() === "" && !writing;
 
   const guide = async () => {
-    if (environmentId === null || busy) return;
+    if (environmentId === null || busy || !canGuide) return;
     const requestId = guideRequestId ?? CommandId.make(randomUUID());
     setGuideRequestId(requestId);
     setBusy(true);
@@ -204,7 +206,12 @@ function LeadRulesCard(props: {
   };
 
   const guideButton = (
-    <Button size="sm" variant="outline" disabled={busy || environmentId === null} onClick={guide}>
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={busy || environmentId === null || !canGuide}
+      onClick={guide}
+    >
       <MessagesSquareIcon />
       <T>Guided writing</T>
     </Button>
