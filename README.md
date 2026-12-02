@@ -172,4 +172,4 @@ Windows 安装包在 GitHub Actions 的 “VibeBoss Windows” 流程里打。
 
 VibeBoss 按 [MIT 许可](LICENSE)开源。
 
-VibeBoss 基于 [T3 Code](https://github.com/pingdotgg/t3code)（MIT）开发，并持续合并它的更新。感谢 T3 团队把这么好的多 Agent 底座开源出来，许可证里保留了 T3 Code 原作者的版权声明。
+VibeBoss 基于 [T3 Code](https://github.com/pingdotgg/t3code)（MIT）开发，并持续合并它的更新，是独立的非官方衍生项目，与 T3 团队没有隶属关系。感谢 T3 团队把这么好的多 Agent 底座开源出来，许可证里保留了 T3 Code 原作者的版权声明。

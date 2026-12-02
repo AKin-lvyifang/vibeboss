@@ -7,7 +7,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-const { readdirSync, readFileSync, statSync, writeFileSync } = NodeFS;
+const { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = NodeFS;
 const { join } = NodePath;
 
 const check = process.argv.includes("--check");
@@ -24,6 +24,17 @@ const roots = [
 // Packaging scripts write text users see (macOS permission prompts, app description). Only their
 // string literals are renamed, so comments about upstream and paths in tests stay as they are.
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts"];
+// Repo docs a visitor reads on GitHub. README, TRADEMARK and the top of AGENTS name upstream on purpose.
+const docFiles = [
+  "CONTRIBUTING.md",
+  "SECURITY.md",
+  ".github/SECURITY.md",
+  ".github/pull_request_template.md",
+  ".github/ISSUE_TEMPLATE/bug_report.yml",
+  ".github/ISSUE_TEMPLATE/config.yml",
+];
+// Upstream files VibeBoss deleted; a merge that brings one back must drop it again.
+const removedFiles = [".github/ISSUE_TEMPLATE/via-triage.yml"];
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
 const rules: ReadonlyArray<readonly [RegExp, string]> = [
   [/T3 Code/g, "VibeBoss"],
@@ -60,6 +71,11 @@ const walk = (dir: string) => {
 };
 roots.forEach(walk);
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
+docFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, rename));
+for (const path of removedFiles.filter((file) => existsSync(file))) {
+  pending.push(path);
+  if (!check) rmSync(path);
+}
 
 let failed = false;
 if (check && pending.length > 0) {
