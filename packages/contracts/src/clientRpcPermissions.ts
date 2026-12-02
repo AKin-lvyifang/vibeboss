@@ -19,6 +19,15 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.vibebossTasteList]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossTasteUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossTasteRemove]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossTasteTurnInjections]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossJudgeTest]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesStartGuide]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesHistory]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesRestore]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossRulesWorkflow]: AuthSettingsWriteScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

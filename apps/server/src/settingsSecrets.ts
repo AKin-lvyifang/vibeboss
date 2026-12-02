@@ -10,6 +10,7 @@ import {
   type SettingsSecretValue,
   SimlockDeviceHostConfig,
   TextGeneratorConfig,
+  VibeBossSystemOne,
   UsageLimitSourceConfig,
   type UsageLimitSourceId,
   isSecretReference,
@@ -42,6 +43,7 @@ const providerSecretFields = new Map([
 ]);
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
+const judgeSecretFields = secretSettingsFields(VibeBossSystemOne);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
@@ -243,6 +245,14 @@ function mapSecretFieldGroups(
 
   return {
     ...settings,
+    judgeModel:
+      settings.judgeModel?.protocol === "systemone"
+        ? (mapFields(
+            settings.judgeModel,
+            judgeSecretFields,
+            () => "judge-systemone-apiKey",
+          ) as typeof settings.judgeModel)
+        : settings.judgeModel,
     cloudSpeechCredentials: mapFields(
       settings.cloudSpeechCredentials,
       voiceSecretFields,
@@ -331,6 +341,10 @@ export function withoutRedirectedSecrets(
   const simlockHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
   return {
     ...next,
+    judgeModel:
+      next.judgeModel?.protocol === "systemone"
+        ? rebound(next.judgeModel, current.judgeModel, "apiKey", "baseUrl")
+        : next.judgeModel,
     providerInstances: Object.fromEntries(
       Object.entries(next.providerInstances).map(([instanceId, instance]) => {
         const fields = providerSecretDestinations.get(instance.driver);
