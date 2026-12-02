@@ -136,9 +136,18 @@ export type VibeBossTodayUpdateInput = typeof VibeBossTodayUpdateInput.Type;
 export const VibeBossTodaySaveGoalsInput = Schema.Struct({ goals: Schema.String });
 export type VibeBossTodaySaveGoalsInput = typeof VibeBossTodaySaveGoalsInput.Type;
 
-/** Sign-in by QR code: VibeBoss runs the agent's login and shows its code. */
+/** `install`: Doubao Work is not on this computer; download and install it, then show the code. */
+export const VibeBossTodayLoginStartInput = Schema.Struct({
+  install: Schema.optional(Schema.Boolean),
+});
+export type VibeBossTodayLoginStartInput = typeof VibeBossTodayLoginStartInput.Type;
+
+/**
+ * Sign-in by QR code: VibeBoss runs the agent's login and shows its code. "missing" means Doubao
+ * Work is not installed; "installing" means VibeBoss is downloading it, and the code follows.
+ */
 export const VibeBossTodayLogin = Schema.Struct({
-  phase: Schema.Literals(["idle", "waiting", "done", "failed"]),
+  phase: Schema.Literals(["idle", "missing", "installing", "waiting", "done", "failed"]),
   /** The QR code as a data URL while waiting. */
   qr: Schema.NullOr(Schema.String),
   message: Schema.NullOr(Schema.String),
@@ -184,6 +193,8 @@ export type VibeBossTodayMeetingsInput = typeof VibeBossTodayMeetingsInput.Type;
 export const VibeBossTodayMeetings = Schema.Struct({
   /** "denied": the user has not allowed calendar access; "unavailable": not a Mac. */
   status: Schema.Literals(["ok", "denied", "unavailable"]),
+  /** False when the Mac's Calendar has no account (Outlook, iCloud, Lark…), only local calendars. */
+  connected: Schema.Boolean,
   meetings: Schema.Array(VibeBossTodayMeeting),
 });
 export type VibeBossTodayMeetings = typeof VibeBossTodayMeetings.Type;
@@ -194,9 +205,9 @@ export const VibeBossTodayMeetingTierInput = Schema.Struct({
 });
 export type VibeBossTodayMeetingTierInput = typeof VibeBossTodayMeetingTierInput.Type;
 
-/** A macOS privacy pane VibeBoss opens so the user can allow access. */
+/** A System Settings pane VibeBoss opens: a privacy switch to allow, or Internet Accounts. */
 export const VibeBossTodayPrivacyInput = Schema.Struct({
-  pane: Schema.Literals(["calendars", "reminders"]),
+  pane: Schema.Literals(["calendars", "reminders", "accounts"]),
 });
 export type VibeBossTodayPrivacyInput = typeof VibeBossTodayPrivacyInput.Type;
 

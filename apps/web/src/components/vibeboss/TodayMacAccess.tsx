@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { CalendarXIcon, SettingsIcon } from "lucide-react";
+import { CalendarPlusIcon, CalendarXIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -13,10 +13,12 @@ const POLL_FOR_MS = 120_000;
 /**
  * Calendars and Reminders have no drag-in list in System Settings: macOS adds VibeBoss there the
  * first time it asks. When access was turned down, open that pane and watch until the switch is on.
+ * "accounts" is the other reason meetings stay empty: the Mac's Calendar has no account, so it
+ * opens Internet Accounts, where the user adds Outlook (Exchange) or another calendar.
  */
 export function TodayMacAccess(props: {
   readonly environmentId: EnvironmentId;
-  readonly pane: "calendars" | "reminders";
+  readonly pane: "calendars" | "reminders" | "accounts";
   readonly compact?: boolean;
   readonly onRecheck: () => void;
 }) {
@@ -47,9 +49,22 @@ export function TodayMacAccess(props: {
       onClick={() => void openSettings()}
     >
       <SettingsIcon />
-      <T>Open System Settings</T>
+      {props.pane === "accounts" ? <T>Connect calendar</T> : <T>Open System Settings</T>}
     </Button>
   );
+  if (props.pane === "accounts") {
+    return (
+      <div className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
+        <CalendarPlusIcon className="size-4 shrink-0 text-warning" />
+        <span className="flex-1">
+          {openedAt === null
+            ? gt`No calendar is connected, so your meetings can't show here. Add your Outlook (Exchange) or other work account to this Mac.`
+            : gt`In Internet Accounts, add your account and keep Calendars turned on. This updates by itself.`}
+        </span>
+        {button}
+      </div>
+    );
+  }
   if (props.compact) {
     return (
       <div className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">

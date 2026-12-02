@@ -62,6 +62,7 @@ import {
 } from "./vibebossMemory.ts";
 import {
   VibeBossTodayLogin,
+  VibeBossTodayLoginStartInput,
   VibeBossTodayMeetings,
   VibeBossTodayMeetingsInput,
   VibeBossTodayArchive,
@@ -2185,7 +2186,7 @@ const WsVibeBossTodayExtractScheduleRpc = Rpc.make(WS_METHODS.vibebossTodayExtra
   error: todayError,
 });
 const WsVibeBossTodayLoginStartRpc = Rpc.make(WS_METHODS.vibebossTodayLoginStart, {
-  payload: Schema.Struct({}),
+  payload: VibeBossTodayLoginStartInput,
   success: VibeBossTodayLogin,
   error: todayError,
 });

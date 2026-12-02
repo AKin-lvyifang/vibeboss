@@ -120,6 +120,13 @@ export function TodayMeetings(props: {
               </Toggle>
             </ToggleGroup>
           </div>
+          {result?.status === "ok" && !result.connected ? (
+            <TodayMacAccess
+              environmentId={environmentId}
+              pane="accounts"
+              onRecheck={query.refresh}
+            />
+          ) : null}
           {result === undefined || result === null ? (
             <div className="flex justify-center py-12">
               <Spinner />

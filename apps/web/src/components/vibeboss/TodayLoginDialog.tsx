@@ -1,6 +1,6 @@
 import type { EnvironmentId, VibeBossTodayLogin } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { RefreshCwIcon } from "lucide-react";
+import { DownloadIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -13,7 +13,10 @@ import { toastManager } from "../ui/toast";
 
 const POLL_MS = 2000;
 
-/** Signs in to the Lark agent by QR code; VibeBoss runs its login and watches for the result. */
+/**
+ * Signs in to the Lark agent by QR code; VibeBoss runs its login and watches for the result.
+ * Without Doubao Work on the computer there is no code to show, so it offers to install it here.
+ */
 export function TodayLoginDialog(props: {
   readonly environmentId: EnvironmentId;
   readonly initial: VibeBossTodayLogin;
@@ -23,8 +26,15 @@ export function TodayLoginDialog(props: {
 }) {
   const gt = useGT();
   const read = useAtomCommand(vibeBossEnvironment.todayLogin, { reportFailure: false });
+  const start = useAtomCommand(vibeBossEnvironment.startTodayLogin);
   const [polled, setPolled] = useState<VibeBossTodayLogin | null>(null);
   const login = polled !== null && polled.phase !== "idle" ? polled : props.initial;
+  const setupOnly = login.phase === "missing" || login.phase === "installing";
+
+  const install = async () => {
+    const result = await start({ environmentId: props.environmentId, input: { install: true } });
+    if (result._tag === "Success") setPolled(result.value);
+  };
 
   const poll = useEffectEvent(async () => {
     const result = await read({ environmentId: props.environmentId, input: {} });
@@ -49,7 +59,7 @@ export function TodayLoginDialog(props: {
           <DialogTitle>
             <span className="flex items-center gap-2">
               <DoubaoIcon className="size-5" />
-              <T>Sign in to Doubao Work</T>
+              {setupOnly ? <T>Install Doubao Work</T> : <T>Sign in to Doubao Work</T>}
             </span>
           </DialogTitle>
         </DialogHeader>
@@ -70,6 +80,19 @@ export function TodayLoginDialog(props: {
                   <T>Refresh</T>
                 </Button>
               </div>
+            ) : login.phase === "missing" ? (
+              <div className="flex size-52 flex-col items-center justify-center gap-3 rounded-lg border px-4 text-sm">
+                <T>Doubao Work isn't on this computer yet.</T>
+                <Button size="sm" onClick={() => void install()}>
+                  <DownloadIcon />
+                  <T>Download and install</T>
+                </Button>
+              </div>
+            ) : login.phase === "installing" ? (
+              <div className="flex size-52 flex-col items-center justify-center gap-3 rounded-lg border px-4 text-sm">
+                <Spinner />
+                <T>Downloading and installing…</T>
+              </div>
             ) : login.qr ? (
               <img
                 src={login.qr}
@@ -82,7 +105,13 @@ export function TodayLoginDialog(props: {
               </div>
             )}
             <p className="text-sm">
-              <T>Scan with 豆包 on your phone and confirm</T>
+              {login.phase === "missing" ? (
+                <T>VibeBoss installs it for you, about 50 MB. The sign-in code shows up next.</T>
+              ) : login.phase === "installing" ? (
+                <T>This takes a minute or two. You can close this; it keeps going.</T>
+              ) : (
+                <T>Scan with 豆包 on your phone and confirm</T>
+              )}
             </p>
           </div>
         </DialogPanel>

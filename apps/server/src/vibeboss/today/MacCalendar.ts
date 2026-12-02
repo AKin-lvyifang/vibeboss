@@ -82,15 +82,26 @@ const wholeSeconds = (iso: string) => iso.replace(/\.\d+(?=Z|[+-]\d{2}:?\d{2}$)/
 export const events = (from: string, to: string) =>
   run<Array<MacEvent>>(["events", wholeSeconds(from), wholeSeconds(to)]);
 export const reminders = () => run<Array<MacReminder>>(["reminders"]);
+
+/**
+ * Whether the Mac's Calendar has an account whose events it syncs (Exchange/Outlook, iCloud,
+ * Lark over CalDAV). False only when the helper says there is none, so an error shows no hint.
+ */
+export const connected = async (): Promise<boolean> => {
+  const result = await run<{ accounts: number }>(["accounts"]);
+  return result.status !== "ok" || result.value.accounts > 0;
+};
 export const completeReminder = (id: string, done: boolean) =>
   run<{ ok: boolean }>(["complete", id, String(done)]);
 
 const PRIVACY_URLS = {
   calendars: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars",
   reminders: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders",
+  // Internet Accounts: where an Outlook (Exchange) or other calendar account is added.
+  accounts: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension",
 } as const;
 
-/** Opens the macOS privacy pane where VibeBoss already appears with a switch to turn on. */
+/** Opens a System Settings pane: a privacy list with VibeBoss's switch, or Internet Accounts. */
 export function openPrivacy(pane: keyof typeof PRIVACY_URLS): Promise<void> {
   return new Promise((resolve) => {
     NodeChildProcess.execFile("open", [PRIVACY_URLS[pane]], () => resolve());
