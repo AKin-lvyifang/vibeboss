@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import { agentHomes, resolvePaths } from "./VibeBoss.ts";
 
 const KINDS = ["claude", "codex", "agy"] as const satisfies ReadonlyArray<VibeBossAgentKind>;
@@ -243,8 +244,6 @@ const mcpToolsFile = (path: Path.Path, stateDir: string) =>
 
 const jsonText = (json: Json) => `${JSON.stringify(json, null, 2)}\n`;
 
-let lastRecordedMcpTools = "";
-
 /** Remembers how many tools each MCP server offered in a live session, to estimate its cost later. */
 export const recordMcpToolCounts = Effect.fn("VibeBossCapabilities.recordMcpToolCounts")(function* (
   stateDir: string,
@@ -253,17 +252,26 @@ export const recordMcpToolCounts = Effect.fn("VibeBossCapabilities.recordMcpTool
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = mcpToolsFile(path, stateDir);
-  const current = yield* readJson(file);
-  const next = {
-    ...current,
-    [kind]: { ...(isRecord(current[kind]) ? current[kind] : {}), ...counts },
-  };
-  const text = jsonText(next);
-  if (text === lastRecordedMcpTools) return;
-  lastRecordedMcpTools = text;
-  yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-  yield* fs.writeFileString(file, text);
+  if (Object.keys(counts).length === 0) return;
+  const file = path.resolve(mcpToolsFile(path, stateDir));
+  yield* withWorkspaceLease(
+    file,
+    Effect.scoped(
+      Effect.gen(function* () {
+        const previous = yield* fs
+          .readFileString(file)
+          .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("")));
+        const current = parseJson(previous) ?? {};
+        const saved = isRecord(current[kind]) ? current[kind] : {};
+        if (Object.entries(counts).every(([name, count]) => saved[name] === count)) return;
+        const directory = path.dirname(file);
+        yield* fs.makeDirectory(directory, { recursive: true });
+        const temp = yield* fs.makeTempFileScoped({ directory, prefix: ".mcp-tools-" });
+        yield* fs.writeFileString(temp, jsonText({ ...current, [kind]: { ...saved, ...counts } }));
+        yield* fs.rename(temp, file);
+      }),
+    ),
+  );
 });
 
 interface Entry {
@@ -335,14 +343,19 @@ function claudePluginInstalls(json: Json): Array<{ key: string; installPath: str
     });
 }
 
-const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* (h: Homes) {
+const cachedMcpTokens = (counts: Json, kind: VibeBossAgentKind, name: string) => {
+  const agent = counts[kind];
+  const count = isRecord(agent) ? agent[name] : null;
+  return typeof count === "number" ? count * TOKENS_PER_MCP_TOOL : null;
+};
+
+const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* (
+  h: Homes,
+  counts: Json,
+) {
   const path = yield* Path.Path;
   const settings = yield* readJson(h.claudeSettings);
   const overrides = isRecord(settings.skillOverrides) ? settings.skillOverrides : {};
-  const toolCounts = yield* readJson(h.mcpTools);
-  const counts = isRecord(toolCounts.claude) ? toolCounts.claude : {};
-  const mcpTokens = (name: string) =>
-    typeof counts[name] === "number" ? counts[name] * TOKENS_PER_MCP_TOOL : null;
   const entries: Array<Entry> = [];
   for (const skill of yield* listSkills(h.skillDirs.claude)) {
     const on = overrides[skill.name] !== "off";
@@ -355,7 +368,9 @@ const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* 
     [isRecord(parked.claude) ? parked.claude.mcpServers : undefined, false],
   ] as const) {
     for (const name of Object.keys(isRecord(servers) ? servers : {})) {
-      entries.push(entry("mcpServers", name, "claude", on, mcpTokens(name), true));
+      entries.push(
+        entry("mcpServers", name, "claude", on, cachedMcpTokens(counts, "claude", name), true),
+      );
     }
   }
   const enabledPlugins = isRecord(settings.enabledPlugins) ? settings.enabledPlugins : {};
@@ -371,7 +386,10 @@ const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* 
   return entries;
 });
 
-const codexEntries = Effect.fn("VibeBossCapabilities.codexEntries")(function* (h: Homes) {
+const codexEntries = Effect.fn("VibeBossCapabilities.codexEntries")(function* (
+  h: Homes,
+  counts: Json,
+) {
   const config = Option.getOrElse(yield* readText(h.codexConfig), () => "");
   const disabled = codexDisabledSkills(config);
   const entries: Array<Entry> = [];
@@ -381,7 +399,9 @@ const codexEntries = Effect.fn("VibeBossCapabilities.codexEntries")(function* (h
   }
   for (const name of tomlTableNames(config, "mcp_servers")) {
     const on = tomlTableEnabled(config, "mcp_servers", name);
-    entries.push(entry("mcpServers", name, "codex", on, null, true));
+    entries.push(
+      entry("mcpServers", name, "codex", on, cachedMcpTokens(counts, "codex", name), true),
+    );
   }
   for (const key of tomlTableNames(config, "plugins")) {
     const on = tomlTableEnabled(config, "plugins", key);
@@ -390,6 +410,32 @@ const codexEntries = Effect.fn("VibeBossCapabilities.codexEntries")(function* (h
   return entries;
 });
 
+const agyMcpTokens = Effect.fn("VibeBossCapabilities.agyMcpTokens")(
+  function* (root: string, name: string, server: unknown) {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    const dir = path.join(root, name);
+    if (!name || name === "." || name === ".." || /[/\\]/.test(name) || path.dirname(dir) !== root)
+      return null;
+    if ((yield* fs.lstat(dir)).type !== "Directory") return null;
+    const tools = (yield* fs.readDirectoryEntries(dir)).filter(
+      (file) => file.type === "File" && file.name.length > 5 && file.name.endsWith(".json"),
+    );
+    if (tools.length === 0) return null;
+    const { enabledTools, disabledTools } = isRecord(server) ? server : {};
+    return (
+      tools.filter((file) => {
+        const tool = file.name.slice(0, -5);
+        return (
+          (!Array.isArray(enabledTools) || enabledTools.includes(tool)) &&
+          (!Array.isArray(disabledTools) || !disabledTools.includes(tool))
+        );
+      }).length * TOKENS_PER_MCP_TOOL
+    );
+  },
+  Effect.orElseSucceed(() => null),
+);
+
 const agyEntries = Effect.fn("VibeBossCapabilities.agyEntries")(function* (h: Homes) {
   const path = yield* Path.Path;
   const entries: Array<Entry> = [];
@@ -397,9 +443,16 @@ const agyEntries = Effect.fn("VibeBossCapabilities.agyEntries")(function* (h: Ho
     entries.push(entry("skills", skill.name, "agy", true, skillTokens(skill), false, skill.text));
   }
   const mcp = yield* readJson(h.agyMcp);
+  const root = path.join(h.gemini, "antigravity-cli", "mcp");
+  const fs = yield* FileSystem.FileSystem;
+  const hasCache = yield* fs.lstat(root).pipe(
+    Effect.map((info) => info.type === "Directory"),
+    Effect.orElseSucceed(() => false),
+  );
   for (const [name, server] of Object.entries(isRecord(mcp.mcpServers) ? mcp.mcpServers : {})) {
     const on = !(isRecord(server) && server.disabled === true);
-    entries.push(entry("mcpServers", name, "agy", on, null, true));
+    const tokens = hasCache ? yield* agyMcpTokens(root, name, server) : null;
+    entries.push(entry("mcpServers", name, "agy", on, tokens, true));
   }
   for (const name of yield* listDirNames(path.join(h.gemini, "config", "plugins"))) {
     entries.push(entry("plugins", name, "agy", true, null, false));
@@ -443,9 +496,10 @@ export function mergeEntries(entries: ReadonlyArray<Entry>): VibeBossCapabilitie
 /** What each agent has installed, whether it is on, and roughly what it costs in context. */
 export const listCapabilities = Effect.fn("VibeBossCapabilities.list")(function* () {
   const h = yield* homes;
+  const counts = yield* readJson(h.mcpTools);
   return mergeEntries([
-    ...(yield* claudeEntries(h)),
-    ...(yield* codexEntries(h)),
+    ...(yield* claudeEntries(h, counts)),
+    ...(yield* codexEntries(h, counts)),
     ...(yield* agyEntries(h)),
   ]);
 });

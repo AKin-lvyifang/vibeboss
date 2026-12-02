@@ -1141,7 +1141,7 @@ function claudeSupportsMcpApps(capabilities: ReadonlySet<string>): boolean {
 
 // Claude Code routes `mcp__a__b__tool` to server `a` even when `a__b` is connected, so either prefix is ambiguous.
 function claudeMcpServerPrefixOverlaps(
-  statuses: ReadonlyArray<ClaudeMcpServerStatus>,
+  statuses: ReadonlyArray<Pick<ClaudeMcpServerStatus, "name">>,
   server: string,
 ): boolean {
   const prefix = claudeMcpToolPrefix(server);
@@ -1151,6 +1151,27 @@ function claudeMcpServerPrefixOverlaps(
     return other.startsWith(prefix) || prefix.startsWith(other);
   });
 }
+
+export const claudeMcpToolCounts = (message: {
+  readonly tools?: ReadonlyArray<string>;
+  readonly mcp_servers?: ReadonlyArray<{ readonly name: string; readonly status: string }>;
+}) => {
+  const { tools, mcp_servers: servers = [] } = message;
+  if (tools === undefined) return {};
+  return Object.fromEntries(
+    servers
+      .filter(
+        (server) =>
+          server.status === "connected" &&
+          server.name !== CLAUDE_T3_MCP_SERVER &&
+          !claudeMcpServerPrefixOverlaps(servers, server.name),
+      )
+      .map((server) => {
+        const prefix = claudeMcpToolPrefix(server.name);
+        return [server.name, tools.filter((tool) => tool.startsWith(prefix)).length];
+      }),
+  );
+};
 
 function findClaudeMcpTool(
   statuses: ReadonlyArray<ClaudeMcpServerStatus>,
@@ -6392,24 +6413,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
-  // Tool counts let the capabilities page estimate each MCP server's context cost.
-  const recordClaudeMcpToolCounts = (message: {
-    readonly tools?: ReadonlyArray<string>;
-    readonly mcp_servers?: ReadonlyArray<{ readonly name: string; readonly status: string }>;
-  }) =>
-    recordMcpToolCounts(
-      path.dirname(attachmentsDir),
-      "claude",
-      Object.fromEntries(
-        (message.mcp_servers ?? [])
-          .filter((server) => server.status === "connected" && server.name !== CLAUDE_T3_MCP_SERVER)
-          .map((server) => {
-            const prefix = claudeMcpToolPrefix(server.name);
-            const tools = (message.tools ?? []).filter((tool) => tool.startsWith(prefix));
-            return [server.name, tools.length] as const;
-          }),
-      ),
-    );
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
   ).pipe(
@@ -14734,7 +14737,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* querySession.messages.pipe(
             Stream.tap((message) =>
               message.type === "system" && message.subtype === "init"
-                ? recordClaudeMcpToolCounts(message).pipe(
+                ? recordMcpToolCounts(
+                    path.dirname(attachmentsDir),
+                    "claude",
+                    claudeMcpToolCounts(message),
+                  ).pipe(
                     Effect.provideService(FileSystem.FileSystem, fileSystem),
                     Effect.provideService(Path.Path, path),
                     Effect.ignore,

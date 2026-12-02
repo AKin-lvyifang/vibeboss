@@ -28633,3 +28633,20 @@ describe("ClaudeAdapterV2 query message stream", () => {
     }),
   );
 });
+
+it("preserves previous MCP counts when init omits the tool list", () => {
+  const mcp_servers = [{ name: "mail", status: "connected" }];
+  assert.deepEqual(ClaudeAdapterV2.claudeMcpToolCounts({ mcp_servers }), {});
+  assert.deepEqual(ClaudeAdapterV2.claudeMcpToolCounts({ mcp_servers, tools: [] }), { mail: 0 });
+});
+
+it("skips both overlapping Claude MCP prefixes while counting unrelated servers", () => {
+  const mcp_servers = ["a", "a__b", "mail"].map((name) => ({ name, status: "connected" }));
+  assert.deepEqual(
+    ClaudeAdapterV2.claudeMcpToolCounts({
+      mcp_servers,
+      tools: ["mcp__a__b__tool", "mcp__mail__read"],
+    }),
+    { mail: 1 },
+  );
+});

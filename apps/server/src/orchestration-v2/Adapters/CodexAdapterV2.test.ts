@@ -4566,6 +4566,200 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect.each(["empty", "error", "hung"] as const)(
+    "counts a ready MCP server once without blocking the thread (%s catalog)",
+    (catalog) =>
+      Effect.gen(function* () {
+        const nativeThreadId = "counts-thread";
+        const serverName = "calendar";
+        const params = { threadId: nativeThreadId, serverName, detail: "toolsAndAuthOnly" };
+        const preamble = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId: "counts-turn",
+          prompt: "work",
+        });
+        const ready = (name: string): CodexReplay.CodexAppServerReplayEntry => ({
+          type: "emit_inbound",
+          label: "ready",
+          frame: {
+            method: "mcpServer/startupStatus/updated",
+            params: {
+              threadId: nativeThreadId,
+              name,
+              status: "ready",
+              error: null,
+              failureReason: null,
+            },
+          },
+        });
+        const entries: Array<CodexReplay.CodexAppServerReplayEntry> = [
+          ...preamble.slice(0, 5),
+          ready(serverName),
+          ready(serverName),
+          ready("project"),
+          ready("t3-code"),
+          {
+            type: "expect_outbound",
+            label: "config/read",
+            frame: {
+              id: 3,
+              method: "config/read",
+              params: { cwd: "/workspace", includeLayers: true },
+            },
+          },
+          {
+            type: "emit_inbound",
+            label: "config/read",
+            frame: {
+              id: 3,
+              result: {
+                config: {},
+                origins: {},
+                layers: [
+                  {
+                    name: { type: "user", file: "/config.toml" },
+                    version: "1",
+                    config: { mcp_servers: { calendar: {}, project: {} } },
+                  },
+                  {
+                    name: { type: "project", dotCodexFolder: "/workspace/.codex" },
+                    version: "2",
+                    config: { mcp_servers: { project: {} } },
+                  },
+                ],
+              },
+            },
+          },
+        ];
+        if (catalog === "hung") {
+          entries.push(...preamble.slice(5).map((entry) => withReplayRequestId(entry, 4)), {
+            type: "emit_inbound",
+            label: "complete",
+            frame: {
+              method: "turn/completed",
+              params: {
+                threadId: nativeThreadId,
+                turn: makeCodexReplayTurn({ id: "counts-turn", status: "completed" }),
+              },
+            },
+          });
+        } else {
+          entries.push(
+            {
+              type: "expect_outbound",
+              label: "catalog",
+              frame: { id: 4, method: "mcpServerStatus/list", params },
+            },
+            {
+              type: "emit_inbound",
+              label: "catalog",
+              frame: {
+                id: 4,
+                result: {
+                  data: [
+                    {
+                      name: serverName,
+                      runtimeStatus: "connected",
+                      authStatus: "oAuth",
+                      resources: [],
+                      resourceTemplates: [],
+                      tools: {},
+                      toolsError: catalog === "error" ? "unavailable" : null,
+                    },
+                  ],
+                },
+              },
+            },
+          );
+        }
+        const requested = yield* Deferred.make<void>();
+        const timedOut = yield* Deferred.make<void>();
+        const catalogResponse = yield* Deferred.make<void>();
+        let cacheReads = 0;
+        const saved = yield* Deferred.make<void>();
+        const queries: Array<unknown> = [];
+        const fs = yield* FileSystem.FileSystem;
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({ scenario: `mcp-counts-${catalog}`, entries }),
+          undefined,
+          (method, p) => {
+            if (method !== "mcpServerStatus/list") return Effect.void;
+            queries.push(p);
+            return Deferred.succeed(requested, undefined).pipe(
+              Effect.andThen(
+                catalog === "hung"
+                  ? Effect.never.pipe(
+                      Effect.onInterrupt(() => Deferred.succeed(timedOut, undefined)),
+                    )
+                  : Effect.void,
+              ),
+            );
+          },
+          undefined,
+          (entry) =>
+            entry.label === "catalog"
+              ? Deferred.succeed(catalogResponse, undefined).pipe(Effect.asVoid)
+              : Effect.void,
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            readFileString: (name, encoding) => {
+              if (name.endsWith("mcp-tools.json")) cacheReads++;
+              return fs.readFileString(name, encoding);
+            },
+            rename: (from, to) =>
+              fs
+                .rename(from, to)
+                .pipe(
+                  Effect.tap(() =>
+                    to.endsWith("mcp-tools.json")
+                      ? Deferred.succeed(saved, undefined)
+                      : Effect.void,
+                  ),
+                ),
+          }),
+        );
+        yield* Deferred.await(requested);
+        const file = harness.serverConfig.stateDir + "/vibeboss/mcp-tools.json";
+        if (catalog === "empty") {
+          yield* Deferred.await(saved);
+          assert.deepEqual(JSON.parse(yield* fs.readFileString(file)), { codex: { calendar: 0 } });
+        } else {
+          if (catalog === "hung") {
+            yield* harness.runtime.startTurn(
+              makeCodexTestTurnInput({
+                threadId: harness.threadId,
+                providerThread: harness.providerThread,
+                now: yield* DateTime.now,
+                attemptId: RunAttemptId.make("counts"),
+                text: "work",
+              }),
+            );
+            yield* harness.firstTerminal;
+            assert.isFalse(yield* Deferred.isDone(timedOut));
+            yield* TestClock.adjust("5 seconds");
+            yield* Deferred.await(timedOut);
+          }
+          if (catalog === "error") {
+            yield* Deferred.await(catalogResponse);
+            yield* TestClock.adjust(0);
+          }
+          assert.equal(cacheReads, 0);
+          assert.isFalse(yield* fs.exists(file));
+        }
+        assert.deepEqual(queries, [params]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect("signs a Codex MCP server in only while it isn't connected in the thread", () =>
     Effect.gen(function* () {
       const nativeThreadId = "mcp-sign-in-thread";
@@ -4814,6 +5008,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const turnStart = first.findIndex(
         (entry) => entry.type === "expect_outbound" && entry.label === "turn/start",
       );
+      const configRead = yield* Deferred.make<void>();
       const harness = yield* makeCodexReplayHarness(
         makeCodexReplayTranscript({
           scenario: "codex-mcp-startup-repeat",
@@ -4828,10 +5023,31 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             status("flaky", "ready"),
             status("flaky", "failed"),
             status("other", "failed", "boom"),
-            ...second.slice(5, 7).map((entry) => withReplayRequestId(entry, 4)),
+            {
+              type: "expect_outbound",
+              label: "config/read",
+              frame: {
+                id: 4,
+                method: "config/read",
+                params: { cwd: "/workspace", includeLayers: true },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "read MCP layers",
+              frame: { id: 4, result: { config: {}, origins: {}, layers: [] } },
+            },
+            ...second.slice(5, 7).map((entry) => withReplayRequestId(entry, 5)),
             completed("repeat-turn-2"),
           ],
         }),
+        undefined,
+        undefined,
+        undefined,
+        (entry) =>
+          entry.label === "read MCP layers"
+            ? Deferred.succeed(configRead, undefined).pipe(Effect.asVoid)
+            : Effect.void,
       );
       const turn = makeCodexTestTurnInput({
         threadId: harness.threadId,
@@ -4842,6 +5058,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       });
       yield* harness.runtime.startTurn(turn);
       yield* harness.awaitTerminal(1);
+      yield* Deferred.await(configRead);
       yield* harness.runtime.startTurn({
         ...turn,
         runId: RunId.make("mcp-startup-repeat-run-2"),

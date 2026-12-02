@@ -16,6 +16,7 @@ import {
   listCapabilities,
   mergeEntries,
   moveEntry,
+  recordMcpToolCounts,
   setCapability,
   setCodexSkillEnabled,
   setTomlTableEnabled,
@@ -223,4 +224,86 @@ it.effect("turns items off and on in each agent's own config files", () =>
     });
     assert.include(read(".codex/config.toml"), "[mcp_servers.lark]\nenabled = false");
   }),
+);
+
+it.effect(
+  "estimates each agent's own MCP tools and confines Antigravity to regular tool files",
+  () =>
+    withHome(
+      Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const cache = NodePath.join(stateDir, "vibeboss");
+        NodeFS.mkdirSync(cache, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(cache, "mcp-tools.json"),
+          JSON.stringify({ codex: { lark: 4 }, claude: { figma: 1 } }),
+        );
+        const gemini = NodePath.join(NodeOS.homedir(), ".gemini");
+        const root = NodePath.join(gemini, "antigravity-cli", "mcp");
+        const servers = {
+          lark: {},
+          filtered: { enabledTools: ["a", "b"], disabledTools: ["b"] },
+          none: { disabledTools: ["a", "b", "c"] },
+          missing: {},
+          instructions: {},
+          "../outside": {},
+          alias: {},
+        };
+        for (const name of ["lark", "filtered", "none", "../outside", "instructions"]) {
+          const dir = NodePath.join(root, name);
+          NodeFS.mkdirSync(NodePath.join(dir, "nested.json"), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(dir, "instructions.md"), "");
+          if (name === "instructions") continue;
+          for (const tool of ["a", "b", "c"])
+            NodeFS.writeFileSync(NodePath.join(dir, tool + ".json"), "{}");
+          NodeFS.symlinkSync("a.json", NodePath.join(dir, "link.json"));
+        }
+        NodeFS.symlinkSync("../outside", NodePath.join(root, "alias"));
+        NodeFS.mkdirSync(NodePath.join(gemini, "config"), { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(gemini, "config", "mcp_config.json"),
+          JSON.stringify({ mcpServers: servers }),
+        );
+        const { mcpServers } = yield* listCapabilities();
+        const tokens = (name: string, kind: string) =>
+          mcpServers
+            .find((row) => row.name === name)
+            ?.installs.find((install) => install.kind === kind)?.tokens;
+        assert.equal(tokens("lark", "codex"), 800);
+        assert.equal(tokens("figma", "claude"), 200);
+        assert.equal(tokens("lark", "agy"), 600);
+        assert.equal(tokens("filtered", "agy"), 200);
+        assert.equal(tokens("none", "agy"), 0);
+        for (const name of ["missing", "instructions", "../outside", "alias"])
+          assert.isNull(tokens(name, "agy"));
+      }),
+    ),
+);
+
+it.effect("merges concurrent counts on disk and retries the same counts after a failed write", () =>
+  withHome(
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const cache = NodePath.join(stateDir, "vibeboss");
+      const file = NodePath.join(cache, "mcp-tools.json");
+      NodeFS.mkdirSync(cache, { recursive: true });
+      NodeFS.mkdirSync(file);
+      const write = recordMcpToolCounts(stateDir, "codex", { calendar: 3 });
+      assert.isTrue(yield* Effect.isFailure(write));
+      NodeFS.rmdirSync(file);
+      yield* write;
+      assert.deepEqual(JSON.parse(NodeFS.readFileSync(file, "utf8")), { codex: { calendar: 3 } });
+      yield* Effect.all(
+        [
+          recordMcpToolCounts(stateDir, "codex", { mail: 2 }),
+          recordMcpToolCounts(stateDir, "claude", { mail: 1 }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.deepEqual(JSON.parse(NodeFS.readFileSync(file, "utf8")), {
+        codex: { calendar: 3, mail: 2 },
+        claude: { mail: 1 },
+      });
+    }),
+  ),
 );
