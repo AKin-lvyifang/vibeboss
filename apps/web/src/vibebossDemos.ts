@@ -30,17 +30,17 @@ export const demoStatusPath = (threadId: string, slot: DemoSlot) =>
 export const demoPagePath = (threadId: string, slot: DemoSlot) =>
   `${VIBEBOSS_DEMO_DIR}/${demoFolderName(threadId)}/${slot}/index.html`;
 
-const AGENT_KINDS: Record<string, DemoAgentKind> = {
-  claude: "claude",
-  claudeagent: "claude",
-  codex: "codex",
-  antigravity: "antigravity",
-  agy: "antigravity",
-};
+const AGENT_KINDS = new Map<string, DemoAgentKind>([
+  ["claude", "claude"],
+  ["claudeagent", "claude"],
+  ["codex", "codex"],
+  ["antigravity", "antigravity"],
+  ["agy", "antigravity"],
+]);
 
 /** Exact names only: other agents sign with their display name, which may contain these words. */
 export const demoAgentKind = (agent: string): DemoAgentKind =>
-  AGENT_KINDS[agent.trim().toLowerCase()] ?? "other";
+  AGENT_KINDS.get(agent.trim().toLowerCase()) ?? "other";
 
 export function parseDemoStatus(contents: string): DemoStatus | null {
   let value: unknown;

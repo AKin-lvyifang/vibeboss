@@ -39,6 +39,7 @@ it("names the agents VibeBoss runs", () => {
   expect(demoAgentKind("agy")).toBe("antigravity");
   expect(demoAgentKind("Gemini CLI")).toBe("other");
   expect(demoAgentKind("GPT Review")).toBe("other");
+  expect(demoAgentKind("constructor")).toBe("other");
 });
 
 it("is ready only once finished and not waiting", () => {

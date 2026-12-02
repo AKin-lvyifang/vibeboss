@@ -271,7 +271,7 @@ function DemoCard(props: {
           {entry.slot}
         </span>
         <DemoAgentIcon status={entry.status} />
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 max-w-1/2 shrink-0 truncate">
           <DemoAgentName status={entry.status} />
         </span>
         {ready && entry.status.title !== null ? (

@@ -75,21 +75,29 @@ type Status = typeof Status.Type;
 const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(Status));
 const encodeStatus = Schema.encodeEffect(Schema.fromJsonString(Status));
 
-const ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  "#39": "'",
-  nbsp: " ",
+const ENTITIES = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
+
+const decodeEntity = (entity: string, name: string) => {
+  const code = /^#x([0-9a-f]+)$/i.exec(name)?.[1] ?? /^#(\d+)$/.exec(name)?.[1];
+  if (code === undefined) return ENTITIES.get(name) ?? entity;
+  const point = Number.parseInt(code, name[1] === "x" || name[1] === "X" ? 16 : 10);
+  return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
 };
 
 export function pageTitle(html: string): string | null {
-  const page = html.replace(/<!--[\s\S]*?-->|<svg[\s>][\s\S]*?<\/svg>/gi, "");
-  const raw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(page)?.[1];
+  // The page's own title sits in its head; inline SVG icons in the body carry titles too.
+  const head = html.replace(/<!--[\s\S]*?-->/g, "").split(/<body[\s>]/i)[0] ?? "";
+  const raw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1];
   if (raw === undefined) return null;
   const title = raw
-    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, decodeEntity)
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120);
