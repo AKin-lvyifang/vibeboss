@@ -61,7 +61,7 @@ Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or
 
 ### The `t3` command
 
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
+The desktop app bundles `t3` and sets it up on first launch.
 
 - **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
 

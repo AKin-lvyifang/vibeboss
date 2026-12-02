@@ -117,7 +117,7 @@ import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
-import { VIBEBOSS_T3_TELEMETRY } from "../../vibeboss";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS, VIBEBOSS_T3_TELEMETRY } from "../../vibeboss";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
@@ -763,7 +763,7 @@ function AgentsSection({
           />
         </div>
       ) : null}
-      {isPrimary ? <CliPathSetup /> : null}
+      {isPrimary && !VIBEBOSS_HIDDEN_SETTING_ROWS.has("cli-command") ? <CliPathSetup /> : null}
       {terminalSession !== null ? (
         <AgentInstallTerminal
           key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}`}

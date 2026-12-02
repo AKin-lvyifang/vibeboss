@@ -15,6 +15,7 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "guest-links",
   "simlock-hosts",
   "agent-feedback",
+  "cli-command",
   "mobile-app",
   "workflows-beta",
   "workflow-skipped-runs",

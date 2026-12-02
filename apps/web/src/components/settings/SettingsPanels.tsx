@@ -474,7 +474,9 @@ function AboutVersionSection() {
           }
         />
       ) : null}
-      {hasDesktopBridge ? <CliCommandSettingsRow /> : null}
+      {hasDesktopBridge && !VIBEBOSS_HIDDEN_SETTING_ROWS.has("cli-command") ? (
+        <CliCommandSettingsRow />
+      ) : null}
       {switchChannel === null ? null : (
         <UpdateTrackSwitchDialog channel={switchChannel} onClose={() => setSwitchChannel(null)} />
       )}

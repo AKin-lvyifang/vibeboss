@@ -210,6 +210,7 @@ describe("searchSettings", () => {
     });
 
     const gatedIds = new Set<string>([
+      "cli-command",
       "follow-change-request-templates",
       "git-fetch-interval",
       "network-access",
