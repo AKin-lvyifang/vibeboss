@@ -23739,6 +23739,8 @@
   "fd9762d8a2862cd4": "This project's folder is not reachable from here.",
   "60e4a1fa9afaec93": "Lead rules view",
   "d2656de46d50b4e7": "Lead rules",
+  "031988470bd05699": "This was updated elsewhere. The latest is loaded; your edits are kept, save again.",
+  "58f04cd10c2f65f4": "Not saved",
   "ccd0c3099618477e": "Members and lead rules restored.",
   "5d61732e9f33374e": ["Global rules for ", ["agent"]],
   "d47a94e867f5afd0": "When the lead sends you a task, do only that task and do not delegate further.",

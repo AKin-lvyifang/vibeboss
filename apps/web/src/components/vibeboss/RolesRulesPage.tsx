@@ -22,6 +22,10 @@ import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn, randomUUID } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -31,6 +35,13 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { applyRuleSuggestion } from "../../vibebossRuleEdits";
+import {
+  editsBetween,
+  isConfigConflict,
+  pendingEdits,
+  toPatch,
+  type ConfigEdits,
+} from "../../vibebossConfigEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
 import { PersonalMemoryCard } from "./PersonalMemoryCard";
@@ -304,11 +315,11 @@ function LeadRulesCard(props: {
 export function RolesRulesPage() {
   const gt = useGT();
   const { environmentId, data, error, refresh } = useVibeBossState();
-  const saveConfig = useAtomCommand(vibeBossEnvironment.saveConfig);
+  const saveConfig = useAtomCommand(vibeBossEnvironment.saveConfig, { reportFailure: false });
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
   const {
-    draft,
+    edits: storedEdits,
     review,
     handled,
     applied,
@@ -318,14 +329,48 @@ export function RolesRulesPage() {
     tab: selectedTab,
   } = useRulesPageStore();
   const modelReviewing = modelStartedAt !== null;
-  const setDraft = (next: VibeBossConfig | null) =>
-    setRulesPage(next === null ? { draft: null, memoryEdited: false } : { draft: next });
-  // Agents and tidy rewrite personal memory on the server, so a draft made for another tab must
-  // not carry an old copy of it back.
-  const withSavedMemory = (pending: VibeBossConfig) =>
-    useRulesPageStore.getState().memoryEdited || data == null
-      ? pending
-      : { ...pending, sharedRules: data.config.sharedRules };
+  // Only the fields edited here are kept, so what agents or another window saved meanwhile shows
+  // through, and a save cannot carry an old copy of it back.
+  const edits = data === null ? storedEdits : pendingEdits(data.config, storedEdits);
+  const dirty = edits !== null;
+  const setEdits = (next: ConfigEdits | null) => setRulesPage({ edits: next });
+
+  /** Saves just these fields against the version read; on a conflict, reloads and keeps edits. */
+  const savePatch = async (patch: ConfigEdits) => {
+    if (environmentId === null || data === null) return false;
+    const result = await saveConfig({
+      environmentId,
+      input: { expectedVersion: data.configVersion, patch: toPatch(patch) },
+    });
+    if (result._tag === "Success") {
+      refresh();
+      return true;
+    }
+    if (isAtomCommandInterrupted(result)) return false;
+    const failure = squashAtomCommandFailure(result);
+    toastManager.add(
+      isConfigConflict(failure)
+        ? {
+            type: "warning",
+            title: gt`This was updated elsewhere. The latest is loaded; your edits are kept, save again.`,
+          }
+        : {
+            type: "error",
+            title: gt`Not saved`,
+            description: failure instanceof Error ? failure.message : undefined,
+          },
+    );
+    refresh();
+    return false;
+  };
+  const saveEdits = async () => {
+    const pending =
+      data === null ? null : pendingEdits(data.config, useRulesPageStore.getState().edits);
+    if (pending === null) return true;
+    const saved = await savePatch(pending);
+    if (saved) setEdits(null);
+    return saved;
+  };
   const setTab = (next: string) => {
     setRulesPage({ tab: next });
     setAside(null);
@@ -346,7 +391,7 @@ export function RolesRulesPage() {
     environmentId ?? ("" as EnvironmentId),
     (settings) => settings.tasteMemoryEnabled,
   );
-  const config = (draft === null ? null : withSavedMemory(draft)) ?? data?.config ?? null;
+  const config = data === null ? null : { ...data.config, ...edits };
   const files = data?.files ?? [];
   const outOfSync = files.some((file) => !file.inSync);
   const tab = selectedTab === TASTE_TAB && !tasteEnabled ? SHARED_TAB : (selectedTab ?? SHARED_TAB);
@@ -357,8 +402,7 @@ export function RolesRulesPage() {
 
   const update = (next: Partial<VibeBossConfig>) => {
     if (config === null) return;
-    setDraft({ ...config, ...next });
-    if (next.sharedRules !== undefined) setRulesPage({ memoryEdited: true });
+    setEdits({ ...edits, ...next });
   };
 
   // The check reads the saved rules, so unsaved edits are saved first. State goes to the store,
@@ -366,18 +410,9 @@ export function RolesRulesPage() {
   const runReview = async () => {
     if (environmentId === null) return;
     setRulesPage({ checking: true });
-    const pending = useRulesPageStore.getState().draft;
-    if (pending !== null) {
-      const saved = await saveConfig({
-        environmentId,
-        input: { config: withSavedMemory(pending) },
-      });
-      if (saved._tag !== "Success") {
-        setRulesPage({ checking: false });
-        return;
-      }
-      setDraft(null);
-      refresh();
+    if (!(await saveEdits())) {
+      setRulesPage({ checking: false });
+      return;
     }
     const fixed = await reviewRules({ environmentId, input: {} });
     if (fixed._tag !== "Success") {
@@ -406,32 +441,19 @@ export function RolesRulesPage() {
     if (config === null) return;
     const next = suggestions.reduce(applyRuleSuggestion, config);
     setRulesPage({
-      draft: next,
-      memoryEdited:
-        useRulesPageStore.getState().memoryEdited || next.sharedRules !== config.sharedRules,
+      edits: { ...edits, ...editsBetween(config, next) },
       handled: [...handled, ...suggestions.map((item) => item.id)],
       applied: applied + suggestions.length,
     });
   };
 
   // A run reads the saved text, so unsaved edits are saved first.
-  const savePending = async () => {
-    if (environmentId === null) return false;
-    const pending = useRulesPageStore.getState().draft;
-    if (pending === null) return true;
-    const saved = await saveConfig({ environmentId, input: { config: withSavedMemory(pending) } });
-    if (saved._tag !== "Success") return false;
-    setDraft(null);
-    refresh();
-    return true;
-  };
+  const savePending = saveEdits;
 
   // Saved at once and on their own, so unsaved rule edits stay a draft.
   const saveMemorySettings = async (next: Partial<VibeBossConfig>) => {
-    if (environmentId === null || !data) return;
-    if (draft !== null) setDraft({ ...draft, ...next });
-    await saveConfig({ environmentId, input: { config: { ...data.config, ...next } } });
-    refresh();
+    if (data === null) return;
+    await savePatch(editsBetween(data.config, { ...data.config, ...next }));
   };
 
   // An agent or a run rewrote personal memory on the server; an unsaved edit of it would hide that.
@@ -439,10 +461,7 @@ export function RolesRulesPage() {
 
   // Saved at once and on its own, so unsaved rule edits stay a draft.
   const saveReviewModel = async (reviewModel: VibeBossReviewModel) => {
-    if (environmentId === null || !data) return;
-    if (draft !== null) setDraft({ ...draft, reviewModel });
-    await saveConfig({ environmentId, input: { config: { ...data.config, reviewModel } } });
-    refresh();
+    await savePatch({ reviewModel });
   };
 
   const labelOf = (target: string) =>
@@ -457,14 +476,10 @@ export function RolesRulesPage() {
     setBusy(true);
     setBackups(null);
     setSavedRules(false);
-    const savingRules = draft !== null;
-    if (draft !== null) {
-      const saved = await saveConfig({ environmentId, input: { config: withSavedMemory(draft) } });
-      if (saved._tag !== "Success") {
-        setBusy(false);
-        return;
-      }
-      setDraft(null);
+    const savingRules = dirty;
+    if (!(await saveEdits())) {
+      setBusy(false);
+      return;
     }
     const synced = await syncRules({ environmentId, input: {} });
     setBusy(false);
@@ -530,10 +545,10 @@ export function RolesRulesPage() {
           )}
           <Button
             size="sm"
-            disabled={busy || (draft === null && !outOfSync) || hasInvalidName}
+            disabled={busy || (!dirty && !outOfSync) || hasInvalidName}
             onClick={saveAndSync}
           >
-            {draft === null ? <T>Sync rule files</T> : <T>Save</T>}
+            {dirty ? <T>Save</T> : <T>Sync rule files</T>}
           </Button>
         </>
       }
@@ -636,14 +651,14 @@ export function RolesRulesPage() {
                 environmentId={environmentId}
                 config={config}
                 leadFile={leadFile}
-                dirty={draft !== null}
+                dirty={dirty}
                 onChange={(leadRules) => update({ leadRules })}
                 view={leadView}
                 onViewChange={setLeadView}
                 selectedNode={aside?.kind === "node" ? aside.id : null}
                 onSelectNode={(id) => setAside(id === null ? null : { kind: "node", id })}
                 onRestored={(synced) => {
-                  setDraft(null);
+                  setEdits(null);
                   refresh();
                   rulesWorkflow.refresh();
                   if (synced) {

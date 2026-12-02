@@ -1,14 +1,16 @@
 // VibeBoss: the Rules page's check and unsaved edits live outside the page, so leaving the page,
 // reloading, or restarting keeps the findings and the accepted edits. A check still running is not
 // kept across a reload; its answer would have nowhere to go.
-import type { VibeBossConfig, VibeBossRuleReview } from "@t3tools/contracts";
+import type { VibeBossRuleReview } from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
+import type { ConfigEdits } from "./vibebossConfigEdits";
 
 interface RulesPageState {
-  readonly draft: VibeBossConfig | null;
+  /** Unsaved edits, laid over whatever the server has now; null when there are none. */
+  readonly edits: ConfigEdits | null;
   readonly review: VibeBossRuleReview | null;
   /** Ids of findings already applied or kept as is. */
   readonly handled: ReadonlyArray<string>;
@@ -20,14 +22,12 @@ interface RulesPageState {
   readonly lastModelMs: number | null;
   /** The open tab; null shows personal memory. Set from outside to open a tab. */
   readonly tab: string | null;
-  /** Whether the draft's personal memory was edited here; if not, the saved one wins on save. */
-  readonly memoryEdited: boolean;
 }
 
 export const useRulesPageStore = create<RulesPageState>()(
   persist(
     (): RulesPageState => ({
-      draft: null,
+      edits: null,
       review: null,
       handled: [],
       applied: 0,
@@ -35,16 +35,14 @@ export const useRulesPageStore = create<RulesPageState>()(
       modelStartedAt: null,
       lastModelMs: null,
       tab: null,
-      memoryEdited: false,
     }),
     {
-      name: "vibeboss:rules-page:v1",
+      name: "vibeboss:rules-page:v2",
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: ({ draft, memoryEdited, review, handled, applied, lastModelMs }) => ({
-        draft,
-        memoryEdited,
+      partialize: ({ edits, review, handled, applied, lastModelMs }) => ({
+        edits,
         review,
         handled,
         applied,
