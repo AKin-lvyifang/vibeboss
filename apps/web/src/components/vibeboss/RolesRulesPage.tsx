@@ -474,7 +474,6 @@ export function RolesRulesPage() {
         ) : (
           <WorkflowNodeAside
             environmentId={environmentId}
-            config={config}
             nodeId={aside.id}
             onClose={() => setAside(null)}
             onEditRules={() => {

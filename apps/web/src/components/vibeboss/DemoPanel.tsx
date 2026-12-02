@@ -138,7 +138,7 @@ function DemoLoading({ status }: { readonly status: DemoStatus }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each progress report sends one of the background's own click ripples out from the center.
   useEffect(() => {
     const element = glyphRef.current;
-    if (!element || status.waiting || status.progress === 0) return;
+    if (!element || status.waiting || status.failed || status.progress === 0) return;
     const rect = element.getBoundingClientRect();
     element.dispatchEvent(
       new PointerEvent("pointerdown", {
@@ -147,19 +147,22 @@ function DemoLoading({ status }: { readonly status: DemoStatus }) {
         clientY: rect.top + rect.height / 2,
       }),
     );
-  }, [status.progress, status.waiting]);
+  }, [status.progress, status.waiting, status.failed]);
   return (
     <>
       <GlyphBackground
         ref={glyphRef}
         fps={20}
         burstMs={2400}
-        className={cn("absolute inset-0 text-foreground", status.waiting && "opacity-50")}
+        className={cn(
+          "absolute inset-0 text-foreground",
+          (status.waiting || status.failed) && "opacity-50",
+        )}
       />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-        {status.waiting ? (
+        {status.waiting || status.failed ? (
           <span className="rounded-lg bg-muted/85 px-3 py-1.5 text-muted-foreground text-sm">
-            {gt`Waiting`}
+            {status.failed ? gt`Not finished` : gt`Waiting`}
           </span>
         ) : (
           <div className="w-48 max-w-full rounded-xl bg-muted/85 px-4 py-3">

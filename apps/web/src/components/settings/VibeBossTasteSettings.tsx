@@ -181,7 +181,7 @@ export function JudgeModelSettings({
   return (
     <SettingsSection {...setting("judge-model")}>
       <SettingsRow
-        title={setting("judge-model").title}
+        title={gt`Protocol`}
         description={gt`Picks the taste memory a turn needs. This turn's message and the last two in the thread are sent to it. Without one, entries are matched by scene tag.`}
         control={
           <ToggleGroup

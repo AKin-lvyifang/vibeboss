@@ -224,11 +224,6 @@ function WorkflowDiagram(props: {
   );
 }
 
-function memberNameOf(config: VibeBossConfig) {
-  return (id: string | undefined) =>
-    id === undefined ? null : (config.members.find((member) => member.id === id)?.name ?? null);
-}
-
 /** The agent's full name under a lead or member node, the entry count under taste memory. */
 function useNodeSubtitle(
   environmentId: EnvironmentId,
@@ -329,7 +324,6 @@ export function LeadRulesWorkflow(props: {
 
 export function WorkflowNodeAside(props: {
   readonly environmentId: EnvironmentId;
-  readonly config: VibeBossConfig;
   readonly nodeId: string;
   readonly onClose: () => void;
   readonly onEditRules: () => void;
@@ -338,7 +332,6 @@ export function WorkflowNodeAside(props: {
   const workflow = useRulesWorkflow(props.environmentId);
   const node = workflow.data?.graph?.nodes.find((item) => item.id === props.nodeId);
   if (!node) return null;
-  const member = memberNameOf(props.config)(node.memberId);
   const lane = workflow.data?.graph?.lanes.find((item) => item.id === node.lane);
   return (
     <VibeBossAside
@@ -350,12 +343,7 @@ export function WorkflowNodeAside(props: {
         </Button>
       }
     >
-      {member || lane ? (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground text-sm">
-          {member ? <span className="font-mono">@{member}</span> : null}
-          {lane ? <span>{lane.title}</span> : null}
-        </div>
-      ) : null}
+      {lane ? <p className="text-muted-foreground text-sm">{lane.title}</p> : null}
       <AsideField label={gt`Rule`}>
         <p className="whitespace-pre-wrap text-sm leading-6">{node.note ?? node.title}</p>
       </AsideField>
