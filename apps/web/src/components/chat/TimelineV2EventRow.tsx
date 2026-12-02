@@ -7,7 +7,8 @@ import {
   summarizeSubagentStatuses,
 } from "@t3tools/client-runtime/state/subagent-display";
 import { useGT, useMessages, plural, part } from "gt-react";
-import { memo, use, useState } from "react";
+import { Fragment, memo, use, useState } from "react";
+import { delegatedMemberName, TasteInjectionLine } from "../vibeboss/TasteInjectionLine";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
@@ -69,17 +70,33 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     );
   }
   return (
-    <V2LifecycleRow
-      environmentId={ctx.activeThreadEnvironmentId}
-      item={item}
-      resourceSummary={row.resourceSummary}
-      runs={ctx.runs}
-      onOpenThread={ctx.onOpenThread}
-      onRetryWorkspacePreparation={
-        retryRunId === null ? undefined : () => ctx.onRetryWorkspacePreparation?.(retryRunId)
-      }
-    />
+    <>
+      <V2LifecycleRow
+        environmentId={ctx.activeThreadEnvironmentId}
+        item={item}
+        resourceSummary={row.resourceSummary}
+        runs={ctx.runs}
+        onOpenThread={ctx.onOpenThread}
+        onRetryWorkspacePreparation={
+          retryRunId === null ? undefined : () => ctx.onRetryWorkspacePreparation?.(retryRunId)
+        }
+      />
+      <DelegatedTasteLine item={item} />
+    </>
   );
+}
+
+/** Under a delegation: the taste memory its member's first turn brought in. */
+function DelegatedTasteLine({
+  item,
+}: {
+  item: Extract<TimelineRow, { kind: "event" }>["projectedItem"]["item"];
+}) {
+  const ctx = use(TimelineRowCtx);
+  if (item.type !== "subagent" || !item.childThreadId) return null;
+  const run = ctx.tasteInjections?.byThread.get(item.childThreadId);
+  if (!run) return null;
+  return <TasteInjectionLine run={run} member={delegatedMemberName(item.title ?? "")} />;
 }
 
 const V2SubagentGroup = memo(function V2SubagentGroup({
@@ -188,13 +205,15 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
           {expanded ? (
             <div className="mt-1 mb-1 rounded-lg border border-border/60 bg-card/30 p-1">
               {members.map((item) => (
-                <V2LifecycleRow
-                  environmentId={ctx.activeThreadEnvironmentId}
-                  key={item.id}
-                  item={item}
-                  runs={ctx.runs}
-                  onOpenThread={ctx.onOpenThread}
-                />
+                <Fragment key={item.id}>
+                  <V2LifecycleRow
+                    environmentId={ctx.activeThreadEnvironmentId}
+                    item={item}
+                    runs={ctx.runs}
+                    onOpenThread={ctx.onOpenThread}
+                  />
+                  <DelegatedTasteLine item={item} />
+                </Fragment>
               ))}
             </div>
           ) : null}

@@ -130,6 +130,7 @@ import {
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { UserMessageRow } from "./TimelineUserMessageRow";
+import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
 import {
   AssistantTimelineRow,
   AssistantMetaTimelineRow,
@@ -730,6 +731,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const tasteInjections = useTasteInjections({
+    environmentId: activeThreadEnvironmentId,
+    threadId: citationThreadRef?.threadId ?? null,
+    runIds: rows.flatMap((row) =>
+      row.kind === "message" && row.message.role === "user" && row.message.runId !== null
+        ? [row.message.runId]
+        : [],
+    ),
+    childThreadIds: rows.flatMap((row) =>
+      row.kind === "event"
+        ? [row.projectedItem, ...(row.subagents ?? [])].flatMap(({ item }) =>
+            item.type === "subagent" && item.childThreadId ? [item.childThreadId] : [],
+          )
+        : [],
+    ),
+    working: isWorking,
+  });
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1126,6 +1144,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
+    tasteInjections,
   };
   const compactionAwaitingRow =
     isCompacting &&
