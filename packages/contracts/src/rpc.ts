@@ -103,6 +103,7 @@ import {
   ChatGptHandoffInput,
   ChatGptHandoffState,
 } from "./providerSetup.ts";
+import * as Taste from "./vibebossTaste.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
@@ -598,6 +599,16 @@ export const WS_METHODS = {
   mcpAppsReadResource: "mcpApps.readResource",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
 
+  vibebossTasteCreate: "vibeboss.taste.create",
+  vibebossTasteList: "vibeboss.taste.list",
+  vibebossTasteUpdate: "vibeboss.taste.update",
+  vibebossTasteRemove: "vibeboss.taste.remove",
+  vibebossTasteTurnInjections: "vibeboss.taste.turnInjections",
+  vibebossJudgeTest: "vibeboss.judge.test",
+  vibebossRulesStartGuide: "vibeboss.rules.startGuide",
+  vibebossRulesHistory: "vibeboss.rules.history",
+  vibebossRulesRestore: "vibeboss.rules.restore",
+  vibebossRulesWorkflow: "vibeboss.rules.workflow",
   vibebossGetState: "vibeboss.getState",
   vibebossSaveConfig: "vibeboss.saveConfig",
   vibebossSyncRules: "vibeboss.syncRules",
@@ -2028,6 +2039,56 @@ const WsMcpAppsReadResourceRpc = Rpc.make(WS_METHODS.mcpAppsReadResource, {
   error: Schema.Union([McpAppRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossTasteCreateRpc = Rpc.make(WS_METHODS.vibebossTasteCreate, {
+  payload: Schema.Struct({ fields: Taste.TasteFields }),
+  success: Taste.TasteEntry,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossTasteListRpc = Rpc.make(WS_METHODS.vibebossTasteList, {
+  payload: Schema.Struct({}),
+  success: Taste.TasteList,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossTasteUpdateRpc = Rpc.make(WS_METHODS.vibebossTasteUpdate, {
+  payload: Taste.TasteUpdate,
+  success: Taste.TasteEntry,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossTasteRemoveRpc = Rpc.make(WS_METHODS.vibebossTasteRemove, {
+  payload: Taste.TasteRemove,
+  success: Schema.Void,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossTasteTurnInjectionsRpc = Rpc.make(WS_METHODS.vibebossTasteTurnInjections, {
+  payload: Taste.TasteRuns,
+  success: Taste.TasteInjections,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossJudgeTestRpc = Rpc.make(WS_METHODS.vibebossJudgeTest, {
+  payload: Schema.Struct({}),
+  success: Taste.JudgeTest,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossRulesStartGuideRpc = Rpc.make(WS_METHODS.vibebossRulesStartGuide, {
+  payload: Taste.GuideStart,
+  success: Taste.GuideStarted,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossRulesHistoryRpc = Rpc.make(WS_METHODS.vibebossRulesHistory, {
+  payload: Schema.Struct({}),
+  success: Taste.RulesHistory,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossRulesRestoreRpc = Rpc.make(WS_METHODS.vibebossRulesRestore, {
+  payload: Taste.RulesRestore,
+  success: Taste.RulesSaved,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossRulesWorkflowRpc = Rpc.make(WS_METHODS.vibebossRulesWorkflow, {
+  payload: Schema.Struct({}),
+  success: Taste.RulesWorkflow,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
 const WsVibeBossGetStateRpc = Rpc.make(WS_METHODS.vibebossGetState, {
   payload: Schema.Struct({}),
   success: VibeBossState,
@@ -3175,6 +3236,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
+  WsVibeBossTasteCreateRpc,
+  WsVibeBossTasteListRpc,
+  WsVibeBossTasteUpdateRpc,
+  WsVibeBossTasteRemoveRpc,
+  WsVibeBossTasteTurnInjectionsRpc,
+  WsVibeBossJudgeTestRpc,
+  WsVibeBossRulesStartGuideRpc,
+  WsVibeBossRulesHistoryRpc,
+  WsVibeBossRulesRestoreRpc,
+  WsVibeBossRulesWorkflowRpc,
   WsVibeBossGetStateRpc,
   WsVibeBossSaveConfigRpc,
   WsVibeBossSyncRulesRpc,

@@ -8,6 +8,46 @@ export function createVibeBossEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   return {
+    tasteCreate: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.create",
+      tag: WS_METHODS.vibebossTasteCreate,
+    }),
+    tasteList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:taste.list",
+      tag: WS_METHODS.vibebossTasteList,
+    }),
+    tasteUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.update",
+      tag: WS_METHODS.vibebossTasteUpdate,
+    }),
+    tasteRemove: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.remove",
+      tag: WS_METHODS.vibebossTasteRemove,
+    }),
+    tasteTurnInjections: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:taste.turnInjections",
+      tag: WS_METHODS.vibebossTasteTurnInjections,
+    }),
+    judgeTest: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:judge.test",
+      tag: WS_METHODS.vibebossJudgeTest,
+    }),
+    rulesStartGuide: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.startGuide",
+      tag: WS_METHODS.vibebossRulesStartGuide,
+    }),
+    rulesHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:rules.history",
+      tag: WS_METHODS.vibebossRulesHistory,
+    }),
+    rulesRestore: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.restore",
+      tag: WS_METHODS.vibebossRulesRestore,
+    }),
+    rulesWorkflow: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:rules.workflow",
+      tag: WS_METHODS.vibebossRulesWorkflow,
+    }),
     state: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:state",
       tag: WS_METHODS.vibebossGetState,

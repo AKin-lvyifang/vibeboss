@@ -1,14 +1,28 @@
 // VibeBoss: the Rules page's check and unsaved edits live outside the page, so leaving the page,
 // reloading, or restarting keeps the findings and the accepted edits. A check still running is not
 // kept across a reload; its answer would have nowhere to go.
-import type { VibeBossConfig, VibeBossRuleReview } from "@t3tools/contracts";
+import type { VibeBossRuleReview, VibeBossState } from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { resolveStorage } from "./lib/storage";
+import type { ConfigDrafts } from "./vibebossConfigEdits";
 
 interface RulesPageState {
-  readonly draft: VibeBossConfig | null;
+  /** Unsaved edits, one per field, laid over whatever the server has now. */
+  readonly drafts: ConfigDrafts;
+  /** The config version the page last read, so a queued save goes out against the latest. */
+  readonly dataVersion: string | null;
+  /** When the page's last read landed, as the query reports it. */
+  readonly lastReadAt: number;
+  /** The last read when a save conflicted; queued saves wait until a newer read lands. */
+  readonly awaitingReload: number | null;
+  /** The next edit's revision; never reused, across fields and visits to the page. */
+  readonly nextRev: number;
+  /** Fields a save is carrying now, with the revision it sent. */
+  readonly inFlight: Readonly<Record<string, number>>;
+  /** A save that went through, shown until a reload of `basis` brings the server's copy. */
+  readonly landed: { readonly basis: string; readonly state: VibeBossState } | null;
   readonly review: VibeBossRuleReview | null;
   /** Ids of findings already applied or kept as is. */
   readonly handled: ReadonlyArray<string>;
@@ -20,14 +34,18 @@ interface RulesPageState {
   readonly lastModelMs: number | null;
   /** The open tab; null shows personal memory. Set from outside to open a tab. */
   readonly tab: string | null;
-  /** Whether the draft's personal memory was edited here; if not, the saved one wins on save. */
-  readonly memoryEdited: boolean;
 }
 
 export const useRulesPageStore = create<RulesPageState>()(
   persist(
     (): RulesPageState => ({
-      draft: null,
+      drafts: {},
+      dataVersion: null,
+      lastReadAt: 0,
+      awaitingReload: null,
+      nextRev: 1,
+      inFlight: {},
+      landed: null,
       review: null,
       handled: [],
       applied: 0,
@@ -35,16 +53,15 @@ export const useRulesPageStore = create<RulesPageState>()(
       modelStartedAt: null,
       lastModelMs: null,
       tab: null,
-      memoryEdited: false,
     }),
     {
-      name: "vibeboss:rules-page:v1",
+      name: "vibeboss:rules-page:v4",
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: ({ draft, memoryEdited, review, handled, applied, lastModelMs }) => ({
-        draft,
-        memoryEdited,
+      partialize: ({ drafts, nextRev, review, handled, applied, lastModelMs }) => ({
+        drafts,
+        nextRev,
         review,
         handled,
         applied,

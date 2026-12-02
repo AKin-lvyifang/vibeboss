@@ -1,8 +1,13 @@
+import * as TasteRecall from "./vibeboss/TasteRecall.ts";
+import * as TasteStore from "./vibeboss/TasteStore.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { deriveProviderInstanceConfigMap } from "./provider/ProviderInstanceRegistryHydration.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
+  ThreadId,
+  RunId,
   globalIdleCompaction,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -150,6 +155,59 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect(
+    "discards taste acknowledgments after disable, even after the next enabling cycle starts",
+    () =>
+      Effect.gen(function* () {
+        const settings = yield* ServerSettingsModule.ServerSettingsService;
+        const root = (yield* ServerConfig.ServerConfig).stateDir,
+          db = yield* SqlClient.SqlClient;
+        const entry = yield* TasteStore.create(db, {
+          scene: "UI",
+          title: "buttons",
+          recallWhen: "UI",
+          want: "clear labels",
+          avoid: "duplicate labels",
+        });
+        const thread = ThreadId.make("taste-cycle"),
+          run = RunId.make("taste-run");
+        const select = () =>
+          TasteRecall.prepareTurn(root, thread, run, () => ({ text: "UI", id: "m", messages: [] }));
+        const activate = Effect.gen(function* () {
+          TasteRecall.activate(root, {
+            db,
+            settings: yield* settings.getSettings,
+            entries: [entry],
+            resolver: yield* SecretResolver.SecretResolver,
+            stop: yield* Deferred.make<void>(),
+          });
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
+        yield* settings.updateSettings({ tasteMemoryEnabled: true });
+        yield* activate;
+        const early = yield* select()!,
+          late = yield* select()!;
+        assert.include(early!.note, entry.want);
+        yield* settings.updateSettings({ tasteMemoryEnabled: false });
+        // No worker has consumed the settings change yet.
+        assert.isNull(select());
+        yield* early!.accepted;
+        yield* settings.updateSettings({ tasteMemoryEnabled: true });
+        yield* activate;
+        yield* late!.accepted;
+        assert.isEmpty(yield* db`SELECT 1 FROM vibeboss_taste_runs`);
+        assert.isEmpty((yield* TasteStore.get(db, entry.id))!.weeklyHits);
+        const current = yield* select()!;
+        yield* current!.accepted;
+        assert.lengthOf(yield* db`SELECT 1 FROM vibeboss_taste_runs`, 1);
+        assert.equal((yield* TasteStore.get(db, entry.id))!.weeklyHits[0]?.injections, 1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.merge(layerServerSettings(), Layer.mock(SecretResolver.SecretResolver)({})),
+        ),
+      ),
+  );
   it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
@@ -2232,6 +2290,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect(
+    "stores and redacts a SystemOne judge secret and clears it when its destination changes",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService,
+          fs = yield* FileSystem.FileSystem,
+          config = yield* ServerConfig.ServerConfig;
+        const judge = {
+          protocol: "systemone" as const,
+          model: "test",
+          baseUrl: "https://first.example",
+          apiKey: "judge-only-test-value",
+        };
+        const saved = yield* service.updateSettings({ judgeModel: judge });
+        const visible = ServerSettingsModule.redactServerSettingsForClient(saved, {
+          secretReferences: true,
+        }).judgeModel;
+        assert.equal(visible?.protocol === "systemone" && visible.apiKey, SECRET_REDACTED);
+        assert.notInclude(yield* fs.readFileString(config.settingsPath), judge.apiKey);
+        const changed = yield* service.updateSettings({
+          judgeModel: { ...judge, apiKey: SECRET_REDACTED, baseUrl: "https://second.example" },
+        });
+        assert.equal(changed.judgeModel?.protocol === "systemone" && changed.judgeModel.apiKey, "");
+        yield* service.updateSettings({ judgeModel: null });
+        assert.isNull((yield* service.getSettings).judgeModel);
+      }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
   it.effect("knows every strictly decoded field that can hold a secret reference", () =>
     Effect.sync(() => {
       // Shipped clients decode these as strings. Each must be covered by the older-client case above.
@@ -2241,6 +2326,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "cloudSpeechCredentials.openrouter",
         "easDeviceHosts.[].accessToken",
         "simlockDeviceHosts.[].agentToken",
+        "judgeModel.apiKey",
         "usageLimitSources.*.managementKey",
         "textGenerators.*.apiKey",
       ]);

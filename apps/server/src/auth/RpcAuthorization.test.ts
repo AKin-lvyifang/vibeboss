@@ -44,6 +44,15 @@ describe("RPC authorization scopes", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
 
+  it("protects global taste and rules queries on the server", () => {
+    for (const tag of [
+      WS_METHODS.vibebossTasteList,
+      WS_METHODS.vibebossTasteTurnInjections,
+      WS_METHODS.vibebossRulesHistory,
+      WS_METHODS.vibebossRulesWorkflow,
+    ])
+      expect(requiredScopeForRpcMethod(tag)).toBe(AuthSettingsWriteScope);
+  });
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,

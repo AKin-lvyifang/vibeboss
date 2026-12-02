@@ -1031,6 +1031,20 @@ export const TextGeneratorConfig = Schema.Struct({
 });
 export type TextGeneratorConfig = typeof TextGeneratorConfig.Type;
 
+export const VibeBossSystemOne = Schema.Struct({
+  protocol: Schema.Literal("systemone"),
+  baseUrl: TextGeneratorBaseUrl,
+  model: TrimmedNonEmptyString,
+  apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed("")), secretSetting),
+});
+export const VibeBossJudgeModel = Schema.Union([
+  VibeBossSystemOne,
+  Schema.Struct({
+    protocol: Schema.Literal("openaiCompatible"),
+    generatorId: ProviderInstanceId,
+    model: TrimmedNonEmptyString,
+  }),
+]);
 export const TextGeneratorModel = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
@@ -1612,6 +1626,11 @@ export const ServerSettings = Schema.Struct({
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  tasteMemoryEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  tasteJudgeDualOrder: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  judgeModel: Schema.NullOr(VibeBossJudgeModel).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   networkEgressMode: NetworkEgressMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("system" as const)),
   ),
@@ -2037,6 +2056,9 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
+  tasteMemoryEnabled: Schema.optionalKey(Schema.Boolean),
+  tasteJudgeDualOrder: Schema.optionalKey(Schema.Boolean),
+  judgeModel: Schema.optionalKey(Schema.NullOr(VibeBossJudgeModel)),
   networkEgressMode: Schema.optionalKey(NetworkEgressMode),
   networkEgressProxyUrl: Schema.optionalKey(TrimmedString),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
@@ -2129,6 +2151,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "providers" ||
       key === "providerInstances" ||
       key === "usageLimitSources" ||
+      key === "judgeModel" ||
       key === "textGenerators" ||
       key === "secretProviders" ||
       // A server is a command VibeBoss runs for every agent, like a provider binary.

@@ -22,6 +22,7 @@ import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/tool
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
+import { rulesGuideToolOf, type RulesGuideTool } from "./vibebossRulesGuide";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   htmlRenderFromToolItem,
@@ -136,6 +137,16 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "vibeboss-rules";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly tool: RulesGuideTool;
+      readonly sourceThreadId: ThreadId;
+      readonly itemId: TurnItemId;
+      readonly revision: string;
     }
   | {
       readonly id: string;
@@ -744,6 +755,26 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         historyOrdinal: item.ordinal,
         runId: item.runId,
         htmlRender,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const rulesTool =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? rulesGuideToolOf(item.toolName)
+        : null;
+    if (item.type === "dynamic_tool" && rulesTool !== null) {
+      entries.push({
+        id: item.id,
+        kind: "vibeboss-rules",
+        createdAt,
+        historyOrdinal: item.ordinal,
+        runId: item.runId,
+        tool: rulesTool,
+        sourceThreadId: row.sourceThreadId,
+        itemId: row.sourceItemId,
+        revision: turnItemDetailRevision(item),
         ...attemptMetadata,
       });
       continue;

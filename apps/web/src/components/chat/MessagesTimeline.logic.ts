@@ -1,3 +1,4 @@
+import type { RulesGuideTool } from "../../vibebossRulesGuide";
 import * as DateTime from "effect/DateTime";
 import { msg, plural, part } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -87,7 +88,12 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (
+    entry.kind === "html-render" ||
+    entry.kind === "mcp-app" ||
+    entry.kind === "sent-message" ||
+    entry.kind === "vibeboss-rules"
+  ) {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -702,6 +708,15 @@ type MessagesTimelineRowContent =
       text: string;
     }
   | {
+      kind: "vibeboss-rules";
+      id: string;
+      createdAt: string;
+      tool: RulesGuideTool;
+      sourceThreadId: ThreadId;
+      itemId: TurnItemId;
+      revision: string;
+    }
+  | {
       kind: "mcp-app";
       id: string;
       createdAt: string;
@@ -885,6 +900,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "vibeboss-rules" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       timelineEntryIsDelegatedSubagent(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
@@ -2294,6 +2310,20 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "vibeboss-rules") {
+      nextRows.push({
+        kind: "vibeboss-rules",
+        id: timelineEntry.id,
+        historyEndOrdinal: timelineEntry.historyOrdinal,
+        createdAt: timelineEntry.createdAt,
+        tool: timelineEntry.tool,
+        sourceThreadId: timelineEntry.sourceThreadId,
+        itemId: timelineEntry.itemId,
+        revision: timelineEntry.revision,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -2911,6 +2941,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
+    }
+
+    case "vibeboss-rules": {
+      const bv = b as typeof a;
+      return a.createdAt === bv.createdAt && a.revision === bv.revision;
     }
 
     case "mcp-app": {

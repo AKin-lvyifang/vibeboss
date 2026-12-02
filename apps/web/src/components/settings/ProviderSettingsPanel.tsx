@@ -102,6 +102,7 @@ import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
+import { JudgeModelSettings } from "./VibeBossTasteSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
@@ -1155,6 +1156,12 @@ export function EnvironmentProviderSettings({
           readOnly={readOnly}
         />
       ) : null}
+
+      <JudgeModelSettings
+        key={`judge-model:${environmentId}`}
+        environmentId={environmentId}
+        readOnly={readOnly}
+      />
 
       <SettingsSection title={gt`Advanced`}>
         <SettingsRow

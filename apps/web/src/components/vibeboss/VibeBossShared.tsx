@@ -1,6 +1,6 @@
 import type { ServerProvider } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import type { ReactNode } from "react";
 
@@ -92,12 +92,15 @@ export function VibeBossPage({
   title,
   actions,
   overlay,
+  aside,
   children,
 }: {
   title: string;
   actions?: ReactNode;
   /** A second-level page that slides over this one. */
   overlay?: ReactNode;
+  /** Details of what is selected on the page, beside it; over it on narrow windows. */
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -112,12 +115,55 @@ export function VibeBossPage({
           <h1 className="flex-1 truncate font-medium text-sm">{title}</h1>
           {actions}
         </WorkspacePageHeader>
-        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">{children}</div>
+        <div className="relative flex min-h-0 flex-1">
+          <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">{children}</div>
+          </div>
+          {aside ? (
+            <aside className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background md:static md:w-96 md:shrink-0 md:border-l">
+              {aside}
+            </aside>
+          ) : null}
         </div>
         {overlay}
       </div>
     </SidebarInset>
+  );
+}
+
+/** What goes in a page's `aside`: a title with a close button, a scrolling body, an optional footer. */
+export function VibeBossAside(props: {
+  readonly title: ReactNode;
+  readonly onClose: () => void;
+  readonly footer?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      <div className="flex items-start gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1 font-medium text-sm leading-6">{props.title}</div>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
+          <XIcon />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
+        {props.children}
+      </div>
+      {props.footer ? (
+        <div className="flex items-center gap-2 border-t px-4 py-3">{props.footer}</div>
+      ) : null}
+    </>
+  );
+}
+
+/** A labelled block inside a `VibeBossAside`. */
+export function AsideField(props: { readonly label: ReactNode; readonly children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="text-muted-foreground text-xs">{props.label}</div>
+      {props.children}
+    </div>
   );
 }
 

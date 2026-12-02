@@ -1,3 +1,5 @@
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import migration from "../../../persistence/Migrations/126_VibeBossTaste.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -114,6 +116,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell) => {
 
 it.effect("signs a demo with whoever last worked on it, and shows its page title", () =>
   Effect.gen(function* () {
+    yield* migration;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "vibeboss-demo-" });
@@ -158,7 +161,12 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
       progress: 0,
       waiting: true,
     });
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.merge(NodeServices.layer, NodeSqliteClient.layer({ filename: ":memory:" })),
+    ),
+  ),
 );
 
 it("reads a page title", () => {

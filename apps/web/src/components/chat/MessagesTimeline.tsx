@@ -130,6 +130,8 @@ import {
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { UserMessageRow } from "./TimelineUserMessageRow";
+import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
+import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
 import {
   AssistantTimelineRow,
   AssistantMetaTimelineRow,
@@ -730,6 +732,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const tasteInjections = useTasteInjections({
+    environmentId: activeThreadEnvironmentId,
+    threadId: citationThreadRef?.threadId ?? null,
+    runIds: rows.flatMap((row) =>
+      row.kind === "message" && row.message.role === "user" && row.message.runId !== null
+        ? [row.message.runId]
+        : [],
+    ),
+    childThreadIds: rows.flatMap((row) =>
+      row.kind === "event"
+        ? [row.projectedItem, ...(row.subagents ?? [])].flatMap(({ item }) =>
+            item.type === "subagent" && item.childThreadId ? [item.childThreadId] : [],
+          )
+        : [],
+    ),
+    working: isWorking,
+  });
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1126,6 +1145,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
+    tasteInjections,
   };
   const compactionAwaitingRow =
     isCompacting &&
@@ -1689,6 +1709,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "html-render" ||
                   row.kind === "sent-message" ||
                   row.kind === "mcp-app" ||
+                  row.kind === "vibeboss-rules" ||
                   row.kind === "viewed-images"
                 ? "pb-2"
                 : "pb-4",
@@ -1741,6 +1762,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
+      {row.kind === "vibeboss-rules" ? <RulesGuideTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}

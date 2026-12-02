@@ -1,30 +1,72 @@
-import type {
-  ProviderDriverKind,
-  VibeBossConfig,
-  VibeBossReviewModel,
-  VibeBossRuleSuggestion,
+import {
+  CommandId,
+  type EnvironmentId,
+  type ProviderDriverKind,
+  type VibeBossConfig,
+  type VibeBossReviewModel,
+  type VibeBossRuleSuggestion,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { AtSignIcon, CrownIcon, UserRoundIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import {
+  AtSignIcon,
+  CrownIcon,
+  HistoryIcon,
+  PaletteIcon,
+  MessagesSquareIcon,
+  UserRoundIcon,
+} from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { cn } from "../../lib/utils";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { cn, randomUUID } from "../../lib/utils";
+import { useEnvironmentQuery } from "../../state/query";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { applyRuleSuggestion } from "../../vibebossRuleEdits";
+import {
+  draftKeysOf,
+  draftsToSend,
+  editsBetween,
+  hasChanges,
+  isConfigConflict,
+  pruneUnchanged,
+  recordEdits,
+  settleSaved,
+  toPatch,
+  withDrafts,
+  type ConfigEdits,
+} from "../../vibebossConfigEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
+import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
 import { PersonalMemoryCard } from "./PersonalMemoryCard";
+import { PendingSyncNotice } from "./RulesGuideCards";
 import { RuleCheckButton } from "./RuleCheckButton";
 import { RuleReviewPanel } from "./RuleReviewPanel";
 import { RolesSection, invalidMemberName } from "./RolesSection";
+import { TasteEntryAside, TasteMemoryList, TasteNewAside, useTasteList } from "./TasteMemoryPane";
 import { VibeBossPage, useVibeBossState } from "./VibeBossShared";
 
 const LEAD_TAB = "lead-rules";
 const SHARED_TAB = "shared-rules";
+const TASTE_TAB = "taste-memory";
+
+type Aside =
+  | { readonly kind: "taste"; readonly id: string }
+  | { readonly kind: "taste-new" }
+  | { readonly kind: "node"; readonly id: string };
 
 function NavButton({
   active,
@@ -75,15 +117,223 @@ function AppendedBlock({ label, children }: { label: ReactNode; children: ReactN
   );
 }
 
+function TasteAside(props: {
+  readonly environmentId: EnvironmentId;
+  readonly id: string;
+  readonly onClose: () => void;
+}) {
+  const list = useTasteList(props.environmentId);
+  const entry = list.data?.entries.find((item) => item.id === props.id);
+  if (!entry) return null;
+  return (
+    <TasteEntryAside
+      key={`${entry.id}:${entry.version}`}
+      environmentId={props.environmentId}
+      entry={entry}
+      onClose={props.onClose}
+    />
+  );
+}
+
+/** The lead rules as text or as the workflow drawn from them; a guided chat can write them. */
+function LeadRulesCard(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly config: VibeBossConfig;
+  readonly leadFile: { readonly agentPath: string } | null;
+  readonly dirty: boolean;
+  readonly onChange: (leadRules: string) => void;
+  readonly view: "text" | "workflow";
+  readonly onViewChange: (view: "text" | "workflow") => void;
+  readonly selectedNode: string | null;
+  readonly onSelectNode: (id: string | null) => void;
+  /** `synced` is false when some rule files still wait for a retry. */
+  readonly onRestored: (synced: boolean) => void;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const { environmentId, config } = props;
+  const startGuide = useAtomCommand(vibeBossEnvironment.rulesStartGuide);
+  const canGuide = useAtomValue(vibeBossEnvironment.rulesStartGuide.permissionAtom(environmentId));
+  const restore = useAtomCommand(vibeBossEnvironment.rulesRestore);
+  const history = useEnvironmentQuery(
+    environmentId === null ? null : vibeBossEnvironment.rulesHistory({ environmentId, input: {} }),
+  );
+  const { view } = props;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const insertMention = (name: string) => {
+    const field = textareaRef.current;
+    const text = config.leadRules;
+    const start = field?.selectionStart ?? text.length;
+    const end = field?.selectionEnd ?? text.length;
+    props.onChange(`${text.slice(0, start)}@${name} ${text.slice(end)}`);
+  };
+  const [writing, setWriting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Kept until a guide opens, so retrying after a lost answer reuses the thread it started.
+  const [guideRequestId, setGuideRequestId] = useState<CommandId | null>(null);
+  const [unsynced, setUnsynced] = useState<ReadonlyArray<string> | null>(null);
+  const previous =
+    [...(history.data?.versions ?? [])].toSorted((a, b) => b.at.localeCompare(a.at))[0] ?? null;
+  const empty = config.leadRules.trim() === "" && !writing;
+
+  const guide = async () => {
+    if (environmentId === null || busy || !canGuide) return;
+    const requestId = guideRequestId ?? CommandId.make(randomUUID());
+    setGuideRequestId(requestId);
+    setBusy(true);
+    const result = await startGuide({ environmentId, input: { requestId } });
+    setBusy(false);
+    if (result._tag !== "Success") return;
+    setGuideRequestId(null);
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams({ environmentId, threadId: result.value.threadId }),
+    });
+  };
+
+  const restorePrevious = async () => {
+    if (environmentId === null || previous === null || history.data === null) return;
+    setBusy(true);
+    const result = await restore({
+      environmentId,
+      input: { versionId: previous.id, expectedVersion: history.data.version },
+    });
+    setBusy(false);
+    history.refresh();
+    if (result._tag !== "Success") return;
+    setUnsynced(result.value.pendingFiles.length > 0 ? result.value.pendingFiles : null);
+    props.onRestored(result.value.pendingFiles.length === 0);
+  };
+
+  const guideButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={busy || environmentId === null || !canGuide}
+      onClick={guide}
+    >
+      <MessagesSquareIcon />
+      <T>Guided writing</T>
+    </Button>
+  );
+
+  return (
+    <div className="overflow-hidden rounded-xl border">
+      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
+        <ToggleGroup
+          value={[view]}
+          onValueChange={(next) => {
+            if (next[0] === "text" || next[0] === "workflow") props.onViewChange(next[0]);
+            props.onSelectNode(null);
+          }}
+          aria-label={gt`Lead rules view`}
+        >
+          <Toggle value="text">
+            <T context="the lead rules as written text">Text</T>
+          </Toggle>
+          <Toggle value="workflow">
+            <T>Workflow</T>
+          </Toggle>
+        </ToggleGroup>
+        {view === "text" && props.leadFile ? (
+          <FilePath path={props.leadFile.agentPath} />
+        ) : (
+          <span className="flex-1" />
+        )}
+        {view === "text" && props.leadFile === null ? (
+          <span className="text-warning text-xs">
+            <T>The lead's agent is off or has no known rule file.</T>
+          </span>
+        ) : null}
+        {previous !== null ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy || props.dirty}
+            onClick={restorePrevious}
+          >
+            <HistoryIcon />
+            <T>Restore previous</T>
+          </Button>
+        ) : null}
+        {empty ? null : guideButton}
+        {view === "text" && !empty ? (
+          <Menu>
+            <MenuTrigger
+              render={<Button size="sm" variant="ghost" />}
+              disabled={config.members.length === 0}
+            >
+              <AtSignIcon />
+              <T>Insert member</T>
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {config.members.map((member) => (
+                <MenuItem key={member.id} onClick={() => insertMention(member.name)}>
+                  @{member.name}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        ) : null}
+      </div>
+      {unsynced !== null && environmentId !== null ? (
+        <div className="border-b px-4 py-3">
+          <PendingSyncNotice
+            key={unsynced.join("\n")}
+            environmentId={environmentId}
+            files={unsynced}
+          />
+        </div>
+      ) : null}
+      {view === "workflow" ? (
+        environmentId === null ? null : (
+          <LeadRulesWorkflow
+            environmentId={environmentId}
+            config={config}
+            selectedId={props.selectedNode}
+            onSelect={props.onSelectNode}
+          />
+        )
+      ) : empty ? (
+        <div className="flex flex-col items-center gap-3 px-4 py-12">
+          <CrownIcon className="size-7 text-muted-foreground" />
+          <p className="font-medium text-sm">
+            <T>No lead rules</T>
+          </p>
+          <div className="flex gap-2">
+            {guideButton}
+            <Button size="sm" variant="ghost" onClick={() => setWriting(true)}>
+              <T>Write manually</T>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="p-3">
+          <Textarea
+            ref={textareaRef}
+            aria-label={gt`Lead rules`}
+            fill
+            className="h-96"
+            value={config.leadRules}
+            onChange={(event) => props.onChange(event.target.value)}
+            autoFocus={writing && config.leadRules === ""}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Roles on top, rules below: both edit one config and save together. */
 export function RolesRulesPage() {
   const gt = useGT();
-  const { environmentId, data, error, refresh } = useVibeBossState();
-  const saveConfig = useAtomCommand(vibeBossEnvironment.saveConfig);
+  const { environmentId, data, dataUpdatedAt, error, refresh } = useVibeBossState();
+  const saveConfig = useAtomCommand(vibeBossEnvironment.saveConfig, { reportFailure: false });
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
   const {
-    draft,
+    drafts,
+    landed,
     review,
     handled,
     applied,
@@ -93,40 +343,135 @@ export function RolesRulesPage() {
     tab: selectedTab,
   } = useRulesPageStore();
   const modelReviewing = modelStartedAt !== null;
-  const setDraft = (next: VibeBossConfig | null) =>
-    setRulesPage(next === null ? { draft: null, memoryEdited: false } : { draft: next });
-  // Agents and tidy rewrite personal memory on the server, so a draft made for another tab must
-  // not carry an old copy of it back.
-  const withSavedMemory = (pending: VibeBossConfig) =>
-    useRulesPageStore.getState().memoryEdited || data == null
-      ? pending
-      : { ...pending, sharedRules: data.config.sharedRules };
-  const setTab = (next: string) => setRulesPage({ tab: next });
+  const dataVersion = data?.configVersion ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each read of the server decides which drafts still matter and lets saves waiting on it go out against it
+  useEffect(() => {
+    const state = useRulesPageStore.getState();
+    setRulesPage({
+      dataVersion,
+      lastReadAt: dataUpdatedAt,
+      awaitingReload:
+        state.awaitingReload !== null && dataUpdatedAt > state.awaitingReload
+          ? null
+          : state.awaitingReload,
+      drafts: pruneUnchanged(state.drafts, state.inFlight),
+    });
+  }, [dataVersion, dataUpdatedAt]);
+  const server =
+    landed !== null && data !== null && data.configVersion === landed.basis ? landed.state : data;
+  const dirty = hasChanges(drafts);
+  const edit = (edits: ConfigEdits) => {
+    if (server === null) return;
+    const state = useRulesPageStore.getState();
+    setRulesPage(recordEdits(state.drafts, server.config, edits, state.nextRev));
+  };
+  const saveChain = useRef<Promise<boolean>>(Promise.resolve(true));
+
+  /**
+   * Sends the latest drafts of these fields. On success only the drafts not edited since it went
+   * out are cleared; on failure every draft stays to save again after the reload.
+   */
+  const sendDrafts = async (keys: ReadonlyArray<string> | "all") => {
+    await afterReload();
+    const state = useRulesPageStore.getState();
+    const sent = draftsToSend(state.drafts, keys);
+    if (Object.keys(sent).length === 0) return true;
+    const basis = state.dataVersion;
+    const expected =
+      state.landed !== null && state.landed.basis === basis
+        ? state.landed.state.configVersion
+        : basis;
+    if (environmentId === null || expected === null) return false;
+    const revs = Object.fromEntries(Object.entries(sent).map(([key, draft]) => [key, draft.rev]));
+    setRulesPage({ inFlight: { ...state.inFlight, ...revs } });
+    const result = await saveConfig({
+      environmentId,
+      input: { expectedVersion: expected, patch: toPatch(sent) },
+    });
+    setRulesPage({
+      inFlight: Object.fromEntries(
+        Object.entries(useRulesPageStore.getState().inFlight).filter(
+          ([key, rev]) => revs[key] !== rev,
+        ),
+      ),
+    });
+    if (result._tag === "Success") {
+      setRulesPage({
+        drafts: settleSaved(useRulesPageStore.getState().drafts, sent),
+        landed: basis === null ? null : { basis, state: result.value },
+      });
+      refresh();
+      return true;
+    }
+    if (isAtomCommandInterrupted(result)) return false;
+    const failure = squashAtomCommandFailure(result);
+    // Waits for the read started below to land, whatever version it brings back.
+    if (isConfigConflict(failure)) {
+      setRulesPage({ awaitingReload: useRulesPageStore.getState().lastReadAt });
+    }
+    toastManager.add(
+      isConfigConflict(failure)
+        ? {
+            type: "warning",
+            title: gt`This was updated elsewhere. The latest is loaded; your edits are kept, save again.`,
+          }
+        : {
+            type: "error",
+            title: gt`Not saved`,
+            description: failure instanceof Error ? failure.message : undefined,
+          },
+    );
+    refresh();
+    return false;
+  };
+  /** After a conflict, saves wait for the page to read the newer version before going out. */
+  const afterReload = () =>
+    new Promise<void>((resolve) => {
+      if (useRulesPageStore.getState().awaitingReload === null) return resolve();
+      const stop = useRulesPageStore.subscribe((state) => {
+        if (state.awaitingReload !== null) return;
+        stop();
+        resolve();
+      });
+    });
+  /** Saves go out one at a time, each with the drafts as they are when its turn comes. */
+  const saveDrafts = (keys: ReadonlyArray<string> | "all") => {
+    const run = saveChain.current.then(() => sendDrafts(keys));
+    saveChain.current = run.catch(() => false);
+    return run;
+  };
+  const saveEdits = () => saveDrafts("all");
+  const setTab = (next: string) => {
+    setRulesPage({ tab: next });
+    setAside(null);
+  };
   const [busy, setBusy] = useState(false);
   const [backups, setBackups] = useState<number | null>(null);
-  const leadRulesRef = useRef<HTMLTextAreaElement>(null);
-  const config = (draft === null ? null : withSavedMemory(draft)) ?? data?.config ?? null;
+  const [savedRules, setSavedRules] = useState(false);
+  const [aside, setAside] = useState<Aside | null>(null);
+  const [leadView, setLeadView] = useState<"text" | "workflow">("text");
+  // Saving or restoring changes the rules these are drawn from.
+  const rulesHistory = useEnvironmentQuery(
+    environmentId === null ? null : vibeBossEnvironment.rulesHistory({ environmentId, input: {} }),
+  );
+  const rulesWorkflow = useEnvironmentQuery(
+    environmentId === null ? null : vibeBossEnvironment.rulesWorkflow({ environmentId, input: {} }),
+  );
+  const tasteEnabled = useEnvironmentSettings(
+    environmentId ?? ("" as EnvironmentId),
+    (settings) => settings.tasteMemoryEnabled,
+  );
+  const config = server === null ? null : withDrafts(server.config, drafts);
   const files = data?.files ?? [];
   const outOfSync = files.some((file) => !file.inSync);
-  const tab = selectedTab ?? SHARED_TAB;
+  const tab = selectedTab === TASTE_TAB && !tasteEnabled ? SHARED_TAB : (selectedTab ?? SHARED_TAB);
   const file = files.find((item) => item.targetId === tab) ?? null;
   const leadFile = files.find((item) => item.isLead) ?? null;
   const hasInvalidName =
     config !== null && config.members.some((member) => invalidMemberName(config, member.name));
 
-  const update = (next: Partial<VibeBossConfig>) => {
-    if (config === null) return;
-    setDraft({ ...config, ...next });
-    if (next.sharedRules !== undefined) setRulesPage({ memoryEdited: true });
-  };
-
-  const insertMention = (name: string) => {
-    if (config === null) return;
-    const field = leadRulesRef.current;
-    const text = config.leadRules;
-    const start = field?.selectionStart ?? text.length;
-    const end = field?.selectionEnd ?? text.length;
-    update({ leadRules: `${text.slice(0, start)}@${name} ${text.slice(end)}` });
+  const update = (next: ConfigEdits) => {
+    if (config !== null) edit(next);
   };
 
   // The check reads the saved rules, so unsaved edits are saved first. State goes to the store,
@@ -134,18 +479,9 @@ export function RolesRulesPage() {
   const runReview = async () => {
     if (environmentId === null) return;
     setRulesPage({ checking: true });
-    const pending = useRulesPageStore.getState().draft;
-    if (pending !== null) {
-      const saved = await saveConfig({
-        environmentId,
-        input: { config: withSavedMemory(pending) },
-      });
-      if (saved._tag !== "Success") {
-        setRulesPage({ checking: false });
-        return;
-      }
-      setDraft(null);
-      refresh();
+    if (!(await saveEdits())) {
+      setRulesPage({ checking: false });
+      return;
     }
     const fixed = await reviewRules({ environmentId, input: {} });
     if (fixed._tag !== "Success") {
@@ -173,33 +509,21 @@ export function RolesRulesPage() {
   const accept = (suggestions: ReadonlyArray<VibeBossRuleSuggestion>) => {
     if (config === null) return;
     const next = suggestions.reduce(applyRuleSuggestion, config);
+    edit(editsBetween(config, next));
     setRulesPage({
-      draft: next,
-      memoryEdited:
-        useRulesPageStore.getState().memoryEdited || next.sharedRules !== config.sharedRules,
       handled: [...handled, ...suggestions.map((item) => item.id)],
       applied: applied + suggestions.length,
     });
   };
 
   // A run reads the saved text, so unsaved edits are saved first.
-  const savePending = async () => {
-    if (environmentId === null) return false;
-    const pending = useRulesPageStore.getState().draft;
-    if (pending === null) return true;
-    const saved = await saveConfig({ environmentId, input: { config: withSavedMemory(pending) } });
-    if (saved._tag !== "Success") return false;
-    setDraft(null);
-    refresh();
-    return true;
-  };
+  const savePending = saveEdits;
 
   // Saved at once and on their own, so unsaved rule edits stay a draft.
   const saveMemorySettings = async (next: Partial<VibeBossConfig>) => {
-    if (environmentId === null || !data) return;
-    if (draft !== null) setDraft({ ...draft, ...next });
-    await saveConfig({ environmentId, input: { config: { ...data.config, ...next } } });
-    refresh();
+    const edits: ConfigEdits = next;
+    edit(edits);
+    await saveDrafts(draftKeysOf(edits));
   };
 
   // An agent or a run rewrote personal memory on the server; an unsaved edit of it would hide that.
@@ -207,10 +531,8 @@ export function RolesRulesPage() {
 
   // Saved at once and on its own, so unsaved rule edits stay a draft.
   const saveReviewModel = async (reviewModel: VibeBossReviewModel) => {
-    if (environmentId === null || !data) return;
-    if (draft !== null) setDraft({ ...draft, reviewModel });
-    await saveConfig({ environmentId, input: { config: { ...data.config, reviewModel } } });
-    refresh();
+    edit({ reviewModel });
+    await saveDrafts(["reviewModel"]);
   };
 
   const labelOf = (target: string) =>
@@ -224,31 +546,56 @@ export function RolesRulesPage() {
     if (environmentId === null) return;
     setBusy(true);
     setBackups(null);
-    if (draft !== null) {
-      const saved = await saveConfig({ environmentId, input: { config: withSavedMemory(draft) } });
-      if (saved._tag !== "Success") {
-        setBusy(false);
-        return;
-      }
-      setDraft(null);
+    setSavedRules(false);
+    const savingRules = dirty;
+    if (!(await saveEdits())) {
+      setBusy(false);
+      return;
     }
     const synced = await syncRules({ environmentId, input: {} });
     setBusy(false);
     if (synced._tag === "Success") {
       setBackups(synced.value.backups.length);
+      setSavedRules(savingRules);
       setRulesPage({ applied: 0 });
     }
     refresh();
+    rulesHistory.refresh();
+    rulesWorkflow.refresh();
   };
 
   return (
     <VibeBossPage
       title={gt`Roles & rules`}
+      aside={
+        environmentId === null || aside === null || config === null ? null : aside.kind ===
+          "taste" ? (
+          <TasteAside environmentId={environmentId} id={aside.id} onClose={() => setAside(null)} />
+        ) : aside.kind === "taste-new" ? (
+          <TasteNewAside
+            environmentId={environmentId}
+            onClose={() => setAside(null)}
+            onCreated={(id) => setAside({ kind: "taste", id })}
+          />
+        ) : (
+          <WorkflowNodeAside
+            environmentId={environmentId}
+            nodeId={aside.id}
+            onClose={() => setAside(null)}
+            onEditRules={() => {
+              setAside(null);
+              setLeadView("text");
+            }}
+          />
+        )
+      }
       actions={
         <>
           {backups !== null ? (
             <span className="text-muted-foreground text-xs">
-              {backups > 0 ? (
+              {savedRules ? (
+                <T>Rules saved and synced, workflow updated.</T>
+              ) : backups > 0 ? (
                 <T>
                   Synced. Backed up <Var>{backups}</Var> original files.
                 </T>
@@ -269,10 +616,10 @@ export function RolesRulesPage() {
           )}
           <Button
             size="sm"
-            disabled={busy || (draft === null && !outOfSync) || hasInvalidName}
+            disabled={busy || (!dirty && !outOfSync) || hasInvalidName}
             onClick={saveAndSync}
           >
-            {draft === null ? <T>Sync rule files</T> : <T>Save</T>}
+            {dirty ? <T>Save</T> : <T>Sync rule files</T>}
           </Button>
         </>
       }
@@ -319,6 +666,12 @@ export function RolesRulesPage() {
               <UserRoundIcon className="size-4" />
               <T>Personal memory</T>
             </NavButton>
+            {tasteEnabled ? (
+              <NavButton active={tab === TASTE_TAB} onClick={() => setTab(TASTE_TAB)}>
+                <PaletteIcon className="size-4" />
+                <T>Taste memory</T>
+              </NavButton>
+            ) : null}
             <NavButton active={tab === LEAD_TAB} onClick={() => setTab(LEAD_TAB)}>
               <CrownIcon className="size-4" />
               <T>Lead rules</T>
@@ -354,44 +707,39 @@ export function RolesRulesPage() {
                   onChanged={onMemoryChanged}
                 />
               )
+            ) : tab === TASTE_TAB ? (
+              environmentId === null ? null : (
+                <TasteMemoryList
+                  environmentId={environmentId}
+                  selectedId={aside?.kind === "taste" ? aside.id : null}
+                  adding={aside?.kind === "taste-new"}
+                  onSelect={(id) => setAside({ kind: "taste", id })}
+                  onAdd={() => setAside({ kind: "taste-new" })}
+                />
+              )
             ) : tab === LEAD_TAB ? (
-              <div className="overflow-hidden rounded-xl border">
-                <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
-                  {leadFile ? (
-                    <FilePath path={leadFile.agentPath} />
-                  ) : (
-                    <span className="flex-1 text-warning text-xs">
-                      <T>The lead's agent is off or has no known rule file.</T>
-                    </span>
-                  )}
-                  <Menu>
-                    <MenuTrigger
-                      render={<Button size="sm" variant="ghost" />}
-                      disabled={config.members.length === 0}
-                    >
-                      <AtSignIcon />
-                      <T>Insert member</T>
-                    </MenuTrigger>
-                    <MenuPopup align="end">
-                      {config.members.map((member) => (
-                        <MenuItem key={member.id} onClick={() => insertMention(member.name)}>
-                          @{member.name}
-                        </MenuItem>
-                      ))}
-                    </MenuPopup>
-                  </Menu>
-                </div>
-                <div className="p-3">
-                  <Textarea
-                    ref={leadRulesRef}
-                    aria-label={gt`Lead rules`}
-                    fill
-                    className="h-96"
-                    value={config.leadRules}
-                    onChange={(event) => update({ leadRules: event.target.value })}
-                  />
-                </div>
-              </div>
+              <LeadRulesCard
+                environmentId={environmentId}
+                config={config}
+                leadFile={leadFile}
+                dirty={dirty}
+                onChange={(leadRules) => update({ leadRules })}
+                view={leadView}
+                onViewChange={setLeadView}
+                selectedNode={aside?.kind === "node" ? aside.id : null}
+                onSelectNode={(id) => setAside(id === null ? null : { kind: "node", id })}
+                onRestored={(synced) => {
+                  setRulesPage({ drafts: {} });
+                  refresh();
+                  rulesWorkflow.refresh();
+                  if (synced) {
+                    toastManager.add({
+                      type: "success",
+                      title: gt`Members and lead rules restored.`,
+                    });
+                  }
+                }}
+              />
             ) : file ? (
               <div className="overflow-hidden rounded-xl border">
                 <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
@@ -413,7 +761,7 @@ export function RolesRulesPage() {
                     value={config.perAgent[file.targetId] ?? ""}
                     onChange={(event) =>
                       update({
-                        perAgent: { ...config.perAgent, [file.targetId]: event.target.value },
+                        perAgent: { [file.targetId]: event.target.value },
                       })
                     }
                   />

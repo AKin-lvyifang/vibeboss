@@ -1,3 +1,4 @@
+import type { TasteInjectionsIndex } from "../vibeboss/TasteInjectionLine";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
@@ -106,6 +107,8 @@ export interface TimelineRowSharedState {
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
+  /** Taste memory this thread's turns and its delegated members' first turns brought in. */
+  tasteInjections?: TasteInjectionsIndex;
 }
 
 export interface TimelineRowActivityState {

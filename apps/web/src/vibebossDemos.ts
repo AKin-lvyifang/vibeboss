@@ -16,6 +16,8 @@ export interface DemoStatus {
   readonly agentKind: DemoAgentKind;
   readonly progress: number;
   readonly waiting: boolean;
+  /** Set by the server when the member a slot was opened for ended without a page. */
+  readonly failed: boolean;
   /** The submitted page's `<title>`. */
   readonly title: string | null;
   /** Changes whenever the agent rewrites the status, so a regenerated demo reloads. */
@@ -60,6 +62,7 @@ export function parseDemoStatus(contents: string): DemoStatus | null {
       ? Math.min(100, Math.max(0, Math.round(rawProgress)))
       : 0,
     waiting: record.waiting === true,
+    failed: record.failed === true,
     title:
       typeof record.title === "string" && record.title.trim() !== "" ? record.title.trim() : null,
     version: contents.trim(),
@@ -78,11 +81,14 @@ export const openedDemoTabs = new Map<
 export const isOpenedDemoTab = (tabId: string) =>
   [...openedDemoTabs.values()].some((entry) => entry.tabId === tabId);
 
-export const isDemoReady = (status: DemoStatus) => !status.waiting && status.progress >= 100;
+export const isDemoReady = (status: DemoStatus) =>
+  !status.waiting && !status.failed && status.progress >= 100;
+
+const isDemoSettled = (status: DemoStatus) => status.failed || isDemoReady(status);
 
 /** Polls fast while a demo is still being written, slowly once every demo is ready. */
 export const demoPollInterval = (statuses: ReadonlyArray<DemoStatus>) =>
-  statuses.length > 0 && statuses.every(isDemoReady) ? 5000 : 1500;
+  statuses.length > 0 && statuses.every(isDemoSettled) ? 5000 : 1500;
 
 /** An agent's `demo_open` call: the app opens the Demo panel when a new one finishes. */
 export interface DemoPanelOpenCall {

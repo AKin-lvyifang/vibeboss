@@ -53,6 +53,15 @@ it("is ready only once finished and not waiting", () => {
   expect(demoPollInterval([])).toBe(1500);
 });
 
+it("settles a slot whose member ended without a page", () => {
+  const done = parseDemoStatus('{"agent":"claude","progress":100}');
+  const failed = parseDemoStatus('{"agent":"codex","progress":0,"failed":true}');
+  if (!done || !failed) throw new Error("status did not parse");
+  expect(failed.failed).toBe(true);
+  expect(isDemoReady(failed)).toBe(false);
+  expect(demoPollInterval([done, failed])).toBe(5000);
+});
+
 it("opens the panel only for a recent, finished demo_open call", () => {
   const isTool = (name: string | null) => name === "mcp__t3-code__demo_open";
   const now = 1_000_000;

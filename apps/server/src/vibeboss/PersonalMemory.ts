@@ -7,7 +7,7 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   type ServerProvider,
-  type VibeBossConfig,
+  type VibeBossSaveConfigInput,
   VibeBossError,
   type VibeBossPersonalMemoryLogEntry,
   VibeBossPersonalMemoryLogEntry as LogEntrySchema,
@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { configVersion, serialized } from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -429,14 +430,37 @@ const commit = Effect.fn("PersonalMemory.commit")(function* (
 
 /** The Rules page's save: logs a hand edit of personal memory as the user's. */
 export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(function* (
-  config: VibeBossConfig,
+  { patch, expectedVersion }: VibeBossSaveConfigInput,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const before = (yield* VibeBoss.readConfig()).sharedRules ?? "";
+  const current = yield* VibeBoss.readConfig();
+  if (configVersion(current) !== expectedVersion) {
+    return yield* new VibeBossError({
+      code: "config_conflict",
+      detail: "配置已更新，请重新读取后保存。",
+    });
+  }
+  const { sharedRules, reviewModel, memoryApi, memoryAutoTidy, perAgent, ...required } = patch;
+  const declarations = new Map(Object.entries(current.perAgent));
+  for (const [target, text] of Object.entries(perAgent ?? {})) {
+    if (text === null) declarations.delete(target);
+    else declarations.set(target, text);
+  }
+  const config = {
+    ...current,
+    ...required,
+    perAgent: Object.fromEntries(declarations),
+    sharedRules: sharedRules === null ? undefined : (sharedRules ?? current.sharedRules),
+    reviewModel: reviewModel === null ? undefined : (reviewModel ?? current.reviewModel),
+    memoryApi: memoryApi === null ? undefined : (memoryApi ?? current.memoryApi),
+    memoryAutoTidy:
+      memoryAutoTidy === null ? undefined : (memoryAutoTidy ?? current.memoryAutoTidy),
+  };
+  const before = current.sharedRules ?? "";
   const state: VibeBossState = yield* VibeBoss.saveConfig(config, providers);
   yield* logChange(before, config.sharedRules ?? "", { author: "user", source: "" });
   return state;
-});
+}, serialized);
 
 /** An agent's edit through the tool; fails with a message the agent can act on. */
 export const update = Effect.fn("PersonalMemory.update")(function* (
@@ -452,7 +476,7 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
   });
   yield* commit(next, change, providers);
   return { characters: next.length };
-});
+}, serialized);
 
 // One run at a time for the whole server; the page reads its progress.
 let running: VibeBossPersonalMemoryRun | null = null;
@@ -617,15 +641,18 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
   );
   const doc = parseMergeAnswer(answer, current, keep);
   const newest = messages.at(-1)?.createdAt ?? meta.watermark;
-  yield* writeMeta({
-    lastTidyAt: DateTime.formatIso(yield* DateTime.now),
-    ...(newest === undefined ? {} : { watermark: newest }),
-  });
   if (typeof doc !== "string") return yield* new VibeBossError({ detail: doc.error });
-  yield* commit(
-    doc,
-    { author: mode, source: deps.modelLabel, conversations },
-    yield* deps.providers,
+  const providers = yield* deps.providers;
+  yield* serialized(
+    Effect.gen(function* () {
+      if (((yield* VibeBoss.readConfig()).sharedRules ?? "") !== current)
+        return yield* new VibeBossError({ detail: "个人记忆已更新，请重新整理。" });
+      yield* commit(doc, { author: mode, source: deps.modelLabel, conversations }, providers);
+      yield* writeMeta({
+        lastTidyAt: DateTime.formatIso(yield* DateTime.now),
+        ...(newest === undefined ? {} : { watermark: newest }),
+      });
+    }),
   );
 });
 

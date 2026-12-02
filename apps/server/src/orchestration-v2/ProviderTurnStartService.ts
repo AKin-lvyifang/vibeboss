@@ -30,6 +30,8 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { GUIDE_INSTRUCTIONS, isGuide } from "../vibeboss/TastePrompts.ts";
+import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -2519,6 +2521,7 @@ export const layer: Layer.Layer<
         });
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
+      let droppedTaste: Effect.Effect<void> | undefined;
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
@@ -2566,7 +2569,36 @@ export const layer: Layer.Layer<
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
           const vibeBossNotes = compact || slashCommand || turnInput.resume ? "" : vibeBossNote;
-          const context = [delivery.context, sideChatContext, restartNote, vibeBossNotes]
+          const selectTaste = TasteRecall.prepareTurn(
+            vibeBossServerConfig.stateDir,
+            projection.thread.id,
+            run.id,
+            () =>
+              compact || slashCommand || turnInput.resume || noteContinuation
+                ? null
+                : {
+                    text: providerMessage.text,
+                    id: providerMessage.id,
+                    messages: projection.messages,
+                  },
+          );
+          const taste = selectTaste ? yield* selectTaste : null;
+          const guideNote =
+            !compact &&
+            !slashCommand &&
+            !turnInput.resume &&
+            isGuide(projection.thread.id) &&
+            run.ordinal === 1
+              ? GUIDE_INSTRUCTIONS
+              : "";
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            vibeBossNotes,
+            taste?.note ?? "",
+            guideNote,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2626,6 +2658,10 @@ export const layer: Layer.Layer<
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
+              if (taste) {
+                yield* taste.accepted;
+                droppedTaste = taste.dropped;
+              }
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(
@@ -2823,8 +2859,9 @@ export const layer: Layer.Layer<
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
         loadDroppedInlineHandoffs: () =>
           inlineDeliveryLock.withPermits(1)(
-            Effect.sync(() => {
+            Effect.gen(function* () {
               promptDroppedOnTerminal = true;
+              if (droppedTaste) yield* droppedTaste;
               return inlineDeliveredHandoffs;
             }),
           ),
