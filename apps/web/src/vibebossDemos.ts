@@ -3,7 +3,7 @@
  * `demo_progress` and `demo_submit` tools, which keep each thread's demos in its own folder:
  *
  *   .vibeboss/demo/<threadId>/<1|2|3>/index.html
- *   .vibeboss/demo/<threadId>/<1|2|3>/status.json  {"agent":"claude","progress":40}
+ *   .vibeboss/demo/<threadId>/<1|2|3>/status.json  {"agent":"claude","progress":100,"title":"…"}
  */
 const VIBEBOSS_DEMO_DIR = ".vibeboss/demo";
 export const VIBEBOSS_DEMO_SLOTS = [1, 2, 3] as const;
@@ -16,6 +16,8 @@ export interface DemoStatus {
   readonly agentKind: DemoAgentKind;
   readonly progress: number;
   readonly waiting: boolean;
+  /** The submitted page's `<title>`. */
+  readonly title: string | null;
   /** Changes whenever the agent rewrites the status, so a regenerated demo reloads. */
   readonly version: string;
 }
@@ -28,15 +30,17 @@ export const demoStatusPath = (threadId: string, slot: DemoSlot) =>
 export const demoPagePath = (threadId: string, slot: DemoSlot) =>
   `${VIBEBOSS_DEMO_DIR}/${demoFolderName(threadId)}/${slot}/index.html`;
 
-export function demoAgentKind(agent: string): DemoAgentKind {
-  const name = agent.trim().toLowerCase();
-  if (name.includes("claude")) return "claude";
-  if (name.includes("codex") || name.includes("gpt") || name.includes("openai")) return "codex";
-  if (name.includes("antigravity") || name.includes("agy") || name.includes("gemini")) {
-    return "antigravity";
-  }
-  return "other";
-}
+const AGENT_KINDS = new Map<string, DemoAgentKind>([
+  ["claude", "claude"],
+  ["claudeagent", "claude"],
+  ["codex", "codex"],
+  ["antigravity", "antigravity"],
+  ["agy", "antigravity"],
+]);
+
+/** Exact names only: other agents sign with their display name, which may contain these words. */
+export const demoAgentKind = (agent: string): DemoAgentKind =>
+  AGENT_KINDS.get(agent.trim().toLowerCase()) ?? "other";
 
 export function parseDemoStatus(contents: string): DemoStatus | null {
   let value: unknown;
@@ -56,6 +60,8 @@ export function parseDemoStatus(contents: string): DemoStatus | null {
       ? Math.min(100, Math.max(0, Math.round(rawProgress)))
       : 0,
     waiting: record.waiting === true,
+    title:
+      typeof record.title === "string" && record.title.trim() !== "" ? record.title.trim() : null,
     version: contents.trim(),
   };
 }

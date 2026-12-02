@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -17,6 +18,7 @@ const shared = {
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
     ProjectService.ProjectService,
+    ProviderRegistry.ProviderRegistry,
     FileSystem.FileSystem,
     Path.Path,
   ],
@@ -27,9 +29,9 @@ const Slot = Schema.Number.annotate({ description: "The slot number `demo_open` 
 const DemoOpenTool = Tool.make("demo_open", {
   ...shared,
   description:
-    "Open a slot in the Demo panel for one design demo, before you write it. The panel opens beside the conversation and shows this demo loading. Returns the slot number and the `page` path: write the demo there as a single HTML file. A round holds at most three demos; pass `newRound: true` to clear the previous round first. `agent` names who writes it, e.g. claude, codex or antigravity. Pass `waiting: true` when this demo must wait for the others. A member writing one of the main agent's demos calls this itself; its slot joins the main agent's panel.",
+    "Open a slot in the Demo panel for one design demo, before you write it. The panel opens and shows it loading. Returns the slot number and the `page` path: write the demo there as a single HTML file. A round holds at most three demos; pass `newRound: true` to clear the previous round first. Pass `agent` only to open a slot for another agent. The panel shows the page's short `<title>`. Pass `waiting: true` when this demo must wait for the others. A member writing one of the main agent's demos calls this itself; its slot joins the main agent's panel.",
   parameters: Schema.Struct({
-    agent: Schema.String,
+    agent: Schema.optionalKey(Schema.String),
     waiting: Schema.optionalKey(Schema.Boolean),
     newRound: Schema.optionalKey(Schema.Boolean),
   }),
