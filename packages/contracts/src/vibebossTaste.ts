@@ -36,6 +36,7 @@ export const TasteEntry = Schema.Struct({
   selectionProblem: Schema.Boolean,
   scriptable: Schema.NullOr(Schema.String),
   revisions: NonNegativeInt,
+  author: Schema.Literals(["user", "model"]),
   editedByUser: Schema.Boolean,
   createdAt: Schema.String,
   updatedAt: Schema.String,
@@ -54,13 +55,17 @@ export const TasteUpdate = Schema.Struct({
   fields: TasteFields,
 });
 export const TasteRemove = Schema.Struct({ id: short(128), expectedVersion: NonNegativeInt });
-export const TasteRuns = Schema.Struct({
-  threadId: ThreadId,
-  runIds: Schema.Array(RunId).check(Schema.isMaxLength(200)),
-});
+export const TasteRuns = Schema.Union([
+  Schema.Struct({
+    threadId: ThreadId,
+    runIds: Schema.Array(RunId).check(Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({ threadIds: Schema.Array(ThreadId).check(Schema.isMaxLength(200)) }),
+]);
 export const TasteInjections = Schema.Struct({
   runs: Schema.Array(
     Schema.Struct({
+      threadId: ThreadId,
       runId: RunId,
       latencyMs: NonNegativeInt,
       entries: Schema.Array(
@@ -105,9 +110,9 @@ export const WorkflowGraph = Schema.Struct({
       note: Schema.optionalKey(short(400)),
     }),
   ).check(Schema.isMaxLength(30)),
-  edges: Schema.Array(Schema.Struct({ from: short(100), to: short(100) })).check(
-    Schema.isMaxLength(90),
-  ),
+  edges: Schema.Array(
+    Schema.Struct({ from: short(100), to: short(100), label: Schema.optionalKey(short(12)) }),
+  ).check(Schema.isMaxLength(90)),
 });
 export const RulesWorkflow = Schema.Struct({
   graph: Schema.NullOr(WorkflowGraph),
