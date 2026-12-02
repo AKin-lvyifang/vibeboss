@@ -23,6 +23,8 @@ const server = vi.hoisted(() => {
     config: null as unknown as VibeBossConfig,
     version: 1,
     snapshot: null as unknown,
+    /** While set, the page's reads wait here until the test lets them land. */
+    heldReloads: null as Array<() => void> | null,
     saves: [] as Array<{ readonly input: VibeBossSaveConfigInput; readonly release: () => void }>,
   };
   return { listeners, state };
@@ -59,6 +61,11 @@ function saveElsewhere(change: Partial<VibeBossConfig>) {
 function reload() {
   server.state.snapshot = toState();
   for (const listener of server.listeners) listener();
+}
+
+function requestReload() {
+  if (server.state.heldReloads === null) reload();
+  else server.state.heldReloads.push(reload);
 }
 
 function receiveSave(input: VibeBossSaveConfigInput) {
@@ -135,7 +142,7 @@ vi.mock(import("./VibeBossShared"), async (original) => ({
       },
       () => server.state.snapshot as VibeBossState,
     );
-    return { environmentId: ENV, data, error: null, refresh: reload } as never;
+    return { environmentId: ENV, data, error: null, refresh: requestReload } as never;
   },
   useEnabledProviders: () =>
     [
@@ -190,10 +197,17 @@ function freshServer() {
   } as unknown as VibeBossConfig;
   server.state.version = 1;
   server.state.saves = [];
+  server.state.heldReloads = null;
   reload();
-  setRulesPage({ drafts: {}, seq: 0, landed: null, tab: "codex", review: null });
+  setRulesPage({
+    drafts: {},
+    landed: null,
+    awaitingReload: null,
+    tab: "codex",
+    review: null,
+  });
   return {
-    [Symbol.dispose]: () => setRulesPage({ drafts: {}, seq: 0, landed: null }),
+    [Symbol.dispose]: () => setRulesPage({ drafts: {}, landed: null, awaitingReload: null }),
   };
 }
 
@@ -260,5 +274,66 @@ describe("Rules page saves", () => {
     answerNextSave();
     expect(server.state.config.perAgent).toEqual({ claude: "Claude 新写的", codex: "A" });
     await vi.waitFor(() => expect(useRulesPageStore.getState().drafts).toEqual({}));
+  });
+
+  it("lets another window's save show through a field typed back to where it started", async () => {
+    using _server = freshServer();
+    await using _screen = await render(<RolesRulesPage />);
+    const codex = page.getByRole("textbox", { name: "Global rules for Codex" });
+
+    await userEvent.fill(codex, "B");
+    await userEvent.fill(codex, "A");
+    await userEvent.click(page.getByRole("button", { name: "Claude" }));
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Global rules for Claude" }),
+      "Claude 新写的",
+    );
+    saveElsewhere({ perAgent: { claude: "Claude 原文", codex: "C" } });
+
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.patch).toEqual({ perAgent: { claude: "Claude 新写的" } });
+    answerNextSave();
+    await vi.waitFor(() => expect(pageVersion()).toBe("v2"));
+
+    await userEvent.click(page.getByRole("button", { name: "Codex" }));
+    await expect
+      .element(page.getByRole("textbox", { name: "Global rules for Codex" }))
+      .toHaveValue("C");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.patch).toEqual({ perAgent: { claude: "Claude 新写的" } });
+    answerNextSave();
+    await vi.waitFor(() => expect(useRulesPageStore.getState().landed).not.toBeNull());
+    expect(server.state.config.perAgent).toEqual({ claude: "Claude 新写的", codex: "C" });
+  });
+
+  it("holds saves queued behind a conflict until the newer version is read", async () => {
+    using _server = freshServer();
+    await using _screen = await render(<RolesRulesPage />);
+    saveElsewhere({ leadRules: "另一个窗口改的" });
+    server.state.heldReloads = [];
+
+    await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    await userEvent.click(page.getByRole("button", { name: "Model used by the rules check" }));
+    await userEvent.click(checkModel());
+    await userEvent.click(page.getByRole("option", { name: "Claude" }));
+
+    answerNextSave();
+    await vi.waitFor(() => expect(useRulesPageStore.getState().awaitingReload).toBe("v1"));
+    expect(server.state.saves).toHaveLength(0);
+
+    for (const land of server.state.heldReloads.splice(0)) land();
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.expectedVersion).toBe("v2");
+    expect(server.state.saves[0]?.input.patch).toEqual({
+      reviewModel: { providerInstanceId: "claude", model: "", effort: "" },
+    });
+    server.state.heldReloads = null;
+    answerNextSave();
+    await vi.waitFor(() => expect(useRulesPageStore.getState().landed).not.toBeNull());
+    expect(server.state.config.reviewModel?.providerInstanceId).toBe("claude");
   });
 });

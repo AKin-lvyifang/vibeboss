@@ -4,7 +4,9 @@ import { expect, it } from "vite-plus/test";
 import {
   draftsToSend,
   editsBetween,
+  hasChanges,
   isConfigConflict,
+  pruneUnchanged,
   recordEdits,
   settleSaved,
   toPatch,
@@ -15,49 +17,60 @@ const saved = {
   version: 2,
   sharedRules: "旧记忆",
   leadRules: "先给结论",
-  perAgent: { claude: "旧 Claude", codex: "旧 Codex" },
+  perAgent: { claude: "旧 Claude", codex: "A" },
   lead: { providerInstanceId: "claude", note: "" },
   members: [],
   reviewModel: { providerInstanceId: "codex", model: "x", effort: "" },
 } as unknown as VibeBossConfig;
 
 it("after a conflict, sends only the agents edited here and shows the others as saved", () => {
-  const { drafts } = recordEdits({}, 0, { perAgent: { codex: "新 Codex" } });
-  expect(toPatch(draftsToSend(drafts, "all"))).toEqual({ perAgent: { codex: "新 Codex" } });
-  const reloaded = { ...saved, perAgent: { claude: "别人存的 Claude", codex: "旧 Codex" } };
-  expect(withDrafts(reloaded, drafts).perAgent).toEqual({
+  const drafts = recordEdits({}, saved, { perAgent: { codex: "B" } });
+  expect(toPatch(draftsToSend(drafts, "all"))).toEqual({ perAgent: { codex: "B" } });
+  const reloaded = { ...saved, perAgent: { claude: "别人存的 Claude", codex: "A" } };
+  expect(withDrafts(reloaded, pruneUnchanged(drafts)).perAgent).toEqual({
     claude: "别人存的 Claude",
-    codex: "新 Codex",
+    codex: "B",
   });
+});
+
+it("a field typed back to where it started is not a change and gives way on reload", () => {
+  const typed = recordEdits({}, saved, { perAgent: { codex: "B" } });
+  const back = recordEdits(typed, saved, { perAgent: { codex: "A" } });
+  const more = recordEdits(back, saved, { perAgent: { claude: "新 Claude" } });
+  expect(toPatch(draftsToSend(more, "all"))).toEqual({ perAgent: { claude: "新 Claude" } });
+  const elsewhere = { ...saved, perAgent: { ...saved.perAgent, codex: "C" } };
+  expect(withDrafts(elsewhere, pruneUnchanged(more)).perAgent.codex).toBe("C");
 });
 
 it("keeps what was typed while a save was in flight, even when typed back to the old value", () => {
-  const first = recordEdits({}, 0, { perAgent: { codex: "B" } });
-  const sent = draftsToSend(first.drafts, "all");
-  const back = recordEdits(first.drafts, first.seq, { perAgent: { codex: "旧 Codex" } });
-  const more = recordEdits(back.drafts, back.seq, { perAgent: { claude: "新 Claude" } });
-  const left = settleSaved(more.drafts, sent);
-  expect(Object.keys(left).toSorted()).toEqual(["perAgent:claude", "perAgent:codex"]);
-  expect(toPatch(left)).toEqual({ perAgent: { codex: "旧 Codex", claude: "新 Claude" } });
-  expect(settleSaved(first.drafts, sent)).toEqual({});
+  const first = recordEdits({}, saved, { perAgent: { codex: "B" } });
+  const sent = draftsToSend(first, "all");
+  const back = recordEdits(first, saved, { perAgent: { codex: "A" } });
+  const more = recordEdits(back, saved, { perAgent: { claude: "新 Claude" } });
+  const left = settleSaved(more, sent);
+  expect(hasChanges(left)).toBe(true);
+  expect(toPatch(draftsToSend(left, "all"))).toEqual({
+    perAgent: { codex: "A", claude: "新 Claude" },
+  });
+  expect(settleSaved(first, sent)).toEqual({});
 });
 
 it("keeps a failed automatic save as a draft until a newer choice replaces it", () => {
-  const failed = recordEdits({}, 0, {
+  const failed = recordEdits({}, saved, {
     reviewModel: { providerInstanceId: "claude", model: "", effort: "" },
   });
-  const newer = recordEdits(failed.drafts, failed.seq, {
+  const newer = recordEdits(failed, saved, {
     reviewModel: { providerInstanceId: "agy", model: "", effort: "" },
   });
-  expect(withDrafts(saved, newer.drafts).reviewModel?.providerInstanceId).toBe("agy");
-  expect(toPatch(draftsToSend(newer.drafts, ["reviewModel"]))).toEqual({
+  expect(withDrafts(saved, newer).reviewModel?.providerInstanceId).toBe("agy");
+  expect(toPatch(draftsToSend(newer, ["reviewModel"]))).toEqual({
     reviewModel: { providerInstanceId: "agy", model: "", effort: "" },
   });
 });
 
 it("sends a cleared optional field as null", () => {
-  const { drafts } = recordEdits({}, 0, { reviewModel: undefined, leadRules: "x" });
-  expect(toPatch(drafts)).toEqual({ reviewModel: null, leadRules: "x" });
+  const drafts = recordEdits({}, saved, { reviewModel: undefined, leadRules: "x" });
+  expect(toPatch(draftsToSend(drafts, "all"))).toEqual({ reviewModel: null, leadRules: "x" });
 });
 
 it("finds what an applied suggestion changed", () => {

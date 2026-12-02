@@ -39,7 +39,9 @@ import {
   draftKeysOf,
   draftsToSend,
   editsBetween,
+  hasChanges,
   isConfigConflict,
+  pruneUnchanged,
   recordEdits,
   settleSaved,
   toPatch,
@@ -335,16 +337,22 @@ export function RolesRulesPage() {
   } = useRulesPageStore();
   const modelReviewing = modelStartedAt !== null;
   const dataVersion = data?.configVersion ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a save queued behind another goes out against the version read last, not the one its click saw
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each read of the server decides which drafts still matter and lets saves waiting on it go out against it
   useEffect(() => {
-    setRulesPage({ dataVersion });
+    setRulesPage({
+      dataVersion,
+      awaitingReload: null,
+      drafts: pruneUnchanged(useRulesPageStore.getState().drafts),
+    });
   }, [dataVersion]);
   const server =
     landed !== null && data !== null && data.configVersion === landed.basis ? landed.state : data;
-  const dirty = Object.keys(drafts).length > 0;
+  const dirty = hasChanges(drafts);
   const edit = (edits: ConfigEdits) => {
-    const state = useRulesPageStore.getState();
-    setRulesPage(recordEdits(state.drafts, state.seq, edits));
+    if (server === null) return;
+    setRulesPage({
+      drafts: recordEdits(useRulesPageStore.getState().drafts, server.config, edits),
+    });
   };
   const saveChain = useRef<Promise<boolean>>(Promise.resolve(true));
 
@@ -353,6 +361,7 @@ export function RolesRulesPage() {
    * out are cleared; on failure every draft stays to save again after the reload.
    */
   const sendDrafts = async (keys: ReadonlyArray<string> | "all") => {
+    await afterReload();
     const state = useRulesPageStore.getState();
     const sent = draftsToSend(state.drafts, keys);
     if (Object.keys(sent).length === 0) return true;
@@ -376,6 +385,7 @@ export function RolesRulesPage() {
     }
     if (isAtomCommandInterrupted(result)) return false;
     const failure = squashAtomCommandFailure(result);
+    if (isConfigConflict(failure)) setRulesPage({ awaitingReload: basis });
     toastManager.add(
       isConfigConflict(failure)
         ? {
@@ -391,6 +401,16 @@ export function RolesRulesPage() {
     refresh();
     return false;
   };
+  /** After a conflict, saves wait for the page to read the newer version before going out. */
+  const afterReload = () =>
+    new Promise<void>((resolve) => {
+      if (useRulesPageStore.getState().awaitingReload === null) return resolve();
+      const stop = useRulesPageStore.subscribe((state) => {
+        if (state.awaitingReload !== null) return;
+        stop();
+        resolve();
+      });
+    });
   /** Saves go out one at a time, each with the drafts as they are when its turn comes. */
   const saveDrafts = (keys: ReadonlyArray<string> | "all") => {
     const run = saveChain.current.then(() => sendDrafts(keys));

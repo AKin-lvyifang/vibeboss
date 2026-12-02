@@ -11,10 +11,10 @@ import type { ConfigDrafts } from "./vibebossConfigEdits";
 interface RulesPageState {
   /** Unsaved edits, one per field, laid over whatever the server has now. */
   readonly drafts: ConfigDrafts;
-  /** Last edit's sequence number; only ever grows. */
-  readonly seq: number;
   /** The config version the page last read, so a queued save goes out against the latest. */
   readonly dataVersion: string | null;
+  /** Set to the version a save conflicted with; queued saves wait until a newer one is read. */
+  readonly awaitingReload: string | null;
   /** A save that went through, shown until a reload of `basis` brings the server's copy. */
   readonly landed: { readonly basis: string; readonly state: VibeBossState } | null;
   readonly review: VibeBossRuleReview | null;
@@ -34,8 +34,8 @@ export const useRulesPageStore = create<RulesPageState>()(
   persist(
     (): RulesPageState => ({
       drafts: {},
-      seq: 0,
       dataVersion: null,
+      awaitingReload: null,
       landed: null,
       review: null,
       handled: [],
@@ -46,13 +46,12 @@ export const useRulesPageStore = create<RulesPageState>()(
       tab: null,
     }),
     {
-      name: "vibeboss:rules-page:v3",
+      name: "vibeboss:rules-page:v4",
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: ({ drafts, seq, review, handled, applied, lastModelMs }) => ({
+      partialize: ({ drafts, review, handled, applied, lastModelMs }) => ({
         drafts,
-        seq,
         review,
         handled,
         applied,
