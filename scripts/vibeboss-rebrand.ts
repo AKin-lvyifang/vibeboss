@@ -30,6 +30,7 @@ const docFiles = [
   "SECURITY.md",
   "docs/README.md",
   "apps/mobile/README.md",
+  "docs/user/workflows.md",
   ".github/pull_request_template.md",
   ".github/ISSUE_TEMPLATE/bug_report.yml",
   ".github/ISSUE_TEMPLATE/config.yml",
@@ -38,14 +39,31 @@ const docFiles = [
 const removedFiles = [".github/ISSUE_TEMPLATE/via-triage.yml", ".github/SECURITY.md"];
 // docs/user is upstream's guide to T3 Code. VibeBoss keeps its own telemetry page and the page a
 // server test reads; every other file a merge adds there is dropped again.
-const userDocsKept = new Set(["telemetry.md", "t3-connect-troubleshooting.md"]);
+const userDocsKept = new Set([
+  "telemetry.md",
+  "faq.md",
+  "workflows.md",
+  "t3-connect-troubleshooting.md",
+]);
+// Web components that link to a guide; only the link is rewritten (see the gt note above).
+const guideLinkFiles = [
+  "apps/web/src/components/settings/MultipleAccountsNote.tsx",
+  "apps/web/src/components/workflows/WorkflowRunsView.tsx",
+];
+const guideLinks = (text: string) =>
+  text
+    .replaceAll(
+      "pingdotgg/t3code/blob/main/docs/user/faq.md#can-i-add-a-bunch-of-accounts-for-one-provider",
+      "AKin-lvyifang/vibeboss/blob/main/docs/user/faq.md#multiple-accounts",
+    )
+    .replaceAll("pingdotgg/t3code/blob/main/", "AKin-lvyifang/vibeboss/blob/main/");
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
 const rules: ReadonlyArray<readonly [RegExp, string]> = [
   [/T3 Code/g, "VibeBoss"],
   [/\bT3(?= (?!Connect\b|Chat\b)[A-Za-z一-鿿])/g, "VibeBoss"],
 ];
 const rename = (text: string) =>
-  rules.reduce((current, [pattern, value]) => current.replace(pattern, value), text);
+  guideLinks(rules.reduce((current, [pattern, value]) => current.replace(pattern, value), text));
 const renameLiterals = (text: string) =>
   text.replace(/"(?:[^"\\\n]|\\.)*"/g, (literal) => literal.replace(/T3 Code/g, "VibeBoss"));
 
@@ -75,6 +93,7 @@ const walk = (dir: string) => {
 };
 roots.forEach(walk);
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
+guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));
 docFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, rename));
 const strayUserDocs = existsSync("docs/user")
   ? readdirSync("docs/user")
