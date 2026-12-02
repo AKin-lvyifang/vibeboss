@@ -4,6 +4,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeFSP from "node:fs/promises";
 import {
+  CommandId,
+  ProjectId,
   AssetAccessError,
   AssetCreateUrlInput,
   AssetPreviewTypeValidationError,
@@ -18,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
@@ -25,6 +28,12 @@ import * as TestClock from "effect/testing/TestClock";
 import { HttpClientRequest, HttpClientResponse, HttpServerResponse } from "effect/http";
 import { vi } from "vite-plus/test";
 
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
+import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -1952,6 +1961,118 @@ describe("AssetAccess", () => {
         ),
       ).toBeNull();
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("serves saved project icons after the selected files are removed", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const service = yield* ProjectService.ProjectService;
+      const store = yield* ProjectStore.ProjectStoreV2;
+      const originalRoot = yield* fs.makeTempDirectoryScoped();
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const outside = path.join(originalRoot, "outside.PNG");
+      const projectId = ProjectId.make("icon-copy");
+      yield* service.create({
+        projectId,
+        commandId: CommandId.make("create"),
+        title: "Original",
+        workspaceRoot: originalRoot,
+      });
+      const resource = { _tag: "project-favicon" as const, cwd };
+      const readIcon = Effect.fnUntraced(function* () {
+        const row = yield* store.findActiveByWorkspaceRoot(cwd);
+        const saved = Option.getOrThrow(row).faviconPath;
+        const issued = yield* issueAssetUrl({
+          resource,
+          ...(saved ? { projectFaviconPath: saved } : {}),
+        });
+        const [token, name] = issued.relativeUrl.slice(ASSET_ROUTE_PREFIX.length + 1).split("/");
+        const asset = yield* resolveAsset(token!, name!);
+        if (asset?.kind !== "file") throw new Error("Expected a readable icon file");
+        return yield* fs.readFile(asset.path);
+      });
+      const bytes = Buffer.from(screenshotPng);
+      let savedPath: string | null = null;
+      for (const [selection, expected] of [
+        ["inside.png", bytes],
+        [outside, Buffer.from("second icon")],
+      ] as const) {
+        const source = path.resolve(cwd, selection);
+        yield* fs.writeFile(source, expected);
+        const updated = yield* service.update({
+          projectId,
+          commandId: CommandId.make(selection),
+          workspaceRoot: cwd,
+          faviconPath: selection,
+        });
+        expect(path.dirname(updated.faviconPath!)).toBe(
+          path.join(yield* fs.realPath(config.stateDir), "vibeboss", "project-icons"),
+        );
+        expect(path.basename(updated.faviconPath!)).toMatch(/^[a-f0-9]{64}\.png$/);
+        if (savedPath) {
+          expect(updated.faviconPath).not.toBe(savedPath);
+          expect(yield* fs.readFile(savedPath)).toEqual(bytes);
+        }
+        savedPath = updated.faviconPath!;
+        yield* fs.remove(source);
+        expect(yield* readIcon()).toEqual(expected);
+      }
+      const fallback = path.join(cwd, "favicon.svg");
+      yield* fs.writeFileString(fallback, "<svg/>");
+      const large = path.join(cwd, "large.png");
+      yield* fs.writeFile(large, new Uint8Array(10 * 1024 * 1024 + 1));
+      yield* fs.makeDirectory(config.secretsDir, { recursive: true });
+      const secret = path.join(config.secretsDir, "protected.png");
+      yield* fs.writeFile(secret, bytes);
+      const invalid = [
+        [large, "10 MiB"],
+        ["missing.png", "does not exist"],
+        [secret, "server file"],
+        ["icon.txt", "extension"],
+      ] as Array<[string, string]>;
+      if (symlinksSupported) {
+        yield* fs.writeFile(outside, bytes);
+        yield* fs.symlink(outside, path.join(cwd, "escape.png"));
+        invalid.push(["escape.png", "outside the workspace"]);
+        yield* fs.writeFileString(path.join(cwd, "other.txt"), "not an image");
+        yield* fs.symlink(path.join(cwd, "other.txt"), path.join(cwd, "alias.png"));
+        invalid.push(["alias.png", "extension"]);
+      }
+      for (const [selection, detail] of invalid) {
+        const failure = yield* service
+          .update({
+            projectId,
+            commandId: CommandId.make(selection),
+            faviconPath: selection,
+            title: "Rejected",
+          })
+          .pipe(Effect.flip);
+        expect(failure.message).toContain(detail);
+        const current = Option.getOrThrow(yield* service.getById(projectId));
+        expect(current.title).toBe("Original");
+        expect(current.faviconPath).toBe(savedPath);
+      }
+      yield* service.update({ projectId, commandId: CommandId.make("reset"), faviconPath: null });
+      expect(yield* readIcon()).toEqual(yield* fs.readFile(fallback));
+      expect(yield* fs.exists(savedPath!)).toBe(true);
+    }).pipe(
+      Effect.provide(
+        RuntimeLayer.layerProjectService.pipe(
+          Layer.provide(ProjectEnrichmentService.layer),
+          Layer.provide(
+            Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+              resolve: () => Effect.succeed(null),
+            }),
+          ),
+          Layer.provideMerge(ProjectStore.layer),
+          Layer.provide(SqlitePersistence.layerMemory),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provideMerge(layerTest),
+        ),
+      ),
+    ),
   );
 
   it.effect("issues an exact capability for a saved favicon outside the workspace", () =>

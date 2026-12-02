@@ -52,6 +52,7 @@ import {
   projectFolders,
   sameProjectFolders,
 } from "../workspace/WorkspaceFolders.ts";
+import { makeStoreProjectIcon } from "../vibeboss/ProjectIconCopy.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
@@ -195,6 +196,7 @@ const FOLDER_SYNC_INTERVAL_MS = 30_000;
 
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
+  const storeIcon = yield* makeStoreProjectIcon;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const threadProjections = yield* ProjectionStore.ProjectionStoreV2;
@@ -692,6 +694,16 @@ export const make = Effect.gen(function* () {
             }
           }
           const root = command.workspaceRoot ?? current.workspaceRoot;
+          const updatedCommand = command.faviconPath
+            ? {
+                ...command,
+                faviconPath: yield* storeIcon(root, command.faviconPath).pipe(
+                  Effect.mapError(
+                    (detail) => new ProjectInvalidError({ projectId: input.projectId, detail }),
+                  ),
+                ),
+              }
+            : command;
           // Moving the project's folder re-checks the folders it keeps tracking.
           const untracked = new Set(
             (input.untrackFolders ?? []).map((entry) => path.resolve(entry)),
@@ -703,7 +715,7 @@ export const make = Effect.gen(function* () {
             tracking.length === 0 &&
             root === current.workspaceRoot
           )
-            return command;
+            return updatedCommand;
           const listed: ReadonlyArray<ProjectTrackedFolder> =
             input.trackedFolders ?? current.trackedFolders;
           const kept = listed.filter(
@@ -721,7 +733,7 @@ export const make = Effect.gen(function* () {
             ],
             current.trackedFolders,
           );
-          return { ...command, trackedFolders };
+          return { ...updatedCommand, trackedFolders };
         }),
         saveProjectSettings(input.projectId, input),
       );

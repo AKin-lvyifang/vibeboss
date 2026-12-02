@@ -47,7 +47,6 @@ import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
 import * as ProjectService from "./ProjectService.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
-import * as T3ProjectFileLoader from "./T3ProjectFileLoader.ts";
 
 const layerWorkspacePaths = Layer.succeed(WorkspacePaths.WorkspacePaths, {
   normalizeWorkspaceRoot: (workspaceRoot) => Effect.succeed(workspaceRoot.replace(/\/$/, "")),
@@ -283,14 +282,13 @@ it.layer(layerTest)("ProjectService", (it) => {
         title: "Renamed",
         autoPull: true,
         projectIcon: { kind: "emoji", emoji: "🦊" },
-        faviconPath: "/work/project/custom.svg",
         defaultThreadEnvMode: "worktree",
       });
       assert.equal(updated.title, "Renamed");
       assert.equal(updated.createdAt, created.createdAt);
       assert.isTrue(updated.autoPull);
       assert.deepEqual(updated.projectIcon, { kind: "emoji", emoji: "🦊" });
-      assert.equal(updated.faviconPath, "/work/project/custom.svg");
+      assert.equal(updated.faviconPath, hydratedCreated.faviconPath);
       assert.equal(updated.defaultThreadEnvMode, "worktree");
 
       const byId = yield* service.getById(projectId);
@@ -1023,47 +1021,39 @@ it.effect("invalidates workspace-derived metadata when a project moves", () =>
   }),
 );
 
-it.effect("resolves a restored icon immediately after reselecting its saved path", () =>
+it.effect("rejects a missing icon and accepts the same selection after the file is restored", () =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-icon-reselect-" });
-    const iconPath = `${cwd}/icon.svg`;
-    const metadata = Layer.merge(
-      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
-        resolve: () => Effect.succeed(null),
-      }),
-      ProjectFaviconResolver.layer.pipe(
-        Layer.provide(layerWorkspacePaths),
-        Layer.provide(T3ProjectFileLoader.layer),
-        Layer.provide(NodeServices.layer),
-      ),
-    );
-    yield* Effect.gen(function* () {
-      const service = yield* ProjectService.ProjectService;
-      const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-      const projectId = ProjectId.make("project:icon-reselect");
-      yield* service.create({
-        commandId: CommandId.make("command:icon-reselect:create"),
-        projectId,
-        title: "Icon reselection",
-        workspaceRoot: cwd,
-      });
-      yield* service.update({
-        commandId: CommandId.make("command:icon-reselect:missing"),
-        projectId,
-        faviconPath: "icon.svg",
-      });
-      assert.isNull(yield* resolver.resolvePath(cwd, "icon.svg"));
-      yield* fileSystem.writeFileString(iconPath, '<svg xmlns="http://www.w3.org/2000/svg"/>');
-      assert.isNull(yield* resolver.resolvePath(cwd, "icon.svg"));
-      yield* service.update({
-        commandId: CommandId.make("command:icon-reselect:restored"),
-        projectId,
-        faviconPath: "icon.svg",
-      });
-      assert.equal(yield* resolver.resolvePath(cwd, "icon.svg"), iconPath);
-    }).pipe(Effect.provide(layerTestFor(metadata)));
-  }).pipe(Effect.provide(NodeServices.layer)),
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    const service = yield* ProjectService.ProjectService;
+    const projectId = ProjectId.make("project:icon-reselect");
+    yield* service.create({
+      commandId: CommandId.make("command:create"),
+      projectId,
+      title: "Original",
+      workspaceRoot: cwd,
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE projection_projects SET favicon_path = 'unavailable.png' WHERE project_id = ${projectId}`;
+    const renamed = yield* service.update({
+      projectId,
+      commandId: CommandId.make("rename"),
+      title: "Renamed",
+    });
+    assert.equal(renamed.title, "Renamed");
+    assert.equal(renamed.faviconPath, "unavailable.png");
+
+    const selection = { projectId, title: "Changed", faviconPath: "icon.svg" };
+    const refusal = yield* service
+      .update({ ...selection, commandId: CommandId.make("missing") })
+      .pipe(Effect.flip);
+    assert.include(refusal.message, "does not exist");
+    assert.equal(Option.getOrThrow(yield* service.getById(projectId)).title, "Renamed");
+    yield* fs.writeFileString(cwd + "/icon.svg", "<svg/>");
+    const updated = yield* service.update({ ...selection, commandId: CommandId.make("restored") });
+    assert.equal(updated.title, "Changed");
+    assert.equal(yield* fs.readFileString(updated.faviconPath!), "<svg/>");
+  }).pipe(Effect.provide(Layer.merge(layerTest, NodeServices.layer))),
 );
 
 it.effect("refuses a worktree container as a new project and as a new workspace root", () =>
