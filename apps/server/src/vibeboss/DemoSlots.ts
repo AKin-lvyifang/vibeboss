@@ -212,14 +212,15 @@ export type Binding = {
   agent: string;
   state: string;
 };
-export const outputFile = (id: string, separator = "/") =>
-  ".vibeboss/demo-out/" +
-  (id.length < 180 && /^[a-zA-Z0-9._:-]+$/.test(id)
-    ? separator === "\\"
-      ? id.replaceAll(":", "%3A")
-      : id
-    : NodeCrypto.createHash("sha256").update(id).digest("hex")) +
-  ".html";
+export function outputFile(id: string, separator = "/") {
+  // IdAllocator uses encodeURIComponent for each part; percent escapes are literal filename characters.
+  const filename = separator === "\\" ? id.replaceAll("%", "%25").replaceAll(":", "%3A") : id;
+  const stem =
+    filename.length <= 250 && /^[a-zA-Z0-9._~%!'():-]+$/.test(filename)
+      ? filename
+      : NodeCrypto.createHash("sha256").update(id).digest("hex");
+  return ".vibeboss/demo-out/" + stem + ".html";
+}
 export const binding = Effect.fn("DemoSlots.binding")(
   function* (db: SqlClient.SqlClient, id: ThreadId) {
     return (

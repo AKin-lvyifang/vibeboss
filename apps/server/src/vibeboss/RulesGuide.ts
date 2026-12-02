@@ -71,7 +71,11 @@ export const start = Effect.fn("RulesGuide.start")(function* (input: typeof Guid
   const threadId = ThreadId.make(PREFIX + hash);
   const fs = yield* FileSystem.FileSystem,
     file = yield* guideFile(threadId);
-  if (!(yield* fs.exists(file))) yield* Versions.atomic(file, "null");
+  yield* Versions.serialized(
+    Effect.gen(function* () {
+      if (!(yield* fs.exists(file))) yield* Versions.atomic(file, "null");
+    }),
+  );
   const result = yield* Intake.launchThread({
     threadId,
     commandId: CommandId.make(PREFIX + hash),

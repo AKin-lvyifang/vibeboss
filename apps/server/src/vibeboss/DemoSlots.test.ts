@@ -63,3 +63,12 @@ it.effect(
       ),
     ),
 );
+
+it("hands back the actual percent-encoded task ID in a local member's filename", () => {
+  const id = "node:delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Afirst";
+  expect(Slots.outputFile(id)).toBe(".vibeboss/demo-out/" + id + ".html");
+  expect(Slots.outputFile(id, "\\")).toBe(
+    ".vibeboss/demo-out/" + id.replaceAll("%", "%25").replaceAll(":", "%3A") + ".html",
+  );
+  expect(Slots.outputFile("../outside")).toMatch(/^\.vibeboss\/demo-out\/[0-9a-f]{64}\.html$/);
+});
