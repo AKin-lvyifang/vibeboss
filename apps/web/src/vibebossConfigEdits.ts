@@ -46,23 +46,27 @@ function fieldOf(config: VibeBossConfig, key: string): unknown {
 
 /**
  * Records each edited field. A field without a draft starts one from the value `shown` has now.
- * A draft is kept even when typed back to its base, since a save of it may be in flight.
+ * Revisions come from one counter that never repeats, so an old save's answer can only clear the
+ * exact edit it carried. A draft is kept even when typed back to its base: a save of it may be in
+ * flight.
  */
 export function recordEdits(
   drafts: ConfigDrafts,
   shown: VibeBossConfig,
   edits: ConfigEdits,
-): ConfigDrafts {
+  nextRev: number,
+): { readonly drafts: ConfigDrafts; readonly nextRev: number } {
   const next: Record<string, FieldDraft> = { ...drafts };
+  let rev = nextRev;
   for (const [key, value] of fieldsOf(edits)) {
     const draft = next[key];
     next[key] = {
       value,
       base: draft === undefined ? fieldOf(shown, key) : draft.base,
-      rev: (draft?.rev ?? 0) + 1,
+      rev: rev++,
     };
   }
-  return next;
+  return { drafts: next, nextRev: rev };
 }
 
 export const hasChanges = (drafts: ConfigDrafts) => Object.values(drafts).some(changed);
@@ -113,9 +117,17 @@ export function settleSaved(drafts: ConfigDrafts, sent: ConfigDrafts): ConfigDra
   return next;
 }
 
-/** After the page reads the server again: drafts with nothing left to save give way to it. */
-export function pruneUnchanged(drafts: ConfigDrafts): ConfigDrafts {
-  return Object.fromEntries(Object.entries(drafts).filter(([, draft]) => changed(draft)));
+/**
+ * After the page reads the server again: drafts with nothing left to save give way to it, except
+ * those a save in flight still has to answer for.
+ */
+export function pruneUnchanged(
+  drafts: ConfigDrafts,
+  inFlight: Readonly<Record<string, number>> = {},
+): ConfigDrafts {
+  return Object.fromEntries(
+    Object.entries(drafts).filter(([key, draft]) => changed(draft) || key in inFlight),
+  );
 }
 
 /** Fields of `next` that differ from `config`: what an applied suggestion changed. */

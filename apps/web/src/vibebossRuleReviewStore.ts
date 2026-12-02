@@ -13,8 +13,14 @@ interface RulesPageState {
   readonly drafts: ConfigDrafts;
   /** The config version the page last read, so a queued save goes out against the latest. */
   readonly dataVersion: string | null;
-  /** Set to the version a save conflicted with; queued saves wait until a newer one is read. */
-  readonly awaitingReload: string | null;
+  /** When the page's last read landed, as the query reports it. */
+  readonly lastReadAt: number;
+  /** The last read when a save conflicted; queued saves wait until a newer read lands. */
+  readonly awaitingReload: number | null;
+  /** The next edit's revision; never reused, across fields and visits to the page. */
+  readonly nextRev: number;
+  /** Fields a save is carrying now, with the revision it sent. */
+  readonly inFlight: Readonly<Record<string, number>>;
   /** A save that went through, shown until a reload of `basis` brings the server's copy. */
   readonly landed: { readonly basis: string; readonly state: VibeBossState } | null;
   readonly review: VibeBossRuleReview | null;
@@ -35,7 +41,10 @@ export const useRulesPageStore = create<RulesPageState>()(
     (): RulesPageState => ({
       drafts: {},
       dataVersion: null,
+      lastReadAt: 0,
       awaitingReload: null,
+      nextRev: 1,
+      inFlight: {},
       landed: null,
       review: null,
       handled: [],
@@ -50,8 +59,9 @@ export const useRulesPageStore = create<RulesPageState>()(
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: ({ drafts, review, handled, applied, lastModelMs }) => ({
+      partialize: ({ drafts, nextRev, review, handled, applied, lastModelMs }) => ({
         drafts,
+        nextRev,
         review,
         handled,
         applied,

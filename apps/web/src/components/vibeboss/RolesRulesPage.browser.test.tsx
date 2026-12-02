@@ -58,8 +58,12 @@ function saveElsewhere(change: Partial<VibeBossConfig>) {
   server.state.version += 1;
 }
 
+let lastReadAt = 0;
+
+/** Each read lands with its own time, as a query's `dataUpdatedAt` does, even for the same data. */
 function reload() {
-  server.state.snapshot = toState();
+  lastReadAt += 1;
+  server.state.snapshot = { data: toState(), at: lastReadAt };
   for (const listener of server.listeners) listener();
 }
 
@@ -140,9 +144,15 @@ vi.mock(import("./VibeBossShared"), async (original) => ({
         server.listeners.add(listener);
         return () => server.listeners.delete(listener);
       },
-      () => server.state.snapshot as VibeBossState,
+      () => server.state.snapshot as { data: VibeBossState; at: number },
     );
-    return { environmentId: ENV, data, error: null, refresh: requestReload } as never;
+    return {
+      environmentId: ENV,
+      data: data.data,
+      dataUpdatedAt: data.at,
+      error: null,
+      refresh: requestReload,
+    } as never;
   },
   useEnabledProviders: () =>
     [
@@ -182,7 +192,7 @@ function answerNextSave() {
   save.release();
 }
 
-const pageVersion = () => (server.state.snapshot as VibeBossState).configVersion;
+const pageVersion = () => (server.state.snapshot as { data: VibeBossState }).data.configVersion;
 
 /** A fresh server and an empty page store for one test, put back when the test ends. */
 function freshServer() {
@@ -203,6 +213,7 @@ function freshServer() {
     drafts: {},
     landed: null,
     awaitingReload: null,
+    inFlight: {},
     tab: "codex",
     review: null,
   });
@@ -322,7 +333,7 @@ describe("Rules page saves", () => {
     await userEvent.click(page.getByRole("option", { name: "Claude" }));
 
     answerNextSave();
-    await vi.waitFor(() => expect(useRulesPageStore.getState().awaitingReload).toBe("v1"));
+    await vi.waitFor(() => expect(useRulesPageStore.getState().awaitingReload).not.toBeNull());
     expect(server.state.saves).toHaveLength(0);
 
     for (const land of server.state.heldReloads.splice(0)) land();
@@ -335,5 +346,58 @@ describe("Rules page saves", () => {
     answerNextSave();
     await vi.waitFor(() => expect(useRulesPageStore.getState().landed).not.toBeNull());
     expect(server.state.config.reviewModel?.providerInstanceId).toBe("claude");
+  });
+
+  it("an answer that comes back after leaving the page clears only the edit it carried", async () => {
+    using _server = freshServer();
+    const first = await render(<RolesRulesPage />);
+    const codex = () => page.getByRole("textbox", { name: "Global rules for Codex" });
+
+    await userEvent.fill(codex(), "B");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    await userEvent.fill(codex(), "A");
+    await first[Symbol.asyncDispose]();
+
+    await using _again = await render(<RolesRulesPage />);
+    await expect.element(codex()).toHaveValue("A");
+    await userEvent.fill(codex(), "C");
+    answerNextSave();
+    await vi.waitFor(() => expect(useRulesPageStore.getState().landed).not.toBeNull());
+    expect(server.state.config.perAgent.codex).toBe("B");
+
+    await expect.element(codex()).toHaveValue("C");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.patch).toEqual({ perAgent: { codex: "C" } });
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.config.perAgent.codex).toBe("C"));
+  });
+
+  it("resumes queued saves once the read after a conflict lands, even with no newer version", async () => {
+    using _server = freshServer();
+    await using _screen = await render(<RolesRulesPage />);
+    saveElsewhere({ leadRules: "另一个窗口改的" });
+
+    await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    await userEvent.click(page.getByRole("button", { name: "Model used by the rules check" }));
+    await userEvent.click(checkModel());
+    await userEvent.click(page.getByRole("option", { name: "Claude" }));
+    reload();
+    await vi.waitFor(() => expect(pageVersion()).toBe("v2"));
+
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(pageVersion()).toBe("v2");
+    expect(server.state.saves[0]?.input.expectedVersion).toBe("v2");
+    expect(server.state.saves[0]?.input.patch).toEqual({
+      reviewModel: { providerInstanceId: "claude", model: "", effort: "" },
+    });
+    answerNextSave();
+    await vi.waitFor(() =>
+      expect(server.state.config.reviewModel?.providerInstanceId).toBe("claude"),
+    );
   });
 });

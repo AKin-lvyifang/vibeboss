@@ -320,7 +320,7 @@ function LeadRulesCard(props: {
 /** Roles on top, rules below: both edit one config and save together. */
 export function RolesRulesPage() {
   const gt = useGT();
-  const { environmentId, data, error, refresh } = useVibeBossState();
+  const { environmentId, data, dataUpdatedAt, error, refresh } = useVibeBossState();
   const saveConfig = useAtomCommand(vibeBossEnvironment.saveConfig, { reportFailure: false });
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
@@ -339,20 +339,24 @@ export function RolesRulesPage() {
   const dataVersion = data?.configVersion ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each read of the server decides which drafts still matter and lets saves waiting on it go out against it
   useEffect(() => {
+    const state = useRulesPageStore.getState();
     setRulesPage({
       dataVersion,
-      awaitingReload: null,
-      drafts: pruneUnchanged(useRulesPageStore.getState().drafts),
+      lastReadAt: dataUpdatedAt,
+      awaitingReload:
+        state.awaitingReload !== null && dataUpdatedAt > state.awaitingReload
+          ? null
+          : state.awaitingReload,
+      drafts: pruneUnchanged(state.drafts, state.inFlight),
     });
-  }, [dataVersion]);
+  }, [dataVersion, dataUpdatedAt]);
   const server =
     landed !== null && data !== null && data.configVersion === landed.basis ? landed.state : data;
   const dirty = hasChanges(drafts);
   const edit = (edits: ConfigEdits) => {
     if (server === null) return;
-    setRulesPage({
-      drafts: recordEdits(useRulesPageStore.getState().drafts, server.config, edits),
-    });
+    const state = useRulesPageStore.getState();
+    setRulesPage(recordEdits(state.drafts, server.config, edits, state.nextRev));
   };
   const saveChain = useRef<Promise<boolean>>(Promise.resolve(true));
 
@@ -371,9 +375,18 @@ export function RolesRulesPage() {
         ? state.landed.state.configVersion
         : basis;
     if (environmentId === null || expected === null) return false;
+    const revs = Object.fromEntries(Object.entries(sent).map(([key, draft]) => [key, draft.rev]));
+    setRulesPage({ inFlight: { ...state.inFlight, ...revs } });
     const result = await saveConfig({
       environmentId,
       input: { expectedVersion: expected, patch: toPatch(sent) },
+    });
+    setRulesPage({
+      inFlight: Object.fromEntries(
+        Object.entries(useRulesPageStore.getState().inFlight).filter(
+          ([key, rev]) => revs[key] !== rev,
+        ),
+      ),
     });
     if (result._tag === "Success") {
       setRulesPage({
@@ -385,7 +398,10 @@ export function RolesRulesPage() {
     }
     if (isAtomCommandInterrupted(result)) return false;
     const failure = squashAtomCommandFailure(result);
-    if (isConfigConflict(failure)) setRulesPage({ awaitingReload: basis });
+    // Waits for the read started below to land, whatever version it brings back.
+    if (isConfigConflict(failure)) {
+      setRulesPage({ awaitingReload: useRulesPageStore.getState().lastReadAt });
+    }
     toastManager.add(
       isConfigConflict(failure)
         ? {
