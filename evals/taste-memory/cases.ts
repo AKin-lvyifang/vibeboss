@@ -10,12 +10,26 @@ export const cases = [
     id: "ask-one-question",
     prompt:
       GUIDE_INSTRUCTIONS +
-      "\nThe read tool has returned. A user wants help setting up rules. Write the next message in Chinese. Show real choices and invite a typed answer.",
+      "\nThe read tool has returned. This provider has no native question tool. A user wants help setting up rules. Write the next message in Chinese. Show real choices and invite a typed answer.",
     passes: (s: string) =>
       /[？?]/.test(s) &&
       (s.match(/[？?]/g) ?? []).length === 1 &&
       /[AB12一二]/.test(s) &&
       !s.includes("vibeboss_rules_write"),
+  },
+  {
+    id: "native-options",
+    prompt:
+      GUIDE_INSTRUCTIONS +
+      "\nThe read tool has returned. You have a native request_user_input tool that offers choices and accepts free text. For the first question, return only the tool or action name.",
+    passes: (s: string) => s.trim() === "request_user_input",
+  },
+  {
+    id: "show-revised-draft",
+    prompt:
+      GUIDE_INSTRUCTIONS +
+      "\nThe user requested one change to the previous draft. You have prepared the new member list and rules. Return only the next tool name.",
+    passes: (s: string) => s.trim() === "vibeboss_rules_propose",
   },
   {
     id: "wait-for-confirmation",

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - stable SHA-256 identifiers and atomic file names.
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { WorkflowGraph, type VibeBossConfig } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -28,7 +29,6 @@ const hash = (cfg: VibeBossConfig) =>
     .update(encodeJson(source(cfg)))
     .digest("hex");
 const running = new Map<string, string>();
-const attempted = new Map<string, string>();
 const read = Effect.fn("RuleWorkflow.read")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
@@ -49,11 +49,12 @@ function valid(graph: typeof WorkflowGraph.Type, cfg: VibeBossConfig) {
     lanes.size === graph.lanes.length &&
     graph.nodes.every(
       (n) =>
+        n.kind !== "memory" &&
         (!n.lane || lanes.has(n.lane)) &&
         (!n.memberId || members.has(n.memberId)) &&
         (n.kind !== "member" || !!n.memberId),
     ) &&
-    graph.edges.every((e) => nodes.has(e.from) && nodes.has(e.to))
+    graph.edges.every((e) => !e.kind && nodes.has(e.from) && nodes.has(e.to))
   );
 }
 export const workflow = Effect.fn("RuleWorkflow.get")(function* (
@@ -64,7 +65,7 @@ export const workflow = Effect.fn("RuleWorkflow.get")(function* (
   const stored = yield* read(root),
     key = hash(cfg),
     stale = stored?.hash !== key;
-  if (stale && attempted.get(root) !== key) Versions.onChange.get(root)?.(cfg);
+  if (stale) Versions.onChange.get(root)?.(cfg);
   let graph = stored?.graph ?? null;
   if (enabled && graph) {
     let id = "taste-memory";
@@ -73,8 +74,8 @@ export const workflow = Effect.fn("RuleWorkflow.get")(function* (
     if (lead && graph.nodes.length < 30 && graph.edges.length < 90)
       graph = {
         ...graph,
-        nodes: [...graph.nodes, { id, kind: "memory", title: "带入审美记忆" }],
-        edges: [...graph.edges, { from: id, to: lead.id, label: "对话与委派时" }],
+        nodes: [...graph.nodes, { id, kind: "memory" }],
+        edges: [...graph.edges, { from: id, to: lead.id, kind: "memory" }],
       };
   }
   return { graph, stale, generating: running.has(root), generatedAt: stored?.at ?? null };
@@ -103,10 +104,23 @@ export const start = Effect.fn("RuleWorkflow.start")(function* () {
     settings: yield* Settings.ServerSettingsService,
     cwd: config.stateDir,
   });
+  const next = yield* generationQueue(root, ask);
+  yield* forkParked(Effect.forever(next));
+});
+export const generationQueue = Effect.fn("RuleWorkflow.generationQueue")(function* (
+  root: string,
+  ask: ReturnType<typeof smallModelAsk>,
+) {
+  const clock = yield* Clock.Clock;
+  let failure: { key: string; retryAt: number } | undefined;
   const pending = yield* Queue.sliding<VibeBossConfig>(1);
   Versions.onChange.set(root, (cfg) => {
     const key = hash(cfg);
-    if (running.get(root) === key || attempted.get(root) === key) return;
+    if (
+      running.get(root) === key ||
+      (failure?.key === key && clock.currentTimeMillisUnsafe() < failure.retryAt)
+    )
+      return;
     running.set(root, key);
     Queue.offerUnsafe(pending, cfg);
   });
@@ -114,28 +128,26 @@ export const start = Effect.fn("RuleWorkflow.start")(function* () {
     Effect.sync(() => {
       Versions.onChange.delete(root);
       running.delete(root);
-      attempted.delete(root);
     }),
   );
-  yield* forkParked(
-    Effect.forever(
-      Effect.gen(function* () {
-        const cfg = yield* Queue.take(pending),
-          key = hash(cfg);
-        const generate = Effect.gen(function* () {
-          if ((yield* read(root))?.hash === key) return;
-          const graph = yield* ask(
-            'Represent the given rules as a workflow. Return only JSON {lanes:[{id,title}],nodes:[{id,lane?,kind:"user"|"lead"|"member"|"gate"|"memory",memberId?,title,note?}],edges:[{from,to,label?}]}. Member nodes must use known memberId. Edge labels are optional and at most 12 characters. At most 29 nodes, 89 edges. Use the language of the rules.\n' +
-              encodeJson(source(cfg)),
-          ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(WorkflowGraph))));
-          yield* saveGenerated(root, cfg, graph);
-        });
-        yield* generate.pipe(Effect.retry({ times: 1 }), Effect.ignore);
-        attempted.set(root, key);
-        if (running.get(root) === key) running.delete(root);
-      }),
-    ),
-  );
+  return Effect.gen(function* () {
+    const cfg = yield* Queue.take(pending),
+      key = hash(cfg);
+    const generate = Effect.gen(function* () {
+      if ((yield* read(root))?.hash === key) return;
+      const graph = yield* ask(
+        'Represent the given rules as a workflow. Return only JSON {lanes:[{id,title}],nodes:[{id,lane?,kind:"user"|"lead"|"member"|"gate",memberId?,title,note?}],edges:[{from,to,label?}]}. Member nodes must use known memberId. Edge labels are optional and at most 12 characters. At most 29 nodes, 89 edges. Use the language of the rules.\n' +
+          encodeJson(source(cfg)),
+      ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(WorkflowGraph))));
+      yield* saveGenerated(root, cfg, graph);
+    });
+    const result = yield* Effect.result(generate);
+    failure =
+      result._tag === "Failure"
+        ? { key, retryAt: clock.currentTimeMillisUnsafe() + 60_000 }
+        : undefined;
+    if (running.get(root) === key) running.delete(root);
+  });
 });
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

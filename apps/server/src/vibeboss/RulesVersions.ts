@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - stable SHA-256 identifiers and atomic file names.
 import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
-import { VibeBossError, VibeBossMember, type VibeBossConfig } from "@t3tools/contracts";
+import { VibeBossError, VibeBossMember, VibeBossConfig } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -17,6 +17,9 @@ export const version = (config: Pick<VibeBossConfig, "leadRules" | "members">) =
   NodeCrypto.createHash("sha256")
     .update(encodeJson(fields(config)))
     .digest("hex");
+const encodeConfig = Schema.encodeSync(Schema.fromJsonString(VibeBossConfig));
+export const configVersion = (cfg: VibeBossConfig) =>
+  NodeCrypto.createHash("sha256").update(encodeConfig(cfg)).digest("hex");
 export const error = (detail: string) => new VibeBossError({ detail });
 const fileError = (cause: unknown) => new VibeBossError({ detail: "无法读写规则版本", cause });
 export const atomic = Effect.fn("RulesVersions.atomic")(function* (file: string, data: string) {

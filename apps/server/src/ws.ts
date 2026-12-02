@@ -2927,7 +2927,7 @@ export const layerWsRpc = (
           withVibeBossServices(
             providerRegistry.getProviders.pipe(
               Effect.flatMap((providers) =>
-                VibeBossPersonalMemory.saveUserConfig(input.config, providers),
+                VibeBossPersonalMemory.saveUserConfig(input, providers),
               ),
             ),
           ),

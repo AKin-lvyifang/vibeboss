@@ -2,7 +2,8 @@ import { expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
-import { TasteFields, TasteRuns, TasteUpdate } from "./vibebossTaste.ts";
+import { VibeBossSaveConfigInput } from "./vibeboss.ts";
+import { TasteFields, TasteRuns, TasteUpdate, WorkflowGraph } from "./vibebossTaste.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 it("requires owner settings grants for global memory and a run grant to launch the guide", () => {
@@ -38,4 +39,22 @@ it("bounds editable fields and batch reads and requires a version to edit", () =
   expect(readFields({ ...fields, title: "字".repeat(61) })._tag).toBe("None");
   expect(readUpdate({ id: "a", fields })._tag).toBe("None");
   expect(readRuns({ threadId: "t", runIds: Array(201).fill("r") })._tag).toBe("None");
+});
+
+const decodeGraph = Schema.decodeUnknownOption(WorkflowGraph);
+const save = Schema.decodeUnknownOption(VibeBossSaveConfigInput);
+it("requires a read version for settings patches and preserves localized workflow markers", () => {
+  expect(save({ config: {} })._tag).toBe("None");
+  expect(save({ patch: { sharedRules: "short" } })._tag).toBe("None");
+  expect(save({ expectedVersion: "a", patch: { memoryApi: null } })._tag).toBe("Some");
+  const graph = {
+    lanes: [],
+    nodes: [
+      { id: "m", kind: "memory" },
+      { id: "l", kind: "lead", title: "Lead" },
+    ],
+    edges: [{ from: "m", to: "l", kind: "memory" }],
+  };
+  expect(decodeGraph(graph)).toMatchObject({ _tag: "Some", value: graph });
+  expect(decodeGraph({ ...graph, nodes: [{ id: "l", kind: "lead" }] })._tag).toBe("None");
 });

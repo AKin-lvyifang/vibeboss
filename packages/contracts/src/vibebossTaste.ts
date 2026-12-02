@@ -96,22 +96,37 @@ export const RulesSaved = Schema.Struct({
   version: Schema.String,
   pendingFiles: Schema.Array(Schema.String),
 });
+const workflowNode = {
+  id: short(100),
+  lane: Schema.optionalKey(short(100)),
+  memberId: Schema.optionalKey(short(128)),
+  note: Schema.optionalKey(short(400)),
+};
 export const WorkflowGraph = Schema.Struct({
   lanes: Schema.Array(Schema.Struct({ id: short(100), title: short(120) })).check(
     Schema.isMaxLength(30),
   ),
   nodes: Schema.Array(
-    Schema.Struct({
-      id: short(100),
-      lane: Schema.optionalKey(short(100)),
-      kind: Schema.Literals(["user", "lead", "member", "gate", "memory"]),
-      memberId: Schema.optionalKey(short(128)),
-      title: short(120),
-      note: Schema.optionalKey(short(400)),
-    }),
+    Schema.Union([
+      Schema.Struct({
+        ...workflowNode,
+        kind: Schema.Literals(["user", "lead", "member", "gate"]),
+        title: short(120),
+      }),
+      Schema.Struct({
+        ...workflowNode,
+        kind: Schema.Literal("memory"),
+        title: Schema.optionalKey(short(120)),
+      }),
+    ]),
   ).check(Schema.isMaxLength(30)),
   edges: Schema.Array(
-    Schema.Struct({ from: short(100), to: short(100), label: Schema.optionalKey(short(12)) }),
+    Schema.Struct({
+      from: short(100),
+      to: short(100),
+      kind: Schema.optionalKey(Schema.Literal("memory")),
+      label: Schema.optionalKey(short(12)),
+    }),
   ).check(Schema.isMaxLength(90)),
 });
 export const RulesWorkflow = Schema.Struct({

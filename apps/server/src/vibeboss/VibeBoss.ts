@@ -490,6 +490,7 @@ const buildState = Effect.fn("VibeBoss.buildState")(function* (
   }
   const state: VibeBossState = {
     config,
+    configVersion: Versions.configVersion(config),
     files,
     leadTargetId: leadId,
     previewOnly: paths.previewOnly,

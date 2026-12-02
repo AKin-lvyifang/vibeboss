@@ -83,12 +83,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as SqlClient from "effect/sql/SqlClient";
-import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
-import * as DemoSlots from "../vibeboss/DemoSlots.ts";
-import * as DemoWorker from "../vibeboss/DemoWorker.ts";
+import * as DemoDelegation from "../vibeboss/DemoDelegation.ts";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -1432,9 +1427,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
-  const demoDb = yield* Effect.serviceOption(SqlClient.SqlClient),
-    demoFs = yield* Effect.serviceOption(FileSystem.FileSystem),
-    demoPath = yield* Effect.serviceOption(Path.Path);
+  const prepareDemo = yield* DemoDelegation.make;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3176,33 +3169,16 @@ const make = Effect.gen(function* () {
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
-          let reservation: DemoSlots.Binding | null = null;
-          if (input.role === "design") {
-            const root = yield* parentWorkspaceCwd(parent);
-            if (!root || Option.isNone(demoDb) || Option.isNone(demoFs) || Option.isNone(demoPath))
-              return yield* failure("orchestration_error", "Demo reservations unavailable.");
-            const provider = providers.find(
-              (p) => p.instanceId === target.modelSelection.instanceId,
-            );
-            const panel = DemoSlots.panelAt(
-              root,
-              parent.thread.id,
-              DemoSlots.agentName(provider, target.modelSelection.instanceId),
-              demoFs.value,
-              demoPath.value,
-            );
-            reservation = yield* DemoSlots.reserve(
-              demoDb.value,
-              panel,
-              deriveIds.delegatedTaskNode({ commandId }),
-              deriveIds.delegatedTaskThread({ commandId }),
-              parent.thread.id,
-            ).pipe(
-              Effect.mapError(() =>
-                failure("orchestration_error", "Could not reserve a demo slot."),
-              ),
-            );
-          }
+          const demo =
+            input.role === "design"
+              ? yield* prepareDemo({
+                  root: yield* parentWorkspaceCwd(parent),
+                  parentId: parent.thread.id,
+                  commandId,
+                  providers,
+                  instanceId: target.modelSelection.instanceId,
+                })
+              : undefined;
           const result = yield* threadManagement
             .dispatch({
               type: "delegated_task.request",
@@ -3212,17 +3188,7 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task:
-                taskPrompt(input) +
-                (reservation
-                  ? reservation.slot
-                    ? "\n\n" +
-                      DemoSlots.taskInstructions(
-                        reservation.task_id,
-                        Option.getOrThrow(demoPath).sep,
-                      )
-                    : "\n\nNo Demo slot was reserved: this round is full. Tell the parent when handing back."
-                  : ""),
+              task: taskPrompt(input) + (demo?.instructions ?? ""),
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               runtimeMode,
@@ -3234,20 +3200,8 @@ const make = Effect.gen(function* () {
               completionWake: input.mode === "wait" ? "settled_only" : "always",
             })
             .pipe(
-              Effect.tapError(() =>
-                Effect.gen(function* () {
-                  if (
-                    reservation &&
-                    Option.isSome(demoDb) &&
-                    !(yield* threadManagement.hasReceipt(commandId))
-                  ) {
-                    yield* DemoWorker.settle(demoDb.value, reservation, "absent", null).pipe(
-                      Effect.provideService(FileSystem.FileSystem, Option.getOrThrow(demoFs)),
-                      Effect.provideService(Path.Path, Option.getOrThrow(demoPath)),
-                      Effect.ignore,
-                    );
-                  }
-                }),
+              Effect.tapError(
+                () => demo?.onFailure(threadManagement.hasReceipt(commandId)) ?? Effect.void,
               ),
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError"
@@ -3289,9 +3243,7 @@ const make = Effect.gen(function* () {
           const receipt = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
-          return reservation
-            ? { ...receipt, demo: reservation.slot ? ("reserved" as const) : ("full" as const) }
-            : receipt;
+          return demo ? demo.receipt(receipt) : receipt;
         }),
       );
     }),

@@ -16,6 +16,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Providers from "../provider/ProviderRegistry.ts";
@@ -99,41 +100,62 @@ export const start = Effect.fn("RulesGuide.start")(function* (input: typeof Guid
   return { threadId: result.threadId };
 });
 export const DraftFields = Schema.Struct({
-  expectedVersion: Schema.NonEmptyString,
   members: Schema.Array(VibeBossMember).check(Schema.isMaxLength(100)),
   leadRules: Schema.NonEmptyString.check(Schema.isMaxLength(60000)),
 });
-const Draft = Schema.Struct({ ...DraftFields.fields, preview: Schema.String, at: Schema.String });
-export const draft = Effect.fn("RulesGuide.draft")(function* (
+export const Proposed = Schema.Struct({
+  draftId: Schema.String,
+  baseVersion: Schema.String,
+  ...DraftFields.fields,
+});
+const Session = Schema.Struct({
+  baseVersion: Schema.String,
+  draft: Schema.optionalKey(
+    Schema.Struct({
+      ...Proposed.fields,
+      at: Schema.Number,
+      appliedVersion: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(Session));
+const readSession = Effect.fn("RulesGuide.readSession")(function* (id: string) {
+  const file = yield* guideFile(id),
+    fs = yield* FileSystem.FileSystem;
+  if (!isGuide(id) || !(yield* fs.exists(file))) return null;
+  return { file, saved: Option.getOrNull(decodeSession(yield* fs.readFileString(file))) };
+});
+export const read = Effect.fn("RulesGuide.read")(function* (id: string) {
+  const cfg = yield* Rules.readConfig(),
+    baseVersion = Versions.version(cfg);
+  const session = yield* readSession(id);
+  if (session && session.saved?.baseVersion !== baseVersion) {
+    yield* Versions.atomic(session.file, encodeJson({ baseVersion }));
+  }
+  return cfg;
+}, Versions.serialized);
+export const propose = Effect.fn("RulesGuide.propose")(function* (
   id: string,
   input: typeof DraftFields.Type,
 ) {
-  const file = yield* guideFile(id),
-    fs = yield* FileSystem.FileSystem;
-  if (!isGuide(id) || !(yield* fs.exists(file)))
-    return yield* Versions.error("请从规则页打开引导会话。");
-  if (Versions.version(yield* Rules.readConfig()) !== input.expectedVersion)
-    return yield* Versions.error("规则已更新，请重新读取并展示草稿。");
+  const session = yield* readSession(id);
+  const baseVersion = Versions.version(yield* Rules.readConfig());
+  if (!session?.saved || session.saved.baseVersion !== baseVersion)
+    return yield* Versions.error("请在引导会话重新读取规则后展示草稿。");
   if (
     new Set(input.members.map((m) => m.id)).size !== input.members.length ||
     new Set(input.members.map((m) => m.name)).size !== input.members.length
   )
     return yield* Versions.error("成员的名字和 ID 必须唯一。");
-  const preview = [
-    "成员",
-    ...input.members.map(
-      (m) =>
-        `- ${m.name} · ${m.providerInstanceId} · ${m.model} · ${m.effort}${m.note ? " · " + m.note : ""}`,
-    ),
-    "",
-    "主控规则",
-    input.leadRules,
-  ].join("\n");
+  const proposed = { draftId: NodeCrypto.randomUUID(), baseVersion, ...Versions.fields(input) };
   yield* Versions.atomic(
-    file,
-    encodeJson({ ...input, preview, at: DateTime.formatIso(yield* DateTime.now) }),
+    session.file,
+    encodeJson({
+      baseVersion,
+      draft: { ...proposed, at: (yield* DateTime.now).epochMilliseconds },
+    }),
   );
-  return { preview };
+  return proposed;
 }, Versions.serialized);
 type Messages = ReadonlyArray<{
   role: string;
@@ -141,7 +163,7 @@ type Messages = ReadonlyArray<{
   scheduledTaskId?: string | undefined;
   senderThreadId?: string | undefined;
   linkedSender?: unknown;
-  guestMessageId?: string | undefined;
+  context?: { guest?: unknown } | undefined;
   text: string;
   createdAt: { epochMilliseconds: number };
 }>;
@@ -157,36 +179,39 @@ const apply = Effect.fn("RulesGuide.apply")(function* (
 });
 export const write = Effect.fn("RulesGuide.write")(function* (
   id: string,
+  draftId: string,
   messages: Messages,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const fs = yield* FileSystem.FileSystem,
-    file = yield* guideFile(id);
-  const saved = yield* fs
-    .readFileString(file)
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Draft))));
-  const i = messages.findLastIndex((m) => m.role === "user");
-  const user = messages[i],
-    shown = messages.slice(0, i).findLast((m) => m.role === "assistant");
+  const session = yield* readSession(id);
+  const saved = session?.saved?.draft;
+  if (!session || !saved || saved.draftId !== draftId)
+    return yield* Versions.error("请使用本会话最新展示的草稿。");
+  const user = messages.findLast((m) => m.role === "user");
   if (
     !user ||
     user.createdBy !== "user" ||
     user.scheduledTaskId ||
     user.senderThreadId ||
     user.linkedSender ||
-    user.guestMessageId ||
+    user.context?.guest ||
     !/^就这样[。！!\s]*$/.test(user.text.trim()) ||
-    !shown?.text.includes(saved.preview) ||
-    user.createdAt.epochMilliseconds < Date.parse(saved.at)
+    user.createdAt.epochMilliseconds <= saved.at
   )
     return yield* Versions.error("请先展示当前草稿，等用户确认。");
   const cfg = yield* Rules.readConfig();
-  if (
-    Versions.version(cfg) !== saved.expectedVersion &&
-    Versions.version(cfg) !== Versions.version(saved)
-  )
+  const current = Versions.version(cfg);
+  if (current !== (saved.appliedVersion ?? saved.baseVersion))
     return yield* Versions.error("规则已更新，请重新读取并展示草稿。");
-  return yield* apply(cfg, saved, providers);
+  const result = yield* apply(cfg, saved, providers);
+  yield* Versions.atomic(
+    session.file,
+    encodeJson({
+      baseVersion: result.version,
+      draft: { ...saved, appliedVersion: result.version },
+    }),
+  );
+  return result;
 }, Versions.serialized);
 export const restore = Effect.fn("RulesGuide.restore")(function* (
   input: typeof RulesRestore.Type,
