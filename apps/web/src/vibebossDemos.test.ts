@@ -37,7 +37,8 @@ it("reads the submitted page's title", () => {
 it("names the agents VibeBoss runs", () => {
   expect(demoAgentKind("claudeAgent")).toBe("claude");
   expect(demoAgentKind("agy")).toBe("antigravity");
-  expect(demoAgentKind("GPT-6.2 Sol")).toBe("codex");
+  expect(demoAgentKind("Gemini CLI")).toBe("other");
+  expect(demoAgentKind("GPT Review")).toBe("other");
 });
 
 it("is ready only once finished and not waiting", () => {

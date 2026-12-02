@@ -30,15 +30,17 @@ export const demoStatusPath = (threadId: string, slot: DemoSlot) =>
 export const demoPagePath = (threadId: string, slot: DemoSlot) =>
   `${VIBEBOSS_DEMO_DIR}/${demoFolderName(threadId)}/${slot}/index.html`;
 
-export function demoAgentKind(agent: string): DemoAgentKind {
-  const name = agent.trim().toLowerCase();
-  if (name.includes("claude")) return "claude";
-  if (name.includes("codex") || name.includes("gpt") || name.includes("openai")) return "codex";
-  if (name.includes("antigravity") || name.includes("agy") || name.includes("gemini")) {
-    return "antigravity";
-  }
-  return "other";
-}
+const AGENT_KINDS: Record<string, DemoAgentKind> = {
+  claude: "claude",
+  claudeagent: "claude",
+  codex: "codex",
+  antigravity: "antigravity",
+  agy: "antigravity",
+};
+
+/** Exact names only: other agents sign with their display name, which may contain these words. */
+export const demoAgentKind = (agent: string): DemoAgentKind =>
+  AGENT_KINDS[agent.trim().toLowerCase()] ?? "other";
 
 export function parseDemoStatus(contents: string): DemoStatus | null {
   let value: unknown;

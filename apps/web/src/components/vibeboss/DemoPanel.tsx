@@ -271,12 +271,12 @@ function DemoCard(props: {
           {entry.slot}
         </span>
         <DemoAgentIcon status={entry.status} />
-        <span className="shrink-0">
+        <span className="min-w-0 truncate">
           <DemoAgentName status={entry.status} />
         </span>
         {ready && entry.status.title !== null ? (
           <SharedTooltipTrigger
-            render={<span className="truncate font-normal text-muted-foreground" />}
+            render={<span className="min-w-0 truncate font-normal text-muted-foreground" />}
             label={entry.status.title}
           >
             · {entry.status.title}

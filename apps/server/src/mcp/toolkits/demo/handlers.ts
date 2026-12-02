@@ -85,7 +85,8 @@ const ENTITIES: Record<string, string> = {
 };
 
 export function pageTitle(html: string): string | null {
-  const raw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+  const page = html.replace(/<!--[\s\S]*?-->|<svg[\s>][\s\S]*?<\/svg>/gi, "");
+  const raw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(page)?.[1];
   if (raw === undefined) return null;
   const title = raw
     .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "")

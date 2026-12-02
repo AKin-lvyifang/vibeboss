@@ -165,4 +165,6 @@ it("reads a page title", () => {
   expect(DemoHandlers.pageTitle("<title> A  b </title>")).toBe("A b");
   expect(DemoHandlers.pageTitle("<title></title>")).toBeNull();
   expect(DemoHandlers.pageTitle("<p>no title</p>")).toBeNull();
+  expect(DemoHandlers.pageTitle("<!-- <title>old</title> --><title>final</title>")).toBe("final");
+  expect(DemoHandlers.pageTitle("<svg><title>icon</title></svg>")).toBeNull();
 });

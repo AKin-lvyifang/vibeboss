@@ -29,7 +29,7 @@ const Slot = Schema.Number.annotate({ description: "The slot number `demo_open` 
 const DemoOpenTool = Tool.make("demo_open", {
   ...shared,
   description:
-    "Open a slot in the Demo panel for one design demo, before you write it. The panel opens beside the conversation and shows this demo loading. Returns the slot number and the `page` path: write the demo there as a single HTML file. A round holds at most three demos; pass `newRound: true` to clear the previous round first. The slot is signed with whoever last reports progress on it or submits it; pass `agent` (e.g. claude, codex or antigravity) only when opening a slot another agent will write. Give the page a short `<title>` that tells this demo apart, e.g. its version: the panel shows it next to the agent. Pass `waiting: true` when this demo must wait for the others. A member writing one of the main agent's demos calls this itself; its slot joins the main agent's panel.",
+    "Open a slot in the Demo panel for one design demo, before you write it. The panel opens and shows it loading. Returns the slot number and the `page` path: write the demo there as a single HTML file. A round holds at most three demos; pass `newRound: true` to clear the previous round first. Pass `agent` only to open a slot for another agent. The panel shows the page's short `<title>`. Pass `waiting: true` when this demo must wait for the others. A member writing one of the main agent's demos calls this itself; its slot joins the main agent's panel.",
   parameters: Schema.Struct({
     agent: Schema.optionalKey(Schema.String),
     waiting: Schema.optionalKey(Schema.Boolean),
