@@ -120,7 +120,7 @@ const recallFixture = Effect.gen(function* () {
   return { entry, state, thread: ThreadId.make("recall"), run: RunId.make("run") };
 });
 
-it.effect("matches distinct whole words or the complete scene anywhere in the task", () =>
+it.effect("matches distinct whole words or the complete scene in the turn recall window", () =>
   Effect.gen(function* () {
     const { entry, state, thread, run } = yield* recallFixture;
     const score = (text: string) => Recall.rank([entry], text)[0]!.score;
@@ -135,60 +135,64 @@ it.effect("matches distinct whole words or the complete scene anywhere in the ta
     expect(Recall.rank([oneWord], "请做流程图")[0]!.score).toBe(0);
     expect(Recall.rank([{ ...oneWord, scene: "𠮷" }], "找到𠮷")[0]!.score).toBe(0);
 
-    const selection = yield* Recall.forTurn(
-      { ...state, settings: DEFAULT_SERVER_SETTINGS },
-      thread,
-      run,
-      "前言。".repeat(700) + entry.scene,
-      [],
-    );
-    expect(selection?.note).toContain(entry.want);
+    const turnWithSceneAt = (offset: number) =>
+      Recall.forTurn(
+        { ...state, settings: DEFAULT_SERVER_SETTINGS },
+        thread,
+        run,
+        "。".repeat(offset) + entry.scene,
+        [],
+      );
+    expect((yield* turnWithSceneAt(2000 - entry.scene.length))?.note).toContain(entry.want);
+    expect((yield* turnWithSceneAt(2001 - entry.scene.length))?.note).toBe("");
   }).pipe(Effect.provide(services)),
 );
 
-it.effect("searches whole words after the turn recall window through the registered tool", () =>
-  Effect.gen(function* () {
-    const { entry, state, thread, run } = yield* recallFixture;
-    const root = (yield* Config.ServerConfig).stateDir;
-    const design = { ...entry, scene: "界面排版", title: "Figma", recallWhen: "Review" };
-    const local = { ...state, entries: [design], settings: DEFAULT_SERVER_SETTINGS };
-    Recall.activate(root, local);
-    yield* Effect.addFinalizer(() => Effect.sync(() => Recall.deactivate(root)));
-    const query = "前言。".repeat(700) + " Figma Review";
-    expect((yield* Recall.forTurn(local, thread, run, query, []))?.note).toBe("");
-    const toolkit = yield* TasteToolkit.pipe(
-      Effect.provide(Access.HandlersLayer.layer(TasteHandlers.layer)),
-    );
-    const results = yield* toolkit.handle("taste_memory_search", { query }).pipe(
-      Stream.unwrap,
-      Stream.runCollect,
-      Effect.provideService(Invocation.McpInvocationContext, {
-        environmentId: EnvironmentId.make("local"),
-        issuedAt: 0,
-        capabilities: new Set(["orchestration"] as const),
-        requestNamespace: root,
-        client: undefined,
-        thread: {
-          threadId: thread,
-          providerSessionId: root,
-          providerInstanceId: ProviderInstanceId.make("codex"),
-        },
-      }),
-    );
-    expect(results.at(-1)?.result).toMatchObject({ entries: [{ id: design.id }] });
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      Layer.mergeAll(
-        services,
-        liveThreadsLayer,
-        Layer.mock(Providers.ProviderRegistry)({}),
-        Config.layerTest(process.cwd(), { prefix: "taste-search-" }).pipe(
-          Layer.provideMerge(NodeServices.layer),
+it.effect.each(["Figma Review", "界面排版"])(
+  "finds %s beyond the turn recall window only through the search tool",
+  (suffix) =>
+    Effect.gen(function* () {
+      const { entry, state, thread, run } = yield* recallFixture;
+      const root = (yield* Config.ServerConfig).stateDir;
+      const design = { ...entry, scene: "界面排版", title: "Figma", recallWhen: "Review" };
+      const local = { ...state, entries: [design], settings: DEFAULT_SERVER_SETTINGS };
+      Recall.activate(root, local);
+      yield* Effect.addFinalizer(() => Effect.sync(() => Recall.deactivate(root)));
+      const query = "前言。".repeat(700) + " " + suffix;
+      expect((yield* Recall.forTurn(local, thread, run, query, []))?.note).toBe("");
+      const toolkit = yield* TasteToolkit.pipe(
+        Effect.provide(Access.HandlersLayer.layer(TasteHandlers.layer)),
+      );
+      const results = yield* toolkit.handle("taste_memory_search", { query }).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.provideService(Invocation.McpInvocationContext, {
+          environmentId: EnvironmentId.make("local"),
+          issuedAt: 0,
+          capabilities: new Set(["orchestration"] as const),
+          requestNamespace: root,
+          client: undefined,
+          thread: {
+            threadId: thread,
+            providerSessionId: root,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+        }),
+      );
+      expect(results.at(-1)?.result).toMatchObject({ entries: [{ id: design.id }] });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          services,
+          liveThreadsLayer,
+          Layer.mock(Providers.ProviderRegistry)({}),
+          Config.layerTest(process.cwd(), { prefix: "taste-search-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
         ),
       ),
     ),
-  ),
 );
 
 it.effect("keeps the code-conflict memory out of the Feishu whiteboard redraw task", () =>

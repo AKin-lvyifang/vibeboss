@@ -11,6 +11,7 @@ import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 
 const TURN_RECALL_BUDGET_MS = 5_000;
+const TURN_TASK_LIMIT = 2_000;
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 function tokens(text: string, limit = text.length) {
   const words = new Set<string>();
@@ -20,9 +21,9 @@ function tokens(text: string, limit = text.length) {
   }
   return words;
 }
-export function rank(entries: ReadonlyArray<TasteEntry>, text: string, wordLimit = text.length) {
-  const query = tokens(text, wordLimit);
-  const folded = text.toLowerCase();
+export function rank(entries: ReadonlyArray<TasteEntry>, text: string, limit = text.length) {
+  const query = tokens(text, limit);
+  const folded = text.slice(0, limit).toLowerCase();
   return entries
     .map((entry) => {
       const words = tokens([entry.scene, entry.title, entry.recallWhen].join(" "));
@@ -102,14 +103,14 @@ const select = Effect.fn("TasteRecall.select")(function* (
 ) {
   const started = (yield* DateTime.now).epochMilliseconds;
   const deadlineMs = started + TURN_RECALL_BUDGET_MS;
-  const ranked = rank(state.entries, text, 2000);
+  const ranked = rank(state.entries, text, TURN_TASK_LIMIT);
   const matched = ranked.filter((x) => x.score > 0).map((x) => x.entry.id);
   let selected: string[] = [];
   if (state.settings.judgeModel) {
     const candidates = ranked.slice(0, 80).map((x) => x.entry);
     const stateText = encodeJson({
       recent: recent.slice(-2).map((s) => s.slice(-400)),
-      task: text.slice(0, 2000),
+      task: text.slice(0, TURN_TASK_LIMIT),
     });
     const ask = (items: ReadonlyArray<TasteEntry>) =>
       Judge.judge(

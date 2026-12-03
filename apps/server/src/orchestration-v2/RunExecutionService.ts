@@ -1259,14 +1259,19 @@ export const layer: Layer.Layer<
           attemptId: input.attempt.id,
           providerThreadId: input.providerThread.id,
         };
-        const eventSubscription =
+        // Until the provider accepts the turn, startup owns whatever has been opened so far.
+        // On acceptance the event consumer keeps these resources until the turn settles.
+        let consumerOwnsSubscription = false;
+        let turnAccepted = false;
+        const eventSubscription = yield* Effect.acquireRelease(
           input.session.subscribeEvents === undefined
-            ? { events: input.session.events, close: Effect.void }
-            : yield* input.session.subscribeEvents;
+            ? Effect.succeed({ events: input.session.events, close: Effect.void })
+            : input.session.subscribeEvents,
+          (subscription) => (consumerOwnsSubscription ? Effect.void : subscription.close),
+        );
         const inheritedBackgroundTurnItems = yield* (
           input.loadInheritedBackgroundTurnItems?.() ?? Effect.succeed([])
         ).pipe(
-          Effect.onError(() => eventSubscription.close),
           Effect.mapError(
             (cause) =>
               new RunExecutionStartError({
@@ -1730,7 +1735,10 @@ export const layer: Layer.Layer<
         const reservedHeldTurnItemIds = new Set<TurnItemId>();
         // Ends once the root turn and the children it drives settle. Background commands such
         // as a dev server keep this consumer alive afterwards and must not pin preview focus.
-        const endPreviewActivity = yield* previewAgentActivity.begin(input.run.threadId);
+        const endPreviewActivity = yield* Effect.acquireRelease(
+          previewAgentActivity.begin(input.run.threadId),
+          (end) => (consumerOwnsSubscription ? Effect.void : end),
+        );
         // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
         const routeEvent = Effect.fnUntraced(function* (
           event: ProviderAdapter.ProviderAdapterV2Event,
@@ -2038,7 +2046,7 @@ export const layer: Layer.Layer<
           yield* trackChildLifecycle(event, deliveredEvent !== null);
           yield* scheduleIdleFlush;
         });
-        const providerEventFiber = yield* eventSink
+        const providerEvents = eventSink
           .consumeProviderEvents(
             eventSubscription.events.pipe(
               Stream.merge(Stream.fromQueue(idleFlushTicks), { haltStrategy: "left" }),
@@ -2274,6 +2282,15 @@ export const layer: Layer.Layer<
             // Install the subscription finalizers before a cancelled start can interrupt the consumer.
             Effect.forkDetach({ startImmediately: true }),
           );
+        const providerEventFiber = yield* Effect.acquireRelease(
+          providerEvents.pipe(
+            Effect.map((fiber) => {
+              consumerOwnsSubscription = true;
+              return fiber;
+            }),
+          ),
+          (fiber) => (turnAccepted ? Effect.void : Fiber.interrupt(fiber)),
+        );
 
         // A provider turn is a sign that the session is still alive. Keep
         // its already-issued MCP credential valid even when the agent goes
@@ -2318,7 +2335,6 @@ export const layer: Layer.Layer<
             ? Exit.succeed(true)
             : yield* Effect.exit(input.shouldStartProviderTurn());
         if (Exit.isSuccess(shouldStart) && !shouldStart.value) {
-          yield* Fiber.interrupt(providerEventFiber);
           return;
         }
 
@@ -2375,20 +2391,20 @@ export const layer: Layer.Layer<
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.
-          Effect.tap(() =>
-            Fiber.await(providerEventFiber).pipe(
+          Effect.tap(() => {
+            turnAccepted = true;
+            return Fiber.await(providerEventFiber).pipe(
               Effect.raceFirst(touchMcpCredential.pipe(Effect.delay("1 hour"), Effect.forever)),
               Effect.forkDetach,
-            ),
-          ),
+            );
+          }),
           // A stopped attempt can abandon prompt preparation before sending anything.
           // Its provider subscription will never receive a terminal event.
           Effect.catchCauseIf(Cause.hasInterruptsOnly, (cause) =>
             Effect.flatMap(
               input.shouldStartProviderTurn?.().pipe(Effect.orElseSucceed(() => true)) ??
                 Effect.succeed(true),
-              (current) =>
-                current ? Effect.failCause(cause) : Fiber.interrupt(providerEventFiber),
+              (current) => (current ? Effect.failCause(cause) : Effect.void),
             ),
           ),
           Effect.catchCause((cause) =>
@@ -2440,7 +2456,7 @@ export const layer: Layer.Layer<
             ),
           ),
         );
-      }),
+      }, Effect.scoped),
     } satisfies RunExecutionServiceV2Shape);
   }),
 );
