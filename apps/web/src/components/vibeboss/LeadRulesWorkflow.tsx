@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, VibeBossConfig } from "@t3tools/contracts";
 import type { WorkflowGraph } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
@@ -14,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
@@ -339,7 +341,7 @@ function useNodeSubtitle(
           : null;
 }
 
-/** The lead rules drawn as a read-only swimlane chart; it is redrawn after the rules are saved. */
+/** The lead rules drawn as a read-only swimlane chart; redrawn a few minutes after the last save. */
 export function LeadRulesWorkflow(props: {
   readonly environmentId: EnvironmentId;
   readonly config: VibeBossConfig;
@@ -347,14 +349,20 @@ export function LeadRulesWorkflow(props: {
   readonly onSelect: (id: string) => void;
 }) {
   const workflow = useRulesWorkflow(props.environmentId);
+  const redraw = useAtomCommand(vibeBossEnvironment.rulesWorkflowRedraw);
+  const canRedraw = useAtomValue(
+    vibeBossEnvironment.rulesWorkflowRedraw.permissionAtom(props.environmentId),
+  );
+  const [requesting, setRequesting] = useState(false);
   const data = workflow.data;
   const generating = data?.generating === true;
+  const scheduled = data?.scheduled === true;
   const subtitle = useNodeSubtitle(props.environmentId, props.config, data?.graph ?? null);
-  // Fast while drawing; slowly while the chart is out of date or the last read failed, so a draw
-  // that failed and is retried later still shows up.
+  // Fast while drawing; slowly while a draw waits, the chart is out of date or the last read
+  // failed, so a draw that starts later or is retried still shows up.
   const pollMs = generating
     ? POLL_MS
-    : data?.stale === true || workflow.error !== null
+    : scheduled || data?.stale === true || workflow.error !== null
       ? RETRY_POLL_MS
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the server for the chart it draws in the background
@@ -363,6 +371,24 @@ export function LeadRulesWorkflow(props: {
     const timer = setInterval(workflow.refresh, pollMs);
     return () => clearInterval(timer);
   }, [pollMs, workflow.refresh]);
+
+  const drawNow = async () => {
+    setRequesting(true);
+    await redraw({ environmentId: props.environmentId, input: {} });
+    setRequesting(false);
+    workflow.refresh();
+  };
+  const drawButton =
+    !generating && props.config.leadRules.trim() !== "" ? (
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={!canRedraw || requesting}
+        onClick={() => void drawNow()}
+      >
+        <T>Draw now</T>
+      </Button>
+    ) : null;
 
   if (data === null) {
     return workflow.error ? (
@@ -381,9 +407,12 @@ export function LeadRulesWorkflow(props: {
             <Spinner />
             <T>Drawing the workflow from your lead rules…</T>
           </>
+        ) : scheduled ? (
+          <T>Drawn a few minutes after you stop editing.</T>
         ) : (
           <T>Save the lead rules and the workflow is drawn from them.</T>
         )}
+        {drawButton}
       </div>
     );
   }
@@ -392,11 +421,16 @@ export function LeadRulesWorkflow(props: {
       {generating || data.stale ? (
         <div className="flex items-center gap-2 border-b px-4 py-2 text-muted-foreground text-xs">
           {generating ? <Spinner className="size-3" /> : null}
-          {generating ? (
-            <T>Redrawing from the rules you saved.</T>
-          ) : (
-            <T>Drawn from an earlier version of the rules.</T>
-          )}
+          <span className="min-w-0 flex-1">
+            {generating ? (
+              <T>Redrawing from the rules you saved.</T>
+            ) : scheduled ? (
+              <T>Rules changed. Redrawn a few minutes after you stop editing.</T>
+            ) : (
+              <T>Drawn from an earlier version of the rules.</T>
+            )}
+          </span>
+          {drawButton}
         </div>
       ) : null}
       <div className="p-3">

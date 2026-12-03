@@ -609,6 +609,7 @@ export const WS_METHODS = {
   vibebossRulesHistory: "vibeboss.rules.history",
   vibebossRulesRestore: "vibeboss.rules.restore",
   vibebossRulesWorkflow: "vibeboss.rules.workflow",
+  vibebossRulesWorkflowRedraw: "vibeboss.rules.workflowRedraw",
   vibebossGetState: "vibeboss.getState",
   vibebossSaveConfig: "vibeboss.saveConfig",
   vibebossSyncRules: "vibeboss.syncRules",
@@ -2089,6 +2090,10 @@ const WsVibeBossRulesWorkflowRpc = Rpc.make(WS_METHODS.vibebossRulesWorkflow, {
   success: Taste.RulesWorkflow,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
+const WsVibeBossRulesWorkflowRedrawRpc = Rpc.make(WS_METHODS.vibebossRulesWorkflowRedraw, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
 const WsVibeBossGetStateRpc = Rpc.make(WS_METHODS.vibebossGetState, {
   payload: Schema.Struct({}),
   success: VibeBossState,
@@ -3246,6 +3251,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossRulesHistoryRpc,
   WsVibeBossRulesRestoreRpc,
   WsVibeBossRulesWorkflowRpc,
+  WsVibeBossRulesWorkflowRedrawRpc,
   WsVibeBossGetStateRpc,
   WsVibeBossSaveConfigRpc,
   WsVibeBossSyncRulesRpc,

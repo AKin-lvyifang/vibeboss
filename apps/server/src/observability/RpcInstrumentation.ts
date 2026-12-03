@@ -233,6 +233,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossRulesHistory]: "server",
   [WS_METHODS.vibebossRulesRestore]: "server",
   [WS_METHODS.vibebossRulesWorkflow]: "server",
+  [WS_METHODS.vibebossRulesWorkflowRedraw]: "server",
   [WS_METHODS.vibebossGetState]: "server",
   [WS_METHODS.vibebossSaveConfig]: "server",
   [WS_METHODS.vibebossSyncRules]: "server",

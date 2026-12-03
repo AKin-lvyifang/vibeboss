@@ -1631,6 +1631,11 @@ export const ServerSettings = Schema.Struct({
   judgeModel: Schema.NullOr(VibeBossJudgeModel).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  // Null follows textGenerationModelSelection; a selection pins project memory tidying, taste
+  // memory and the rules workflow chart to its own model.
+  memoryModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   networkEgressMode: NetworkEgressMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("system" as const)),
   ),
@@ -2059,6 +2064,7 @@ export const ServerSettingsPatch = Schema.Struct({
   tasteMemoryEnabled: Schema.optionalKey(Schema.Boolean),
   tasteJudgeDualOrder: Schema.optionalKey(Schema.Boolean),
   judgeModel: Schema.optionalKey(Schema.NullOr(VibeBossJudgeModel)),
+  memoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   networkEgressMode: Schema.optionalKey(NetworkEgressMode),
   networkEgressProxyUrl: Schema.optionalKey(TrimmedString),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),

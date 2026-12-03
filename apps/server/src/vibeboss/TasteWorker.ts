@@ -24,7 +24,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../serverActivation.ts";
-import { smallModelAsk } from "./ProjectMemoryTidyWorker.ts";
+import { memoryModelAsk } from "./ProjectMemoryTidyWorker.ts";
 import { cleanMessage } from "./PersonalMemory.ts";
 import * as VibeBoss from "./VibeBoss.ts";
 import * as Store from "./TasteStore.ts";
@@ -252,7 +252,7 @@ export const start = Effect.fn("TasteWorker.start")(function* () {
     orchestrator = yield* Orchestrator.OrchestratorV2;
   const changes = yield* settingsService.subscribeChanges;
   const ask = Option.isSome(generation)
-    ? smallModelAsk({
+    ? memoryModelAsk({
         settings: settingsService,
         providers,
         cwd: root,
