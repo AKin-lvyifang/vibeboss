@@ -4011,6 +4011,21 @@ it.effect("leaves the run to restart recovery when shutdown interrupts its event
   }),
 );
 
+it.effect("closes provider ingestion when prompt preparation sees the attempt was stopped", () =>
+  Effect.gen(function* () {
+    const current = yield* Ref.make(true);
+    const { observed, previewActivityEnded } = yield* captureRootRunTermination({
+      key: "stream-end:stopped-before-send",
+      shouldStartProviderTurn: () => Ref.get(current),
+      shouldFinalizeRun: () => Ref.get(current),
+      events: () => Stream.never,
+      startTurn: () => Ref.set(current, false).pipe(Effect.andThen(Effect.interrupt)),
+    });
+    assert.deepEqual(observed, []);
+    assert.isTrue(previewActivityEnded);
+  }),
+);
+
 it.effect("does not start a turn whose run settled during the app context read", () =>
   Effect.gen(function* () {
     const contextReadStarted = yield* Deferred.make<void>();

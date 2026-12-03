@@ -20,15 +20,15 @@ function tokens(text: string, limit = text.length) {
   }
   return words;
 }
-export function rank(entries: ReadonlyArray<TasteEntry>, text: string) {
-  const query = tokens(text, 2000);
+export function rank(entries: ReadonlyArray<TasteEntry>, text: string, wordLimit = text.length) {
+  const query = tokens(text, wordLimit);
   const folded = text.toLowerCase();
   return entries
     .map((entry) => {
       const words = tokens([entry.scene, entry.title, entry.recallWhen].join(" "));
       let hits = 0;
       for (const word of words) if (query.has(word)) hits++;
-      const scene = folded.includes(entry.scene.toLowerCase());
+      const scene = [...entry.scene].length >= 2 && folded.includes(entry.scene.toLowerCase());
       return {
         entry,
         score:
@@ -102,7 +102,7 @@ const select = Effect.fn("TasteRecall.select")(function* (
 ) {
   const started = (yield* DateTime.now).epochMilliseconds;
   const deadlineMs = started + TURN_RECALL_BUDGET_MS;
-  const ranked = rank(state.entries, text);
+  const ranked = rank(state.entries, text, 2000);
   const matched = ranked.filter((x) => x.score > 0).map((x) => x.entry.id);
   let selected: string[] = [];
   if (state.settings.judgeModel) {

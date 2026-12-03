@@ -2271,7 +2271,8 @@ export const layer: Layer.Layer<
             ),
             Effect.ensuring(endPreviewActivity),
             Effect.ensuring(eventSubscription.close),
-            Effect.forkDetach,
+            // Install the subscription finalizers before a cancelled start can interrupt the consumer.
+            Effect.forkDetach({ startImmediately: true }),
           );
 
         // A provider turn is a sign that the session is still alive. Keep
@@ -2378,6 +2379,16 @@ export const layer: Layer.Layer<
             Fiber.await(providerEventFiber).pipe(
               Effect.raceFirst(touchMcpCredential.pipe(Effect.delay("1 hour"), Effect.forever)),
               Effect.forkDetach,
+            ),
+          ),
+          // A stopped attempt can abandon prompt preparation before sending anything.
+          // Its provider subscription will never receive a terminal event.
+          Effect.catchCauseIf(Cause.hasInterruptsOnly, (cause) =>
+            Effect.flatMap(
+              input.shouldStartProviderTurn?.().pipe(Effect.orElseSucceed(() => true)) ??
+                Effect.succeed(true),
+              (current) =>
+                current ? Effect.failCause(cause) : Fiber.interrupt(providerEventFiber),
             ),
           ),
           Effect.catchCause((cause) =>

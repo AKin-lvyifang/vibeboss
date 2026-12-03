@@ -39,6 +39,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
@@ -2501,6 +2502,7 @@ export const layer: Layer.Layer<
       if (!runningWrite.committed) {
         return;
       }
+      const runningSequence = runningWrite.storedEvents.at(-1)?.sequence ?? 0;
       // Delegated (app_owned) children run their own runs; routing them here ingests their items twice.
       const routableSubagents = projection.subagents.filter(
         (subagent) =>
@@ -2589,7 +2591,32 @@ export const layer: Layer.Layer<
                     messages: projection.messages,
                   },
           );
-          const taste = selectTaste ? yield* selectTaste : null;
+          let taste = null;
+          if (selectTaste) {
+            // Replay from the running commit so Stop cannot fall between the status read and subscription.
+            const attemptEnded = eventSink
+              .stream({
+                threadId: projection.thread.id,
+                afterSequence: runningSequence,
+                eventType: "run.updated",
+              })
+              .pipe(
+                Stream.filter(
+                  ({ event }) =>
+                    event.type === "run.updated" &&
+                    event.payload.id === run.id &&
+                    (event.payload.status !== "running" ||
+                      event.payload.activeAttemptId !== attempt.id),
+                ),
+                Stream.runHead,
+                Effect.as(null),
+              );
+            taste = yield* selectTaste.pipe(
+              Effect.raceFirst(attemptEnded),
+              Effect.orElseSucceed(() => null),
+            );
+            if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
+          }
           const guideNote =
             !compact &&
             !slashCommand &&
