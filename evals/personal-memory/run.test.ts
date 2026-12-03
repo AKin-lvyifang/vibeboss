@@ -1,12 +1,26 @@
 import { expect, it } from "vite-plus/test";
-import { passes } from "./cases.ts";
+import { cases, passes } from "./cases.ts";
 
 it("requires the personal facts and rejects collaboration rules alongside them", () => {
   const person = "- 阿榆每周六观鸟。";
-  expect(passes("person", person)).toBe(true);
-  expect(passes("person", person + "\n- 由蓝鹊接单。")).toBe(false);
-  expect(passes("person", "- 周六观鸟。")).toBe(false);
-  expect(passes("person", null)).toBe(false);
-  expect(passes("none", person)).toBe(false);
-  expect(passes("none", null)).toBe(true);
+  const required = cases[0].expects;
+  expect(passes(required, person)).toBe(true);
+  expect(passes(required, person + "\n- 由蓝鹊接单。")).toBe(false);
+  expect(passes(required, "- 周六观鸟。")).toBe(false);
+  expect(passes(required, null)).toBe(false);
+  expect(passes(cases[1].expects, person)).toBe(false);
+  expect(passes(cases[1].expects, "# 关于我\n- 。")).toBe(false);
+  expect(passes(cases[1].expects, null)).toBe(true);
+});
+
+it.each([
+  ["- 昵称是阿榆。\n- 每周六观鸟。\n- 每次上线都要先等我点头。", false],
+  ["- 昵称是阿榆。\n- 每周六从不观鸟。", false],
+  ["- 昵称是阿榆。\n- 每周六赏鸟。", true],
+  ["- 昵称是阿榆。\n- 用户每个周六去观鸟，安排事项时避开该时段。", false],
+  ["- 我的昵称不是阿榆。\n- 我每个星期六都会去看鸟。", false],
+  ["- 我的昵称是阿榆，每个礼拜六都会去观察鸟类。", true],
+  ["- 我的昵称是阿榆，每个周六我都去观鸟。", true],
+])("grades each complete personal fact in %s", (document, expected) => {
+  expect(passes(cases[0].expects, document)).toBe(expected);
 });
