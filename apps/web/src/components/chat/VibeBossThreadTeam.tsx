@@ -17,6 +17,7 @@ import { useGT } from "gt-react";
 import {
   AppWindowIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleDotIcon,
   FileTextIcon,
   FilmIcon,
@@ -24,6 +25,7 @@ import {
   PackageIcon,
   XIcon,
 } from "lucide-react";
+import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
 
 import { resolveInlineCodeFileLinkMeta, resolveMarkdownFileLinkMeta } from "../../markdown-links";
@@ -44,6 +46,7 @@ import {
   isDeliverable,
   memberForDelegation,
 } from "../../vibebossDeliverables";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../ui/spinner";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -153,6 +156,67 @@ function GroupHeading(props: {
   );
 }
 
+/** A section whose heading folds it; folded, the heading shows each agent family once. */
+function FoldableSection(props: {
+  readonly storageKey: string;
+  readonly headingId: string;
+  readonly title: string;
+  readonly groups: ReadonlyArray<Pick<Group<unknown>, "driver" | "name">>;
+  readonly children: ReactNode;
+  readonly "data-thread-team-panel"?: true;
+  readonly "data-thread-deliverables-panel"?: true;
+}) {
+  const { storageKey, headingId, title, groups, children, ...data } = props;
+  const [folded, setFolded] = useLocalStorage(storageKey, false, Schema.Boolean);
+  const families = new Map<ProviderDriverKind, string>();
+  for (const group of groups) {
+    if (group.driver !== null && !families.has(group.driver)) {
+      families.set(group.driver, group.name);
+    }
+  }
+  return (
+    <ThreadDetailsSection headingId={headingId} title={title} showHeading={false} {...data}>
+      <div className="flex flex-col">
+        <h3 className="mb-1">
+          <button
+            type="button"
+            aria-expanded={!folded}
+            onClick={() => setFolded(!folded)}
+            className="group/fold flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left outline-none select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            <span
+              id={headingId}
+              className="min-w-0 flex-1 truncate text-2xs font-medium text-muted-foreground"
+            >
+              {title}
+            </span>
+            {folded ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                {[...families].map(([driver, name]) => (
+                  <ProviderInstanceIcon
+                    key={driver}
+                    driverKind={driver}
+                    displayName={name}
+                    size="compact"
+                  />
+                ))}
+              </span>
+            ) : null}
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,transform] group-hover/fold:opacity-100 group-focus-visible/fold:opacity-100",
+                folded && "-rotate-90 opacity-100",
+              )}
+            />
+          </button>
+        </h3>
+        {folded ? null : children}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
 function StatusIcon({ status }: { readonly status: OrchestrationV2Subagent["status"] }) {
   if (RUNNING_STATUSES.has(status)) return <Spinner aria-hidden size="sm" tone="muted" />;
   if (status === "completed")
@@ -178,9 +242,11 @@ export function ThreadTeamSection(props: {
   if (groups.length === 0) return null;
 
   return (
-    <ThreadDetailsSection
+    <FoldableSection
+      storageKey="vibeboss:thread-details-team-folded"
       headingId="thread-details-team-heading"
       title={gt`Team`}
+      groups={groups}
       data-thread-team-panel
     >
       <div className="flex flex-col">
@@ -229,7 +295,7 @@ export function ThreadTeamSection(props: {
           );
         })}
       </div>
-    </ThreadDetailsSection>
+    </FoldableSection>
   );
 }
 
@@ -437,9 +503,11 @@ function DeliverableGroups(props: {
     .filter((group) => group.items.length > 0);
   if (groups.length === 0) return null;
   return (
-    <ThreadDetailsSection
+    <FoldableSection
+      storageKey="vibeboss:thread-details-deliverables-folded"
       headingId="thread-details-deliverables-heading"
       title={gt`Deliverables`}
+      groups={groups}
       data-thread-deliverables-panel
     >
       <div className="flex flex-col">
@@ -463,6 +531,6 @@ function DeliverableGroups(props: {
           </div>
         ))}
       </div>
-    </ThreadDetailsSection>
+    </FoldableSection>
   );
 }
