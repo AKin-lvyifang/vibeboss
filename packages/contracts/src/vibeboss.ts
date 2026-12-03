@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 /** Agents whose skills, MCP servers and plugins the capabilities page compares. */
@@ -13,10 +14,71 @@ export const VibeBossMember = Schema.Struct({
   providerInstanceId: Schema.String,
   model: Schema.String,
   effort: Schema.String,
+  /** A non-standard speed from `memberSpeedChoices`; unset means standard. */
+  speed: Schema.optional(Schema.String),
   /** For the user only; never written into rule files. */
   note: Schema.String,
 });
 export type VibeBossMember = typeof VibeBossMember.Type;
+
+export interface VibeBossSpeedChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly selection: ProviderOptionSelection;
+}
+
+/** A model's faster speeds, the ones the chat's speed toggle offers besides standard. */
+export function memberSpeedChoices(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ReadonlyArray<VibeBossSpeedChoice> {
+  const tier = descriptors?.find((item) => item.id === "serviceTier" && item.type === "select");
+  if (tier?.type === "select") {
+    return tier.options
+      .filter((option) => option.id !== "default")
+      .map((option) => ({
+        id: option.id,
+        label: option.label,
+        selection: { id: tier.id, value: option.id },
+      }));
+  }
+  const toggle = descriptors?.find((item) => item.id === "fastMode" && item.type === "boolean");
+  return toggle === undefined
+    ? []
+    : [{ id: "fast", label: "Fast", selection: { id: toggle.id, value: true } }];
+}
+
+/**
+ * What a member's speed sends on this model. Standard is sent too, since a child on the lead's
+ * model otherwise inherits the lead's fast setting.
+ */
+export function memberSpeedSelection(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+  speed: string | undefined,
+): ProviderOptionSelection | undefined {
+  const choice = memberSpeedChoice(descriptors, speed);
+  if (choice !== undefined) return choice.selection;
+  const tier = descriptors?.find((item) => item.id === "serviceTier" && item.type === "select");
+  if (tier?.type === "select" && tier.options.some((option) => option.id === "default")) {
+    return { id: tier.id, value: "default" };
+  }
+  return descriptors?.some((item) => item.id === "fastMode" && item.type === "boolean")
+    ? { id: "fastMode", value: false }
+    : undefined;
+}
+
+/** The member's saved speed on this model, matched by id or name so `fast` finds Codex's tier. */
+export function memberSpeedChoice(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+  speed: string | undefined,
+): VibeBossSpeedChoice | undefined {
+  const typed = speed?.trim().toLowerCase() ?? "";
+  if (typed === "") return undefined;
+  const choices = memberSpeedChoices(descriptors);
+  return (
+    choices.find((choice) => choice.id.toLowerCase() === typed) ??
+    choices.find((choice) => choice.label.toLowerCase() === typed)
+  );
+}
 
 /** The one agent the user talks to; its model and effort are picked in the chat. */
 export const VibeBossLead = Schema.Struct({

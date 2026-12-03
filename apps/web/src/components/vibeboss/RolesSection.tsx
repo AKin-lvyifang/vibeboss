@@ -1,11 +1,17 @@
-import type { VibeBossConfig, VibeBossMember } from "@t3tools/contracts";
+import { memberSpeedChoice, type VibeBossConfig, type VibeBossMember } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { EffortSelect, ModelSelect, NoteField, effortLevels, memberModel } from "./MemberFields";
+import {
+  MemberLevelSelect,
+  ModelSelect,
+  NoteField,
+  effortLevels,
+  memberModel,
+} from "./MemberFields";
 import { ProviderSelect, renameMention, useEnabledProviders } from "./VibeBossShared";
 
 // Both tables share these widths so every column lines up from the lead down.
@@ -15,7 +21,7 @@ function Columns() {
       <col className="w-36" />
       <col className="w-48" />
       <col className="w-48" />
-      <col className="w-28" />
+      <col className="w-32" />
       <col />
       <col className="w-12" />
     </colgroup>
@@ -153,7 +159,9 @@ export function RolesSection({
                     onChange={(providerInstanceId) =>
                       // Models and levels belong to one agent; start fresh on a swap.
                       updateMember(member, {
-                        ...member,
+                        id: member.id,
+                        name: member.name,
+                        note: member.note,
                         providerInstanceId,
                         model: "",
                         effort: "",
@@ -166,21 +174,42 @@ export function RolesSection({
                     provider={providerOf(member)}
                     value={member.model}
                     onChange={(model) => {
-                      const levels = effortLevels(memberModel(providerOf(member), model));
-                      const keep = levels.some((level) => level.id === member.effort);
+                      const next = memberModel(providerOf(member), model);
+                      const keep = effortLevels(next).some((level) => level.id === member.effort);
+                      const was = memberSpeedChoice(
+                        memberModel(providerOf(member), member.model)?.capabilities
+                          ?.optionDescriptors,
+                        member.speed,
+                      );
+                      // Tiers can differ by id ("priority", "fast") or by name; either carries over.
+                      const nextDescriptors = next?.capabilities?.optionDescriptors;
+                      const speed = (
+                        memberSpeedChoice(nextDescriptors, member.speed) ??
+                        memberSpeedChoice(nextDescriptors, was?.label)
+                      )?.id;
+                      const { speed: _speed, ...rest } = member;
                       updateMember(member, {
-                        ...member,
+                        ...rest,
                         model,
                         effort: keep ? member.effort : "",
+                        ...(speed === undefined ? {} : { speed }),
                       });
                     }}
                   />
                 </Cell>
                 <Cell>
-                  <EffortSelect
+                  <MemberLevelSelect
                     model={memberModel(providerOf(member), member.model)}
-                    value={member.effort}
-                    onChange={(effort) => updateMember(member, { ...member, effort })}
+                    effort={member.effort}
+                    speed={member.speed}
+                    onChange={({ effort, speed }) => {
+                      const { speed: _speed, ...rest } = member;
+                      updateMember(member, {
+                        ...rest,
+                        effort,
+                        ...(speed === undefined ? {} : { speed }),
+                      });
+                    }}
                   />
                 </Cell>
                 <Cell>

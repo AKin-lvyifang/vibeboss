@@ -17,6 +17,7 @@ import { useGT } from "gt-react";
 import {
   AppWindowIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleDotIcon,
   FileTextIcon,
   FilmIcon,
@@ -24,6 +25,7 @@ import {
   PackageIcon,
   XIcon,
 } from "lucide-react";
+import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
 
 import { resolveInlineCodeFileLinkMeta, resolveMarkdownFileLinkMeta } from "../../markdown-links";
@@ -44,6 +46,7 @@ import {
   isDeliverable,
   memberForDelegation,
 } from "../../vibebossDeliverables";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../ui/spinner";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -71,10 +74,19 @@ interface Group<T> {
   readonly items: ReadonlyArray<T>;
 }
 
+interface Agent {
+  readonly driver: ProviderDriverKind;
+  readonly name: string;
+}
+
 interface DeliverableFile {
   readonly path: string;
   readonly name: string;
   readonly kind: DeliverableKind;
+}
+
+interface MadeFile extends DeliverableFile {
+  readonly maker: Agent | null;
 }
 
 function useTeamMembers(environmentId: EnvironmentId): ReadonlyArray<TeamMember> {
@@ -153,6 +165,62 @@ function GroupHeading(props: {
   );
 }
 
+/** A section whose heading folds it; folded, the heading shows each agent family once. */
+function FoldableSection(props: {
+  readonly storageKey: string;
+  readonly headingId: string;
+  readonly title: string;
+  readonly agents: ReadonlyArray<Agent>;
+  readonly children: ReactNode;
+  readonly "data-thread-team-panel"?: true;
+  readonly "data-thread-deliverables-panel"?: true;
+}) {
+  const { storageKey, headingId, title, agents, children, ...data } = props;
+  const [folded, setFolded] = useLocalStorage(storageKey, false, Schema.Boolean);
+  const families = new Map<ProviderDriverKind, string>();
+  for (const agent of agents) {
+    if (!families.has(agent.driver)) families.set(agent.driver, agent.name);
+  }
+  return (
+    <ThreadDetailsSection headingId={headingId} title={title} showHeading={false} {...data}>
+      <div className="flex flex-col">
+        <h3 className="mb-1">
+          <button
+            type="button"
+            aria-expanded={!folded}
+            onClick={() => setFolded(!folded)}
+            className="group/fold flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left outline-none select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            <span className="min-w-0 flex-1 truncate text-2xs font-medium text-muted-foreground">
+              {title}
+            </span>
+            {folded ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                {[...families].map(([driver, name]) => (
+                  <ProviderInstanceIcon
+                    key={driver}
+                    driverKind={driver}
+                    displayName={name}
+                    size="compact"
+                  />
+                ))}
+              </span>
+            ) : null}
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,transform] group-hover/fold:opacity-100 group-focus-visible/fold:opacity-100",
+                folded && "-rotate-90 opacity-100",
+              )}
+            />
+          </button>
+        </h3>
+        {folded ? null : children}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
 function StatusIcon({ status }: { readonly status: OrchestrationV2Subagent["status"] }) {
   if (RUNNING_STATUSES.has(status)) return <Spinner aria-hidden size="sm" tone="muted" />;
   if (status === "completed")
@@ -178,9 +246,13 @@ export function ThreadTeamSection(props: {
   if (groups.length === 0) return null;
 
   return (
-    <ThreadDetailsSection
+    <FoldableSection
+      storageKey="vibeboss:thread-details-team-folded"
       headingId="thread-details-team-heading"
       title={gt`Team`}
+      agents={groups.flatMap((group) =>
+        group.items.map((item) => ({ driver: item.subagent.driver, name: group.name })),
+      )}
       data-thread-team-panel
     >
       <div className="flex flex-col">
@@ -229,7 +301,7 @@ export function ThreadTeamSection(props: {
           );
         })}
       </div>
-    </ThreadDetailsSection>
+    </FoldableSection>
   );
 }
 
@@ -380,20 +452,30 @@ export function ThreadDeliverablesSection(props: {
             .filter((entry) => entry.threadId !== props.threadId)
             .flatMap((entry) => entry.files.map((file) => file.path)),
         );
-        const groups: ReadonlyArray<Group<DeliverableFile>> = [
+        const leadName = gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`;
+        const leadMaker = lead ? { driver: lead.driver, name: leadName } : null;
+        const groups: ReadonlyArray<Group<MadeFile>> = [
           {
             key: "lead",
-            name: gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`,
+            name: leadName,
             driver: lead?.driver ?? null,
-            items: filesOf(props.threadId).filter((file) => !childPaths.has(file.path)),
+            items: filesOf(props.threadId)
+              .filter((file) => !childPaths.has(file.path))
+              .map((file) => ({ ...file, maker: leadMaker })),
           },
           ...delegationGroups.map((group) => ({
             key: group.key,
             name: group.name,
             driver: group.driver,
             // Newest delegation first, so a file several of them touched keeps its latest row.
+            // A member can switch agents between tasks, so each file keeps the one that made it.
             items: uniqueByPath(
-              group.items.toReversed().flatMap((item) => filesOf(item.childThreadId)),
+              group.items.toReversed().flatMap((item) =>
+                filesOf(item.childThreadId).map((file) => ({
+                  ...file,
+                  maker: { driver: item.subagent.driver, name: group.name },
+                })),
+              ),
             ),
           })),
         ].filter((group) => group.items.length > 0);
@@ -406,7 +488,7 @@ export function ThreadDeliverablesSection(props: {
   );
 }
 
-function uniqueByPath(files: ReadonlyArray<DeliverableFile>): ReadonlyArray<DeliverableFile> {
+function uniqueByPath(files: ReadonlyArray<MadeFile>): ReadonlyArray<MadeFile> {
   const seen = new Set<string>();
   return files.filter((file) => !seen.has(file.path) && seen.add(file.path));
 }
@@ -414,7 +496,7 @@ function uniqueByPath(files: ReadonlyArray<DeliverableFile>): ReadonlyArray<Deli
 /** Drops files that were moved or deleted since the agent made them. */
 function DeliverableGroups(props: {
   readonly environmentId: EnvironmentId;
-  readonly groups: ReadonlyArray<Group<DeliverableFile>>;
+  readonly groups: ReadonlyArray<Group<MadeFile>>;
   readonly open: (file: DeliverableFile) => void;
 }) {
   const gt = useGT();
@@ -437,9 +519,11 @@ function DeliverableGroups(props: {
     .filter((group) => group.items.length > 0);
   if (groups.length === 0) return null;
   return (
-    <ThreadDetailsSection
+    <FoldableSection
+      storageKey="vibeboss:thread-details-deliverables-folded"
       headingId="thread-details-deliverables-heading"
       title={gt`Deliverables`}
+      agents={groups.flatMap((group) => group.items.flatMap((file) => file.maker ?? []))}
       data-thread-deliverables-panel
     >
       <div className="flex flex-col">
@@ -463,6 +547,6 @@ function DeliverableGroups(props: {
           </div>
         ))}
       </div>
-    </ThreadDetailsSection>
+    </FoldableSection>
   );
 }

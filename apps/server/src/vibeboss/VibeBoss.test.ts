@@ -138,6 +138,100 @@ it("passes the member's model slug and effort option straight into delegate_task
   assert.notInclude(claude, "按 orchestrator_capabilities");
 });
 
+it("passes a member's fast speed as the model's own speed option", () => {
+  const reasoning = {
+    id: "reasoningEffort",
+    label: "Reasoning",
+    type: "select",
+    options: [{ id: "xhigh", label: "Extra high" }],
+  };
+  const withModels = [
+    provider("codex", "codex", {
+      models: [
+        {
+          slug: "gpt-6.2-sol",
+          name: "GPT-6.2 Sol",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              reasoning,
+              {
+                id: "serviceTier",
+                label: "Service Tier",
+                type: "select",
+                options: [
+                  { id: "default", label: "Standard" },
+                  { id: "priority", label: "Fast" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    } as unknown as Partial<ServerProvider>),
+    provider("claudeAgent", "claudeAgent", {
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [{ id: "fastMode", label: "Fast Mode", type: "boolean" }],
+          },
+        },
+      ],
+    } as unknown as Partial<ServerProvider>),
+  ];
+  const member = config.members[0]!;
+  const rules = renderRuleFile(
+    {
+      ...config,
+      leadRules: "- @qa 验收，@ui 写页面，@plain 不开快速，@calm 也不开",
+      members: [
+        { ...member, name: "qa", model: "GPT-6.2 Sol", speed: "fast" },
+        {
+          ...member,
+          id: "u",
+          name: "ui",
+          providerInstanceId: "claudeAgent",
+          model: "claude-opus-5-5",
+          effort: "",
+          speed: "fast",
+        },
+        { ...member, id: "p", name: "plain", model: "GPT-6.2 Sol" },
+        {
+          ...member,
+          id: "c",
+          name: "calm",
+          providerInstanceId: "claudeAgent",
+          model: "claude-opus-5-5",
+          effort: "",
+        },
+      ],
+    },
+    "claude",
+    true,
+    withModels,
+  );
+  assert.include(
+    rules,
+    '{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"xhigh"},{"id":"serviceTier","value":"priority"}]}',
+  );
+  assert.include(
+    rules,
+    '{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"fastMode","value":true}]}',
+  );
+  assert.include(
+    rules,
+    '{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"xhigh"},{"id":"serviceTier","value":"default"}]}',
+  );
+  // Standard is explicit, so a child on the lead's model does not inherit the lead's fast mode.
+  assert.include(
+    rules,
+    '{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"fastMode","value":false}]}',
+  );
+});
+
 it("runs the rules check at low effort unless a level is picked", () => {
   const haiku = provider("claudeAgent", "claudeAgent", {
     models: [
@@ -156,6 +250,8 @@ it("runs the rules check at low effort unless a level is picked", () => {
                 { id: "high", label: "High" },
               ],
             },
+            // Text tasks keep the agent's own speed; only delegated children pin standard.
+            { id: "fastMode", label: "Fast Mode", type: "boolean" },
           ],
         },
       },

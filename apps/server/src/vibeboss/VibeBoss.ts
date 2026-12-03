@@ -9,6 +9,8 @@ import {
   VibeBossConfig as VibeBossConfigSchema,
   VibeBossError,
   type VibeBossMember,
+  memberSpeedChoice,
+  memberSpeedSelection,
   type VibeBossNativeTranscriptInput,
   type VibeBossReviewModel,
   type VibeBossRuleFile,
@@ -301,21 +303,22 @@ const EFFORT_OPTION_IDS: ReadonlySet<string> = new Set([
 
 /** The member's model as the slug `delegate_task` takes, and its effort as that model's own option. */
 function delegateTarget(
-  member: Pick<VibeBossMember, "providerInstanceId" | "model" | "effort">,
+  member: Pick<VibeBossMember, "providerInstanceId" | "model" | "effort" | "speed">,
   providers: ReadonlyArray<ServerProvider>,
+  // Only delegated children inherit the lead's speed, so only they need standard spelled out.
+  pinStandardSpeed = false,
 ) {
   const provider = providers.find((item) => item.instanceId === member.providerInstanceId);
   const models = provider?.models ?? [];
   const typed = member.model.trim();
   const slug =
     provider === undefined ? null : resolveSelectableModel(provider.driver, typed, models);
-  const effortDescriptor = models
-    .find((model) => model.slug === slug)
-    ?.capabilities?.optionDescriptors?.find(
-      (descriptor) =>
-        descriptor.type === "select" &&
-        (descriptor.role === "reasoning" || EFFORT_OPTION_IDS.has(descriptor.id)),
-    );
+  const descriptors = models.find((model) => model.slug === slug)?.capabilities?.optionDescriptors;
+  const effortDescriptor = descriptors?.find(
+    (descriptor) =>
+      descriptor.type === "select" &&
+      (descriptor.role === "reasoning" || EFFORT_OPTION_IDS.has(descriptor.id)),
+  );
   const effort = member.effort.trim().toLowerCase();
   const effortChoice =
     effortDescriptor?.type === "select" && effort !== ""
@@ -323,12 +326,19 @@ function delegateTarget(
           (option) => option.id.toLowerCase() === effort || option.label.toLowerCase() === effort,
         )
       : undefined;
+  const speedSelection = pinStandardSpeed
+    ? memberSpeedSelection(descriptors, member.speed)
+    : memberSpeedChoice(descriptors, member.speed)?.selection;
+  const options = [
+    ...(effortDescriptor !== undefined && effortChoice !== undefined
+      ? [{ id: effortDescriptor.id, value: effortChoice.id }]
+      : []),
+    ...(speedSelection === undefined ? [] : [speedSelection]),
+  ];
   return {
     providerInstanceId: member.providerInstanceId,
     ...(slug !== null ? { model: slug } : typed !== "" ? { model: typed } : {}),
-    ...(effortDescriptor !== undefined && effortChoice !== undefined
-      ? { options: [{ id: effortDescriptor.id, value: effortChoice.id }] }
-      : {}),
+    ...(options.length > 0 ? { options } : {}),
   };
 }
 
@@ -377,10 +387,13 @@ export function reviewModelSelection(
 }
 
 function delegateCall(member: VibeBossMember, providers: ReadonlyArray<ServerProvider>): string {
-  const target = delegateTarget(member, providers);
+  const target = delegateTarget(member, providers, true);
   // When the model has no matching effort option, leave the level for the lead to look up.
+  const effortPassed = target.options?.some(
+    (option) => option.id !== "serviceTier" && option.id !== "fastMode",
+  );
   const effort =
-    target.options === undefined && member.effort.trim() !== ""
+    !effortPassed && member.effort.trim() !== ""
       ? `；档位 ${member.effort.trim()}，按 orchestrator_capabilities 里这个智能体的档位参数传`
       : "";
   // The panel groups child threads by this title prefix.
