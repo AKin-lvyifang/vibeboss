@@ -33,7 +33,9 @@ export const atomic = Effect.fn("RulesVersions.atomic")(function* (file: string,
     Effect.mapError(fileError),
   );
 });
+export const AppendSource = Schema.Struct({ threadId: Schema.String, text: Schema.String });
 const Snapshot = Schema.Struct({
+  append: Schema.optionalKey(AppendSource),
   at: Schema.String,
   leadRules: Schema.String,
   members: Schema.Array(VibeBossMember),
@@ -54,15 +56,19 @@ export const history = Effect.fn("RulesVersions.history")(function* (
 ) {
   return {
     version: version(cfg),
-    versions: (yield* ids(root)).map((name) => ({
-      id: name.slice(0, -5),
-      at: DateTime.formatIso(DateTime.makeUnsafe(Number(name.slice(0, 13)))),
-    })),
+    versions: yield* Effect.forEach(yield* ids(root), (name) =>
+      Effect.gen(function* () {
+        const id = name.slice(0, -5);
+        const item = yield* loadSnapshot(root, id);
+        return { id, at: item.at, ...(item.append ? { append: item.append } : {}) };
+      }),
+    ),
   };
 });
 export const snapshot = Effect.fn("RulesVersions.snapshot")(function* (
   root: string,
   cfg: VibeBossConfig,
+  append?: typeof AppendSource.Type,
 ) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path,
@@ -70,21 +76,24 @@ export const snapshot = Effect.fn("RulesVersions.snapshot")(function* (
     now = (yield* DateTime.now).epochMilliseconds;
   yield* atomic(
     path.join(dir, String(now).padStart(13, "0") + "-" + NodeCrypto.randomUUID() + ".json"),
-    encodeJson({ at: DateTime.formatIso(DateTime.makeUnsafe(now)), ...fields(cfg) }),
+    encodeJson({ at: DateTime.formatIso(DateTime.makeUnsafe(now)), ...fields(cfg), append }),
   );
   for (const name of (yield* ids(root)).slice(20))
     yield* fs.remove(path.join(dir, name)).pipe(Effect.mapError(fileError));
 });
-export const readSnapshot = Effect.fn("RulesVersions.read")(function* (root: string, id: string) {
+const loadSnapshot = Effect.fn("RulesVersions.load")(function* (root: string, id: string) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
-  if (!(yield* ids(root)).includes(id + ".json")) return yield* error("找不到这一版规则。");
   return yield* fs
     .readFileString(path.join(root, "lead-history", id + ".json"))
     .pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Snapshot))),
       Effect.mapError(fileError),
     );
+});
+export const readSnapshot = Effect.fn("RulesVersions.read")(function* (root: string, id: string) {
+  if (!(yield* ids(root)).includes(id + ".json")) return yield* error("找不到这一版规则。");
+  return yield* loadSnapshot(root, id);
 });
 export const onChange = new Map<string, (config: VibeBossConfig) => void>();
 

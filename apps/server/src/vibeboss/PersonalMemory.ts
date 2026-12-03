@@ -20,7 +20,8 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { configVersion, serialized } from "./RulesVersions.ts";
+import * as Drafts from "./RuleDrafts.ts";
+import { atomic, configVersion, serialized } from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -392,8 +393,10 @@ const readLog = Effect.fn("PersonalMemory.readLog")(function* () {
 const appendLog = Effect.fn("PersonalMemory.appendLog")(function* (
   entry: VibeBossPersonalMemoryLogEntry,
 ) {
-  const entries = [entry, ...(yield* readLog())].slice(0, LOG_KEEP).reverse();
-  yield* writeText((yield* files).log, `${entries.map((item) => encodeEntry(item)).join("\n")}\n`);
+  const previous = yield* readLog();
+  if (previous.some((item) => item.id === entry.id)) return;
+  const entries = [entry, ...previous].slice(0, LOG_KEEP).reverse();
+  yield* atomic((yield* files).log, `${entries.map((item) => encodeEntry(item)).join("\n")}\n`);
 });
 
 export interface Change {
@@ -407,11 +410,12 @@ const logChange = Effect.fn("PersonalMemory.logChange")(function* (
   before: string,
   after: string,
   change: Change,
+  id: string = NodeCrypto.randomUUID(),
 ) {
   const { added, removed } = diffLines(before, after);
   if (added.length === 0 && removed.length === 0) return;
   yield* appendLog({
-    id: NodeCrypto.randomUUID(),
+    id,
     at: DateTime.formatIso(yield* DateTime.now),
     author: change.author,
     source: change.source,
@@ -448,7 +452,16 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
       detail: "配置已更新，请重新读取后保存。",
     });
   }
-  const { sharedRules, reviewModel, memoryApi, memoryAutoTidy, perAgent, ...required } = patch;
+  const {
+    sharedRules,
+    reviewModel,
+    memoryApi,
+    memoryAutoTidy,
+    personalMemoryWriteMode,
+    leadRulesWriteMode,
+    perAgent,
+    ...required
+  } = patch;
   const declarations = new Map(Object.entries(current.perAgent));
   for (const [target, text] of Object.entries(perAgent ?? {})) {
     if (text === null) declarations.delete(target);
@@ -461,10 +474,18 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
     sharedRules: sharedRules === null ? undefined : (sharedRules ?? current.sharedRules),
     reviewModel: reviewModel === null ? undefined : (reviewModel ?? current.reviewModel),
     memoryApi: memoryApi === null ? undefined : (memoryApi ?? current.memoryApi),
+    personalMemoryWriteMode:
+      personalMemoryWriteMode === null
+        ? undefined
+        : (personalMemoryWriteMode ?? current.personalMemoryWriteMode),
+    leadRulesWriteMode:
+      leadRulesWriteMode === null ? undefined : (leadRulesWriteMode ?? current.leadRulesWriteMode),
     memoryAutoTidy:
       memoryAutoTidy === null ? undefined : (memoryAutoTidy ?? current.memoryAutoTidy),
   };
   const before = current.sharedRules ?? "";
+  if ((current.personalMemoryWriteMode ?? "auto") !== (config.personalMemoryWriteMode ?? "auto"))
+    yield* Drafts.invalidateMemory;
   const state: VibeBossState = yield* VibeBoss.saveConfig(config, providers);
   yield* logChange(before, config.sharedRules ?? "", { author: "user", source: "" });
   return state;
@@ -473,17 +494,75 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
 /** An agent's edit through the tool; fails with a message the agent can act on. */
 export const update = Effect.fn("PersonalMemory.update")(function* (
   input: UpdateInput,
-  change: Change,
+  change: Change & { threadId: string },
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const before = (yield* VibeBoss.readConfig()).sharedRules ?? "";
+  const cfg = yield* VibeBoss.readConfig();
+  const before = cfg.sharedRules ?? "";
   const next = yield* Effect.try({
     try: () => applyUpdate(before, input),
     catch: (cause) =>
       new VibeBossError({ detail: cause instanceof Error ? cause.message : String(cause) }),
   });
+  if (cfg.personalMemoryWriteMode === "manual" && before.trim() !== next.trim()) {
+    const draftId = NodeCrypto.randomUUID();
+    const { baseVersion } = yield* Drafts.read(change.threadId);
+    yield* Drafts.save(change.threadId, {
+      ...(baseVersion ? { baseVersion } : {}),
+      memory: {
+        draftId,
+        before,
+        after: next,
+        source: change.source,
+        status: "pending",
+        epoch: yield* Drafts.modeEpoch,
+        at: (yield* DateTime.now).epochMilliseconds,
+      },
+    });
+    return { status: "pending" as const, draftId, changes: Drafts.textChanges(before, next) };
+  }
   yield* commit(next, change, providers);
-  return { characters: next.length };
+  return { status: "saved" as const, characters: next.length };
+}, serialized);
+
+export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
+  threadId: string,
+  draftId: string,
+  messages: Drafts.Messages,
+  providers: ReadonlyArray<ServerProvider>,
+) {
+  const session = yield* Drafts.read(threadId),
+    saved = session.memory;
+  if (!saved || saved.draftId !== draftId)
+    return yield* new VibeBossError({ detail: "请使用本会话最新展示的个人记忆草稿。" });
+  yield* Drafts.confirmation(messages, draftId, saved.at);
+  const cfg = yield* VibeBoss.readConfig(),
+    current = cfg.sharedRules ?? "";
+  if (
+    cfg.personalMemoryWriteMode !== "manual" ||
+    saved.epoch !== (yield* Drafts.modeEpoch) ||
+    (current !== saved.before && !(saved.status !== "pending" && current === saved.after)) ||
+    (saved.status === "saved" && current !== saved.after)
+  )
+    return yield* new VibeBossError({ detail: "个人记忆或写入模式已更新，请重新展示草稿。" });
+  if (saved.status !== "saved") {
+    // Persist intent before the config write so retries can finish an interrupted log or sync.
+    yield* Drafts.save(threadId, { ...session, memory: { ...saved, status: "applying" } });
+    if (current !== saved.after)
+      yield* VibeBoss.persistConfig({ ...cfg, sharedRules: saved.after });
+    yield* logChange(
+      saved.before,
+      saved.after,
+      { author: "agent", threadId, source: saved.source },
+      draftId,
+    );
+    yield* VibeBoss.syncRules(providers);
+    yield* Drafts.save(threadId, {
+      ...session,
+      memory: { ...saved, status: "saved" },
+    });
+  }
+  return { status: "saved" as const, characters: saved.after.length };
 }, serialized);
 
 // One run at a time for the whole server; the page reads its progress.

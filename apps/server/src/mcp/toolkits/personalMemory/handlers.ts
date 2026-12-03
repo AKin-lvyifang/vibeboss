@@ -1,10 +1,10 @@
-import { isDelegatedAppThread, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as PersonalMemory from "../../../vibeboss/PersonalMemory.ts";
-import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { ruleLead } from "../ruleLead.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { PersonalMemoryToolkit } from "./tools.ts";
 
@@ -14,24 +14,26 @@ const refuse = (message: string) =>
 export const layer = McpToolAccess.toLayer(PersonalMemoryToolkit, {
   personal_memory_update: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      if (scope.thread === undefined)
-        return yield* refuse("Personal memory is written from a conversation.");
-      const threads = yield* ThreadManagementService.ThreadManagementService;
-      const shell = yield* threads
-        .getThreadShell(scope.thread.threadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (shell === null) return yield* refuse("This conversation was not found.");
-      if (scope.thread.subagent === true || isDelegatedAppThread(shell)) {
-        return yield* refuse(
-          "You are a delegated member: personal memory is read-only. Hand what is worth remembering back to the main agent.",
-        );
-      }
+      const shell = yield* ruleLead;
       const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
       return yield* PersonalMemory.update(
         input,
-        { author: "agent", source: shell.title, threadId: scope.thread.threadId },
+        { author: "agent", source: shell.title, threadId: shell.id },
         providers,
+      ).pipe(Effect.mapError((error) => refuse(error.detail)));
+    }),
+  ),
+  personal_memory_confirm: McpToolAccess.actsAsCaller(({ draftId }) =>
+    Effect.gen(function* () {
+      const shell = yield* ruleLead;
+      const projection = yield* (yield* ThreadManagementService.ThreadManagementService)
+        .getThreadProjection(shell.id)
+        .pipe(Effect.mapError(() => refuse("Conversation unavailable.")));
+      return yield* PersonalMemory.confirm(
+        shell.id,
+        draftId,
+        projection.messages,
+        yield* (yield* ProviderRegistry.ProviderRegistry).getProviders,
       ).pipe(Effect.mapError((error) => refuse(error.detail)));
     }),
   ),

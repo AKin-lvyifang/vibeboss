@@ -47,8 +47,9 @@ const DISPATCH_RULE =
 // Only the lead may write personal memory; the tool refuses delegated members.
 export const PERSONAL_MEMORY_RULE = [
   "## Personal memory",
-  "In VibeBoss, when you are the lead speaking directly with the user, use personal_memory_update without asking to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
-  "For general collaboration, delegation, authorization or verification rules, tell the user the wording you suggest for the lead rules. Put project-specific facts and procedures in project memory. Design preferences belong in taste memory; when it is off, leave them out of personal memory too.",
+  "In VibeBoss, when you are the lead speaking directly with the user, use personal_memory_update to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
+  "The personal memory tool saves in auto mode and displays a draft in manual mode. For pending results, ask the user to confirm the displayed draft; only report saved after a saved result. After their matching confirmation use personal_memory_confirm with the draft ID. If a draft card is unavailable, show its changes and the exact reply 就这样 <draftId>.",
+  "Most new collaboration rules belong to the current project: use project_memory_write. Global lead rules rarely need changes. For a genuinely cross-project rule read vibeboss_rules_read. In auto mode use vibeboss_rules_append only for additional text. In manual mode, or for replacements, deletions or any team change, display vibeboss_rules_propose and wait for confirmation of that draft ID before vibeboss_rules_write. Design preferences belong in taste memory; when it is off, leave them out of personal memory too.",
 ].join("\n\n");
 
 const WORKER_RULES = "## 被派活时\n\n收到主控派来的任务时，只做这件事，不再往下派。";
@@ -528,11 +529,12 @@ export const readConfig = Effect.fn("VibeBoss.readConfig")(function* () {
 
 export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   config: VibeBossConfig,
+  append?: typeof Versions.AppendSource.Type,
 ) {
   const paths = yield* resolvePaths;
   const before = yield* loadConfig(paths);
   const changed = Versions.version(before) !== Versions.version(config);
-  if (changed) yield* Versions.snapshot(paths.dir, before);
+  if (changed) yield* Versions.snapshot(paths.dir, before, append);
   yield* writeConfig(paths.configPath, config);
   if (changed) Versions.onChange.get(paths.dir)?.(config);
 });

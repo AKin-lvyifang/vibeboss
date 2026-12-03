@@ -16,8 +16,8 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
+import * as Drafts from "./RuleDrafts.ts";
+import { guideFile } from "./RuleDrafts.ts";
 import * as Schema from "effect/Schema";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Settings from "../serverSettings.ts";
@@ -28,15 +28,8 @@ import { resolveRuntimeMode } from "../mcp/delegatedTaskModes.ts";
 import * as Rules from "./VibeBoss.ts";
 import * as Versions from "./RulesVersions.ts";
 
-import { GUIDE_FIRST, PREFIX, isGuide } from "./TastePrompts.ts";
-export const guideFile = Effect.fn("RulesGuide.file")(function* (id: string) {
-  const paths = yield* Rules.resolvePaths;
-  return (yield* Path.Path).join(
-    paths.dir,
-    "rules-guide",
-    NodeCrypto.createHash("sha256").update(id).digest("hex") + ".json",
-  );
-});
+import { GUIDE_FIRST, PREFIX } from "./TastePrompts.ts";
+export { guideFile } from "./RuleDrafts.ts";
 export const start = Effect.fn("RulesGuide.start")(function* (input: typeof GuideStart.Type) {
   const cfg = yield* Rules.readConfig();
   const providers = yield* (yield* Providers.ProviderRegistry).getProviders;
@@ -99,38 +92,21 @@ export const start = Effect.fn("RulesGuide.start")(function* (input: typeof Guid
   });
   return { threadId: result.threadId };
 });
+const members = Schema.Array(VibeBossMember).check(Schema.isMaxLength(100));
 export const DraftFields = Schema.Struct({
-  members: Schema.Array(VibeBossMember).check(Schema.isMaxLength(100)),
-  leadRules: Schema.NonEmptyString.check(Schema.isMaxLength(60000)),
+  members: Schema.optionalKey(members),
+  leadRules: Schema.String.check(Schema.isMaxLength(60000)),
 });
 export const Proposed = Schema.Struct({
-  draftId: Schema.String,
-  baseVersion: Schema.String,
-  ...DraftFields.fields,
-});
-const Session = Schema.Struct({
-  baseVersion: Schema.String,
-  draft: Schema.optionalKey(
-    Schema.Struct({
-      ...Proposed.fields,
-      at: Schema.Number,
-      appliedVersion: Schema.optionalKey(Schema.String),
-    }),
-  ),
-});
-const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(Session));
-const readSession = Effect.fn("RulesGuide.readSession")(function* (id: string) {
-  const file = yield* guideFile(id),
-    fs = yield* FileSystem.FileSystem;
-  if (!isGuide(id) || !(yield* fs.exists(file))) return null;
-  return { file, saved: Option.getOrNull(decodeSession(yield* fs.readFileString(file))) };
+  ...Drafts.Proposal.fields,
+  changes: Schema.String,
 });
 export const read = Effect.fn("RulesGuide.read")(function* (id: string) {
-  const cfg = yield* Rules.readConfig(),
-    baseVersion = Versions.version(cfg);
-  const session = yield* readSession(id);
-  if (session && session.saved?.baseVersion !== baseVersion) {
-    yield* Versions.atomic(session.file, encodeJson({ baseVersion }));
+  const cfg = yield* Rules.readConfig();
+  const baseVersion = Versions.version(cfg);
+  const session = yield* Drafts.read(id);
+  if (session.baseVersion !== baseVersion) {
+    yield* Drafts.save(id, { baseVersion, ...(session.memory ? { memory: session.memory } : {}) });
   }
   return cfg;
 }, Versions.serialized);
@@ -138,35 +114,35 @@ export const propose = Effect.fn("RulesGuide.propose")(function* (
   id: string,
   input: typeof DraftFields.Type,
 ) {
-  const session = yield* readSession(id);
-  const baseVersion = Versions.version(yield* Rules.readConfig());
-  if (!session?.saved || session.saved.baseVersion !== baseVersion)
-    return yield* Versions.error("请在引导会话重新读取规则后展示草稿。");
+  const session = yield* Drafts.read(id);
+  const cfg = yield* Rules.readConfig();
+  const baseVersion = Versions.version(cfg);
+  if (session.baseVersion !== baseVersion)
+    return yield* Versions.error("请在本会话重新读取规则后展示草稿。");
+  const team = input.members ?? cfg.members;
   if (
-    new Set(input.members.map((m) => m.id)).size !== input.members.length ||
-    new Set(input.members.map((m) => m.name)).size !== input.members.length
+    new Set(team.map((m) => m.id)).size !== team.length ||
+    new Set(team.map((m) => m.name)).size !== team.length
   )
     return yield* Versions.error("成员的名字和 ID 必须唯一。");
-  const proposed = { draftId: NodeCrypto.randomUUID(), baseVersion, ...Versions.fields(input) };
-  yield* Versions.atomic(
-    session.file,
-    encodeJson({
-      baseVersion,
-      draft: { ...proposed, at: (yield* DateTime.now).epochMilliseconds },
-    }),
-  );
+  const proposed = {
+    draftId: NodeCrypto.randomUUID(),
+    baseVersion,
+    leadRules: input.leadRules,
+    members: team,
+    changes: [
+      Drafts.textChanges(cfg.leadRules, input.leadRules),
+      Drafts.textChanges(Drafts.roster(cfg.members), Drafts.roster(team)),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+  yield* Drafts.save(id, {
+    baseVersion,
+    draft: { ...proposed, at: (yield* DateTime.now).epochMilliseconds },
+  });
   return proposed;
 }, Versions.serialized);
-type Messages = ReadonlyArray<{
-  role: string;
-  createdBy?: string;
-  scheduledTaskId?: string | undefined;
-  senderThreadId?: string | undefined;
-  linkedSender?: unknown;
-  context?: { guest?: unknown } | undefined;
-  text: string;
-  createdAt: { epochMilliseconds: number };
-}>;
 const apply = Effect.fn("RulesGuide.apply")(function* (
   cfg: VibeBossConfig,
   input: Pick<VibeBossConfig, "leadRules" | "members">,
@@ -180,38 +156,58 @@ const apply = Effect.fn("RulesGuide.apply")(function* (
 export const write = Effect.fn("RulesGuide.write")(function* (
   id: string,
   draftId: string,
-  messages: Messages,
+  messages: Drafts.Messages,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const session = yield* readSession(id);
-  const saved = session?.saved?.draft;
-  if (!session || !saved || saved.draftId !== draftId)
+  const saved = (yield* Drafts.read(id)).draft;
+  if (!saved || saved.draftId !== draftId)
     return yield* Versions.error("请使用本会话最新展示的草稿。");
-  const user = messages.findLast((m) => m.role === "user");
-  if (
-    !user ||
-    user.createdBy !== "user" ||
-    user.scheduledTaskId ||
-    user.senderThreadId ||
-    user.linkedSender ||
-    user.context?.guest ||
-    !/^就这样[。！!\s]*$/.test(user.text.trim()) ||
-    user.createdAt.epochMilliseconds <= saved.at
-  )
-    return yield* Versions.error("请先展示当前草稿，等用户确认。");
+  yield* Drafts.confirmation(messages, draftId, saved.at);
   const cfg = yield* Rules.readConfig();
   const current = Versions.version(cfg);
-  if (current !== (saved.appliedVersion ?? saved.baseVersion))
+  const target = Versions.version(saved);
+  // A retry can arrive after the atomic config save but before the receipt was recorded.
+  if (
+    current !== (saved.appliedVersion ?? saved.baseVersion) &&
+    !(saved.applying && current === target)
+  )
     return yield* Versions.error("规则已更新，请重新读取并展示草稿。");
-  const result = yield* apply(cfg, saved, providers);
-  yield* Versions.atomic(
-    session.file,
-    encodeJson({
-      baseVersion: result.version,
-      draft: { ...saved, appliedVersion: result.version },
-    }),
-  );
+  if (!saved.applying && !saved.appliedVersion)
+    yield* Drafts.save(id, { baseVersion: saved.baseVersion, draft: { ...saved, applying: true } });
+  const result =
+    current === target
+      ? {
+          version: target,
+          pendingFiles: (yield* Rules.syncRuleFiles(providers, true)).pendingFiles,
+        }
+      : yield* apply(cfg, saved, providers);
+  yield* Drafts.save(id, {
+    baseVersion: result.version,
+    draft: { ...saved, appliedVersion: result.version },
+  });
   return result;
+}, Versions.serialized);
+export const append = Effect.fn("RulesGuide.append")(function* (
+  threadId: string,
+  input: { readonly text: string },
+  providers: ReadonlyArray<ServerProvider>,
+) {
+  const cfg = yield* Rules.readConfig();
+  const text = input.text?.trim();
+  if (cfg.leadRulesWriteMode !== "auto" || !text || Object.keys(input).some((k) => k !== "text"))
+    return yield* Versions.error(
+      "只能自动追加文字。请先读取规则并用 vibeboss_rules_propose 展示修改草稿。",
+    );
+  // A repeated append after a lost response should only retry the file sync.
+  const alreadyAppended = cfg.leadRules === text || cfg.leadRules.endsWith("\n" + text);
+  const leadRules = alreadyAppended
+    ? cfg.leadRules
+    : cfg.leadRules + (cfg.leadRules && !cfg.leadRules.endsWith("\n") ? "\n" : "") + text;
+  if (leadRules.length > 60000) return yield* Versions.error("规则过长，请展示整理后的草稿。");
+  const next = { ...cfg, leadRules };
+  if (!alreadyAppended) yield* Rules.persistConfig(next, { threadId, text });
+  const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
+  return { version: Versions.version(next), pendingFiles };
 }, Versions.serialized);
 export const restore = Effect.fn("RulesGuide.restore")(function* (
   input: typeof RulesRestore.Type,
@@ -226,5 +222,3 @@ export const restore = Effect.fn("RulesGuide.restore")(function* (
     return yield* Versions.error("规则已更新，请刷新版本记录。");
   return yield* apply(cfg, item, providers);
 }, Versions.serialized);
-
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

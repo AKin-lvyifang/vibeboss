@@ -87,9 +87,16 @@ export const GuideStart = Schema.Struct({
   projectId: Schema.optionalKey(ProjectId),
 });
 export const GuideStarted = Schema.Struct({ threadId: ThreadId });
+export const rulesDraftConfirmation = (draftId: string) => "就这样 " + draftId;
 export const RulesHistory = Schema.Struct({
   version: Schema.String,
-  versions: Schema.Array(Schema.Struct({ id: Schema.String, at: Schema.String })),
+  versions: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      at: Schema.String,
+      append: Schema.optionalKey(Schema.Struct({ threadId: Schema.String, text: Schema.String })),
+    }),
+  ),
 });
 export const RulesRestore = Schema.Struct({ versionId: short(128), expectedVersion: short(128) });
 export const RulesSaved = Schema.Struct({

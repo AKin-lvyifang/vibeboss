@@ -7,6 +7,7 @@ import {
   TasteRemove,
   TasteUpdate,
   VibeBossMember,
+  VibeBossWriteMode,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
@@ -33,8 +34,7 @@ const base = {
 };
 const read = Tool.make("vibeboss_rules_read", {
   ...base,
-  description:
-    "Read the current team, available agents and the rules guide before interviewing the user.",
+  description: "Read rules, team and append mode before proposing changes.",
   success: Schema.Struct({
     version: Schema.String,
     leadRules: Schema.String,
@@ -44,15 +44,15 @@ const read = Tool.make("vibeboss_rules_read", {
     detectedProviders: Schema.Array(
       Schema.Struct({ id: Schema.String, models: Schema.Array(Schema.String) }),
     ),
-    instructions: Schema.String,
+    instructions: Schema.optionalKey(Schema.String),
+    leadRulesWriteMode: VibeBossWriteMode,
   }),
 })
   .annotate(Tool.Readonly, true)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const propose = Tool.make("vibeboss_rules_propose", {
   ...base,
-  description:
-    "Display the proposed team and rules in a draft card. Wait for explicit user confirmation before applying the draft.",
+  description: "Show a rules draft. Omit members to keep the team. Wait for its confirmation.",
   parameters: DraftFields,
   success: Proposed,
 })
@@ -60,13 +60,32 @@ const propose = Tool.make("vibeboss_rules_propose", {
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const write = Tool.make("vibeboss_rules_write", {
   ...base,
-  description:
-    "Apply the last displayed draft in this guide after the user explicitly confirms it with 就这样.",
+  description: "Apply only after the user replies 就这样 <draftId> to that draft.",
   parameters: Schema.Struct({ draftId: Schema.NonEmptyString }),
   success: RulesSaved,
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+// Keep extra keys through the MCP JSON decoder so a mixed edit cannot silently become an append.
+const AppendText = Schema.StructWithRest(
+  Schema.Struct({ text: Schema.NonEmptyString.check(Schema.isMaxLength(60000)) }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+).check(
+  Schema.makeFilter(
+    (input) =>
+      Object.keys(input).length === 1 ||
+      "Only text can be appended. Use vibeboss_rules_propose for edits or team changes.",
+  ),
+);
+const append = Tool.make("vibeboss_rules_append", {
+  ...base,
+  description:
+    "Auto mode only: append new global rule text. For edits, deletions or team changes use vibeboss_rules_propose.",
+  parameters: AppendText,
+  success: RulesSaved,
+})
+  .annotate(Tool.Readonly, false)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const history = Tool.make("vibeboss_rules_history", {
   ...base,
@@ -117,4 +136,13 @@ const update = Tool.make("taste_memory_update", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
-export const TasteToolkit = Toolkit.make(read, propose, write, history, restore, search, update);
+export const TasteToolkit = Toolkit.make(
+  read,
+  propose,
+  write,
+  append,
+  history,
+  restore,
+  search,
+  update,
+);

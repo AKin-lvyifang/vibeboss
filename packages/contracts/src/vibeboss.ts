@@ -101,6 +101,7 @@ export const VibeBossMemoryApi = Schema.Struct({
 });
 export type VibeBossMemoryApi = typeof VibeBossMemoryApi.Type;
 
+export const VibeBossWriteMode = Schema.Literals(["auto", "manual"]);
 export const VibeBossConfig = Schema.Struct({
   version: Schema.Literal(2),
   /**
@@ -121,6 +122,8 @@ export const VibeBossConfig = Schema.Struct({
    * own rule files, which then read as the user's habits. Unset turns both off.
    */
   memoryApi: Schema.optional(VibeBossMemoryApi),
+  personalMemoryWriteMode: Schema.optional(VibeBossWriteMode),
+  leadRulesWriteMode: Schema.optional(VibeBossWriteMode),
   /** Tidy personal memory once a day when there are new conversations; unset means off. */
   memoryAutoTidy: Schema.optional(Schema.Boolean),
 });
@@ -167,6 +170,8 @@ export const VibeBossSaveConfigInput = Schema.Struct({
     sharedRules: Schema.optionalKey(Schema.NullOr(Schema.String)),
     reviewModel: Schema.optionalKey(Schema.NullOr(VibeBossReviewModel)),
     memoryApi: Schema.optionalKey(Schema.NullOr(VibeBossMemoryApi)),
+    personalMemoryWriteMode: Schema.optionalKey(Schema.NullOr(VibeBossWriteMode)),
+    leadRulesWriteMode: Schema.optionalKey(Schema.NullOr(VibeBossWriteMode)),
     memoryAutoTidy: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   }),
 });
