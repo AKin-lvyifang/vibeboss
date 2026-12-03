@@ -176,9 +176,15 @@ export function RolesSection({
                     onChange={(model) => {
                       const next = memberModel(providerOf(member), model);
                       const keep = effortLevels(next).some((level) => level.id === member.effort);
+                      const was = memberSpeedChoice(
+                        memberModel(providerOf(member), member.model)?.capabilities
+                          ?.optionDescriptors,
+                        member.speed,
+                      );
+                      // Tiers differ by id across models ("priority", "fast"); the name carries over.
                       const speed = memberSpeedChoice(
                         next?.capabilities?.optionDescriptors,
-                        member.speed,
+                        was?.label ?? member.speed,
                       )?.id;
                       const { speed: _speed, ...rest } = member;
                       updateMember(member, {

@@ -34,16 +34,21 @@ const sol = {
   },
 } as unknown as ServerProviderModel;
 
-function Harness(props: { onChange: (next: { effort: string; speed?: string }) => void }) {
-  const [value, setValue] = useState<{ effort: string; speed?: string }>({ effort: "xhigh" });
+type Level = { effort: string; speed: string } | { effort: string };
+
+function Harness(props: { onChange: (next: Level) => void }) {
+  const [value, setValue] = useState<Level>({ effort: "xhigh" });
   return (
     <div style={{ width: 160 }}>
       <MemberLevelSelect
         model={sol}
         effort={value.effort}
-        speed={value.speed}
+        speed={"speed" in value ? value.speed : undefined}
         onChange={(next) => {
-          const saved = next.speed === undefined ? { effort: next.effort } : next;
+          const saved: Level =
+            next.speed === undefined
+              ? { effort: next.effort }
+              : { effort: next.effort, speed: next.speed };
           setValue(saved);
           props.onChange(saved);
         }}

@@ -9,7 +9,7 @@ import {
   VibeBossConfig as VibeBossConfigSchema,
   VibeBossError,
   type VibeBossMember,
-  memberSpeedChoice,
+  memberSpeedSelection,
   type VibeBossNativeTranscriptInput,
   type VibeBossReviewModel,
   type VibeBossRuleFile,
@@ -323,12 +323,12 @@ function delegateTarget(
           (option) => option.id.toLowerCase() === effort || option.label.toLowerCase() === effort,
         )
       : undefined;
-  const speedChoice = memberSpeedChoice(descriptors, member.speed);
+  const speedSelection = memberSpeedSelection(descriptors, member.speed);
   const options = [
     ...(effortDescriptor !== undefined && effortChoice !== undefined
       ? [{ id: effortDescriptor.id, value: effortChoice.id }]
       : []),
-    ...(speedChoice === undefined ? [] : [speedChoice.selection]),
+    ...(speedSelection === undefined ? [] : [speedSelection]),
   ];
   return {
     providerInstanceId: member.providerInstanceId,

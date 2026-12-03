@@ -74,6 +74,11 @@ interface Group<T> {
   readonly items: ReadonlyArray<T>;
 }
 
+interface Agent {
+  readonly driver: ProviderDriverKind;
+  readonly name: string;
+}
+
 interface DeliverableFile {
   readonly path: string;
   readonly name: string;
@@ -161,18 +166,16 @@ function FoldableSection(props: {
   readonly storageKey: string;
   readonly headingId: string;
   readonly title: string;
-  readonly groups: ReadonlyArray<Pick<Group<unknown>, "driver" | "name">>;
+  readonly agents: ReadonlyArray<Agent>;
   readonly children: ReactNode;
   readonly "data-thread-team-panel"?: true;
   readonly "data-thread-deliverables-panel"?: true;
 }) {
-  const { storageKey, headingId, title, groups, children, ...data } = props;
+  const { storageKey, headingId, title, agents, children, ...data } = props;
   const [folded, setFolded] = useLocalStorage(storageKey, false, Schema.Boolean);
   const families = new Map<ProviderDriverKind, string>();
-  for (const group of groups) {
-    if (group.driver !== null && !families.has(group.driver)) {
-      families.set(group.driver, group.name);
-    }
+  for (const agent of agents) {
+    if (!families.has(agent.driver)) families.set(agent.driver, agent.name);
   }
   return (
     <ThreadDetailsSection headingId={headingId} title={title} showHeading={false} {...data}>
@@ -184,10 +187,7 @@ function FoldableSection(props: {
             onClick={() => setFolded(!folded)}
             className="group/fold flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left outline-none select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
-            <span
-              id={headingId}
-              className="min-w-0 flex-1 truncate text-2xs font-medium text-muted-foreground"
-            >
+            <span className="min-w-0 flex-1 truncate text-2xs font-medium text-muted-foreground">
               {title}
             </span>
             {folded ? (
@@ -246,7 +246,9 @@ export function ThreadTeamSection(props: {
       storageKey="vibeboss:thread-details-team-folded"
       headingId="thread-details-team-heading"
       title={gt`Team`}
-      groups={groups}
+      agents={groups.flatMap((group) =>
+        group.items.map((item) => ({ driver: item.subagent.driver, name: group.name })),
+      )}
       data-thread-team-panel
     >
       <div className="flex flex-col">
@@ -446,17 +448,23 @@ export function ThreadDeliverablesSection(props: {
             .filter((entry) => entry.threadId !== props.threadId)
             .flatMap((entry) => entry.files.map((file) => file.path)),
         );
-        const groups: ReadonlyArray<Group<DeliverableFile>> = [
+        const leadName = gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`;
+        const groups: ReadonlyArray<DeliverableGroup> = [
           {
             key: "lead",
-            name: gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`,
+            name: leadName,
             driver: lead?.driver ?? null,
+            agents: lead ? [{ driver: lead.driver, name: leadName }] : [],
             items: filesOf(props.threadId).filter((file) => !childPaths.has(file.path)),
           },
           ...delegationGroups.map((group) => ({
             key: group.key,
             name: group.name,
             driver: group.driver,
+            // A member can switch agents between tasks; only the ones that made files count.
+            agents: group.items
+              .filter((item) => filesOf(item.childThreadId).length > 0)
+              .map((item) => ({ driver: item.subagent.driver, name: group.name })),
             // Newest delegation first, so a file several of them touched keeps its latest row.
             items: uniqueByPath(
               group.items.toReversed().flatMap((item) => filesOf(item.childThreadId)),
@@ -472,6 +480,10 @@ export function ThreadDeliverablesSection(props: {
   );
 }
 
+interface DeliverableGroup extends Group<DeliverableFile> {
+  readonly agents: ReadonlyArray<Agent>;
+}
+
 function uniqueByPath(files: ReadonlyArray<DeliverableFile>): ReadonlyArray<DeliverableFile> {
   const seen = new Set<string>();
   return files.filter((file) => !seen.has(file.path) && seen.add(file.path));
@@ -480,7 +492,7 @@ function uniqueByPath(files: ReadonlyArray<DeliverableFile>): ReadonlyArray<Deli
 /** Drops files that were moved or deleted since the agent made them. */
 function DeliverableGroups(props: {
   readonly environmentId: EnvironmentId;
-  readonly groups: ReadonlyArray<Group<DeliverableFile>>;
+  readonly groups: ReadonlyArray<DeliverableGroup>;
   readonly open: (file: DeliverableFile) => void;
 }) {
   const gt = useGT();
@@ -507,7 +519,7 @@ function DeliverableGroups(props: {
       storageKey="vibeboss:thread-details-deliverables-folded"
       headingId="thread-details-deliverables-heading"
       title={gt`Deliverables`}
-      groups={groups}
+      agents={groups.flatMap((group) => group.agents)}
       data-thread-deliverables-panel
     >
       <div className="flex flex-col">

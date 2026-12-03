@@ -186,7 +186,7 @@ it("passes a member's fast speed as the model's own speed option", () => {
   const rules = renderRuleFile(
     {
       ...config,
-      leadRules: "- @qa 验收，@ui 写页面，@plain 不开快速",
+      leadRules: "- @qa 验收，@ui 写页面，@plain 不开快速，@calm 也不开",
       members: [
         { ...member, name: "qa", model: "GPT-6.2 Sol", speed: "fast" },
         {
@@ -199,6 +199,14 @@ it("passes a member's fast speed as the model's own speed option", () => {
           speed: "fast",
         },
         { ...member, id: "p", name: "plain", model: "GPT-6.2 Sol" },
+        {
+          ...member,
+          id: "c",
+          name: "calm",
+          providerInstanceId: "claudeAgent",
+          model: "claude-opus-5-5",
+          effort: "",
+        },
       ],
     },
     "claude",
@@ -215,7 +223,12 @@ it("passes a member's fast speed as the model's own speed option", () => {
   );
   assert.include(
     rules,
-    '{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"xhigh"}]}',
+    '{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"xhigh"},{"id":"serviceTier","value":"default"}]}',
+  );
+  // Standard is explicit, so a child on the lead's model does not inherit the lead's fast mode.
+  assert.include(
+    rules,
+    '{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"fastMode","value":false}]}',
   );
 });
 

@@ -47,6 +47,25 @@ export function memberSpeedChoices(
     : [{ id: "fast", label: "Fast", selection: { id: toggle.id, value: true } }];
 }
 
+/**
+ * What a member's speed sends on this model. Standard is sent too, since a child on the lead's
+ * model otherwise inherits the lead's fast setting.
+ */
+export function memberSpeedSelection(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+  speed: string | undefined,
+): ProviderOptionSelection | undefined {
+  const choice = memberSpeedChoice(descriptors, speed);
+  if (choice !== undefined) return choice.selection;
+  const tier = descriptors?.find((item) => item.id === "serviceTier" && item.type === "select");
+  if (tier?.type === "select" && tier.options.some((option) => option.id === "default")) {
+    return { id: tier.id, value: "default" };
+  }
+  return descriptors?.some((item) => item.id === "fastMode" && item.type === "boolean")
+    ? { id: "fastMode", value: false }
+    : undefined;
+}
+
 /** The member's saved speed on this model, matched by id or name so `fast` finds Codex's tier. */
 export function memberSpeedChoice(
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
