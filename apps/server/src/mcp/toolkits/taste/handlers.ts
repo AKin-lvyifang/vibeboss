@@ -61,7 +61,7 @@ export const layer = Access.toLayer(TasteToolkit, {
   ),
   vibeboss_rules_write: Access.actsAsCaller(({ draftId }) =>
     Effect.gen(function* () {
-      const shell = yield* lead,
+      const shell = yield* ruleLead,
         p = yield* (yield* Threads.ThreadManagementService).getThreadProjection(shell.id);
       return yield* Guide.write(
         shell.id,
@@ -79,33 +79,7 @@ export const layer = Access.toLayer(TasteToolkit, {
   ),
   vibeboss_rules_restore: Access.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const shell = yield* ruleLead;
-      const projection = yield* (yield* Threads.ThreadManagementService).getThreadProjection(
-        shell.id,
-      );
-      const msg = projection.messages.findLast((m) => m.role === "user");
-      if (
-        !msg ||
-        msg.createdBy !== "user" ||
-        msg.scheduledTaskId ||
-        msg.senderThreadId ||
-        msg.linkedSender ||
-        msg.context?.guest ||
-        !/^(?:请|帮我)?(?:恢复|还原|回到)(?:到)?上一版(?:主控)?(?:规则)?[。！!\s]*$/.test(
-          msg.text.trim(),
-        )
-      )
-        return yield* failure("请先让用户明确确认恢复上一版规则。");
-      const previous = yield* Versions.history(
-        (yield* Rules.resolvePaths).dir,
-        yield* Rules.readConfig(),
-      );
-      if (
-        previous.versions[0]?.id !== input.versionId ||
-        previous.version !== input.expectedVersion
-      )
-        return yield* failure("规则已更新，请重新读取历史版本。");
-      return yield* Guide.restore(input, yield* (yield* Providers.ProviderRegistry).getProviders);
+      return yield* Guide.proposeRestore((yield* ruleLead).id, input);
     }).pipe(Effect.mapError(translate)),
   ),
   vibeboss_rules_append: Access.actsAsCaller((input) =>

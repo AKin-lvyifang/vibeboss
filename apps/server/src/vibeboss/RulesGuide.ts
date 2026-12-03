@@ -110,12 +110,12 @@ export const read = Effect.fn("RulesGuide.read")(function* (id: string) {
   }
   return cfg;
 }, Versions.serialized);
-export const propose = Effect.fn("RulesGuide.propose")(function* (
+const stageDraft = Effect.fn("RulesGuide.stageDraft")(function* (
+  cfg: VibeBossConfig,
   id: string,
   input: typeof DraftFields.Type,
 ) {
   const session = yield* Drafts.read(id);
-  const cfg = yield* Rules.readConfig();
   const baseVersion = Versions.version(cfg);
   if (session.baseVersion !== baseVersion)
     return yield* Versions.error("请在本会话重新读取规则后展示草稿。");
@@ -142,6 +142,24 @@ export const propose = Effect.fn("RulesGuide.propose")(function* (
     draft: { ...proposed, at: (yield* DateTime.now).epochMilliseconds },
   });
   return proposed;
+});
+export const propose = Effect.fn("RulesGuide.propose")(function* (
+  id: string,
+  input: typeof DraftFields.Type,
+) {
+  return yield* stageDraft(yield* Rules.readConfig(), id, input);
+}, Versions.serialized);
+// A chat restore can change the entire team. The user's direct Rules-page restore is separate.
+export const proposeRestore = Effect.fn("RulesGuide.proposeRestore")(function* (
+  id: string,
+  input: typeof RulesRestore.Type,
+) {
+  const cfg = yield* Rules.readConfig(),
+    root = (yield* Rules.resolvePaths).dir;
+  const previous = yield* Versions.history(root, cfg);
+  if (previous.versions[0]?.id !== input.versionId || previous.version !== input.expectedVersion)
+    return yield* Versions.error("规则已更新，请重新读取历史版本。");
+  return yield* stageDraft(cfg, id, yield* Versions.readSnapshot(root, input.versionId));
 }, Versions.serialized);
 const apply = Effect.fn("RulesGuide.apply")(function* (
   cfg: VibeBossConfig,

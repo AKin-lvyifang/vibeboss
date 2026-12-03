@@ -97,9 +97,9 @@ const history = Tool.make("vibeboss_rules_history", {
 const restore = Tool.make("vibeboss_rules_restore", {
   ...base,
   description:
-    "Restore the previous rules only when the user explicitly asks to restore the previous version. Use the first version returned by vibeboss_rules_history.",
+    "On request, show the previous rules as a draft. Read rules and history first. Confirm via vibeboss_rules_write.",
   parameters: RulesRestore,
-  success: RulesSaved,
+  success: Proposed,
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)

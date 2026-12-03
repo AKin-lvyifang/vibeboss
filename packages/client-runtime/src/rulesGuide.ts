@@ -7,10 +7,11 @@ import * as Schema from "effect/Schema";
 export type RulesGuideTool = "read" | "propose" | "write" | "append" | "memory";
 
 const TOOL_NAME =
-  /(?:^|__|[.:/])(?:vibeboss_rules_(read|propose|write|append)|personal_memory_(update|confirm))$/;
+  /(?:^|__|[.:/])(?:vibeboss_rules_(read|propose|restore|write|append)|personal_memory_(update|confirm))$/;
 
 export function rulesGuideToolOf(toolName: string | null | undefined): RulesGuideTool | null {
   const match = toolName == null ? null : TOOL_NAME.exec(resolveT3McpToolId(toolName) ?? "");
+  if (match?.[1] === "restore") return "propose";
   if (match?.[2]) return "memory";
   return (match?.[1] as RulesGuideTool | undefined) ?? null;
 }

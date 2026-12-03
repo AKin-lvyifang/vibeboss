@@ -13,6 +13,7 @@ import {
 it("recognizes the guide's tools under any MCP prefix", () => {
   expect(rulesGuideToolOf("mcp__t3-code__vibeboss_rules_propose")).toBe("propose");
   expect(rulesGuideToolOf("vibeboss_rules_read")).toBe("read");
+  expect(rulesGuideToolOf("vibeboss_rules_restore")).toBe("propose");
   expect(rulesGuideToolOf("t3-code.vibeboss_rules_write")).toBe("write");
   expect(rulesGuideToolOf("vibeboss_rules_history")).toBeNull();
   expect(rulesGuideToolOf(null)).toBeNull();

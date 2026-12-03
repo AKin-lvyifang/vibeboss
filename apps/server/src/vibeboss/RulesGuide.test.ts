@@ -12,6 +12,11 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Providers from "../provider/ProviderRegistry.ts";
+import * as Access from "../mcp/McpToolAccess.ts";
+import * as TasteHandlers from "../mcp/toolkits/taste/handlers.ts";
 import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
 import { ruleLead } from "../mcp/toolkits/ruleLead.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
@@ -369,6 +374,38 @@ const team = [
     note: "Review",
   },
 ];
+it.effect(
+  "restores a historical team from chat only after confirmation, including in auto mode",
+  () =>
+    inPreview(
+      Effect.gen(function* () {
+        const paths = yield* Rules.resolvePaths;
+        yield* Versions.atomic(
+          paths.configPath,
+          JSON.stringify({ ...initial, members: team, leadRulesWriteMode: "auto" }),
+        );
+        yield* Rules.persistConfig({
+          ...initial,
+          members: [],
+          leadRules: "New rules",
+          leadRulesWriteMode: "auto",
+        });
+        const cfg = yield* Guide.read("ordinary"),
+          history = yield* Versions.history(paths.dir, cfg);
+        const draft = yield* Guide.proposeRestore("ordinary", {
+          versionId: history.versions[0]!.id,
+          expectedVersion: history.version,
+        });
+        expect(draft.changes).toContain("speed=fast");
+        expect((yield* Rules.readConfig()).members).toEqual([]);
+        expect((yield* Effect.result(Guide.write("ordinary", draft.draftId, [], [])))._tag).toBe(
+          "Failure",
+        );
+        yield* Guide.write("ordinary", draft.draftId, [reply(draft.draftId)], []);
+        expect((yield* Rules.readConfig()).members).toEqual(team);
+      }),
+    ),
+);
 it.effect("only the configured lead in a non-delegated conversation can access rule changes", () =>
   inPreview(
     Effect.gen(function* () {
@@ -566,6 +603,71 @@ it.effect(
           ).toBe("Failure");
         }
         expect((yield* Rules.readConfig()).sharedRules).toBe("Newer");
+      }),
+    ),
+);
+
+it.effect(
+  "offers the interview only in a guide and rejects non-lead writes through the registered tools",
+  () =>
+    inPreview(
+      Effect.gen(function* () {
+        yield* Rules.persistConfig(initial);
+        const toolkit = yield* TasteToolkit.pipe(
+          Effect.provide(Access.HandlersLayer.layer(TasteHandlers.layer)),
+        );
+        for (const [id, provider] of [
+          ["ordinary", "codex"],
+          [PREFIX + "example", "codex"],
+          ["ordinary", "other"],
+        ] as const) {
+          const scope: Invocation.McpInvocationScope = {
+            environmentId: EnvironmentId.make("local"),
+            issuedAt: 0,
+            capabilities: new Set(["orchestration"]),
+            requestNamespace: "example",
+            client: undefined,
+            thread: {
+              threadId: ThreadId.make(id),
+              providerSessionId: "test",
+              providerInstanceId: ProviderInstanceId.make(provider),
+            },
+          };
+          const deps = Layer.mergeAll(
+            Layer.succeed(Invocation.McpInvocationContext, scope),
+            Layer.mock(Threads.ThreadManagementService)({
+              getThreadShell: (threadId) =>
+                Effect.succeed({
+                  ...liveThreadShell(threadId),
+                  providerInstanceId: ProviderInstanceId.make(provider),
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make(provider),
+                    model: "example",
+                  },
+                }),
+            }),
+            Layer.mock(Providers.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+            NodeSqliteClient.layer({ filename: ":memory:" }),
+          );
+          const read = yield* toolkit
+            .handle("vibeboss_rules_read", {})
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(deps));
+          if (provider === "codex") {
+            const result = read.at(-1)?.result;
+            expect(result).toMatchObject({ leadRulesWriteMode: "manual" });
+            if (id === "ordinary") expect(result).not.toHaveProperty("instructions");
+            else expect(result).toHaveProperty("instructions", expect.stringContaining("最多五题"));
+          } else {
+            const write = yield* toolkit
+              .handle("vibeboss_rules_write", { draftId: "d" })
+              .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(deps));
+            for (const call of [read, write])
+              expect(call.at(-1)?.result).toMatchObject({
+                code: "invalid_request",
+                message: expect.stringContaining("configured lead"),
+              });
+          }
+        }
       }),
     ),
 );

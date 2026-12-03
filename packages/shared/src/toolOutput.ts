@@ -320,6 +320,7 @@ export function compactT3McpToolOutput(
   if (
     [
       "vibeboss_rules_propose",
+      "vibeboss_rules_restore",
       "personal_memory_update",
       "personal_memory_confirm",
       "vibeboss_rules_append",
@@ -336,6 +337,7 @@ export function compactT3McpToolOutput(
     if (data && !budget.exceeded) {
       if (
         (resolved === "vibeboss_rules_propose" ||
+          resolved === "vibeboss_rules_restore" ||
           (resolved === "personal_memory_update" && data.status === "pending")) &&
         boundedId(data.draftId) &&
         typeof data.changes === "string"

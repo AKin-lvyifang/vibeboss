@@ -457,6 +457,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   ),
   vibeboss_rules_read: tool(["Read", "Reading", "Read", "lead rules"], "project-read"),
   vibeboss_rules_propose: tool(["Show", "Showing", "Showed", "a lead rules draft"], "project-read"),
+  vibeboss_rules_restore: tool(["Show", "Showing", "Showed", "the previous rules"], "project-read"),
   vibeboss_rules_write: tool(["Save", "Saving", "Saved", "lead rules"], "project-memory"),
   vibeboss_rules_append: tool(["Append", "Appending", "Appended", "lead rules"], "project-memory"),
   today_goals: tool(["Use", "Using", "Used", "goals and principles"], "project-read"),
