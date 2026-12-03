@@ -11,6 +11,7 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
 
+import { ensureVibeBossSchema, releaseVibeBossMigrationIds } from "../vibeboss/VibeBossSchema.ts";
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
 import Migration0003 from "./Migrations/003_CheckpointDiffBlobs.ts";
@@ -135,9 +136,8 @@ import Migration0121 from "./Migrations/121_AgentFeedbackErrorCode.ts";
 import Migration0122 from "./Migrations/122_WorkflowOpenedRunReceipts.ts";
 import Migration0123 from "./Migrations/123_WorkflowRunTagIndex.ts";
 import Migration0124 from "./Migrations/124_PullRequestThreadIndex.ts";
-import Migration0126 from "./Migrations/126_VibeBossTaste.ts";
-import Migration0127 from "./Migrations/127_VibeBossTasteDelivery.ts";
 import Migration0125 from "./Migrations/125_WorkflowRunReferenceLookup.ts";
+import Migration0126 from "./Migrations/126_ScheduledTaskPendingOutcome.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -266,8 +266,7 @@ const migrationEntries = [
   [123, "WorkflowRunTagIndex", Migration0123],
   [124, "PullRequestThreadIndex", Migration0124],
   [125, "WorkflowRunReferenceLookup", Migration0125],
-  [126, "VibeBossTaste", Migration0126],
-  [127, "VibeBossTasteDelivery", Migration0127],
+  [126, "ScheduledTaskPendingOutcome", Migration0126],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -355,6 +354,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
+  yield* releaseVibeBossMigrationIds();
   // The desktop waits past its readiness budget until the finished line follows this one.
   const hasPending = yield* hasPendingMigrations();
   if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
@@ -403,6 +403,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   }).pipe(
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
+  if (toMigrationInclusive === undefined) yield* ensureVibeBossSchema();
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
   yield* migrations.length === 0
     ? Effect.logDebug("Database schema is current")

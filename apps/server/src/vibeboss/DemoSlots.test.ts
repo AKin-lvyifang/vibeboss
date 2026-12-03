@@ -7,7 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import migration from "../persistence/Migrations/126_VibeBossTaste.ts";
+import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 import * as DemoDelegation from "./DemoDelegation.ts";
 import * as Slots from "./DemoSlots.ts";
 import { settle } from "./DemoWorker.ts";
@@ -15,7 +15,7 @@ it.effect(
   "allocates simultaneous tasks once; handles full, cancelled, manually submitted, stale and restarted tasks",
   () =>
     Effect.gen(function* () {
-      yield* migration;
+      yield* ensureVibeBossSchema();
       const db = yield* SqlClient.SqlClient,
         fs = yield* FileSystem.FileSystem,
         path = yield* Path.Path;
@@ -76,7 +76,7 @@ it("hands back the actual percent-encoded task ID in a local member's filename",
 
 it.effect("releases a failed design reservation only when dispatch did not commit", () =>
   Effect.gen(function* () {
-    yield* migration;
+    yield* ensureVibeBossSchema();
     const db = yield* SqlClient.SqlClient;
     const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
     const prepare = yield* DemoDelegation.make;

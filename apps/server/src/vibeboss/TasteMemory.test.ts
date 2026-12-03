@@ -25,14 +25,13 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
-import deliveryMigration from "../persistence/Migrations/127_VibeBossTasteDelivery.ts";
-import initialMigration from "../persistence/Migrations/126_VibeBossTaste.ts";
+import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
 import { assess, extract, pendingMessages } from "./TasteWorker.ts";
 
-const migration = initialMigration.pipe(Effect.andThen(deliveryMigration));
+const migration = ensureVibeBossSchema();
 const services = Layer.merge(
   NodeSqliteClient.layer({ filename: ":memory:" }),
   Layer.mock(SecretResolver.SecretResolver)({}),
