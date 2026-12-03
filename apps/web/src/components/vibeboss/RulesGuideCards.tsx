@@ -9,7 +9,15 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { setRulesPage } from "../../vibebossRuleReviewStore";
-import { readRulesDraft, readRulesRead, readRulesWritten } from "../../vibebossRulesGuide";
+import { PersonalMemoryEntryLink } from "./PersonalMemoryEntryLink";
+import {
+  confirmationText,
+  readChangeDraft,
+  isMemorySaved,
+  readRulesDraft,
+  readRulesRead,
+  readRulesWritten,
+} from "@t3tools/client-runtime/rules-guide";
 import { TimelineRowCtx, type TimelineRow } from "../chat/timelineRowContext";
 import { Button } from "../ui/button";
 import { providerName, useEnabledProviders } from "./VibeBossShared";
@@ -149,6 +157,7 @@ function RulesWrittenReceipt(props: {
   readonly environmentId: EnvironmentId;
   readonly version: string;
   readonly pendingFiles: ReadonlyArray<string>;
+  readonly append: boolean;
 }) {
   const navigate = useNavigate();
   const restore = useAtomCommand(vibeBossEnvironment.rulesRestore);
@@ -184,7 +193,11 @@ function RulesWrittenReceipt(props: {
         <p className="flex items-center gap-2">
           <CheckIcon className="size-4 shrink-0 text-success" />
           {restored === null ? (
-            <T>Members and lead rules written.</T>
+            props.append ? (
+              <T>Lead rules saved</T>
+            ) : (
+              <T>Members and lead rules written.</T>
+            )
           ) : (
             <T>Members and lead rules restored.</T>
           )}
@@ -215,6 +228,49 @@ function RulesWrittenReceipt(props: {
   );
 }
 
+function ChangeDraftCard(props: {
+  draftId: string;
+  changes: string;
+  memory: boolean;
+  send: ((text: string) => Promise<void>) | undefined;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const reply = confirmationText(props.draftId);
+  return (
+    <div className="space-y-2 rounded-xl border bg-card px-3 py-2 text-sm">
+      <strong>{props.memory ? <T>Personal memory draft</T> : <T>Lead rules draft</T>}</strong>
+      <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">
+        {props.changes || <T>No changes</T>}
+      </pre>
+      {props.send && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(false);
+            try {
+              await props.send?.(reply);
+            } catch {
+              setError(true);
+              setBusy(false);
+            }
+          }}
+        >
+          <T>Confirm draft</T>
+        </Button>
+      )}
+      {error && (
+        <p role="alert">
+          <T>Could not send confirmation</T>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The lead's rule-guide tool calls, read in full from the stored turn item. */
 export function RulesGuideTimelineRow({
   row,
@@ -235,6 +291,26 @@ export function RulesGuideTimelineRow({
   const item = detail.data?.item;
   const output = item?.type === "dynamic_tool" ? item.output : undefined;
   if (output === undefined) return null;
+  const change = readChangeDraft(row.tool, output);
+  if (change)
+    return (
+      <ChangeDraftCard
+        {...change}
+        memory={row.tool === "memory"}
+        send={
+          ctx.canOperateThread && ctx.threadRef?.threadId === row.sourceThreadId
+            ? ctx.onSendAppMessage
+            : undefined
+        }
+      />
+    );
+  if (row.tool === "memory")
+    return isMemorySaved(output) ? (
+      <p className="flex items-center gap-2 text-sm">
+        <T>Personal memory saved</T>
+        <PersonalMemoryEntryLink />
+      </p>
+    ) : null;
   if (row.tool === "read") {
     const read = readRulesRead(output);
     return read === null ? null : (
@@ -256,6 +332,7 @@ export function RulesGuideTimelineRow({
       environmentId={environmentId}
       version={written.version}
       pendingFiles={written.pendingFiles}
+      append={row.tool === "append"}
     />
   );
 }

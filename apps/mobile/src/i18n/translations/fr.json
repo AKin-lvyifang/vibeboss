@@ -12941,5 +12941,12 @@
   "0ee67c40e79362f8": "Dossier de travail introuvable",
   "2df76011417604dd": "Cette conversation continuera dans un dossier vide. Son historique reste ici.",
   "9ed416604a3e6a5f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
-  "6837963e9a802a65": "Dossier actuel"
+  "6837963e9a802a65": "Dossier actuel",
+  "566fbcf9ee261025": "Confirmer le brouillon",
+  "52156fab1fb25d53": "Impossible d’envoyer la confirmation",
+  "1d5b32ceccd8ff24": "Mémoire personnelle enregistrée",
+  "8f789c0d93a52bcc": "Règles de coordination enregistrées",
+  "c69a8fea8d7c85fe": "Brouillon de mémoire personnelle",
+  "c30f6227f70d68ef": "Brouillon des règles de coordination",
+  "57bff33017d55079": "Aucune modification"
 }

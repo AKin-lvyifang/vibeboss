@@ -1,5 +1,6 @@
 import {
   CommandId,
+  ThreadId,
   type EnvironmentId,
   type ProviderDriverKind,
   type VibeBossConfig,
@@ -7,7 +8,7 @@ import {
   type VibeBossRuleSuggestion,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
   AtSignIcon,
@@ -52,6 +53,8 @@ import {
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
 import { PersonalMemoryCard } from "./PersonalMemoryCard";
+import { Label } from "../ui/label";
+import { Switch } from "../ui/switch";
 import { PendingSyncNotice } from "./RulesGuideCards";
 import { RuleCheckButton } from "./RuleCheckButton";
 import { RuleReviewPanel } from "./RuleReviewPanel";
@@ -142,6 +145,7 @@ function LeadRulesCard(props: {
   readonly leadFile: { readonly agentPath: string } | null;
   readonly dirty: boolean;
   readonly onChange: (leadRules: string) => void;
+  readonly onSettingsChange: (next: Partial<VibeBossConfig>) => void;
   readonly view: "text" | "workflow";
   readonly onViewChange: (view: "text" | "workflow") => void;
   readonly selectedNode: string | null;
@@ -174,6 +178,9 @@ function LeadRulesCard(props: {
   const [unsynced, setUnsynced] = useState<ReadonlyArray<string> | null>(null);
   const previous =
     [...(history.data?.versions ?? [])].toSorted((a, b) => b.at.localeCompare(a.at))[0] ?? null;
+  const appends = (history.data?.versions ?? []).flatMap(({ id, append }) =>
+    append ? [{ id, ...append }] : [],
+  );
   const empty = config.leadRules.trim() === "" && !writing;
 
   const guide = async () => {
@@ -235,6 +242,16 @@ function LeadRulesCard(props: {
             <T>Workflow</T>
           </Toggle>
         </ToggleGroup>
+        <Label htmlFor="lead-rule-append">
+          <T>Auto-append lead rules</T>
+        </Label>
+        <Switch
+          id="lead-rule-append"
+          checked={config.leadRulesWriteMode === "auto"}
+          onCheckedChange={(auto) =>
+            props.onSettingsChange({ leadRulesWriteMode: auto ? "auto" : "manual" })
+          }
+        />
         {view === "text" && props.leadFile ? (
           <FilePath path={props.leadFile.agentPath} />
         ) : (
@@ -276,6 +293,30 @@ function LeadRulesCard(props: {
           </Menu>
         ) : null}
       </div>
+      {environmentId && appends.length > 0 && (
+        <details className="border-b px-4 py-2 text-sm">
+          <summary className="cursor-pointer">
+            <T>History</T>
+          </summary>
+          <ul className="space-y-2 py-2">
+            {appends.map((entry) => (
+              <li key={entry.id}>
+                <p className="whitespace-pre-wrap">{entry.text}</p>
+                <Link
+                  className="text-muted-foreground text-xs underline"
+                  to="/$environmentId/$threadId"
+                  params={buildThreadRouteParams({
+                    environmentId,
+                    threadId: ThreadId.make(entry.threadId),
+                  })}
+                >
+                  {entry.threadId}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {unsynced !== null && environmentId !== null ? (
         <div className="border-b px-4 py-3">
           <PendingSyncNotice
@@ -722,6 +763,7 @@ export function RolesRulesPage() {
                 environmentId={environmentId}
                 config={config}
                 leadFile={leadFile}
+                onSettingsChange={saveMemorySettings}
                 dirty={dirty}
                 onChange={(leadRules) => update({ leadRules })}
                 view={leadView}
