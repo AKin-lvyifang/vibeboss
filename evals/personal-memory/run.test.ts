@@ -24,3 +24,13 @@ it.each([
 ])("grades each complete personal fact in %s", (document, expected) => {
   expect(passes(cases[0].expects, document)).toBe(expected);
 });
+
+it.each([
+  ["## 每次部署前都要等我确认", false],
+  ["### 分工与验收", false],
+  ["# 先发给我看一眼", false],
+  ["# 关于我\n## 习惯\n### 背景", true],
+  ["## 称呼与生活习惯", true],
+])("checks profile headings in %s", (heading, expected) => {
+  expect(passes(cases[0].expects, "- 昵称是阿榆。\n- 每周六观鸟。\n" + heading)).toBe(expected);
+});

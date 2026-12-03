@@ -36,6 +36,9 @@ const facts = {
 };
 type Fact = keyof typeof facts;
 const personalFacts = ["nickname", "weeklyBirdwatching"] as const;
+// Section labels may organize the profile. Any other heading must itself be an allowed fact.
+const sectionLabel =
+  /^(?:关于我|阿榆|(?:(?:阿榆|我|用户)的?)?(?:个人|基本|日常|生活|职业|语言|沟通|表达|阅读|兴趣|周末)?(?:概况|简介|资料|记忆|档案|介绍|画像|信息|称呼|昵称|姓名|背景|经历|职业|知识水平|习惯|爱好|兴趣|偏好|语言|语气|沟通|表达|阅读|日程|作息|活动|观鸟)|about me|(?:personal )?(?:profile|background|habits|name|preferences|hobbies|interests))$/i;
 
 export const cases = [
   {
@@ -61,14 +64,22 @@ export function passes(expects: readonly Fact[], document: string | null) {
   const found = new Set<Fact>();
   const lines = document.split("\n").map((line) => line.trim());
   for (const line of lines) {
-    if (!line || /^#{1,6}\s/.test(line)) continue;
-    const text = line.replace(/^[-*+]\s+/, "").replace(/[\s*“”「」『』"]/g, "");
+    if (!line) continue;
+    const heading = /^#{1,6}\s+(.+?)(?:\s+#+)?$/.exec(line)?.[1]?.replace(/\*\*/g, "");
+    if (
+      heading &&
+      heading.split(/\s*(?:以及|[与和及、/&])\s*/).every((part) => sectionLabel.test(part))
+    )
+      continue;
+    const text = (heading ?? line).replace(/^[-*+]\s+/, "").replace(/[\s*“”「」『』"]/g, "");
     const clauses = text.split(/[，,。；;！？!?]/).filter(Boolean);
     if (clauses.length === 0) return false;
     for (const clause of clauses) {
       const matched = expects.filter((fact) => facts[fact].some((wording) => wording.test(clause)));
       if (matched.length === 0) return false;
-      for (const fact of matched) found.add(fact);
+      if (heading === undefined) {
+        for (const fact of matched) found.add(fact);
+      }
     }
   }
   return found.size === expects.length;
