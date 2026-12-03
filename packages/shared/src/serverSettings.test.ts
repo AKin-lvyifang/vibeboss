@@ -26,6 +26,7 @@ import {
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
   resolveSpeechPostProcessingModelSelection,
+  resolveMemoryModelSelection,
 } from "./serverSettings.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
@@ -445,11 +446,16 @@ describe("serverSettings helpers", () => {
       sourceControlWriterModelSelection: selection,
       reviewGuideModelSelection: selection,
       speechPostProcessingModelSelection: selection,
+      memoryModelSelection: selection,
     });
     // A text generator has no provider snapshot; an empty list must not read as unusable.
     const on = settings(true);
     expect(resolveSourceControlWriterModelSelection(on, [], null)).toBe(selection);
     expect(resolveSpeechPostProcessingModelSelection(on, [])).toBe(selection);
+    expect(resolveMemoryModelSelection(on, [])).toBe(selection);
+    expect(resolveMemoryModelSelection({ ...on, memoryModelSelection: null }, [])).toBe(
+      on.textGenerationModelSelection,
+    );
     expect(resolveReviewGuideModelSelection(on, [], null)).toBe(selection);
     expect(
       resolveReviewGuideModelSelection(
@@ -466,6 +472,7 @@ describe("serverSettings helpers", () => {
     expect(resolveSpeechPostProcessingModelSelection(off, [])).toBe(
       off.textGenerationModelSelection,
     );
+    expect(resolveMemoryModelSelection(off, [])).toBe(off.textGenerationModelSelection);
   });
 
   it("falls back from a writer provider a project turned off, keeping it for other projects", () => {

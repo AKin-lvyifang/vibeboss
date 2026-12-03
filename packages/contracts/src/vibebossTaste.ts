@@ -132,6 +132,10 @@ export const WorkflowGraph = Schema.Struct({
 export const RulesWorkflow = Schema.Struct({
   graph: Schema.NullOr(WorkflowGraph),
   generating: Schema.Boolean,
+  /** Saved rules are waiting for the quiet period before they are drawn. */
+  scheduled: Schema.Boolean,
+  /** The last draw failed; the chart shown is from before it. */
+  failed: Schema.Boolean,
   generatedAt: Schema.NullOr(Schema.String),
   stale: Schema.Boolean,
 });

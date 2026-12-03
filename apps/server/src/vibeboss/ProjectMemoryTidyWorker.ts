@@ -1,11 +1,12 @@
 // VibeBoss: runs the automatic project memory tidy. Every half hour it tidies the projects that are
-// due, with the small model VibeBoss uses for thread titles. Without text generation it does nothing.
-import { VibeBossError, textGeneratorForSelection } from "@t3tools/contracts";
+// due, with the memory model. Without text generation it does nothing.
+import { VibeBossError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import { resolveMemoryModelSelection } from "@t3tools/shared/serverSettings";
 
 import * as ServerConfig from "../config.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -15,8 +16,8 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProjectMemoryTidy from "./ProjectMemoryTidy.ts";
 import { reviewModelSelection } from "./VibeBoss.ts";
 
-/** Asks the small model; shared by the worker and the Settings button. */
-export function smallModelAsk(services: {
+/** Asks the memory model; shared by project memory, taste memory and the rules workflow chart. */
+export function memoryModelAsk(services: {
   readonly textGeneration: TextGeneration.TextGeneration["Service"];
   readonly settings: ServerSettings.ServerSettingsService["Service"];
   readonly providers: ProviderRegistry.ProviderRegistry["Service"];
@@ -24,26 +25,24 @@ export function smallModelAsk(services: {
 }): ProjectMemoryTidy.Ask {
   return (prompt) =>
     Effect.all([services.settings.getSettings, services.providers.getProviders]).pipe(
-      Effect.flatMap(([settings, providers]) =>
-        services.textGeneration.generateTranscriptionPostProcessing({
+      Effect.flatMap(([settings, providers]) => {
+        const selection = resolveMemoryModelSelection(settings, providers);
+        return services.textGeneration.generateTranscriptionPostProcessing({
           cwd: services.cwd,
-          prompt: textGeneratorForSelection(
-            settings,
-            settings.textGenerationModelSelection.instanceId,
-          )
-            ? prompt +
-              '\n\nReply with only a JSON object {"transcription": "..."} whose string holds your whole answer.'
-            : prompt,
-          modelSelection: reviewModelSelection(
-            undefined,
-            providers,
-            settings.textGenerationModelSelection,
-          ),
-        }),
-      ),
+          // Agents that answer in plain text decode the same wrapper, so every model is told.
+          prompt:
+            prompt +
+            '\n\nReply with only a JSON object {"transcription": "..."} whose string holds your whole answer.',
+          // A chosen memory model keeps its own options; the text generation model runs at low effort.
+          modelSelection:
+            selection === settings.memoryModelSelection
+              ? selection
+              : reviewModelSelection(undefined, providers, selection),
+        });
+      }),
       Effect.map((result) => result.transcription),
       Effect.timeout("3 minutes"),
-      Effect.mapError((cause) => new VibeBossError({ detail: "整理用的小模型没有回答", cause })),
+      Effect.mapError((cause) => new VibeBossError({ detail: "记忆模型没有回答", cause })),
     );
 }
 
@@ -53,7 +52,7 @@ export const start = Effect.fn("VibeBossMemoryTidyWorker.start")(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const ask = smallModelAsk({
+  const ask = memoryModelAsk({
     textGeneration: textGeneration.value,
     settings: yield* ServerSettings.ServerSettingsService,
     providers: yield* ProviderRegistry.ProviderRegistry,
