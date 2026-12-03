@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Unique persisted revisions for configuration changes.
+import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
 import {
@@ -47,8 +49,9 @@ const DISPATCH_RULE =
 // Only the lead may write personal memory; the tool refuses delegated members.
 export const PERSONAL_MEMORY_RULE = [
   "## Personal memory",
-  "In VibeBoss, when you are the lead speaking directly with the user, use personal_memory_update without asking to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
-  "For general collaboration, delegation, authorization or verification rules, tell the user the wording you suggest for the lead rules. Put project-specific facts and procedures in project memory. Design preferences belong in taste memory; when it is off, leave them out of personal memory too.",
+  "In VibeBoss, when you are the lead speaking directly with the user, use personal_memory_update to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
+  "The personal memory tool saves in auto mode and displays a draft in manual mode. For pending results, ask the user to confirm the displayed draft; only report saved after a saved result. Only the user can confirm using the draft card. Chat replies cannot save it.",
+  "Most new collaboration rules belong to the current project: use project_memory_write. Global lead rules rarely need changes. For a genuinely cross-project rule read vibeboss_rules_read. In auto mode use vibeboss_rules_append only for additional text. In manual mode, or for replacements, deletions or any team change, display vibeboss_rules_propose and ask the user to confirm on the card and wait for the save receipt. Design preferences belong in taste memory; when it is off, leave them out of personal memory too.",
 ].join("\n\n");
 
 const WORKER_RULES = "## 被派活时\n\n收到主控派来的任务时，只做这件事，不再往下派。";
@@ -209,14 +212,21 @@ const writeText = Effect.fn("VibeBoss.writeText")(function* (file: string, text:
     );
 });
 
-const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(VibeBossConfigSchema));
-const writeConfig = (file: string, config: VibeBossConfig) =>
+// These server-owned revisions travel in the same atomic write as the values they protect.
+const DiskConfig = Schema.Struct({
+  ...VibeBossConfigSchema.fields,
+  draftRevisions: Schema.optionalKey(
+    Schema.Struct({ rules: Schema.String, memory: Schema.String }),
+  ),
+});
+const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(DiskConfig));
+const writeConfig = (file: string, config: typeof DiskConfig.Type) =>
   encodeConfig(config).pipe(
     Effect.mapError(fail("保存配置失败")),
     Effect.flatMap((json) => Versions.atomic(file, `${json}\n`)),
   );
 
-const decodeConfig = Schema.decodeUnknownOption(Schema.fromJsonString(VibeBossConfigSchema));
+const decodeConfig = Schema.decodeUnknownOption(Schema.fromJsonString(DiskConfig));
 
 // First-version config, before members had names and the shared part became lead rules.
 const LegacyEntry = Schema.Struct({
@@ -452,7 +462,7 @@ export function renderRuleFile(
   return `${GENERATED_MARKER}\n\n${sections.join("\n\n")}\n`;
 }
 
-const loadConfig = Effect.fn("VibeBoss.loadConfig")(function* (paths: Paths) {
+const loadDiskConfig = Effect.fn("VibeBoss.loadDiskConfig")(function* (paths: Paths) {
   const raw = yield* readTextIfExists(paths.configPath);
   if (raw !== null) {
     const decoded = decodeConfig(raw);
@@ -467,6 +477,19 @@ const loadConfig = Effect.fn("VibeBoss.loadConfig")(function* (paths: Paths) {
   const imported = yield* importInitialConfig(paths);
   yield* writeConfig(paths.configPath, imported);
   return imported;
+});
+
+const initialRevisions = { rules: "initial", memory: "initial" };
+const loadConfig = (paths: Paths) =>
+  loadDiskConfig(paths).pipe(
+    Effect.map((disk: typeof DiskConfig.Type) => {
+      const { draftRevisions: _private, ...config } = disk;
+      return config;
+    }),
+  );
+export const readDraftRevisions = Effect.gen(function* () {
+  const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
+  return disk.draftRevisions ?? initialRevisions;
 });
 
 function leadTargetId(
@@ -528,12 +551,26 @@ export const readConfig = Effect.fn("VibeBoss.readConfig")(function* () {
 
 export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   config: VibeBossConfig,
+  append?: typeof Versions.AppendSource.Type,
+  draftId?: string,
 ) {
   const paths = yield* resolvePaths;
-  const before = yield* loadConfig(paths);
+  const disk: typeof DiskConfig.Type = yield* loadDiskConfig(paths);
+  const { draftRevisions = initialRevisions, ...before } = disk;
   const changed = Versions.version(before) !== Versions.version(config);
-  if (changed) yield* Versions.snapshot(paths.dir, before);
-  yield* writeConfig(paths.configPath, config);
+  if (changed) yield* Versions.snapshot(paths.dir, before, append);
+  const rulesChanged =
+    changed || (before.leadRulesWriteMode ?? "manual") !== (config.leadRulesWriteMode ?? "manual");
+  const memoryChanged =
+    (before.sharedRules ?? "") !== (config.sharedRules ?? "") ||
+    (before.personalMemoryWriteMode ?? "auto") !== (config.personalMemoryWriteMode ?? "auto");
+  yield* writeConfig(paths.configPath, {
+    ...config,
+    draftRevisions: {
+      rules: rulesChanged ? (draftId ?? NodeCrypto.randomUUID()) : draftRevisions.rules,
+      memory: memoryChanged ? (draftId ?? NodeCrypto.randomUUID()) : draftRevisions.memory,
+    },
+  });
   if (changed) Versions.onChange.get(paths.dir)?.(config);
 });
 

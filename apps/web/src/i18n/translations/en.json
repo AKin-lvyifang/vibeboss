@@ -22746,5 +22746,14 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "507e620e607df9e4": "Confirm memory changes",
+  "9f0deb157ddb2c69": "Auto-append lead rules",
+  "8f789c0d93a52bcc": "Lead rules saved",
+  "c69a8fea8d7c85fe": "Personal memory draft",
+  "c30f6227f70d68ef": "Lead rules draft",
+  "57bff33017d55079": "No changes",
+  "24816e75205e7368": "Confirm draft",
+  "8860e5948300efc1": "Could not send confirmation",
+  "1d5b32ceccd8ff24": "Personal memory saved"
 }

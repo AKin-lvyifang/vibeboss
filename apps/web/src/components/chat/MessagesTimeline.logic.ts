@@ -1,4 +1,4 @@
-import type { RulesGuideTool } from "../../vibebossRulesGuide";
+import type { RulesGuideTool } from "@t3tools/client-runtime/rules-guide";
 import * as DateTime from "effect/DateTime";
 import { msg, plural, part } from "gt-react";
 import {

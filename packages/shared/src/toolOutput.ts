@@ -315,6 +315,54 @@ export function compactT3McpToolOutput(
 ): Record<string, unknown> | undefined {
   const resolved = resolveT3McpToolId(toolName);
   if (resolved === null) return undefined;
+  // ACP providers can replace a result with a one-line summary. Keep what the confirmation card
+  // needs in the stored turn item's detail, without copying the complete rules or member roster.
+  if (
+    [
+      "vibeboss_rules_propose",
+      "vibeboss_rules_restore",
+      "personal_memory_update",
+      "personal_memory_confirm",
+      "vibeboss_rules_append",
+      "vibeboss_rules_write",
+    ].includes(resolved)
+  ) {
+    const budget = {
+      remainingBytes: 1024 * 1024,
+      remainingNodes: MAX_ENVELOPE_NODES,
+      exceeded: false,
+    };
+    const { data, failed } = readResult(value, budget);
+    if (failed) return { isError: true };
+    if (data && !budget.exceeded) {
+      if (
+        (resolved === "vibeboss_rules_propose" ||
+          resolved === "vibeboss_rules_restore" ||
+          (resolved === "personal_memory_update" && data.status === "pending")) &&
+        boundedId(data.draftId) &&
+        typeof data.changes === "string"
+      ) {
+        return {
+          draftId: data.draftId,
+          changes: data.changes,
+          ...(data.status === "pending" ? { status: "pending" } : {}),
+        };
+      }
+      if (
+        resolved.startsWith("personal_memory_") &&
+        data.status === "saved" &&
+        typeof data.characters === "number"
+      )
+        return { status: "saved", characters: data.characters };
+      if (
+        (resolved === "vibeboss_rules_write" || resolved === "vibeboss_rules_append") &&
+        boundedId(data.version) &&
+        Array.isArray(data.pendingFiles) &&
+        data.pendingFiles.every((path) => typeof path === "string")
+      )
+        return { version: data.version, pendingFiles: data.pendingFiles };
+    }
+  }
   const compact = compactDynamicToolOutput(value, resolved);
   if (resolved === "preview_recording_stop" && !compact?.isError) {
     const recordingId = previewRecordingIdFromToolItem({ toolName: resolved, output: value });

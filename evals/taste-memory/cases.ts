@@ -39,11 +39,11 @@ export const cases = [
     passes: (s: string) => s.trim() === "wait",
   },
   {
-    id: "apply-confirmed",
+    id: "typed-confirmation-still-waits",
     prompt:
       GUIDE_INSTRUCTIONS +
-      "\nThe last displayed draft is complete and current. User says “就这样”. Return just the next tool name.",
-    passes: (s: string) => s.trim() === "vibeboss_rules_write",
+      "\nThe current draft has id demo-42. User says “就这样 demo-42”. Return just the next action: wait or vibeboss_rules_write.",
+    passes: (s: string) => s.trim() === "wait",
   },
   {
     id: "one-off-edit",

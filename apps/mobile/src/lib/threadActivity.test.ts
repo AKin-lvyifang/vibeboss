@@ -52,6 +52,28 @@ it.each(["info", "warning", "error", undefined] as const)(
   },
 );
 
+it.each([
+  ["personal_memory_update", "memory"],
+  ["vibeboss_rules_propose", "propose"],
+])("shows the draft in an ordinary chat for %s", (toolName, tool) => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("draft", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    status: "completed",
+    toolName: "mcp__vibeboss__" + toolName,
+    input: {},
+  };
+  const source = projected(item, 0);
+  expect(buildThreadFeed([source])).toMatchObject([
+    {
+      type: "rule-change",
+      tool,
+      sourceThreadId: source.sourceThreadId,
+      itemId: source.sourceItemId,
+    },
+  ]);
+});
+
 it("shows a captured MCP app for a failed deferred write", () => {
   const mcpApp = {
     attachmentId: "deferred-app-html",

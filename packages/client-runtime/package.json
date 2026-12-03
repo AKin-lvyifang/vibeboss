@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./rules-guide": {
+      "types": "./src/rulesGuide.ts",
+      "default": "./src/rulesGuide.ts"
+    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"

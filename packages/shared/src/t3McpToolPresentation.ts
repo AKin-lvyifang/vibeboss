@@ -111,6 +111,7 @@ function tool(
 
 // Codex registers "t3-code-direct" for VibeBoss tools kept out of Code Mode.
 const T3_MCP_SERVER_ALIASES = new Set([
+  "vibeboss",
   "t3-code",
   "t3_code",
   "t3code",
@@ -450,6 +451,15 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     ["Update", "Updating", "Updated", "personal memory"],
     "personal-memory",
   ),
+  personal_memory_confirm: tool(
+    ["Confirm", "Confirming", "Confirmed", "personal memory"],
+    "personal-memory",
+  ),
+  vibeboss_rules_read: tool(["Read", "Reading", "Read", "lead rules"], "project-read"),
+  vibeboss_rules_propose: tool(["Show", "Showing", "Showed", "a lead rules draft"], "project-read"),
+  vibeboss_rules_restore: tool(["Show", "Showing", "Showed", "the previous rules"], "project-read"),
+  vibeboss_rules_write: tool(["Save", "Saving", "Saved", "lead rules"], "project-memory"),
+  vibeboss_rules_append: tool(["Append", "Appending", "Appended", "lead rules"], "project-memory"),
   today_goals: tool(["Use", "Using", "Used", "goals and principles"], "project-read"),
   project_memory_archive: tool(
     ["Archive", "Archiving", "Archived", "a project memory task"],
@@ -506,6 +516,7 @@ function resolveT3McpToolName(value: string): string | null {
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
 function parseT3McpToolName(value: string): string | null {
   const label = normalizeT3McpToolLabel(value);
+  if (Object.hasOwn(T3_MCP_TOOLS, label)) return label;
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;

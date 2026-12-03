@@ -1,18 +1,22 @@
 import { expect, it } from "vite-plus/test";
 
 import {
+  readChangeDraft,
+  isMemorySaved,
   readRulesDraft,
   readRulesRead,
   readRulesWritten,
   rulesGuideToolOf,
-} from "./vibebossRulesGuide";
+} from "@t3tools/client-runtime/rules-guide";
 
 it("recognizes the guide's tools under any MCP prefix", () => {
   expect(rulesGuideToolOf("mcp__t3-code__vibeboss_rules_propose")).toBe("propose");
   expect(rulesGuideToolOf("vibeboss_rules_read")).toBe("read");
+  expect(rulesGuideToolOf("vibeboss_rules_restore")).toBe("propose");
   expect(rulesGuideToolOf("t3-code.vibeboss_rules_write")).toBe("write");
   expect(rulesGuideToolOf("vibeboss_rules_history")).toBeNull();
   expect(rulesGuideToolOf(null)).toBeNull();
+  expect(rulesGuideToolOf("mcp__other__personal_memory_update")).toBeNull();
 });
 
 it("reads each tool's result from the stored MCP envelope", () => {
@@ -30,4 +34,18 @@ it("reads each tool's result from the stored MCP envelope", () => {
     leadRules: "先给结论",
   });
   expect(readRulesWritten({ isError: true, content: [] })).toBeNull();
+});
+
+it("decodes pending and saved memory from stored tool outputs for both clients", () => {
+  const output = { status: "pending", draftId: "d", changes: "+ Example" };
+  expect(rulesGuideToolOf("mcp__vibeboss__personal_memory_update")).toBe("memory");
+  expect(
+    readChangeDraft("memory", { result: { content: [{ text: JSON.stringify(output) }] } }),
+  ).toEqual(output);
+  expect(isMemorySaved(output)).toBe(false);
+  expect(isMemorySaved({ characters: 42 })).toBe(true);
+  expect(isMemorySaved({ status: "saved", characters: 42 })).toBe(true);
+  expect(
+    readChangeDraft("propose", { draftId: "legacy", members: [], leadRules: "Old format" }),
+  ).toEqual({ draftId: "legacy", changes: "Old format" });
 });

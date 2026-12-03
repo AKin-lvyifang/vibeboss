@@ -22,7 +22,7 @@ import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/tool
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
-import { rulesGuideToolOf, type RulesGuideTool } from "./vibebossRulesGuide";
+import { rulesGuideToolOf, type RulesGuideTool } from "@t3tools/client-runtime/rules-guide";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   htmlRenderFromToolItem,

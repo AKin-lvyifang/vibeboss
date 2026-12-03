@@ -231,6 +231,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossJudgeTest]: "server",
   [WS_METHODS.vibebossRulesStartGuide]: "server",
   [WS_METHODS.vibebossRulesHistory]: "server",
+  [WS_METHODS.vibebossRulesConfirmDraft]: "server",
   [WS_METHODS.vibebossRulesRestore]: "server",
   [WS_METHODS.vibebossRulesWorkflow]: "server",
   [WS_METHODS.vibebossRulesWorkflowRedraw]: "server",

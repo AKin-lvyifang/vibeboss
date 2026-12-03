@@ -12692,5 +12692,12 @@
   "0ee67c40e79362f8": "Workspace folder missing",
   "2df76011417604dd": "This thread will continue in an empty folder. Its conversation stays here.",
   "9ed416604a3e6a5f": "The conversation stays with the thread. Files stay in their current folder.",
-  "6837963e9a802a65": "Current folder"
+  "6837963e9a802a65": "Current folder",
+  "566fbcf9ee261025": "Confirm draft",
+  "52156fab1fb25d53": "Could not send confirmation",
+  "1d5b32ceccd8ff24": "Personal memory saved",
+  "8f789c0d93a52bcc": "Lead rules saved",
+  "c69a8fea8d7c85fe": "Personal memory draft",
+  "c30f6227f70d68ef": "Lead rules draft",
+  "57bff33017d55079": "No changes"
 }

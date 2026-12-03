@@ -1,3 +1,4 @@
+import { confirmRuleDraft } from "./vibeboss/ConfirmRuleDraft.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -2903,6 +2904,16 @@ export const layerWsRpc = (
                 yield* VibeBoss.readConfig(),
               );
             }),
+          ),
+        [WS_METHODS.vibebossRulesConfirmDraft]: (input) =>
+          withVibeBossServices(
+            providerRegistry.getProviders.pipe(
+              Effect.flatMap((providers) =>
+                confirmRuleDraft(input, providers).pipe(
+                  Effect.provideService(Orchestrator.OrchestratorV2, orchestrationEngine),
+                ),
+              ),
+            ),
           ),
         [WS_METHODS.vibebossRulesRestore]: (i) =>
           withVibeBossServices(

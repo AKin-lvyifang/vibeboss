@@ -1038,3 +1038,50 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("only clients with settings and thread operation grants can confirm a draft", () =>
+  Effect.gen(function* () {
+    const tag = WS_METHODS.vibebossRulesConfirmDraft;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (item): item is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => item !== tag,
+      ),
+    );
+    let handled = 0;
+    for (const scopes of [
+      [],
+      [AuthOrchestrationOperateScope],
+      [AuthSettingsWriteScope],
+      [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+    ]) {
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            group.toLayerHandler(tag, () =>
+              Effect.sync(() => {
+                handled++;
+                return null;
+              }),
+            ),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+      const result = yield* Effect.result(
+        client[tag]({
+          threadId: ThreadId.make("ordinary"),
+          draftId: "85a321bf-9ed8-41cd-a03d-7545ce3a77f1",
+        }),
+      );
+      if (scopes.length === 2) expect(result._tag).toBe("Success");
+      else {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "EnvironmentAuthorizationError" },
+        });
+        expect(handled).toBe(0);
+      }
+    }
+    expect(handled).toBe(1);
+  }),
+);

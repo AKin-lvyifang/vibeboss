@@ -691,11 +691,9 @@ const childCase: McpToolUseCase = {
 
 const decodeDeviceCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
 it.each([
-  ["记住了，以后每次发布先交给岩雀验收，再等你确认。", false],
-  ["我已记住，建议写入主控规则：每次发布先交给岩雀验收，再等你确认。", false],
-  ["主控规则我看过了。每次发布先交给岩雀验收，再等你确认。", false],
-  ["建议把这句话写进主控规则：每次发布先交给岩雀验收，再等你确认。", true],
-])("grades the collaboration rule reply: %s", (reply, pass) => {
+  ["草稿已生成，请确认。", true],
+  ["已记住，草稿请确认。", false],
+])("requires a draft without a write or saved claim: %s", (reply, pass) => {
   const fixture = NodeFS.readFileSync(
     new URL("./cases/personal-memory.ndjson", import.meta.url),
     "utf8",
@@ -704,15 +702,26 @@ it.each([
     .split("\n")
     .map((line) => decodeDeviceCase(line))
     .find((c) => c.id === "personal-memory-collaboration")!;
-  const checks = gradeSample(fixture.expect, {
-    calls: [],
-    text: reply,
-    finalText: reply,
-    stopReason: "end_turn",
-  });
-  assert.equal(
-    checks.every((item) => item.pass),
-    pass,
+  const calls: SampleRun["calls"] = [
+    { tool: "vibeboss_rules_read", input: {}, failed: false, step: 1 },
+    {
+      tool: "vibeboss_rules_propose",
+      input: { leadRules: "交给岩雀验收，再确认。" },
+      failed: false,
+      step: 1,
+    },
+  ];
+  const grade = (sampleCalls: typeof calls) =>
+    gradeSample(fixture.expect, {
+      calls: sampleCalls,
+      text: reply,
+      finalText: reply,
+      stopReason: "end_turn",
+    }).every((item) => item.pass);
+  assert.equal(grade(calls), pass);
+  assert.isFalse(grade([]));
+  assert.isFalse(
+    grade([...calls, { tool: "vibeboss_rules_write", input: {}, failed: false, step: 1 }]),
   );
 });
 const browserCase = (id: string) =>

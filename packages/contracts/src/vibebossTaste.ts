@@ -87,9 +87,19 @@ export const GuideStart = Schema.Struct({
   projectId: Schema.optionalKey(ProjectId),
 });
 export const GuideStarted = Schema.Struct({ threadId: ThreadId });
+export const RulesDraftConfirm = Schema.Struct({
+  threadId: ThreadId,
+  draftId: Schema.String.check(Schema.isUUID(4)),
+});
 export const RulesHistory = Schema.Struct({
   version: Schema.String,
-  versions: Schema.Array(Schema.Struct({ id: Schema.String, at: Schema.String })),
+  versions: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      at: Schema.String,
+      append: Schema.optionalKey(Schema.Struct({ threadId: Schema.String, text: Schema.String })),
+    }),
+  ),
 });
 export const RulesRestore = Schema.Struct({ versionId: short(128), expectedVersion: short(128) });
 export const RulesSaved = Schema.Struct({

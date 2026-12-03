@@ -13,6 +13,8 @@ const SCALAR = [
   "reviewModel",
   "memoryApi",
   "memoryAutoTidy",
+  "personalMemoryWriteMode",
+  "leadRulesWriteMode",
 ] as const;
 type Scalar = (typeof SCALAR)[number];
 const AGENT = "perAgent:";

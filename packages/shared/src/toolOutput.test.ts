@@ -26,6 +26,23 @@ describe("compactDynamicToolOutput", () => {
     }
   });
 
+  it("recovers draft IDs and complete changes for providers that omit tool output", () => {
+    for (const name of ["vibeboss_rules_propose", "personal_memory_update"]) {
+      const change = {
+        draftId: "d",
+        changes: "+ Example",
+        ...(name.startsWith("personal") ? { status: "pending" } : {}),
+      };
+      expect(
+        compactT3McpToolOutput(name, {
+          structuredContent: { ...change, members: [], leadRules: "Other content" },
+        }),
+      ).toEqual(change);
+      expect(compactT3McpToolOutput(name, { isError: true, structuredContent: change })).toEqual({
+        isError: true,
+      });
+    }
+  });
   it("keeps a send_to_user message up to its limit, even in 3-byte characters", () => {
     const longest = "界".repeat(SEND_TO_USER_MAX_LENGTH);
     for (const sentMessage of ["Draft:\n\n> Hi Sam,", longest]) {

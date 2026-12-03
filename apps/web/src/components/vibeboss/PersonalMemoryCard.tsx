@@ -265,6 +265,18 @@ function RunButton(props: {
                 onCheckedChange={(memoryAutoTidy) => props.onSettingsChange({ memoryAutoTidy })}
               />
             </div>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="personal-memory-confirm">
+                <T>Confirm memory changes</T>
+              </Label>
+              <Switch
+                id="personal-memory-confirm"
+                checked={props.config.personalMemoryWriteMode === "manual"}
+                onCheckedChange={(manual) =>
+                  props.onSettingsChange({ personalMemoryWriteMode: manual ? "manual" : "auto" })
+                }
+              />
+            </div>
           </div>
         </PopoverPopup>
       </Popover>

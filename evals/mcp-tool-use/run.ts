@@ -73,6 +73,8 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
+import { ProjectMemoryToolkit } from "../../apps/server/src/mcp/toolkits/memory/tools.ts";
+import { TasteToolkit } from "../../apps/server/src/mcp/toolkits/taste/tools.ts";
 import { PersonalMemoryToolkit } from "../../apps/server/src/mcp/toolkits/personalMemory/tools.ts";
 import { PERSONAL_MEMORY_RULE } from "../../apps/server/src/vibeboss/VibeBoss.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
@@ -507,6 +509,8 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   AttachmentToolkit,
   ProjectToolkit,
   PersonalMemoryToolkit,
+  ProjectMemoryToolkit,
+  TasteToolkit,
   EnvironmentToolkit,
   ThemeToolkit,
   FeedbackToolkit,
