@@ -126,6 +126,8 @@ export function PersonalMemoryCard(props: {
         </div>
         {state.data?.lastError ? (
           <p className="text-destructive text-sm">{state.data.lastError}</p>
+        ) : state.data?.lastNotice ? (
+          <p className="text-muted-foreground text-sm">{state.data.lastNotice}</p>
         ) : null}
       </div>
     );
@@ -148,6 +150,8 @@ export function PersonalMemoryCard(props: {
           </span>
         ) : state.data?.lastError ? (
           <span className="truncate text-destructive">{state.data.lastError}</span>
+        ) : state.data?.lastNotice ? (
+          <span>{state.data.lastNotice}</span>
         ) : state.data?.lastTidyAt ? (
           <span>
             <T>

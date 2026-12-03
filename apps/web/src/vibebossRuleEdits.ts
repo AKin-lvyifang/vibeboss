@@ -28,27 +28,8 @@ export function applyRuleSuggestion(
   config: VibeBossConfig,
   suggestion: VibeBossRuleSuggestion,
 ): VibeBossConfig {
-  if (suggestion.kind === "shared") {
-    const cleaned = suggestion.removals.reduce(
-      (next, removal) =>
-        withText(
-          next,
-          removal.target,
-          editLines(
-            textOf(next, removal.target),
-            (line) => line.trim() === removal.line.trim(),
-            null,
-          ),
-        ),
-      config,
-    );
-    const shared = textOf(cleaned, "shared").trimEnd();
-    return withText(
-      cleaned,
-      "shared",
-      shared === "" ? suggestion.line : `${shared}\n${suggestion.line}`,
-    );
-  }
+  // Older servers can still return this suggestion. Leave the original declarations intact.
+  if (suggestion.kind === "shared") return config;
   return withText(
     config,
     suggestion.target,

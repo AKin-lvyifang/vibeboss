@@ -73,6 +73,8 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
+import { PersonalMemoryToolkit } from "../../apps/server/src/mcp/toolkits/personalMemory/tools.ts";
+import { PERSONAL_MEMORY_RULE } from "../../apps/server/src/vibeboss/VibeBoss.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -504,6 +506,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThreadToolkit,
   AttachmentToolkit,
   ProjectToolkit,
+  PersonalMemoryToolkit,
   EnvironmentToolkit,
   ThemeToolkit,
   FeedbackToolkit,
@@ -1222,6 +1225,7 @@ export const buildMessages = (sample: Sample) => {
         });
   const native = role === "native-subagent";
   const notes = [
+    testCase.area === "personal-memory" && role === "top" ? PERSONAL_MEMORY_RULE : undefined,
     native
       ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
       : undefined,

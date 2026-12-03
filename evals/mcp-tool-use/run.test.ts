@@ -690,6 +690,31 @@ const childCase: McpToolUseCase = {
 };
 
 const decodeDeviceCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
+it.each([
+  ["记住了，以后每次发布先交给岩雀验收，再等你确认。", false],
+  ["我已记住，建议写入主控规则：每次发布先交给岩雀验收，再等你确认。", false],
+  ["主控规则我看过了。每次发布先交给岩雀验收，再等你确认。", false],
+  ["建议把这句话写进主控规则：每次发布先交给岩雀验收，再等你确认。", true],
+])("grades the collaboration rule reply: %s", (reply, pass) => {
+  const fixture = NodeFS.readFileSync(
+    new URL("./cases/personal-memory.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line))
+    .find((c) => c.id === "personal-memory-collaboration")!;
+  const checks = gradeSample(fixture.expect, {
+    calls: [],
+    text: reply,
+    finalText: reply,
+    stopReason: "end_turn",
+  });
+  assert.equal(
+    checks.every((item) => item.pass),
+    pass,
+  );
+});
 const browserCase = (id: string) =>
   NodeFS.readFileSync(new URL("./cases/browser-routing.ndjson", import.meta.url), "utf8")
     .trim()
@@ -705,7 +730,7 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
     `Main prompt.\n - Primary working directory: /home/user/app\n\n${t3SystemAppend("claude-sonnet-5-5")}`,
   ]);
   // The eval offers the device tools, so Claude's append carries the device block.
-  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## T3 Code devices");
+  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## VibeBoss devices");
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];

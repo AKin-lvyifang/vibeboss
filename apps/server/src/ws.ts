@@ -2953,7 +2953,7 @@ export const layerWsRpc = (
                 sql,
                 cwd: config.stateDir,
               });
-              return yield* VibeBossPersonalMemory.start(input.mode, deps);
+              return yield* VibeBossPersonalMemory.start(input.mode, "user", deps);
             }),
           ),
         [WS_METHODS.vibebossTodayGetState]: () =>

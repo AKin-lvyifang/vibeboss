@@ -53,7 +53,7 @@ function namesAgentCli(line: string): boolean {
   return [...line.matchAll(/`([^`]+)`/g)].some((match) => agentCliInCommand(match[1]!) !== null);
 }
 
-/** Findings that need no model: CLI calls, copies of shared rules, and lines every agent repeats. */
+/** Findings that need no model: CLI calls, copies of personal memory. */
 export function checkRules(sections: ReadonlyArray<RuleSection>): ReadonlyArray<Suggestion> {
   const suggestions: Suggestion[] = [];
   const add = (suggestion: Omit<Suggestion, "id" | "source">) =>
@@ -98,30 +98,6 @@ export function checkRules(sections: ReadonlyArray<RuleSection>): ReadonlyArray<
     }
   }
 
-  if (agents.length >= 2) {
-    const [first, ...rest] = agents;
-    for (const line of linesOf(first!.text)) {
-      const key = normalized(line);
-      if (shared.has(key) || namesAgentCli(line)) continue;
-      const copies = rest.map((section) => ({
-        target: section.target,
-        line: linesOf(section.text).find((other) => normalized(other) === key),
-      }));
-      if (copies.every((copy) => copy.line !== undefined)) {
-        add({
-          kind: "shared",
-          target: "shared",
-          line,
-          reason: "每一家都写了这一句，挪进个人记忆只写一次。",
-          replacement: null,
-          removals: [
-            { target: first!.target, line },
-            ...copies.map((copy) => ({ target: copy.target, line: copy.line! })),
-          ],
-        });
-      }
-    }
-  }
   return suggestions;
 }
 
@@ -133,15 +109,14 @@ function reviewRulesPrompt(sections: ReadonlyArray<RuleSection>): string {
     )
     .join("\n\n");
   return [
-    "你在检查 VibeBoss 的多智能体协作规则。VibeBoss 里，主控只能用 delegate_task 工具派活给别的智能体，任务会显示成子会话。个人记忆写进每一家，主控规则只给主控，专属规则只给那一家。",
+    "你在检查 VibeBoss 的多智能体协作规则。VibeBoss 里，主控只能用 delegate_task 工具派活给别的智能体，任务会显示成子会话。个人记忆只描述用户本人，保留各家已有说明，不搬运到个人记忆。主控规则只给主控，专属规则只给那一家。",
     "找出这些问题：",
     "1. cli：让智能体用命令行或后台进程直接调用别的智能体（包括没写命令、只是换了说法的，比如“让 Antigravity 在后台独立出一版”），绕开了 delegate_task。",
     "2. duplicate：和个人记忆意思相同、只是措辞不同的专属规则（直接删掉专属里的这一句）。",
-    "   shared：几家专属规则里意思相同、但个人记忆里没有的，应合并成一句挪进个人记忆。这种写 kind=shared，line 写合并后放进个人记忆的那一句，copies 列出要从各家删掉的原句。",
     "3. conflict：互相矛盾的规则。",
     "4. outdated：明显过时或已不适用的写法。",
     "只报有把握的问题，不要改动正常规则。line 必须一字不差地复制原文中的完整一行。replacement 写改好后的这一行，删除就写 null。",
-    '把结果写成 JSON 数组放进 transcription 字段，不要别的文字：[{"target":"...","line":"...","kind":"cli|duplicate|conflict|outdated","reason":"一句话中文说明","replacement":"..." 或 null}]；shared 写成 {"kind":"shared","line":"合并后的一句","reason":"...","copies":[{"target":"...","line":"原句"}]}。没有问题就写 []。',
+    '把结果写成 JSON 数组放进 transcription 字段，不要别的文字：[{"target":"...","line":"...","kind":"cli|duplicate|conflict|outdated","reason":"一句话中文说明","replacement":"..." 或 null}]。没有问题就写 []。',
     "",
     body,
   ].join("\n");
@@ -177,35 +152,6 @@ export function parseModelReview(
   const found: Suggestion[] = [];
   for (const entry of raw) {
     if (entry === null || typeof entry !== "object") continue;
-    // A rule several agents share moves into the shared rules; every copy must be real.
-    if (Reflect.get(entry, "kind") === "shared") {
-      const line = Reflect.get(entry, "line");
-      const reason = Reflect.get(entry, "reason");
-      const copies = Reflect.get(entry, "copies");
-      if (typeof line !== "string" || typeof reason !== "string" || !Array.isArray(copies))
-        continue;
-      const removals = copies.flatMap((copy: unknown) => {
-        if (copy === null || typeof copy !== "object") return [];
-        const target = Reflect.get(copy, "target");
-        const original = quotedLine(sections, target, Reflect.get(copy, "line"));
-        return original === undefined ? [] : [{ target: target as string, line: original }];
-      });
-      if (removals.length < 2 || removals.length !== copies.length) continue;
-      if (removals.some((removal) => seen.has(`${removal.target}\0${removal.line.trim()}`)))
-        continue;
-      for (const removal of removals) seen.add(`${removal.target}\0${removal.line.trim()}`);
-      found.push({
-        id: `model:${found.length}`,
-        source: "model",
-        kind: "shared",
-        target: "shared",
-        line: line.trim(),
-        reason,
-        replacement: null,
-        removals,
-      });
-      continue;
-    }
     const target = Reflect.get(entry, "target");
     const line = Reflect.get(entry, "line");
     const kind = Reflect.get(entry, "kind");

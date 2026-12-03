@@ -45,9 +45,10 @@ const DISPATCH_RULE =
   "派活一律调用 delegate_task 工具，派出去的任务会在 VibeBoss 里显示成子会话，用户能看到谁在做什么。不要在命令行里直接运行 claude、codex、agy 等智能体，哪怕别的规则写了命令行用法。";
 
 // Only the lead may write personal memory; the tool refuses delegated members.
-const PERSONAL_MEMORY_RULE = [
+export const PERSONAL_MEMORY_RULE = [
   "## Personal memory",
-  "Applies only in VibeBoss, when you are the lead talking with the user directly. The first part of this file is the user's personal memory, shared by every agent. Keep it current with the personal_memory_update tool on your own, without asking first: when the user asks you to remember something about themselves or how they work, corrects you on the same thing again, or shows a lasting habit. Write short lines in the user's language and remove lines that are no longer true. Project facts belong in project memory, not here; never store secrets.",
+  "In VibeBoss, when you are the lead speaking directly with the user, use personal_memory_update without asking to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
+  "For general collaboration, delegation, authorization or verification rules, tell the user the wording you suggest for the lead rules. Put project-specific facts and procedures in project memory. Design preferences belong in taste memory; when it is off, leave them out of personal memory too.",
 ].join("\n\n");
 
 const WORKER_RULES = "## 被派活时\n\n收到主控派来的任务时，只做这件事，不再往下派。";

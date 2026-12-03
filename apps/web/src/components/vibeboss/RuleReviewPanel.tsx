@@ -23,25 +23,20 @@ export function RuleReviewPanel(props: {
 }) {
   const gt = useGT();
   const modelReviewing = props.modelStartedAt !== null;
-  const open = props.review.suggestions.filter((item) => !props.handled.has(item.id));
-  const kindLabel: Record<VibeBossRuleSuggestion["kind"], string> = {
+  const open = props.review.suggestions.filter(
+    (item) => item.kind !== "shared" && !props.handled.has(item.id),
+  );
+  const kindLabel: Partial<Record<VibeBossRuleSuggestion["kind"], string>> = {
     cli: gt`Calls an agent from the command line`,
     duplicate: gt`Repeats personal memory`,
-    shared: gt`Several agents repeat it`,
     conflict: gt`Conflicts with another rule`,
     outdated: gt`Out of date`,
     other: gt({ context: "kind of rules-check finding" })`Other`,
   };
   const action = (item: VibeBossRuleSuggestion) =>
-    item.kind === "shared"
-      ? gt`Move into personal memory`
-      : item.replacement === null
-        ? gt`Remove this line`
-        : gt({ context: "apply a suggested rewrite of a rule line" })`Change it`;
-  const where = (item: VibeBossRuleSuggestion) =>
-    item.kind === "shared"
-      ? gt`${{ agents: item.removals.map((removal) => props.labelOf(removal.target)).join("、") }} → Personal memory`
-      : props.labelOf(item.target);
+    item.replacement === null
+      ? gt`Remove this line`
+      : gt({ context: "apply a suggested rewrite of a rule line" })`Change it`;
 
   return (
     <section className="overflow-hidden rounded-xl border">
@@ -82,7 +77,7 @@ export function RuleReviewPanel(props: {
               >
                 {kindLabel[item.kind]}
               </Badge>
-              <span className="text-muted-foreground text-xs">{where(item)}</span>
+              <span className="text-muted-foreground text-xs">{props.labelOf(item.target)}</span>
               <span className="flex-1" />
               <Button size="sm" variant="outline" onClick={() => props.onAccept([item])}>
                 {action(item)}
@@ -93,14 +88,14 @@ export function RuleReviewPanel(props: {
             </div>
             <p
               className={
-                item.kind !== "shared" && item.replacement === null
+                item.replacement === null
                   ? "font-mono text-xs leading-5 line-through decoration-muted-foreground"
                   : "font-mono text-xs leading-5"
               }
             >
               {item.line}
             </p>
-            {item.kind !== "shared" && item.replacement !== null ? (
+            {item.replacement !== null ? (
               <p className="flex gap-1.5 font-mono text-xs leading-5">
                 <ArrowRightIcon className="mt-1 size-3 shrink-0 text-muted-foreground" />
                 <span>{item.replacement}</span>
