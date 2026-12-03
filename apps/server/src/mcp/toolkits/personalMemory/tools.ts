@@ -48,7 +48,7 @@ const PersonalMemoryUpdateTool = Tool.make("personal_memory_update", {
 
 const confirm = Tool.make("personal_memory_confirm", {
   ...base,
-  description: "Save a pending memory draft after the user confirms 就这样 <draftId>.",
+  description: "Pending drafts can only be saved by the user on the draft card.",
   parameters: Schema.Struct({ draftId: Schema.NonEmptyString }),
   success: saved,
 })

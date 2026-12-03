@@ -1,7 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
 import {
-  confirmationText,
   readChangeDraft,
   isMemorySaved,
   readRulesDraft,
@@ -46,7 +45,6 @@ it("decodes pending and saved memory from stored tool outputs for both clients",
   expect(isMemorySaved(output)).toBe(false);
   expect(isMemorySaved({ characters: 42 })).toBe(true);
   expect(isMemorySaved({ status: "saved", characters: 42 })).toBe(true);
-  expect(confirmationText("d")).toBe("就这样 d");
   expect(
     readChangeDraft("propose", { draftId: "legacy", members: [], leadRules: "Old format" }),
   ).toEqual({ draftId: "legacy", changes: "Old format" });

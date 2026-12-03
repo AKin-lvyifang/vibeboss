@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - stable per-thread identifiers.
 import * as NodeCrypto from "node:crypto";
 import { diffLines } from "diff";
-import { VibeBossMember, rulesDraftConfirmation } from "@t3tools/contracts";
+import { VibeBossMember } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -32,7 +32,6 @@ const Session = Schema.Struct({
     Schema.Struct({
       ...Proposal.fields,
       revision: Schema.optionalKey(Schema.String),
-      at: Schema.Number,
       appliedVersion: Schema.optionalKey(Schema.String),
       applying: Schema.optionalKey(Schema.Boolean),
     }),
@@ -40,7 +39,6 @@ const Session = Schema.Struct({
   memory: Schema.optionalKey(
     Schema.Struct({
       draftId: Schema.String,
-      at: Schema.Number,
       before: Schema.String,
       after: Schema.String,
       source: Schema.String,
@@ -85,32 +83,3 @@ export function roster(team: ReadonlyArray<VibeBossMember>) {
     )
     .join("\n");
 }
-export type Messages = ReadonlyArray<{
-  role: string;
-  createdBy?: string;
-  scheduledTaskId?: string | undefined;
-  senderThreadId?: string | undefined;
-  linkedSender?: unknown;
-  context?: { guest?: unknown } | undefined;
-  text: string;
-  createdAt: { epochMilliseconds: number };
-}>;
-
-export const confirmation = Effect.fn("RuleDrafts.confirmation")(function* (
-  messages: Messages,
-  id: string,
-  at: number,
-) {
-  const user = messages.findLast((m) => m.role === "user");
-  if (
-    !user ||
-    user.createdBy !== "user" ||
-    user.scheduledTaskId ||
-    user.senderThreadId ||
-    user.linkedSender ||
-    user.context?.guest ||
-    user.text.trim() !== rulesDraftConfirmation(id) ||
-    user.createdAt.epochMilliseconds <= at
-  )
-    return yield* Versions.error("请先展示草稿，再等用户确认这份草稿。");
-});

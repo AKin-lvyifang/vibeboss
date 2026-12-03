@@ -87,7 +87,10 @@ export const GuideStart = Schema.Struct({
   projectId: Schema.optionalKey(ProjectId),
 });
 export const GuideStarted = Schema.Struct({ threadId: ThreadId });
-export const rulesDraftConfirmation = (draftId: string) => "就这样 " + draftId;
+export const RulesDraftConfirm = Schema.Struct({
+  threadId: ThreadId,
+  draftId: Schema.String.check(Schema.isUUID(4)),
+});
 export const RulesHistory = Schema.Struct({
   version: Schema.String,
   versions: Schema.Array(

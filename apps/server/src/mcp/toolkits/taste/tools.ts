@@ -60,7 +60,7 @@ const propose = Tool.make("vibeboss_rules_propose", {
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const write = Tool.make("vibeboss_rules_write", {
   ...base,
-  description: "Apply only after the user replies 就这样 <draftId> to that draft.",
+  description: "Pending drafts can only be saved by the user on the draft card.",
   parameters: Schema.Struct({ draftId: Schema.NonEmptyString }),
   success: RulesSaved,
 })
@@ -97,7 +97,7 @@ const history = Tool.make("vibeboss_rules_history", {
 const restore = Tool.make("vibeboss_rules_restore", {
   ...base,
   description:
-    "On request, show the previous rules as a draft. Read rules and history first. Confirm via vibeboss_rules_write.",
+    "On request, show the previous rules as a draft. Read rules and history first. Ask the user to confirm on the card.",
   parameters: RulesRestore,
   success: Proposed,
 })

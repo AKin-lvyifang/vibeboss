@@ -40,6 +40,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "vibeboss:rules.history",
       tag: WS_METHODS.vibebossRulesHistory,
     }),
+    confirmDraft: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.confirmDraft",
+      tag: WS_METHODS.vibebossRulesConfirmDraft,
+    }),
     rulesRestore: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:rules.restore",
       tag: WS_METHODS.vibebossRulesRestore,

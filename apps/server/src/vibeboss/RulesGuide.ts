@@ -146,7 +146,7 @@ const stageDraft = Effect.fn("RulesGuide.stageDraft")(function* (
   yield* Drafts.save(id, {
     baseVersion,
     rulesRevision: revision,
-    draft: { ...proposed, revision, at: (yield* DateTime.now).epochMilliseconds },
+    draft: { ...proposed, revision },
   });
   return proposed;
 });
@@ -179,16 +179,14 @@ const apply = Effect.fn("RulesGuide.apply")(function* (
   const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
   return { version: Versions.version(next), pendingFiles };
 });
-export const write = Effect.fn("RulesGuide.write")(function* (
+export const confirm = Effect.fn("RulesGuide.confirm")(function* (
   id: string,
   draftId: string,
-  messages: Drafts.Messages,
   providers: ReadonlyArray<ServerProvider>,
 ) {
   const saved = (yield* Drafts.read(id)).draft;
   if (!saved || saved.draftId !== draftId)
     return yield* Versions.error("请使用本会话最新展示的草稿。");
-  yield* Drafts.confirmation(messages, draftId, saved.at);
   const cfg = yield* Rules.readConfig();
   const revision = (yield* Rules.readDraftRevisions).rules;
   if (

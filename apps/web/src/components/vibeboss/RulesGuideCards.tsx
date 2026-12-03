@@ -1,4 +1,6 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, RulesSaved, ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, T, useGT, useLocale } from "gt-react";
 import { CheckIcon, ScanSearchIcon } from "lucide-react";
@@ -11,7 +13,6 @@ import { vibeBossEnvironment } from "../../state/vibeboss";
 import { setRulesPage } from "../../vibebossRuleReviewStore";
 import { PersonalMemoryEntryLink } from "./PersonalMemoryEntryLink";
 import {
-  confirmationText,
   readChangeDraft,
   isMemorySaved,
   readRulesDraft,
@@ -104,7 +105,7 @@ function RulesDetectedLine(props: {
   );
 }
 
-/** The team and lead rules the guide proposes; the user answers in the chat to apply it. */
+/** The team and lead rules stored by older versions of the guide. */
 function RulesDraftCard(props: {
   readonly members: ReadonlyArray<{
     readonly id: string;
@@ -232,41 +233,51 @@ function ChangeDraftCard(props: {
   draftId: string;
   changes: string;
   memory: boolean;
-  send: ((text: string) => Promise<void>) | undefined;
+  threadId: ThreadId;
+  environmentId: EnvironmentId;
+  canOperate: boolean;
 }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const reply = confirmationText(props.draftId);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<typeof RulesSaved.Type | null>();
+  const confirm = useAtomCommand(vibeBossEnvironment.confirmDraft);
+  const permitted = useAtomValue(
+    vibeBossEnvironment.confirmDraft.permissionAtom(props.environmentId),
+  );
   return (
     <div className="space-y-2 rounded-xl border bg-card px-3 py-2 text-sm">
       <strong>{props.memory ? <T>Personal memory draft</T> : <T>Lead rules draft</T>}</strong>
       <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">
         {props.changes || <T>No changes</T>}
       </pre>
-      {props.send && (
+      {saved === null && <T>Personal memory saved</T>}
+      {saved && (
+        <RulesWrittenReceipt environmentId={props.environmentId} {...saved} append={false} />
+      )}
+      {props.canOperate && permitted && saved === undefined && (
         <Button
           size="sm"
           variant="outline"
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            setError(false);
-            try {
-              await props.send?.(reply);
-            } catch {
-              setError(true);
-              setBusy(false);
+            setError(null);
+            const result = await confirm({
+              environmentId: props.environmentId,
+              input: { threadId: props.threadId, draftId: props.draftId },
+            });
+            if (result._tag === "Success") setSaved(result.value);
+            else {
+              const failure = squashAtomCommandFailure(result);
+              setError(failure instanceof Error ? failure.message : "");
             }
+            setBusy(false);
           }}
         >
           <T>Confirm draft</T>
         </Button>
       )}
-      {error && (
-        <p role="alert">
-          <T>Could not send confirmation</T>
-        </p>
-      )}
+      {error !== null && <p role="alert">{error || <T>Could not send confirmation</T>}</p>}
     </div>
   );
 }
@@ -297,11 +308,10 @@ export function RulesGuideTimelineRow({
       <ChangeDraftCard
         {...change}
         memory={row.tool === "memory"}
-        send={
-          ctx.canOperateThread && ctx.threadRef?.threadId === row.sourceThreadId
-            ? ctx.onSendAppMessage
-            : undefined
-        }
+        key={change.draftId}
+        threadId={row.sourceThreadId}
+        environmentId={environmentId}
+        canOperate={ctx.canOperateThread && ctx.threadRef?.threadId === row.sourceThreadId}
       />
     );
   if (row.tool === "memory")

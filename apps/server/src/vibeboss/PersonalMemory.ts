@@ -515,7 +515,6 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
         source: change.source,
         status: "pending",
         epoch: (yield* VibeBoss.readDraftRevisions).memory,
-        at: (yield* DateTime.now).epochMilliseconds,
       },
     });
     return { status: "pending" as const, draftId, changes: Drafts.textChanges(before, next) };
@@ -527,14 +526,12 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
 export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
   threadId: string,
   draftId: string,
-  messages: Drafts.Messages,
   providers: ReadonlyArray<ServerProvider>,
 ) {
   const session = yield* Drafts.read(threadId),
     saved = session.memory;
   if (!saved || saved.draftId !== draftId)
     return yield* new VibeBossError({ detail: "请使用本会话最新展示的个人记忆草稿。" });
-  yield* Drafts.confirmation(messages, draftId, saved.at);
   const cfg = yield* VibeBoss.readConfig(),
     current = cfg.sharedRules ?? "";
   const revision = (yield* VibeBoss.readDraftRevisions).memory;

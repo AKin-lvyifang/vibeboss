@@ -1,7 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as PersonalMemory from "../../../vibeboss/PersonalMemory.ts";
 import { ruleLead } from "../ruleLead.ts";
@@ -23,18 +22,7 @@ export const layer = McpToolAccess.toLayer(PersonalMemoryToolkit, {
       ).pipe(Effect.mapError((error) => refuse(error.detail)));
     }),
   ),
-  personal_memory_confirm: McpToolAccess.actsAsCaller(({ draftId }) =>
-    Effect.gen(function* () {
-      const shell = yield* ruleLead;
-      const projection = yield* (yield* ThreadManagementService.ThreadManagementService)
-        .getThreadProjection(shell.id)
-        .pipe(Effect.mapError(() => refuse("Conversation unavailable.")));
-      return yield* PersonalMemory.confirm(
-        shell.id,
-        draftId,
-        projection.messages,
-        yield* (yield* ProviderRegistry.ProviderRegistry).getProviders,
-      ).pipe(Effect.mapError((error) => refuse(error.detail)));
-    }),
+  personal_memory_confirm: McpToolAccess.actsAsCaller(() =>
+    ruleLead.pipe(Effect.andThen(refuse("等待用户在草稿卡片上确认。"))),
   ),
 });

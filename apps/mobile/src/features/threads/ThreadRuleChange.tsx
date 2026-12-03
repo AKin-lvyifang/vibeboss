@@ -1,6 +1,7 @@
-import { CommandId, MessageId, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
-  confirmationText,
   readChangeDraft,
   isMemorySaved,
   readRulesWritten,
@@ -12,11 +13,11 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { uuidv4 } from "../../lib/uuid";
 import type { ThreadFeedEntry } from "../../lib/threadActivity";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
-import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { vibeBossEnvironment } from "../../state/vibeboss";
+import { useAtomCommand } from "../../state/use-atom-command";
 
 export function ThreadRuleChange({
   entry,
@@ -33,7 +34,10 @@ export function ThreadRuleChange({
       input: { threadId: entry.sourceThreadId, itemId: entry.itemId, revision: entry.revision },
     }),
   );
-  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const confirm = useAtomCommand(vibeBossEnvironment.confirmDraft);
+  const permitted = useAtomValue(vibeBossEnvironment.confirmDraft.permissionAtom(environmentId));
   const gt = useGT();
   const item = detail.data?.item;
   if (item?.type !== "dynamic_tool") return null;
@@ -65,27 +69,30 @@ export function ThreadRuleChange({
         {entry.tool === "memory" ? <T>Personal memory draft</T> : <T>Lead rules draft</T>}
       </Text>
       <Text selectable>{draft.changes || <T>No changes</T>}</Text>
-      {entry.sourceThreadId === threadId && (
+      {saved === draft.draftId && (
+        <Text>
+          {entry.tool === "memory" ? <T>Personal memory saved</T> : <T>Lead rules saved</T>}
+        </Text>
+      )}
+      {entry.sourceThreadId === threadId && permitted && saved !== draft.draftId && (
         <Button
           label={gt`Confirm draft`}
           size="compact"
-          disabled={sent}
+          disabled={busy}
           onPress={async () => {
-            setSent(true);
-            try {
-              await enqueueThreadOutboxMessage({
-                environmentId,
-                threadId,
-                messageId: MessageId.make(uuidv4()),
-                commandId: CommandId.make(uuidv4()),
-                text: confirmationText(draft.draftId),
-                attachments: [],
-                dispatchMode: "queue",
-                createdAt: new Date().toISOString(),
-              });
-            } catch {
-              setSent(false);
-              Dialog.alert(gt`Could not send confirmation`);
+            setBusy(true);
+            const result = await confirm({
+              environmentId,
+              input: { threadId, draftId: draft.draftId },
+            });
+            setBusy(false);
+            if (result._tag === "Success") setSaved(draft.draftId);
+            else {
+              const cause = squashAtomCommandFailure(result);
+              Dialog.alert(
+                gt`Could not send confirmation`,
+                cause instanceof Error ? cause.message : undefined,
+              );
             }
           }}
         />

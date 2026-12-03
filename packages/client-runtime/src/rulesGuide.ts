@@ -105,4 +105,3 @@ export function readChangeDraft(tool: RulesGuideTool, output: unknown) {
 export function isMemorySaved(output: unknown) {
   return Option.isSome(memorySaved(resultData(output)));
 }
-export { rulesDraftConfirmation as confirmationText } from "@t3tools/contracts";

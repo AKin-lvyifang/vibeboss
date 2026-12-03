@@ -59,17 +59,8 @@ export const layer = Access.toLayer(TasteToolkit, {
       return yield* Guide.propose((yield* ruleLead).id, i);
     }).pipe(Effect.mapError(translate)),
   ),
-  vibeboss_rules_write: Access.actsAsCaller(({ draftId }) =>
-    Effect.gen(function* () {
-      const shell = yield* ruleLead,
-        p = yield* (yield* Threads.ThreadManagementService).getThreadProjection(shell.id);
-      return yield* Guide.write(
-        shell.id,
-        draftId,
-        p.messages,
-        yield* (yield* Providers.ProviderRegistry).getProviders,
-      );
-    }).pipe(Effect.mapError(translate)),
+  vibeboss_rules_write: Access.actsAsCaller(() =>
+    ruleLead.pipe(Effect.andThen(failure("等待用户在草稿卡片上确认。"))),
   ),
   vibeboss_rules_history: Access.readsAsCaller(() =>
     Effect.gen(function* () {

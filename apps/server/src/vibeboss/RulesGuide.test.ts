@@ -18,6 +18,9 @@ import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Access from "../mcp/McpToolAccess.ts";
 import * as TasteHandlers from "../mcp/toolkits/taste/handlers.ts";
 import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
+import { PersonalMemoryToolkit } from "../mcp/toolkits/personalMemory/tools.ts";
+import * as PersonalHandlers from "../mcp/toolkits/personalMemory/handlers.ts";
+import { confirmRuleDraft } from "./ConfirmRuleDraft.ts";
 import { ruleLead } from "../mcp/toolkits/ruleLead.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
@@ -73,33 +76,14 @@ it.effect(
           baseVersion: Versions.version(initial),
           ...Versions.fields(next),
         });
-        const confirmation = {
-          role: "user",
-          createdBy: "user",
-          text: "就这样 " + latest.draftId,
-          createdAt: { epochMilliseconds: 20 },
-        };
-        for (const messages of [
-          [{ ...confirmation, text: "我还要改" }],
-          [{ ...confirmation, createdAt: { epochMilliseconds: 0 } }],
-          [{ ...confirmation, context: { guest: { name: "Guest" } } }],
-          [{ ...confirmation, createdBy: "agent" }],
-          [{ ...confirmation, scheduledTaskId: "scheduled" }],
-        ]) {
-          expect(
-            (yield* Effect.result(Guide.write(id, latest.draftId, messages, providers)))._tag,
-          ).toBe("Failure");
-        }
         expect((yield* Rules.readConfig()).leadRules).toBe(initial.leadRules);
+        expect((yield* Effect.result(Guide.confirm(id, old.draftId, providers)))._tag).toBe(
+          "Failure",
+        );
         expect(
-          (yield* Effect.result(Guide.write(id, old.draftId, [confirmation], providers)))._tag,
+          (yield* Effect.result(Guide.confirm(id + "other", latest.draftId, providers)))._tag,
         ).toBe("Failure");
-        expect(
-          (yield* Effect.result(
-            Guide.write(id + "other", latest.draftId, [confirmation], providers),
-          ))._tag,
-        ).toBe("Failure");
-        const wrote = yield* Guide.write(id, latest.draftId, [confirmation], providers);
+        const wrote = yield* Guide.confirm(id, latest.draftId, providers);
         expect(wrote.pendingFiles).toEqual([]);
         yield* Rules.persistConfig({ ...next, sharedRules: "Later edit" });
         yield* Workflow.saveGenerated(paths.dir, next, graph);
@@ -173,23 +157,7 @@ it.effect("rejects interleaved page saves, then changes only the re-read fields"
         [],
       );
       expect(saved.configVersion).not.toBe(second.configVersion);
-      expect(
-        (yield* Effect.result(
-          Guide.write(
-            id,
-            oldDraft.draftId,
-            [
-              {
-                role: "user",
-                createdBy: "user",
-                text: "就这样 " + oldDraft.draftId,
-                createdAt: { epochMilliseconds: 100 },
-              },
-            ],
-            [],
-          ),
-        ))._tag,
-      ).toBe("Failure");
+      expect((yield* Effect.result(Guide.confirm(id, oldDraft.draftId, [])))._tag).toBe("Failure");
       const stale = yield* Effect.result(
         Personal.saveUserConfig(
           { expectedVersion: second.configVersion, patch: { sharedRules: "New memory" } },
@@ -356,12 +324,6 @@ it.effect("draws the latest saved rules even when a stale page asks first", () =
 const decodeAppend = Schema.decodeUnknownOption(
   Schema.toCodecJson(TasteToolkit.tools.vibeboss_rules_append.parametersSchema),
 );
-const reply = (id: string) => ({
-  role: "user",
-  createdBy: "user",
-  text: "就这样 " + id,
-  createdAt: { epochMilliseconds: 100 },
-});
 const writer = { author: "agent" as const, source: "Example", threadId: "ordinary" };
 const team = [
   {
@@ -398,10 +360,7 @@ it.effect(
         });
         expect(draft.changes).toContain("speed=fast");
         expect((yield* Rules.readConfig()).members).toEqual([]);
-        expect((yield* Effect.result(Guide.write("ordinary", draft.draftId, [], [])))._tag).toBe(
-          "Failure",
-        );
-        yield* Guide.write("ordinary", draft.draftId, [reply(draft.draftId)], []);
+        yield* Guide.confirm("ordinary", draft.draftId, []);
         expect((yield* Rules.readConfig()).members).toEqual(team);
       }),
     ),
@@ -471,7 +430,7 @@ it.effect(
         const proposal = yield* Guide.propose("ordinary", { leadRules: "Edited" });
         expect(proposal.members).toEqual(team);
         expect(proposal.changes).toContain("- Old rules");
-        yield* Guide.write("ordinary", proposal.draftId, [reply(proposal.draftId)], []);
+        yield* Guide.confirm("ordinary", proposal.draftId, []);
         expect((yield* Rules.readConfig()).members).toEqual(team);
         yield* Guide.read("ordinary");
         const diff = yield* Guide.propose("ordinary", {
@@ -488,10 +447,9 @@ it.effect(
         ])
           expect(diff.changes).toContain(value);
         yield* Rules.persistConfig({ ...current, leadRules: "Latest", leadRulesWriteMode: "auto" });
-        expect(
-          (yield* Effect.result(Guide.write("ordinary", diff.draftId, [reply(diff.draftId)], [])))
-            ._tag,
-        ).toBe("Failure");
+        expect((yield* Effect.result(Guide.confirm("ordinary", diff.draftId, [])))._tag).toBe(
+          "Failure",
+        );
         for (const extra of [{ members: [] }, { leadRules: "replacement" }, { remove: "Latest" }]) {
           const input = { text: "Addition", ...extra };
           expect(decodeAppend(input)._tag).toBe("None");
@@ -515,7 +473,7 @@ it.effect(
     ),
 );
 it.effect(
-  "only applies the latest personal draft on its owner's ID-bound reply and logs concurrent retries once",
+  "only applies the latest personal draft on its ID-bound confirmation and logs concurrent retries once",
   () =>
     inPreview(
       Effect.gen(function* () {
@@ -531,36 +489,17 @@ it.effect(
         expect((yield* Personal.getState()).log).toEqual([]);
         const rules = yield* Guide.propose(writer.threadId, { leadRules: "Revised" });
         expect(
-          (yield* Effect.result(
-            Personal.confirm(writer.threadId, pending.draftId, [reply(pending.draftId)], []),
-          ))._tag,
+          (yield* Effect.result(Personal.confirm(writer.threadId, pending.draftId, [])))._tag,
         ).toBe("Failure");
         const latest = yield* propose();
         if (latest.status !== "pending") throw new Error("expected pending");
-        expect(
-          (yield* Effect.result(
-            Guide.write(writer.threadId, rules.draftId, [reply(rules.draftId)], []),
-          ))._tag,
-        ).toBe("Failure");
-        const user = reply(latest.draftId);
-        for (const msg of [
-          { ...user, text: "就这样" },
-          reply(pending.draftId),
-          { ...user, context: { guest: {} } },
-          { ...user, senderThreadId: "sender" },
-          { ...user, scheduledTaskId: "scheduled" },
-          { ...user, linkedSender: {} },
-          { ...user, createdBy: "agent" },
-        ]) {
-          expect(
-            (yield* Effect.result(Personal.confirm(writer.threadId, latest.draftId, [msg], [])))
-              ._tag,
-          ).toBe("Failure");
-        }
-        expect(
-          (yield* Effect.result(Personal.confirm("other", latest.draftId, [user], [])))._tag,
-        ).toBe("Failure");
-        const apply = Personal.confirm(writer.threadId, latest.draftId, [user], []);
+        expect((yield* Effect.result(Guide.confirm(writer.threadId, rules.draftId, [])))._tag).toBe(
+          "Failure",
+        );
+        expect((yield* Effect.result(Personal.confirm("other", latest.draftId, [])))._tag).toBe(
+          "Failure",
+        );
+        const apply = Personal.confirm(writer.threadId, latest.draftId, []);
         const results = yield* Effect.all([apply, apply], { concurrency: "unbounded" });
         expect(results[0]).toEqual(results[1]);
         expect((yield* Personal.getState()).log).toHaveLength(1);
@@ -576,12 +515,7 @@ it.effect(
         yield* Rules.persistConfig({ ...initial, personalMemoryWriteMode: "manual" });
         const pending = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
         if (pending.status !== "pending") throw new Error("expected pending");
-        const apply = Personal.confirm(
-          writer.threadId,
-          pending.draftId,
-          [reply(pending.draftId)],
-          [],
-        );
+        const apply = Personal.confirm(writer.threadId, pending.draftId, []);
         yield* Rules.persistConfig({
           ...initial,
           sharedRules: "Newer",
@@ -597,9 +531,7 @@ it.effect(
             [],
           );
           expect(
-            (yield* Effect.result(
-              Personal.confirm(writer.threadId, second.draftId, [reply(second.draftId)], []),
-            ))._tag,
+            (yield* Effect.result(Personal.confirm(writer.threadId, second.draftId, [])))._tag,
           ).toBe("Failure");
         }
         expect((yield* Rules.readConfig()).sharedRules).toBe("Newer");
@@ -653,6 +585,41 @@ it.effect(
             .handle("vibeboss_rules_read", {})
             .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(deps));
           if (provider === "codex") {
+            const original = {
+              ...initial,
+              personalMemoryWriteMode: "manual" as const,
+              leadRules: "春".repeat(50000),
+            };
+            yield* Rules.persistConfig(original);
+            yield* Guide.read(id);
+            const draft = yield* Guide.propose(id, { leadRules: "秋".repeat(50000) });
+            expect(new TextEncoder().encode(draft.changes).length).toBeGreaterThan(256 * 1024);
+            const write = yield* toolkit
+              .handle("vibeboss_rules_write", { draftId: draft.draftId })
+              .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(deps));
+            expect(write.at(-1)?.result).toMatchObject({
+              code: "invalid_request",
+              message: expect.stringContaining("卡片"),
+            });
+            expect(yield* Rules.readConfig()).toEqual(original);
+            const memory = yield* Personal.update(
+              { add: ["Likes birds"] },
+              { ...writer, threadId: id },
+              [],
+            );
+            if (memory.status !== "pending") throw new Error("expected draft");
+            const memoryToolkit = yield* PersonalMemoryToolkit.pipe(
+              Effect.provide(Access.HandlersLayer.layer(PersonalHandlers.layer)),
+            );
+            const attempt = yield* memoryToolkit
+              .handle("personal_memory_confirm", { draftId: memory.draftId })
+              .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(deps));
+            expect(attempt.at(-1)?.result).toMatchObject({
+              code: "invalid_request",
+              message: expect.stringContaining("卡片"),
+            });
+            expect(yield* Rules.readConfig()).toEqual(original);
+            expect((yield* Personal.getState()).log).toEqual([]);
             const result = read.at(-1)?.result;
             expect(result).toMatchObject({ leadRulesWriteMode: "manual" });
             if (id === "ordinary") expect(result).not.toHaveProperty("instructions");
@@ -686,10 +653,9 @@ it.effect("never revives drafts when the lead mode, rules or personal memory cha
         const draft = yield* Guide.propose("ordinary", { leadRules: "", members: [] });
         yield* Rules.persistConfig({ ...cfg, ...patch });
         yield* Rules.persistConfig(cfg);
-        expect(
-          (yield* Effect.result(Guide.write("ordinary", draft.draftId, [reply(draft.draftId)], [])))
-            ._tag,
-        ).toBe("Failure");
+        expect((yield* Effect.result(Guide.confirm("ordinary", draft.draftId, [])))._tag).toBe(
+          "Failure",
+        );
         expect(yield* Rules.readConfig()).toEqual(cfg);
       }
       const memory = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
@@ -697,11 +663,79 @@ it.effect("never revives drafts when the lead mode, rules or personal memory cha
       yield* Rules.persistConfig({ ...cfg, sharedRules: "Temporary" });
       yield* Rules.persistConfig(cfg);
       expect(
-        (yield* Effect.result(
-          Personal.confirm(writer.threadId, memory.draftId, [reply(memory.draftId)], []),
-        ))._tag,
+        (yield* Effect.result(Personal.confirm(writer.threadId, memory.draftId, [])))._tag,
       ).toBe("Failure");
       expect((yield* Personal.getState()).log).toEqual([]);
     }),
   ),
+);
+
+it.effect(
+  "card confirmation sends system receipts for both outcomes and writes once on concurrent clicks",
+  () =>
+    inPreview(
+      Effect.gen(function* () {
+        const threadId = ThreadId.make(writer.threadId);
+        const receipts: Threads.ThreadManagementSendInput[] = [];
+        const deps = Layer.mock(Threads.ThreadManagementService)({
+          getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
+          sendToThread: (input) =>
+            Effect.sync(() => receipts.push(input)).pipe(Effect.as({} as never)),
+        });
+        yield* Rules.persistConfig({ ...initial, personalMemoryWriteMode: "manual" });
+        yield* Guide.read(threadId);
+        const rules = yield* Guide.propose(threadId, { leadRules: "Revised" });
+        const memory = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
+        if (memory.status !== "pending") throw new Error("expected draft");
+        const delegated = Layer.mock(Threads.ThreadManagementService)({
+          getThreadShell: (id) =>
+            Effect.succeed({
+              ...liveThreadShell(id),
+              lineage: {
+                rootThreadId: ThreadId.make("parent"),
+                parentThreadId: ThreadId.make("parent"),
+                relationshipToParent: "subagent",
+              },
+            }),
+        });
+        expect(
+          yield* confirmRuleDraft({ threadId, draftId: memory.draftId }, []).pipe(
+            Effect.provide(delegated),
+            Effect.flip,
+          ),
+        ).toMatchObject({ detail: expect.stringContaining("主控会话") });
+        expect((yield* Personal.getState()).log).toEqual([]);
+        const click = (draftId: string) =>
+          confirmRuleDraft({ threadId, draftId }, []).pipe(Effect.provide(deps));
+        expect((yield* Effect.result(click(rules.draftId)))._tag).toBe("Failure");
+        expect(receipts[0]).toMatchObject({
+          threadId,
+          createdBy: "system",
+          text: expect.stringContaining("确认未完成"),
+        });
+        const apply = click(memory.draftId);
+        yield* Effect.all([apply, apply], { concurrency: "unbounded" });
+        expect((yield* Personal.getState()).log).toHaveLength(1);
+        expect(receipts[1]).toMatchObject({
+          threadId,
+          createdBy: "system",
+          text: expect.stringContaining("个人记忆已保存"),
+        });
+        expect(receipts[2]).toEqual(receipts[1]);
+        yield* Guide.read(threadId);
+        const latest = yield* Guide.propose(threadId, { leadRules: "Revised" });
+        const history = () =>
+          Effect.gen(function* () {
+            return yield* Versions.history(
+              (yield* Rules.resolvePaths).dir,
+              yield* Rules.readConfig(),
+            );
+          });
+        const before = (yield* history()).versions.length;
+        const saveRules = click(latest.draftId);
+        yield* Effect.all([saveRules, saveRules], { concurrency: "unbounded" });
+        expect((yield* history()).versions).toHaveLength(before + 1);
+        expect(receipts.at(-1)?.text).toContain("主控规则已保存");
+      }),
+    ),
 );
