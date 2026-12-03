@@ -206,6 +206,33 @@ it("allows a user to clean up a long profile while keeping the daily shrink guar
   assert.isObject(PersonalMemory.parseMergeAnswer(clean, old, ["- Keep my hand edits."], "user"));
 });
 
+it("preserves the exact wording of a handwritten dislike", () => {
+  const protectedLine = "- 阿榆不喜欢在周六去公园观鸟";
+  for (const trigger of ["user", "daily"] as const) {
+    const changed = "# 关于我\n- 阿榆喜欢在周六去公园观鸟";
+    assert.deepStrictEqual(
+      PersonalMemory.parseMergeAnswer(changed, protectedLine, [protectedLine], trigger),
+      {
+        error: "整理结果丢了你手写的内容：" + protectedLine,
+      },
+    );
+    const same = "# 关于我\n* 阿榆不喜欢在周六去公园观鸟";
+    assert.strictEqual(
+      PersonalMemory.parseMergeAnswer(same, protectedLine, [protectedLine], trigger),
+      same + "\n",
+    );
+  }
+});
+
+it("keeps the end of a declaration within the category budget when another agent has no rules", () => {
+  const claude = "甲".repeat(2500) + "昵称是阿榆";
+  const text = PersonalMemory.exclusions(
+    { leadRules: "", members: [], perAgent: { Claude: claude, Codex: "" } },
+    [],
+  );
+  assert.include(text, claude);
+});
+
 it("reserves space for all four exclusion sources, including member settings and later agents", () => {
   const member = {
     id: "dispatch",

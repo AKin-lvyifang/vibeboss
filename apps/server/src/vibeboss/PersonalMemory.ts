@@ -39,7 +39,6 @@ const BATCH_CHARS = 30000;
 const MESSAGE_CHARS = 1200;
 /** Longer messages are pasted documents or logs, not the user talking. */
 const MESSAGE_SKIP_OVER = 6000;
-const KEPT_SIMILARITY = 0.6;
 const TIDY_HOURS = 24;
 const TIDY_MIN_CONVERSATIONS = 3;
 
@@ -68,26 +67,6 @@ export function diffLines(
     added: next.map((line) => line.trim()).filter((line) => !oldSet.has(line)),
     removed: old.map((line) => line.trim()).filter((line) => !nextSet.has(line)),
   };
-}
-
-function bigrams(text: string): Map<string, number> {
-  const grams = new Map<string, number>();
-  for (let i = 0; i < text.length - 1; i += 1) {
-    const gram = text.slice(i, i + 2);
-    grams.set(gram, (grams.get(gram) ?? 0) + 1);
-  }
-  return grams;
-}
-
-/** Dice coefficient over character pairs: 1 for the same text, near 0 for unrelated text. */
-function similarity(left: string, right: string): number {
-  if (left === right) return 1;
-  if (left.length < 2 || right.length < 2) return 0;
-  const a = bigrams(left);
-  const b = bigrams(right);
-  let shared = 0;
-  for (const [gram, count] of a) shared += Math.min(count, b.get(gram) ?? 0);
-  return (2 * shared) / (left.length - 1 + right.length - 1);
 }
 
 const bullet = (line: string) => {
@@ -258,8 +237,10 @@ export function exclusions(
   config: Pick<VibeBossConfig, "leadRules" | "members" | "perAgent">,
   taste: ReadonlyArray<Pick<TasteEntry, "title" | "avoid" | "want">>,
 ): string {
-  const declarations = Object.entries(config.perAgent);
-  const perTarget = Math.floor(4800 / Math.max(1, declarations.length));
+  const declarations = Object.entries(config.perAgent)
+    .filter(([, rules]) => rules.trim() !== "")
+    .map(([target, rules]) => target + ": " + rules);
+  const allRules = declarations.join("\n");
   return [
     ["Lead rules", config.leadRules.slice(0, 3000)],
     [
@@ -271,10 +252,12 @@ export function exclusions(
     ],
     [
       "Agent declarations",
-      declarations
-        .map(([target, rules]) => (target + ": " + rules).slice(0, perTarget))
-        .join("\n")
-        .slice(0, 4800),
+      allRules.length <= 4800
+        ? allRules
+        : declarations
+            .map((rule) => rule.slice(0, Math.floor(4800 / declarations.length)))
+            .join("\n")
+            .slice(0, 4800),
     ],
     [
       "Design preferences",
@@ -303,7 +286,7 @@ export function mergePrompt(input: {
     PERSON_SCOPE,
     "The conversation observations and the current profile are the only evidence. Record explicit lasting facts even if stated once. Keep current personal facts unless contradicted by newer observations.",
     "The exclusion list is for comparison only. Omit facts already covered there, including paraphrases. Never use it as evidence for a new fact or write a rule as a personal preference.",
-    "Exception: preserve the meaning of every protected line the user wrote by hand, even if out of scope or already written elsewhere.",
+    "Copy each protected handwritten line verbatim, even if out of scope or already written elsewhere. Do not reword it or combine it with another line.",
     "For the content of your answer string, write one short descriptive bullet per fact in Markdown under a level-1 heading. Avoid empty sections, instructions to agents, fences and commentary.",
     `If there are no qualifying facts or protected lines, use exactly ${NO_FACTS} as the answer string. Stay under ${SOFT_LIMIT} characters.`,
     "",
@@ -344,14 +327,8 @@ export function parseMergeAnswer(
   ) {
     return { error: "整理结果比原来短太多，没有写入" };
   }
-  const kept = doc
-    .split("\n")
-    .map(normalize)
-    .filter((line) => line !== "");
-  const lost = protectedLines.filter((line) => {
-    const target = normalize(line);
-    return !kept.some((candidate) => similarity(target, candidate) >= KEPT_SIMILARITY);
-  });
+  const kept = new Set(doc.split("\n").map(normalize));
+  const lost = protectedLines.filter((line) => !kept.has(normalize(line)));
   if (lost.length > 0)
     return { error: `整理结果丢了你手写的内容：${lost.slice(0, 2).join(" / ")}` };
   return `${doc.trim()}\n`;
@@ -577,7 +554,7 @@ const newConversationCount = Effect.fn("PersonalMemory.newConversationCount")(fu
   ).size;
 });
 
-/** Lines the user typed by hand since the last tidy; the model must keep their meaning. */
+/** Lines the user typed by hand since the last tidy; the model must copy them verbatim. */
 const protectedLines = Effect.gen(function* () {
   const meta = yield* readMeta();
   const since = meta.lastTidyAt ?? "";
