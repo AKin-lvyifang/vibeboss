@@ -99,6 +99,170 @@ it.effect(
       ).toBeNull();
     }).pipe(Effect.provide(services)),
 );
+const recallFixture = Effect.gen(function* () {
+  yield* migration;
+  const db = yield* SqlClient.SqlClient;
+  const entry = yield* Store.create(db, fields);
+  const state = {
+    db,
+    settings,
+    resolver: yield* SecretResolver.SecretResolver,
+    entries: [entry],
+    stop: yield* Deferred.make<void>(),
+  };
+  return { entry, state, thread: ThreadId.make("recall"), run: RunId.make("run") };
+});
+
+it.effect("matches distinct whole words or the complete scene anywhere in the task", () =>
+  Effect.gen(function* () {
+    const { entry, state, thread, run } = yield* recallFixture;
+    const score = (text: string) => Recall.rank([entry], text)[0]!.score;
+    expect(score("请重新设计按钮")).toBeGreaterThan(0);
+    expect(score("按钮，按钮")).toBe(0);
+    expect(score("重置标签")).toBe(0);
+    const english = { ...entry, scene: "UI review", title: "Figma", recallWhen: "Figma" };
+    expect(Recall.rank([english], "figmatic review")[0]!.score).toBe(0);
+    expect(Recall.rank([english], "FIGMA review")[0]!.score).toBeGreaterThan(0);
+    const oneWord = { ...entry, scene: "图", title: "按钮", recallWhen: "按钮" };
+    expect(Recall.rank([oneWord], "按钮")[0]!.score).toBeGreaterThan(0);
+
+    const selection = yield* Recall.forTurn(
+      { ...state, settings: DEFAULT_SERVER_SETTINGS },
+      thread,
+      run,
+      "前言。".repeat(700) + entry.scene,
+      [],
+    );
+    expect(selection?.note).toContain(entry.want);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("keeps the code-conflict memory out of the Feishu whiteboard redraw task", () =>
+  Effect.gen(function* () {
+    const { state, thread, run } = yield* recallFixture;
+    const conflict = yield* Store.create(state.db, {
+      ...fields,
+      scene: "代码冲突处理",
+      title: "冲突解决派 Codex，先判断方案",
+      recallWhen: "遇到解代码冲突或类似执行型代码任务时",
+    });
+    // The original task with private document identifiers, paths and business labels removed.
+    const task = `用方哥本人的飞书身份，把飞书文档里的一张画板重画成精排版。只做这一件事，不改文档其他内容。
+
+文档：[文档链接]（《汇报材料｜演示管理一期实现范围（初稿）》）
+目标画板 token：[画板标识]（在 1.1 节，"放到同一条用户操作链路里看差异"那段文字下面；现在是一张朴素的 Mermaid 流程图）。
+
+要求：覆盖重画这张画板（不要新增画板、不要动文档里其他画板），内容和样式照下面这份设计稿 1:1 还原：
+- 设计稿 SVG 源码：assets/diagram.svg
+- 渲染效果图：assets/diagram.png
+- 已导出的飞书画板原生节点 JSON（OpenAPI raw 格式，可直接写入画板）：同目录 diagram.json
+优先直接把 SVG 或 diagram.json 导入/覆盖写入该画板；如果你的工具只能手动画，就按效果图还原：顶部 5 个步骤胶囊（①对话里说需求 ②生成草稿 ③打开演示管理 ④确定规格 ⑤完成），下面两条泳道（橙色"一期"、绿色"理想态"），每条 5 张卡片带箭头，一期第④张为红色"断点：用户自己改"，理想态第④张为深绿"只需核对"，紫色虚线框圈住②～④并标"差异区间 ②～④"，底部两个代价框。文字以 SVG 为准，一字不改。
+
+做完后：导出画板截图存到同目录 result.png，回复我画板是否写入成功、用的什么方式、截图路径。如果做不到，说明卡在哪一步，不要改动别的画板或正文。`;
+    const selection = yield* Recall.forTurn(
+      { ...state, settings: DEFAULT_SERVER_SETTINGS, entries: [conflict] },
+      thread,
+      run,
+      task,
+      [],
+    );
+    expect(selection?.note).toBe("");
+    yield* selection!.accepted;
+    expect((yield* Store.get(state.db, conflict.id))?.weeklyHits).toEqual([]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after %i ms", (wait) =>
+  Effect.gen(function* () {
+    const { entry, state, thread, run } = yield* recallFixture;
+    const began = yield* Deferred.make<void>();
+    const response = Promise.withResolvers<Response>();
+    let aborted = false;
+    const mock: typeof fetch = (_url, init) => {
+      init?.signal?.addEventListener(
+        "abort",
+        () => {
+          aborted = true;
+          response.reject(new Error("aborted"));
+        },
+        { once: true },
+      );
+      Deferred.doneUnsafe(began, Effect.void);
+      return response.promise;
+    };
+    const pending = yield* Recall.forTurn(state, thread, run, entry.scene, []).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, mock),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(began);
+    yield* TestClock.adjust(wait);
+    const timedOut = wait === 5_000;
+    if (!timedOut)
+      response.resolve(Response.json({ answers: { [entry.id]: { type: "noul", noul: 1 } } }));
+    const selection = yield* Fiber.join(pending);
+    expect(aborted).toBe(timedOut);
+    if (timedOut) expect(selection?.note).toBe("");
+    else expect(selection?.note).toContain(entry.want);
+    yield* selection!.accepted;
+    expect(yield* state.db`SELECT matched,selected,latency_ms FROM vibeboss_taste_runs`).toEqual([
+      {
+        matched: JSON.stringify([entry.id]),
+        selected: JSON.stringify(timedOut ? [] : [entry.id]),
+        latency_ms: wait,
+      },
+    ]);
+    expect((yield* Store.get(state.db, entry.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 1,
+      injections: timedOut ? 0 : 1,
+    });
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect.each(["all failed", "below threshold", "one succeeded"] as const)(
+  "uses only valid passing scores in dual order when %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const { state, entry, thread, run } = yield* recallFixture;
+      const other = yield* Store.create(state.db, {
+        ...fields,
+        scene: "排版",
+        title: "字号",
+        recallWhen: "字重",
+        want: "用大字",
+      });
+      const orders: string[][] = [];
+      const mock: typeof fetch = async (url, init) => {
+        const { questions } = (await new Request(url, init).json()) as {
+          questions: Record<string, unknown>;
+        };
+        const ids = Object.keys(questions);
+        orders.push(ids);
+        if (outcome === "all failed" || (outcome === "one succeeded" && ids[0] === entry.id)) {
+          return new Response(null, { status: 503 });
+        }
+        return Response.json({
+          answers: {
+            [entry.id]: { type: "noul", noul: 0 },
+            [other.id]: { type: "noul", noul: outcome === "one succeeded" ? 1 : 0.84 },
+          },
+        });
+      };
+      const selection = yield* Recall.forTurn(
+        { ...state, entries: [entry, other], settings: { ...settings, tasteJudgeDualOrder: true } },
+        thread,
+        run,
+        entry.scene,
+        [],
+      ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
+      expect(orders).toHaveLength(2);
+      expect(orders).toContainEqual([entry.id, other.id]);
+      expect(orders).toContainEqual([other.id, entry.id]);
+      if (outcome === "one succeeded") expect(selection?.note).toContain(other.want);
+      else expect(selection?.note).toBe("");
+      expect(selection?.note).not.toContain(entry.want);
+    }).pipe(Effect.provide(services)),
+);
+
 it.effect("rates only complete Shanghai weeks with comparable tasks", () =>
   Effect.gen(function* () {
     yield* migration;

@@ -10,16 +10,25 @@ import { delivery } from "./TasteDelivery.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 
-const tokens = (text: string) =>
-  new Set(text.toLowerCase().match(/[\p{Script=Han}]|[\p{L}\p{N}]+/gu) ?? []);
+const TURN_RECALL_BUDGET_MS = 5_000;
+const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+function tokens(text: string, limit = text.length) {
+  const words = new Set<string>();
+  for (const { index, segment, isWordLike } of segmenter.segment(text)) {
+    if (index + segment.length > limit) break;
+    if (isWordLike && [...segment].length >= 2) words.add(segment.toLowerCase());
+  }
+  return words;
+}
 export function rank(entries: ReadonlyArray<TasteEntry>, text: string) {
-  const query = tokens(text);
+  const query = tokens(text, 2000);
+  const folded = text.toLowerCase();
   return entries
     .map((entry) => {
       const words = tokens([entry.scene, entry.title, entry.recallWhen].join(" "));
       let hits = 0;
       for (const word of words) if (query.has(word)) hits++;
-      const scene = text.includes(entry.scene);
+      const scene = folded.includes(entry.scene.toLowerCase());
       return {
         entry,
         score:
@@ -91,10 +100,11 @@ const select = Effect.fn("TasteRecall.select")(function* (
   text: string,
   recent: ReadonlyArray<string>,
 ) {
-  const started = (yield* DateTime.now).epochMilliseconds,
-    ranked = rank(state.entries, text.slice(0, 2000));
+  const started = (yield* DateTime.now).epochMilliseconds;
+  const deadlineMs = started + TURN_RECALL_BUDGET_MS;
+  const ranked = rank(state.entries, text);
   const matched = ranked.filter((x) => x.score > 0).map((x) => x.entry.id);
-  let selected = matched.slice(0, 5);
+  let selected: string[] = [];
   if (state.settings.judgeModel) {
     const candidates = ranked.slice(0, 80).map((x) => x.entry);
     const stateText = encodeJson({
@@ -106,6 +116,8 @@ const select = Effect.fn("TasteRecall.select")(function* (
         state.settings,
         stateText,
         Object.fromEntries(items.map((e) => [e.id, recallQuestion(e)])),
+        false,
+        deadlineMs,
       ).pipe(Effect.provideService(SecretResolverTag, state.resolver));
     const results = yield* Effect.all(
       state.settings.tasteJudgeDualOrder
@@ -122,8 +134,9 @@ const select = Effect.fn("TasteRecall.select")(function* (
         .slice(0, 8)
         .map((x) => x.id);
   }
-  const at = yield* DateTime.now;
-  const latencyMs = at.epochMilliseconds - started;
+  const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
+  if (!state.settings.judgeModel && latencyMs < TURN_RECALL_BUDGET_MS)
+    selected = matched.slice(0, 5);
   return selection(state, threadId, runId, matched, selected, latencyMs);
 });
 function selection(
@@ -165,17 +178,6 @@ export function forTurn(
   recent: ReadonlyArray<string>,
 ) {
   return select(state, threadId, runId, text, recent).pipe(
-    Effect.timeoutOrElse({
-      duration: "1500 millis",
-      orElse: () =>
-        Effect.sync(() => {
-          const matched = rank(state.entries, text.slice(0, 2000))
-              .filter((r) => r.score > 0)
-              .map((r) => r.entry.id),
-            selected = matched.slice(0, 5);
-          return selection(state, threadId, runId, matched, selected, 1500);
-        }),
-    }),
     Effect.raceFirst(Deferred.await(state.stop).pipe(Effect.as(null))),
     Effect.orElseSucceed(() => null),
   );
