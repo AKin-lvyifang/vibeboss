@@ -29,6 +29,7 @@ import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
+import { readMessages } from "./PersonalMemory.ts";
 import { assess, extract, pendingMessages } from "./TasteWorker.ts";
 
 const migration = ensureVibeBossSchema();
@@ -345,7 +346,7 @@ it.effect("filters guest forwards at the projection query before preference extr
     const at = "1970-01-01T00:00:00.000Z";
     yield* db`INSERT INTO vibeboss_taste_state VALUES (1,${at},1)`;
     for (const id of ["owner", "forwarded"]) {
-      const text = "Always show a labeled button";
+      const text = id === "owner" ? "Always show a labeled button" : "I prefer the guest style";
       const msg = decodeMessage({
         id,
         threadId: "team",
@@ -372,6 +373,12 @@ it.effect("filters guest forwards at the projection query before preference extr
       yield* db`INSERT INTO orchestration_v2_projection_messages VALUES (${msg.id},${msg.threadId},${msg.runId},${msg.role},${at},${encodeMessage(msg)})`;
     }
     expect((yield* pendingMessages(db)).rows.map((row) => row.message_id)).toEqual(["owner"]);
+    for (const since of [undefined, "1960-01-01"]) {
+      expect((yield* readMessages(db, since)).map((row) => row.text)).toEqual([
+        "Always show a labeled button",
+      ]);
+    }
+    expect(yield* readMessages(db, at)).toEqual([]);
   }).pipe(Effect.provide(services)),
 );
 

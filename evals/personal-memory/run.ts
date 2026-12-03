@@ -45,22 +45,25 @@ const Row = Schema.Struct({
 });
 type Row = typeof Row.Type;
 const baseline = values.baseline
-  ? Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Row)))(
+  ? Schema.decodeSync(Schema.fromJsonString(Schema.Array(Row)))(
       await NodeFSP.readFile(values.baseline, "utf8"),
     )
   : [];
 if (baseline.some((row) => row.model !== model)) throw new Error("Baseline uses another model.");
-class Unavailable extends Error {}
+class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {
+  message: Schema.String,
+}) {}
+const isUnavailable = Schema.is(Unavailable);
 
 async function ask(prompt: string, modelId: string) {
   if (!process.env.PERSONAL_MEMORY_EVAL_URL && !connection.apiKey)
-    throw new Unavailable("Set PERSONAL_MEMORY_EVAL_URL or PERSONAL_MEMORY_EVAL_KEY.");
+    throw new Unavailable({ message: "Set PERSONAL_MEMORY_EVAL_URL or PERSONAL_MEMORY_EVAL_KEY." });
   const reply = await Effect.runPromise(
     TEXT_GENERATOR_DRIVERS.openaiCompatible
       .generate(connection, modelId, prompt + REPLY_FORMAT)
       .pipe(Effect.provide(FetchHttpClient.layer), Effect.result),
   );
-  if (reply._tag === "Failure") throw new Unavailable(reply.failure.detail);
+  if (reply._tag === "Failure") throw new Unavailable({ message: reply.failure.detail });
   const decoded = await Effect.runPromise(
     decodeJsonReply(
       {
@@ -71,7 +74,8 @@ async function ask(prompt: string, modelId: string) {
       reply.success,
     ).pipe(Effect.result),
   );
-  if (decoded._tag === "Failure") throw new Error(decoded.failure.detail);
+  if (decoded._tag === "Failure")
+    throw new Error(decoded.failure.detail + " Raw model reply: " + reply.success.slice(0, 1000));
   return decoded.success.transcription;
 }
 
@@ -85,20 +89,25 @@ async function sampleCase(fixture: (typeof cases)[number], modelId: string) {
     })),
   );
   const candidates: Memory.Candidate[] = [];
-  for (const batch of batches)
-    candidates.push(...Memory.parseCandidates(await ask(Memory.extractPrompt(batch), modelId)));
+  for (const batch of batches) {
+    const parsed = Memory.parseCandidates(await ask(Memory.extractPrompt(batch), modelId));
+    if (!Array.isArray(parsed)) throw new Error(parsed.error);
+    candidates.push(...parsed);
+  }
   const answer = await ask(
     Memory.mergePrompt({
       current: fixture.current,
       protectedLines: [],
       candidates,
-      agentRules: fixture.declarations,
-      nativeNotes: "",
+      exclusions: Memory.exclusions(
+        { leadRules: "", members: [], perAgent: { agent: fixture.declarations } },
+        [],
+      ),
     }),
     modelId,
   );
-  const doc = Memory.parseMergeAnswer(answer, fixture.current, []);
-  if (typeof doc !== "string") throw new Error(doc.error);
+  const doc = Memory.parseMergeAnswer(answer, fixture.current, [], "user");
+  if (doc !== null && typeof doc !== "string") throw new Error(doc.error);
   return doc;
 }
 
@@ -112,7 +121,7 @@ for (const fixture of selected) {
       document = await sampleCase(fixture, model);
       status = passes(fixture.expects, document) ? "passed" : "failed";
     } catch (error) {
-      status = error instanceof Unavailable ? "unavailable" : "failed";
+      status = isUnavailable(error) ? "unavailable" : "failed";
       detail = error instanceof Error ? error.message : String(error);
     }
     rows.push({ id: fixture.id, model, sample, status, detail, document });

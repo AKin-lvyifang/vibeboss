@@ -104,7 +104,7 @@ export type VibeBossMemoryApi = typeof VibeBossMemoryApi.Type;
 export const VibeBossConfig = Schema.Struct({
   version: Schema.Literal(2),
   /**
-   * Personal memory: who the user is and how they like to work. Written first into every agent's
+   * Personal memory: lasting facts about the person. Written first into every agent's
    * rule file; each agent's own part follows. Agents keep it current; the user can edit it.
    */
   sharedRules: Schema.optional(Schema.String),
@@ -330,6 +330,7 @@ export const VibeBossPersonalMemoryState = Schema.Struct({
   running: Schema.NullOr(VibeBossPersonalMemoryRun),
   /** Why the last generate or tidy wrote nothing, until the next one starts. */
   lastError: Schema.NullOr(Schema.String),
+  lastNotice: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type VibeBossPersonalMemoryState = typeof VibeBossPersonalMemoryState.Type;
 

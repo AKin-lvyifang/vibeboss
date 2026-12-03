@@ -19,20 +19,15 @@ const sections: ReadonlyArray<RuleSection> = [
   { target: "codex", label: "Codex 专属", text: "- 先给结论\n- 改完跑测试" },
 ];
 
-it("flags CLI dispatch, copies of shared rules and lines every agent repeats", () => {
+it("flags CLI dispatch, copies of personal memory without promoting repeated agent rules", () => {
   const found = checkRules(sections);
   assert.deepStrictEqual(
     found.map((suggestion) => [suggestion.kind, suggestion.target, suggestion.line]),
     [
       ["cli", "claude", '- 调用：`agy -p "<任务>" --model x`，长任务放后台'],
       ["duplicate", "claude", "- 回复用中文"],
-      ["shared", "shared", "- 先给结论"],
     ],
   );
-  assert.deepStrictEqual(found[2]!.removals, [
-    { target: "claude", line: "- 先给结论" },
-    { target: "codex", line: "- 先给结论" },
-  ]);
 });
 
 it("keeps model findings only when they quote a real line not already found", () => {
@@ -82,10 +77,7 @@ it("keeps model findings only when they quote a real line not already found", ()
     sections,
     [],
   );
-  assert.deepStrictEqual(
-    merged.map((suggestion) => [suggestion.kind, suggestion.line, suggestion.removals.length]),
-    [["shared", "- 改完要验证", 2]],
-  );
+  assert.deepStrictEqual(merged, []);
   assert.deepStrictEqual(
     found.map((suggestion) => [suggestion.kind, suggestion.line, suggestion.replacement]),
     [["cli", "- 让 Antigravity 在后台独立出一版", "- 设计方案派给 @reviewer"]],
@@ -95,7 +87,7 @@ it("keeps model findings only when they quote a real line not already found", ()
 it.effect("returns the fixed checks when the model fails", () =>
   Effect.gen(function* () {
     const review = yield* reviewRules(sections, () => Effect.fail({ _tag: "Offline" }));
-    assert.strictEqual(review.suggestions.length, 3);
+    assert.strictEqual(review.suggestions.length, 2);
     assert.isNotNull(review.modelError);
   }),
 );

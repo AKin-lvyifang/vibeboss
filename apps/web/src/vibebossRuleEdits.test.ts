@@ -40,7 +40,7 @@ describe("applyRuleSuggestion", () => {
     ).toBe("- 先给结论\n- 评审派给 @reviewer\n- 回复用中文");
   });
 
-  it("moves a line every agent repeats into the shared rules", () => {
+  it("ignores suggestions from older servers to move shared agent rules", () => {
     const next = applyRuleSuggestion(
       config,
       suggestion({
@@ -53,8 +53,6 @@ describe("applyRuleSuggestion", () => {
         ],
       }),
     );
-    expect(next.sharedRules).toBe("- 回复用中文\n- 先给结论");
-    expect(next.perAgent.claude).toBe("- 调用：`agy -p x`\n- 回复用中文");
-    expect(next.perAgent.codex).toBe("- 改完跑测试");
+    expect(next).toBe(config);
   });
 });

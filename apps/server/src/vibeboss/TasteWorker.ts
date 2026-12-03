@@ -1,3 +1,4 @@
+import { ownerMessageFilter } from "./ownerMessages.ts";
 import * as DateTime from "effect/DateTime";
 import {
   TasteFields,
@@ -234,9 +235,7 @@ export const pendingMessages = Effect.fn("TasteWorker.pendingMessages")(function
  (SELECT substr(json_extract(a.payload_json,'$.text'),-1500) FROM orchestration_v2_projection_messages a WHERE a.thread_id=m.thread_id AND a.role='assistant' AND a.created_at<m.created_at ORDER BY a.created_at DESC LIMIT 1) AS previous
  FROM orchestration_v2_projection_messages m JOIN orchestration_v2_projection_threads t ON t.thread_id=m.thread_id
  JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id
- WHERE r.status='completed' AND m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user'
- AND json_extract(m.payload_json,'$.scheduledTaskId') IS NULL AND json_extract(m.payload_json,'$.senderThreadId') IS NULL AND json_extract(m.payload_json,'$.linkedSender') IS NULL AND json_extract(m.payload_json,'$.context.guest') IS NULL
- AND t.deleted_at IS NULL AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL AND coalesce(json_extract(t.payload_json,'$.lineage.relationshipToParent'),'')!='subagent'
+ WHERE r.status='completed' AND ${ownerMessageFilter(db)}
  AND NOT EXISTS(SELECT 1 FROM vibeboss_taste_retries f WHERE f.message_id=m.message_id AND f.retry_at>${DateTime.formatIso(now)})
  AND m.created_at>=(SELECT since FROM vibeboss_taste_state WHERE id=1) AND m.created_at>=${cutoff}
  AND NOT EXISTS(SELECT 1 FROM vibeboss_taste_messages seen WHERE seen.message_id=m.message_id) ORDER BY m.created_at,m.message_id LIMIT 32`;

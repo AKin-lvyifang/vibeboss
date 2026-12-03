@@ -23,7 +23,7 @@ const PersonalMemoryUpdateTool = Tool.make("personal_memory_update", {
     ServerConfig.ServerConfig,
   ],
   description:
-    "Edit the user's personal memory, the first part of every agent's global rules. `remove` takes lines exactly as they are written now; `add` takes short new lines, placed under the `section` heading (created when missing). To reword a line, remove the old one and add the new one. Only the main agent may write.",
+    "Lead only. Record personal facts: name, language, expression, background, habits, hobbies. Skip global-rule duplicates. Suggest lead rules for collaboration; project facts and design taste belong in their own memories. Never use this for design when taste is off. Add under section; remove exact lines.",
   parameters: Schema.Struct({
     section: Schema.optional(Schema.String),
     add: Schema.optional(Schema.Array(Schema.String)),

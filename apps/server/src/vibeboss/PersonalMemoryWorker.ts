@@ -17,8 +17,14 @@ import * as PersonalMemory from "./PersonalMemory.ts";
 import * as VibeBoss from "./VibeBoss.ts";
 
 // A text generator gets the prompt as is and must reply in the operation's JSON shape.
-export const REPLY_FORMAT =
-  '\n\nReply with only a JSON object {"transcription": "..."} whose string holds your whole answer.';
+export const REPLY_FORMAT = [
+  "",
+  "",
+  "Wire format: return exactly one JSON object. Its transcription field must be a STRING containing your complete answer. Escape every double quote and newline inside the string. Do not put an object in transcription.",
+  "Example envelopes for the different tasks:",
+  JSON.stringify({ transcription: JSON.stringify({ items: [] }) }),
+  JSON.stringify({ transcription: "# About me\n- A fact about the person." }),
+].join("\n");
 
 export const runDeps = Effect.fn("VibeBossPersonalMemoryWorker.runDeps")(function* (services: {
   readonly textGeneration: TextGeneration.TextGeneration["Service"];
@@ -79,7 +85,7 @@ export const start = Effect.fn("VibeBossPersonalMemoryWorker.start")(function* (
   >();
   const round = Effect.gen(function* () {
     if (!(yield* PersonalMemory.tidyDue(sql))) return;
-    yield* PersonalMemory.start("tidy", yield* runDeps(services));
+    yield* PersonalMemory.start("tidy", "daily", yield* runDeps(services));
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("personal memory tidy round failed", { cause })),
     Effect.provideContext(context),
