@@ -48,6 +48,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "vibeboss:rules.workflow",
       tag: WS_METHODS.vibebossRulesWorkflow,
     }),
+    rulesWorkflowRedraw: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:rules.workflow-redraw",
+      tag: WS_METHODS.vibebossRulesWorkflowRedraw,
+    }),
     state: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:state",
       tag: WS_METHODS.vibebossGetState,

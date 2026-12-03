@@ -639,6 +639,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
   },
   {
+    id: "memory-model",
+    title: msg("Memory model"),
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: [msg("project memory taste memory workflow tidy model agent")],
+  },
+  {
     id: "taste-memory",
     title: msg("Taste memory"),
     to: "/settings/labs",

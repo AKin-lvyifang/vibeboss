@@ -594,7 +594,7 @@ export function RolesRulesPage() {
           {backups !== null ? (
             <span className="text-muted-foreground text-xs">
               {savedRules ? (
-                <T>Rules saved and synced, workflow updated.</T>
+                <T>Rules saved and synced.</T>
               ) : backups > 0 ? (
                 <T>
                   Synced. Backed up <Var>{backups}</Var> original files.

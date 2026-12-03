@@ -151,7 +151,7 @@ import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.t
 import * as VibeBossLarkAgent from "./vibeboss/today/LarkAgent.ts";
 import * as VibeBossToday from "./vibeboss/today/Today.ts";
 import * as VibeBossTodayInsight from "./vibeboss/today/TodayInsight.ts";
-import { smallModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
+import { memoryModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -2920,6 +2920,12 @@ export const layerWsRpc = (
               }),
             ),
           ),
+        [WS_METHODS.vibebossRulesWorkflowRedraw]: () =>
+          withVibeBossServices(
+            tasteResult(
+              VibeBoss.resolvePaths.pipe(Effect.flatMap((paths) => RuleWorkflow.redraw(paths.dir))),
+            ),
+          ),
         [WS_METHODS.vibebossGetState]: () =>
           withVibeBossServices(
             providerRegistry.getProviders.pipe(Effect.flatMap(VibeBoss.getState)),
@@ -3073,7 +3079,7 @@ export const layerWsRpc = (
               if (Option.isNone(vibeBossTextGeneration)) {
                 return yield* new VibeBossError({ detail: "这台机器没有可用的小模型" });
               }
-              const ask = smallModelAsk({
+              const ask = memoryModelAsk({
                 textGeneration: vibeBossTextGeneration.value,
                 settings: serverSettings,
                 providers: providerRegistry,

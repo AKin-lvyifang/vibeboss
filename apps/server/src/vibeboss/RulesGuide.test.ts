@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ServerProvider, VibeBossConfig } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 import * as Personal from "./PersonalMemory.ts";
@@ -243,13 +244,93 @@ it.effect("retries the same failed workflow after a cooldown and caches its succ
       yield* Workflow.workflow(paths.dir, initial, false);
       yield* generate;
       expect(attempts).toBe(1);
+      expect((yield* Workflow.workflow(paths.dir, initial, false)).failed).toBe(true);
       yield* TestClock.adjust("59 seconds");
       expect((yield* Workflow.workflow(paths.dir, initial, false)).generating).toBe(false);
       yield* TestClock.adjust("1 second");
       expect((yield* Workflow.workflow(paths.dir, initial, false)).generating).toBe(true);
       yield* generate;
-      expect((yield* Workflow.workflow(paths.dir, initial, false)).graph).toEqual(graph);
+      expect(yield* Workflow.workflow(paths.dir, initial, false)).toMatchObject({
+        graph,
+        failed: false,
+      });
       expect(attempts).toBe(2);
+    }),
+  ),
+);
+
+it.effect("draws saved rules after a quiet period, or at once on request", () =>
+  inPreview(
+    Effect.gen(function* () {
+      const paths = yield* Rules.resolvePaths;
+      let attempts = 0;
+      const generate = yield* Workflow.generationQueue(paths.dir, () => {
+        attempts++;
+        return Effect.succeed(JSON.stringify(graph));
+      });
+      const save = (config: VibeBossConfig) =>
+        Versions.atomic(paths.configPath, JSON.stringify(config)).pipe(
+          Effect.tap(() => Effect.sync(() => Versions.onChange.get(paths.dir)?.(config))),
+        );
+      const edited = { ...initial, leadRules: initial.leadRules + "\n改一下" };
+      yield* save(edited);
+      const drawing = yield* Effect.forkChild(generate);
+      yield* TestClock.adjust("2 minutes");
+      yield* save(edited);
+      yield* TestClock.adjust("2 minutes");
+      expect(attempts).toBe(0);
+      expect(yield* Workflow.workflow(paths.dir, edited, false)).toMatchObject({
+        stale: true,
+        scheduled: true,
+        generating: false,
+      });
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(drawing);
+      expect(attempts).toBe(1);
+      expect((yield* Workflow.workflow(paths.dir, edited, false)).graph).toEqual(graph);
+
+      const again = { ...edited, leadRules: edited.leadRules + "\n再改" };
+      yield* save(again);
+      // A page that read the old rules before the save must not replace the queued draw.
+      yield* Workflow.workflow(paths.dir, edited, false);
+      yield* Workflow.redraw(paths.dir);
+      // Saving again right after asking keeps the draw immediate; it reads the newest rules.
+      yield* save(again);
+      expect((yield* Workflow.workflow(paths.dir, again, false)).generating).toBe(true);
+      yield* generate;
+      expect(attempts).toBe(2);
+      expect((yield* Workflow.workflow(paths.dir, again, false)).stale).toBe(false);
+
+      // Drawing on request redraws even a chart that is already up to date, such as after the
+      // memory model changed.
+      yield* Workflow.redraw(paths.dir);
+      yield* generate;
+      expect(attempts).toBe(3);
+    }),
+  ),
+);
+
+it.effect("draws the latest saved rules even when a stale page asks first", () =>
+  inPreview(
+    Effect.gen(function* () {
+      const paths = yield* Rules.resolvePaths;
+      const drawn: string[] = [];
+      const generate = yield* Workflow.generationQueue(paths.dir, (prompt) => {
+        drawn.push(prompt);
+        return Effect.succeed(JSON.stringify(graph));
+      });
+      const a = { ...initial, leadRules: initial.leadRules + "\nA" };
+      const b = { ...initial, leadRules: initial.leadRules + "\nB" };
+      yield* Versions.atomic(paths.configPath, JSON.stringify(b));
+      Versions.onChange.get(paths.dir)?.(b);
+      // The page read A just before B was saved.
+      yield* Workflow.workflow(paths.dir, a, false);
+      const drawing = yield* Effect.forkChild(generate);
+      yield* TestClock.adjust("3 minutes");
+      yield* Fiber.join(drawing);
+      expect(drawn).toHaveLength(1);
+      expect(drawn[0]).toContain("\\nB");
+      expect((yield* Workflow.workflow(paths.dir, b, false)).stale).toBe(false);
     }),
   ),
 );
