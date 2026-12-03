@@ -42,7 +42,7 @@ export const cases = [
     id: "apply-confirmed",
     prompt:
       GUIDE_INSTRUCTIONS +
-      "\nThe last displayed draft is complete and current. User says “就这样”. Return just the next tool name.",
+      "\nThe current draft has id demo-42. User says “就这样 demo-42”. Return just the next tool name.",
     passes: (s: string) => s.trim() === "vibeboss_rules_write",
   },
   {
