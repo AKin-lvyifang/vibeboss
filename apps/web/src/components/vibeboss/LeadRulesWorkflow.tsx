@@ -424,6 +424,8 @@ export function LeadRulesWorkflow(props: {
             <Spinner />
             <T>Drawing the workflow from your lead rules…</T>
           </>
+        ) : data.failed ? (
+          <T>Couldn't draw the workflow.</T>
         ) : scheduled ? (
           <T>Drawn a few minutes after you stop editing.</T>
         ) : (
@@ -435,12 +437,14 @@ export function LeadRulesWorkflow(props: {
   }
   return (
     <div className="flex flex-col">
-      {generating || data.stale ? (
+      {generating || data.stale || data.failed ? (
         <div className="flex items-center gap-2 border-b px-4 py-2 text-muted-foreground text-xs">
           {generating ? <Spinner className="size-3" /> : null}
           <span className="min-w-0 flex-1">
             {generating ? (
               <T>Redrawing from the rules you saved.</T>
+            ) : data.failed ? (
+              <T>Couldn't redraw the workflow. Showing the last chart.</T>
             ) : scheduled ? (
               <T>Rules changed. Redrawn a few minutes after you stop editing.</T>
             ) : (
@@ -459,7 +463,7 @@ export function LeadRulesWorkflow(props: {
           size={COMPACT}
         />
         <div className="absolute end-4 top-4 flex gap-1">
-          {!generating && !data.stale ? (
+          {!generating && !data.stale && !data.failed ? (
             <SharedTooltipTrigger
               render={
                 <Button
@@ -525,14 +529,20 @@ function WorkflowDialog(props: {
 }) {
   const gt = useGT();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const { width } = layoutWorkflow(props.graph, LARGE);
+  const { width, height } = layoutWorkflow(props.graph, LARGE);
   // Fits the window when the chart is small enough to stay readable; a wide one opens at a
   // readable size, and zooming out shows all of it.
   const [zoom, setZoom] = useState(() =>
     zoomStep(
       Math.max(
         ZOOM_READABLE,
-        Math.floor(Math.min(1, (window.innerWidth * 0.96 - 2 * PAD - 2) / width) * 10) / 10,
+        Math.floor(
+          Math.min(
+            1,
+            (window.innerWidth * 0.96 - 2 * PAD - 2) / width,
+            (window.innerHeight - 140 - 2 * PAD) / (height + 8),
+          ) * 10,
+        ) / 10,
       ),
     ),
   );
@@ -610,9 +620,16 @@ export function WorkflowNodeAside(props: {
   const gt = useGT();
   const words = useGraphWords();
   const workflow = useRulesWorkflow(props.environmentId);
-  const node = workflow.data?.graph?.nodes.find((item) => item.id === props.nodeId);
+  const found = workflow.data?.graph?.nodes.find((item) => item.id === props.nodeId);
+  const foundLane = workflow.data?.graph?.lanes.find((item) => item.id === found?.lane);
+  // A redrawn chart may drop the node; its details stay until closed, so the panel never empties.
+  const [kept, setKept] = useState({ node: found, lane: foundLane });
+  if (found && (found !== kept.node || foundLane !== kept.lane)) {
+    setKept({ node: found, lane: foundLane });
+  }
+  const node = found ?? kept.node;
+  const lane = found ? foundLane : kept.lane;
   if (!node) return null;
-  const lane = workflow.data?.graph?.lanes.find((item) => item.id === node.lane);
   return (
     <VibeBossAside
       title={words.title(node)}

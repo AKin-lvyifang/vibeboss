@@ -29,6 +29,8 @@ const hash = (cfg: VibeBossConfig) =>
     .update(encodeJson(source(cfg)))
     .digest("hex");
 const running = new Set<string>();
+/** Roots whose last draw failed; the chart on screen is older than the rules. */
+const failed = new Set<string>();
 /** When each root's next draw is due; a forced draw ignores a chart already up to date. */
 const pending = new Map<string, { at: number; force: boolean }>();
 const read = Effect.fn("RuleWorkflow.read")(function* (root: string) {
@@ -87,6 +89,7 @@ export const workflow = Effect.fn("RuleWorkflow.get")(function* (
     stale,
     generating: running.has(root) || (due !== undefined && due.at <= now),
     scheduled: due !== undefined && due.at > now,
+    failed: failed.has(root) && due === undefined && !running.has(root),
     generatedAt: stored?.at ?? null,
   };
 });
@@ -142,7 +145,9 @@ export const generationQueue = Effect.fn("RuleWorkflow.generationQueue")(functio
       if (failure && failure.key === key && now < failure.retryAt) return;
       pending.set(root, { at: now, force: false });
     } else if (trigger === "saved") {
-      pending.set(root, { at: now + QUIET_MS, force: pending.get(root)?.force ?? false });
+      // A requested draw keeps its time: it reads the rules when it starts, so it draws this save.
+      const queued = pending.get(root);
+      pending.set(root, queued?.force ? queued : { at: now + QUIET_MS, force: false });
     } else {
       failure = undefined;
       pending.set(root, { at: now, force: true });
@@ -157,6 +162,7 @@ export const generationQueue = Effect.fn("RuleWorkflow.generationQueue")(functio
       schedulers.delete(root);
       running.delete(root);
       pending.delete(root);
+      failed.delete(root);
     }),
   );
   return Effect.gen(function* () {
@@ -187,6 +193,8 @@ export const generationQueue = Effect.fn("RuleWorkflow.generationQueue")(functio
       result._tag === "Failure" && key !== undefined
         ? { key, retryAt: clock.currentTimeMillisUnsafe() + 60_000 }
         : undefined;
+    if (result._tag === "Failure") failed.add(root);
+    else failed.delete(root);
     running.delete(root);
   });
 });

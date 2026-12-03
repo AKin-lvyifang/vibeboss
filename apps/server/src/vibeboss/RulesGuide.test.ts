@@ -244,12 +244,16 @@ it.effect("retries the same failed workflow after a cooldown and caches its succ
       yield* Workflow.workflow(paths.dir, initial, false);
       yield* generate;
       expect(attempts).toBe(1);
+      expect((yield* Workflow.workflow(paths.dir, initial, false)).failed).toBe(true);
       yield* TestClock.adjust("59 seconds");
       expect((yield* Workflow.workflow(paths.dir, initial, false)).generating).toBe(false);
       yield* TestClock.adjust("1 second");
       expect((yield* Workflow.workflow(paths.dir, initial, false)).generating).toBe(true);
       yield* generate;
-      expect((yield* Workflow.workflow(paths.dir, initial, false)).graph).toEqual(graph);
+      expect(yield* Workflow.workflow(paths.dir, initial, false)).toMatchObject({
+        graph,
+        failed: false,
+      });
       expect(attempts).toBe(2);
     }),
   ),
@@ -290,6 +294,8 @@ it.effect("draws saved rules after a quiet period, or at once on request", () =>
       // A page that read the old rules before the save must not replace the queued draw.
       yield* Workflow.workflow(paths.dir, edited, false);
       yield* Workflow.redraw(paths.dir);
+      // Saving again right after asking keeps the draw immediate; it reads the newest rules.
+      yield* save(again);
       expect((yield* Workflow.workflow(paths.dir, again, false)).generating).toBe(true);
       yield* generate;
       expect(attempts).toBe(2);
