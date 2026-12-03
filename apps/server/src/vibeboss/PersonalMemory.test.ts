@@ -233,6 +233,28 @@ it("keeps the end of a declaration within the category budget when another agent
   assert.include(text, claude);
 });
 
+it("keeps both declarations at realistic lengths, including the final personal facts", () => {
+  const claude = "甲".repeat(5000) + "昵称是阿榆";
+  const codex = "乙".repeat(3500) + "每周六赏鸟";
+  const text = PersonalMemory.exclusions(
+    { leadRules: "", members: [], perAgent: { Claude: claude, Codex: codex } },
+    [],
+  );
+  assert.include(text, claude);
+  assert.include(text, codex);
+});
+
+it("uses the full declaration budget when the two declarations are just over the limit", () => {
+  const short = "短".repeat(6000);
+  const long = "长".repeat(18023);
+  const text = PersonalMemory.exclusions(
+    { leadRules: "", members: [], perAgent: { Claude: long, Codex: short } },
+    [],
+  );
+  const declarations = text.split("Agent declarations:\n")[1]!.split("\n\nDesign preferences:")[0]!;
+  assert.strictEqual(declarations, ("Codex: " + short + "\nClaude: " + long).slice(0, 24000));
+});
+
 it("reserves space for all four exclusion sources, including member settings and later agents", () => {
   const member = {
     id: "dispatch",
@@ -261,5 +283,6 @@ it("reserves space for all four exclusion sources, including member settings and
   ]) {
     assert.include(text, field);
   }
-  assert.isAtMost(text.length, 12000);
+  assert.include(text, ("Lead rule." + "x".repeat(10000)).slice(0, 8000));
+  assert.isAtMost(text.length, 40000);
 });

@@ -239,37 +239,29 @@ export function exclusions(
 ): string {
   const declarations = Object.entries(config.perAgent)
     .filter(([, rules]) => rules.trim() !== "")
-    .map(([target, rules]) => target + ": " + rules);
-  const allRules = declarations.join("\n");
+    .map(([target, rules]) => target + ": " + rules)
+    .sort((a, b) => a.length - b.length);
   return [
-    ["Lead rules", config.leadRules.slice(0, 3000)],
+    ["Lead rules", config.leadRules.slice(0, 8000)],
     [
       "Members",
       config.members
         .map((member) => JSON.stringify(member))
         .join("\n")
-        .slice(0, 2400),
+        .slice(0, 4800),
     ],
-    [
-      "Agent declarations",
-      allRules.length <= 4800
-        ? allRules
-        : declarations
-            .map((rule) => rule.slice(0, Math.floor(4800 / declarations.length)))
-            .join("\n")
-            .slice(0, 4800),
-    ],
+    ["Agent declarations", declarations.join("\n").slice(0, 24000)],
     [
       "Design preferences",
       taste
         .map(({ title, avoid, want }) => JSON.stringify({ title, avoid, want }))
         .join("\n")
-        .slice(0, 1600),
+        .slice(0, 3100),
     ],
   ]
     .map(([label, content]) => label + ":\n" + (content || "(none)"))
     .join("\n\n")
-    .slice(0, 12000);
+    .slice(0, 40000);
 }
 
 export function mergePrompt(input: {
