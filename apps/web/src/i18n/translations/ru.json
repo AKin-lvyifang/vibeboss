@@ -23533,6 +23533,7 @@
   "a60371dda7e2dcf3": "Create a remote MCP server in Lark, then paste its address here.",
   "33b15ac544e76ba2": "In chats and delegations",
   "8bf8edb524c655a6": [["count"], " in total"],
+  "8bba1147ae9806d0": "Redraw",
   "871a23ac9044dbae": "Rule",
   "c7f8d1326c85dd47": "Draw now",
   "b045481705f79180": "Drawing the workflow from your lead rules…",
@@ -23541,6 +23542,7 @@
   "6fed9fc6c368ca21": "Redrawing from the rules you saved.",
   "1b648f3116f9d9a3": "Rules changed. Redrawn a few minutes after you stop editing.",
   "db91cb128a816306": "Drawn from an earlier version of the rules.",
+  "d7d713c95ab06408": "Redraw from the saved rules",
   "740c078e1f96a882": "Edit rules",
   "e3a20ced48ee7bc1": "Effort",
   "cce49a6819116ac9": "Edit note",
@@ -23634,7 +23636,7 @@
   "cccf871347f0bc9e": "Insert member",
   "afd36e97fd8cb88b": "No lead rules",
   "f62a13bf27b0e7f1": "Write manually",
-  "a94ec43b667e78fb": "Rules saved and synced, workflow updated.",
+  "06bd89122cffe56e": "Rules saved and synced.",
   "ea18a4e869d2de7d": [
     "Synced. Backed up ",
     {

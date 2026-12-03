@@ -1,6 +1,6 @@
 // VibeBoss: runs the automatic project memory tidy. Every half hour it tidies the projects that are
 // due, with the memory model. Without text generation it does nothing.
-import { VibeBossError, textGeneratorForSelection } from "@t3tools/contracts";
+import { VibeBossError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -29,11 +29,15 @@ export function memoryModelAsk(services: {
         const selection = resolveMemoryModelSelection(settings, providers);
         return services.textGeneration.generateTranscriptionPostProcessing({
           cwd: services.cwd,
-          prompt: textGeneratorForSelection(settings, selection.instanceId)
-            ? prompt +
-              '\n\nReply with only a JSON object {"transcription": "..."} whose string holds your whole answer.'
-            : prompt,
-          modelSelection: reviewModelSelection(undefined, providers, selection),
+          // Agents that answer in plain text decode the same wrapper, so every model is told.
+          prompt:
+            prompt +
+            '\n\nReply with only a JSON object {"transcription": "..."} whose string holds your whole answer.',
+          // A chosen memory model keeps its own options; the text generation model runs at low effort.
+          modelSelection:
+            selection === settings.memoryModelSelection
+              ? selection
+              : reviewModelSelection(undefined, providers, selection),
         });
       }),
       Effect.map((result) => result.transcription),
