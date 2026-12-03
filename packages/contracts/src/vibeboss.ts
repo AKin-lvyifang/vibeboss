@@ -73,8 +73,10 @@ export function memberSpeedChoice(
 ): VibeBossSpeedChoice | undefined {
   const typed = speed?.trim().toLowerCase() ?? "";
   if (typed === "") return undefined;
-  return memberSpeedChoices(descriptors).find(
-    (choice) => choice.id.toLowerCase() === typed || choice.label.toLowerCase() === typed,
+  const choices = memberSpeedChoices(descriptors);
+  return (
+    choices.find((choice) => choice.id.toLowerCase() === typed) ??
+    choices.find((choice) => choice.label.toLowerCase() === typed)
   );
 }
 
