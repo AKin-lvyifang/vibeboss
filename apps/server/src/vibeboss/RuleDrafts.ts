@@ -27,9 +27,11 @@ export const Proposal = Schema.Struct({
 });
 const Session = Schema.Struct({
   baseVersion: Schema.optionalKey(Schema.String),
+  rulesRevision: Schema.optionalKey(Schema.String),
   draft: Schema.optionalKey(
     Schema.Struct({
       ...Proposal.fields,
+      revision: Schema.optionalKey(Schema.String),
       at: Schema.Number,
       appliedVersion: Schema.optionalKey(Schema.String),
       applying: Schema.optionalKey(Schema.Boolean),
@@ -63,18 +65,6 @@ export const save = Effect.fn("RuleDrafts.save")(function* (
   session: typeof Session.Type,
 ) {
   yield* Versions.atomic(yield* guideFile(id), encode(session));
-});
-// Invalidate outstanding memory drafts even when the user switches back to manual later.
-const epochFile = Effect.gen(function* () {
-  return (yield* Path.Path).join((yield* Rules.resolvePaths).dir, "personal-memory-mode-id");
-});
-export const modeEpoch = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem,
-    file = yield* epochFile;
-  return (yield* fs.exists(file)) ? yield* fs.readFileString(file) : "";
-}).pipe(Effect.mapError(() => Versions.error("无法读取个人记忆模式。")));
-export const invalidateMemory = Effect.gen(function* () {
-  yield* Versions.atomic(yield* epochFile, NodeCrypto.randomUUID());
 });
 export function textChanges(before: string, after: string) {
   return diffLines(before, after)

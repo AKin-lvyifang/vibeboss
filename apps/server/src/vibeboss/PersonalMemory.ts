@@ -484,8 +484,6 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
       memoryAutoTidy === null ? undefined : (memoryAutoTidy ?? current.memoryAutoTidy),
   };
   const before = current.sharedRules ?? "";
-  if ((current.personalMemoryWriteMode ?? "auto") !== (config.personalMemoryWriteMode ?? "auto"))
-    yield* Drafts.invalidateMemory;
   const state: VibeBossState = yield* VibeBoss.saveConfig(config, providers);
   yield* logChange(before, config.sharedRules ?? "", { author: "user", source: "" });
   return state;
@@ -506,16 +504,17 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
   });
   if (cfg.personalMemoryWriteMode === "manual" && before.trim() !== next.trim()) {
     const draftId = NodeCrypto.randomUUID();
-    const { baseVersion } = yield* Drafts.read(change.threadId);
+    const { baseVersion, rulesRevision } = yield* Drafts.read(change.threadId);
     yield* Drafts.save(change.threadId, {
       ...(baseVersion ? { baseVersion } : {}),
+      ...(rulesRevision ? { rulesRevision } : {}),
       memory: {
         draftId,
         before,
         after: next,
         source: change.source,
         status: "pending",
-        epoch: yield* Drafts.modeEpoch,
+        epoch: (yield* VibeBoss.readDraftRevisions).memory,
         at: (yield* DateTime.now).epochMilliseconds,
       },
     });
@@ -538,9 +537,10 @@ export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
   yield* Drafts.confirmation(messages, draftId, saved.at);
   const cfg = yield* VibeBoss.readConfig(),
     current = cfg.sharedRules ?? "";
+  const revision = (yield* VibeBoss.readDraftRevisions).memory;
   if (
     cfg.personalMemoryWriteMode !== "manual" ||
-    saved.epoch !== (yield* Drafts.modeEpoch) ||
+    (saved.epoch !== revision && !(saved.status !== "pending" && revision === draftId)) ||
     (current !== saved.before && !(saved.status !== "pending" && current === saved.after)) ||
     (saved.status === "saved" && current !== saved.after)
   )
@@ -549,7 +549,7 @@ export const confirm = Effect.fn("PersonalMemory.confirm")(function* (
     // Persist intent before the config write so retries can finish an interrupted log or sync.
     yield* Drafts.save(threadId, { ...session, memory: { ...saved, status: "applying" } });
     if (current !== saved.after)
-      yield* VibeBoss.persistConfig({ ...cfg, sharedRules: saved.after });
+      yield* VibeBoss.persistConfig({ ...cfg, sharedRules: saved.after }, undefined, draftId);
     yield* logChange(
       saved.before,
       saved.after,

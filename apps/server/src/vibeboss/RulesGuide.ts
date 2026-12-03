@@ -105,8 +105,13 @@ export const read = Effect.fn("RulesGuide.read")(function* (id: string) {
   const cfg = yield* Rules.readConfig();
   const baseVersion = Versions.version(cfg);
   const session = yield* Drafts.read(id);
-  if (session.baseVersion !== baseVersion) {
-    yield* Drafts.save(id, { baseVersion, ...(session.memory ? { memory: session.memory } : {}) });
+  const revision = (yield* Rules.readDraftRevisions).rules;
+  if (session.baseVersion !== baseVersion || session.rulesRevision !== revision) {
+    yield* Drafts.save(id, {
+      baseVersion,
+      rulesRevision: revision,
+      ...(session.memory ? { memory: session.memory } : {}),
+    });
   }
   return cfg;
 }, Versions.serialized);
@@ -117,7 +122,8 @@ const stageDraft = Effect.fn("RulesGuide.stageDraft")(function* (
 ) {
   const session = yield* Drafts.read(id);
   const baseVersion = Versions.version(cfg);
-  if (session.baseVersion !== baseVersion)
+  const revision = (yield* Rules.readDraftRevisions).rules;
+  if (session.baseVersion !== baseVersion || session.rulesRevision !== revision)
     return yield* Versions.error("请在本会话重新读取规则后展示草稿。");
   const team = input.members ?? cfg.members;
   if (
@@ -139,7 +145,8 @@ const stageDraft = Effect.fn("RulesGuide.stageDraft")(function* (
   };
   yield* Drafts.save(id, {
     baseVersion,
-    draft: { ...proposed, at: (yield* DateTime.now).epochMilliseconds },
+    rulesRevision: revision,
+    draft: { ...proposed, revision, at: (yield* DateTime.now).epochMilliseconds },
   });
   return proposed;
 });
@@ -165,9 +172,10 @@ const apply = Effect.fn("RulesGuide.apply")(function* (
   cfg: VibeBossConfig,
   input: Pick<VibeBossConfig, "leadRules" | "members">,
   providers: ReadonlyArray<ServerProvider>,
+  draftId?: string,
 ) {
   const next = { ...cfg, ...Versions.fields(input) };
-  yield* Rules.persistConfig(next);
+  yield* Rules.persistConfig(next, undefined, draftId);
   const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
   return { version: Versions.version(next), pendingFiles };
 });
@@ -182,6 +190,12 @@ export const write = Effect.fn("RulesGuide.write")(function* (
     return yield* Versions.error("请使用本会话最新展示的草稿。");
   yield* Drafts.confirmation(messages, draftId, saved.at);
   const cfg = yield* Rules.readConfig();
+  const revision = (yield* Rules.readDraftRevisions).rules;
+  if (
+    saved.revision !== revision &&
+    !((saved.applying || saved.appliedVersion) && revision === draftId)
+  )
+    return yield* Versions.error("规则或写入模式已更新，请重新读取并展示草稿。");
   const current = Versions.version(cfg);
   const target = Versions.version(saved);
   // A retry can arrive after the atomic config save but before the receipt was recorded.
@@ -191,16 +205,21 @@ export const write = Effect.fn("RulesGuide.write")(function* (
   )
     return yield* Versions.error("规则已更新，请重新读取并展示草稿。");
   if (!saved.applying && !saved.appliedVersion)
-    yield* Drafts.save(id, { baseVersion: saved.baseVersion, draft: { ...saved, applying: true } });
+    yield* Drafts.save(id, {
+      baseVersion: saved.baseVersion,
+      rulesRevision: revision,
+      draft: { ...saved, applying: true },
+    });
   const result =
     current === target
       ? {
           version: target,
           pendingFiles: (yield* Rules.syncRuleFiles(providers, true)).pendingFiles,
         }
-      : yield* apply(cfg, saved, providers);
+      : yield* apply(cfg, saved, providers, draftId);
   yield* Drafts.save(id, {
     baseVersion: result.version,
+    rulesRevision: (yield* Rules.readDraftRevisions).rules,
     draft: { ...saved, appliedVersion: result.version },
   });
   return result;

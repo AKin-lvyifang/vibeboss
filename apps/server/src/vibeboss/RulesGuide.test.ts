@@ -671,3 +671,37 @@ it.effect(
       }),
     ),
 );
+
+it.effect("never revives drafts when the lead mode, rules or personal memory changes back", () =>
+  inPreview(
+    Effect.gen(function* () {
+      const cfg = { ...initial, personalMemoryWriteMode: "manual" as const, members: team };
+      yield* Rules.persistConfig(cfg);
+      for (const patch of [
+        { leadRulesWriteMode: "auto" as const },
+        { leadRules: "Temporary" },
+        { members: [] },
+      ]) {
+        yield* Guide.read("ordinary");
+        const draft = yield* Guide.propose("ordinary", { leadRules: "", members: [] });
+        yield* Rules.persistConfig({ ...cfg, ...patch });
+        yield* Rules.persistConfig(cfg);
+        expect(
+          (yield* Effect.result(Guide.write("ordinary", draft.draftId, [reply(draft.draftId)], [])))
+            ._tag,
+        ).toBe("Failure");
+        expect(yield* Rules.readConfig()).toEqual(cfg);
+      }
+      const memory = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
+      if (memory.status !== "pending") throw new Error("expected draft");
+      yield* Rules.persistConfig({ ...cfg, sharedRules: "Temporary" });
+      yield* Rules.persistConfig(cfg);
+      expect(
+        (yield* Effect.result(
+          Personal.confirm(writer.threadId, memory.draftId, [reply(memory.draftId)], []),
+        ))._tag,
+      ).toBe("Failure");
+      expect((yield* Personal.getState()).log).toEqual([]);
+    }),
+  ),
+);
