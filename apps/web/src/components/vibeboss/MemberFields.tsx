@@ -1,13 +1,34 @@
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
-import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts";
+import {
+  memberSpeedChoice,
+  memberSpeedChoices,
+  type ServerProvider,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 import { PencilIcon } from "lucide-react";
 import { useState } from "react";
 
+import { FastBolt } from "../chat/EffortGlyph";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import {
+  Menu,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
+import {
+  Select,
+  SelectButton,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 
 // Base UI treats an empty string as a real value; this one means "let the agent pick".
 const DEFAULT = "__default";
@@ -105,6 +126,93 @@ export function EffortSelect(props: {
       disabled={levels.length === 0}
       onChange={props.onChange}
     />
+  );
+}
+
+/** Effort and speed in one menu, like the chat's picker: levels on top, standard or fast below. */
+export function MemberLevelSelect(props: {
+  model: ServerProviderModel | undefined;
+  effort: string;
+  speed: string | undefined;
+  onChange: (next: { effort: string; speed: string | undefined }) => void;
+}) {
+  const gt = useGT();
+  const levels = effortLevels(props.model).filter(
+    (option) => option.id.toLowerCase() !== "default",
+  );
+  const typed = props.effort.toLowerCase();
+  const level = levels.find(
+    (option) => option.id.toLowerCase() === typed || option.label.toLowerCase() === typed,
+  );
+  const descriptors = props.model?.capabilities?.optionDescriptors;
+  const speeds = memberSpeedChoices(descriptors);
+  const speed = memberSpeedChoice(descriptors, props.speed);
+  const speedLabel = (label: string) =>
+    label === "Fast" ? gt({ context: "response speed" })`Fast` : label;
+  const effortValue = level?.id ?? DEFAULT;
+  const levelLabel = level?.label ?? (props.effort === "" ? gt`Default` : props.effort);
+
+  return (
+    <Menu>
+      <MenuTrigger
+        disabled={levels.length === 0 && speeds.length === 0}
+        render={
+          <SelectButton
+            size="sm"
+            aria-label={gt({ context: "reasoning effort level of a model" })`Effort`}
+            className="w-full min-w-0"
+          />
+        }
+      >
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate">{levelLabel}</span>
+          {speed === undefined ? null : <FastBolt ultra={speed.label === "Ultrafast"} />}
+        </span>
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {levels.length > 0 ? (
+          <MenuRadioGroup
+            value={effortValue}
+            onValueChange={(next: string) =>
+              props.onChange({ effort: next === DEFAULT ? "" : next, speed: speed?.id })
+            }
+          >
+            <MenuRadioItem value={DEFAULT} closeOnClick>
+              <span className="text-muted-foreground">{gt`Default`}</span>
+            </MenuRadioItem>
+            {levels.map((option) => (
+              <MenuRadioItem key={option.id} value={option.id} closeOnClick>
+                {option.label}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        ) : null}
+        {levels.length > 0 && speeds.length > 0 ? <MenuSeparator /> : null}
+        {speeds.length > 0 ? (
+          <MenuRadioGroup
+            value={speed?.id ?? DEFAULT}
+            onValueChange={(next: string) =>
+              props.onChange({
+                effort: level?.id ?? props.effort,
+                speed: next === DEFAULT ? undefined : next,
+              })
+            }
+          >
+            <MenuRadioItem value={DEFAULT} closeOnClick>
+              {gt({ context: "response speed" })`Standard`}
+            </MenuRadioItem>
+            {speeds.map((choice) => (
+              <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
+                <span className="flex items-center gap-1.5">
+                  <FastBolt ultra={choice.label === "Ultrafast"} />
+                  {speedLabel(choice.label)}
+                </span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        ) : null}
+      </MenuPopup>
+    </Menu>
   );
 }
 
