@@ -181,10 +181,11 @@ export function RolesSection({
                           ?.optionDescriptors,
                         member.speed,
                       );
-                      // Tiers differ by id across models ("priority", "fast"); the name carries over.
-                      const speed = memberSpeedChoice(
-                        next?.capabilities?.optionDescriptors,
-                        was?.label ?? member.speed,
+                      // Tiers can differ by id ("priority", "fast") or by name; either carries over.
+                      const nextDescriptors = next?.capabilities?.optionDescriptors;
+                      const speed = (
+                        memberSpeedChoice(nextDescriptors, member.speed) ??
+                        memberSpeedChoice(nextDescriptors, was?.label)
                       )?.id;
                       const { speed: _speed, ...rest } = member;
                       updateMember(member, {

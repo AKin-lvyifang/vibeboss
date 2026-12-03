@@ -85,6 +85,10 @@ interface DeliverableFile {
   readonly kind: DeliverableKind;
 }
 
+interface MadeFile extends DeliverableFile {
+  readonly maker: Agent | null;
+}
+
 function useTeamMembers(environmentId: EnvironmentId): ReadonlyArray<TeamMember> {
   const state = useEnvironmentQuery(vibeBossEnvironment.state({ environmentId, input: {} }));
   return state.data?.config.members ?? [];
@@ -449,25 +453,29 @@ export function ThreadDeliverablesSection(props: {
             .flatMap((entry) => entry.files.map((file) => file.path)),
         );
         const leadName = gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`;
-        const groups: ReadonlyArray<DeliverableGroup> = [
+        const leadMaker = lead ? { driver: lead.driver, name: leadName } : null;
+        const groups: ReadonlyArray<Group<MadeFile>> = [
           {
             key: "lead",
             name: leadName,
             driver: lead?.driver ?? null,
-            agents: lead ? [{ driver: lead.driver, name: leadName }] : [],
-            items: filesOf(props.threadId).filter((file) => !childPaths.has(file.path)),
+            items: filesOf(props.threadId)
+              .filter((file) => !childPaths.has(file.path))
+              .map((file) => ({ ...file, maker: leadMaker })),
           },
           ...delegationGroups.map((group) => ({
             key: group.key,
             name: group.name,
             driver: group.driver,
-            // A member can switch agents between tasks; only the ones that made files count.
-            agents: group.items
-              .filter((item) => filesOf(item.childThreadId).length > 0)
-              .map((item) => ({ driver: item.subagent.driver, name: group.name })),
             // Newest delegation first, so a file several of them touched keeps its latest row.
+            // A member can switch agents between tasks, so each file keeps the one that made it.
             items: uniqueByPath(
-              group.items.toReversed().flatMap((item) => filesOf(item.childThreadId)),
+              group.items.toReversed().flatMap((item) =>
+                filesOf(item.childThreadId).map((file) => ({
+                  ...file,
+                  maker: { driver: item.subagent.driver, name: group.name },
+                })),
+              ),
             ),
           })),
         ].filter((group) => group.items.length > 0);
@@ -480,11 +488,7 @@ export function ThreadDeliverablesSection(props: {
   );
 }
 
-interface DeliverableGroup extends Group<DeliverableFile> {
-  readonly agents: ReadonlyArray<Agent>;
-}
-
-function uniqueByPath(files: ReadonlyArray<DeliverableFile>): ReadonlyArray<DeliverableFile> {
+function uniqueByPath(files: ReadonlyArray<MadeFile>): ReadonlyArray<MadeFile> {
   const seen = new Set<string>();
   return files.filter((file) => !seen.has(file.path) && seen.add(file.path));
 }
@@ -492,7 +496,7 @@ function uniqueByPath(files: ReadonlyArray<DeliverableFile>): ReadonlyArray<Deli
 /** Drops files that were moved or deleted since the agent made them. */
 function DeliverableGroups(props: {
   readonly environmentId: EnvironmentId;
-  readonly groups: ReadonlyArray<DeliverableGroup>;
+  readonly groups: ReadonlyArray<Group<MadeFile>>;
   readonly open: (file: DeliverableFile) => void;
 }) {
   const gt = useGT();
@@ -519,7 +523,7 @@ function DeliverableGroups(props: {
       storageKey="vibeboss:thread-details-deliverables-folded"
       headingId="thread-details-deliverables-heading"
       title={gt`Deliverables`}
-      agents={groups.flatMap((group) => group.agents)}
+      agents={groups.flatMap((group) => group.items.flatMap((file) => file.maker ?? []))}
       data-thread-deliverables-panel
     >
       <div className="flex flex-col">

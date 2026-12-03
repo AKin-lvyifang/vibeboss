@@ -250,6 +250,8 @@ it("runs the rules check at low effort unless a level is picked", () => {
                 { id: "high", label: "High" },
               ],
             },
+            // Text tasks keep the agent's own speed; only delegated children pin standard.
+            { id: "fastMode", label: "Fast Mode", type: "boolean" },
           ],
         },
       },

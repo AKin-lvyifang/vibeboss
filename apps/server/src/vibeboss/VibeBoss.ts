@@ -9,6 +9,7 @@ import {
   VibeBossConfig as VibeBossConfigSchema,
   VibeBossError,
   type VibeBossMember,
+  memberSpeedChoice,
   memberSpeedSelection,
   type VibeBossNativeTranscriptInput,
   type VibeBossReviewModel,
@@ -304,6 +305,8 @@ const EFFORT_OPTION_IDS: ReadonlySet<string> = new Set([
 function delegateTarget(
   member: Pick<VibeBossMember, "providerInstanceId" | "model" | "effort" | "speed">,
   providers: ReadonlyArray<ServerProvider>,
+  // Only delegated children inherit the lead's speed, so only they need standard spelled out.
+  pinStandardSpeed = false,
 ) {
   const provider = providers.find((item) => item.instanceId === member.providerInstanceId);
   const models = provider?.models ?? [];
@@ -323,7 +326,9 @@ function delegateTarget(
           (option) => option.id.toLowerCase() === effort || option.label.toLowerCase() === effort,
         )
       : undefined;
-  const speedSelection = memberSpeedSelection(descriptors, member.speed);
+  const speedSelection = pinStandardSpeed
+    ? memberSpeedSelection(descriptors, member.speed)
+    : memberSpeedChoice(descriptors, member.speed)?.selection;
   const options = [
     ...(effortDescriptor !== undefined && effortChoice !== undefined
       ? [{ id: effortDescriptor.id, value: effortChoice.id }]
@@ -382,7 +387,7 @@ export function reviewModelSelection(
 }
 
 function delegateCall(member: VibeBossMember, providers: ReadonlyArray<ServerProvider>): string {
-  const target = delegateTarget(member, providers);
+  const target = delegateTarget(member, providers, true);
   // When the model has no matching effort option, leave the level for the lead to look up.
   const effortPassed = target.options?.some(
     (option) => option.id !== "serviceTier" && option.id !== "fastMode",
