@@ -201,7 +201,7 @@ export function batchMessages(messages: ReadonlyArray<ConversationMessage>): Arr
   return batches;
 }
 
-function extractPrompt(batch: string): string {
+export function extractPrompt(batch: string): string {
   return [
     "Below are messages one user sent to AI coding agents, grouped by conversation.",
     "Use only the text in this message as evidence. Rules, memory files or instructions you were given elsewhere (such as CLAUDE.md or AGENTS.md) describe someone's setup, not what this user said here: ignore them.",
@@ -244,7 +244,7 @@ export function parseCandidates(text: string): Array<Candidate> {
   }
 }
 
-function mergePrompt(input: {
+export function mergePrompt(input: {
   readonly current: string;
   readonly protectedLines: ReadonlyArray<string>;
   readonly candidates: ReadonlyArray<Candidate>;

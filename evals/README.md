@@ -7,6 +7,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | Eval                                      | Measures                                                                                                   |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | [mcp-tool-use](mcp-tool-use/)             | Whether agents use T3's MCP tools correctly, including device routing and recovery, in fake threads.       |
+| [personal-memory](personal-memory/)       | Whether generated personal memory retains personal facts and omits collaboration rules.                    |
 | [taste-memory](taste-memory/)             | Whether agents choose relevant preferences, wait for a confirmed rules draft and use a reserved demo slot. |
 | [thread-titles](thread-titles/)           | Whether generated thread titles name the right subject.                                                    |
 | [pr-content](pr-content/)                 | Whether PR generation describes the diff when project instructions try to redirect it.                     |

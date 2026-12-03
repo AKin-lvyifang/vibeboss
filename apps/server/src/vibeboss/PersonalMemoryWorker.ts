@@ -17,7 +17,7 @@ import * as PersonalMemory from "./PersonalMemory.ts";
 import * as VibeBoss from "./VibeBoss.ts";
 
 // A text generator gets the prompt as is and must reply in the operation's JSON shape.
-const REPLY_FORMAT =
+export const REPLY_FORMAT =
   '\n\nReply with only a JSON object {"transcription": "..."} whose string holds your whole answer.';
 
 export const runDeps = Effect.fn("VibeBossPersonalMemoryWorker.runDeps")(function* (services: {
