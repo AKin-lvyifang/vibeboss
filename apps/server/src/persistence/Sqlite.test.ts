@@ -19,6 +19,7 @@ import { vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
+import { ensureVibeBossSchema } from "../vibeboss/VibeBossSchema.ts";
 import { migrationManifest, runMigrations } from "./Migrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 
@@ -239,6 +240,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       yield* ownT3Home();
 
       yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerCliConfig));
+    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+  );
+
+  it.effect("rejects opening a legacy VibeBoss ledger while a running server owns it", () =>
+    Effect.gen(function* () {
+      yield* migrateTo(125);
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      const legacyRows = Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql`SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 126 ORDER BY migration_id`;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* ensureVibeBossSchema();
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id, name)
+          VALUES (126, 'VibeBossTaste'), (127, 'VibeBossTasteDelivery')`;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      const recorded = yield* legacyRows;
+      yield* ownT3Home();
+
+      const opened = yield* Effect.void.pipe(
+        Effect.provide(SqlitePersistence.layerCliConfig),
+        Effect.flip,
+      );
+      assert.instanceOf(opened, SqlitePersistence.ServerOwnsDatabaseError);
+      assert.deepEqual(yield* legacyRows, recorded);
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 });

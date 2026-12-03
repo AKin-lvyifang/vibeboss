@@ -1104,6 +1104,30 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       }),
   );
 
+  it.effect("refreshes limits on demand inside the automatic refresh interval", () =>
+    Effect.gen(function* () {
+      const limits: ServerProviderUsageLimits = {
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [{ id: "gemini-weekly", kind: "weekly", label: "Gemini", usedPercent: 25 }],
+      };
+      const usage = yield* Ref.make(limits);
+      const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
+      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
+      yield* harness.initialize;
+      expect((yield* published)?.usageLimits).toEqual(limits);
+
+      const updated = {
+        checkedAt: "2026-10-09T12:01:00.000Z",
+        windows: [
+          { id: "gemini-weekly", kind: "weekly" as const, label: "Gemini", usedPercent: 50 },
+        ],
+      };
+      yield* Ref.set(usage, updated);
+      yield* harness.provider.snapshot.refreshUsage!;
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(updated);
+    }),
+  );
+
   it.effect("a quota read finishing after sign-out cannot restore account limits", () =>
     Effect.gen(function* () {
       const readStarted = yield* Deferred.make<void>();

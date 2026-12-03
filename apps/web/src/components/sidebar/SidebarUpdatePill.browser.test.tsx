@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 import { VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "~/vibeboss";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
 
@@ -142,6 +143,33 @@ describe("SidebarUpdatePill release notes", () => {
     await expect.element(page.getByText("Plus 2 more bug fixes.")).toBeVisible();
   });
 });
+
+it.skipIf(!VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY)(
+  "opens the app update confirmation even when a remote server is skipped",
+  async () => {
+    using _bridge = stubGlobal("desktopBridge", {});
+    setup(nightlyUpdate([]), {
+      rows: [
+        {
+          environmentId: null,
+          label: "Remote box",
+          app: null,
+          skipped: "not connected",
+          providers: [],
+        },
+      ],
+    });
+    await using screen = await render(
+      <>
+        <SidebarUpdatePill />
+        <ConfirmDialogHost />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /0\.0\.50-nightly\.2/ }));
+    await expect.element(page.getByRole("alertdialog", { name: /Install update/ })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+  },
+);
 
 // VibeBoss: the sidebar only updates the app, so "update everything" never shows.
 describe.skipIf(VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY)("SidebarUpdatePill update everything", () => {

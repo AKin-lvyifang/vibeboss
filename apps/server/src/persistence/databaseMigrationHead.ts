@@ -2,12 +2,13 @@
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 
+import { isVibeBossLegacyMigration } from "../vibeboss/VibeBossSchema.ts";
 import { migrationManifest } from "./Migrations.ts";
 
 export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
 
-/** Migrations the database records, read-only. A missing or new database records none; one that
- * exists but cannot be read is null, since its history is unknown. */
+/** Reads the shared migration history as startup will see it. Returns [] for a new database
+ * and null when its history cannot be read. */
 export function recordedMigrations(
   databasePath: string,
 ): ReadonlyArray<{ readonly id: number; readonly name: string }> | null {
@@ -27,7 +28,8 @@ export function recordedMigrations(
     return db
       .prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id")
       .all()
-      .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
+      .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }))
+      .filter(({ id, name }) => !isVibeBossLegacyMigration(id, name));
   } catch {
     return null;
   } finally {

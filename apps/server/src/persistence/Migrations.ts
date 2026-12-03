@@ -11,7 +11,12 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
 
-import { ensureVibeBossSchema, releaseVibeBossMigrationIds } from "../vibeboss/VibeBossSchema.ts";
+import {
+  ensureVibeBossSchema,
+  hasPendingVibeBossSchema,
+  releaseVibeBossMigrationIds,
+  vibeBossLegacyMigrationPredicate,
+} from "../vibeboss/VibeBossSchema.ts";
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
 import Migration0003 from "./Migrations/003_CheckpointDiffBlobs.ts";
@@ -312,7 +317,10 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
   const recorded = yield* sql<{
     readonly migration_id: number;
     readonly name: string;
-  }>`SELECT migration_id, name FROM effect_sql_migrations`;
+  }>`
+    SELECT migration_id, name FROM effect_sql_migrations
+    WHERE NOT ${vibeBossLegacyMigrationPredicate(sql)}
+  `;
   const skipped = skippedV2Migrations(
     recorded.map((row) => ({ id: row.migration_id, name: row.name })),
     throughId,
@@ -327,21 +335,25 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
 
 const latestMigrationId = Math.max(...migrationEntries.map(([id]) => id));
 
-// Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview reconciliation.
-export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
+const hasPendingUpstreamMigrations = Effect.fn("hasPendingUpstreamMigrations")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
   if (tables.length === 0) return true;
-  const rows = yield* sql<{ readonly latestId: number | null; readonly previewRows: number }>`
+  const rows = yield* sql<{ readonly latestId: number | null; readonly legacyRows: number }>`
     SELECT
       MAX(migration_id) AS latestId,
-      SUM(name = 'OrchestrationV2' AND migration_id IN (53, 54)) AS previewRows
+      SUM((name = 'OrchestrationV2' AND migration_id IN (53, 54))
+        OR ${vibeBossLegacyMigrationPredicate(sql)}) AS legacyRows
     FROM effect_sql_migrations
   `;
   const row = rows[0];
-  return (row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0;
+  return (row?.latestId ?? 0) < latestMigrationId || (row?.legacyRows ?? 0) > 0;
+});
+
+export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
+  return (yield* hasPendingUpstreamMigrations()) || (yield* hasPendingVibeBossSchema());
 });
 
 const run = Migrator.make({});
@@ -354,17 +366,21 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  yield* releaseVibeBossMigrationIds();
+  const hasPendingUpstream = yield* hasPendingUpstreamMigrations();
+  const needsVibeBossSchema =
+    toMigrationInclusive === undefined && (yield* hasPendingVibeBossSchema());
   // The desktop waits past its readiness budget until the finished line follows this one.
-  const hasPending = yield* hasPendingMigrations();
+  const hasPending = hasPendingUpstream || needsVibeBossSchema;
   if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
-  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
+  const previewMigrations =
+    includesV2 && hasPendingUpstream ? yield* reconcileV2PreviewMigration() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
+  if (hasPendingUpstream) yield* releaseVibeBossMigrationIds();
   const sql = yield* SqlClient.SqlClient;
   const ledger = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
@@ -403,11 +419,11 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   }).pipe(
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
-  if (toMigrationInclusive === undefined) yield* ensureVibeBossSchema();
+  if (needsVibeBossSchema) yield* ensureVibeBossSchema();
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
-  yield* migrations.length === 0
-    ? Effect.logDebug("Database schema is current")
-    : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));
+  yield* hasPending || migrations.length > 0
+    ? Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }))
+    : Effect.logDebug("Database schema is current");
 
   const recorded = yield* sql<{
     readonly migration_id: number;

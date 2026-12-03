@@ -1,5 +1,4 @@
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import migration from "../../../persistence/Migrations/126_VibeBossTaste.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -21,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import { ensureVibeBossSchema } from "../../../vibeboss/VibeBossSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as DemoHandlers from "./handlers.ts";
@@ -116,7 +116,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell) => {
 
 it.effect("signs a demo with whoever last worked on it, and shows its page title", () =>
   Effect.gen(function* () {
-    yield* migration;
+    yield* ensureVibeBossSchema();
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "vibeboss-demo-" });

@@ -3,7 +3,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 // VibeBoss tables live outside the shared migration ids so upstream migrations never collide.
 // 0.1.40 recorded them as migrations 126/127; releasing those ids lets upstream's run.
-const RELEASED_MIGRATION_NAMES = ["VibeBossTaste", "VibeBossTasteDelivery"] as const;
+const RELEASED_MIGRATIONS = [
+  [126, "VibeBossTaste"],
+  [127, "VibeBossTasteDelivery"],
+] as const;
+
+export const isVibeBossLegacyMigration = (id: number, name: string) =>
+  RELEASED_MIGRATIONS.some(([legacyId, legacyName]) => id === legacyId && name === legacyName);
+
+export const vibeBossLegacyMigrationPredicate = (sql: SqlClient.SqlClient) =>
+  sql.or(RELEASED_MIGRATIONS.map(([id, name]) => sql`(migration_id = ${id} AND name = ${name})`));
 
 export const releaseVibeBossMigrationIds = Effect.fn("VibeBossSchema.releaseMigrationIds")(
   function* () {
@@ -14,25 +23,48 @@ export const releaseVibeBossMigrationIds = Effect.fn("VibeBossSchema.releaseMigr
     if (ledger.length === 0) return;
     const rows = yield* sql<{ readonly migration_id: number }>`
       SELECT migration_id FROM effect_sql_migrations
-      WHERE ${sql.in("name", RELEASED_MIGRATION_NAMES)}
+      WHERE ${vibeBossLegacyMigrationPredicate(sql)}
     `;
     if (rows.length === 0) return;
-    yield* sql`DELETE FROM effect_sql_migrations WHERE ${sql.in("name", RELEASED_MIGRATION_NAMES)}`;
+    yield* sql`DELETE FROM effect_sql_migrations WHERE ${vibeBossLegacyMigrationPredicate(sql)}`;
   },
 );
 
+export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [schema] = yield* sql<{ readonly tableCount: number; readonly hasDeliveryId: number }>`
+    SELECT
+      (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name IN (
+        'vibeboss_demo_reservations',
+        'vibeboss_taste_entries',
+        'vibeboss_taste_runs',
+        'vibeboss_taste_messages',
+        'vibeboss_taste_retries',
+        'vibeboss_taste_state',
+        'vibeboss_taste_settlements'
+      )) AS tableCount,
+      EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_runs') WHERE name = 'delivery_id')
+        AS hasDeliveryId
+  `;
+  return schema?.tableCount !== 7 || schema.hasDeliveryId !== 1;
+});
+
 export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_demo_reservations(task_id TEXT PRIMARY KEY, child_id TEXT UNIQUE NOT NULL, parent_id TEXT NOT NULL, root TEXT NOT NULL,slot INTEGER NOT NULL,round_id TEXT NOT NULL,agent TEXT NOT NULL,state TEXT NOT NULL)`;
-  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_entries (id TEXT PRIMARY KEY, body TEXT NOT NULL)`;
-  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_runs (thread_id TEXT NOT NULL, run_id TEXT NOT NULL, matched TEXT NOT NULL, selected TEXT NOT NULL, latency_ms INTEGER NOT NULL, at TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, delivery_id TEXT, PRIMARY KEY(thread_id, run_id))`;
-  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_messages (message_id TEXT PRIMARY KEY, at TEXT NOT NULL)`;
-  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_retries (message_id TEXT PRIMARY KEY, retry_at TEXT NOT NULL)`;
-  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_state (id INTEGER PRIMARY KEY CHECK(id=1), since TEXT NOT NULL, enabled INTEGER NOT NULL)`;
-  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_settlements (entry_id TEXT NOT NULL, week TEXT NOT NULL, rewritten INTEGER NOT NULL, PRIMARY KEY(entry_id, week))`;
-  // 0.1.40 builds that only ran migration 126 have vibeboss_taste_runs without delivery_id.
-  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(vibeboss_taste_runs)`;
-  if (!columns.some((column) => column.name === "delivery_id")) {
-    yield* sql`ALTER TABLE vibeboss_taste_runs ADD COLUMN delivery_id TEXT`;
-  }
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_demo_reservations(task_id TEXT PRIMARY KEY, child_id TEXT UNIQUE NOT NULL, parent_id TEXT NOT NULL, root TEXT NOT NULL,slot INTEGER NOT NULL,round_id TEXT NOT NULL,agent TEXT NOT NULL,state TEXT NOT NULL)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_entries (id TEXT PRIMARY KEY, body TEXT NOT NULL)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_runs (thread_id TEXT NOT NULL, run_id TEXT NOT NULL, matched TEXT NOT NULL, selected TEXT NOT NULL, latency_ms INTEGER NOT NULL, at TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, delivery_id TEXT, PRIMARY KEY(thread_id, run_id))`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_messages (message_id TEXT PRIMARY KEY, at TEXT NOT NULL)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_retries (message_id TEXT PRIMARY KEY, retry_at TEXT NOT NULL)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_state (id INTEGER PRIMARY KEY CHECK(id=1), since TEXT NOT NULL, enabled INTEGER NOT NULL)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_settlements (entry_id TEXT NOT NULL, week TEXT NOT NULL, rewritten INTEGER NOT NULL, PRIMARY KEY(entry_id, week))`;
+      // 0.1.40 builds that only ran migration 126 have vibeboss_taste_runs without delivery_id.
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(vibeboss_taste_runs)`;
+      if (!columns.some((column) => column.name === "delivery_id")) {
+        yield* sql`ALTER TABLE vibeboss_taste_runs ADD COLUMN delivery_id TEXT`;
+      }
+    }),
+  );
 });
