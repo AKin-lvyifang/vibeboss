@@ -215,7 +215,7 @@ function hasDynamicValue(value: unknown): boolean {
   return typeof value !== "object" || Object.keys(value).length > 0;
 }
 
-function boundDynamicValue(value: unknown): unknown {
+export function boundDynamicValue(value: unknown): unknown {
   if (value === undefined) return value;
   if (typeof value === "string") return truncateDetail(value, MAX_ON_DEMAND_BYTES);
   let json: string;

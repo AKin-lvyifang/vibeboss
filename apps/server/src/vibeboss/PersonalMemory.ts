@@ -505,19 +505,24 @@ export const update = Effect.fn("PersonalMemory.update")(function* (
   if (cfg.personalMemoryWriteMode === "manual" && before.trim() !== next.trim()) {
     const draftId = NodeCrypto.randomUUID();
     const { baseVersion, rulesRevision } = yield* Drafts.read(change.threadId);
-    yield* Drafts.save(change.threadId, {
-      ...(baseVersion ? { baseVersion } : {}),
-      ...(rulesRevision ? { rulesRevision } : {}),
-      memory: {
-        draftId,
-        before,
-        after: next,
-        source: change.source,
-        status: "pending",
-        epoch: (yield* VibeBoss.readDraftRevisions).memory,
+    const card = { status: "pending" as const, draftId, changes: Drafts.textChanges(before, next) };
+    yield* Drafts.stage(
+      change.threadId,
+      {
+        ...(baseVersion ? { baseVersion } : {}),
+        ...(rulesRevision ? { rulesRevision } : {}),
+        memory: {
+          draftId,
+          before,
+          after: next,
+          source: change.source,
+          status: "pending",
+          epoch: (yield* VibeBoss.readDraftRevisions).memory,
+        },
       },
-    });
-    return { status: "pending" as const, draftId, changes: Drafts.textChanges(before, next) };
+      card,
+    );
+    return card;
   }
   yield* commit(next, change, providers);
   return { status: "saved" as const, characters: next.length };

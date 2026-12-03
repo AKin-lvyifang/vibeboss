@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { boundDynamicValue } from "../orchestration-v2/WireProjection.ts";
 import * as Rules from "./VibeBoss.ts";
 import * as Versions from "./RulesVersions.ts";
 
@@ -64,6 +65,17 @@ export const save = Effect.fn("RuleDrafts.save")(function* (
 ) {
   yield* Versions.atomic(yield* guideFile(id), encode(session));
 });
+// A truncated tool detail cannot show a confirmation card. Replace the previous slot
+// even in that case, but keep only the thread's read version so neither ID can be spent.
+export const stage = (
+  id: string,
+  session: typeof Session.Type,
+  card: { readonly draftId: string; readonly changes: string; readonly status?: "pending" },
+) => {
+  if (boundDynamicValue(card) === card) return save(id, session);
+  const { draft: _rules, memory: _memory, ...readVersion } = session;
+  return save(id, readVersion);
+};
 export function textChanges(before: string, after: string) {
   return diffLines(before, after)
     .filter((part) => part.added || part.removed)

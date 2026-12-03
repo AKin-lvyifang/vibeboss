@@ -601,6 +601,19 @@ it.effect(
               code: "invalid_request",
               message: expect.stringContaining("卡片"),
             });
+            const click = confirmRuleDraft(
+              { threadId: ThreadId.make(id), draftId: draft.draftId },
+              [],
+            ).pipe(
+              Effect.provide(
+                Layer.mock(Threads.ThreadManagementService)({
+                  getThreadShell: (thread) => Effect.succeed(liveThreadShell(thread)),
+                  sendToThread: () => Effect.succeed({} as never),
+                }),
+              ),
+              Effect.result,
+            );
+            expect((yield* click)._tag).toBe("Failure");
             expect(yield* Rules.readConfig()).toEqual(original);
             const memory = yield* Personal.update(
               { add: ["Likes birds"] },

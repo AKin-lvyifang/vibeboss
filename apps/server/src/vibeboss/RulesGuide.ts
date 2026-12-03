@@ -143,11 +143,15 @@ const stageDraft = Effect.fn("RulesGuide.stageDraft")(function* (
       .filter(Boolean)
       .join("\n"),
   };
-  yield* Drafts.save(id, {
-    baseVersion,
-    rulesRevision: revision,
-    draft: { ...proposed, revision },
-  });
+  yield* Drafts.stage(
+    id,
+    {
+      baseVersion,
+      rulesRevision: revision,
+      draft: { ...proposed, revision },
+    },
+    { draftId: proposed.draftId, changes: proposed.changes },
+  );
   return proposed;
 });
 export const propose = Effect.fn("RulesGuide.propose")(function* (
