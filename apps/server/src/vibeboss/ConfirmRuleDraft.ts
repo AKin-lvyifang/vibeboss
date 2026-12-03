@@ -9,7 +9,7 @@ import {
   VibeBossError,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Drafts from "./RuleDrafts.ts";
 import * as Rules from "./RulesGuide.ts";
 import * as Memory from "./PersonalMemory.ts";
@@ -19,8 +19,8 @@ export const confirmRuleDraft = Effect.fn("VibeBoss.confirmRuleDraft")(function*
   { threadId, draftId }: typeof RulesDraftConfirm.Type,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const threads = yield* Threads.ThreadManagementService;
-  const shell = yield* threads
+  const engine = yield* Orchestrator.OrchestratorV2;
+  const shell = yield* engine
     .getThreadShell(threadId)
     .pipe(Effect.mapError(() => new VibeBossError({ detail: "无法读取草稿所在会话。" })));
   if (!shell || shell.archivedAt !== null || isDelegatedAppThread(shell))
@@ -52,20 +52,27 @@ export const confirmRuleDraft = Effect.fn("VibeBoss.confirmRuleDraft")(function*
       .update("\0")
       .update(receipt)
       .digest("hex");
-  yield* threads
-    .sendToThread({
+  yield* engine
+    .dispatch({
+      type: "message.dispatch",
       threadId,
-      projectId: shell.projectId,
       commandId: CommandId.make(id),
       messageId: MessageId.make(id),
       text: "草稿 " + draftId + "：" + receipt,
       attachments: [],
-      mode: "queue",
-      createdBy: "system",
+      dispatchMode: { type: "queue_after_active" },
+      notification: {
+        source: { kind: "system" },
+        outcome: result._tag === "Success" ? "completed" : "failed",
+        summary: receipt,
+      },
+      createdBy: "agent",
       creationSource: "server",
     })
     .pipe(
-      Effect.mapError(() => new VibeBossError({ detail: receipt + " 会话回执发送失败，请重试。" })),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("草稿确认回执投递失败", { threadId, draftId, cause }),
+      ),
     );
   if (result._tag === "Failure") return yield* result.failure;
   return result.success;

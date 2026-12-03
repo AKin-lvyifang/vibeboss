@@ -2910,10 +2910,7 @@ export const layerWsRpc = (
             providerRegistry.getProviders.pipe(
               Effect.flatMap((providers) =>
                 confirmRuleDraft(input, providers).pipe(
-                  Effect.provideService(
-                    ThreadManagementService.ThreadManagementService,
-                    threadManagement,
-                  ),
+                  Effect.provideService(Orchestrator.OrchestratorV2, orchestrationEngine),
                 ),
               ),
             ),

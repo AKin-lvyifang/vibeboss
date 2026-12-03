@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   EnvironmentId,
   ThreadId,
+  type OrchestrationV2Command,
   type ServerProvider,
   type VibeBossConfig,
 } from "@t3tools/contracts";
@@ -11,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -24,6 +26,7 @@ import { confirmRuleDraft } from "./ConfirmRuleDraft.ts";
 import { ruleLead } from "../mcp/toolkits/ruleLead.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as TestClock from "effect/testing/TestClock";
 import * as Personal from "./PersonalMemory.ts";
@@ -606,9 +609,9 @@ it.effect(
               [],
             ).pipe(
               Effect.provide(
-                Layer.mock(Threads.ThreadManagementService)({
+                Layer.mock(Orchestrator.OrchestratorV2)({
                   getThreadShell: (thread) => Effect.succeed(liveThreadShell(thread)),
-                  sendToThread: () => Effect.succeed({} as never),
+                  dispatch: () => Effect.succeed({} as never),
                 }),
               ),
               Effect.result,
@@ -689,18 +692,21 @@ it.effect(
     inPreview(
       Effect.gen(function* () {
         const threadId = ThreadId.make(writer.threadId);
-        const receipts: Threads.ThreadManagementSendInput[] = [];
-        const deps = Layer.mock(Threads.ThreadManagementService)({
+        const receipts: Extract<OrchestrationV2Command, { type: "message.dispatch" }>[] = [];
+        const deps = Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
-          sendToThread: (input) =>
-            Effect.sync(() => receipts.push(input)).pipe(Effect.as({} as never)),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              if (command.type !== "message.dispatch") throw new Error("expected receipt");
+              receipts.push(command);
+            }).pipe(Effect.as({} as never)),
         });
         yield* Rules.persistConfig({ ...initial, personalMemoryWriteMode: "manual" });
         yield* Guide.read(threadId);
         const rules = yield* Guide.propose(threadId, { leadRules: "Revised" });
         const memory = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
         if (memory.status !== "pending") throw new Error("expected draft");
-        const delegated = Layer.mock(Threads.ThreadManagementService)({
+        const delegated = Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadShell: (id) =>
             Effect.succeed({
               ...liveThreadShell(id),
@@ -723,15 +729,29 @@ it.effect(
         expect((yield* Effect.result(click(rules.draftId)))._tag).toBe("Failure");
         expect(receipts[0]).toMatchObject({
           threadId,
-          createdBy: "system",
-          text: expect.stringContaining("确认未完成"),
+          createdBy: "agent",
+          creationSource: "server",
+          dispatchMode: { type: "queue_after_active" },
+          notification: {
+            source: { kind: "system" },
+            outcome: "failed",
+            summary: expect.stringContaining("最新展示的草稿"),
+          },
+          text: expect.stringContaining("最新展示的草稿"),
         });
         const apply = click(memory.draftId);
         yield* Effect.all([apply, apply], { concurrency: "unbounded" });
         expect((yield* Personal.getState()).log).toHaveLength(1);
         expect(receipts[1]).toMatchObject({
           threadId,
-          createdBy: "system",
+          createdBy: "agent",
+          creationSource: "server",
+          dispatchMode: { type: "queue_after_active" },
+          notification: {
+            source: { kind: "system" },
+            outcome: "completed",
+            summary: "个人记忆已保存。",
+          },
           text: expect.stringContaining("个人记忆已保存"),
         });
         expect(receipts[2]).toEqual(receipts[1]);
@@ -749,6 +769,57 @@ it.effect(
         yield* Effect.all([saveRules, saveRules], { concurrency: "unbounded" });
         expect((yield* history()).versions).toHaveLength(before + 1);
         expect(receipts.at(-1)?.text).toContain("主控规则已保存");
+      }),
+    ),
+);
+
+it.effect(
+  "a failed receipt logs a warning and preserves the confirmation result on both outcomes",
+  () =>
+    inPreview(
+      Effect.gen(function* () {
+        const threadId = ThreadId.make(writer.threadId);
+        const warnings: unknown[] = [];
+        const deps = Layer.merge(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
+            dispatch: (command) =>
+              Effect.fail(
+                new Orchestrator.OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause: "Receipt unavailable",
+                }),
+              ),
+          }),
+          Logger.layer(
+            [
+              Logger.make(({ message, logLevel }) => {
+                if (logLevel === "Warn") warnings.push(message);
+              }),
+            ],
+            { mergeWithExisting: false },
+          ),
+        );
+        yield* Rules.persistConfig({ ...initial, personalMemoryWriteMode: "manual" });
+        yield* Guide.read(threadId);
+        const stale = yield* Guide.propose(threadId, { leadRules: "Old draft" });
+        const memory = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
+        if (memory.status !== "pending") throw new Error("expected draft");
+        const click = (draftId: string) =>
+          confirmRuleDraft({ threadId, draftId }, []).pipe(Effect.provide(deps));
+        expect((yield* Effect.flip(click(stale.draftId))).detail).toContain("最新展示的草稿");
+        expect(yield* click(memory.draftId)).toBeNull();
+        expect((yield* Rules.readConfig()).sharedRules).toContain("Likes birds");
+        expect(yield* click(memory.draftId)).toBeNull();
+        expect((yield* Personal.getState()).log).toHaveLength(1);
+        const latest = yield* Guide.propose(threadId, { leadRules: "Revised" });
+        expect(yield* click(latest.draftId)).toMatchObject({
+          version: expect.any(String),
+          pendingFiles: [],
+        });
+        expect((yield* Rules.readConfig()).leadRules).toBe("Revised");
+        expect(warnings).toHaveLength(4);
       }),
     ),
 );
