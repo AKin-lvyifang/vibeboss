@@ -546,17 +546,18 @@ const newConversationCount = Effect.fn("PersonalMemory.newConversationCount")(fu
   ).size;
 });
 
-/** Lines the user typed by hand since the last tidy; the model must copy them verbatim. */
+/**
+ * Lines the user typed by hand that are still there; the model must copy them verbatim. They stay
+ * protected across tidies, or the next run would drop one that an agent declaration also covers.
+ */
 const protectedLines = Effect.gen(function* () {
-  const meta = yield* readMeta();
-  const since = meta.lastTidyAt ?? "";
   const current = new Set(
     ((yield* VibeBoss.readConfig()).sharedRules ?? "").split("\n").map((line) => line.trim()),
   );
   return [
     ...new Set(
       (yield* readLog())
-        .filter((entry) => entry.author === "user" && entry.at > since)
+        .filter((entry) => entry.author === "user")
         .flatMap((entry) => entry.added)
         .filter((line) => current.has(line) && !line.startsWith("#")),
     ),
