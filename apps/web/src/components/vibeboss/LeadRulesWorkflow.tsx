@@ -379,7 +379,7 @@ export function LeadRulesWorkflow(props: {
   // failed, so a draw that starts later or is retried still shows up.
   const pollMs = generating
     ? POLL_MS
-    : scheduled || data?.stale === true || workflow.error !== null
+    : scheduled || data?.stale === true || data?.failed === true || workflow.error !== null
       ? RETRY_POLL_MS
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the server for the chart it draws in the background
