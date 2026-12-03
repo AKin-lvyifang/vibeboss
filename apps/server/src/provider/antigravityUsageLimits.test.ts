@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import type { AntigravityAuthMethod } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -56,6 +57,8 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 const probeWith = Effect.fn("probeWith")(function* (input: {
   readonly script: string;
+  readonly authMethod?: AntigravityAuthMethod;
+  readonly environment?: NodeJS.ProcessEnv;
   readonly version?: string | null;
   readonly signedIn?: boolean;
 }) {
@@ -75,8 +78,8 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   yield* fs.chmod(executablePath, 0o755);
   const usage = yield* makeAntigravityUsageProbe({
     profileDirectory,
-    authMethod: "oauth-personal",
-    environment: { PATH: "/usr/bin:/bin" },
+    authMethod: input.authMethod ?? "oauth-personal",
+    environment: { PATH: "/usr/bin:/bin", ...input.environment },
     executable: Effect.succeed({
       executablePath,
       version: input.version === undefined ? "1.5.22" : input.version,
@@ -88,12 +91,19 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
 // The fake agy is a POSIX shell script.
 describe("Antigravity usage limits", () => {
   it.layer(NodeServices.layer)((it) => {
-    it.effect("reads `agy usage --json` with the instance's sign-in", () =>
+    it.effect.each([
+      { authMethod: "oauth-personal", environment: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "0" } },
+      { authMethod: "oauth-business", environment: {} },
+      { authMethod: "oauth-business", environment: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "0" } },
+    ] as const)("reads $authMethod quota with host environment $environment", (input) =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
         const limits = yield* probeWith({
+          ...input,
           script: [
             `[ "$1 $2" = "usage --json" ] || exit 9`,
+            `[ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = 1 ] || exit 7`,
+            `[ "$HOME" = "$(dirname "$0")/profile/usage-home" ] && [ "$USERPROFILE" = "$HOME" ] || exit 6`,
             `[ "$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")" = instance-token ] || exit 8`,
             `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
           ].join("\n"),
@@ -167,7 +177,11 @@ describe("Antigravity usage limits", () => {
     it.effect("asks for sign-in without running agy when the instance has no token", () =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
-        const limits = yield* probeWith({ script: "exit 9", signedIn: false });
+        const limits = yield* probeWith({
+          // A shared CLI sign-in could return valid quota for a different account.
+          script: `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
+          signedIn: false,
+        });
         expect(limits.unavailable).toEqual({
           reason: "unsupported",
           message: "Sign in with Google to see Antigravity limits.",
