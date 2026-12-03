@@ -11,6 +11,7 @@ import {
   CommandId,
   ContextHandoffId,
   ContextTransferId,
+  DEFAULT_SERVER_SETTINGS,
   GitCommandError,
   MessageId,
   NodeId,
@@ -32,6 +33,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
+  type OrchestrationV2StoredEvent,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -46,6 +48,11 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { FetchHttpClient } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as TasteStore from "../vibeboss/TasteStore.ts";
+import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 
 import * as ServerConfig from "../config.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
@@ -1465,14 +1472,16 @@ function makeLocalCommandHarness(input: {
               current !== undefined &&
               current.activeAttemptId === activeAttemptId &&
               current.status === expectedStatus;
+            const storedEvents: OrchestrationV2StoredEvent[] = [];
             if (committed) {
               for (const event of incoming) {
                 expect(isDomainEvent(event)).toBe(true);
                 events.push(event);
+                storedEvents.push({ sequence: events.length, commandId: null, event });
                 projection = ProjectionStore.applyToProjection(projection, event);
               }
             }
-            return { committed, storedEvents: [] };
+            return { committed, storedEvents };
           }),
   );
   const resolveRuntimePolicy = vi.fn(
@@ -1542,6 +1551,7 @@ function makeLocalCommandHarness(input: {
     ),
   );
   const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
+  const stream = vi.fn<EventSink.EventSinkV2Shape["stream"]>(() => Stream.never);
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
   const layer = ProviderTurnStart.layer.pipe(
@@ -1551,6 +1561,7 @@ function makeLocalCommandHarness(input: {
           prepareProviderHandoff,
         }),
         Layer.mock(EventSink.EventSinkV2)({
+          stream,
           writeIfRunCurrent,
           write: ({ events: incoming }) =>
             Effect.sync(() => {
@@ -1649,6 +1660,7 @@ function makeLocalCommandHarness(input: {
   );
   return {
     layer,
+    stream,
     interruptRun,
     settledRuns,
     getThreadRecords,
@@ -1689,6 +1701,92 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect.each(["stop event", "judge response"] as const)(
+  "stops before sending when the run is interrupted during taste recall and %s arrives first",
+  (first) =>
+    Effect.gen(function* () {
+      const root = "/tmp/provider-turn-start-state";
+      const db = yield* SqlClient.SqlClient;
+      const entry = yield* TasteStore.create(db, {
+        scene: "界面",
+        title: "按钮",
+        recallWhen: "界面",
+        want: "清晰",
+        avoid: "重复",
+      });
+      TasteRecall.activate(root, {
+        db,
+        resolver: yield* SecretResolver.SecretResolver,
+        entries: [entry],
+        stop: yield* Deferred.make<void>(),
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          judgeModel: {
+            protocol: "systemone",
+            model: "test",
+            baseUrl: "https://judge.test",
+            apiKey: "fake",
+          },
+        },
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
+      const harness = makeLocalCommandHarness({
+        text: "设计界面",
+        sideChat: { contextRun: "current" },
+      });
+      const stop = yield* Deferred.make<OrchestrationV2StoredEvent>();
+      harness.stream.mockReturnValue(Stream.fromEffect(Deferred.await(stop)));
+      const requested = yield* Deferred.make<void>();
+      const response = Promise.withResolvers<Response>();
+      let aborted = false;
+      const pending = yield* harness.start.pipe(
+        Effect.provideService(FetchHttpClient.Fetch, (_url, init) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              response.reject(new Error("aborted"));
+            },
+            { once: true },
+          );
+          Deferred.doneUnsafe(requested, Effect.void);
+          return response.promise;
+        }),
+        Effect.exit,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(requested);
+      yield* TestClock.adjust(100);
+      expect(harness.stream).toHaveBeenCalledWith({
+        threadId: harness.projection().thread.id,
+        eventType: "run.updated",
+        afterSequence: harness.events.length,
+      });
+      harness.interruptRun();
+      if (first === "stop event") {
+        const event = harness.events.findLast((event) => event.type === "run.updated")!;
+        yield* Deferred.succeed(stop, {
+          sequence: harness.events.length + 1,
+          commandId: null,
+          event: { ...event, payload: { ...event.payload, status: "interrupted" } },
+        });
+      } else {
+        response.resolve(Response.json({ answers: { [entry.id]: { type: "noul", noul: 1 } } }));
+      }
+      // Joining without advancing the clock again rules out waiting for the 5 s deadline.
+      const exit = yield* Fiber.join(pending);
+      expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(aborted).toBe(first === "stop event");
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(SqlitePersistence.layerMemory, Layer.mock(SecretResolver.SecretResolver)({})),
+      ),
+    ),
+);
 
 function layerStartEffectWorker(
   harness: ReturnType<typeof makeLocalCommandHarness>,

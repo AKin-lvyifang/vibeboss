@@ -35,6 +35,7 @@ export const judge = Effect.fn("VibeBossJudge.ask")(function* (
   state: string,
   questions: Readonly<Record<string, string>>,
   background = false,
+  deadlineMs?: number,
 ) {
   const config = settings.judgeModel;
   if (!config) return { error: "unconfigured" } satisfies Result;
@@ -54,6 +55,9 @@ export const judge = Effect.fn("VibeBossJudge.ask")(function* (
     .digest("hex");
   const gate = gates.get(gateKey) ?? { active: 0, timestamps: [] };
   const now = (yield* DateTime.now).epochMilliseconds;
+  // Both recall orders share the turn's deadline, including time spent ranking the candidates.
+  const timeoutMs = deadlineMs === undefined ? 1_500 : deadlineMs - now;
+  if (timeoutMs <= 0) return { error: "timeout" } satisfies Result;
   gate.timestamps = gate.timestamps.filter((t) => now - t < 60_000);
   if (gate.active >= (background ? 6 : 8) || gate.timestamps.length >= (background ? 100 : 120))
     return { error: "busy" } satisfies Result;
@@ -133,7 +137,7 @@ export const judge = Effect.fn("VibeBossJudge.ask")(function* (
   return yield* ask.pipe(
     Effect.withTracerEnabled(false),
     Effect.timeoutOrElse({
-      duration: "1500 millis",
+      duration: timeoutMs,
       orElse: () => Effect.fail("timeout" as const),
     }),
     Effect.catch((error) => Effect.succeed({ error })),
