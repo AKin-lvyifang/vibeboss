@@ -12,7 +12,10 @@ function progress(animation: Animation) {
 }
 
 /** Position the list so all direct children's offsetTop share an origin. */
-export function createSidebarListMotion(parent: HTMLUListElement) {
+export function createSidebarListMotion(
+  parent: HTMLUListElement,
+  scroller = parent.closest<HTMLElement>('[data-slot="scroll-area-viewport"]'),
+) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
   let disposed = false;
   const reducedMotion = parent.ownerDocument.defaultView?.matchMedia(
@@ -22,7 +25,6 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   const entering = new Map<HTMLElement, { animation: Animation; travel: number }>();
   const exiting = new Map<HTMLElement, Animation>();
   let released: { tops: Map<HTMLElement, number>; scrollTop: number } | null = null;
-  const scroller = parent.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
   const originalPaddingBottom = parent.style.paddingBottom;
   let releasePadding = 0;
   let scrollTop = scroller?.scrollTop ?? 0;
@@ -154,7 +156,13 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       } else trimReleasePadding();
       const next = new Map(
         Array.from(parent.children)
-          .filter((node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node))
+          // A sticky dock's offsetTop follows scrolling; its own list animates its rows.
+          .filter(
+            (node): node is HTMLElement =>
+              node instanceof HTMLElement &&
+              !exiting.has(node) &&
+              !node.hasAttribute("data-sidebar-dock"),
+          )
           .map((node) => [
             node,
             {

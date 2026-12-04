@@ -17,16 +17,18 @@ import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
+  DragOverlay,
   useSensor,
   useSensors,
   type AutoScrollOptions,
   type DragEndEvent,
+  type DragMoveEvent,
   type DragOverEvent,
   type DragStartEvent,
   type Modifier,
 } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
-import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
   canSnooze,
   effectiveSnoozed,
@@ -268,6 +270,13 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
+import {
+  restrictToSidebarBounds,
+  SHELF_DOCK_LIST_CLASS_NAME,
+  ShelfDragPreview,
+  shelfDockHeaderClassName,
+  SidebarShelfDock,
+} from "./sidebar/SidebarShelfDock";
 import {
   SidebarChromeFooter,
   SidebarChromeHeader,
@@ -1124,6 +1133,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dragLabelOffsetRef = useRef(0);
   const listMotionRef = useRef<ReturnType<typeof createSidebarListMotion> | null>(null);
   const shiftGuardRef = useRef<ReturnType<typeof createSidebarShiftGuard> | null>(null);
+  const dragBoundsRef = useRef<DOMRect | null>(null);
+  const shelfDockTopRef = useRef<number | null>(null);
+  const pointerOverShelfDockRef = useRef(false);
+  const shelfDockMotionRef = useRef<ReturnType<typeof createSidebarListMotion> | null>(null);
+  const shelfDockShiftGuardRef = useRef<ReturnType<typeof createSidebarShiftGuard> | null>(null);
   const [dragState, setDragState] = useState<{
     readonly activeKey: string;
     readonly activeSection: SidebarSection;
@@ -1849,13 +1863,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  // Measured from the thread list, since a docked shelf row's own container is the dock.
   const restrictBelowPins: Modifier = (args) =>
-    restrictBelowSidebarLabel(args, dragLabelOffsetRef.current);
-  const dndModifiers = [
-    restrictToVerticalAxis,
-    restrictBelowPins,
-    restrictToFirstScrollableAncestor,
-  ];
+    restrictBelowSidebarLabel(
+      {
+        ...args,
+        containerNodeRect: threadListRef.current?.getBoundingClientRect() ?? args.containerNodeRect,
+      },
+      dragLabelOffsetRef.current,
+    );
+  // The list's viewport, not a row's first scrollable ancestor: that is the bottom dock for its rows.
+  const restrictToSidebarList: Modifier = (args) =>
+    restrictToSidebarBounds(args, dragBoundsRef.current);
+  const dndModifiers = [restrictToVerticalAxis, restrictBelowPins, restrictToSidebarList];
   const attachListMotionRef = (node: HTMLUListElement) => {
     threadListRef.current = node;
     const motion = createSidebarListMotion(node);
@@ -1898,6 +1918,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     endThreadContextDrag();
     if (started) {
       listMotionRef.current?.release();
+      shelfDockMotionRef.current?.release();
       setDragState(null);
     }
   };
@@ -1986,7 +2007,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       let targetKey: string | null = null;
       let sweptKeys: string[] = [];
       const sweepTo = (key: string | null) => {
-        if (key === null || key === targetKey) return;
+        // List order is not screen order around the bottom dock, so a sweep never leaves its section.
+        if (key === null || key === targetKey || !canApply(key)) return;
         targetKey = key;
         sweptKeys = resolveSidebarSweepKeys(orderedThreadKeysRef.current, originKey, key, canApply);
         setActionSweep({ action, keys: new Set(sweptKeys) });
@@ -2074,8 +2096,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeSection = sectionByThreadKey.get(activeKey);
     if (activeSection === undefined) return;
     listMotionRef.current?.suspend();
+    shelfDockMotionRef.current?.suspend();
     const list = threadListRef.current;
     const viewport = list?.closest('[data-slot="scroll-area-viewport"]');
+    dragBoundsRef.current = viewport?.getBoundingClientRect() ?? null;
+    shelfDockTopRef.current =
+      list?.querySelector("[data-sidebar-dock]")?.getBoundingClientRect().top ?? null;
+    pointerOverShelfDockRef.current = false;
     dragScrollRef.current = viewport ? { viewport, top: viewport.scrollTop } : null;
     const header = list?.querySelector<HTMLElement>('[data-testid="sidebar-pinned-header"]');
     if (list && header) {
@@ -2184,11 +2211,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
     shiftGuardRef.current?.update();
+    shelfDockShiftGuardRef.current?.update();
     // Shelf rows would travel over stationary headers below the bottom-anchored shelf.
     const shelvesUnchanged = previousShelfExpansionKeyRef.current === shelfExpansionKey;
     previousShelfExpansionKeyRef.current = shelfExpansionKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
+    shelfDockMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfExpansionKey]);
+  // The dock covers the list's bottom edge, so aiming at a shelf there must not scroll the list.
+  const handleThreadDragMove = (event: DragMoveEvent) => {
+    const dockTop = shelfDockTopRef.current;
+    pointerOverShelfDockRef.current =
+      dockTop !== null &&
+      event.activatorEvent instanceof PointerEvent &&
+      event.activatorEvent.clientY + event.delta.y >= dockTop;
+  };
+  const sidebarAutoScroll: AutoScrollOptions = {
+    ...SIDEBAR_AUTO_SCROLL,
+    canScroll: (element) =>
+      !(pointerOverShelfDockRef.current && element === dragScrollRef.current?.viewport),
+  };
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
@@ -3394,10 +3436,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {!isSearchingThreads ? (
         <DndContext
           sensors={dndSensors}
-          autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
+          autoScroll={isContextDrag ? false : sidebarAutoScroll}
           collisionDetection={dndCollisionDetection}
           modifiers={dndModifiers}
           onDragStart={handleThreadDragStart}
+          onDragMove={handleThreadDragMove}
           onDragOver={handleThreadDragOver}
           onDragEnd={handleThreadDragEnd}
         >
@@ -3409,6 +3452,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               role="presentation"
               className={cn(
                 "relative flex flex-col gap-px",
+                SHELF_DOCK_LIST_CLASS_NAME,
                 sidebarListItems.length > 0 && "flex-1",
                 actionSweep !== null && "**:pointer-events-none",
                 // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
@@ -3545,6 +3589,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ];
                 // VibeBoss split view: pinned sections sit after pinned threads; the rest after
                 // Active, above the shelves.
+                let shelfDockStart: number | null = null;
+                const shelfHeaderCount =
+                  1 + (workingThreads.length > 0 ? 1 : 0) + (snoozedThreads.length > 0 ? 1 : 0);
                 let pinnedSectionsPlaced = false;
                 let customSectionsPlaced = false;
                 const placePinnedSections = () => {
@@ -3718,11 +3765,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       break;
                     case "working-header":
                       placeCustomSections();
+                      if (shelfDockStart === null) shelfDockStart = items.length;
                       items.push(
                         <SidebarSectionHeader
                           key="working-shelf-header"
                           marker="working-header"
-                          className="mt-auto"
+                          className={shelfDockHeaderClassName(0, shelfHeaderCount)}
                           label={gt({ context: "sidebar section" })`Working`}
                           count={workingThreads.length}
                           toggle={{
@@ -3734,11 +3782,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       break;
                     case "snoozed-header":
                       placeCustomSections();
+                      if (shelfDockStart === null) shelfDockStart = items.length;
                       items.push(
                         <SidebarSectionHeader
                           key="snoozed-shelf-header"
                           marker="snoozed-header"
-                          className={cn(workingThreads.length === 0 && "mt-auto")}
+                          className={shelfDockHeaderClassName(
+                            workingThreads.length > 0 ? 1 : 0,
+                            shelfHeaderCount,
+                          )}
                           label={gt({ context: "sidebar section" })`Snoozed`}
                           count={snoozedThreads.length}
                           toggle={{
@@ -3750,12 +3802,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       break;
                     case "settled-header":
                       placeCustomSections();
+                      if (shelfDockStart === null) shelfDockStart = items.length;
                       items.push(
                         <SidebarSectionHeader
                           key="settled-shelf-header"
                           marker="settled-header"
-                          className={cn(
-                            workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                          className={shelfDockHeaderClassName(
+                            shelfHeaderCount - 1,
+                            shelfHeaderCount,
                           )}
                           label={gt({ context: "sidebar section" })`Settled`}
                           count={settledCount}
@@ -3773,6 +3827,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <SidebarSectionPlaceholder
                           key="settled-placeholder"
                           marker="settled-placeholder"
+                          overlayHeader
                           label={gt({ context: "sidebar section" })`Settled`}
                           showHint={
                             from !== null &&
@@ -3789,34 +3844,54 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   }
                 }
                 placeCustomSections();
-                return items;
-              })()}
-              {settledShelfExpanded && hiddenSettledCount > 0 ? (
-                <li className="list-none">
-                  <button
-                    type="button"
-                    data-sidebar-row="settled:more"
-                    data-sidebar-parent="shelf:settled"
-                    aria-disabled={olderSettledShelf.loading}
-                    onClick={() => {
-                      if (olderSettledShelf.loading) return;
-                      olderSettledShelf.retry();
-                      showMoreSettled();
-                    }}
-                    className={REVEAL_ROW_CLASS_NAME}
+                if (shelfDockStart === null) return items;
+                const showMoreSettledRow =
+                  settledShelfExpanded && hiddenSettledCount > 0 ? (
+                    <li className="list-none">
+                      <button
+                        type="button"
+                        data-sidebar-row="settled:more"
+                        data-sidebar-parent="shelf:settled"
+                        aria-disabled={olderSettledShelf.loading}
+                        onClick={() => {
+                          if (olderSettledShelf.loading) return;
+                          olderSettledShelf.retry();
+                          showMoreSettled();
+                        }}
+                        className={REVEAL_ROW_CLASS_NAME}
+                      >
+                        {/* Plus means "add", so revealing more uses a chevron. */}
+                        <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
+                        {olderSettledShelf.loading
+                          ? gt`Loading`
+                          : olderSettledShelf.failed
+                            ? gt`Could not load older threads. Retry`
+                            : gt`Show ${{ count: Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT) }} more`}
+                      </button>
+                    </li>
+                  ) : null;
+                return [
+                  ...items.slice(0, shelfDockStart),
+                  <SidebarShelfDock
+                    key="shelf-dock"
+                    motionRef={shelfDockMotionRef}
+                    shiftGuardRef={shelfDockShiftGuardRef}
                   >
-                    {/* Plus means "add", so revealing more uses a chevron. */}
-                    <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
-                    {olderSettledShelf.loading
-                      ? gt`Loading`
-                      : olderSettledShelf.failed
-                        ? gt`Could not load older threads. Retry`
-                        : gt`Show ${{ count: Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT) }} more`}
-                  </button>
-                </li>
-              ) : null}
+                    {items.slice(shelfDockStart)}
+                    {showMoreSettledRow}
+                  </SidebarShelfDock>,
+                ];
+              })()}
             </ul>
           </SortableContext>
+          {/* dnd-kit positions an overlay whenever one is mounted, even an empty one. */}
+          {dragState !== null &&
+          !isContextDrag &&
+          (dragState.activeSection === "snoozed" || dragState.activeSection === "settled") ? (
+            <DragOverlay dropAnimation={null}>
+              <ShelfDragPreview threadKey={dragState.activeKey} />
+            </DragOverlay>
+          ) : null}
         </DndContext>
       ) : null}
     </SidebarGroup>
@@ -3836,6 +3911,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
+        sizeContainer
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader

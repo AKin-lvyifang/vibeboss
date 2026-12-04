@@ -339,10 +339,24 @@ export function resolveSidebarSweepKeys(
 export function sidebarThreadKeyAtY(list: HTMLElement, y: number): string | null {
   const viewport = list.closest('[data-slot="scroll-area-viewport"]')?.getBoundingClientRect();
   const visibleY = viewport ? Math.min(Math.max(y, viewport.top), viewport.bottom - 1) : y;
+  // The shelf dock covers the rows scrolling beneath it, so only the side under the pointer counts.
+  const dock = list.querySelector<HTMLElement>("[data-sidebar-dock]");
+  const dockRect = dock?.getBoundingClientRect();
+  const overDock = dockRect !== undefined && visibleY >= dockRect.top && visibleY < dockRect.bottom;
+  // Pinned shelf headers cover dock rows too; a pointer on a header points at no row.
+  if (dock && overDock) {
+    for (const header of dock.querySelectorAll<HTMLElement>('[data-sidebar-row^="shelf:"]')) {
+      const rect = header.getBoundingClientRect();
+      if (visibleY >= rect.top && visibleY < rect.bottom) return null;
+    }
+  }
+  // Only a row actually under the pointer counts; rows hidden under the dock or a header never do.
   let key: string | null = null;
   for (const row of list.querySelectorAll<HTMLElement>("li[data-thread-item]")) {
-    if (key !== null && row.getBoundingClientRect().top > visibleY) break;
-    key = row.dataset.threadItem ?? null;
+    if (dock && dock.contains(row) !== overDock) continue;
+    const rect = row.getBoundingClientRect();
+    if (rect.top > visibleY) break;
+    if (visibleY < rect.bottom) key = row.dataset.threadItem ?? null;
   }
   return key;
 }
