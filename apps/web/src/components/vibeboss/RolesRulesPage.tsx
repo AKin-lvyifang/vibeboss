@@ -10,24 +10,12 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import {
-  AtSignIcon,
-  CrownIcon,
-  HistoryIcon,
-  PaletteIcon,
-  MessagesSquareIcon,
-  UserRoundIcon,
-} from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AtSignIcon, CrownIcon, HistoryIcon, MessagesSquareIcon } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 
-import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn, randomUUID } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -37,39 +25,22 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { applyRuleSuggestion } from "../../vibebossRuleEdits";
-import {
-  draftKeysOf,
-  draftsToSend,
-  editsBetween,
-  hasChanges,
-  isConfigConflict,
-  pruneUnchanged,
-  recordEdits,
-  settleSaved,
-  toPatch,
-  withDrafts,
-  type ConfigEdits,
-} from "../../vibebossConfigEdits";
+import { editsBetween, type ConfigEdits } from "../../vibebossConfigEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
-import { PersonalMemoryCard } from "./PersonalMemoryCard";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { PendingSyncNotice } from "./RulesGuideCards";
 import { RuleCheckButton } from "./RuleCheckButton";
 import { RuleReviewPanel } from "./RuleReviewPanel";
 import { RolesSection, invalidMemberName } from "./RolesSection";
-import { TasteEntryAside, TasteMemoryList, TasteNewAside, useTasteList } from "./TasteMemoryPane";
-import { VibeBossPage, useVibeBossState } from "./VibeBossShared";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useRulesConfig } from "./useRulesConfig";
+import { VibeBossPage } from "./VibeBossShared";
 
 const LEAD_TAB = "lead-rules";
-const SHARED_TAB = "shared-rules";
-const TASTE_TAB = "taste-memory";
 
-type Aside =
-  | { readonly kind: "taste"; readonly id: string }
-  | { readonly kind: "taste-new" }
-  | { readonly kind: "node"; readonly id: string };
+type Aside = { readonly kind: "node"; readonly id: string };
 
 function NavButton({
   active,
@@ -109,32 +80,25 @@ function SectionHeading({ children }: { children: ReactNode }) {
   return <h2 className="font-medium text-sm">{children}</h2>;
 }
 
-function AppendedBlock({ label, children }: { label: ReactNode; children: ReactNode }) {
+function AppendedBlock({
+  label,
+  action,
+  children,
+}: {
+  label: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="border-t px-4 py-3">
-      <div className="mb-1 text-muted-foreground text-xs">{label}</div>
+      <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
+        <span className="flex-1">{label}</span>
+        {action}
+      </div>
       <pre className="whitespace-pre-wrap font-mono text-muted-foreground text-xs leading-6">
         {children}
       </pre>
     </div>
-  );
-}
-
-function TasteAside(props: {
-  readonly environmentId: EnvironmentId;
-  readonly id: string;
-  readonly onClose: () => void;
-}) {
-  const list = useTasteList(props.environmentId);
-  const entry = list.data?.entries.find((item) => item.id === props.id);
-  if (!entry) return null;
-  return (
-    <TasteEntryAside
-      key={`${entry.id}:${entry.version}`}
-      environmentId={props.environmentId}
-      entry={entry}
-      onClose={props.onClose}
-    />
   );
 }
 
@@ -368,13 +332,21 @@ function LeadRulesCard(props: {
 /** Roles on top, rules below: both edit one config and save together. */
 export function RolesRulesPage() {
   const gt = useGT();
-  const { environmentId, data, dataUpdatedAt, error, refresh } = useVibeBossState();
-  const saveConfig = useAtomCommand(vibeBossEnvironment.saveConfig, { reportFailure: false });
+  const {
+    environmentId,
+    data,
+    error,
+    refresh,
+    server,
+    config,
+    dirty,
+    edit,
+    saveDrafts,
+    saveSettings: saveMemorySettings,
+  } = useRulesConfig(usePrimaryEnvironmentId(), "rules");
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
   const {
-    drafts,
-    landed,
     review,
     handled,
     applied,
@@ -384,104 +356,7 @@ export function RolesRulesPage() {
     tab: selectedTab,
   } = useRulesPageStore();
   const modelReviewing = modelStartedAt !== null;
-  const dataVersion = data?.configVersion ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each read of the server decides which drafts still matter and lets saves waiting on it go out against it
-  useEffect(() => {
-    const state = useRulesPageStore.getState();
-    setRulesPage({
-      dataVersion,
-      lastReadAt: dataUpdatedAt,
-      awaitingReload:
-        state.awaitingReload !== null && dataUpdatedAt > state.awaitingReload
-          ? null
-          : state.awaitingReload,
-      drafts: pruneUnchanged(state.drafts, state.inFlight),
-    });
-  }, [dataVersion, dataUpdatedAt]);
-  const server =
-    landed !== null && data !== null && data.configVersion === landed.basis ? landed.state : data;
-  const dirty = hasChanges(drafts);
-  const edit = (edits: ConfigEdits) => {
-    if (server === null) return;
-    const state = useRulesPageStore.getState();
-    setRulesPage(recordEdits(state.drafts, server.config, edits, state.nextRev));
-  };
-  const saveChain = useRef<Promise<boolean>>(Promise.resolve(true));
-
-  /**
-   * Sends the latest drafts of these fields. On success only the drafts not edited since it went
-   * out are cleared; on failure every draft stays to save again after the reload.
-   */
-  const sendDrafts = async (keys: ReadonlyArray<string> | "all") => {
-    await afterReload();
-    const state = useRulesPageStore.getState();
-    const sent = draftsToSend(state.drafts, keys);
-    if (Object.keys(sent).length === 0) return true;
-    const basis = state.dataVersion;
-    const expected =
-      state.landed !== null && state.landed.basis === basis
-        ? state.landed.state.configVersion
-        : basis;
-    if (environmentId === null || expected === null) return false;
-    const revs = Object.fromEntries(Object.entries(sent).map(([key, draft]) => [key, draft.rev]));
-    setRulesPage({ inFlight: { ...state.inFlight, ...revs } });
-    const result = await saveConfig({
-      environmentId,
-      input: { expectedVersion: expected, patch: toPatch(sent) },
-    });
-    setRulesPage({
-      inFlight: Object.fromEntries(
-        Object.entries(useRulesPageStore.getState().inFlight).filter(
-          ([key, rev]) => revs[key] !== rev,
-        ),
-      ),
-    });
-    if (result._tag === "Success") {
-      setRulesPage({
-        drafts: settleSaved(useRulesPageStore.getState().drafts, sent),
-        landed: basis === null ? null : { basis, state: result.value },
-      });
-      refresh();
-      return true;
-    }
-    if (isAtomCommandInterrupted(result)) return false;
-    const failure = squashAtomCommandFailure(result);
-    // Waits for the read started below to land, whatever version it brings back.
-    if (isConfigConflict(failure)) {
-      setRulesPage({ awaitingReload: useRulesPageStore.getState().lastReadAt });
-    }
-    toastManager.add(
-      isConfigConflict(failure)
-        ? {
-            type: "warning",
-            title: gt`This was updated elsewhere. The latest is loaded; your edits are kept, save again.`,
-          }
-        : {
-            type: "error",
-            title: gt`Not saved`,
-            description: failure instanceof Error ? failure.message : undefined,
-          },
-    );
-    refresh();
-    return false;
-  };
-  /** After a conflict, saves wait for the page to read the newer version before going out. */
-  const afterReload = () =>
-    new Promise<void>((resolve) => {
-      if (useRulesPageStore.getState().awaitingReload === null) return resolve();
-      const stop = useRulesPageStore.subscribe((state) => {
-        if (state.awaitingReload !== null) return;
-        stop();
-        resolve();
-      });
-    });
-  /** Saves go out one at a time, each with the drafts as they are when its turn comes. */
-  const saveDrafts = (keys: ReadonlyArray<string> | "all") => {
-    const run = saveChain.current.then(() => sendDrafts(keys));
-    saveChain.current = run.catch(() => false);
-    return run;
-  };
-  const saveEdits = () => saveDrafts("all");
+  const saveEdits = () => saveDrafts("page");
   const setTab = (next: string) => {
     setRulesPage({ tab: next });
     setAside(null);
@@ -498,14 +373,13 @@ export function RolesRulesPage() {
   const rulesWorkflow = useEnvironmentQuery(
     environmentId === null ? null : vibeBossEnvironment.rulesWorkflow({ environmentId, input: {} }),
   );
-  const tasteEnabled = useEnvironmentSettings(
-    environmentId ?? ("" as EnvironmentId),
-    (settings) => settings.tasteMemoryEnabled,
-  );
-  const config = server === null ? null : withDrafts(server.config, drafts);
   const files = data?.files ?? [];
   const outOfSync = files.some((file) => !file.inSync);
-  const tab = selectedTab === TASTE_TAB && !tasteEnabled ? SHARED_TAB : (selectedTab ?? SHARED_TAB);
+  // Memory moved to Settings; a tab saved from before then opens the lead rules.
+  const tab =
+    selectedTab === null || selectedTab === "shared-rules" || selectedTab === "taste-memory"
+      ? LEAD_TAB
+      : selectedTab;
   const file = files.find((item) => item.targetId === tab) ?? null;
   const leadFile = files.find((item) => item.isLead) ?? null;
   const hasInvalidName =
@@ -557,19 +431,6 @@ export function RolesRulesPage() {
     });
   };
 
-  // A run reads the saved text, so unsaved edits are saved first.
-  const savePending = saveEdits;
-
-  // Saved at once and on their own, so unsaved rule edits stay a draft.
-  const saveMemorySettings = async (next: Partial<VibeBossConfig>) => {
-    const edits: ConfigEdits = next;
-    edit(edits);
-    await saveDrafts(draftKeysOf(edits));
-  };
-
-  // An agent or a run rewrote personal memory on the server; an unsaved edit of it would hide that.
-  const onMemoryChanged = () => refresh();
-
   // Saved at once and on its own, so unsaved rule edits stay a draft.
   const saveReviewModel = async (reviewModel: VibeBossReviewModel) => {
     edit({ reviewModel });
@@ -609,16 +470,7 @@ export function RolesRulesPage() {
     <VibeBossPage
       title={gt`Roles & rules`}
       aside={
-        environmentId === null || aside === null || config === null ? null : aside.kind ===
-          "taste" ? (
-          <TasteAside environmentId={environmentId} id={aside.id} onClose={() => setAside(null)} />
-        ) : aside.kind === "taste-new" ? (
-          <TasteNewAside
-            environmentId={environmentId}
-            onClose={() => setAside(null)}
-            onCreated={(id) => setAside({ kind: "taste", id })}
-          />
-        ) : (
+        environmentId === null || aside === null || config === null ? null : (
           <WorkflowNodeAside
             environmentId={environmentId}
             nodeId={aside.id}
@@ -703,16 +555,6 @@ export function RolesRulesPage() {
       {config === null ? null : (
         <div className="grid gap-6 md:grid-cols-4">
           <nav className="flex flex-col gap-1">
-            <NavButton active={tab === SHARED_TAB} onClick={() => setTab(SHARED_TAB)}>
-              <UserRoundIcon className="size-4" />
-              <T>Personal memory</T>
-            </NavButton>
-            {tasteEnabled ? (
-              <NavButton active={tab === TASTE_TAB} onClick={() => setTab(TASTE_TAB)}>
-                <PaletteIcon className="size-4" />
-                <T>Taste memory</T>
-              </NavButton>
-            ) : null}
             <NavButton active={tab === LEAD_TAB} onClick={() => setTab(LEAD_TAB)}>
               <CrownIcon className="size-4" />
               <T>Lead rules</T>
@@ -737,28 +579,7 @@ export function RolesRulesPage() {
           </nav>
 
           <div className="md:col-span-3">
-            {tab === SHARED_TAB ? (
-              environmentId === null ? null : (
-                <PersonalMemoryCard
-                  environmentId={environmentId}
-                  config={config}
-                  onChange={(sharedRules) => update({ sharedRules })}
-                  beforeRun={savePending}
-                  onSettingsChange={saveMemorySettings}
-                  onChanged={onMemoryChanged}
-                />
-              )
-            ) : tab === TASTE_TAB ? (
-              environmentId === null ? null : (
-                <TasteMemoryList
-                  environmentId={environmentId}
-                  selectedId={aside?.kind === "taste" ? aside.id : null}
-                  adding={aside?.kind === "taste-new"}
-                  onSelect={(id) => setAside({ kind: "taste", id })}
-                  onAdd={() => setAside({ kind: "taste-new" })}
-                />
-              )
-            ) : tab === LEAD_TAB ? (
+            {tab === LEAD_TAB ? (
               <LeadRulesCard
                 environmentId={environmentId}
                 config={config}
@@ -790,9 +611,21 @@ export function RolesRulesPage() {
                     {file.inSync ? <T>Synced</T> : <T>Not synced</T>}
                   </span>
                 </div>
-                {(config.sharedRules ?? "").trim() !== "" ? (
-                  <AppendedBlock label={<T>Personal memory, added first</T>}>
-                    {config.sharedRules}
+                {/* What agents read now: the saved text, not a draft left on the Memory page. */}
+                {(server?.config.sharedRules ?? "").trim() !== "" ? (
+                  <AppendedBlock
+                    label={<T>Personal memory, added first</T>}
+                    action={
+                      <Link
+                        to="/settings/memory"
+                        search={{ tab: "personal" }}
+                        className="text-muted-foreground text-xs underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        <T>Edit on the Memory page</T>
+                      </Link>
+                    }
+                  >
+                    {server?.config.sharedRules}
                   </AppendedBlock>
                 ) : null}
                 <div className="p-3">

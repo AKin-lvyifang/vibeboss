@@ -96,7 +96,13 @@ function DelegatedTasteLine({
   if (item.type !== "subagent" || !item.childThreadId) return null;
   const run = ctx.tasteInjections?.byThread.get(item.childThreadId);
   if (!run) return null;
-  return <TasteInjectionLine run={run} member={delegatedMemberName(item.title ?? "")} />;
+  return (
+    <TasteInjectionLine
+      environmentId={ctx.activeThreadEnvironmentId}
+      run={run}
+      member={delegatedMemberName(item.title ?? "")}
+    />
+  );
 }
 
 const V2SubagentGroup = memo(function V2SubagentGroup({

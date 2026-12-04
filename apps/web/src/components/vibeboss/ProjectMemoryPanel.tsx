@@ -44,7 +44,7 @@ export type MemoryView = "current" | "decisions" | "spec" | "task" | "archive" |
 const LIST_KINDS = new Set<VibeBossMemoryKind>(["spec", "task", "archive"]);
 const INDENT = ["ps-2", "ps-7", "ps-12", "ps-17"] as const;
 
-const KIND_ICON = {
+export const KIND_ICON = {
   current: FileTextIcon,
   decisions: ListChecksIcon,
   spec: RulerIcon,
@@ -78,12 +78,12 @@ function parseView(view: string | undefined): { category: MemoryView; path: stri
   return { category: known.find((entry) => entry === view) ?? "current", path: null };
 }
 
-function useTimestamp() {
+export function useTimestamp() {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   return (iso: string) => formatDayAwareTimestamp(iso, timestampFormat);
 }
 
-function useKindLabel() {
+export function useKindLabel() {
   const gt = useGT();
   return (kind: VibeBossMemoryKind) =>
     ({
@@ -181,7 +181,7 @@ function Header(props: { back?: () => void; title: string; children?: ReactNode 
 }
 
 /** One file: read as Markdown, edited in place. */
-function MemoryDocument(props: {
+export function MemoryDocument(props: {
   target: MemoryTarget;
   memory: VibeBossMemoryState;
   file: VibeBossMemoryFile;
@@ -511,7 +511,7 @@ function LogList(props: {
   );
 }
 
-function EmptyMemory(props: MemoryTarget & { legacy: boolean; onCreated: () => void }) {
+export function EmptyMemory(props: MemoryTarget & { legacy: boolean; onCreated: () => void }) {
   const gt = useGT();
   const create = useAtomCommand(vibeBossEnvironment.createMemory);
   const [creating, setCreating] = useState(false);

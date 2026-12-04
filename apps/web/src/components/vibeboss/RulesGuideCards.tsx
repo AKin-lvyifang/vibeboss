@@ -318,7 +318,7 @@ export function RulesGuideTimelineRow({
     return isMemorySaved(output) ? (
       <p className="flex items-center gap-2 text-sm">
         <T>Personal memory saved</T>
-        <PersonalMemoryEntryLink />
+        <PersonalMemoryEntryLink environmentId={environmentId} />
       </p>
     ) : null;
   if (row.tool === "read") {

@@ -3,6 +3,8 @@ import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
 import {
   TasteEntry,
+  type TasteScene,
+  isTasteScene,
   type TasteFields,
   type TasteRuns,
   type RunId,
@@ -17,20 +19,38 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 type Db = SqlClient.SqlClient;
 export type Fields = typeof TasteFields.Type;
-const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(TasteEntry));
+const storedEntry = Schema.Struct({
+  ...TasteEntry.fields,
+  scene: Schema.optionalKey(Schema.Unknown),
+});
+export const readLegacy = Schema.decodeUnknownEffect(Schema.fromJsonString(storedEntry));
+type EntryRow = { body: string; scene_checked: number };
+const decodeRow = (row: EntryRow) =>
+  readLegacy(row.body).pipe(
+    Effect.map((entry): TasteEntry => ({
+      ...entry,
+      scene: row.scene_checked && isTasteScene(entry.scene) ? entry.scene : null,
+    })),
+  );
+export const isClassified = (entry: TasteEntry): entry is TasteEntry & { scene: TasteScene } =>
+  entry.scene !== null;
 const error = (detail: string) => new VibeBossError({ detail });
 export const entries = Effect.fn("TasteStore.entries")(function* (db: Db) {
-  const rows = yield* db<{
-    body: string;
-  }>`SELECT body FROM vibeboss_taste_entries ORDER BY rowid DESC`;
-  return yield* Effect.forEach(rows, (row) => decode(row.body));
+  const rows =
+    yield* db<EntryRow>`SELECT body,scene_checked FROM vibeboss_taste_entries ORDER BY rowid DESC`;
+  return yield* Effect.forEach(rows, decodeRow);
 });
 export const get = Effect.fn("TasteStore.get")(function* (db: Db, id: string) {
-  const rows = yield* db<{ body: string }>`SELECT body FROM vibeboss_taste_entries WHERE id=${id}`;
-  return rows[0] ? yield* decode(rows[0].body) : null;
+  const rows =
+    yield* db<EntryRow>`SELECT body,scene_checked FROM vibeboss_taste_entries WHERE id=${id}`;
+  return rows[0] ? yield* decodeRow(rows[0]) : null;
 });
-export const save = (db: Db, entry: TasteEntry) =>
-  db`INSERT INTO vibeboss_taste_entries(id,body) VALUES(${entry.id},${encodeJson(entry)}) ON CONFLICT(id) DO UPDATE SET body=excluded.body`;
+export const save = (db: Db, entry: TasteEntry) => {
+  const body = encodeJson(entry);
+  // A delivery counter update can reach a legacy row before its original scene has been classified.
+  return db`UPDATE vibeboss_taste_entries SET body=CASE WHEN scene_checked=1 THEN ${body}
+     ELSE json_set(${body}, '$.scene', json_extract(body, '$.scene')) END WHERE id=${entry.id}`;
+};
 export const create = Effect.fn("TasteStore.create")(function* (
   db: Db,
   fields: Fields,
@@ -63,7 +83,7 @@ export const create = Effect.fn("TasteStore.create")(function* (
         if (!oldest) return yield* error("审美记忆已满，请先删除一条。");
         yield* db`DELETE FROM vibeboss_taste_entries WHERE id=${oldest.id}`;
       }
-      yield* save(db, entry);
+      yield* db`INSERT INTO vibeboss_taste_entries(id,body,scene_checked) VALUES(${entry.id},${encodeJson(entry)},1)`;
       return entry;
     }),
   );
@@ -88,8 +108,51 @@ export const change = Effect.fn("TasteStore.change")(function* (
         version: before.version + 1,
         updatedAt: DateTime.formatIso(yield* DateTime.now),
       };
-      yield* save(db, next);
+      yield* db`UPDATE vibeboss_taste_entries SET body=${encodeJson(next)},scene_checked=1 WHERE id=${input.id}`;
       return next;
+    }),
+  );
+});
+export const list = Effect.fn("TasteStore.list")(function* (
+  db: Db,
+  includeUnclassified: boolean,
+  ownerSources: boolean,
+) {
+  const all = yield* entries(db);
+  const classified = all.filter(isClassified);
+  const visible = includeUnclassified ? all : classified;
+  return {
+    entries: ownerSources ? visible : visible.map((e) => ({ ...e, sources: [] })),
+    scenes: [...new Set(classified.map((e) => e.scene))],
+  };
+});
+export const pendingScenes = (db: Db, afterRow: number) =>
+  db<{ row_id: number; body: string }>`SELECT rowid AS row_id,body FROM vibeboss_taste_entries
+    WHERE scene_checked=0 ORDER BY rowid <= ${afterRow}, rowid LIMIT 3`;
+export const finishClassification = Effect.fn("TasteStore.finishClassification")(function* (
+  db: Db,
+  id: string,
+  version: number,
+  scene: TasteScene | null,
+) {
+  return yield* db.withTransaction(
+    Effect.gen(function* () {
+      const [row] =
+        yield* db<EntryRow>`SELECT body,scene_checked FROM vibeboss_taste_entries WHERE id=${id} AND scene_checked=0`;
+      if (!row) return false;
+      const current = yield* decodeRow(row);
+      if (current.version !== version) return false;
+      const next =
+        scene === null
+          ? current
+          : {
+              ...current,
+              scene,
+              version: version + 1,
+              updatedAt: DateTime.formatIso(yield* DateTime.now),
+            };
+      yield* db`UPDATE vibeboss_taste_entries SET body=${encodeJson(next)},scene_checked=1 WHERE id=${id}`;
+      return true;
     }),
   );
 });

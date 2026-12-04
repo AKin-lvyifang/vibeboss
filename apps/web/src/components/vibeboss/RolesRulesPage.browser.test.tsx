@@ -98,12 +98,19 @@ function receiveSave(input: VibeBossSaveConfigInput) {
   });
 }
 
-vi.mock(import("../../state/vibeboss"), () => ({
-  vibeBossEnvironment: new Proxy(
-    {},
-    { get: (_target, key: string) => Object.assign(() => key, { label: key }) },
-  ) as never,
-}));
+vi.mock(import("../../state/vibeboss"), async () => {
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  return {
+    vibeBossEnvironment: new Proxy(
+      {},
+      {
+        get: (_target, key: string) =>
+          Object.assign(() => key, { label: key, permissionAtom: () => allowed }),
+      },
+    ) as never,
+  };
+});
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
@@ -136,8 +143,26 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
     return select ? select(settings) : settings;
   }) as never,
 }));
+function useServerState() {
+  const data = useSyncExternalStore(
+    (listener) => {
+      server.listeners.add(listener);
+      return () => server.listeners.delete(listener);
+    },
+    () => server.state.snapshot as { data: VibeBossState; at: number },
+  );
+  return {
+    environmentId: ENV,
+    data: data.data,
+    dataUpdatedAt: data.at,
+    error: null,
+    refresh: requestReload,
+  } as never;
+}
+
 vi.mock(import("./VibeBossShared"), async (original) => ({
   ...(await original()),
+  useVibeBossStateFor: () => useServerState(),
   useVibeBossState: () => {
     const data = useSyncExternalStore(
       (listener) => {
@@ -182,6 +207,24 @@ vi.mock(import("./VibeBossShared"), async (original) => ({
 }));
 
 const { RolesRulesPage } = await import("./RolesRulesPage");
+const { useRulesConfig } = await import("./useRulesConfig");
+
+/** Personal memory as the Memory page edits it: its own field, its own save. */
+function PersonalMemoryEditor() {
+  const rules = useRulesConfig(null, "memory");
+  return (
+    <div>
+      <textarea
+        aria-label="Personal memory draft"
+        value={rules.config?.sharedRules ?? ""}
+        onChange={(event) => rules.edit({ sharedRules: event.target.value })}
+      />
+      <button type="button" onClick={() => void rules.saveDrafts("page")}>
+        Save personal memory
+      </button>
+    </div>
+  );
+}
 
 const checkModel = () => page.getByRole("dialog").getByRole("combobox", { name: "Agent" });
 
@@ -399,5 +442,160 @@ describe("Rules page saves", () => {
     await vi.waitFor(() =>
       expect(server.state.config.reviewModel?.providerInstanceId).toBe("claude"),
     );
+  });
+});
+
+describe("Rules page without memory", () => {
+  it("opens on the lead rules and keeps no personal or taste memory section", async () => {
+    using _server = freshServer();
+    setRulesPage({ tab: null });
+    await using _screen = await render(<RolesRulesPage />);
+
+    await expect.element(page.getByRole("textbox", { name: "Lead rules" })).toBeVisible();
+    expect(
+      page.getByRole("button", { name: "Personal memory", exact: true }).elements(),
+    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Taste memory", exact: true }).elements()).toHaveLength(
+      0,
+    );
+  });
+
+  it("shows personal memory above an agent's rules with a way to edit it on the Memory page", async () => {
+    using _server = freshServer();
+    server.state.config = { ...server.state.config, sharedRules: "# 关于我" };
+    reload();
+    await using _screen = await render(<RolesRulesPage />);
+
+    await expect.element(page.getByText("# 关于我")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Edit on the Memory page" }))
+      .toHaveAttribute("href", "/settings/memory?tab=personal");
+  });
+});
+
+describe("Rules page and Memory page together", () => {
+  it("saves only the rules page's edits and keeps a personal memory draft left on the Memory page", async () => {
+    using _server = freshServer();
+    const memory = await render(<PersonalMemoryEditor />);
+    await userEvent.fill(page.getByRole("textbox", { name: "Personal memory draft" }), "# 草稿");
+    await memory[Symbol.asyncDispose]();
+
+    await using _screen = await render(<RolesRulesPage />);
+    await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.patch).toEqual({ perAgent: { codex: "B" } });
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.config.perAgent.codex).toBe("B"));
+    expect(server.state.config.sharedRules).toBe("");
+    expect(useRulesPageStore.getState().drafts.sharedRules?.value).toBe("# 草稿");
+  });
+
+  it("queues a save from one page behind the other's, so neither conflicts", async () => {
+    using _server = freshServer();
+    await using _screen = await render(
+      <>
+        <PersonalMemoryEditor />
+        <RolesRulesPage />
+      </>,
+    );
+    await userEvent.fill(page.getByRole("textbox", { name: "Personal memory draft" }), "# 新的");
+    await userEvent.click(page.getByRole("button", { name: "Save personal memory" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+
+    await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
+    await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.expectedVersion).toBe("v2");
+    expect(server.state.saves[0]?.input.patch).toEqual({ perAgent: { codex: "B" } });
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.config.perAgent.codex).toBe("B"));
+    expect(server.state.config.sharedRules).toBe("# 新的");
+  });
+});
+
+/** A read of `version` landing now, as an answer to a read sent before the latest saves. */
+function landRead(version: number) {
+  lastReadAt += 1;
+  server.state.snapshot = {
+    data: { ...toState(), configVersion: `v${version}` },
+    at: lastReadAt,
+  };
+  for (const listener of server.listeners) listener();
+}
+
+describe("Rules page drafts from before the Memory page", () => {
+  it("leaves an old personal memory draft to the Memory page after an upgrade", async () => {
+    using _server = freshServer();
+    // What 0.1.45 kept: a personal memory draft, and no note of the page it was made on.
+    window.localStorage.setItem(
+      "vibeboss:rules-page:v4",
+      JSON.stringify({
+        state: {
+          drafts: {
+            sharedRules: { value: "# 旧草稿", base: "", rev: 1 },
+            "perAgent:claude": { value: "Claude 旧改动", base: "Claude 原文", rev: 2 },
+          },
+          nextRev: 3,
+          review: null,
+          handled: [],
+          applied: 0,
+          lastModelMs: null,
+        },
+        version: 0,
+      }),
+    );
+    await useRulesPageStore.persist.rehydrate();
+    expect(useRulesPageStore.getState().memoryPageKeys).toEqual(["sharedRules"]);
+    await using _screen = await render(<RolesRulesPage />);
+
+    await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.patch).toEqual({
+      perAgent: { codex: "B", claude: "Claude 旧改动" },
+    });
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.config.perAgent.codex).toBe("B"));
+    expect(server.state.config.sharedRules).toBe("");
+    expect(useRulesPageStore.getState().drafts.sharedRules?.value).toBe("# 旧草稿");
+    window.localStorage.removeItem("vibeboss:rules-page:v4");
+  });
+});
+
+describe("Saves queued across both pages", () => {
+  it("sends the third save against the second one's answer, not a read that landed meanwhile", async () => {
+    using _server = freshServer();
+    await using _screen = await render(
+      <>
+        <PersonalMemoryEditor />
+        <RolesRulesPage />
+      </>,
+    );
+    server.state.heldReloads = [];
+    const memory = page.getByRole("textbox", { name: "Personal memory draft" });
+
+    await userEvent.fill(memory, "# 一");
+    await userEvent.click(page.getByRole("button", { name: "Save personal memory" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    answerNextSave();
+
+    await userEvent.fill(page.getByRole("textbox", { name: "Global rules for Codex" }), "B");
+    await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.expectedVersion).toBe("v2");
+    // The read sent after the first save lands while the second is out.
+    landRead(2);
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.config.perAgent.codex).toBe("B"));
+
+    await userEvent.fill(memory, "# 二");
+    await userEvent.click(page.getByRole("button", { name: "Save personal memory" }));
+    await vi.waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.input.expectedVersion).toBe("v3");
+    answerNextSave();
+    await vi.waitFor(() => expect(server.state.config.sharedRules).toBe("# 二"));
+    server.state.heldReloads = null;
   });
 });

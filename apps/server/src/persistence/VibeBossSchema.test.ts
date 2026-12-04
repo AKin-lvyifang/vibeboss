@@ -59,7 +59,9 @@ const readLegacyData = Effect.gen(function* () {
   return yield* Effect.forEach(tasteTables, (table) =>
     table === "vibeboss_taste_runs"
       ? sql`SELECT thread_id, run_id, matched, selected, latency_ms, at, delivered FROM vibeboss_taste_runs`
-      : sql`SELECT * FROM ${sql(table)}`,
+      : table === "vibeboss_taste_entries"
+        ? sql`SELECT id,body FROM vibeboss_taste_entries`
+        : sql`SELECT * FROM ${sql(table)}`,
   );
 });
 
@@ -86,6 +88,9 @@ const expectCurrentSchema = Effect.gen(function* () {
   expect(tables.map(({ name }) => name)).toEqual(tasteTables);
   const runColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(vibeboss_taste_runs)`;
   expect(runColumns.filter(({ name }) => name === "delivery_id")).toHaveLength(1);
+  expect(
+    yield* sql`SELECT name FROM pragma_table_info('vibeboss_taste_entries') WHERE name='scene_checked'`,
+  ).toHaveLength(1);
   expect(yield* hasPendingMigrations()).toBe(false);
 });
 

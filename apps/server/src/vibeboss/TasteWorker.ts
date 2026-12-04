@@ -2,6 +2,7 @@ import { ownerMessageFilter } from "./ownerMessages.ts";
 import * as DateTime from "effect/DateTime";
 import {
   TasteFields,
+  isTasteScene,
   type TasteEntry,
   type ThreadId,
   VibeBossError,
@@ -33,17 +34,27 @@ import * as Recall from "./TasteRecall.ts";
 import * as Judge from "./JudgeModel.ts";
 
 type Ask = (prompt: string) => Effect.Effect<string, VibeBossError>;
-import { EXTRACT } from "./TastePrompts.ts";
+import { CLASSIFY, EXTRACT, SCREEN_CORRECTION } from "./TastePrompts.ts";
 const quote = Schema.NonEmptyString.check(Schema.isMaxLength(300));
 const scriptable = Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(300)));
-const NewFields = Schema.Struct({ fields: TasteFields, scriptable });
-const decodeRewrite = Schema.decodeEffect(Schema.fromJsonString(NewFields));
+const rewriteFields = TasteFields.mapFields(({ scene: _scene, ...fields }) => fields);
+const decodeRewrite = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ fields: rewriteFields, scriptable })),
+);
+const decodeClassification = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ scene: Schema.NullOr(Schema.String) })),
+);
 const Result = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("skip") }),
-  Schema.Struct({ kind: Schema.Literal("match"), id: Schema.String, quote }),
-  Schema.Struct({ kind: Schema.Literal("new"), ...NewFields.fields, quote }),
+  Schema.Struct({ kind: Schema.Literal("match"), id: Schema.NonEmptyString, quote }),
+  Schema.Struct({
+    kind: Schema.Literal("new"),
+    fields: Schema.Struct({ ...rewriteFields.fields, scene: Schema.optionalKey(Schema.Unknown) }),
+    scriptable,
+    quote,
+  }),
 ]);
-const parse = Schema.decodeUnknownEffect(Schema.fromJsonString(Result));
+const readResult = Schema.decodeEffect(Schema.fromJsonString(Result));
 const CUT_OFF = "帮我梳理主控规则";
 type Row = {
   message_id: string;
@@ -88,26 +99,22 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
     return;
   const cleaned = cleanMessage(r.text);
   const catalog = yield* Store.entries(db);
+  const classified = catalog.filter(Store.isClassified);
   let result: typeof Result.Type = { kind: "skip" };
   if (cleaned && cleaned !== CUT_OFF && !cleaned.startsWith("/")) {
     const screen = settings.judgeModel
-      ? yield* Judge.judge(
-          settings,
-          cleaned,
-          { correction: "Does the user correct how the assistant works or what it delivered?" },
-          true,
-        )
+      ? yield* Judge.judge(settings, cleaned, { correction: SCREEN_CORRECTION }, true)
       : null;
     if (!screen || !("scores" in screen) || (screen.scores.correction ?? 0) >= 0.7) {
       const config = yield* VibeBoss.readConfig();
-      result = yield* parse(
+      result = yield* readResult(
         yield* ask(
           EXTRACT +
             "\n" +
             encodeJson({
               user: cleaned,
               previous: r.previous,
-              existing: catalog.map((e) => ({ id: e.id, title: e.title, scene: e.scene })),
+              existing: classified.map((e) => ({ id: e.id, title: e.title, scene: e.scene })),
               rules: config.leadRules.slice(0, 6000),
               skills: yield* relatedSkills(cleaned + " " + (r.previous ?? "")),
               personal: config.sharedRules?.slice(0, 3000),
@@ -135,6 +142,8 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
         at: r.created_at,
       };
       if (decision.kind === "new") {
+        const { scene } = decision.fields;
+        if (!isTasteScene(scene)) return;
         const now = yield* Store.entries(db);
         if (
           (now.length >= 200 && now.every((entry) => entry.editedByUser)) ||
@@ -142,11 +151,11 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
           now.some((e) => !catalog.some((old) => old.id === e.id && old.version === e.version))
         )
           return;
-        yield* Store.create(db, decision.fields, source, decision.scriptable);
+        yield* Store.create(db, { ...decision.fields, scene }, source, decision.scriptable);
         return;
       }
       const current = yield* Store.get(db, decision.id);
-      if (!current || current.version !== catalog.find((e) => e.id === decision.id)?.version)
+      if (!current || current.version !== classified.find((e) => e.id === decision.id)?.version)
         return;
       yield* Store.save(db, {
         ...Store.counted(current, Store.weekOf(r.created_at), { corrections: 1 }),
@@ -156,6 +165,21 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
     }),
   );
 });
+export const extractOrDefer = (
+  db: SqlClient.SqlClient,
+  settings: ServerSettings,
+  ask: Ask,
+  row: Row,
+) =>
+  extract(db, settings, ask, row).pipe(
+    Effect.catch(() =>
+      Effect.gen(function* () {
+        const next = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 10 }));
+        yield* db`INSERT INTO vibeboss_taste_retries(message_id,retry_at) VALUES(${row.message_id},${next}) ON CONFLICT(message_id) DO UPDATE SET retry_at=excluded.retry_at`;
+        yield* Effect.logWarning("Taste memory message deferred");
+      }),
+    ),
+  );
 export function assess(entry: TasteEntry, currentWeek: string, observedSince = entry.createdAt) {
   const after = Store.weekOf(observedSince);
   const weeks = entry.weeklyHits.filter((w) => w.week > after && w.week < currentWeek);
@@ -174,10 +198,14 @@ export function assess(entry: TasteEntry, currentWeek: string, observedSince = e
   if (!prev || !prev.injections || !prev.corrections || entry.editedByUser) return "watch";
   return entry.revisions >= 2 ? "delete" : "rewrite";
 }
-const settle = Effect.fn("TasteWorker.settle")(function* (db: SqlClient.SqlClient, ask: Ask) {
+export const settle = Effect.fn("TasteWorker.settle")(function* (
+  db: SqlClient.SqlClient,
+  ask: Ask,
+) {
   const week = Store.weekOf(DateTime.formatIso(yield* DateTime.now));
   for (const e of yield* Store.entries(db)) {
     if (
+      e.scene === null ||
       !e.weeklyHits.some((w) => w.week < week) ||
       (yield* db`SELECT 1 FROM vibeboss_taste_settlements WHERE entry_id=${e.id} AND week=${week}`)
         .length
@@ -191,7 +219,7 @@ const settle = Effect.fn("TasteWorker.settle")(function* (db: SqlClient.SqlClien
       action === "rewrite"
         ? yield* decodeRewrite(
             yield* ask(
-              "Rewrite this ineffective preference using only the supplied evidence. Return JSON with fields {scene,title,avoid,want,recallWhen} and scriptable (string or null).\n" +
+              "Rewrite this ineffective preference using only the supplied evidence. Keep its output type. Return JSON with fields {title,avoid,want,recallWhen} and scriptable (string or null).\n" +
                 encodeJson(e),
             ),
           )
@@ -224,6 +252,40 @@ const settle = Effect.fn("TasteWorker.settle")(function* (db: SqlClient.SqlClien
       }),
     );
   }
+});
+export const classifyPending = Effect.fn("TasteWorker.classifyPending")(function* (
+  db: SqlClient.SqlClient,
+  ask: Ask,
+  afterRow: number,
+  root: string,
+) {
+  const rows = yield* Store.pendingScenes(db, afterRow);
+  for (const row of rows) {
+    yield* Effect.gen(function* () {
+      const entry = yield* Store.readLegacy(row.body);
+      const { scene, title, avoid, want, recallWhen, sources } = entry;
+      const result = yield* decodeClassification(
+        yield* ask(
+          CLASSIFY +
+            "\n" +
+            encodeJson({
+              scene,
+              title,
+              avoid,
+              want,
+              recallWhen,
+              quotes: sources.map((s) => s.quote),
+            }),
+        ),
+      );
+      const category = isTasteScene(result.scene) ? result.scene : null;
+      yield* Store.finishClassification(db, entry.id, entry.version, category).pipe(
+        Effect.flatMap((changed) => (changed ? Recall.refresh(root) : Effect.void)),
+        Effect.uninterruptible,
+      );
+    }).pipe(Effect.catch(() => Effect.logWarning("Taste memory classification deferred")));
+  }
+  return rows.at(-1)?.row_id ?? 0;
 });
 export const pendingMessages = Effect.fn("TasteWorker.pendingMessages")(function* (
   db: SqlClient.SqlClient,
@@ -311,21 +373,15 @@ export const start = Effect.fn("TasteWorker.start")(function* () {
   yield* configure(yield* settingsService.getSettings);
   yield* Effect.addFinalizer(() => Effect.sync(() => Recall.deactivate(root)));
   yield* forkParked(Stream.runForEach(changes, configure));
+  let classificationCursor = 0;
   const cycle = Effect.gen(function* () {
     const state = Recall.active(root);
     if (!state || !ask) return;
     const work = Effect.gen(function* () {
       const { rows, cutoff } = yield* pendingMessages(db);
       for (const row of rows)
-        yield* extract(db, state.settings, ask, row).pipe(
+        yield* extractOrDefer(db, state.settings, ask, row).pipe(
           Effect.provideService(SecretResolver.SecretResolver, resolver),
-          Effect.catch(() =>
-            Effect.gen(function* () {
-              const next = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 10 }));
-              yield* db`INSERT INTO vibeboss_taste_retries(message_id,retry_at) VALUES(${row.message_id},${next}) ON CONFLICT(message_id) DO UPDATE SET retry_at=excluded.retry_at`;
-              yield* Effect.logWarning("Taste memory message deferred");
-            }),
-          ),
         );
       if (rows.length < 32) yield* settle(db, ask);
       yield* db`DELETE FROM vibeboss_taste_retries WHERE retry_at<${cutoff} OR message_id IN (SELECT message_id FROM vibeboss_taste_messages)`;
@@ -334,6 +390,12 @@ export const start = Effect.fn("TasteWorker.start")(function* () {
       yield* db`DELETE FROM vibeboss_taste_settlements WHERE week<${cutoff.slice(0, 10)}`;
       yield* Recall.refresh(root);
       if (rows.length === 32) yield* Queue.offer(wake, undefined);
+      else {
+        // A newly completed turn takes priority over an outstanding legacy classification.
+        classificationCursor = yield* classifyPending(db, ask, classificationCursor, root).pipe(
+          Effect.raceFirst(Queue.peek(wake).pipe(Effect.as(classificationCursor))),
+        );
+      }
     });
     yield* Effect.raceFirst(work, Deferred.await(state.stop));
   });

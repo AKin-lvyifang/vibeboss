@@ -1,9 +1,15 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { TasteEntry } from "@t3tools/contracts";
-import { part, plural, T, useGT, Var } from "gt-react";
+import {
+  isTasteScene,
+  TASTE_SCENES,
+  type TasteEntry,
+  type TasteFields as EditableFields,
+  type TasteScene,
+} from "@t3tools/contracts";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -16,17 +22,48 @@ import { Badge } from "../ui/badge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { AsideField, VibeBossAside } from "./VibeBossShared";
 
-type TasteFields = Pick<TasteEntry, "scene" | "title" | "avoid" | "want" | "recallWhen">;
+type TasteFields = Pick<TasteEntry, "title" | "avoid" | "want" | "recallWhen" | "scene">;
 type TasteStatus = TasteEntry["status"];
 
-const ALL_SCENES = "";
-const REWRITING = "\u0000rewriting";
+/** What the list shows: everything, one category, entries waiting for one, or those being rewritten. */
+export type TasteFilter = "all" | "unclassified" | "rewriting" | TasteScene;
+
+const SCENE_LABELS = {
+  ui: msg({ context: "taste memory category" })`UI & prototypes`,
+  uiCopy: msg({ context: "taste memory category" })`UI copy`,
+  doc: msg({ context: "taste memory category" })`Documents`,
+  diagram: msg({ context: "taste memory category" })`Diagrams`,
+  table: msg({ context: "taste memory category" })`Tables & data`,
+  slides: msg({ context: "taste memory category" })`Slides`,
+  message: msg({ context: "taste memory category" })`Outgoing messages`,
+  video: msg({ context: "taste memory category" })`Video & motion`,
+  image: msg({ context: "taste memory category" })`Images & covers`,
+  code: msg({ context: "taste memory category" })`Code`,
+} satisfies Record<TasteScene, unknown>;
+
+/** After an entry lands in `scene`, a list narrowed to one kind moves with it so it stays in view. */
+export function followScene(filter: TasteFilter, scene: TasteScene): TasteFilter {
+  return filter === "all" || filter === "rewriting" ? filter : scene;
+}
+
+/** A filter is kept only while its button is on screen. */
+function visibleFilter(filter: TasteFilter, entries: readonly TasteEntry[]): TasteFilter {
+  const keep =
+    filter === "all" ||
+    (filter === "unclassified"
+      ? entries.some((entry) => entry.scene === null)
+      : filter === "rewriting"
+        ? entries.some((entry) => entry.scene !== null && entry.status === "rewriting")
+        : entries.some((entry) => entry.scene === filter));
+  return keep ? filter : "all";
+}
 const STATUS_TONE: Record<TasteStatus, string> = {
   watch: "text-muted-foreground",
   ok: "text-success",
@@ -34,11 +71,31 @@ const STATUS_TONE: Record<TasteStatus, string> = {
 };
 
 export function useTasteList(environmentId: EnvironmentId) {
-  return useEnvironmentQuery(vibeBossEnvironment.tasteList({ environmentId, input: {} }));
+  return useEnvironmentQuery(
+    vibeBossEnvironment.tasteList({ environmentId, input: { includeUnclassified: true } }),
+  );
 }
 
-function StatusLabel({ status }: { status: TasteStatus }) {
+function SceneBadge({ scene }: { scene: TasteScene }) {
+  const m = useMessages();
+  return (
+    <Badge variant="outline" size="sm">
+      {m(SCENE_LABELS[scene])}
+    </Badge>
+  );
+}
+
+/** An entry without a category is never brought to an agent, whatever its status says. */
+function StatusLabel({ entry }: { entry: TasteEntry }) {
   const gt = useGT();
+  const { status } = entry;
+  if (entry.scene === null) {
+    return (
+      <span className="text-muted-foreground text-xs">
+        {gt({ context: "a taste memory without a category, so never used" })`Not active`}
+      </span>
+    );
+  }
   const label =
     status === "ok"
       ? gt({ context: "a taste memory that stopped the correction" })`Effective`
@@ -79,55 +136,75 @@ export function TasteMemoryList(props: {
   readonly environmentId: EnvironmentId;
   readonly selectedId: string | null;
   readonly adding: boolean;
+  readonly filter: TasteFilter;
+  /** Shown at the top of the list, such as that taste memory is off. */
+  readonly notice?: ReactNode;
+  readonly onFilterChange: (filter: TasteFilter) => void;
   readonly onSelect: (id: string) => void;
   readonly onAdd: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const list = useTasteList(props.environmentId);
-  const [scene, setScene] = useState(ALL_SCENES);
   const entries = list.data?.entries ?? [];
-  const scenes = list.data?.scenes ?? [];
-  const rewriting = entries.filter((entry) => entry.status === "rewriting").length;
+  const filter = visibleFilter(props.filter, entries);
+  const used = TASTE_SCENES.filter((scene) => entries.some((entry) => entry.scene === scene));
+  const unclassified = entries.filter((entry) => entry.scene === null).length;
+  const rewriting = entries.filter(
+    (entry) => entry.scene !== null && entry.status === "rewriting",
+  ).length;
   const shown =
-    scene === ALL_SCENES
+    filter === "all"
       ? entries
-      : scene === REWRITING
-        ? entries.filter((entry) => entry.status === "rewriting")
-        : entries.filter((entry) => entry.scene === scene);
+      : filter === "unclassified"
+        ? entries.filter((entry) => entry.scene === null)
+        : filter === "rewriting"
+          ? entries.filter((entry) => entry.scene !== null && entry.status === "rewriting")
+          : entries.filter((entry) => entry.scene === filter);
 
   return (
     <div className="overflow-hidden rounded-xl border">
-      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
-        <span className="text-muted-foreground text-xs tabular-nums">
-          <T>
-            <Var>{entries.length}</Var> in total
-          </T>
-        </span>
-        {scenes.length > 0 ? (
+      {props.notice ? <div className="border-b p-2">{props.notice}</div> : null}
+      <div className="flex flex-col gap-1 border-b bg-muted/40 px-4 py-2">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground text-xs tabular-nums">
+            <T>
+              <Var>{entries.length}</Var> in total
+            </T>
+          </span>
+          <span className="flex-1" />
+          <Button size="sm" variant="outline" disabled={props.adding} onClick={props.onAdd}>
+            <PlusIcon />
+            <T>Add</T>
+          </Button>
+        </div>
+        {entries.length > 0 ? (
           <ToggleGroup
             className="flex-wrap"
-            value={[scene]}
-            onValueChange={(next) => setScene(next[0] ?? ALL_SCENES)}
-            aria-label={gt`Scene`}
+            value={[filter]}
+            onValueChange={(next) => props.onFilterChange((next[0] as TasteFilter) ?? "all")}
+            aria-label={gt`Category`}
           >
-            <Toggle value={ALL_SCENES}>
+            <Toggle size="xs" value="all">
               <T>All</T>
             </Toggle>
-            {scenes.map((item) => (
-              <Toggle key={item} value={item}>
-                {item}
+            {used.map((scene) => (
+              <Toggle key={scene} size="xs" value={scene}>
+                {m(SCENE_LABELS[scene])}
               </Toggle>
             ))}
+            {unclassified > 0 ? (
+              <Toggle size="xs" value="unclassified">
+                <span className="text-warning">{gt`${{ count: unclassified }} unclassified`}</span>
+              </Toggle>
+            ) : null}
             {rewriting > 0 ? (
-              <Toggle value={REWRITING}>{gt`${{ count: rewriting }} rewriting`}</Toggle>
+              <Toggle size="xs" value="rewriting">
+                {gt`${{ count: rewriting }} rewriting`}
+              </Toggle>
             ) : null}
           </ToggleGroup>
         ) : null}
-        <span className="flex-1" />
-        <Button size="sm" variant="outline" disabled={props.adding} onClick={props.onAdd}>
-          <PlusIcon />
-          <T>Add</T>
-        </Button>
       </div>
       {list.isPending && list.data === null ? (
         <div className="flex justify-center p-8">
@@ -151,14 +228,25 @@ export function TasteMemoryList(props: {
                   props.selectedId === entry.id && "bg-accent",
                 )}
               >
-                <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                <Badge variant="outline" size="sm">
-                  {entry.scene}
-                </Badge>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate",
+                    entry.scene === null && "text-muted-foreground",
+                  )}
+                >
+                  {entry.title}
+                </span>
+                {entry.scene === null ? (
+                  <Badge variant="warning" size="sm">
+                    {gt({ context: "a taste memory without a category" })`Unclassified`}
+                  </Badge>
+                ) : (
+                  <SceneBadge scene={entry.scene} />
+                )}
                 {entry.scriptable ? <ScriptableMark hint={entry.scriptable} /> : null}
-                <Sparkline entry={entry} />
+                {entry.scene === null ? <span className="w-14" /> : <Sparkline entry={entry} />}
                 <span className="w-12 text-right">
-                  <StatusLabel status={entry.status} />
+                  <StatusLabel entry={entry} />
                 </span>
               </button>
             </li>
@@ -169,6 +257,36 @@ export function TasteMemoryList(props: {
   );
 }
 
+/** The one category an entry belongs to; empty until one is chosen. */
+function SceneSelect(props: {
+  readonly value: TasteScene | null;
+  readonly onChange: (scene: TasteScene) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <Select
+      value={props.value}
+      onValueChange={(next) => {
+        if (isTasteScene(next)) props.onChange(next);
+      }}
+    >
+      <SelectTrigger size="sm" aria-label={gt`Category`}>
+        <SelectValue placeholder={gt`Choose a category`}>
+          {props.value === null ? undefined : m(SCENE_LABELS[props.value])}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {TASTE_SCENES.map((scene) => (
+          <SelectItem key={scene} value={scene}>
+            {m(SCENE_LABELS[scene])}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
 const sameFields = (a: TasteFields, b: TasteFields) =>
   a.scene === b.scene &&
   a.title === b.title &&
@@ -176,11 +294,12 @@ const sameFields = (a: TasteFields, b: TasteFields) =>
   a.want === b.want &&
   a.recallWhen === b.recallWhen;
 
-const filled = (fields: TasteFields) => Object.values(fields).every((value) => value.trim() !== "");
+const filled = (fields: TasteFields): fields is typeof EditableFields.Type =>
+  isTasteScene(fields.scene) && Object.values(fields).every((value) => value?.trim());
 
 function trimmed(fields: TasteFields): TasteFields {
   return {
-    scene: fields.scene.trim(),
+    scene: fields.scene,
     title: fields.title.trim(),
     avoid: fields.avoid.trim(),
     want: fields.want.trim(),
@@ -193,7 +312,7 @@ function TextFields(props: {
   readonly onChange: (next: TasteFields) => void;
 }) {
   const gt = useGT();
-  const set = (key: keyof TasteFields) => (event: { target: { value: string } }) =>
+  const set = (key: "avoid" | "want" | "recallWhen") => (event: { target: { value: string } }) =>
     props.onChange({ ...props.value, [key]: event.target.value });
   return (
     <>
@@ -253,10 +372,11 @@ function WeeklyBars({ entry }: { entry: TasteEntry }) {
 }
 
 /** One entry: what to avoid and want can be changed, the rest is kept by the server. */
-export function TasteEntryAside(props: {
+function TasteEntryAside(props: {
   readonly environmentId: EnvironmentId;
   readonly entry: TasteEntry;
   readonly onClose: () => void;
+  readonly onSaved: (scene: TasteScene) => void;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -281,6 +401,7 @@ export function TasteEntryAside(props: {
   };
 
   const save = async () => {
+    if (!filled(next)) return;
     setBusy(true);
     const result = await update({
       environmentId: props.environmentId,
@@ -292,6 +413,7 @@ export function TasteEntryAside(props: {
       return;
     }
     toastManager.add({ type: "success", title: gt`Changes saved.` });
+    props.onSaved(next.scene);
     list.refresh();
   };
 
@@ -341,14 +463,16 @@ export function TasteEntryAside(props: {
       <div className="flex flex-col gap-2">
         <p className="font-medium text-sm leading-6">{entry.title}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{entry.scene}</Badge>
-          <StatusLabel status={entry.status} />
+          <StatusLabel entry={entry} />
           {entry.scriptable ? <ScriptableMark hint={entry.scriptable} /> : null}
           <span className="text-muted-foreground text-xs tabular-nums">
             {gt`Brought in ${plural({ count: injections }, { one: "once", other: part`${{ count: injections }} times` })}`}
           </span>
         </div>
       </div>
+      <AsideField label={<T>Category</T>}>
+        <SceneSelect value={draft.scene} onChange={(scene) => setDraft({ ...draft, scene })} />
+      </AsideField>
       {entry.scriptable ? (
         <p className="text-muted-foreground text-sm">{entry.scriptable}</p>
       ) : null}
@@ -411,29 +535,52 @@ export function TasteEntryAside(props: {
   );
 }
 
-const EMPTY_FIELDS: TasteFields = { scene: "", title: "", avoid: "", want: "", recallWhen: "" };
+/** The details of one entry by id; nothing while the list loads or once it is gone. */
+export function TasteEntryAsideById(props: {
+  readonly environmentId: EnvironmentId;
+  readonly id: string;
+  readonly onClose: () => void;
+  readonly onSaved: (scene: TasteScene) => void;
+}) {
+  const list = useTasteList(props.environmentId);
+  const entry = list.data?.entries.find((item) => item.id === props.id);
+  if (!entry) return null;
+  return (
+    <TasteEntryAside
+      key={`${entry.id}:${entry.version}`}
+      environmentId={props.environmentId}
+      entry={entry}
+      onClose={props.onClose}
+      onSaved={props.onSaved}
+    />
+  );
+}
+
+const EMPTY_FIELDS: TasteFields = { scene: null, title: "", avoid: "", want: "", recallWhen: "" };
 
 export function TasteNewAside(props: {
   readonly environmentId: EnvironmentId;
+  /** The category the list is narrowed to, picked up front. */
+  readonly scene: TasteScene | null;
   readonly onClose: () => void;
-  readonly onCreated: (id: string) => void;
+  readonly onCreated: (id: string, scene: TasteScene) => void;
 }) {
   const gt = useGT();
   const list = useTasteList(props.environmentId);
   const create = useAtomCommand(vibeBossEnvironment.tasteCreate);
-  const [draft, setDraft] = useState(EMPTY_FIELDS);
+  const [draft, setDraft] = useState<TasteFields>({ ...EMPTY_FIELDS, scene: props.scene });
   const [busy, setBusy] = useState(false);
   const next = trimmed(draft);
-  const scenesId = "taste-scenes";
 
   const save = async () => {
+    if (!filled(next)) return;
     setBusy(true);
     const result = await create({ environmentId: props.environmentId, input: { fields: next } });
     setBusy(false);
     if (result._tag !== "Success") return;
     toastManager.add({ type: "success", title: gt`Entry added.` });
     list.refresh();
-    props.onCreated(result.value.id);
+    props.onCreated(result.value.id, next.scene);
   };
 
   return (
@@ -462,19 +609,8 @@ export function TasteNewAside(props: {
           autoFocus
         />
       </AsideField>
-      <AsideField label={<T>Scene</T>}>
-        <Input
-          aria-label={gt`Scene`}
-          maxLength={60}
-          list={scenesId}
-          value={draft.scene}
-          onChange={(event) => setDraft({ ...draft, scene: event.target.value })}
-        />
-        <datalist id={scenesId}>
-          {(list.data?.scenes ?? []).map((scene) => (
-            <option key={scene} value={scene} />
-          ))}
-        </datalist>
+      <AsideField label={<T>Category</T>}>
+        <SceneSelect value={draft.scene} onChange={(scene) => setDraft({ ...draft, scene })} />
       </AsideField>
       <TextFields value={draft} onChange={setDraft} />
     </VibeBossAside>

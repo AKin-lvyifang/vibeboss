@@ -5,12 +5,13 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { recallQuestion } from "./TastePrompts.ts";
+import { recallQuestions } from "./TastePrompts.ts";
 import { delivery } from "./TasteDelivery.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 
 const TURN_RECALL_BUDGET_MS = 5_000;
+export const SCENE_THRESHOLD = 0.9;
 const TURN_TASK_LIMIT = 2_000;
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 function tokens(text: string, limit = text.length) {
@@ -23,17 +24,15 @@ function tokens(text: string, limit = text.length) {
 }
 export function rank(entries: ReadonlyArray<TasteEntry>, text: string, limit = text.length) {
   const query = tokens(text, limit);
-  const folded = text.slice(0, limit).toLowerCase();
   return entries
+    .filter(Store.isClassified)
     .map((entry) => {
-      const words = tokens([entry.scene, entry.title, entry.recallWhen].join(" "));
+      const words = tokens([entry.title, entry.recallWhen].join(" "));
       let hits = 0;
       for (const word of words) if (query.has(word)) hits++;
-      const scene = [...entry.scene].length >= 2 && folded.includes(entry.scene.toLowerCase());
       return {
         entry,
-        score:
-          (scene ? 2 : 0) + (hits >= Math.min(2, words.size) ? hits / Math.max(1, words.size) : 0),
+        score: hits >= Math.min(2, words.size) ? hits / Math.max(1, words.size) : 0,
       };
     })
     .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id));
@@ -88,7 +87,7 @@ export function prepareTurn(
   } | null,
 ) {
   const state = active(root);
-  if (!state?.entries.length || Deferred.isDoneUnsafe(state.stop)) return null;
+  if (!state?.entries.some(Store.isClassified) || Deferred.isDoneUnsafe(state.stop)) return null;
   const task = input();
   return task?.text.trim()
     ? forTurn(state, threadId, runId, task.text, recentMessages(task.messages, task.id))
@@ -104,7 +103,9 @@ const select = Effect.fn("TasteRecall.select")(function* (
   const started = (yield* DateTime.now).epochMilliseconds;
   const deadlineMs = started + TURN_RECALL_BUDGET_MS;
   const ranked = rank(state.entries, text, TURN_TASK_LIMIT);
-  const matched = ranked.filter((x) => x.score > 0).map((x) => x.entry.id);
+  if (!ranked.length) return null;
+  const wordMatches = ranked.filter((x) => x.score > 0).map((x) => x.entry);
+  let matched = wordMatches.map((e) => e.id);
   let selected: string[] = [];
   if (state.settings.judgeModel) {
     const candidates = ranked.slice(0, 80).map((x) => x.entry);
@@ -112,28 +113,39 @@ const select = Effect.fn("TasteRecall.select")(function* (
       recent: recent.slice(-2).map((s) => s.slice(-400)),
       task: text.slice(0, TURN_TASK_LIMIT),
     });
-    const ask = (items: ReadonlyArray<TasteEntry>) =>
-      Judge.judge(
-        state.settings,
-        stateText,
-        Object.fromEntries(items.map((e) => [e.id, recallQuestion(e)])),
-        false,
-        deadlineMs,
-      ).pipe(Effect.provideService(SecretResolverTag, state.resolver));
+    const scenes = new Set(ranked.map((r) => r.entry.scene));
+    const questions = recallQuestions(scenes, candidates);
+    const ask = (ordered: typeof questions) =>
+      Judge.judge(state.settings, stateText, Object.fromEntries(ordered), false, deadlineMs).pipe(
+        Effect.provideService(SecretResolverTag, state.resolver),
+      );
     const results = yield* Effect.all(
       state.settings.tasteJudgeDualOrder
-        ? [ask(candidates), ask([...candidates].reverse())]
-        : [ask(candidates)],
+        ? [ask(questions), ask([...questions].reverse())]
+        : [ask(questions)],
       { concurrency: 2 },
     );
     const good = results.flatMap((r) => ("scores" in r ? [r.scores] : []));
-    if (good.length)
-      selected = candidates
-        .map((e) => ({ id: e.id, p: Math.max(...good.map((scores) => scores[e.id] ?? 0)) }))
-        .filter((x) => x.p >= (state.settings.judgeModel?.protocol === "systemone" ? 0.85 : 0.9))
-        .sort((a, b) => b.p - a.p)
-        .slice(0, 8)
-        .map((x) => x.id);
+    const itemThreshold = state.settings.judgeModel.protocol === "systemone" ? 0.85 : 0.9;
+    const scenePasses = (scores: Readonly<Record<string, number>>, scene: string) =>
+      (scores[`scene:${scene}`] ?? 0) >= SCENE_THRESHOLD;
+    matched = wordMatches
+      .filter((e) => good.some((scores) => scenePasses(scores, e.scene)))
+      .map((e) => e.id);
+    selected = candidates
+      .map((entry) => ({
+        id: entry.id,
+        score: Math.max(
+          0,
+          ...good
+            .filter((scores) => scenePasses(scores, entry.scene))
+            .map((scores) => scores[`entry:${entry.id}`] ?? 0),
+        ),
+      }))
+      .filter((item) => item.score >= itemThreshold)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8)
+      .map((item) => item.id);
   }
   const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
   if (!state.settings.judgeModel && latencyMs < TURN_RECALL_BUDGET_MS)

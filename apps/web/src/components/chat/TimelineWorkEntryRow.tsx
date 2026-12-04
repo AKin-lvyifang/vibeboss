@@ -720,7 +720,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             ) : null}
             {workEntry.structuredPayload?.type === "dynamic_tool" &&
             isPersonalMemoryTool(workEntry.structuredPayload.toolName) ? (
-              <PersonalMemoryEntryLink />
+              <PersonalMemoryEntryLink environmentId={threadRef?.environmentId ?? null} />
             ) : null}
           </p>
         </div>

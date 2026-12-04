@@ -114,6 +114,8 @@ const inlineButtonVariants = cva(
       tone: {
         default: "text-foreground",
         muted: "text-muted-foreground hover:text-foreground",
+        /** Body text that opens something, such as a file name in a list. */
+        plain: "font-normal text-foreground",
         destructive: "text-destructive/80 hover:text-destructive",
         picker:
           "gap-1 text-foreground decoration-from-font underline-offset-4 data-popup-open:underline",

@@ -163,7 +163,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const root = (yield* ServerConfig.ServerConfig).stateDir,
           db = yield* SqlClient.SqlClient;
         const entry = yield* TasteStore.create(db, {
-          scene: "UI",
+          scene: "uiCopy",
           title: "buttons",
           recallWhen: "UI",
           want: "clear labels",
@@ -172,7 +172,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const thread = ThreadId.make("taste-cycle"),
           run = RunId.make("taste-run");
         const select = () =>
-          TasteRecall.prepareTurn(root, thread, run, () => ({ text: "UI", id: "m", messages: [] }));
+          TasteRecall.prepareTurn(root, thread, run, () => ({
+            text: "UI buttons",
+            id: "m",
+            messages: [],
+          }));
         const activate = Effect.gen(function* () {
           TasteRecall.activate(root, {
             db,

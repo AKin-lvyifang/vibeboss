@@ -9,6 +9,7 @@ import {
 import { T, useGT, useMessages } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -19,11 +20,9 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { ScopedSwitch } from "./ScopedSwitch";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const SYSTEMONE_DEFAULTS = { baseUrl: "https://console.nace.ai", model: "drex-latest" };
 
@@ -32,28 +31,17 @@ type JudgeModel = typeof VibeBossJudgeModel.Type;
 type Protocol = "off" | JudgeModel["protocol"];
 type JudgeError = NonNullable<(typeof JudgeTest.Type)["error"]>;
 
-/** Labs switch for taste memory; turning it off stops learning and bringing entries in. */
-export function TasteMemoryRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
+/** VibeBoss: what picks taste memory for a turn, short enough for a chip. */
+export function useJudgeModelLabel(environmentId: EnvironmentId): string {
   const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("taste-memory")}
-      settingKeys={["tasteMemoryEnabled"]}
-      description={gt`Remembers what you keep correcting and brings it in next time for the same kind of task.`}
-      control={
-        <ScopedSwitch
-          settingKeys={["tasteMemoryEnabled"]}
-          checked={settings.tasteMemoryEnabled}
-          onCheckedChange={(checked) => updateSettings({ tasteMemoryEnabled: Boolean(checked) })}
-          aria-label={gt`Taste memory`}
-        />
-      }
-    />
-  );
+  const messages = useMessages();
+  const settings = useEnvironmentSettings(environmentId);
+  const saved = settings.judgeModel;
+  if (saved === null) return gt`Matched by keywords`;
+  if (saved.model !== "") return saved.model;
+  if (saved.protocol === "systemone") return "SystemOne";
+  const generator = settings.textGenerators[saved.generatorId as ProviderInstanceId];
+  return generator ? textGeneratorDisplayName(generator, messages) : saved.generatorId;
 }
 
 interface Draft {
@@ -106,13 +94,33 @@ function useJudgeErrorLabel() {
 }
 
 /** The model that picks which taste memory entries a turn needs; tag matching when unset. */
-export function JudgeModelSettings({
+export function JudgeModelSettings(props: {
+  readonly environmentId: EnvironmentId;
+  readonly readOnly: boolean;
+  /** Search lands here; a second copy on the page leaves it off. */
+  readonly searchable?: boolean;
+  readonly hideTitle?: boolean;
+  readonly titleAction?: ReactNode;
+}) {
+  const saved = useEnvironmentSettings(props.environmentId, (settings) => settings.judgeModel);
+  // A save from any copy of this form starts every copy over from what was saved.
+  return <JudgeModelForm key={JSON.stringify(saved ?? null)} {...props} />;
+}
+
+function JudgeModelForm({
   environmentId,
   readOnly,
+  searchable = true,
+  hideTitle = false,
+  titleAction,
 }: {
   readonly environmentId: EnvironmentId;
   readonly readOnly: boolean;
+  readonly searchable?: boolean | undefined;
+  readonly hideTitle?: boolean | undefined;
+  readonly titleAction?: ReactNode;
 }) {
+  const navigate = useNavigate();
   const gt = useGT();
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -186,10 +194,13 @@ export function JudgeModelSettings({
   );
 
   return (
-    <SettingsSection {...setting("judge-model")}>
+    <SettingsSection
+      {...(searchable ? setting("judge-model") : { title: setting("judge-model").title })}
+      hideTitle={hideTitle}
+      titleAction={titleAction}
+    >
       <SettingsRow
         title={gt`Protocol`}
-        description={gt`Picks the taste memory a turn needs. This turn's message and the last two in the thread are sent to it. Without one, entries are matched by scene tag.`}
         control={
           <ToggleGroup
             value={[draft.protocol]}
@@ -275,9 +286,13 @@ export function JudgeModelSettings({
           {field(
             gt`Text generator`,
             generators.length === 0 ? (
-              <span className="text-muted-foreground text-sm">
-                <T>Add a text generator below first.</T>
-              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void navigate({ to: "/settings/providers" })}
+              >
+                <T>Add an API in Settings</T>
+              </Button>
             ) : (
               <Select
                 value={draft.generatorId || null}

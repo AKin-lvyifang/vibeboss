@@ -3,7 +3,13 @@ import * as Schema from "effect/Schema";
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { VibeBossSaveConfigInput } from "./vibeboss.ts";
-import { TasteFields, TasteRuns, TasteUpdate, WorkflowGraph } from "./vibebossTaste.ts";
+import {
+  TASTE_SCENES,
+  TasteFields,
+  TasteRuns,
+  TasteUpdate,
+  WorkflowGraph,
+} from "./vibebossTaste.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 it("requires owner settings grants for global memory and a run grant to launch the guide", () => {
@@ -26,7 +32,7 @@ it("requires owner settings grants for global memory and a run grant to launch t
   ]);
 });
 const fields = {
-  scene: "报告",
+  scene: "doc",
   title: "先说结论",
   avoid: "重复",
   want: "简洁",
@@ -63,4 +69,18 @@ it("requires a read version for settings patches and preserves localized workflo
   };
   expect(decodeGraph(graph)).toMatchObject({ _tag: "Some", value: graph });
   expect(decodeGraph({ ...graph, nodes: [{ id: "l", kind: "lead" }] })._tag).toBe("None");
+});
+
+it("accepts each fixed output type for writes and rejects free text, missing and null scenes", () => {
+  for (const scene of TASTE_SCENES) {
+    expect(readUpdate({ id: "id", expectedVersion: 1, fields: { ...fields, scene } })._tag).toBe(
+      "Some",
+    );
+  }
+  for (const scene of ["报告", null, undefined]) {
+    expect(readFields({ ...fields, scene })._tag).toBe("None");
+    expect(readUpdate({ id: "id", expectedVersion: 1, fields: { ...fields, scene } })._tag).toBe(
+      "None",
+    );
+  }
 });

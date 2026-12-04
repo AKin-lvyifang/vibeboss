@@ -1,9 +1,11 @@
+import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, RunId, TasteInjections, ThreadId } from "@t3tools/contracts";
 import { part, plural, T, useGT } from "gt-react";
 import { ChevronDownIcon, PaletteIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { InlineButton } from "../ui/button";
 import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { vibeBossEnvironment } from "../../state/vibeboss";
@@ -79,8 +81,18 @@ export const delegatedMemberName = (title: string) => MEMBER_MENTION.exec(title)
  * How many taste memory entries a turn brought in; opens in place to list them. Under your
  * message for this thread's turns; under a delegation, with the member, for its first turn.
  */
-export function TasteInjectionLine({ run, member }: { run: TasteInjectionRun; member?: string }) {
+export function TasteInjectionLine({
+  environmentId,
+  run,
+  member,
+}: {
+  /** Where the thread runs; the Memory page opens on that environment's list. */
+  environmentId: EnvironmentId;
+  run: TasteInjectionRun;
+  member?: string;
+}) {
   const gt = useGT();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   if (run.entries.length === 0) return null;
   const seconds = (run.latencyMs / 1000).toFixed(1);
@@ -113,8 +125,18 @@ export function TasteInjectionLine({ run, member }: { run: TasteInjectionRun; me
       {open ? (
         <ul className="flex max-w-md flex-col gap-1 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
           {run.entries.map((entry) => (
-            <li key={entry.id} className={cn(entry.title === null && "text-muted-foreground")}>
-              {entry.title ?? <T>Deleted memory</T>}
+            <li key={entry.id}>
+              <InlineButton
+                tone={entry.title === null ? "muted" : "plain"}
+                onClick={() =>
+                  void navigate({
+                    to: "/settings/memory",
+                    search: { machine: environmentId, tab: "taste", entry: entry.id },
+                  })
+                }
+              >
+                {entry.title ?? <T>Deleted memory</T>}
+              </InlineButton>
             </li>
           ))}
           <li className="text-muted-foreground tabular-nums">{gt`Picked in ${{ seconds }} s`}</li>

@@ -1,5 +1,4 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Config from "../config.ts";
 import * as Schema from "effect/Schema";
@@ -37,7 +36,7 @@ import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
 import { readMessages } from "./PersonalMemory.ts";
-import { assess, extract, pendingMessages } from "./TasteWorker.ts";
+import { assess, extract, extractOrDefer, pendingMessages } from "./TasteWorker.ts";
 
 const migration = ensureVibeBossSchema();
 const services = Layer.merge(
@@ -45,7 +44,7 @@ const services = Layer.merge(
   Layer.mock(SecretResolver.SecretResolver)({}),
 );
 const fields = {
-  scene: "界面",
+  scene: "uiCopy" as const,
   title: "去掉重复文案",
   recallWhen: "设计按钮",
   avoid: "重复按钮标签",
@@ -60,6 +59,25 @@ const settings = {
     apiKey: "fake",
   },
 };
+const readSearch = Schema.decodeUnknownOption(
+  TasteToolkit.tools.taste_memory_search.parametersSchema,
+);
+const readEdit = Schema.decodeUnknownOption(
+  TasteToolkit.tools.taste_memory_update.parametersSchema,
+);
+it("validates the MCP search and edit output types at the tool boundary", () => {
+  expect(readSearch({})._tag).toBe("Some");
+  expect(readSearch({ scene: "uiCopy" })._tag).toBe("Some");
+  for (const scene of [null, "界面"]) {
+    expect(readSearch({ scene })._tag).toBe("None");
+    for (const kind of ["add", "update"]) {
+      expect(
+        readEdit({ change: { kind, id: "id", expectedVersion: 1, fields: { ...fields, scene } } })
+          ._tag,
+      ).toBe("None");
+    }
+  }
+});
 it.effect(
   "uses Chinese matches, records accepted sends only once, protects user edits and keeps deleted references",
   () =>
@@ -76,7 +94,7 @@ it.effect(
       };
       const thread = ThreadId.make("thread"),
         run = RunId.make("run");
-      const selection = yield* Recall.forTurn(state, thread, run, "请设计登录界面", []);
+      const selection = yield* Recall.forTurn(state, thread, run, "请设计登录按钮", []);
       assert.include(selection?.note ?? "", entry.want);
       assert.isEmpty((yield* Store.history(db, { threadId: thread, runIds: [run] })).runs);
       yield* selection!.accepted;
@@ -120,31 +138,31 @@ const recallFixture = Effect.gen(function* () {
   return { entry, state, thread: ThreadId.make("recall"), run: RunId.make("run") };
 });
 
-it.effect("matches distinct whole words or the complete scene in the turn recall window", () =>
+it.effect("matches distinct whole words from the preference in the turn recall window", () =>
   Effect.gen(function* () {
     const { entry, state, thread, run } = yield* recallFixture;
     const score = (text: string) => Recall.rank([entry], text)[0]!.score;
     expect(score("请重新设计按钮")).toBeGreaterThan(0);
     expect(score("按钮，按钮")).toBe(0);
     expect(score("重置标签")).toBe(0);
-    const english = { ...entry, scene: "UI review", title: "Figma", recallWhen: "Figma" };
+    const english = { ...entry, title: "Figma", recallWhen: "Figma" };
     expect(Recall.rank([english], "figmatic review")[0]!.score).toBe(0);
     expect(Recall.rank([english], "FIGMA review")[0]!.score).toBeGreaterThan(0);
-    const oneWord = { ...entry, scene: "图", title: "按钮", recallWhen: "按钮" };
+    const oneWord = { ...entry, title: "按钮", recallWhen: "按钮" };
     expect(Recall.rank([oneWord], "按钮")[0]!.score).toBeGreaterThan(0);
     expect(Recall.rank([oneWord], "请做流程图")[0]!.score).toBe(0);
-    expect(Recall.rank([{ ...oneWord, scene: "𠮷" }], "找到𠮷")[0]!.score).toBe(0);
+    expect(Recall.rank([oneWord], "uiCopy")[0]!.score).toBe(0);
 
-    const turnWithSceneAt = (offset: number) =>
+    const turnWithWordsAt = (offset: number) =>
       Recall.forTurn(
         { ...state, settings: DEFAULT_SERVER_SETTINGS },
         thread,
         run,
-        "。".repeat(offset) + entry.scene,
+        "。".repeat(offset) + entry.recallWhen,
         [],
       );
-    expect((yield* turnWithSceneAt(2000 - entry.scene.length))?.note).toContain(entry.want);
-    expect((yield* turnWithSceneAt(2001 - entry.scene.length))?.note).toBe("");
+    expect((yield* turnWithWordsAt(2000 - entry.recallWhen.length))?.note).toContain(entry.want);
+    expect((yield* turnWithWordsAt(2001 - entry.recallWhen.length))?.note).toBe("");
   }).pipe(Effect.provide(services)),
 );
 
@@ -154,8 +172,12 @@ it.effect.each(["Figma Review", "界面排版"])(
     Effect.gen(function* () {
       const { entry, state, thread, run } = yield* recallFixture;
       const root = (yield* Config.ServerConfig).stateDir;
-      const design = { ...entry, scene: "界面排版", title: "Figma", recallWhen: "Review" };
-      const local = { ...state, entries: [design], settings: DEFAULT_SERVER_SETTINGS };
+      const design = { ...entry, title: "Figma 界面", recallWhen: "Review 排版" };
+      const local = {
+        ...state,
+        entries: [{ ...design, id: "legacy", scene: null }, design],
+        settings: DEFAULT_SERVER_SETTINGS,
+      };
       Recall.activate(root, local);
       yield* Effect.addFinalizer(() => Effect.sync(() => Recall.deactivate(root)));
       const query = "前言。".repeat(700) + " " + suffix;
@@ -163,23 +185,29 @@ it.effect.each(["Figma Review", "界面排版"])(
       const toolkit = yield* TasteToolkit.pipe(
         Effect.provide(Access.HandlersLayer.layer(TasteHandlers.layer)),
       );
-      const results = yield* toolkit.handle("taste_memory_search", { query }).pipe(
-        Stream.unwrap,
-        Stream.runCollect,
-        Effect.provideService(Invocation.McpInvocationContext, {
-          environmentId: EnvironmentId.make("local"),
-          issuedAt: 0,
-          capabilities: new Set(["orchestration"] as const),
-          requestNamespace: root,
-          client: undefined,
-          thread: {
-            threadId: thread,
-            providerSessionId: root,
-            providerInstanceId: ProviderInstanceId.make("codex"),
-          },
-        }),
-      );
-      expect(results.at(-1)?.result).toMatchObject({ entries: [{ id: design.id }] });
+      const search = (input: { query?: string; scene?: "uiCopy" | "code" }) =>
+        toolkit.handle("taste_memory_search", input).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.provideService(Invocation.McpInvocationContext, {
+            environmentId: EnvironmentId.make("local"),
+            issuedAt: 0,
+            capabilities: new Set(["orchestration"] as const),
+            requestNamespace: root,
+            client: undefined,
+            thread: {
+              threadId: thread,
+              providerSessionId: root,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+          }),
+        );
+      for (const input of [{ query }, {}, { scene: "uiCopy" as const }]) {
+        expect((yield* search(input)).at(-1)?.result).toMatchObject({
+          entries: [{ id: design.id }],
+        });
+      }
+      expect((yield* search({ scene: "code" })).at(-1)?.result).toEqual({ entries: [] });
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -200,7 +228,7 @@ it.effect("keeps the code-conflict memory out of the Feishu whiteboard redraw ta
     const { state, thread, run } = yield* recallFixture;
     const conflict = yield* Store.create(state.db, {
       ...fields,
-      scene: "代码冲突处理",
+      scene: "code",
       title: "冲突解决派 Codex，先判断方案",
       recallWhen: "遇到解代码冲突或类似执行型代码任务时",
     });
@@ -248,7 +276,7 @@ it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after
       Deferred.doneUnsafe(began, Effect.void);
       return response.promise;
     };
-    const pending = yield* Recall.forTurn(state, thread, run, entry.scene, []).pipe(
+    const pending = yield* Recall.forTurn(state, thread, run, entry.recallWhen, []).pipe(
       Effect.provideService(FetchHttpClient.Fetch, mock),
       Effect.forkChild,
     );
@@ -256,7 +284,14 @@ it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after
     yield* TestClock.adjust(wait);
     const timedOut = wait === 5_000;
     if (!timedOut)
-      response.resolve(Response.json({ answers: { [entry.id]: { type: "noul", noul: 1 } } }));
+      response.resolve(
+        Response.json({
+          answers: {
+            [`entry:${entry.id}`]: { type: "noul", noul: 1 },
+            "scene:uiCopy": { type: "noul", noul: 1 },
+          },
+        }),
+      );
     const selection = yield* Fiber.join(pending);
     expect(aborted).toBe(timedOut);
     if (timedOut) expect(selection?.note).toBe("");
@@ -264,26 +299,25 @@ it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after
     yield* selection!.accepted;
     expect(yield* state.db`SELECT matched,selected,latency_ms FROM vibeboss_taste_runs`).toEqual([
       {
-        matched: JSON.stringify([entry.id]),
+        matched: JSON.stringify(timedOut ? [] : [entry.id]),
         selected: JSON.stringify(timedOut ? [] : [entry.id]),
         latency_ms: wait,
       },
     ]);
-    expect((yield* Store.get(state.db, entry.id))?.weeklyHits[0]).toMatchObject({
-      tasks: 1,
-      injections: timedOut ? 0 : 1,
-    });
+    const weeks = (yield* Store.get(state.db, entry.id))?.weeklyHits;
+    if (timedOut) expect(weeks).toEqual([]);
+    else expect(weeks?.[0]).toMatchObject({ tasks: 1, injections: 1 });
   }).pipe(Effect.provide(services)),
 );
 
-it.effect.each(["all failed", "below threshold", "one succeeded"] as const)(
+it.effect.each(["all failed", "below threshold", "one succeeded", "split orders"] as const)(
   "uses only valid passing scores in dual order when %s",
   (outcome) =>
     Effect.gen(function* () {
       const { state, entry, thread, run } = yield* recallFixture;
       const other = yield* Store.create(state.db, {
         ...fields,
-        scene: "排版",
+        scene: "ui",
         title: "字号",
         recallWhen: "字重",
         want: "用大字",
@@ -295,13 +329,28 @@ it.effect.each(["all failed", "below threshold", "one succeeded"] as const)(
         };
         const ids = Object.keys(questions);
         orders.push(ids);
-        if (outcome === "all failed" || (outcome === "one succeeded" && ids[0] === entry.id)) {
+        if (
+          outcome === "all failed" ||
+          (outcome === "one succeeded" && ids[0]?.startsWith("scene:"))
+        ) {
           return new Response(null, { status: 503 });
         }
         return Response.json({
           answers: {
-            [entry.id]: { type: "noul", noul: 0 },
-            [other.id]: { type: "noul", noul: outcome === "one succeeded" ? 1 : 0.84 },
+            "scene:uiCopy": { type: "noul", noul: 0 },
+            "scene:ui": {
+              type: "noul",
+              noul: outcome === "split orders" && ids[0]?.startsWith("scene:") ? 0 : 1,
+            },
+            [`entry:${entry.id}`]: { type: "noul", noul: 1 },
+            [`entry:${other.id}`]: {
+              type: "noul",
+              noul:
+                outcome === "one succeeded" ||
+                (outcome === "split orders" && ids[0]?.startsWith("scene:"))
+                  ? 1
+                  : 0.84,
+            },
           },
         });
       };
@@ -309,15 +358,20 @@ it.effect.each(["all failed", "below threshold", "one succeeded"] as const)(
         { ...state, entries: [entry, other], settings: { ...settings, tasteJudgeDualOrder: true } },
         thread,
         run,
-        entry.scene,
+        entry.recallWhen + " 字号 字重",
         [],
       ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
       expect(orders).toHaveLength(2);
-      expect(orders).toContainEqual([entry.id, other.id]);
-      expect(orders).toContainEqual([other.id, entry.id]);
+      expect(orders[0]).toHaveLength(4);
+      expect(orders[0]).toContain("scene:ui");
+      expect(orders[0]).toEqual([...orders[1]!].reverse());
       if (outcome === "one succeeded") expect(selection?.note).toContain(other.want);
       else expect(selection?.note).toBe("");
       expect(selection?.note).not.toContain(entry.want);
+      yield* selection!.accepted;
+      expect((yield* Store.get(state.db, entry.id))?.weeklyHits).toEqual([]);
+      const tasks = (yield* Store.get(state.db, other.id))?.weeklyHits[0]?.tasks ?? 0;
+      expect(tasks).toBe(outcome === "all failed" ? 0 : 1);
     }).pipe(Effect.provide(services)),
 );
 
@@ -387,34 +441,111 @@ it.effect("validates the SystemOne request and rejects an answer with a differen
   }).pipe(Effect.provide(services)),
 );
 
+const extractionServices = Layer.mergeAll(
+  services,
+  Layer.mock(Providers.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+  Config.layerTest(process.cwd(), { prefix: "taste-extract-" }).pipe(
+    Layer.provideMerge(NodeServices.layer),
+  ),
+);
+const extractionFixture = Effect.gen(function* () {
+  yield* migration;
+  const db = yield* SqlClient.SqlClient;
+  const path = yield* Path.Path;
+  const root = (yield* Config.ServerConfig).stateDir;
+  yield* atomic(
+    path.join(root, "vibeboss/config.json"),
+    JSON.stringify({
+      version: 2,
+      lead: { providerInstanceId: "codex", note: "" },
+      members: [],
+      perAgent: {},
+      leadRules: "",
+    }),
+  );
+  const row = {
+    thread_id: ThreadId.make("thread"),
+    message_id: "m1",
+    text: "做界面时不需要写两遍按钮文字。",
+    title: "设计",
+    created_at: "2026-11-30T12:00:00Z",
+    previous: null,
+  };
+  return { db, row };
+});
+
+it.effect("only treats an invalid category as final when every other new field is valid", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    yield* TestClock.setTime(Date.parse(row.created_at));
+    const valid = { kind: "new", fields, quote: row.text, scriptable: null };
+    const malformed = {
+      "broken JSON": "{",
+      "empty object": "{}",
+      null: "null",
+      array: "[]",
+      "unknown kind": JSON.stringify({ kind: "other" }),
+      "missing fields": JSON.stringify({ ...valid, fields: undefined }),
+      ...Object.fromEntries(
+        ["title", "avoid", "want", "recallWhen"].map((key) => [
+          "missing " + key,
+          JSON.stringify({ ...valid, fields: { ...fields, [key]: undefined } }),
+        ]),
+      ),
+      "missing new quote": JSON.stringify({ ...valid, quote: undefined }),
+      "missing scriptable": JSON.stringify({ ...valid, scriptable: undefined }),
+      "bad scene and missing want": JSON.stringify({
+        ...valid,
+        fields: { ...fields, scene: "other", want: undefined },
+      }),
+      "missing match id": JSON.stringify({ kind: "match", quote: row.text }),
+      "missing match quote": JSON.stringify({ kind: "match", id: "entry" }),
+    };
+    for (const [id, reply] of Object.entries(malformed)) {
+      yield* extractOrDefer(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), {
+        ...row,
+        message_id: id,
+      });
+    }
+    const retryIds = Object.keys(malformed).sort();
+    expect(
+      yield* db`SELECT message_id,retry_at FROM vibeboss_taste_retries ORDER BY message_id`,
+    ).toEqual(retryIds.map((id) => ({ message_id: id, retry_at: "2026-11-30T12:10:00.000Z" })));
+    expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([]);
+    for (const scene of [undefined, null, "design"]) {
+      const reply = JSON.stringify({ ...valid, fields: { ...fields, scene } });
+      const id = "invalid-scene-" + String(scene);
+      yield* extractOrDefer(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), {
+        ...row,
+        message_id: id,
+      });
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_messages WHERE message_id=${id}`).toHaveLength(
+        1,
+      );
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_retries WHERE message_id=${id}`).toHaveLength(
+        0,
+      );
+    }
+    expect(yield* Store.entries(db)).toHaveLength(0);
+    yield* TestClock.adjust("10 minutes");
+    yield* extractOrDefer(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      () => Effect.succeed(JSON.stringify(valid)),
+      { ...row, message_id: "missing want" },
+    );
+    expect(
+      yield* db`SELECT 1 FROM vibeboss_taste_messages WHERE message_id='missing want'`,
+    ).toHaveLength(1);
+    expect(yield* Store.entries(db)).toHaveLength(1);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
 it.effect(
   "deduplicates across worker runs, checks quotes, and rejects a late extraction after manual deletion",
   () =>
     Effect.gen(function* () {
-      yield* migration;
-      const db = yield* SqlClient.SqlClient;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped();
-      const config = yield* Config.ServerConfig.pipe(Effect.provide(Config.layerTest(root, root)));
-      yield* atomic(
-        path.join(root, "vibeboss/config.json"),
-        JSON.stringify({
-          version: 2,
-          lead: { providerInstanceId: "codex", note: "" },
-          members: [],
-          perAgent: {},
-          leadRules: "",
-        }),
-      );
-      const row = {
-        thread_id: ThreadId.make("thread"),
-        message_id: "m1",
-        text: "做界面时不需要写两遍按钮文字。",
-        title: "设计",
-        created_at: "2026-11-30T12:00:00Z",
-        previous: null,
-      };
+      const { db, row } = yield* extractionFixture;
       let calls = 0;
       const ask = (decision: object) => () =>
         Effect.sync(() => {
@@ -422,39 +553,51 @@ it.effect(
           return JSON.stringify(decision);
         });
       const make = ask({ kind: "new", fields, quote: row.text, scriptable: null });
-      yield* Effect.gen(function* () {
-        yield* extract(db, DEFAULT_SERVER_SETTINGS, make, row);
-        yield* extract(db, DEFAULT_SERVER_SETTINGS, make, row);
-        expect(calls).toBe(1);
-        const [entry] = yield* Store.entries(db);
-        expect(entry).toMatchObject({ author: "model", editedByUser: false, weeklyHits: [] });
-        const match = ask({ kind: "match", id: entry!.id, quote: row.text });
-        yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
-        yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
-        expect((yield* Store.get(db, entry!.id))?.weeklyHits[0]?.corrections).toBe(1);
-        yield* extract(
-          db,
-          DEFAULT_SERVER_SETTINGS,
-          ask({ kind: "new", fields, quote: "not in the message", scriptable: null }),
-          { ...row, message_id: "m3" },
-        );
-        expect((yield* Store.entries(db)).length).toBe(1);
-        const race = () =>
-          Store.change(db, { id: entry!.id, expectedVersion: entry!.version }).pipe(
-            Effect.orDie,
-            Effect.andThen(make()),
-          );
-        yield* extract(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" });
-        expect(yield* Store.entries(db)).toEqual([]);
-      }).pipe(
-        Effect.provide(
-          Layer.merge(
-            Layer.succeed(Config.ServerConfig, { ...config, stateDir: root }),
-            Layer.mock(Providers.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-          ),
-        ),
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, make, row);
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, make, row);
+      expect(calls).toBe(1);
+      const [entry] = yield* Store.entries(db);
+      expect(entry).toMatchObject({ author: "model", editedByUser: false, weeklyHits: [] });
+      const match = ask({ kind: "match", id: entry!.id, quote: row.text });
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
+      expect((yield* Store.get(db, entry!.id))?.weeklyHits[0]?.corrections).toBe(1);
+      yield* extract(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        ask({ kind: "new", fields, quote: "not in the message", scriptable: null }),
+        { ...row, message_id: "m3" },
       );
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(services, NodeServices.layer))),
+      expect((yield* Store.entries(db)).length).toBe(1);
+      const old = { ...entry!, id: "old", scene: "code" };
+      yield* db`INSERT INTO vibeboss_taste_entries(id,body) VALUES('old',${JSON.stringify(old)})`;
+      const pretendMatch = (prompt: string) =>
+        Effect.sync(() => {
+          expect(prompt.split("\n").at(-1)).not.toContain('"id":"old"');
+          return JSON.stringify({ kind: "match", id: "old", quote: row.text });
+        });
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, pretendMatch, {
+        ...row,
+        message_id: "legacy-match",
+      });
+      expect((yield* Store.get(db, "old"))?.weeklyHits).toEqual([]);
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, make, {
+        ...row,
+        message_id: "new-with-legacy",
+      });
+      expect(yield* Store.entries(db)).toHaveLength(3);
+      for (const item of yield* Store.entries(db)) {
+        if (item.id !== entry!.id)
+          yield* Store.change(db, { id: item.id, expectedVersion: item.version });
+      }
+      const race = () =>
+        Store.change(db, { id: entry!.id, expectedVersion: entry!.version }).pipe(
+          Effect.orDie,
+          Effect.andThen(make()),
+        );
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" });
+      expect(yield* Store.entries(db)).toEqual([]);
+    }).pipe(Effect.provide(extractionServices)),
 );
 
 it.effect("selects from 80 entries through the mock HTTP protocol and the local fallback", () =>
@@ -478,7 +621,10 @@ it.effect("selects from 80 entries through the mock HTTP protocol and the local 
       };
       return Response.json({
         answers: Object.fromEntries(
-          Object.keys(questions).map((id, i) => [id, { type: "noul", noul: i === 0 ? 1 : 0 }]),
+          Object.keys(questions).map((id) => [
+            id,
+            { type: "noul", noul: id === "scene:uiCopy" || id === "entry:entry-0" ? 1 : 0 },
+          ]),
         ),
       });
     };
@@ -494,7 +640,7 @@ it.effect("selects from 80 entries through the mock HTTP protocol and the local 
           { ...state, settings: hosted ? settings : DEFAULT_SERVER_SETTINGS },
           thread,
           RunId.make("r-" + hosted + "-" + i),
-          "设计界面",
+          "设计按钮",
           [],
         ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
         // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- opt-in acceptance benchmark.
@@ -616,7 +762,7 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
     const thread = ThreadId.make("thread"),
       run = RunId.make("run"),
       query = { threadId: thread, runIds: [run] };
-    const first = yield* Recall.forTurn(state, thread, run, fields.scene, []);
+    const first = yield* Recall.forTurn(state, thread, run, fields.recallWhen, []);
     expect(first?.note).toContain(refused.want);
     expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toHaveLength(0);
     // An older server recorded its selection before the provider accepted it.
@@ -625,7 +771,7 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       { ...state, entries: [sent] },
       thread,
       run,
-      fields.scene,
+      fields.recallWhen,
       [],
     );
     expect(accepted?.note).toContain(sent.want);

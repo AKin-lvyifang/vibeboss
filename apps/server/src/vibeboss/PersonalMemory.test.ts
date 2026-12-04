@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Config from "../config.ts";
 import * as PersonalMemory from "./PersonalMemory.ts";
 import { atomic } from "./RulesVersions.ts";
+import * as TasteStore from "./TasteStore.ts";
 import * as Rules from "./VibeBoss.ts";
 import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 
@@ -139,6 +140,14 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* ensureVibeBossSchema();
+      const entry = yield* TasteStore.create(sql, {
+        scene: "uiCopy",
+        title: "Active button style",
+        avoid: "repetition",
+        want: "brevity",
+        recallWhen: "writing labels",
+      });
+      yield* sql`INSERT INTO vibeboss_taste_entries(id,body) VALUES('legacy',${JSON.stringify({ ...entry, id: "legacy", title: "Legacy chat tone", scene: "chat" })})`;
       yield* sql`CREATE TABLE orchestration_v2_projection_messages (thread_id TEXT, created_at TEXT, payload_json TEXT, role TEXT)`;
       yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT)`;
       yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('a','Example',NULL,'{}')`;
@@ -157,21 +166,28 @@ it.effect(
       for (const empty of [true, false]) {
         const observed = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
         const answers = empty ? ['{"items":[]}', "NO_PERSONAL_FACTS"] : ["broken"];
+        const prompts: string[] = [];
         const before = yield* PersonalMemory.getState();
         yield* PersonalMemory.start("generate", "user", {
           modelLabel: "test",
           sql,
           providers: Effect.succeed([]),
-          ask: () =>
-            Effect.withFiber((fiber) =>
+          ask: (prompt) => {
+            prompts.push(prompt);
+            return Effect.withFiber((fiber) =>
               Deferred.succeed(observed, fiber).pipe(
                 Effect.as(answers.shift() ?? "unexpected call"),
               ),
-            ),
+            );
+          },
         });
         yield* Fiber.await(yield* Deferred.await(observed));
         const after = yield* PersonalMemory.getState();
         assert.deepStrictEqual(answers, []);
+        if (empty) {
+          assert.include(prompts.at(-1), "Active button style");
+          assert.notInclude(prompts.at(-1), "Legacy chat tone");
+        }
         assert.isNull(after.running);
         assert.strictEqual(
           after.lastNotice,

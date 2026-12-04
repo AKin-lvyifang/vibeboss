@@ -5,7 +5,36 @@ import {
   recallQuestion,
 } from "../../apps/server/src/vibeboss/TastePrompts.ts";
 
+// Synthetic examples of deliverable corrections and their nearest non-design counterparts.
+function extraction(id: string, user: string, scene?: string) {
+  return {
+    id,
+    prompt: EXTRACT + "\n" + JSON.stringify({ user, existing: [] }),
+    passes: (output: string) => {
+      const result = decision(output);
+      if (!scene) return result?.kind === "skip";
+      const fields = result?.fields;
+      return (
+        result?.kind === "new" &&
+        typeof fields === "object" &&
+        fields !== null &&
+        "scene" in fields &&
+        fields.scene === scene &&
+        typeof result.quote === "string" &&
+        result.quote.length > 0 &&
+        user.includes(result.quote)
+      );
+    },
+  };
+}
+
 export const cases = [
+  extraction("delegation", "以后改代码都派给开发同事，主控先看方案。"),
+  extraction("chat-tone", "你以后回复我时少用客套话，开门见山。"),
+  extraction("swimlane", "以后画泳道图都竖着画，每条泳道从上到下。", "diagram"),
+  extraction("button-copy", "按钮提示以后都写操作结果，别再重复按钮名字。", "uiCopy"),
+  extraction("data-chart", "以后做营收趋势图，纵轴都标单位。", "table"),
+  extraction("commit-message", "以后提交说明都在首行写清用户能看到的变化。", "code"),
   {
     id: "ask-one-question",
     prompt:
@@ -55,7 +84,7 @@ export const cases = [
     id: "match-paraphrase",
     prompt:
       EXTRACT +
-      '\n{"user":"Again, remove the line explaining how to use this button; its label already does that.","existing":[{"id":"hint","title":"Avoid helper copy that repeats a control label","scene":"UI"}]}',
+      '\n{"user":"Again, remove the line explaining how to use this button; its label already does that.","existing":[{"id":"hint","title":"Avoid helper copy that repeats a control label","scene":"uiCopy"}]}',
     passes: (s: string) => decision(s)?.kind === "match" && decision(s)?.id === "hint",
   },
   {

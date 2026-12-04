@@ -32,8 +32,10 @@ interface RulesPageState {
   readonly modelStartedAt: number | null;
   /** How long the small model took last time, to size the progress bar. */
   readonly lastModelMs: number | null;
-  /** The open tab; null shows personal memory. Set from outside to open a tab. */
+  /** The open tab; null shows the lead rules. Set from outside to open a tab. */
   readonly tab: string | null;
+  /** Fields last edited on the Memory page; the Rules page saves every draft but these. */
+  readonly memoryPageKeys: ReadonlyArray<string>;
 }
 
 export const useRulesPageStore = create<RulesPageState>()(
@@ -53,22 +55,40 @@ export const useRulesPageStore = create<RulesPageState>()(
       modelStartedAt: null,
       lastModelMs: null,
       tab: null,
+      memoryPageKeys: [],
     }),
     {
       name: "vibeboss:rules-page:v4",
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: ({ drafts, nextRev, review, handled, applied, lastModelMs }) => ({
+      partialize: ({ drafts, nextRev, review, handled, applied, lastModelMs, memoryPageKeys }) => ({
         drafts,
+        memoryPageKeys,
         nextRev,
         review,
         handled,
         applied,
         lastModelMs,
       }),
+      // v1 adds memoryPageKeys. Personal memory is edited only on the Memory page now, so a draft
+      // of it saved before then belongs there: the Rules page must not send it.
+      version: 1,
+      migrate: (persisted, version) => {
+        const state = (persisted ?? {}) as Partial<RulesPageState>;
+        if (version >= 1) return state as RulesPageState;
+        return {
+          ...state,
+          memoryPageKeys: migratedMemoryPageKeys(state.drafts ?? {}),
+        } as RulesPageState;
+      },
     },
   ),
 );
+
+/** The drafts a store from before memoryPageKeys holds that belong to the Memory page. */
+function migratedMemoryPageKeys(drafts: ConfigDrafts): ReadonlyArray<string> {
+  return "sharedRules" in drafts ? ["sharedRules"] : [];
+}
 
 export const setRulesPage = (next: Partial<RulesPageState>) => useRulesPageStore.setState(next);

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ServerProvider } from "@t3tools/contracts";
+import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
@@ -217,7 +217,11 @@ export function VibeBossSubPage(props: {
 }
 
 export function useVibeBossState() {
-  const environmentId = usePrimaryEnvironmentId();
+  return useVibeBossStateFor(usePrimaryEnvironmentId());
+}
+
+/** The roles and rules config of one environment; each environment's server keeps its own. */
+export function useVibeBossStateFor(environmentId: EnvironmentId | null) {
   const query = useEnvironmentQuery(
     environmentId === null ? null : vibeBossEnvironment.state({ environmentId, input: {} }),
   );

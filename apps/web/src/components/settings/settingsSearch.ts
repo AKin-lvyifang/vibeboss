@@ -29,6 +29,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/memory"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -108,6 +109,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/memory": msg({ context: "settings page about agent memory, not RAM" })`Memory`,
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
@@ -157,6 +159,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/memory",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -641,16 +644,48 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "memory-model",
     title: msg("Memory model"),
-    to: "/settings/threads",
+    to: "/settings/memory",
     scope: "environment",
     searchTerms: [msg("project memory taste memory workflow tidy model agent")],
   },
   {
     id: "taste-memory",
     title: msg("Taste memory"),
-    to: "/settings/labs",
+    to: "/settings/memory",
     scope: "environment",
-    searchTerms: [msg("beta corrections habits preferences remember inject lead rules")],
+    searchTerms: [
+      msg("beta corrections habits preferences remember inject category categories unclassified"),
+    ],
+  },
+  {
+    id: "personal-memory",
+    title: msg("Personal memory"),
+    to: "/settings/memory",
+    searchTerms: [msg("about me profile preferences habits tidy history")],
+  },
+  {
+    id: "project-memory",
+    title: msg("Project memory"),
+    to: "/settings/memory",
+    searchTerms: [msg("current decisions spec tasks archive tidy files")],
+  },
+  {
+    id: "personal-memory-model",
+    title: msg("Personal memory model"),
+    to: "/settings/memory",
+    searchTerms: [msg("api model text generator tidy personal memory")],
+  },
+  {
+    id: "personal-memory-auto-tidy",
+    title: msg("Tidy every day"),
+    to: "/settings/memory",
+    searchTerms: [msg("personal memory schedule daily tidy")],
+  },
+  {
+    id: "personal-memory-confirm",
+    title: msg("Confirm memory changes"),
+    to: "/settings/memory",
+    searchTerms: [msg("personal memory draft approve confirm")],
   },
   {
     id: "prompt-suggestions-beta",
@@ -1217,7 +1252,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "judge-model",
     title: msg("Judge model"),
-    to: "/settings/providers",
+    to: "/settings/memory",
     searchTerms: [msg("taste memory systemone drex openai compatible pick select relevance")],
     providerSettingsOnly: true,
   },
@@ -1658,6 +1693,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/memory": null,
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,
@@ -1680,6 +1716,10 @@ const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
   ["/settings/beta", "/settings/labs"],
 ]);
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
+  // VibeBoss: the memory model, judge model and taste memory switch moved to the Memory page.
+  "/settings/threads",
+  "/settings/providers",
+  "/settings/labs",
   "/settings/general",
   "/settings/appearance",
   "/settings/source-control",
@@ -1690,6 +1730,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
   ["authorized-clients", "/settings/access"],
   ["text-generation", "/settings/threads"],
+  ["memory", "/settings/memory"],
   ["about", "/settings/about"],
 ]);
 

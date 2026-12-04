@@ -2048,7 +2048,7 @@ const WsVibeBossTasteCreateRpc = Rpc.make(WS_METHODS.vibebossTasteCreate, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 const WsVibeBossTasteListRpc = Rpc.make(WS_METHODS.vibebossTasteList, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeUnclassified: Schema.optionalKey(Schema.Boolean) }),
   success: Taste.TasteList,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });

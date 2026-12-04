@@ -279,7 +279,9 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
       ) : null}
       <UserMessageContent row={row} />
-      {tasteRun ? <TasteInjectionLine run={tasteRun} /> : null}
+      {tasteRun ? (
+        <TasteInjectionLine environmentId={ctx.activeThreadEnvironmentId} run={tasteRun} />
+      ) : null}
     </>
   );
 }

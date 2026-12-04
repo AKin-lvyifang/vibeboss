@@ -1709,7 +1709,7 @@ effectIt.effect.each(["stop event", "judge response"] as const)(
       const root = "/tmp/provider-turn-start-state";
       const db = yield* SqlClient.SqlClient;
       const entry = yield* TasteStore.create(db, {
-        scene: "界面",
+        scene: "ui",
         title: "按钮",
         recallWhen: "界面",
         want: "清晰",

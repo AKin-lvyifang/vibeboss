@@ -4,6 +4,7 @@ import {
   RulesHistory,
   RulesRestore,
   TasteFields,
+  TasteScene,
   TasteRemove,
   TasteUpdate,
   VibeBossMember,
@@ -106,11 +107,10 @@ const restore = Tool.make("vibeboss_rules_restore", {
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const search = Tool.make("taste_memory_search", {
   ...base,
-  description:
-    "Find active personal taste preferences relevant to a task. Search results contain preferences only.",
+  description: "Find style preferences for deliverables. Optionally filter by output type.",
   parameters: Schema.Struct({
     query: Schema.optionalKey(Schema.String),
-    scene: Schema.optionalKey(Schema.String),
+    scene: Schema.optionalKey(TasteScene),
   }),
   success: Schema.Struct({
     entries: Schema.Array(
@@ -123,7 +123,7 @@ const search = Tool.make("taste_memory_search", {
 const update = Tool.make("taste_memory_update", {
   ...base,
   description:
-    "Apply an explicit user edit to personal taste memory. Supply the current version for update or remove.",
+    "Apply an explicit user edit to a deliverable style preference. Choose one output type. Supply the current version for update or remove.",
   parameters: Schema.Struct({
     change: Schema.Union([
       Schema.Struct({ kind: Schema.Literal("add"), fields: TasteFields }),

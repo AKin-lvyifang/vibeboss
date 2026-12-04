@@ -520,6 +520,16 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/beta", "toString")).toBe("/settings/labs");
   });
 
+  it("sends old memory links to the Memory page", () => {
+    expect(movedSettingsPath("/settings/threads", "memory")).toBe("/settings/memory");
+    expect(movedSettingsPath("/settings/general", "memory")).toBe("/settings/memory");
+    expect(movedSettingsPath("/settings/providers", "judge-model")).toBe("/settings/memory");
+    expect(movedSettingsPath("/settings/labs", "taste-memory")).toBe("/settings/memory");
+    expect(movedSettingsPath("/settings/providers", "")).toBeNull();
+    expect(movedSettingsPath("/settings/providers", "provider-health-check-interval")).toBeNull();
+    expect(movedSettingsPath("/settings/labs", "boring-sidebar")).toBeNull();
+  });
+
   it("leaves current pages alone", () => {
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
     expect(movedSettingsPath("/settings/general", "toString")).toBeNull();

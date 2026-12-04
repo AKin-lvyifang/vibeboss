@@ -2150,7 +2150,7 @@ it.effect(
           selection: { enabled: true, categories: null },
         });
         const entry = yield* TasteStore.create(db, {
-          scene: "界面",
+          scene: "ui",
           title: "按钮",
           recallWhen: "界面",
           want: "清晰",

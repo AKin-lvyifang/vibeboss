@@ -85,7 +85,9 @@ export const layer = Access.toLayer(TasteToolkit, {
   taste_memory_search: Access.readsAsCaller((i) =>
     Effect.gen(function* () {
       const state = Recall.active((yield* Config.ServerConfig).stateDir);
-      const entries = (state?.entries ?? []).filter((e) => !i.scene || e.scene === i.scene);
+      const entries = (state?.entries ?? [])
+        .filter(Store.isClassified)
+        .filter((e) => !i.scene || e.scene === i.scene);
       const hits = i.query
         ? Recall.rank(entries, i.query)
             .filter((r) => r.score > 0)

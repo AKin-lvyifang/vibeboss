@@ -13,31 +13,15 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
-import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow, SettingsSection } from "./settingsLayout";
+import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
-/** VibeBoss: one model for project memory, taste memory and the rules workflow chart. */
-export function MemorySettingsSection() {
-  const gt = useGT();
-  return (
-    <SettingsSection
-      id="memory"
-      title={gt({ context: "settings section about agent memory, not RAM" })`Memory`}
-    >
-      <MemoryModelRow />
-    </SettingsSection>
-  );
-}
-
-function MemoryModelRow() {
-  const setting = useSearchableSetting();
-  const gt = useGT();
-  const { environment, connectedEnvironments } = useSettingsScope();
+function useMemoryModelTargets() {
+  const { environment } = useSettingsScope();
   const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
   const providersByEnvironment = useEnvironmentProviders();
   const providers =
     (environment?.serverConfig
@@ -50,6 +34,34 @@ function MemoryModelRow() {
     projectId: null,
     selections: [settings.memoryModelSelection, settings.textGenerationModelSelection],
   });
+  return { settings, targets };
+}
+
+/** VibeBoss: the memory model's name, or the text generation model it follows. */
+export function useMemoryModelLabel(): string {
+  const gt = useGT();
+  const { settings, targets } = useMemoryModelTargets();
+  const selection =
+    settings.memoryModelSelection ?? resolveMemoryModelSelection(settings, targets.providers);
+  const entry = targets.entries.find((item) => item.instanceId === selection.instanceId);
+  const model =
+    entry?.models.find((item) => item.slug === selection.model)?.name ?? selection.model;
+  return settings.memoryModelSelection === null
+    ? gt`Follows the text generation model (${{ model }})`
+    : model;
+}
+
+/**
+ * VibeBoss: one model for project memory, taste memory and the workflow chart. Set `searchable`
+ * where search should land on it; a second copy of the row on the page leaves it off.
+ */
+export function MemoryModelRows({ searchable = true }: { readonly searchable?: boolean }) {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const { environment, connectedEnvironments } = useSettingsScope();
+  const updateSettings = useUpdateScopedSettings();
+  const { settings, targets } = useMemoryModelTargets();
+
   const hasProvider = targets.entries.some((entry) => entry.enabled && entry.isAvailable);
   const dedicated = settings.memoryModelSelection !== null;
   const selection = resolveAppModelSelectionState(
@@ -75,26 +87,60 @@ function MemoryModelRow() {
     }
     updateSettings({ memoryModelSelection: next });
   };
-  return (
-    <SettingsRow
-      serverScoped
-      settingKeys={["memoryModelSelection"]}
-      {...setting("memory-model")}
-      description={gt`Tidies project memory, learns taste memory and draws the workflow. When off, uses the text generation model.`}
-      control={
-        connectedEnvironments.length === 0 ? (
+  const label = useMemoryModelLabel();
+  if (connectedEnvironments.length === 0) {
+    return (
+      <SettingsRow
+        title={setting("memory-model").title}
+        control={
           <span className="text-sm text-muted-foreground">
             <T>Connect an environment first.</T>
           </span>
-        ) : (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
-            {dedicated && (!hasProvider || !instanceEntry) ? (
+        }
+      />
+    );
+  }
+  return (
+    <>
+      <SettingsRow
+        serverScoped
+        settingKeys={["memoryModelSelection"]}
+        {...(searchable ? { id: setting("memory-model").id } : {})}
+        title={gt`Use a separate memory model`}
+        control={
+          <div className="flex min-w-0 items-center gap-2">
+            {dedicated ? null : <span className="text-sm text-muted-foreground">{label}</span>}
+            <Switch
+              checked={dedicated}
+              disabled={!dedicated && !hasProvider}
+              onCheckedChange={(checked) =>
+                updateSettings({
+                  memoryModelSelection: checked
+                    ? createModelSelection(
+                        settings.textGenerationModelSelection.instanceId,
+                        settings.textGenerationModelSelection.model,
+                        settings.textGenerationModelSelection.options,
+                      )
+                    : null,
+                })
+              }
+              aria-label={gt`Use a separate memory model`}
+            />
+          </div>
+        }
+      />
+      {dedicated ? (
+        <SettingsRow
+          serverScoped
+          settingKeys={["memoryModelSelection"]}
+          title={gt`Model and thinking level`}
+          control={
+            !hasProvider || !instanceEntry ? (
               <span className="text-sm text-muted-foreground">
                 <T>No text generation providers available.</T>
               </span>
-            ) : null}
-            {dedicated && hasProvider && instanceEntry ? (
-              <>
+            ) : (
+              <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
                 <ProviderModelPicker
                   environmentId={environment?.environmentId ?? null}
                   activeInstanceId={selection.instanceId}
@@ -119,27 +165,11 @@ function MemoryModelRow() {
                     setModel(createModelSelection(selection.instanceId, selection.model, options))
                   }
                 />
-              </>
-            ) : null}
-            <Switch
-              checked={dedicated}
-              disabled={!dedicated && !hasProvider}
-              onCheckedChange={(checked) =>
-                updateSettings({
-                  memoryModelSelection: checked
-                    ? createModelSelection(
-                        settings.textGenerationModelSelection.instanceId,
-                        settings.textGenerationModelSelection.model,
-                        settings.textGenerationModelSelection.options,
-                      )
-                    : null,
-                })
-              }
-              aria-label={gt`Use a separate memory model`}
-            />
-          </div>
-        )
-      }
-    />
+              </div>
+            )
+          }
+        />
+      ) : null}
+    </>
   );
 }

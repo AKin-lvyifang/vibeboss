@@ -2863,14 +2863,12 @@ export const layerWsRpc = (
         [WS_METHODS.mcpAppsCallTool]: (input) => mcpAppRequests.callTool(input),
         [WS_METHODS.mcpAppsToolInfo]: (input) => mcpAppRequests.toolInfo(input),
         [WS_METHODS.mcpAppsUpdateModelContext]: (input) => mcpAppRequests.updateModelContext(input),
-        [WS_METHODS.vibebossTasteList]: () =>
+        [WS_METHODS.vibebossTasteList]: (input) =>
           tasteResult(
             Effect.gen(function* () {
-              const rows = yield* TasteStore.entries(sql);
               return {
                 enabled: (yield* serverSettings.getSettings).tasteMemoryEnabled,
-                entries: ownerSources ? rows : rows.map((e) => ({ ...e, sources: [] })),
-                scenes: [...new Set(rows.map((e) => e.scene))],
+                ...(yield* TasteStore.list(sql, input.includeUnclassified === true, ownerSources)),
               };
             }),
           ),

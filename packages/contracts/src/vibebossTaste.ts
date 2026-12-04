@@ -9,8 +9,23 @@ import {
 } from "./baseSchemas.ts";
 
 const short = (limit: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(limit));
+export const TASTE_SCENES = [
+  "ui",
+  "uiCopy",
+  "doc",
+  "diagram",
+  "table",
+  "slides",
+  "message",
+  "video",
+  "image",
+  "code",
+] as const;
+export const TasteScene = Schema.Literals(TASTE_SCENES);
+export type TasteScene = typeof TasteScene.Type;
+export const isTasteScene = Schema.is(TasteScene);
 export const TasteFields = Schema.Struct({
-  scene: short(60),
+  scene: TasteScene,
   title: short(60),
   avoid: short(400),
   want: short(400),
@@ -30,6 +45,7 @@ export const TasteWeek = Schema.Struct({
 });
 export const TasteEntry = Schema.Struct({
   ...TasteFields.fields,
+  scene: Schema.NullOr(TasteScene),
   id: Schema.String,
   version: NonNegativeInt,
   status: Schema.Literals(["watch", "ok", "rewriting"]),

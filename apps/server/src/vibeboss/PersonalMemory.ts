@@ -683,7 +683,7 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
       current,
       protectedLines: keep,
       candidates,
-      exclusions: exclusions(config, taste),
+      exclusions: exclusions(config, taste.filter(TasteStore.isClassified)),
     }),
   );
   const doc = parseMergeAnswer(answer, current, keep, trigger);
