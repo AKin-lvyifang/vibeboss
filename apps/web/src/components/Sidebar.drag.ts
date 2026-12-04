@@ -34,6 +34,14 @@ const SHELF_TARGET_IDS = new Set(
   ),
 );
 
+/** A marker's box plus its drop hint, which hangs outside the zero-height placeholder. */
+function liveTargetBounds(node: HTMLElement) {
+  const rect = node.getBoundingClientRect();
+  const hint = node.firstElementChild?.getBoundingClientRect();
+  if (!hint || hint.height === 0) return { top: rect.top, bottom: rect.bottom };
+  return { top: Math.min(rect.top, hint.top), bottom: Math.max(rect.bottom, hint.bottom) };
+}
+
 export function createSidebarCollisionDetection(
   isValidTarget: (id: string) => boolean,
   options: {
@@ -85,12 +93,14 @@ export function createSidebarCollisionDetection(
       }
     }
     // A dragged card can't center on a shelf pinned to the list's bottom edge, so the pointer
-    // over a shelf header or its drop hint targets it.
+    // over a shelf header or its drop hint targets it. Pinned shelves stay put while the list
+    // scrolls, but dnd-kit shifts their measured rects with it, so this reads where they are now.
     const header = pointer
       ? collisions.find((collision) => {
-          const id = String(collision.id);
-          if (!SHELF_TARGET_IDS.has(id)) return false;
-          const rect = args.droppableRects.get(collision.id);
+          if (!SHELF_TARGET_IDS.has(String(collision.id))) return false;
+          const node = args.droppableContainers.find((container) => container.id === collision.id)
+            ?.node.current;
+          const rect = node ? liveTargetBounds(node) : args.droppableRects.get(collision.id);
           return rect !== undefined && pointer.y >= rect.top && pointer.y <= rect.bottom;
         })
       : undefined;

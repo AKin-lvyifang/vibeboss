@@ -245,6 +245,54 @@ describe("sidebar collision detection", () => {
     expect(detector(args)[0]?.id).toBe(sidebarMarkerId("settled-header"));
   });
 
+  it("targets a pinned shelf header where it is now after the list scrolls mid-drag", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("source", "active"),
+      thread("a", "active"),
+      settledHeader,
+      marker("settled-placeholder"),
+    ];
+    const { rects, activeIndex } = layout(items, "source", "a");
+    const header = rects[4]!;
+    // dnd-kit moves measured rects up with the scrolled list; the docked header stays put.
+    const scrolled = rects.map((rect) => ({
+      ...rect,
+      top: rect.top - 160,
+      bottom: rect.bottom - 160,
+    }));
+    const liveNode = (rect: (typeof rects)[number]) =>
+      ({
+        getBoundingClientRect: () => rect,
+        firstElementChild: null,
+      }) as unknown as HTMLElement;
+    const sourceRect = scrolled[3]!;
+    const args = {
+      ...collisionArgs(),
+      active: {
+        id: "source",
+        data: { current: {} },
+        rect: { current: { initial: rects[activeIndex]!, translated: sourceRect } },
+      },
+      collisionRect: sourceRect,
+      pointerCoordinates: { x: 130, y: header.top + header.height / 2 },
+      droppableRects: new Map(
+        items.map((item, index) => [sidebarListItemId(item), scrolled[index]!]),
+      ),
+      droppableContainers: items.map((item, index) => ({
+        id: sidebarListItemId(item),
+        key: sidebarListItemId(item),
+        disabled: false,
+        data: { current: {} },
+        node: { current: item === settledHeader ? liveNode(header) : null },
+        rect: { current: scrolled[index]! },
+      })),
+    };
+    const detector = createSidebarCollisionDetection(() => true);
+    expect(detector(args)[0]?.id).toBe(sidebarMarkerId("settled-header"));
+  });
+
   it("returns no collision if an unsupported target has no source fallback", () => {
     const args = collisionArgs();
     const detector = createSidebarCollisionDetection(() => false);

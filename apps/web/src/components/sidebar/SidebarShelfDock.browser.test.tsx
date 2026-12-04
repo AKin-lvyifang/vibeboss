@@ -1,0 +1,85 @@
+import appCss from "../../index.css?inline";
+import { useRef } from "react";
+import { expect, it } from "vite-plus/test";
+
+import { act, render } from "../../../test/render";
+import {
+  restrictToSidebarBounds,
+  shelfDockHeaderClassName,
+  SidebarShelfDock,
+} from "./SidebarShelfDock";
+
+function Dock() {
+  const motionRef = useRef(null);
+  const shiftGuardRef = useRef(null);
+  const shelves = ["Working", "Snoozed", "Settled"];
+  return (
+    <div style={{ height: 600, width: 260, display: "flex", flexDirection: "column" }}>
+      <div className="min-h-0 flex-1 [container-type:size]">
+        <ul className="flex h-full flex-col">
+          <SidebarShelfDock motionRef={motionRef} shiftGuardRef={shiftGuardRef}>
+            {shelves.flatMap((shelf, index) => [
+              <li
+                key={shelf}
+                data-testid={shelf}
+                className={`h-8 ${shelfDockHeaderClassName(index, shelves.length)}`}
+              >
+                {shelf}
+              </li>,
+              ...Array.from({ length: 12 }, (_, row) => (
+                <li key={`${shelf}-${row}`} className="h-9">
+                  {`${shelf} ${row}`}
+                </li>
+              )),
+            ])}
+          </SidebarShelfDock>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+it("keeps every shelf header in view while the dock scrolls its rows", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  await using screen = await render(<Dock />);
+  const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+  expect(dock.clientHeight).toBeLessThanOrEqual(300);
+  expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight);
+  for (const scrollTop of [0, dock.scrollHeight / 2, dock.scrollHeight]) {
+    await act(() => {
+      dock.scrollTop = scrollTop;
+    });
+    const bounds = dock.getBoundingClientRect();
+    const headers = ["Working", "Snoozed", "Settled"].map((shelf) =>
+      screen.getByTestId(shelf).element().getBoundingClientRect(),
+    );
+    for (const [index, header] of headers.entries()) {
+      expect(header.top, `header ${index} at ${scrollTop}`).toBeGreaterThanOrEqual(bounds.top - 1);
+      expect(header.bottom, `header ${index} at ${scrollTop}`).toBeLessThanOrEqual(
+        bounds.bottom + 1,
+      );
+      // No header covers another.
+      if (index > 0) expect(header.top).toBeGreaterThanOrEqual(headers[index - 1]!.bottom - 1);
+    }
+  }
+});
+
+it("keeps a row dragged out of the dock inside the sidebar list, not the dock", () => {
+  const rect = { top: 700, bottom: 736, left: 0, right: 260, width: 260, height: 36 };
+  const bounds = { top: 100, bottom: 760, left: 0, right: 260, width: 260, height: 660 };
+  const move = (y: number) =>
+    restrictToSidebarBounds(
+      {
+        transform: { x: 0, y, scaleX: 1, scaleY: 1 },
+        draggingNodeRect: rect,
+      } as Parameters<typeof restrictToSidebarBounds>[0],
+      bounds,
+    ).y;
+  expect(move(-580)).toBe(-580);
+  expect(move(-900)).toBe(-600);
+  expect(move(100)).toBe(24);
+});

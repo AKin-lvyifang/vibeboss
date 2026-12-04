@@ -821,9 +821,12 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
 function SidebarContent({
   className,
   fixedHeader,
+  sizeContainer = false,
   ...props
 }: React.ComponentProps<"div"> & {
   fixedHeader?: React.ReactNode;
+  /** Lets content size itself against the visible scroll area (`cqh`). */
+  sizeContainer?: boolean;
 }) {
   return (
     <>
@@ -835,8 +838,10 @@ function SidebarContent({
         // Rows provide keyboard access; exclude the viewport from tab order to flatten VoiceOver's WebKit
         // interaction boundary.
         viewportTabIndex={-1}
-        // A size container lets content cap itself to the visible list height (cqh).
-        className="h-auto min-h-0 flex-1 [container-type:size] [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]"
+        className={cn(
+          "h-auto min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]",
+          sizeContainer && "[container-type:size]",
+        )}
       >
         <div
           className={cn(

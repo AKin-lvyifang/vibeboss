@@ -50,25 +50,37 @@ export function SidebarSectionPlaceholder(props: {
   label: string;
   showHint: boolean;
   isDropTarget: boolean;
+  /** Draws the hint over the header above it, so revealing it never moves that header. */
+  overlayHeader?: boolean;
 }) {
   return (
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className="relative mx-0.5 -mb-px h-0"
+      className={cn("relative mx-0.5 -mb-px h-0", props.overlayHeader && "z-[3]")}
       // Revealing on every drag scrolls the list out from under the pointer.
       revealOverflow={
-        props.marker === "settled-placeholder" && props.showHint && props.isDropTarget
+        !props.overlayHeader &&
+        props.marker === "settled-placeholder" &&
+        props.showHint &&
+        props.isDropTarget
       }
     >
       {props.showHint ? (
         <div
           className={cn(
-            "absolute inset-x-0 top-0 flex h-9 items-center justify-center rounded-md border border-dashed border-sidebar-foreground/25 text-xs text-sidebar-foreground/80",
-            props.isDropTarget && "border-primary/40 bg-primary/5 text-primary",
+            "absolute inset-x-0 h-9 rounded-md",
+            props.overlayHeader ? "bottom-0 bg-sidebar" : "top-0",
           )}
         >
-          {props.label}
+          <div
+            className={cn(
+              "flex size-full items-center justify-center rounded-md border border-dashed border-sidebar-foreground/25 text-xs text-sidebar-foreground/80",
+              props.isDropTarget && "border-primary/40 bg-primary/5 text-primary",
+            )}
+          >
+            {props.label}
+          </div>
         </div>
       ) : null}
     </SortableSidebarMarker>
