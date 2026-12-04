@@ -4,14 +4,28 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { estimateTextTokens } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  VibeBossListCapabilitiesInput,
+  VibeBossNativeCapabilityInstall,
+  VibeBossSetCapabilityInput,
+  estimateTextTokens,
+} from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
+import { makeInstanceCapabilities } from "./VibeBossInstanceCapabilities.ts";
 
 import {
+  capabilityAccess,
   codexDisabledSkills,
   listCapabilities,
   mergeEntries,
@@ -27,6 +41,10 @@ import {
   withPluginsEnabled,
   withSkillOverride,
 } from "./VibeBossCapabilities.ts";
+
+const decodeListInput = Schema.decodeEffect(VibeBossListCapabilitiesInput);
+const isNativeInstall = Schema.is(VibeBossNativeCapabilityInstall);
+const decodeWriteInput = Schema.decodeUnknownOption(VibeBossSetCapabilityInput);
 
 it("counts CJK characters as a token each and other text as a quarter", () => {
   assert.strictEqual(estimateTextTokens("写文档"), 3);
@@ -306,4 +324,272 @@ it.effect("merges concurrent counts on disk and retries the same counts after a 
       });
     }),
   ),
+);
+
+it.effect("serves the old empty request while a slow instance is waiting and times out", () =>
+  withHome(
+    Effect.gen(function* () {
+      const id = ProviderInstanceId.make("local_slow");
+      const started = yield* Deferred.make<void>();
+      const instance = makeInstanceCapabilities(
+        Effect.succeed({
+          providerInstances: {
+            [id]: {
+              driver: ProviderDriverKind.make("acpRegistry"),
+              config: { source: "local", capabilitiesCommand: ["adapter"] },
+            },
+          },
+          projectSettingsOverrides: {},
+        }),
+        Effect.succeed([
+          {
+            instanceId: id,
+            driver: ProviderDriverKind.make("acpRegistry"),
+            enabled: true,
+            slashCommands: [],
+            skills: [],
+          },
+        ]),
+        () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      );
+      const slow = yield* Effect.forkChild(Effect.flip(instance.list(id)));
+      yield* Deferred.await(started);
+      const legacy = capabilityAccess(
+        { getSettings: Effect.die("unexpected settings lookup") },
+        { getProviders: Effect.die("unexpected provider lookup") },
+      );
+      const data = yield* legacy.list(yield* decodeListInput({}));
+      assert.isTrue(data.skills.length > 0);
+      for (const rows of Object.values(data)) {
+        for (const item of rows) {
+          for (const install of item.installs) assert.isTrue(isNativeInstall(install));
+        }
+      }
+      yield* TestClock.adjust("20 seconds");
+      assert.include((yield* Fiber.join(slow)).detail, "超时");
+    }),
+  ),
+);
+
+it.effect(
+  "addresses same-named servers by id and verifies their own switches with the parent off",
+  () =>
+    withHome(
+      Effect.gen(function* () {
+        const id = ProviderInstanceId.make("local_fixture");
+        const driver = ProviderDriverKind.make("acpRegistry");
+        const provider = { instanceId: id, driver, enabled: true, skills: [], slashCommands: [] };
+        const settings = {
+          providerInstances: {
+            [id]: { driver, config: { source: "local", capabilitiesCommand: ["fixture"] } },
+          },
+          projectSettingsOverrides: {},
+        };
+        let enabled = false;
+        let writes = 0;
+        let reads = 0;
+        let apply = true;
+        const instance = makeInstanceCapabilities(
+          Effect.succeed(settings),
+          Effect.succeed([provider]),
+          (_, args) =>
+            Effect.sync(() => {
+              if (args[0] === "list") {
+                reads++;
+                return JSON.stringify({
+                  mcpServers: [
+                    { name: "docs", id: "user.docs", enabled: true, toolCount: 2 },
+                    {
+                      name: "docs",
+                      id: "pack.docs",
+                      enabled,
+                      effectiveEnabled: false,
+                      editable: true,
+                    },
+                  ],
+                });
+              }
+              assert.deepStrictEqual(args, [
+                "set",
+                "mcpServers",
+                "pack.docs",
+                apply ? "on" : "off",
+              ]);
+              if (apply) enabled = true;
+              writes++;
+              return "";
+            }),
+        );
+        const first = yield* instance.list(id);
+        assert.deepEqual(
+          first.mcpServers.map((r) => [r.name, r.installs[0]?.id, r.installs[0]?.tokens]),
+          [
+            ["docs", "user.docs", 400],
+            ["docs", "pack.docs", null],
+          ],
+        );
+        yield* instance.list(id);
+        assert.equal(reads, 1);
+        const input = {
+          instanceId: id,
+          section: "mcpServers" as const,
+          id: "pack.docs",
+          enabled: true,
+        };
+        const on = (yield* instance.set(input)).mcpServers[1]?.installs[0];
+        assert.deepInclude(on, { enabled: true, effectiveEnabled: false, editable: true });
+        assert.isTrue(yield* Effect.isFailure(instance.set({ ...input, id: "user.docs" })));
+        apply = false;
+        const failure = yield* Effect.flip(instance.set({ ...input, enabled: false }));
+        assert.include(failure.detail, "不一致");
+        assert.equal(writes, 2);
+        assert.isTrue((yield* instance.list(id)).mcpServers[1]?.installs[0]?.enabled);
+      }),
+    ),
+);
+
+it.effect("invalidates adapter reads across configuration changes inside the cache lifetime", () =>
+  Effect.gen(function* () {
+    const id = ProviderInstanceId.make("local_cache");
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const entry = (command?: string, enabled = true) => ({
+      driver,
+      enabled,
+      config: { source: "local", ...(command && { capabilitiesCommand: [command] }) },
+    });
+    let config = { providerInstances: { [id]: entry("first") }, projectSettingsOverrides: {} };
+    let providerEnabled = true;
+    const provider = { instanceId: id, driver, slashCommands: [], skills: [] };
+    let enabled = true;
+    let reads = 0;
+    const instances = makeInstanceCapabilities(
+      Effect.sync(() => config),
+      Effect.sync(() => [{ ...provider, enabled: providerEnabled }]),
+      () =>
+        Effect.sync(() => {
+          reads++;
+          return JSON.stringify({ skills: [{ id: "notes", name: "notes", enabled }] });
+        }),
+    );
+    const replace = (value?: ReturnType<typeof entry>) => {
+      config = { ...config, providerInstances: value ? { [id]: value } : {} };
+    };
+    const listed = instances
+      .list(id)
+      .pipe(Effect.map((data) => data.skills[0]?.installs[0]?.enabled));
+    assert.isTrue(yield* listed);
+    assert.isTrue(yield* listed);
+    assert.equal(reads, 1);
+    replace(entry());
+    assert.isUndefined(yield* listed);
+    enabled = false;
+    replace(entry("first"));
+    assert.isFalse(yield* listed);
+    replace(entry("second"));
+    enabled = true;
+    assert.isTrue(yield* listed);
+    replace(entry("second", false));
+    assert.isTrue(yield* Effect.isFailure(listed));
+    replace(entry("second"));
+    enabled = false;
+    assert.isFalse(yield* listed);
+    replace();
+    // The page can be closed while an instance is removed and recreated with the same id.
+    replace(entry("second"));
+    enabled = true;
+    assert.isTrue(yield* listed);
+    providerEnabled = false;
+    assert.isTrue(yield* Effect.isFailure(listed));
+    providerEnabled = true;
+    enabled = false;
+    assert.isFalse(yield* listed);
+    assert.equal(reads, 6);
+  }),
+);
+
+it.effect("omits a local Doubao instance while keeping other ACP providers' reported skills", () =>
+  Effect.gen(function* () {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const hidden = ProviderInstanceId.make("custom_label");
+    const other = ProviderInstanceId.make("local_other");
+    const providers = [hidden, other].map((instanceId) => ({
+      instanceId,
+      driver,
+      enabled: true,
+      skills: [{ name: "pdf", enabled: false, path: "acp://skill/pdf" }],
+      slashCommands: [{ name: "skill:notes" }],
+    }));
+    const instances = makeInstanceCapabilities(
+      Effect.succeed({
+        providerInstances: {
+          [hidden]: {
+            driver,
+            config: {
+              source: "local",
+              commandPath: "/opt/doubao",
+              capabilitiesCommand: ["adapter"],
+            },
+          },
+          [other]: { driver, config: { source: "local", commandPath: "/opt/other" } },
+        },
+        projectSettingsOverrides: {},
+      }),
+      Effect.succeed(providers),
+      () => Effect.die("unexpected adapter call"),
+    );
+    assert.deepEqual(yield* instances.list(hidden), { skills: [], mcpServers: [], plugins: [] });
+    const rows = (yield* instances.list(other)).skills;
+    assert.deepEqual(
+      rows.map((row) => row.name),
+      ["pdf"],
+    );
+    assert.deepInclude(rows[0]?.installs[0], { enabled: false, editable: false });
+  }),
+);
+
+it("accepts either capability write target and rejects requests mixing the two", () => {
+  const native = { section: "skills", name: "notes", enabled: false, kind: "codex" };
+  const instance = { section: "skills", instanceId: "local_example", id: "notes", enabled: false };
+  for (const input of [native, instance]) assert.isTrue(Option.isSome(decodeWriteInput(input)));
+  assert.isTrue(Option.isNone(decodeWriteInput({ ...native, ...instance })));
+});
+
+it.effect(
+  "runs the configured executable with its arguments and rejects preview writes before launching it",
+  () =>
+    withHome(
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("local_process");
+        const driver = ProviderDriverKind.make("acpRegistry");
+        const provider = { instanceId, driver, enabled: true, skills: [], slashCommands: [] };
+        const catalog = '{"skills":[{"id":"summary","name":"Team notes","enabled":true}]}';
+        const script =
+          "if(process.argv[2] !== 'list') process.exit(1); process.stdout.write(process.argv[1])";
+        const command = [process.execPath, "-e", script, catalog];
+        const instances = makeInstanceCapabilities(
+          Effect.succeed({
+            providerInstances: {
+              [instanceId]: { driver, config: { source: "local", capabilitiesCommand: command } },
+            },
+            projectSettingsOverrides: {},
+          }),
+          Effect.succeed([provider]),
+        );
+        const items = yield* instances.list(instanceId);
+        assert.deepInclude(items.skills[0]?.installs[0], {
+          id: "summary",
+          enabled: true,
+          editable: false,
+        });
+        const failure = yield* Effect.flip(
+          instances.set({ instanceId, section: "skills", id: "summary", enabled: false }).pipe(
+            Effect.updateService(ServerConfig.ServerConfig, (config) => ({
+              ...config,
+              devUrl: new URL("http://localhost"),
+            })),
+          ),
+        );
+        assert.include(failure.detail, "开发模式");
+      }),
+    ),
 );

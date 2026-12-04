@@ -11,6 +11,26 @@ import {
 import { ProviderOptionDescriptor } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
+export const AcpLocalCapabilitiesCommand = Schema.NonEmptyArray(
+  Schema.String.check(Schema.isMaxLength(4096), Schema.isPattern(/^[^\0]*$/)),
+).check(
+  Schema.isMaxLength(64),
+  Schema.makeFilter((argv) => argv[0].trim().length > 0),
+);
+
+const PNG_DATA_PREFIX = "data:image/png;base64,";
+export const AcpLocalIconUrl = Schema.String.check(
+  Schema.isMaxLength(65_536),
+  Schema.makeFilter((value) => {
+    if (!value.startsWith(PNG_DATA_PREFIX)) return false;
+    const data = value.slice(PNG_DATA_PREFIX.length);
+    if (!/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length % 4 !== 0) return false;
+    const bytes = atob(data);
+    return bytes.slice(8, 16) === "\0\0\0\rIHDR" && bytes.endsWith("\0\0\0\0IEND\xaeB`\x82");
+  }),
+);
+export const isAcpLocalIconUrl = Schema.is(AcpLocalIconUrl);
+
 const AcpRegistryAgentId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(128),
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/),

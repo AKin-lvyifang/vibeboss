@@ -1,10 +1,18 @@
-import type { VibeBossBuiltin, VibeBossCapabilitySection } from "@t3tools/contracts";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import type {
+  EnvironmentId,
+  ProviderInstanceId,
+  VibeBossBuiltin,
+  VibeBossCapabilitySection,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { ArrowDownWideNarrowIcon, ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { cn } from "~/lib/utils";
-import { useEnvironmentQuery } from "../../state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { primaryServerConfigAtom } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Badge } from "../ui/badge";
@@ -20,21 +28,17 @@ import {
   HIGH_USAGE_SHARE,
   installOf,
   type PageAgent,
+  type PageInstall,
   type PageItem,
   pageAgents,
   missingBuiltins,
   pageItems,
   recommendedMissing,
   SECTIONS,
+  setCapabilityInput,
 } from "./CapabilitiesPage.logic";
 import { LarkMcpDialog } from "./LarkMcpDialog";
-import {
-  ProviderIcon,
-  providerName,
-  useEnabledProviders,
-  useVibeBossState,
-  VibeBossPage,
-} from "./VibeBossShared";
+import { ProviderIcon, providerName, useVibeBossState, VibeBossPage } from "./VibeBossShared";
 
 type Filter = "all" | "shared" | "own" | "differs";
 
@@ -117,6 +121,39 @@ function AgentStack(props: {
   );
 }
 
+/** Each instance reports on its own and some take seconds; rows merge in as answers arrive. */
+function useInstanceCapabilities(
+  environmentId: EnvironmentId | null,
+  instanceIds: ReadonlyArray<ProviderInstanceId>,
+) {
+  const registry = useContext(RegistryContext);
+  const idsKey = instanceIds.join("\n");
+  // Plain values: the React Compiler keeps them, and so the combined atom, while the ids hold.
+  const queries =
+    environmentId === null || idsKey === ""
+      ? []
+      : idsKey.split("\n").map((instanceId) => ({
+          instanceId,
+          atom: vibeBossEnvironment.capabilities({
+            environmentId,
+            input: { instanceId: instanceId as ProviderInstanceId },
+          }),
+        }));
+  const combined = Atom.make((get) => queries.map((query) => get(query.atom)));
+  const results = useAtomValue(combined);
+  return {
+    data: results.map((result) => AsyncResult.getOrElse(result, () => null)),
+    errorOf: (instanceId: string) => {
+      const result = results[queries.findIndex((query) => query.instanceId === instanceId)];
+      return result?._tag === "Failure" ? formatEnvironmentQueryError(result.cause) : null;
+    },
+    refresh: (instanceId: string) => {
+      const query = queries.find((candidate) => candidate.instanceId === instanceId);
+      if (query) registry.refresh(query.atom);
+    },
+  };
+}
+
 function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> }) {
   const gt = useGT();
   const installs = props.agents.flatMap((agent) => {
@@ -130,9 +167,11 @@ function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> 
         <SharedTooltipTrigger
           key={agent.key}
           label={
-            install.enabled
+            install.active
               ? providerName(agent.provider)
-              : gt`${{ agent: providerName(agent.provider) }} · off`
+              : install.enabled
+                ? gt`${{ agent: providerName(agent.provider) }} · its plugin is off`
+                : gt`${{ agent: providerName(agent.provider) }} · off`
           }
           render={
             <span
@@ -140,7 +179,7 @@ function InstallIcons(props: { item: PageItem; agents: ReadonlyArray<PageAgent> 
               className={cn(
                 "relative rounded-sm bg-background transition-[margin] duration-200 first:ml-0",
                 crowded ? "-ml-2 group-hover/row:ml-1.5" : "ml-1.5",
-                !install.enabled && "opacity-30 grayscale",
+                !install.active && "opacity-30 grayscale",
               )}
             />
           }
@@ -167,8 +206,15 @@ export function CapabilitiesPage() {
   const installBuiltin = useAtomCommand(vibeBossEnvironment.installBuiltin);
   const [installing, setInstalling] = useState(false);
   const [larkMcpOpen, setLarkMcpOpen] = useState(false);
-  const agents = pageAgents(useEnabledProviders());
-  const items = pageItems(data, agents);
+  const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const agents = serverConfig
+    ? pageAgents(serverConfig.providers, serverConfig.settings.providerInstances)
+    : [];
+  const instances = useInstanceCapabilities(
+    environmentId,
+    agents.flatMap((agent) => (agent.kind === null ? [agent.provider.instanceId] : [])),
+  );
+  const items = pageItems([data, ...instances.data], agents);
   const config = vibeboss?.config;
   const leadKey = config
     ? agentForInstance(agents, config.lead.providerInstanceId)?.key
@@ -191,11 +237,18 @@ export function CapabilitiesPage() {
         .map((member) => `@${member.name}`),
     ].join(" ");
 
-  const toggle = async (target: VibeBossCapabilitySection, item: PageItem, enabled: boolean) => {
-    if (environmentId === null || selected?.kind == null) return;
-    const input = { section: target, name: item.name, kind: selected.kind, enabled };
+  const toggle = async (
+    section: VibeBossCapabilitySection,
+    item: PageItem,
+    install: PageInstall,
+    enabled: boolean,
+  ) => {
+    if (environmentId === null) return;
+    const input = setCapabilityInput(section, install.target, enabled);
+    const { target } = install;
+    const reload = "instanceId" in target ? () => instances.refresh(target.instanceId) : refresh;
     const result = await setCapability({ environmentId, input });
-    refresh();
+    reload();
     if (result._tag !== "Success") return;
     toastManager.add({
       type: "success",
@@ -205,9 +258,10 @@ export function CapabilitiesPage() {
       actionProps: {
         children: gt`Undo`,
         onClick: () =>
-          void setCapability({ environmentId, input: { ...input, enabled: !enabled } }).then(
-            refresh,
-          ),
+          void setCapability({
+            environmentId,
+            input: setCapabilityInput(section, install.target, !enabled),
+          }).then(reload),
       },
     });
   };
@@ -306,7 +360,7 @@ export function CapabilitiesPage() {
         checked={install.enabled}
         disabled={!install.editable}
         aria-label={item.name}
-        onCheckedChange={(checked) => void toggle(target, item, checked)}
+        onCheckedChange={(checked) => void toggle(target, item, install, checked)}
       />
     );
     return install.editable ? (
@@ -335,7 +389,7 @@ export function CapabilitiesPage() {
       <span
         className={cn(
           "w-16 text-right text-xs tabular-nums",
-          install.enabled ? "text-muted-foreground" : "text-muted-foreground/50",
+          install.active ? "text-muted-foreground" : "text-muted-foreground/50",
         )}
       >
         {formatNumber(install.tokens)}
@@ -343,6 +397,8 @@ export function CapabilitiesPage() {
     );
   };
 
+  const pageError =
+    selected?.kind === null ? instances.errorOf(selected.provider.instanceId) : error;
   const high = usage && selected ? usage.total / selected.window > HIGH_USAGE_SHARE : false;
 
   return (
@@ -354,7 +410,7 @@ export function CapabilitiesPage() {
         ) : null
       }
     >
-      {error ? <p className="text-destructive text-sm">{error}</p> : null}
+      {pageError ? <p className="text-destructive text-sm">{pageError}</p> : null}
       {selected && usage ? (
         <section className="rounded-xl border px-4 py-3.5">
           <div className="flex flex-wrap items-center gap-3">
@@ -413,10 +469,7 @@ export function CapabilitiesPage() {
           {showTop ? (
             <div className="mt-3 border-t pt-2">
               {usage.top.map(({ section: target, item, tokens }) => (
-                <div
-                  key={`${target}:${item.name}`}
-                  className="flex items-center gap-3 py-1 text-xs"
-                >
+                <div key={`${target}:${item.key}`} className="flex items-center gap-3 py-1 text-xs">
                   <span className="w-10 text-muted-foreground">{sectionLabel(target)}</span>
                   <span className="min-w-0 flex-1 truncate">{item.name}</span>
                   <span className="h-1 w-28 overflow-hidden rounded-full bg-muted max-sm:hidden">
@@ -505,19 +558,24 @@ export function CapabilitiesPage() {
         ) : (
           list.map((item) => {
             const install = selected ? installOf(item, selected.key) : undefined;
+            const itemId = install && "id" in install.target ? install.target.id : null;
+            const nameClass = cn(
+              "min-w-0 flex-1 truncate text-sm",
+              install?.enabled === false && "text-muted-foreground",
+            );
             return (
               <div
-                key={item.name}
+                key={item.key}
                 className="group/row flex items-center gap-3 border-b px-4 py-2.5 last:border-b-0"
               >
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate text-sm",
-                    install?.enabled === false && "text-muted-foreground",
-                  )}
-                >
-                  {item.name}
-                </span>
+                {/* Two servers of one name come from different plugins; the id tells them apart. */}
+                {itemId && itemId !== item.name ? (
+                  <SharedTooltipTrigger label={itemId} render={<span className={nameClass} />}>
+                    {item.name}
+                  </SharedTooltipTrigger>
+                ) : (
+                  <span className={nameClass}>{item.name}</span>
+                )}
                 {item.differs ? (
                   <Badge variant="warning">
                     <T>Versions differ</T>

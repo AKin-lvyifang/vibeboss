@@ -2,6 +2,7 @@ import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
+  isAcpLocalIconUrl,
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
   type ProjectId,
@@ -159,6 +160,28 @@ export function applyProviderInstanceSettings(
   });
 }
 
+/** Icon of an ACP instance from its settings: a local command's own icon or preset, or its registry entry. */
+export function acpInstanceIconSource(config: unknown): {
+  readonly acpRegistryAgentId: string | undefined;
+  readonly acpRegistryIconUrl: string | undefined;
+} {
+  const values =
+    config !== null && typeof config === "object"
+      ? (config as Readonly<Record<string, unknown>>)
+      : {};
+  const text = (key: string) => {
+    const value = values[key];
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  };
+  if (values.source === "local") {
+    return {
+      acpRegistryAgentId: acpLocalPresetIconKey(text("commandPath")),
+      acpRegistryIconUrl: isAcpLocalIconUrl(values.iconUrl) ? values.iconUrl : undefined,
+    };
+  }
+  return { acpRegistryAgentId: text("agentId"), acpRegistryIconUrl: text("registryIconUrl") };
+}
+
 function applyProviderInstanceBranding(
   entry: ProviderInstanceEntry,
   settings: Pick<ServerSettings, "providerInstances">,
@@ -167,28 +190,17 @@ function applyProviderInstanceBranding(
     ? settings.providerInstances[entry.instanceId]
     : undefined;
   if (entry.driverKind !== "acpRegistry" || explicitInstance === undefined) return entry;
-  const config =
-    explicitInstance.config !== null && typeof explicitInstance.config === "object"
-      ? (explicitInstance.config as Readonly<Record<string, unknown>>)
-      : null;
-  if (config?.source === "local") {
-    const commandPath = typeof config.commandPath === "string" ? config.commandPath : undefined;
-    return {
-      ...entry,
-      acpRegistryAgentId: acpLocalPresetIconKey(commandPath),
-      acpRegistryIconUrl: undefined,
-    };
-  }
-  const agentId = config?.agentId;
-  const iconUrl = config?.registryIconUrl;
+  const icon = acpInstanceIconSource(explicitInstance.config);
+  const local =
+    explicitInstance.config !== null &&
+    typeof explicitInstance.config === "object" &&
+    (explicitInstance.config as Readonly<Record<string, unknown>>).source === "local";
+  // A local command never keeps registry branding; a registry entry without one keeps the snapshot's.
+  if (local) return { ...entry, ...icon };
   return {
     ...entry,
-    ...(typeof agentId === "string" && agentId.trim()
-      ? { acpRegistryAgentId: agentId.trim() }
-      : {}),
-    ...(typeof iconUrl === "string" && iconUrl.trim()
-      ? { acpRegistryIconUrl: iconUrl.trim() }
-      : {}),
+    ...(icon.acpRegistryAgentId ? { acpRegistryAgentId: icon.acpRegistryAgentId } : {}),
+    ...(icon.acpRegistryIconUrl ? { acpRegistryIconUrl: icon.acpRegistryIconUrl } : {}),
   };
 }
 

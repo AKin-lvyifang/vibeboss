@@ -1,4 +1,10 @@
-import { CustomModelSetting, TrimmedString, makeProviderSettingsSchema } from "@t3tools/contracts";
+import {
+  AcpLocalCapabilitiesCommand,
+  AcpLocalIconUrl,
+  CustomModelSetting,
+  TrimmedString,
+  makeProviderSettingsSchema,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -45,6 +51,12 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
+    capabilitiesCommand: Schema.optionalKey(AcpLocalCapabilitiesCommand).annotateKey({
+      providerSettingsForm: { hidden: true },
+    }),
+    iconUrl: Schema.optionalKey(AcpLocalIconUrl).annotateKey({
+      providerSettingsForm: { hidden: true },
+    }),
     authMethodId: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({

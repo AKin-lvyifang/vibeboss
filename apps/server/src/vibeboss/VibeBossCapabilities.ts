@@ -2,7 +2,8 @@ import {
   type VibeBossAgentKind,
   type VibeBossCapabilities,
   type VibeBossCapability,
-  type VibeBossCapabilityInstall,
+  type VibeBossNativeCapabilityInstall,
+  type VibeBossListCapabilitiesInput,
   type VibeBossCapabilitySection,
   estimateTextTokens,
   VibeBossError,
@@ -15,6 +16,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import type { ServerSettingsService } from "../serverSettings.ts";
+import type { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { makeInstanceCapabilities } from "./VibeBossInstanceCapabilities.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import { agentHomes, resolvePaths } from "./VibeBoss.ts";
 
@@ -279,7 +283,7 @@ export const recordMcpToolCounts = Effect.fn("VibeBossCapabilities.recordMcpTool
 interface Entry {
   readonly section: VibeBossCapabilitySection;
   readonly name: string;
-  readonly install: VibeBossCapabilityInstall;
+  readonly install: VibeBossNativeCapabilityInstall;
   readonly content?: string | null;
 }
 
@@ -539,9 +543,11 @@ export const readJsonStrict = Effect.fn("VibeBossCapabilities.readJsonStrict")(f
   return json;
 });
 
+type NativeWrite = Extract<VibeBossSetCapabilityInput, { kind: VibeBossAgentKind }>;
+
 const setClaude = Effect.fn("VibeBossCapabilities.setClaude")(function* (
   h: Homes,
-  input: VibeBossSetCapabilityInput,
+  input: NativeWrite,
 ) {
   if (input.section === "skills") {
     const settings = yield* readJsonStrict(h.claudeSettings);
@@ -569,7 +575,7 @@ const setClaude = Effect.fn("VibeBossCapabilities.setClaude")(function* (
 
 const setCodex = Effect.fn("VibeBossCapabilities.setCodex")(function* (
   h: Homes,
-  input: VibeBossSetCapabilityInput,
+  input: NativeWrite,
 ) {
   const config = Option.getOrElse(yield* readText(h.codexConfig), () => "");
   const next =
@@ -586,10 +592,7 @@ const setCodex = Effect.fn("VibeBossCapabilities.setCodex")(function* (
   yield* writeWithBackup(h, h.codexConfig, next);
 });
 
-const setAgy = Effect.fn("VibeBossCapabilities.setAgy")(function* (
-  h: Homes,
-  input: VibeBossSetCapabilityInput,
-) {
+const setAgy = Effect.fn("VibeBossCapabilities.setAgy")(function* (h: Homes, input: NativeWrite) {
   if (input.section !== "mcpServers") {
     return yield* fail("Antigravity 的技能和插件在它自己的设置里开关")();
   }
@@ -598,9 +601,7 @@ const setAgy = Effect.fn("VibeBossCapabilities.setAgy")(function* (
 });
 
 /** Turns one item on or off in the agent's own config, backing up the file first. */
-export const setCapability = Effect.fn("VibeBossCapabilities.set")(function* (
-  input: VibeBossSetCapabilityInput,
-) {
+export const setCapability = Effect.fn("VibeBossCapabilities.set")(function* (input: NativeWrite) {
   const h = yield* homes;
   // Dev servers must never touch the developer's real agent configs.
   if (h.previewOnly) return yield* fail("开发模式不改智能体的真实配置")();
@@ -615,3 +616,31 @@ export const setCapability = Effect.fn("VibeBossCapabilities.set")(function* (
   );
   return yield* listCapabilities();
 });
+
+// WebSocket connections to the same host share adapter caches and write locks.
+type CapabilitySettings = Pick<ServerSettingsService["Service"], "getSettings">;
+const adaptersBySettings = new WeakMap<
+  CapabilitySettings,
+  ReturnType<typeof makeInstanceCapabilities>
+>();
+
+export function capabilityAccess(
+  settings: CapabilitySettings,
+  registry: Pick<ProviderRegistry["Service"], "getProviders">,
+) {
+  let instances = adaptersBySettings.get(settings);
+  if (!instances) {
+    instances = makeInstanceCapabilities(
+      settings.getSettings.pipe(Effect.mapError(() => fail("读取智能体设置失败")())),
+      registry.getProviders,
+    );
+    adaptersBySettings.set(settings, instances);
+  }
+  const adapters = instances;
+  return {
+    list: (input: VibeBossListCapabilitiesInput) =>
+      input.instanceId === undefined ? listCapabilities() : adapters.list(input.instanceId),
+    set: (input: VibeBossSetCapabilityInput) =>
+      input.instanceId === undefined ? setCapability(input) : adapters.set(input),
+  };
+}
