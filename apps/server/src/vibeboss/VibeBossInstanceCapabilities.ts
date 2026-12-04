@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- capability adapters are local executables.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import {
@@ -76,7 +79,43 @@ type Settings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverr
 
 const doubaoCommands = new Set(["init", "review", "agent-new", "compact"]);
 
-function reportedSkills(provider: Provider, doubao: boolean): ReadonlyArray<Row> {
+// Doubao advertises available skills and ordinary commands in the same ACP array.
+// Its account workspace can corroborate an untagged id; installed files alone never add rows.
+const doubaoManifestIds = Effect.tryPromise({
+  try: async () => {
+    const root = NodePath.join(
+      NodeOS.homedir(),
+      "Library/Application Support/doubao_cli/agent_mode",
+    );
+    const accounts = (await NodeFSP.readdir(root, { withFileTypes: true })).filter(
+      (entry) => entry.isDirectory() && /^\d+$/.test(entry.name),
+    );
+    const names = new Set<string>();
+    if (accounts.length !== 1) return names;
+    const cwd = NodePath.join(root, accounts[0]!.name, "workspace");
+    for await (const manifest of NodeFSP.glob([".skills/*/SKILL.md", ".user_skills/*/SKILL.md"], {
+      cwd,
+      withFileTypes: true,
+    })) {
+      if (manifest.isFile()) names.add(NodePath.basename(manifest.parentPath));
+    }
+    return names;
+  },
+  catch: () => error("读取豆包技能目录失败"),
+}).pipe(Effect.orElseSucceed(() => new Set<string>()));
+
+function decodeSkillId(name: string) {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return undefined;
+  }
+}
+
+const reportedSkills = Effect.fn("VibeBossInstanceCapabilities.reportedSkills")(function* (
+  provider: Provider,
+  doubao: boolean,
+) {
   const skills = new Map<string, Row>();
   for (const skill of provider.skills) {
     skills.set(skill.name, {
@@ -86,23 +125,13 @@ function reportedSkills(provider: Provider, doubao: boolean): ReadonlyArray<Row>
       ...(skill.description ? { description: skill.description } : {}),
     });
   }
-  if (doubao) {
-    const seen = new Set<string>();
-    const skillIds = new Set<string>();
+  if (doubao && provider.slashCommands.length > 0) {
+    const manifests = yield* doubaoManifestIds;
     for (const command of provider.slashCommands) {
-      let id = command.name;
-      while (id.startsWith("skill:") && seen.has(id.slice(6)) && !skillIds.has(id.slice(6))) {
-        id = id.slice(6);
-      }
-      seen.add(command.name);
       if (doubaoCommands.has(command.name)) continue;
-      skillIds.add(id);
-      try {
-        id = decodeURIComponent(id);
-      } catch {
-        continue;
-      }
-      if (!id || skills.has(id)) continue;
+      const tagged = command.name.startsWith("skill:");
+      const id = decodeSkillId(tagged ? command.name.slice(6) : command.name);
+      if (!id || skills.has(id) || (!tagged && !manifests.has(id))) continue;
       skills.set(id, {
         id,
         name: id,
@@ -112,7 +141,7 @@ function reportedSkills(provider: Provider, doubao: boolean): ReadonlyArray<Row>
     }
   }
   return [...skills.values()];
-}
+});
 
 function capabilities(
   instanceId: ProviderInstanceId,
@@ -145,7 +174,8 @@ function capabilities(
 
 interface AdapterState {
   readonly lock: Semaphore.Semaphore;
-  cached?: { command: Command; until: number; catalog: Catalog };
+  // ServerSettingsService returns the same snapshot between configuration changes.
+  catalogs: WeakMap<Settings, { command: Command; until: number; catalog: Catalog }>;
 }
 
 function sameCommand(left: Command | undefined, right: Command): boolean {
@@ -158,6 +188,10 @@ export function makeInstanceCapabilities(
   run: typeof runAdapter = runAdapter,
 ) {
   const states = new Map<ProviderInstanceId, AdapterState>();
+  const invalidate = (id: ProviderInstanceId) => {
+    const state = states.get(id);
+    if (state) state.catalogs = new WeakMap();
+  };
   const resolve = Effect.fn("VibeBossInstanceCapabilities.resolve")(function* (
     id: ProviderInstanceId,
   ) {
@@ -174,6 +208,7 @@ export function makeInstanceCapabilities(
           (o) => o?.providerInstances?.[id]?.enabled === true,
         ))
     ) {
+      invalidate(id);
       return yield* error("智能体未启用或已移除");
     }
     const local =
@@ -187,14 +222,17 @@ export function makeInstanceCapabilities(
         : undefined;
     const configured =
       local && "capabilitiesCommand" in local ? local.capabilitiesCommand : undefined;
-    if (configured !== undefined && !isCommand(configured))
+    if (configured === undefined) invalidate(id);
+    else if (!isCommand(configured)) {
+      invalidate(id);
       return yield* error("智能体的能力命令配置无效");
+    }
     const doubao =
       !!local &&
       "commandPath" in local &&
       typeof local.commandPath === "string" &&
       /(?:^|[/\\])doubao(?:\.exe|\.cmd)?$/i.test(local.commandPath.trim());
-    return { command: configured, fallback: reportedSkills(provider, doubao) };
+    return { command: configured, config, fallback: reportedSkills(provider, doubao) };
   });
   const invoke = (command: Command, args: string[]) =>
     run(command, args).pipe(
@@ -214,11 +252,11 @@ export function makeInstanceCapabilities(
     const initial = yield* resolve(id);
     if (!initial.command) {
       if (write) return yield* error("这项能力只能在智能体中修改");
-      return capabilities(id, {}, initial.fallback);
+      return capabilities(id, {}, yield* initial.fallback);
     }
     let state = states.get(id);
     if (!state) {
-      state = { lock: Semaphore.makeUnsafe(1) };
+      state = { lock: Semaphore.makeUnsafe(1), catalogs: new WeakMap() };
       states.set(id, state);
     }
     const adapter = state;
@@ -228,32 +266,36 @@ export function makeInstanceCapabilities(
         const command = current.command;
         if (!command) return yield* error("智能体的能力命令已变更");
         const now = yield* Clock.currentTimeMillis;
-        const cached = adapter.cached;
-        let items =
-          !write && cached && sameCommand(cached.command, command) && cached.until > now
-            ? cached.catalog
-            : yield* read(command);
-        if (write) {
-          const target = items[write.section]?.find((item) => item.id === write.id);
-          if (!target?.editable) return yield* error("能力条目已移除或只读");
-          if (!sameCommand((yield* resolve(id)).command, command))
-            return yield* error("智能体的能力命令已变更");
-          delete adapter.cached;
-          yield* invoke(command, ["set", write.section, write.id, write.enabled ? "on" : "off"]);
+        const cached = adapter.catalogs.get(current.config);
+        let items: Catalog;
+        if (!write && cached && sameCommand(cached.command, command) && cached.until > now) {
+          items = cached.catalog;
+        } else {
+          // A configuration change can invalidate this read while its command is running.
+          // Only the captured cache gets its result, never a later configuration's cache.
+          adapter.catalogs = new WeakMap();
+          const catalogs = adapter.catalogs;
           items = yield* read(command);
-          if (
-            items[write.section]?.find((item) => item.id === write.id)?.enabled !== write.enabled
-          ) {
-            return yield* error("重新读取后，智能体的开关状态与请求不一致");
+          if (write) {
+            const target = items[write.section]?.find((item) => item.id === write.id);
+            if (!target?.editable) return yield* error("能力条目已移除或只读");
+            if (!sameCommand((yield* resolve(id)).command, command))
+              return yield* error("智能体的能力命令已变更");
+            yield* invoke(command, ["set", write.section, write.id, write.enabled ? "on" : "off"]);
+            items = yield* read(command);
+            if (
+              items[write.section]?.find((item) => item.id === write.id)?.enabled !== write.enabled
+            ) {
+              return yield* error("重新读取后，智能体的开关状态与请求不一致");
+            }
           }
-        }
-        if (items !== cached?.catalog)
-          adapter.cached = {
+          catalogs.set(current.config, {
             command,
             catalog: items,
             until: (yield* Clock.currentTimeMillis) + 15_000,
-          };
-        return capabilities(id, items, current.fallback);
+          });
+        }
+        return capabilities(id, items, items.skills === undefined ? yield* current.fallback : []);
       }),
     );
   });

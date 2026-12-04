@@ -448,50 +448,143 @@ it.effect(
     ),
 );
 
+it.effect("invalidates adapter reads across configuration changes inside the cache lifetime", () =>
+  Effect.gen(function* () {
+    const id = ProviderInstanceId.make("local_cache");
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const entry = (command?: string, enabled = true) => ({
+      driver,
+      enabled,
+      config: { source: "local", ...(command && { capabilitiesCommand: [command] }) },
+    });
+    let config = { providerInstances: { [id]: entry("first") }, projectSettingsOverrides: {} };
+    let providerEnabled = true;
+    const provider = { instanceId: id, driver, slashCommands: [], skills: [] };
+    let enabled = true;
+    let reads = 0;
+    const instances = makeInstanceCapabilities(
+      Effect.sync(() => config),
+      Effect.sync(() => [{ ...provider, enabled: providerEnabled }]),
+      () =>
+        Effect.sync(() => {
+          reads++;
+          return JSON.stringify({ skills: [{ id: "notes", name: "notes", enabled }] });
+        }),
+    );
+    const replace = (value?: ReturnType<typeof entry>) => {
+      config = { ...config, providerInstances: value ? { [id]: value } : {} };
+    };
+    const listed = instances
+      .list(id)
+      .pipe(Effect.map((data) => data.skills[0]?.installs[0]?.enabled));
+    assert.isTrue(yield* listed);
+    assert.isTrue(yield* listed);
+    assert.equal(reads, 1);
+    replace(entry());
+    assert.isUndefined(yield* listed);
+    enabled = false;
+    replace(entry("first"));
+    assert.isFalse(yield* listed);
+    replace(entry("second"));
+    enabled = true;
+    assert.isTrue(yield* listed);
+    replace(entry("second", false));
+    assert.isTrue(yield* Effect.isFailure(listed));
+    replace(entry("second"));
+    enabled = false;
+    assert.isFalse(yield* listed);
+    replace();
+    // The page can be closed while an instance is removed and recreated with the same id.
+    replace(entry("second"));
+    enabled = true;
+    assert.isTrue(yield* listed);
+    providerEnabled = false;
+    assert.isTrue(yield* Effect.isFailure(listed));
+    providerEnabled = true;
+    enabled = false;
+    assert.isFalse(yield* listed);
+    assert.equal(reads, 6);
+  }),
+);
+
 it.effect(
-  "lists reported skills including disabled ones and only interprets commands from the local preset",
+  "keeps explicitly tagged and corroborated Doubao skills separate from ordinary commands",
   () =>
-    Effect.gen(function* () {
-      const driver = ProviderDriverKind.make("acpRegistry");
-      const first = ProviderInstanceId.make("custom_label");
-      const second = ProviderInstanceId.make("local_doubao");
-      const providers = [first, second].map((instanceId) => ({
-        instanceId,
-        driver,
-        enabled: true,
-        skills: [{ name: "pdf", enabled: false, path: "acp://skill/pdf" }],
-        slashCommands: [
+    withHome(
+      Effect.gen(function* () {
+        const driver = ProviderDriverKind.make("acpRegistry");
+        const first = ProviderInstanceId.make("custom_label");
+        const second = ProviderInstanceId.make("local_other");
+        const root = NodePath.join(
+          NodeOS.homedir(),
+          "Library/Application Support/doubao_cli/agent_mode",
+        );
+        for (const [location, name] of [
+          [".skills", "notes daily"],
+          [".user_skills", "weekly"],
+          [".skills", "on-disk-only"],
+        ] as const) {
+          const dir = NodePath.join(root, "100", "workspace", location, name);
+          NodeFS.mkdirSync(dir, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(dir, "SKILL.md"), "---\nname: " + name + "\n---\n");
+        }
+        const names = [
           "init",
           "review",
           "compact",
           "agent-new",
           "pdf",
           "skill:review",
+          "skill:only-tagged",
+          "skill:tool%20name",
+          "skill:skill:review",
           "notes%20daily",
-        ].map((name) => ({ name })),
-      }));
-      const instances = makeInstanceCapabilities(
-        Effect.succeed({
-          providerInstances: {
-            [first]: { driver, config: { source: "local", commandPath: "/opt/doubao" } },
-            [second]: { driver, config: { source: "local", commandPath: "/opt/other" } },
-          },
-          projectSettingsOverrides: {},
-        }),
-        Effect.succeed(providers),
-      );
-      const rows = (yield* instances.list(first)).skills;
-      assert.deepEqual(
-        rows.map((row) => row.name),
-        ["pdf", "review", "notes daily"],
-      );
-      assert.isFalse(rows[0]?.installs[0]?.enabled);
-      assert.isTrue(rows.every((row) => row.installs[0]?.editable === false));
-      assert.deepEqual(
-        (yield* instances.list(second)).skills.map((row) => row.name),
-        ["pdf"],
-      );
-    }),
+          "weekly",
+          "plain-other-command",
+        ];
+        const commands = Object.freeze(
+          names.map((name) => Object.freeze({ name, description: "Available command" })),
+        );
+        const providers = [first, second].map((instanceId) => ({
+          instanceId,
+          driver,
+          enabled: true,
+          skills: [{ name: "pdf", enabled: false, path: "acp://skill/pdf" }],
+          slashCommands: commands,
+        }));
+        const instances = makeInstanceCapabilities(
+          Effect.succeed({
+            providerInstances: {
+              [first]: { driver, config: { source: "local", commandPath: "/opt/doubao" } },
+              [second]: { driver, config: { source: "local", commandPath: "/opt/other" } },
+            },
+            projectSettingsOverrides: {},
+          }),
+          Effect.succeed(providers),
+        );
+        const rows = (yield* instances.list(first)).skills;
+        assert.deepEqual(
+          rows.map((row) => row.name),
+          ["pdf", "review", "only-tagged", "tool name", "skill:review", "notes daily", "weekly"],
+        );
+        assert.isFalse(rows[0]?.installs[0]?.enabled);
+        assert.isTrue(rows.every((row) => row.installs[0]?.editable === false));
+        assert.deepEqual(
+          (yield* instances.list(second)).skills.map((row) => row.name),
+          ["pdf"],
+        );
+        assert.deepEqual(
+          commands.map((command) => command.name),
+          names,
+        );
+        NodeFS.mkdirSync(NodePath.join(root, "200", "workspace"), { recursive: true });
+        const taggedOnly = (yield* instances.list(first)).skills;
+        assert.deepEqual(
+          taggedOnly.map((row) => row.name),
+          ["pdf", "review", "only-tagged", "tool name", "skill:review"],
+        );
+      }),
+    ),
 );
 
 it("accepts either capability write target and rejects requests mixing the two", () => {
