@@ -2006,7 +2006,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       let targetKey: string | null = null;
       let sweptKeys: string[] = [];
       const sweepTo = (key: string | null) => {
-        if (key === null || key === targetKey) return;
+        // List order is not screen order around the bottom dock, so a sweep never leaves its section.
+        if (key === null || key === targetKey || !canApply(key)) return;
         targetKey = key;
         sweptKeys = resolveSidebarSweepKeys(orderedThreadKeysRef.current, originKey, key, canApply);
         setActionSweep({ action, keys: new Set(sweptKeys) });
