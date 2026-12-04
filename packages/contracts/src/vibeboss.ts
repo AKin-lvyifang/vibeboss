@@ -184,14 +184,37 @@ export const VibeBossSyncResult = Schema.Struct({
 export type VibeBossSyncResult = typeof VibeBossSyncResult.Type;
 
 /** One agent's copy of a skill, MCP server or plugin. */
-export const VibeBossCapabilityInstall = Schema.Struct({
-  kind: VibeBossAgentKind,
+const capabilityInstallFields = {
   enabled: Schema.Boolean,
-  /** Estimated tokens it keeps in the agent's context while on; null when it can't be estimated. */
+  /** Estimated context tokens while active; null when unknown. */
   tokens: Schema.NullOr(Schema.Number),
-  /** VibeBoss can turn it on and off in the agent's own config. */
   editable: Schema.Boolean,
+};
+const capabilityId = Schema.NonEmptyString.check(Schema.isMaxLength(512));
+const nativeCapabilityTarget = {
+  kind: VibeBossAgentKind,
+  instanceId: Schema.optionalKey(Schema.Never),
+  id: Schema.optionalKey(Schema.Never),
+};
+const instanceCapabilityTarget = {
+  kind: Schema.optionalKey(Schema.Never),
+  instanceId: ProviderInstanceId,
+  id: capabilityId,
+};
+export const VibeBossNativeCapabilityInstall = Schema.Struct({
+  ...nativeCapabilityTarget,
+  ...capabilityInstallFields,
 });
+export type VibeBossNativeCapabilityInstall = typeof VibeBossNativeCapabilityInstall.Type;
+export const VibeBossCapabilityInstall = Schema.Union([
+  VibeBossNativeCapabilityInstall,
+  Schema.Struct({
+    ...instanceCapabilityTarget,
+    ...capabilityInstallFields,
+    /** Can differ from the item's own switch when its parent is off. */
+    effectiveEnabled: Schema.Boolean,
+  }),
+]);
 export type VibeBossCapabilityInstall = typeof VibeBossCapabilityInstall.Type;
 
 /** A skill, MCP server or plugin and the agents that have it installed. */
@@ -220,13 +243,16 @@ export function estimateTextTokens(text: string): number {
 export const VibeBossCapabilitySection = Schema.Literals(["skills", "mcpServers", "plugins"]);
 export type VibeBossCapabilitySection = typeof VibeBossCapabilitySection.Type;
 
-/** Turns one item on or off in one agent's own config; new sessions pick it up. */
-export const VibeBossSetCapabilityInput = Schema.Struct({
-  section: VibeBossCapabilitySection,
-  name: Schema.String,
-  kind: VibeBossAgentKind,
-  enabled: Schema.Boolean,
+export const VibeBossListCapabilitiesInput = Schema.Struct({
+  instanceId: Schema.optionalKey(ProviderInstanceId),
 });
+export type VibeBossListCapabilitiesInput = typeof VibeBossListCapabilitiesInput.Type;
+
+const capabilityWriteFields = { section: VibeBossCapabilitySection, enabled: Schema.Boolean };
+export const VibeBossSetCapabilityInput = Schema.Union([
+  Schema.Struct({ ...nativeCapabilityTarget, ...capabilityWriteFields, name: Schema.String }),
+  Schema.Struct({ ...instanceCapabilityTarget, ...capabilityWriteFields }),
+]);
 export type VibeBossSetCapabilityInput = typeof VibeBossSetCapabilityInput.Type;
 
 /**

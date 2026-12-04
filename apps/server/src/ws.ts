@@ -1695,6 +1695,10 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const capabilityAccess = VibeBossCapabilities.capabilityAccess(
+        serverSettings,
+        providerRegistry,
+      );
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const tasteResult = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -3003,10 +3007,10 @@ export const layerWsRpc = (
               providerRegistry.getProviders.pipe(Effect.flatMap(VibeBoss.syncRules)),
             ),
           ),
-        [WS_METHODS.vibebossListCapabilities]: () =>
-          withVibeBossServices(VibeBossCapabilities.listCapabilities()),
+        [WS_METHODS.vibebossListCapabilities]: (input) =>
+          withVibeBossServices(capabilityAccess.list(input)),
         [WS_METHODS.vibebossSetCapability]: (input) =>
-          withVibeBossServices(VibeBossCapabilities.setCapability(input)),
+          withVibeBossServices(capabilityAccess.set(input)),
         [WS_METHODS.vibebossListBuiltins]: () =>
           withVibeBossServices(VibeBossBuiltins.listBuiltins()),
         [WS_METHODS.vibebossInstallBuiltin]: (input) =>
