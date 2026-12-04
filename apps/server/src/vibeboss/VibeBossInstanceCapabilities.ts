@@ -1,8 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- capability adapters are local executables.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import {
@@ -71,53 +68,12 @@ const runAdapter = (command: Command, args: ReadonlyArray<string>) =>
     catch: () => error("智能体的能力命令执行失败"),
   });
 
-type Provider = Pick<
-  ServerProvider,
-  "driver" | "enabled" | "instanceId" | "skills" | "slashCommands"
->;
+type Provider = Pick<ServerProvider, "driver" | "enabled" | "instanceId" | "skills">;
 type Settings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 
-const doubaoCommands = new Set(["init", "review", "agent-new", "compact"]);
-
-// Doubao advertises available skills and ordinary commands in the same ACP array.
-// Its account workspace can corroborate an untagged id; installed files alone never add rows.
-const doubaoManifestIds = Effect.tryPromise({
-  try: async () => {
-    const root = NodePath.join(
-      NodeOS.homedir(),
-      "Library/Application Support/doubao_cli/agent_mode",
-    );
-    const accounts = (await NodeFSP.readdir(root, { withFileTypes: true })).filter(
-      (entry) => entry.isDirectory() && /^\d+$/.test(entry.name),
-    );
-    const names = new Set<string>();
-    if (accounts.length !== 1) return names;
-    const cwd = NodePath.join(root, accounts[0]!.name, "workspace");
-    for await (const manifest of NodeFSP.glob([".skills/*/SKILL.md", ".user_skills/*/SKILL.md"], {
-      cwd,
-      withFileTypes: true,
-    })) {
-      if (manifest.isFile()) names.add(NodePath.basename(manifest.parentPath));
-    }
-    return names;
-  },
-  catch: () => error("读取豆包技能目录失败"),
-}).pipe(Effect.orElseSucceed(() => new Set<string>()));
-
-function decodeSkillId(name: string) {
-  try {
-    return decodeURIComponent(name);
-  } catch {
-    return undefined;
-  }
-}
-
-const reportedSkills = Effect.fn("VibeBossInstanceCapabilities.reportedSkills")(function* (
-  provider: Provider,
-  doubao: boolean,
-) {
+function reportedSkills(reported: Provider["skills"]): ReadonlyArray<Row> {
   const skills = new Map<string, Row>();
-  for (const skill of provider.skills) {
+  for (const skill of reported) {
     skills.set(skill.name, {
       id: skill.name,
       name: skill.name,
@@ -125,31 +81,16 @@ const reportedSkills = Effect.fn("VibeBossInstanceCapabilities.reportedSkills")(
       ...(skill.description ? { description: skill.description } : {}),
     });
   }
-  if (doubao && provider.slashCommands.length > 0) {
-    const manifests = yield* doubaoManifestIds;
-    for (const command of provider.slashCommands) {
-      if (doubaoCommands.has(command.name)) continue;
-      const tagged = command.name.startsWith("skill:");
-      const id = decodeSkillId(tagged ? command.name.slice(6) : command.name);
-      if (!id || skills.has(id) || (!tagged && !manifests.has(id))) continue;
-      skills.set(id, {
-        id,
-        name: id,
-        enabled: true,
-        ...(command.description ? { description: command.description } : {}),
-      });
-    }
-  }
   return [...skills.values()];
-});
+}
 
 function capabilities(
   instanceId: ProviderInstanceId,
   source: Catalog,
-  fallback: ReadonlyArray<Row>,
+  reported: Provider["skills"],
 ): VibeBossCapabilities {
   const items = (section: VibeBossCapabilitySection): VibeBossCapability[] =>
-    (source[section] ?? (section === "skills" ? fallback : [])).map((item) => ({
+    (source[section] ?? (section === "skills" ? reportedSkills(reported) : [])).map((item) => ({
       name: item.name,
       kinds: [],
       differs: false,
@@ -220,6 +161,15 @@ export function makeInstanceCapabilities(
       entry.config.source === "local"
         ? entry.config
         : undefined;
+    if (
+      local &&
+      "commandPath" in local &&
+      typeof local.commandPath === "string" &&
+      /(?:^|[/\\])doubao(?:\.exe|\.cmd)?$/i.test(local.commandPath.trim())
+    ) {
+      invalidate(id);
+      return { command: undefined, config, skills: [] };
+    }
     const configured =
       local && "capabilitiesCommand" in local ? local.capabilitiesCommand : undefined;
     if (configured === undefined) invalidate(id);
@@ -227,12 +177,7 @@ export function makeInstanceCapabilities(
       invalidate(id);
       return yield* error("智能体的能力命令配置无效");
     }
-    const doubao =
-      !!local &&
-      "commandPath" in local &&
-      typeof local.commandPath === "string" &&
-      /(?:^|[/\\])doubao(?:\.exe|\.cmd)?$/i.test(local.commandPath.trim());
-    return { command: configured, config, fallback: reportedSkills(provider, doubao) };
+    return { command: configured, config, skills: provider.skills };
   });
   const invoke = (command: Command, args: string[]) =>
     run(command, args).pipe(
@@ -252,7 +197,7 @@ export function makeInstanceCapabilities(
     const initial = yield* resolve(id);
     if (!initial.command) {
       if (write) return yield* error("这项能力只能在智能体中修改");
-      return capabilities(id, {}, yield* initial.fallback);
+      return capabilities(id, {}, initial.skills);
     }
     let state = states.get(id);
     if (!state) {
@@ -295,7 +240,7 @@ export function makeInstanceCapabilities(
             until: (yield* Clock.currentTimeMillis) + 15_000,
           });
         }
-        return capabilities(id, items, items.skills === undefined ? yield* current.fallback : []);
+        return capabilities(id, items, current.skills);
       }),
     );
   });

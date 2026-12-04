@@ -507,84 +507,44 @@ it.effect("invalidates adapter reads across configuration changes inside the cac
   }),
 );
 
-it.effect(
-  "keeps explicitly tagged and corroborated Doubao skills separate from ordinary commands",
-  () =>
-    withHome(
-      Effect.gen(function* () {
-        const driver = ProviderDriverKind.make("acpRegistry");
-        const first = ProviderInstanceId.make("custom_label");
-        const second = ProviderInstanceId.make("local_other");
-        const root = NodePath.join(
-          NodeOS.homedir(),
-          "Library/Application Support/doubao_cli/agent_mode",
-        );
-        for (const [location, name] of [
-          [".skills", "notes daily"],
-          [".user_skills", "weekly"],
-          [".skills", "on-disk-only"],
-        ] as const) {
-          const dir = NodePath.join(root, "100", "workspace", location, name);
-          NodeFS.mkdirSync(dir, { recursive: true });
-          NodeFS.writeFileSync(NodePath.join(dir, "SKILL.md"), "---\nname: " + name + "\n---\n");
-        }
-        const names = [
-          "init",
-          "review",
-          "compact",
-          "agent-new",
-          "pdf",
-          "skill:review",
-          "skill:only-tagged",
-          "skill:tool%20name",
-          "skill:skill:review",
-          "notes%20daily",
-          "weekly",
-          "plain-other-command",
-        ];
-        const commands = Object.freeze(
-          names.map((name) => Object.freeze({ name, description: "Available command" })),
-        );
-        const providers = [first, second].map((instanceId) => ({
-          instanceId,
-          driver,
-          enabled: true,
-          skills: [{ name: "pdf", enabled: false, path: "acp://skill/pdf" }],
-          slashCommands: commands,
-        }));
-        const instances = makeInstanceCapabilities(
-          Effect.succeed({
-            providerInstances: {
-              [first]: { driver, config: { source: "local", commandPath: "/opt/doubao" } },
-              [second]: { driver, config: { source: "local", commandPath: "/opt/other" } },
+it.effect("omits a local Doubao instance while keeping other ACP providers' reported skills", () =>
+  Effect.gen(function* () {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const hidden = ProviderInstanceId.make("custom_label");
+    const other = ProviderInstanceId.make("local_other");
+    const providers = [hidden, other].map((instanceId) => ({
+      instanceId,
+      driver,
+      enabled: true,
+      skills: [{ name: "pdf", enabled: false, path: "acp://skill/pdf" }],
+      slashCommands: [{ name: "skill:notes" }],
+    }));
+    const instances = makeInstanceCapabilities(
+      Effect.succeed({
+        providerInstances: {
+          [hidden]: {
+            driver,
+            config: {
+              source: "local",
+              commandPath: "/opt/doubao",
+              capabilitiesCommand: ["adapter"],
             },
-            projectSettingsOverrides: {},
-          }),
-          Effect.succeed(providers),
-        );
-        const rows = (yield* instances.list(first)).skills;
-        assert.deepEqual(
-          rows.map((row) => row.name),
-          ["pdf", "review", "only-tagged", "tool name", "skill:review", "notes daily", "weekly"],
-        );
-        assert.isFalse(rows[0]?.installs[0]?.enabled);
-        assert.isTrue(rows.every((row) => row.installs[0]?.editable === false));
-        assert.deepEqual(
-          (yield* instances.list(second)).skills.map((row) => row.name),
-          ["pdf"],
-        );
-        assert.deepEqual(
-          commands.map((command) => command.name),
-          names,
-        );
-        NodeFS.mkdirSync(NodePath.join(root, "200", "workspace"), { recursive: true });
-        const taggedOnly = (yield* instances.list(first)).skills;
-        assert.deepEqual(
-          taggedOnly.map((row) => row.name),
-          ["pdf", "review", "only-tagged", "tool name", "skill:review"],
-        );
+          },
+          [other]: { driver, config: { source: "local", commandPath: "/opt/other" } },
+        },
+        projectSettingsOverrides: {},
       }),
-    ),
+      Effect.succeed(providers),
+      () => Effect.die("unexpected adapter call"),
+    );
+    assert.deepEqual(yield* instances.list(hidden), { skills: [], mcpServers: [], plugins: [] });
+    const rows = (yield* instances.list(other)).skills;
+    assert.deepEqual(
+      rows.map((row) => row.name),
+      ["pdf"],
+    );
+    assert.deepInclude(rows[0]?.installs[0], { enabled: false, editable: false });
+  }),
 );
 
 it("accepts either capability write target and rejects requests mixing the two", () => {

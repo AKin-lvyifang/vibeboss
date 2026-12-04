@@ -12,6 +12,7 @@ import { useContext, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { primaryServerConfigAtom } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Badge } from "../ui/badge";
@@ -37,13 +38,7 @@ import {
   setCapabilityInput,
 } from "./CapabilitiesPage.logic";
 import { LarkMcpDialog } from "./LarkMcpDialog";
-import {
-  ProviderIcon,
-  providerName,
-  useEnabledProviders,
-  useVibeBossState,
-  VibeBossPage,
-} from "./VibeBossShared";
+import { ProviderIcon, providerName, useVibeBossState, VibeBossPage } from "./VibeBossShared";
 
 type Filter = "all" | "shared" | "own" | "differs";
 
@@ -211,7 +206,10 @@ export function CapabilitiesPage() {
   const installBuiltin = useAtomCommand(vibeBossEnvironment.installBuiltin);
   const [installing, setInstalling] = useState(false);
   const [larkMcpOpen, setLarkMcpOpen] = useState(false);
-  const agents = pageAgents(useEnabledProviders());
+  const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const agents = serverConfig
+    ? pageAgents(serverConfig.providers, serverConfig.settings.providerInstances)
+    : [];
   const instances = useInstanceCapabilities(
     environmentId,
     agents.flatMap((agent) => (agent.kind === null ? [agent.provider.instanceId] : [])),

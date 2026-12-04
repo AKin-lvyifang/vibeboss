@@ -1,6 +1,7 @@
 import type {
   ProviderInstanceId,
   ServerProvider,
+  ServerSettings,
   VibeBossAgentKind,
   VibeBossBuiltin,
   VibeBossBuiltins,
@@ -9,6 +10,7 @@ import type {
   VibeBossCapabilitySection,
   VibeBossSetCapabilityInput,
 } from "@t3tools/contracts";
+import { acpLocalPresetForInstance } from "../settings/acpLocalPresets";
 
 export const SECTIONS: ReadonlyArray<VibeBossCapabilitySection> = [
   "skills",
@@ -72,9 +74,15 @@ const nativeKey = (kind: VibeBossAgentKind) => `native:${kind}`;
 const instanceKey = (instanceId: string) => `instance:${instanceId}`;
 
 /** One entry per agent config: two accounts of one CLI share its skills and MCP servers. */
-export function pageAgents(providers: ReadonlyArray<ServerProvider>): Array<PageAgent> {
+export function pageAgents(
+  providers: ReadonlyArray<ServerProvider>,
+  providerInstances: ServerSettings["providerInstances"],
+): Array<PageAgent> {
   const agents: Array<PageAgent> = [];
   for (const provider of providers) {
+    if (!provider.enabled) continue;
+    if (acpLocalPresetForInstance(providerInstances[provider.instanceId])?.id === "doubao")
+      continue;
     const kind = NATIVE_KIND[provider.driver] ?? null;
     const key = kind ? nativeKey(kind) : instanceKey(provider.instanceId);
     const index = agents.findIndex((agent) => agent.key === key);

@@ -82,7 +82,7 @@ const helperData: VibeBossCapabilities = {
 };
 
 it("lists one agent per config and maps a second account to it", () => {
-  const agents = pageAgents(providers);
+  const agents = pageAgents(providers, {});
   expect(agents.map((agent) => agent.key)).toEqual([
     "native:claude",
     "native:codex",
@@ -91,8 +91,50 @@ it("lists one agent per config and maps a second account to it", () => {
   expect(agentForInstance(agents, "codex-work")?.key).toBe("native:codex");
 });
 
+it("hides every local Doubao preset from the switcher and capability rows by executable", () => {
+  const hidden = provider("renamed", "acpRegistry");
+  const second = provider("another-account", "acpRegistry");
+  const other = provider("doubao", "acpRegistry");
+  const agents = pageAgents([hidden, second, other], {
+    [hidden.instanceId]: {
+      driver: hidden.driver,
+      config: { source: "local", commandPath: "/opt/doubao" },
+    },
+    [second.instanceId]: {
+      driver: second.driver,
+      config: { source: "local", commandPath: "C:\\bin\\Doubao.CMD" },
+    },
+    [other.instanceId]: {
+      driver: other.driver,
+      config: { source: "local", commandPath: "/opt/helper" },
+    },
+  });
+  expect(agents.map((agent) => agent.provider.instanceId)).toEqual([other.instanceId]);
+  const cached = {
+    ...helperData,
+    skills: [
+      {
+        name: "notes",
+        kinds: [],
+        differs: false,
+        installs: [hidden, other].map(({ instanceId }) => ({
+          instanceId,
+          id: "notes",
+          enabled: true,
+          effectiveEnabled: true,
+          editable: false,
+          tokens: 1,
+        })),
+      },
+    ],
+  };
+  expect(pageItems([cached], agents).skills[0]?.installs.map((install) => install.agent)).toEqual([
+    "instance:doubao",
+  ]);
+});
+
 it("drops agents that are off and merges an instance's report into the same rows", () => {
-  const items = pageItems([data, helperData], pageAgents(providers));
+  const items = pageItems([data, helperData], pageAgents(providers, {}));
   expect(items.skills.map((item) => item.name)).toEqual(["notes", "pdf"]);
   expect(items.skills[1]?.installs.map((install) => install.agent)).toEqual([
     "native:claude",
@@ -113,7 +155,7 @@ it("drops agents that are off and merges an instance's report into the same rows
 });
 
 it("gives an instance's second server of one name its own row", () => {
-  const items = pageItems([data, helperData], pageAgents(providers));
+  const items = pageItems([data, helperData], pageAgents(providers, {}));
   expect(items.mcpServers.map((item) => [item.key, item.installs.map((i) => i.agent)])).toEqual([
     ["figma", ["native:claude", "instance:helper"]],
     ["figma#1", ["instance:helper"]],
@@ -130,7 +172,7 @@ it("gives an instance's second server of one name its own row", () => {
 });
 
 it("sums only what is in effect and counts unknown costs apart", () => {
-  const items = pageItems([data, helperData], pageAgents(providers));
+  const items = pageItems([data, helperData], pageAgents(providers, {}));
   expect(agentUsage(items, "native:claude")).toMatchObject({ total: 30, unknown: 1 });
   expect(agentUsage(items, "native:codex")).toMatchObject({ total: 0, unknown: 0 });
   // The server whose plugin is off stays switchable but costs nothing.
@@ -176,7 +218,7 @@ it("offers built-ins the agent lacks, holding back what needs a CLI or an addres
       },
     ],
   };
-  const items = pageItems([data], pageAgents(providers));
+  const items = pageItems([data], pageAgents(providers, {}));
   expect(missingBuiltins(builtins, items.skills, "skills", "codex").map((b) => b.id)).toEqual([
     "write-a-prd",
     "lark-im",
