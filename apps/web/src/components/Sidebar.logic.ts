@@ -343,6 +343,13 @@ export function sidebarThreadKeyAtY(list: HTMLElement, y: number): string | null
   const dock = list.querySelector<HTMLElement>("[data-sidebar-dock]");
   const dockRect = dock?.getBoundingClientRect();
   const overDock = dockRect !== undefined && visibleY >= dockRect.top && visibleY < dockRect.bottom;
+  // Pinned shelf headers cover dock rows too; a pointer on a header points at no row.
+  if (dock && overDock) {
+    for (const header of dock.querySelectorAll<HTMLElement>('[data-sidebar-row^="shelf:"]')) {
+      const rect = header.getBoundingClientRect();
+      if (visibleY >= rect.top && visibleY < rect.bottom) return null;
+    }
+  }
   let key: string | null = null;
   for (const row of list.querySelectorAll<HTMLElement>("li[data-thread-item]")) {
     if (dock && dock.contains(row) !== overDock) continue;

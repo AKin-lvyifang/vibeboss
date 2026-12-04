@@ -34,7 +34,9 @@ function List(props: { height: number }) {
             ))}
             <SidebarShelfDock motionRef={motionRef} shiftGuardRef={shiftGuardRef}>
               <li data-testid="header" className={`h-8 ${shelfDockHeaderClassName(0, 1)}`}>
-                Settled
+                <button type="button" data-sidebar-row="shelf:settled" className="h-full w-full">
+                  Settled
+                </button>
               </li>
               {Array.from({ length: 3 }, (_, row) => (
                 <li key={row} data-thread-item={`settled-${row}`} className="h-9">
@@ -58,6 +60,14 @@ it("sweeps only the rows visible under the pointer, not those under the dock", a
   expect(sidebarThreadKeyAtY(list, rect.top + rect.height / 2)).toBe("settled-1");
   const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
   expect(sidebarThreadKeyAtY(list, dock.getBoundingClientRect().top - 1)).toMatch(/^main-/);
+});
+
+it("points at no row while the pointer is on a pinned shelf header", async () => {
+  using _css = useAppCss();
+  await using screen = await render(<List height={600} />);
+  const list = screen.getByTestId("list").element() as HTMLElement;
+  const header = screen.getByTestId("header").element().getBoundingClientRect();
+  expect(sidebarThreadKeyAtY(list, header.top + header.height / 2)).toBeNull();
 });
 
 it("lets the dock scroll with the list when the list is too short to pin it", async () => {
