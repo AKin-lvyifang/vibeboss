@@ -21022,6 +21022,7 @@
   "9e0ee40a17bd32b8": "Only one agent",
   "130c51c400bac1cc": "Versions differ",
   "0bce6ea96b8f57d5": [["agent"], " · off"],
+  "adbc05bcfc116a65": [["agent"], " · its plugin is off"],
   "85ba646e1cb59e5c": "Lead",
   "9e496011697355f6": ["Turned on ", ["name"], ". New sessions pick it up."],
   "80d58ee9c33c7035": ["Turned off ", ["name"], ". New sessions pick it up."],

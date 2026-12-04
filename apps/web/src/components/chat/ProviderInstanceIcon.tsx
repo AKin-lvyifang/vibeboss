@@ -6,7 +6,7 @@ import {
   providerInstanceInitials,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { isAcpLocalIconUrl, ProviderDriverKind } from "@t3tools/contracts";
 import {
   AnthropicIcon,
   AntigravityIcon,
@@ -114,6 +114,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   const badgeContent = props.badgeContent ?? "initials";
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
   const isAcpRegistry = props.driverKind === "acpRegistry";
+  // A local command's own icon: an already validated inline PNG, never fetched.
+  const localIconUrl =
+    isAcpRegistry && isAcpLocalIconUrl(props.acpRegistryIconUrl) ? props.acpRegistryIconUrl : null;
   const localPreset = isAcpRegistry
     ? acpLocalPresetForIconKey(props.acpRegistryAgentId)
     : undefined;
@@ -134,7 +137,14 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {localPreset ? (
+      {localIconUrl ? (
+        <img
+          src={localIconUrl}
+          alt=""
+          aria-hidden
+          className={cn("size-5 shrink-0 rounded-sm object-contain", iconClassName)}
+        />
+      ) : localPreset ? (
         <localPreset.Icon className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
       ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon

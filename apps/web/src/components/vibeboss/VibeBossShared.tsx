@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { ServerProvider } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
@@ -5,7 +6,12 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import type { ReactNode } from "react";
 
 import { isElectron } from "../../env";
+import {
+  brandProviderInstanceEntries,
+  deriveProviderInstanceEntries,
+} from "../../providerInstances";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
+import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -24,12 +30,19 @@ export function providerName(provider: ServerProvider): string {
   return provider.displayName ?? DRIVER_LABEL[provider.driver] ?? provider.instanceId;
 }
 
+/** Branded from settings like the provider settings and the sidebar, so all three match. */
 export function ProviderIcon({ provider }: { provider: ServerProvider }) {
+  const environmentId = usePrimaryEnvironmentId();
+  const configs = useAtomValue(environmentPresentations.serverConfigsAtom);
+  const settings = environmentId === null ? undefined : configs.get(environmentId)?.settings;
+  const derived = deriveProviderInstanceEntries([provider]);
+  const [entry] = settings ? brandProviderInstanceEntries(derived, settings) : derived;
   return (
     <ProviderInstanceIcon
       driverKind={provider.driver}
       displayName={providerName(provider)}
-      acpRegistryIconUrl={provider.iconUrl}
+      acpRegistryAgentId={entry?.acpRegistryAgentId}
+      acpRegistryIconUrl={entry?.acpRegistryIconUrl}
     />
   );
 }
