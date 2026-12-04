@@ -70,6 +70,10 @@ const expectCurrentSchema = Effect.gen(function* () {
   `;
   expect(history.map(({ migration_id, name }) => [migration_id, name])).toEqual(migrationManifest);
   expect(history).toContainEqual({ migration_id: 126, name: "ScheduledTaskPendingOutcome" });
+  expect(
+    yield* sql`SELECT name FROM pragma_index_list('orchestration_v2_projection_runs')
+      WHERE name = 'orchestration_v2_projection_runs_scheduled_prompt_idx'`,
+  ).toHaveLength(1);
   const scheduledColumns = yield* sql<{
     readonly name: string;
   }>`PRAGMA table_info(scheduled_tasks)`;
@@ -98,14 +102,14 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         return yield* readLegacyData;
       }).pipe(Effect.provide(layer));
 
-      expect(databaseMigrationHead(filename)).toBe(126);
+      expect(databaseMigrationHead(filename)).toBe(migrationManifest.at(-1)?.[0]);
       expect(
         runServicePreflight({ databasePath: filename, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL })
           .status,
       ).toBe("ready");
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        expect(yield* runMigrations()).toEqual([[126, "ScheduledTaskPendingOutcome"]]);
+        expect(yield* runMigrations()).toEqual(migrationManifest.filter(([id]) => id > 125));
         yield* expectCurrentSchema;
         expect(yield* readLegacyData).toEqual(originalData);
         expect(

@@ -142,6 +142,24 @@ describe("SidebarUpdatePill release notes", () => {
     await expect.element(page.getByText("One-time tasks.", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Plus 2 more bug fixes.")).toBeVisible();
   });
+
+  it("names the app update and its age while other machines have updates", async () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T22:30:00Z"));
+    setup(
+      {
+        ...nightlyUpdate([{ ...RELEASE_NOTES[0]!, releasedAt: "2026-12-01T17:25:38.754Z" }]),
+        status: "downloaded",
+        downloadedVersion: "0.0.50-nightly.2",
+      },
+      { hasUpdates: true },
+    );
+    await using _screen = await render(<SidebarUpdatePill />);
+    await userEvent.tab();
+
+    await expect.element(page.getByText("Update ready to install")).toBeVisible();
+    await expect.element(page.getByText("0.0.50-nightly.2 · 5h ago")).toBeVisible();
+    expect(releaseNotes()?.textContent).not.toContain("Update everything");
+  });
 });
 
 it.skipIf(!VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY)(
@@ -195,6 +213,22 @@ describe.skipIf(VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY)("SidebarUpdatePill update eve
 
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.activeElement).toBe(button.element()));
+  });
+
+  it("checks this app too when it has no update on offer", async () => {
+    const upToDate: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "up-to-date",
+      availableVersion: null,
+    };
+    const checkForUpdate = vi.fn(async () => ({ checked: true, state: upToDate }));
+    using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
+    setup(upToDate, { hasUpdates: true });
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
+
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(checkForUpdate).toHaveBeenCalledOnce();
   });
 
   it("exposes the machines as a table with each value in its column", async () => {
