@@ -73,7 +73,7 @@ it("points at no row while the pointer is on a pinned shelf header", async () =>
 
 const SHELVES = ["working", "snoozed", "settled"] as const;
 
-function RevealList(props: { height: number }) {
+function RevealList(props: { height: number; openRow?: string }) {
   const motionRef = useRef(null);
   const shiftGuardRef = useRef(null);
   return (
@@ -83,7 +83,16 @@ function RevealList(props: { height: number }) {
           <ul className={`flex min-h-full flex-col ${SHELF_DOCK_LIST_CLASS_NAME}`}>
             {Array.from({ length: 12 }, (_, row) => (
               <li key={row} className="h-15">
-                <div data-sidebar-row={`main-${row}`} className="h-full">{`Main ${row}`}</div>
+                <div
+                  data-sidebar-row={`main-${row}`}
+                  aria-current={props.openRow === `main-${row}` ? "page" : undefined}
+                  // Like the route reveal: the open row scrolls itself into view as it mounts,
+                  // ahead of the dock that follows it.
+                  ref={(node) => {
+                    if (props.openRow === `main-${row}`) node?.scrollIntoView({ block: "nearest" });
+                  }}
+                  className="h-full"
+                >{`Main ${row}`}</div>
               </li>
             ))}
             <SidebarShelfDock motionRef={motionRef} shiftGuardRef={shiftGuardRef}>
@@ -149,6 +158,18 @@ it("reveals rows clear of the pinned dock and of the headers pinned inside it", 
   await act(() => row("settled-0").scrollIntoView({ block: "nearest" }));
   expect(row("settled-0").getBoundingClientRect().top).toBeGreaterThanOrEqual(
     header("settled").bottom - 1,
+  );
+});
+
+it("reveals the open row again once the dock first reserves its space", async () => {
+  using _css = useAppCss();
+  await using screen = await render(<RevealList height={600} openRow="main-5" />);
+  const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+  const open = screen.container.querySelector<HTMLElement>('[data-sidebar-row="main-5"]')!;
+  await vi.waitFor(() =>
+    expect(open.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      dock.getBoundingClientRect().top + 1,
+    ),
   );
 });
 

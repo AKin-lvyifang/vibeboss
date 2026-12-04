@@ -52,27 +52,36 @@ function liveTargetBounds(node: HTMLElement) {
 }
 
 /**
- * The pinned shelf dock covers list rows scrolling beneath it and clips its own rows to its box, so
- * only targets shown on screen may be nearest. Rows outside the dock keep dnd-kit's rects, which
- * follow the list's scrolling; dock rows are pinned, so they are read where they are now.
+ * dnd-kit's closest-center ranking, with one rule for the pinned shelf dock: it stays put while the
+ * list scrolls, but dnd-kit shifts cached rects by that scroll. Everything in the dock (rows,
+ * headers, placeholders) is read where it is now and counts only inside the dock's visible box;
+ * rows outside keep dnd-kit's rects, which follow the list, and drop out behind the dock.
  */
-function visibleDroppableContainers(args: Parameters<CollisionDetection>[0]) {
+function closestVisibleCenter(args: Parameters<CollisionDetection>[0]) {
   const dockNode = args.droppableContainers
     .find((container) => container.id === sidebarMarkerId("settled-header"))
     ?.node.current?.parentElement?.closest<HTMLElement>("[data-sidebar-dock]");
-  if (!dockNode) return args.droppableContainers;
+  if (!dockNode) return closestCenter(args);
   const dock = dockNode.getBoundingClientRect();
-  const inDock = (center: number) => center >= dock.top && center <= dock.bottom;
-  return args.droppableContainers.filter((container) => {
-    if (container.id === args.active.id) return true;
+  const behindDock = (center: number) => center >= dock.top && center <= dock.bottom;
+  const { collisionRect } = args;
+  const x = collisionRect.left + collisionRect.width / 2;
+  const y = collisionRect.top + collisionRect.height / 2;
+  const ranked: Array<{ value: number; collision: ReturnType<typeof closestCenter>[number] }> = [];
+  for (const container of args.droppableContainers) {
     const node = container.node.current;
-    if (node && dockNode.contains(node)) {
-      const rect = node.getBoundingClientRect();
-      return inDock((rect.top + rect.bottom) / 2);
-    }
-    const rect = args.droppableRects.get(container.id);
-    return rect === undefined || !inDock(rect.top + rect.height / 2);
-  });
+    const inDock = node !== null && dockNode.contains(node);
+    const rect = inDock ? node.getBoundingClientRect() : args.droppableRects.get(container.id);
+    if (!rect) continue;
+    const centerY = rect.top + rect.height / 2;
+    if (container.id !== args.active.id && inDock !== behindDock(centerY)) continue;
+    const value = Math.hypot(rect.left + rect.width / 2 - x, centerY - y);
+    ranked.push({
+      value,
+      collision: { id: container.id, data: { droppableContainer: container, value } },
+    });
+  }
+  return ranked.toSorted((a, b) => a.value - b.value).map(({ collision }) => collision);
 }
 
 export function createSidebarCollisionDetection(
@@ -87,10 +96,7 @@ export function createSidebarCollisionDetection(
   let previousPointerY = options.activationY;
   let boundarySection: "pinned" | "active" | undefined;
   return (args) => {
-    let collisions = closestCenter({
-      ...args,
-      droppableContainers: visibleDroppableContainers(args),
-    });
+    let collisions = closestVisibleCenter(args);
     const pointer = args.pointerCoordinates;
     const items = options.items;
     const source = items?.find((item) => item.kind === "thread" && item.key === args.active.id);

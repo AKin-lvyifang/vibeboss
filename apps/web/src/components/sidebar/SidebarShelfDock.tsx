@@ -94,9 +94,10 @@ const SHELF_HEADER_SELECTOR = '[data-testid^="sidebar-"][data-testid$="-header"]
  */
 function syncShelfDockScrollMargins(dock: HTMLElement) {
   const pinned = getComputedStyle(dock).position === "sticky";
-  dock
-    .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
-    ?.style.setProperty(SHELF_DOCK_HEIGHT_PROPERTY, pinned ? `${dock.offsetHeight}px` : "0px");
+  const viewport = dock.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  const reserved = pinned ? dock.offsetHeight : 0;
+  const previous = viewport?.style.getPropertyValue(SHELF_DOCK_HEIGHT_PROPERTY) ?? "";
+  viewport?.style.setProperty(SHELF_DOCK_HEIGHT_PROPERTY, `${reserved}px`);
   const items = Array.from(dock.firstElementChild?.children ?? []);
   const headerCount = items.filter((item) => item.matches(SHELF_HEADER_SELECTOR)).length;
   let headerIndex = -1;
@@ -111,6 +112,13 @@ function syncShelfDockScrollMargins(dock: HTMLElement) {
     const below = pinned ? headerCount - 1 - headerIndex : 0;
     row.style.scrollMarginTop = `${above * 2}rem`;
     row.style.scrollMarginBottom = `${below * 2}rem`;
+  }
+  // The open thread's row may have been revealed before the dock reserved its space, as on a
+  // fresh sidebar where rows mount ahead of the dock; reveal it again once that space exists.
+  if (reserved > 0 && (previous === "" || previous === "0px")) {
+    viewport
+      ?.querySelector<HTMLElement>('[data-sidebar-row][aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest" });
   }
 }
 

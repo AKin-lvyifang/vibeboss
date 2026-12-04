@@ -408,6 +408,78 @@ describe("sidebar collision detection", () => {
     expect(detector(args)[0]?.id).toBe("s1");
   });
 
+  it("ranks dock rows where they are now after the list scrolls mid-drag", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("source", "active"),
+      thread("a", "active"),
+      settledHeader,
+      thread("s1", "settled"),
+    ];
+    const { rects, activeIndex } = layout(items, "source", "a");
+    const rowA = rects[3]!;
+    // The dock sits below row "a"; its row s1 is under the pointer.
+    const dockRect = { top: rowA.bottom + 20, bottom: rowA.bottom + 320 };
+    const live = { ...rowA, top: rowA.bottom + 100, bottom: rowA.bottom + 136, height: 36 };
+    // dnd-kit shifts its cached rect for s1 up by the 280 px the list scrolled; s1 did not move.
+    const cached = { ...live, top: live.top - 280, bottom: live.bottom - 280 };
+    const contained = new Set<unknown>();
+    const dockNode = {
+      getBoundingClientRect: () => dockRect,
+      contains: (node: unknown) => contained.has(node),
+    };
+    const inDock = (rect: { top: number; bottom: number; height?: number }) => {
+      const node = {
+        getBoundingClientRect: () => ({
+          left: 0,
+          width: 260,
+          height: rect.bottom - rect.top,
+          ...rect,
+        }),
+        firstElementChild: null,
+        parentElement: { closest: () => dockNode },
+      };
+      contained.add(node);
+      return node as unknown as HTMLElement;
+    };
+    const nodes = new Map<string, HTMLElement>([
+      [sidebarMarkerId("settled-header"), inDock({ top: dockRect.top, bottom: dockRect.top + 32 })],
+      ["s1", inDock(live)],
+    ]);
+    const collisionRect = { ...live, top: live.top - 10, bottom: live.bottom - 10 };
+    const droppableRects = new Map(
+      items.map((item, index) => {
+        const id = sidebarListItemId(item);
+        return [id, id === "s1" ? cached : rects[index]!];
+      }),
+    );
+    const args = {
+      ...collisionArgs(),
+      active: {
+        id: "source",
+        data: { current: {} },
+        rect: { current: { initial: rects[activeIndex]!, translated: collisionRect } },
+      },
+      collisionRect,
+      pointerCoordinates: { x: 130, y: live.top + 18 },
+      droppableRects,
+      droppableContainers: items.map((item, index) => {
+        const id = sidebarListItemId(item);
+        return {
+          id,
+          key: id,
+          disabled: false,
+          data: { current: {} },
+          node: { current: nodes.get(id) ?? null },
+          rect: { current: droppableRects.get(id) ?? rects[index]! },
+        };
+      }),
+    };
+    const detector = createSidebarCollisionDetection(() => true);
+    expect(detector(args)[0]?.id).toBe("s1");
+  });
+
   it("returns no collision if an unsupported target has no source fallback", () => {
     const args = collisionArgs();
     const detector = createSidebarCollisionDetection(() => false);
