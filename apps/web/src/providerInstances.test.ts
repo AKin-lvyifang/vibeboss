@@ -600,6 +600,31 @@ describe("resolveDefaultProviderModelSelection", () => {
 });
 
 describe("provider icon metadata", () => {
+  it("uses a local command's own inline icon and drops one that is not a valid PNG", () => {
+    const instanceId = ProviderInstanceId.make("local-helper");
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const png =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZQAAAABJRU5ErkJggg==";
+    const entries = deriveProviderInstanceEntries([provider({ provider: driver, instanceId })]);
+    const brand = (iconUrl: string) =>
+      applyProviderInstanceSettings(
+        entries,
+        {
+          providerInstances: {
+            [instanceId]: {
+              driver,
+              enabled: true,
+              config: { source: "local", commandPath: "helper", iconUrl },
+            },
+          },
+          projectSettingsOverrides: {},
+        },
+        null,
+      )[0]?.acpRegistryIconUrl;
+    expect(brand(png)).toBe(png);
+    expect(brand("https://example.com/icon.png")).toBeUndefined();
+  });
+
   it("clears stale registry branding when an instance switches to a local command", () => {
     const instanceId = ProviderInstanceId.make("custom-acp");
     const driver = ProviderDriverKind.make("acpRegistry");

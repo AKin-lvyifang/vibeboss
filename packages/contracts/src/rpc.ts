@@ -19,6 +19,7 @@ import {
 } from "./mcpApps.ts";
 import {
   VibeBossCapabilities,
+  VibeBossListCapabilitiesInput,
   VibeBossSetCapabilityInput,
   VibeBossBuiltins,
   VibeBossInstallBuiltinInput,
@@ -2119,7 +2120,7 @@ const WsVibeBossSyncRulesRpc = Rpc.make(WS_METHODS.vibebossSyncRules, {
 });
 
 const WsVibeBossListCapabilitiesRpc = Rpc.make(WS_METHODS.vibebossListCapabilities, {
-  payload: Schema.Struct({}),
+  payload: VibeBossListCapabilitiesInput,
   success: VibeBossCapabilities,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });

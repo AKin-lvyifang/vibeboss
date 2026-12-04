@@ -1,12 +1,16 @@
-import {
-  estimateTextTokens,
-  type ServerProvider,
-  type VibeBossAgentKind,
-  type VibeBossBuiltin,
-  type VibeBossBuiltins,
-  type VibeBossCapabilities,
-  type VibeBossCapabilitySection,
+import type {
+  ProviderInstanceId,
+  ServerProvider,
+  ServerSettings,
+  VibeBossAgentKind,
+  VibeBossBuiltin,
+  VibeBossBuiltins,
+  VibeBossCapabilities,
+  VibeBossCapabilityInstall,
+  VibeBossCapabilitySection,
+  VibeBossSetCapabilityInput,
 } from "@t3tools/contracts";
+import { acpLocalPresetForInstance } from "../settings/acpLocalPresets";
 
 export const SECTIONS: ReadonlyArray<VibeBossCapabilitySection> = [
   "skills",
@@ -32,7 +36,7 @@ const DEFAULT_CONTEXT_WINDOW = 128_000;
 export const HIGH_USAGE_SHARE = 0.1;
 
 export interface PageAgent {
-  /** The native agent kind, or the provider instance id for agents VibeBoss only reads. */
+  /** `native:<kind>` for agents whose config VibeBoss reads itself, `instance:<id>` for the rest. */
   readonly key: string;
   readonly kind: VibeBossAgentKind | null;
   readonly provider: ServerProvider;
@@ -41,14 +45,24 @@ export interface PageAgent {
   readonly window: number;
 }
 
+/** What a switch writes to: a native agent's item by name, or an instance's item by its id. */
+export type CapabilityTarget =
+  | { readonly kind: VibeBossAgentKind; readonly name: string }
+  | { readonly instanceId: ProviderInstanceId; readonly id: string };
+
 export interface PageInstall {
   readonly agent: string;
+  /** The item's own switch. */
   readonly enabled: boolean;
+  /** In effect: on, and not held off by a parent such as its plugin. */
+  readonly active: boolean;
   readonly tokens: number | null;
   readonly editable: boolean;
+  readonly target: CapabilityTarget;
 }
 
 export interface PageItem {
+  readonly key: string;
   readonly name: string;
   readonly differs: boolean;
   readonly installs: ReadonlyArray<PageInstall>;
@@ -56,12 +70,21 @@ export interface PageItem {
 
 export type PageItems = Record<VibeBossCapabilitySection, ReadonlyArray<PageItem>>;
 
+const nativeKey = (kind: VibeBossAgentKind) => `native:${kind}`;
+const instanceKey = (instanceId: string) => `instance:${instanceId}`;
+
 /** One entry per agent config: two accounts of one CLI share its skills and MCP servers. */
-export function pageAgents(providers: ReadonlyArray<ServerProvider>): Array<PageAgent> {
+export function pageAgents(
+  providers: ReadonlyArray<ServerProvider>,
+  providerInstances: ServerSettings["providerInstances"],
+): Array<PageAgent> {
   const agents: Array<PageAgent> = [];
   for (const provider of providers) {
+    if (!provider.enabled) continue;
+    if (acpLocalPresetForInstance(providerInstances[provider.instanceId])?.id === "doubao")
+      continue;
     const kind = NATIVE_KIND[provider.driver] ?? null;
-    const key = kind ?? provider.instanceId;
+    const key = kind ? nativeKey(kind) : instanceKey(provider.instanceId);
     const index = agents.findIndex((agent) => agent.key === key);
     if (index >= 0) {
       const agent = agents[index]!;
@@ -77,37 +100,71 @@ export function pageAgents(providers: ReadonlyArray<ServerProvider>): Array<Page
 export const agentForInstance = (agents: ReadonlyArray<PageAgent>, instanceId: string) =>
   agents.find((agent) => agent.instanceIds.includes(instanceId));
 
-/** Native configs from the server, plus the skills other agents report about themselves (read-only). */
+function pageInstall(install: VibeBossCapabilityInstall, name: string): PageInstall {
+  const shared = { enabled: install.enabled, tokens: install.tokens, editable: install.editable };
+  return install.kind !== undefined
+    ? {
+        ...shared,
+        agent: nativeKey(install.kind),
+        active: install.enabled,
+        target: { kind: install.kind, name },
+      }
+    : {
+        ...shared,
+        agent: instanceKey(install.instanceId),
+        active: install.effectiveEnabled,
+        target: { instanceId: install.instanceId, id: install.id },
+      };
+}
+
+/**
+ * Merges the native configs and each instance's own report into rows by name. An agent with two
+ * items of one name (MCP servers of different plugins) gets a second row.
+ */
 export function pageItems(
-  data: VibeBossCapabilities | null,
+  sources: ReadonlyArray<VibeBossCapabilities | null>,
   agents: ReadonlyArray<PageAgent>,
 ): PageItems {
   const present = new Set(agents.map((agent) => agent.key));
   const build = (section: VibeBossCapabilitySection): Array<PageItem> => {
-    const items = new Map<string, { differs: boolean; installs: Array<PageInstall> }>();
-    for (const item of data?.[section] ?? []) {
-      const installs = item.installs
-        .filter((install) => present.has(install.kind))
-        .map((install) => ({ ...install, agent: install.kind }));
-      if (installs.length > 0) items.set(item.name, { differs: item.differs, installs });
-    }
-    if (section === "skills") {
-      for (const agent of agents) {
-        if (agent.kind !== null) continue;
-        for (const skill of agent.provider.skills) {
-          if (!skill.enabled) continue;
-          const tokens = estimateTextTokens(`${skill.name}\n${skill.description ?? ""}`);
-          const entry = items.get(skill.name) ?? { differs: false, installs: [] };
-          entry.installs.push({ agent: agent.key, enabled: true, tokens, editable: false });
-          items.set(skill.name, entry);
+    const rows = new Map<string, Array<{ differs: boolean; installs: Array<PageInstall> }>>();
+    for (const source of sources) {
+      for (const item of source?.[section] ?? []) {
+        for (const install of item.installs) {
+          const entry = pageInstall(install, item.name);
+          if (!present.has(entry.agent)) continue;
+          const named = rows.get(item.name) ?? [];
+          rows.set(item.name, named);
+          let row = named.find((candidate) =>
+            candidate.installs.every((other) => other.agent !== entry.agent),
+          );
+          if (!row) {
+            row = { differs: false, installs: [] };
+            named.push(row);
+          }
+          row.differs ||= item.differs;
+          row.installs.push(entry);
         }
       }
     }
-    return [...items.entries()]
-      .map(([name, entry]) => ({ name, ...entry }))
+    return [...rows.entries()]
+      .flatMap(([name, named]) =>
+        named.map((row, index) => ({ key: index === 0 ? name : `${name}#${index}`, name, ...row })),
+      )
       .toSorted((left, right) => left.name.localeCompare(right.name));
   };
   return { skills: build("skills"), mcpServers: build("mcpServers"), plugins: build("plugins") };
+}
+
+/** The write for one install's switch. */
+export function setCapabilityInput(
+  section: VibeBossCapabilitySection,
+  target: CapabilityTarget,
+  enabled: boolean,
+): VibeBossSetCapabilityInput {
+  return "kind" in target
+    ? { section, kind: target.kind, name: target.name, enabled }
+    : { section, instanceId: target.instanceId, id: target.id, enabled };
 }
 
 export const installOf = (item: PageItem, agent: string) =>
@@ -124,7 +181,7 @@ export interface AgentUsage {
   }>;
 }
 
-/** What the agent's enabled items keep in context; items without an estimate are counted apart. */
+/** What the agent's items in effect keep in context; items without an estimate are counted apart. */
 export function agentUsage(items: PageItems, agent: string): AgentUsage {
   const bySection = { skills: 0, mcpServers: 0, plugins: 0 };
   let unknown = 0;
@@ -132,7 +189,7 @@ export function agentUsage(items: PageItems, agent: string): AgentUsage {
   for (const section of SECTIONS) {
     for (const item of items[section]) {
       const install = installOf(item, agent);
-      if (!install?.enabled) continue;
+      if (!install?.active) continue;
       if (install.tokens === null) {
         unknown += 1;
         continue;

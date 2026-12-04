@@ -39,16 +39,19 @@ export function acpLocalPresetInstanceId(
   providerInstances: Readonly<Record<string, ProviderInstanceConfig>>,
   presetId: string,
 ): ProviderInstanceId | undefined {
-  const entry = Object.entries(providerInstances).find(([, instance]) => {
-    const config = instance.config as Readonly<Record<string, unknown>> | undefined;
-    const commandPath = typeof config?.commandPath === "string" ? config.commandPath : null;
-    return (
-      instance.driver === "acpRegistry" &&
-      config?.source === "local" &&
-      acpLocalPresetForCommand(commandPath)?.id === presetId
-    );
-  });
+  const entry = Object.entries(providerInstances).find(
+    ([, instance]) => acpLocalPresetForInstance(instance)?.id === presetId,
+  );
   return entry ? ProviderInstanceId.make(entry[0]) : undefined;
+}
+
+export function acpLocalPresetForInstance(instance: ProviderInstanceConfig | undefined) {
+  const config = instance?.config as Readonly<Record<string, unknown>> | undefined;
+  return instance?.driver === "acpRegistry" &&
+    config?.source === "local" &&
+    typeof config.commandPath === "string"
+    ? acpLocalPresetForCommand(config.commandPath)
+    : undefined;
 }
 
 const PRESET_ICON_KEY_PREFIX = "vibeboss-preset:";

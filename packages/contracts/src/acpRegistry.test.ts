@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import {
   AcpRegistryManagedBinaryUninstallInput,
   AcpRegistryManagedBinaryUninstallResult,
+  isAcpLocalIconUrl,
   officialAcpRegistryIconUrlForAgentId,
   resolveOfficialAcpRegistryIconUrl,
 } from "./acpRegistry.ts";
@@ -32,6 +33,20 @@ describe("ACP Registry contracts", () => {
         "https://user@cdn.agentclientprotocol.com/registry/v1/latest/pi-acp.svg",
       ),
     ).toBeNull();
+  });
+
+  it("accepts bounded inline PNG icons for local instances", () => {
+    const png =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZQAAAABJRU5ErkJggg==";
+    expect(isAcpLocalIconUrl(png)).toBe(true);
+    for (const value of [
+      "https://example.com/icon.png",
+      "data:image/png;base64,c2FtcGxl",
+      png.replace("image/png", "image/svg+xml"),
+      png.slice(0, -8),
+      png + "A".repeat(65_536),
+    ])
+      expect(isAcpLocalIconUrl(value)).toBe(false);
   });
 
   it("decodes managed binary uninstall payloads and rejects unsafe agent IDs", () => {
