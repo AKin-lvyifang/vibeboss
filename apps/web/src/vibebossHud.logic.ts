@@ -198,49 +198,36 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
     .toSorted((left, right) => left.window.remainingPercent - right.window.remainingPercent)[0];
 
   const workingCount = workingRows.length;
-  const workingText = workingCount > 0 ? resolve(msg`${{ count: workingCount }} at work`) : "";
+  // The closed bar says one thing: the most urgent. Counts, steps and reset times live in the panel.
   let collapsed: VibeBossHudSnapshot["collapsed"] = null;
   const firstAttention = attention[0];
   const firstError = errors[0];
-  const firstWorking = working[0];
   if (firstAttention) {
     const agent = agentName(firstAttention);
-    const waiting = resolve(msg`${{ count: attention.length }} waiting`);
     collapsed = {
       tone: "attention",
-      left: clip(
+      text: clip(
         firstAttention.status === "approval"
           ? resolve(msg`${{ agent }} needs approval`)
           : resolve(msg`${{ agent }} has a question`),
       ),
-      right: workingText ? `${waiting} · ${workingText}` : waiting,
     };
   } else if (firstError) {
     collapsed = {
       tone: "error",
-      left: clip(resolve(msg`${{ agent: agentName(firstError) }} went wrong`)),
-      right: workingText,
+      text: clip(resolve(msg`${{ agent: agentName(firstError) }} went wrong`)),
     };
   } else if (lowUsage) {
     collapsed = {
       tone: "warning",
-      left: clip(
+      text: clip(
         resolve(
           msg`${{ name: lowUsage.account.name }} has ${{ percent: lowUsage.window.remainingPercent }}% left`,
         ),
       ),
-      right: lowUsage.window.resets,
     };
   } else if (workingCount > 0) {
-    collapsed = {
-      tone: "working",
-      left: workingText,
-      right: firstWorking?.steps
-        ? clip(
-            `${firstWorking.thread.title} ${firstWorking.steps.done}/${firstWorking.steps.total}`,
-          )
-        : "",
-    };
+    collapsed = { tone: "working", text: resolve(msg`${{ count: workingCount }} at work`) };
   }
 
   return {

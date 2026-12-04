@@ -54,8 +54,7 @@ describe("buildHudSnapshot", () => {
     ]);
     expect(result.collapsed).toEqual({
       tone: "attention",
-      left: "Claude needs approval",
-      right: "1 waiting · 1 at work",
+      text: "Claude needs approval",
     });
   });
 
@@ -187,8 +186,7 @@ describe("buildHudSnapshot", () => {
     });
     expect(result.collapsed).toEqual({
       tone: "warning",
-      left: "Claude has 8% left",
-      right: "resets in 2h",
+      text: "Claude has 8% left",
     });
     expect(result.usage[0]?.windows[0]?.remaining).toBe("8% left");
   });

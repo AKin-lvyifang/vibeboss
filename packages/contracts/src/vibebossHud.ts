@@ -39,12 +39,11 @@ export const VibeBossHudSnapshot = Schema.Struct({
   /** A small square PNG data URL already cropped by the renderer. */
   avatar: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200_000))),
   avatarShape: Schema.Literals(["square", "circle"]),
-  /** What the closed bar says; `null` leaves only the notch. */
+  /** The closed bar's status line, or `null` when there is no active status. */
   collapsed: Schema.NullOr(
     Schema.Struct({
       tone: Schema.Literals(["attention", "error", "warning", "working"]),
-      left: HudText,
-      right: HudText,
+      text: HudText,
     }),
   ),
   groups: Schema.Array(

@@ -164,7 +164,7 @@ export function VibeBossHudSection() {
       />
       <SettingsRow
         {...searchableSetting("vibeboss-hud-do-not-disturb")}
-        description={gt`Shows only the avatar, for when you share your screen.`}
+        description={gt`Shows only the avatar and moon icon while collapsed.`}
         control={
           <Switch
             aria-label={gt`Do not disturb`}

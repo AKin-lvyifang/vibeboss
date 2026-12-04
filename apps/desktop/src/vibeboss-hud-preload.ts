@@ -326,47 +326,58 @@ function render() {
   root.style.setProperty("--ear-max", `${(PANEL_WIDTH - layout.notchWidth) / 2}px`);
 
   const showOpen = open && snapshot.enabled;
+  const quiet = !showOpen && snapshot.enabled && snapshot.doNotDisturb;
   const collapsed = showOpen || !snapshot.enabled ? null : snapshot.collapsed;
+  // Left says who (the avatar), right says what; the right side hugs its outer edge.
   const left = h("div", "ear");
-  const right = h("div", "ear");
-  if (peekRow && !showOpen) {
+  const right = h("div", "ear end");
+  if (quiet) {
+    left.append(avatar(snapshot, false) ?? "");
+    right.append(icon(HUD_ICONS.moon, "dim"));
+  } else if (peekRow && !showOpen) {
     // The row below already names the thread; repeating it here pushed the bar off-centre.
     left.append(avatar(snapshot, false) ?? "");
     right.append(h("span", "ok", snapshot.labels.finished));
   } else if (collapsed) {
     const urgent = collapsed.tone === "attention" || collapsed.tone === "error";
     left.append(avatar(snapshot, urgent) ?? "");
-    if (!snapshot.doNotDisturb) {
-      const tone = collapsed.tone === "error" ? "err" : collapsed.tone === "working" ? "" : "warn";
-      left.append(h("b", tone, collapsed.left));
-      if (collapsed.right) right.append(h("span", "agent", collapsed.right));
-    }
+    const tone = collapsed.tone === "error" ? "err" : collapsed.tone === "working" ? "" : "warn";
+    right.append(h("b", tone, collapsed.text));
   }
   let panel: HTMLElement | null = null;
   if (showOpen) {
     panel = h("div", "panel", tabs(snapshot));
     panel.append(tab === "usage" ? usagePanel(snapshot) : threadsPanel(snapshot));
   } else if (peekRow) {
-    panel = h("div", "panel", rowElement(peekRow, "done", snapshot));
+    panel = h("div", "panel peek", rowElement(peekRow, "done", snapshot));
   }
   // Snapshots arrive while the panel is open; only a change of view fades its content.
   const mode = showOpen ? tab : peekRow ? "peek" : "closed";
   const changed = mode !== lastMode;
   lastMode = mode;
+  // Hide a completion immediately when do not disturb is enabled, even if it is fading out.
+  const outgoingPanel = quiet ? ".panel:not(.peek)" : ".panel";
   const leaving = changed
-    ? [...stage.querySelectorAll<HTMLElement>(".panel:not(.leave)")].map((old) => {
+    ? [...stage.querySelectorAll<HTMLElement>(`${outgoingPanel}:not(.leave)`)].map((old) => {
         // The old panel fades while the shape closes over it, rather than vanishing first.
         old.classList.add("leave");
         setTimeout(() => old.remove(), LEAVE_MS);
         return old;
       })
-    : [...stage.querySelectorAll<HTMLElement>(".panel.leave")];
+    : [...stage.querySelectorAll<HTMLElement>(`${outgoingPanel}.leave`)];
   if (changed) for (const part of [left, right, panel]) part?.classList.add("enter");
   stage.replaceChildren(...leaving, left, right, ...(panel ? [panel] : []));
 
-  const leftWidth = left.offsetWidth;
-  const rightWidth = right.offsetWidth;
-  // With a notch each side grows from the notch by its own content; without one they meet.
+  if (notch) {
+    // Both ears take the wider one's width so the notch always sits in the middle.
+    const ear = Math.ceil(
+      Math.max(left.getBoundingClientRect().width, right.getBoundingClientRect().width),
+    );
+    left.style.width = right.style.width = `${ear}px`;
+  }
+  const leftWidth = notch ? Math.max(left.offsetWidth, right.offsetWidth) : left.offsetWidth;
+  const rightWidth = notch ? leftWidth : right.offsetWidth;
+  // Without a notch the two ears meet at an offset that keeps the whole bar centered.
   const seam = notch ? layout.notchWidth / 2 : 0;
   const center = notch ? 0 : (leftWidth - rightWidth) / 2;
   left.style.right = `${seam - center}px`;
@@ -397,8 +408,11 @@ function receive(next: HudState) {
       .flatMap((group) => group.rows)
       .map((row) => row.key),
   );
-  // The first snapshot only records what was already finished; later arrivals peek.
-  if (knownDone && !next.snapshot.doNotDisturb && !open) {
+  if (next.snapshot.doNotDisturb) {
+    clearTimeout(peekTimer);
+    peekKey = null;
+  } else if (knownDone && !open) {
+    // The first snapshot only records what was already finished; later arrivals peek.
     const fresh = [...done].find((key) => !knownDone?.has(key));
     if (fresh) {
       peekKey = fresh;

@@ -15,6 +15,9 @@ export const HUD_ICONS = {
   ),
   working: stroke('<path d="M21 12a9 9 0 1 1-6.219-8.56"/>'),
   done: stroke('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'),
+  moon: stroke(
+    '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+  ),
   child: stroke('<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>'),
 } as const;
 

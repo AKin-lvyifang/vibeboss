@@ -13,6 +13,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .ear > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ear > .avatar { flex: none; }
 .ear:empty { display: none; }
+.ear.end { justify-content: flex-end; }
+.ear .icon, .ear .icon svg { width: 14px; height: 14px; }
 /* The face sits low in the avatar, so the text drops a little to meet it. */
 .ear > :not(.avatar) { position: relative; top: 2px; }
 .ear b { font-weight: 500; }
