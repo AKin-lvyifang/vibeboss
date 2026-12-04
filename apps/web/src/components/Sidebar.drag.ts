@@ -51,6 +51,30 @@ function liveTargetBounds(node: HTMLElement) {
   return bottom > top ? { top, bottom } : undefined;
 }
 
+/**
+ * The pinned shelf dock covers list rows scrolling beneath it and clips its own rows to its box, so
+ * only targets shown on screen may be nearest. Rows outside the dock keep dnd-kit's rects, which
+ * follow the list's scrolling; dock rows are pinned, so they are read where they are now.
+ */
+function visibleDroppableContainers(args: Parameters<CollisionDetection>[0]) {
+  const dockNode = args.droppableContainers
+    .find((container) => container.id === sidebarMarkerId("settled-header"))
+    ?.node.current?.parentElement?.closest<HTMLElement>("[data-sidebar-dock]");
+  if (!dockNode) return args.droppableContainers;
+  const dock = dockNode.getBoundingClientRect();
+  const inDock = (center: number) => center >= dock.top && center <= dock.bottom;
+  return args.droppableContainers.filter((container) => {
+    if (container.id === args.active.id) return true;
+    const node = container.node.current;
+    if (node && dockNode.contains(node)) {
+      const rect = node.getBoundingClientRect();
+      return inDock((rect.top + rect.bottom) / 2);
+    }
+    const rect = args.droppableRects.get(container.id);
+    return rect === undefined || !inDock(rect.top + rect.height / 2);
+  });
+}
+
 export function createSidebarCollisionDetection(
   isValidTarget: (id: string) => boolean,
   options: {
@@ -63,7 +87,10 @@ export function createSidebarCollisionDetection(
   let previousPointerY = options.activationY;
   let boundarySection: "pinned" | "active" | undefined;
   return (args) => {
-    let collisions = closestCenter(args);
+    let collisions = closestCenter({
+      ...args,
+      droppableContainers: visibleDroppableContainers(args),
+    });
     const pointer = args.pointerCoordinates;
     const items = options.items;
     const source = items?.find((item) => item.kind === "thread" && item.key === args.active.id);

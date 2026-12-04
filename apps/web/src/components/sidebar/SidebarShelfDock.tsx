@@ -1,5 +1,6 @@
 import type { ClientRect, Modifier } from "@dnd-kit/core";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { createSidebarListMotion } from "../Sidebar.motion";
 import { createSidebarShiftGuard } from "../Sidebar.shiftGuard";
@@ -39,6 +40,7 @@ export function SidebarShelfDock(props: {
   shiftGuardRef: RefObject<ShiftGuard | null>;
 }) {
   const { motionRef, shiftGuardRef } = props;
+  const dockRef = useRef<HTMLLIElement>(null);
   const attachList = (node: HTMLUListElement) => {
     const motion = createSidebarListMotion(node, node.parentElement);
     motionRef.current = motion;
@@ -52,13 +54,64 @@ export function SidebarShelfDock(props: {
       if (shiftGuardRef.current === shiftGuard) shiftGuardRef.current = null;
     };
   };
+  // Pinning only reacts to size, so the dock and the list viewport are observed, never polled.
+  const attachDock = (node: HTMLLIElement) => {
+    dockRef.current = node;
+    const viewport = node.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    const sync = () => syncShelfDockScrollMargins(node);
+    const stopDock = observeResize(node, sync);
+    const stopViewport = viewport ? observeResize(viewport, sync) : undefined;
+    return () => {
+      stopDock();
+      stopViewport?.();
+      viewport?.style.removeProperty(SHELF_DOCK_HEIGHT_PROPERTY);
+      if (dockRef.current === node) dockRef.current = null;
+    };
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- rows entering or changing shelves need the scroll margins of the headers pinned around them
+  useLayoutEffect(() => {
+    if (dockRef.current) syncShelfDockScrollMargins(dockRef.current);
+  });
   return (
-    <li role="presentation" data-sidebar-dock="" className={DOCK_CLASS_NAME}>
+    <li ref={attachDock} role="presentation" data-sidebar-dock="" className={DOCK_CLASS_NAME}>
       <ul ref={attachList} role="presentation" className="relative flex flex-col gap-px">
         {props.children}
       </ul>
     </li>
   );
+}
+
+/** Read by rows above the dock as their bottom scroll margin; 0 while the dock is not pinned. */
+const SHELF_DOCK_HEIGHT_PROPERTY = "--shelf-dock-height";
+/** For the list holding the dock: revealed rows stop above the pinned dock, not behind it. */
+export const SHELF_DOCK_LIST_CLASS_NAME =
+  "[&>li:not([data-sidebar-dock])_[data-sidebar-row]]:scroll-mb-(--shelf-dock-height)";
+const SHELF_HEADER_SELECTOR = '[data-testid^="sidebar-"][data-testid$="-header"]';
+
+/**
+ * Keeps revealed rows (keyboard focus, the open thread) clear of what covers them: rows above the
+ * dock stop above it, and rows inside it stop clear of the headers pinned above and below them.
+ */
+function syncShelfDockScrollMargins(dock: HTMLElement) {
+  const pinned = getComputedStyle(dock).position === "sticky";
+  dock
+    .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+    ?.style.setProperty(SHELF_DOCK_HEIGHT_PROPERTY, pinned ? `${dock.offsetHeight}px` : "0px");
+  const items = Array.from(dock.firstElementChild?.children ?? []);
+  const headerCount = items.filter((item) => item.matches(SHELF_HEADER_SELECTOR)).length;
+  let headerIndex = -1;
+  for (const item of items) {
+    if (item.matches(SHELF_HEADER_SELECTOR)) {
+      headerIndex++;
+      continue;
+    }
+    const row = item.querySelector<HTMLElement>("[data-sidebar-row]");
+    if (!row) continue;
+    const above = pinned ? headerIndex + 1 : 0;
+    const below = pinned ? headerCount - 1 - headerIndex : 0;
+    row.style.scrollMarginTop = `${above * 2}rem`;
+    row.style.scrollMarginBottom = `${below * 2}rem`;
+  }
 }
 
 /**

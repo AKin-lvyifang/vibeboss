@@ -272,6 +272,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
   restrictToSidebarBounds,
+  SHELF_DOCK_LIST_CLASS_NAME,
   ShelfDragPreview,
   shelfDockHeaderClassName,
   SidebarShelfDock,
@@ -3451,6 +3452,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               role="presentation"
               className={cn(
                 "relative flex flex-col gap-px",
+                SHELF_DOCK_LIST_CLASS_NAME,
                 sidebarListItems.length > 0 && "flex-1",
                 actionSweep !== null && "**:pointer-events-none",
                 // Projected rows (two boundary labels, two hints) extend the scroll range; a range that

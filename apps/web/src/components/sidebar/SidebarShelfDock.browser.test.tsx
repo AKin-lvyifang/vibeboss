@@ -1,11 +1,12 @@
 import appCss from "../../index.css?inline";
 import { useRef } from "react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
 import { sidebarThreadKeyAtY } from "../Sidebar.logic";
 import {
   restrictToSidebarBounds,
+  SHELF_DOCK_LIST_CLASS_NAME,
   shelfDockHeaderClassName,
   SidebarShelfDock,
 } from "./SidebarShelfDock";
@@ -68,6 +69,100 @@ it("points at no row while the pointer is on a pinned shelf header", async () =>
   const list = screen.getByTestId("list").element() as HTMLElement;
   const header = screen.getByTestId("header").element().getBoundingClientRect();
   expect(sidebarThreadKeyAtY(list, header.top + header.height / 2)).toBeNull();
+});
+
+const SHELVES = ["working", "snoozed", "settled"] as const;
+
+function RevealList(props: { height: number }) {
+  const motionRef = useRef(null);
+  const shiftGuardRef = useRef(null);
+  return (
+    <div style={{ height: props.height, width: 260, display: "flex", flexDirection: "column" }}>
+      <div className="min-h-0 flex-1 [container-type:size]">
+        <div data-slot="scroll-area-viewport" className="h-full overflow-auto">
+          <ul className={`flex min-h-full flex-col ${SHELF_DOCK_LIST_CLASS_NAME}`}>
+            {Array.from({ length: 12 }, (_, row) => (
+              <li key={row} className="h-15">
+                <div data-sidebar-row={`main-${row}`} className="h-full">{`Main ${row}`}</div>
+              </li>
+            ))}
+            <SidebarShelfDock motionRef={motionRef} shiftGuardRef={shiftGuardRef}>
+              {SHELVES.flatMap((shelf, index) => [
+                <li
+                  key={shelf}
+                  data-testid={`sidebar-${shelf}-header`}
+                  className={`h-8 ${shelfDockHeaderClassName(index, SHELVES.length)}`}
+                >
+                  {shelf}
+                </li>,
+                ...Array.from({ length: 6 }, (_, row) => (
+                  <li key={`${shelf}-${row}`} className="h-9">
+                    <div data-sidebar-row={`${shelf}-${row}`} className="h-full">
+                      {`${shelf} ${row}`}
+                    </div>
+                  </li>
+                )),
+              ])}
+            </SidebarShelfDock>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+it("reveals rows clear of the pinned dock and of the headers pinned inside it", async () => {
+  using _css = useAppCss();
+  await using screen = await render(<RevealList height={600} />);
+  const dockHeight = () => {
+    const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+    return dock
+      .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!
+      .style.getPropertyValue("--shelf-dock-height");
+  };
+  await vi.waitFor(() =>
+    expect(dockHeight()).toBe(
+      `${screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!.offsetHeight}px`,
+    ),
+  );
+  const row = (key: string) =>
+    screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${key}"]`)!;
+  const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+  const header = (shelf: string) =>
+    screen.getByTestId(`sidebar-${shelf}-header`).element().getBoundingClientRect();
+
+  // A list row just past the dock's top edge would be hidden behind it.
+  await act(() => row("main-5").scrollIntoView({ block: "nearest" }));
+  expect(row("main-5").getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    dock.getBoundingClientRect().top + 1,
+  );
+
+  // Working's last row would stop under the Snoozed and Settled headers pinned below it.
+  dock.scrollTop = 0;
+  await act(() => row("working-5").scrollIntoView({ block: "nearest" }));
+  expect(row("working-5").getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    header("snoozed").top + 1,
+  );
+
+  // Settled's first row would stop under all three headers pinned above it.
+  dock.scrollTop = dock.scrollHeight;
+  await act(() => row("settled-0").scrollIntoView({ block: "nearest" }));
+  expect(row("settled-0").getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    header("settled").bottom - 1,
+  );
+});
+
+it("reserves no reveal space when the dock scrolls with a short list", async () => {
+  using _css = useAppCss();
+  await using screen = await render(<RevealList height={200} />);
+  const viewport = screen.container.querySelector<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  )!;
+  await vi.waitFor(() =>
+    expect(viewport.style.getPropertyValue("--shelf-dock-height")).toBe("0px"),
+  );
+  const settled = screen.container.querySelector<HTMLElement>('[data-sidebar-row="settled-0"]')!;
+  expect(settled.style.scrollMarginTop).toBe("0rem");
 });
 
 it("lets the dock scroll with the list when the list is too short to pin it", async () => {

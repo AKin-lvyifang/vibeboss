@@ -340,6 +340,74 @@ describe("sidebar collision detection", () => {
     expect(detector(args)[0]?.id).toBe("a");
   });
 
+  it("never picks a list row hidden behind the pinned dock over a visible dock row", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("source", "active"),
+      thread("hidden", "active"),
+      settledHeader,
+      thread("s1", "settled"),
+    ];
+    const { rects, activeIndex } = layout(items, "source", "hidden");
+    const hidden = rects[3]!;
+    // The dock pins over the hidden row; its own row sits a little below that row's center.
+    const dockRect = { top: hidden.top - 10, bottom: hidden.bottom + 200 };
+    const visibleRow = { ...hidden, top: hidden.top + 70, bottom: hidden.top + 106, height: 36 };
+    const contained = new Set<unknown>();
+    const dockNode = {
+      getBoundingClientRect: () => dockRect,
+      contains: (node: unknown) => contained.has(node),
+    };
+    const inDock = (rect: { top: number; bottom: number }) => {
+      const node = {
+        getBoundingClientRect: () => rect,
+        firstElementChild: null,
+        parentElement: { closest: () => dockNode },
+      };
+      contained.add(node);
+      return node as unknown as HTMLElement;
+    };
+    const nodes = new Map<string, HTMLElement>([
+      [
+        sidebarMarkerId("settled-header"),
+        inDock({ top: dockRect.bottom - 32, bottom: dockRect.bottom }),
+      ],
+      ["s1", inDock(visibleRow)],
+    ]);
+    const collisionRect = { ...hidden, top: hidden.top + 20, bottom: hidden.bottom + 20 };
+    const args = {
+      ...collisionArgs(),
+      active: {
+        id: "source",
+        data: { current: {} },
+        rect: { current: { initial: rects[activeIndex]!, translated: collisionRect } },
+      },
+      collisionRect,
+      pointerCoordinates: { x: 130, y: visibleRow.top + 18 },
+      droppableRects: new Map(
+        items.map((item, index) => {
+          const id = sidebarListItemId(item);
+          return [id, id === "s1" ? visibleRow : rects[index]!];
+        }),
+      ),
+      droppableContainers: items.map((item, index) => {
+        const id = sidebarListItemId(item);
+        return {
+          id,
+          key: id,
+          disabled: false,
+          data: { current: {} },
+          node: { current: nodes.get(id) ?? null },
+          rect: { current: id === "s1" ? visibleRow : rects[index]! },
+        };
+      }),
+    };
+    const detector = createSidebarCollisionDetection(() => true);
+    expect(closestCenter(args)[0]?.id).toBe("hidden");
+    expect(detector(args)[0]?.id).toBe("s1");
+  });
+
   it("returns no collision if an unsupported target has no source fallback", () => {
     const args = collisionArgs();
     const detector = createSidebarCollisionDetection(() => false);
