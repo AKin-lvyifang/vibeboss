@@ -350,11 +350,13 @@ export function sidebarThreadKeyAtY(list: HTMLElement, y: number): string | null
       if (visibleY >= rect.top && visibleY < rect.bottom) return null;
     }
   }
+  // Only a row actually under the pointer counts; rows hidden under the dock or a header never do.
   let key: string | null = null;
   for (const row of list.querySelectorAll<HTMLElement>("li[data-thread-item]")) {
     if (dock && dock.contains(row) !== overDock) continue;
-    if (key !== null && row.getBoundingClientRect().top > visibleY) break;
-    key = row.dataset.threadItem ?? null;
+    const rect = row.getBoundingClientRect();
+    if (rect.top > visibleY) break;
+    if (visibleY < rect.bottom) key = row.dataset.threadItem ?? null;
   }
   return key;
 }
