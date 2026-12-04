@@ -205,6 +205,46 @@ describe("sidebar collision detection", () => {
     },
   );
 
+  it("targets a shelf header under the pointer even when a card centers on a nearer row", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("source", "active"),
+      marker("working-header"),
+      thread("w", "working"),
+      settledHeader,
+      marker("settled-placeholder"),
+    ];
+    const { rects, activeIndex } = layout(items, "source", "w");
+    const droppableRects = new Map(
+      items.map((item, index) => [sidebarListItemId(item), rects[index]!]),
+    );
+    const workingRow = droppableRects.get("w")!;
+    const header = droppableRects.get(sidebarMarkerId("settled-header"))!;
+    const detector = createSidebarCollisionDetection((id) => id !== "w");
+    const args = {
+      ...collisionArgs(),
+      active: {
+        id: "source",
+        data: { current: {} },
+        rect: { current: { initial: rects[activeIndex]!, translated: workingRow } },
+      },
+      collisionRect: workingRow,
+      pointerCoordinates: { x: 130, y: header.top + header.height / 2 },
+      droppableRects,
+      droppableContainers: items.map((item, index) => ({
+        id: sidebarListItemId(item),
+        key: sidebarListItemId(item),
+        disabled: false,
+        data: { current: {} },
+        node: { current: null },
+        rect: { current: rects[index]! },
+      })),
+    };
+    expect(closestCenter(args)[0]?.id).toBe("w");
+    expect(detector(args)[0]?.id).toBe(sidebarMarkerId("settled-header"));
+  });
+
   it("returns no collision if an unsupported target has no source fallback", () => {
     const args = collisionArgs();
     const detector = createSidebarCollisionDetection(() => false);
@@ -508,6 +548,32 @@ describe("sidebar drag projection", () => {
     );
     expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(-83);
     expect(result.get(sidebarMarkerId("settled-placeholder"))).toEqual({ ...stationary, y: -83 });
+  });
+
+  it("keeps shelves pinned over scrolled rows in place", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("a1", "active"),
+      thread("a2", "active"),
+      thread("a3", "active"),
+      settledHeader,
+      marker("settled-placeholder"),
+    ];
+    const strategy = createSidebarSortingStrategy({
+      items,
+      settledOrder: [],
+      settledExpanded: false,
+    });
+    const args = layout(items, "a1", sidebarMarkerId("settled-header"));
+    // The dock sits at the viewport's bottom edge, above the last rows' flow positions.
+    const rects = args.rects.map((rect, index) =>
+      index < 5 ? rect : { ...rect, top: rect.top - 150, bottom: rect.bottom - 150 },
+    );
+    const result = items.map((_, index) => strategy({ ...args, rects, index }));
+    expect(result[3]?.y).toBe(-83);
+    expect(result[5]).toEqual(stationary);
+    expect(result[6]).toEqual(stationary);
   });
 
   it("previews a time-ordered inbox drop at its time slot, above the Working shelf", () => {

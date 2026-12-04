@@ -28,6 +28,12 @@ export function restrictBelowSidebarLabel(
   return transform.y < minimumY ? { ...transform, y: minimumY } : transform;
 }
 
+const SHELF_TARGET_IDS = new Set(
+  (["working-header", "snoozed-header", "settled-header", "settled-placeholder"] as const).map(
+    sidebarMarkerId,
+  ),
+);
+
 export function createSidebarCollisionDetection(
   isValidTarget: (id: string) => boolean,
   options: {
@@ -78,6 +84,17 @@ export function createSidebarCollisionDetection(
         }
       }
     }
+    // A dragged card can't center on a shelf pinned to the list's bottom edge, so the pointer
+    // over a shelf header or its drop hint targets it.
+    const header = pointer
+      ? collisions.find((collision) => {
+          const id = String(collision.id);
+          if (!SHELF_TARGET_IDS.has(id)) return false;
+          const rect = args.droppableRects.get(collision.id);
+          return rect !== undefined && pointer.y >= rect.top && pointer.y <= rect.bottom;
+        })
+      : undefined;
+    if (header) collisions = [header, ...collisions.filter((collision) => collision !== header)];
     const nearest = collisions[0];
     if (!nearest || nearest.id === args.active.id) {
       return collisions;
@@ -219,10 +236,16 @@ export function createSidebarSortingStrategy(input: {
             lastRect.bottom - rects[0].top - heights.reduce((sum, height) => sum + height + 1, -1),
           )
         : 0;
+    // Shelves pinned over rows scrolling beneath them have no flow position to project from.
+    const shelvesPinned = shelfRect && beforeShelf && shelfRect.top < beforeShelf.bottom;
     const result = items.map(() => hidden);
     let top = rects[0].top;
     for (const [projectedIndex, item] of projected.entries()) {
       if (isShelfHeader(item)) {
+        if (shelvesPinned) {
+          for (let index = firstShelf; index < items.length; index++) result[index] = stationary;
+          break;
+        }
         top += shelfSpace;
         shelfSpace = 0;
       }
