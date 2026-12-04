@@ -23,7 +23,10 @@ function editsText(event: KeyboardEvent) {
 function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
   for (const child of list.children) {
-    if (child instanceof HTMLElement) tops.set(child, child.offsetTop);
+    // A sticky dock's offsetTop follows scrolling; its own list guards its rows.
+    if (child instanceof HTMLElement && !child.hasAttribute("data-sidebar-dock")) {
+      tops.set(child, child.offsetTop);
+    }
   }
   return tops;
 }

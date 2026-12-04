@@ -1060,9 +1060,8 @@ describe("sidebar settled pagination", () => {
     const more = screen.getByRole("button", { name: "Show 25 more", exact: true });
     await expect.element(more).toBeInTheDocument();
     const moreButton = more.element() as HTMLButtonElement;
-    const viewport = moreButton.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
-    viewport.style.height = "300px";
-    viewport.style.maxHeight = "300px";
+    // The settled shelf scrolls inside the bottom dock.
+    const viewport = moreButton.closest<HTMLElement>("[data-sidebar-dock]")!;
     moreButton.scrollIntoView({ block: "nearest" });
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
