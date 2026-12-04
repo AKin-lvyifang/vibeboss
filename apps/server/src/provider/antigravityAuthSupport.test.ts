@@ -665,6 +665,8 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         yield* fs.makeDirectory(path.join(userGemini, "config"), { recursive: true });
         yield* fs.writeFileString(path.join(userGemini, "AGENTS.md"), "global agents rule");
         yield* fs.writeFileString(path.join(userGemini, "GEMINI.md"), "global gemini rule");
+        yield* fs.makeDirectory(profileDirectory, { recursive: true });
+        yield* fs.writeFileString(path.join(profileDirectory, "AGENTS.md"), "");
         yield* fs.writeFileString(
           path.join(userGemini, "config", "skills.json"),
           JSON.stringify({ entries: [{ path: "/tmp/shared-skills" }] }),
@@ -694,9 +696,9 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       }),
   );
 
-  // Windows copies these files instead; the copy test below covers that path.
+  // Windows uses the copy path covered below.
   it.effect.skipIf(!symlinksSupported || HostProcess.Platform.defaultValue() === "win32")(
-    "links the user's global MCP config over the CLI's empty placeholder only",
+    "keeps the profile's MCP config independent of the user's global MCP config",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -709,12 +711,15 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         yield* fs.makeDirectory(path.dirname(userMcpConfig), { recursive: true });
         yield* fs.makeDirectory(path.dirname(profileMcpConfig), { recursive: true });
         yield* fs.writeFileString(userMcpConfig, '{"mcpServers":{"hub":{"serverUrl":"x"}}}');
-        yield* fs.writeFileString(profileMcpConfig, "");
 
         yield* prepareAntigravityProfile({ profileDirectory, userHome });
-        expect(yield* fs.readLink(profileMcpConfig)).toBe(userMcpConfig);
+        expect(yield* fs.exists(profileMcpConfig)).toBe(false);
 
-        yield* fs.remove(profileMcpConfig);
+        yield* fs.writeFileString(profileMcpConfig, "");
+        yield* prepareAntigravityProfile({ profileDirectory, userHome });
+        expect(yield* fs.readLink(profileMcpConfig).pipe(Effect.isSuccess)).toBe(false);
+        expect(yield* fs.readFileString(profileMcpConfig)).toBe("");
+
         yield* fs.writeFileString(profileMcpConfig, '{"mcpServers":{"own":{"command":"x"}}}');
         yield* prepareAntigravityProfile({ profileDirectory, userHome });
         expect(yield* fs.readFileString(profileMcpConfig)).toBe(
@@ -742,11 +747,12 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       yield* fs.writeFileString(userSkillsJson, '{"entries":[]}');
       const profileMcpConfig = path.join(profileDirectory, "config", "mcp_config.json");
       yield* fs.makeDirectory(path.dirname(profileMcpConfig), { recursive: true });
+      yield* fs.writeFileString(profileAgents, "");
       yield* fs.writeFileString(profileMcpConfig, "");
       yield* fs.writeFileString(path.join(userGemini, "config", "mcp_config.json"), "{}");
 
       yield* prepare;
-      expect(yield* fs.readFileString(profileMcpConfig)).toBe("{}");
+      expect(yield* fs.readFileString(profileMcpConfig)).toBe("");
       expect(yield* fs.readFileString(profileAgents)).toBe("global agents rule");
       expect(yield* fs.readFileString(profileGemini)).toBe("global gemini rule");
       expect(yield* fs.readFileString(profileSkillsJson)).toBe('{"entries":[]}');

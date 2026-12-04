@@ -306,14 +306,14 @@ class AntigravitySkillLinkError extends Schema.TaggedError<AntigravitySkillLinkE
   }
 }
 
+// VibeBoss：全局 MCP 暂不带入，等产品决定
 const antigravityUserConfigFiles = [
   ["AGENTS.md"],
   ["GEMINI.md"],
   ["config", "skills.json"],
-  ["config", "mcp_config.json"],
 ] as const;
 
-/** Private GEMINI_HOME isolates credentials and hooks; link global skills, rules and MCP servers from the real ~/.gemini. */
+/** Private GEMINI_HOME isolates credentials, hooks and MCP. Link global skills and rules from the real ~/.gemini. */
 const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(function* (input: {
   readonly profileDirectory: string;
   readonly userHome: string;
@@ -353,8 +353,8 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
       const existing = yield* fs.readLink(link).pipe(
         Effect.map((value): string | undefined => path.resolve(path.dirname(link), value)),
         Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
-        // An empty folder or file is the harness's placeholder from a launch without the link
-        // (the CLI writes a 0-byte mcp_config.json). rmdir refuses a non-empty folder.
+        // An empty folder or file can be a placeholder from a launch without the link.
+        // rmdir refuses a non-empty folder.
         Effect.catch((error) =>
           Effect.tryPromise({
             try: async () => {
