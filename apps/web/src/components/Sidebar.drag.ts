@@ -34,12 +34,21 @@ const SHELF_TARGET_IDS = new Set(
   ),
 );
 
-/** A marker's box plus its drop hint, which hangs outside the zero-height placeholder. */
+/**
+ * Where a shelf target shows now: its box plus any drop hint, clipped to the dock's visible part.
+ * A zero-height placeholder without a hint shows nothing and is never a target.
+ */
 function liveTargetBounds(node: HTMLElement) {
   const rect = node.getBoundingClientRect();
   const hint = node.firstElementChild?.getBoundingClientRect();
-  if (!hint || hint.height === 0) return { top: rect.top, bottom: rect.bottom };
-  return { top: Math.min(rect.top, hint.top), bottom: Math.max(rect.bottom, hint.bottom) };
+  let top = hint && hint.height > 0 ? Math.min(rect.top, hint.top) : rect.top;
+  let bottom = hint && hint.height > 0 ? Math.max(rect.bottom, hint.bottom) : rect.bottom;
+  const dock = node.parentElement?.closest("[data-sidebar-dock]")?.getBoundingClientRect();
+  if (dock) {
+    top = Math.max(top, dock.top);
+    bottom = Math.min(bottom, dock.bottom);
+  }
+  return bottom > top ? { top, bottom } : undefined;
 }
 
 export function createSidebarCollisionDetection(

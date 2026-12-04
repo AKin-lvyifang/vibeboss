@@ -339,8 +339,13 @@ export function resolveSidebarSweepKeys(
 export function sidebarThreadKeyAtY(list: HTMLElement, y: number): string | null {
   const viewport = list.closest('[data-slot="scroll-area-viewport"]')?.getBoundingClientRect();
   const visibleY = viewport ? Math.min(Math.max(y, viewport.top), viewport.bottom - 1) : y;
+  // The shelf dock covers the rows scrolling beneath it, so only the side under the pointer counts.
+  const dock = list.querySelector<HTMLElement>("[data-sidebar-dock]");
+  const dockRect = dock?.getBoundingClientRect();
+  const overDock = dockRect !== undefined && visibleY >= dockRect.top && visibleY < dockRect.bottom;
   let key: string | null = null;
   for (const row of list.querySelectorAll<HTMLElement>("li[data-thread-item]")) {
+    if (dock && dock.contains(row) !== overDock) continue;
     if (key !== null && row.getBoundingClientRect().top > visibleY) break;
     key = row.dataset.threadItem ?? null;
   }

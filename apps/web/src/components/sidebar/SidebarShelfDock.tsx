@@ -16,16 +16,17 @@ const HEADER_BOTTOM = ["bottom-0", "bottom-8", "bottom-16"] as const;
  */
 export function shelfDockHeaderClassName(index: number, count: number) {
   return cn(
-    "sticky z-[2] bg-sidebar surface-grain",
+    "sticky z-[2] bg-sidebar surface-grain [@container_(max-height:14rem)]:static",
     HEADER_TOP[index],
     HEADER_BOTTOM[count - 1 - index],
   );
 }
 
 // The divider shows only while the dock is pinned over rows; browsers without scroll-state
-// queries always show it.
+// queries always show it. A list too short for half of it to hold the headers drops the dock
+// into the list's flow, so everything scrolls together.
 const DOCK_CLASS_NAME =
-  "sticky bottom-0 z-[1] mt-auto max-h-[50cqh] list-none overflow-y-auto overscroll-contain bg-sidebar surface-grain [container-type:scroll-state] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@container_scroll-state(stuck:bottom)]:[&>ul>:first-child]:border-t [@container_scroll-state(stuck:bottom)]:[&>ul>:first-child]:border-sidebar-border not-supports-[container-type:scroll-state]:[&>ul>:first-child]:border-t not-supports-[container-type:scroll-state]:[&>ul>:first-child]:border-sidebar-border";
+  "[@container_(max-height:14rem)]:static [@container_(max-height:14rem)]:max-h-none [@container_(max-height:14rem)]:overflow-visible sticky bottom-0 z-[1] mt-auto max-h-[50cqh] list-none overflow-y-auto overscroll-contain bg-sidebar surface-grain [container-type:scroll-state] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@container_scroll-state(stuck:bottom)]:[&>ul>:first-child]:border-t [@container_scroll-state(stuck:bottom)]:[&>ul>:first-child]:border-sidebar-border not-supports-[container-type:scroll-state]:[&>ul>:first-child]:border-t not-supports-[container-type:scroll-state]:[&>ul>:first-child]:border-sidebar-border";
 
 /**
  * Keeps the Working, Snoozed and Settled shelves on the sidebar's bottom edge however long the

@@ -3,11 +3,71 @@ import { useRef } from "react";
 import { expect, it } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
+import { sidebarThreadKeyAtY } from "../Sidebar.logic";
 import {
   restrictToSidebarBounds,
   shelfDockHeaderClassName,
   SidebarShelfDock,
 } from "./SidebarShelfDock";
+
+function useAppCss() {
+  const stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  return stack;
+}
+
+function List(props: { height: number }) {
+  const motionRef = useRef(null);
+  const shiftGuardRef = useRef(null);
+  return (
+    <div style={{ height: props.height, width: 260, display: "flex", flexDirection: "column" }}>
+      <div className="min-h-0 flex-1 [container-type:size]">
+        <div data-slot="scroll-area-viewport" className="h-full overflow-auto">
+          <ul data-testid="list" className="flex min-h-full flex-col">
+            {Array.from({ length: 12 }, (_, row) => (
+              <li key={row} data-thread-item={`main-${row}`} className="h-15">
+                {`Main ${row}`}
+              </li>
+            ))}
+            <SidebarShelfDock motionRef={motionRef} shiftGuardRef={shiftGuardRef}>
+              <li data-testid="header" className={`h-8 ${shelfDockHeaderClassName(0, 1)}`}>
+                Settled
+              </li>
+              {Array.from({ length: 3 }, (_, row) => (
+                <li key={row} data-thread-item={`settled-${row}`} className="h-9">
+                  {`Settled ${row}`}
+                </li>
+              ))}
+            </SidebarShelfDock>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+it("sweeps only the rows visible under the pointer, not those under the dock", async () => {
+  using _css = useAppCss();
+  await using screen = await render(<List height={600} />);
+  const list = screen.getByTestId("list").element() as HTMLElement;
+  const row = screen.container.querySelector<HTMLElement>('[data-thread-item="settled-1"]')!;
+  const rect = row.getBoundingClientRect();
+  expect(sidebarThreadKeyAtY(list, rect.top + rect.height / 2)).toBe("settled-1");
+  const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+  expect(sidebarThreadKeyAtY(list, dock.getBoundingClientRect().top - 1)).toMatch(/^main-/);
+});
+
+it("lets the dock scroll with the list when the list is too short to pin it", async () => {
+  using _css = useAppCss();
+  await using screen = await render(<List height={200} />);
+  const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+  expect(getComputedStyle(dock).position).toBe("static");
+  expect(dock.scrollHeight).toBe(dock.clientHeight);
+  expect(getComputedStyle(screen.getByTestId("header").element()).position).toBe("static");
+});
 
 function Dock() {
   const motionRef = useRef(null);
@@ -40,11 +100,7 @@ function Dock() {
 }
 
 it("keeps every shelf header in view while the dock scrolls its rows", async () => {
-  using stack = new DisposableStack();
-  const style = document.createElement("style");
-  style.textContent = appCss;
-  document.head.append(style);
-  stack.defer(() => style.remove());
+  using _css = useAppCss();
   await using screen = await render(<Dock />);
   const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
   expect(dock.clientHeight).toBeLessThanOrEqual(300);
