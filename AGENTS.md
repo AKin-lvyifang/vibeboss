@@ -1,12 +1,15 @@
 # VibeBoss（本仓库）
 
-VibeBoss 是基于 T3 Code 的分支，对外只叫 VibeBoss（界面里不出现 T3）。内核持续跟进 T3：仓库不会自动同步，定期手动合并 `upstream/main`。改动规矩：
+VibeBoss 是基于 T3 Code 的分支，对外只叫 VibeBoss（界面里不出现 T3）。内核持续跟进 T3：仓库不会自动同步，定期手动合并 `upstream/main`。
+
+这一节只写在这个仓库里做事的硬规矩，保持短。发版、跟进上游、界面验收、公开边界这些细则在项目记忆（`.vibeboss-memory/`，只在本机，VibeBoss 会话会告知位置）的 `spec/` 里，用到时再读，这里不重复。下面的英文部分是 T3 上游的原文，讲这个代码库怎么干活；和这一节冲突时以这一节为准。
 
 - 先用 T3 已有的能力和规范（组件、设置、RPC、`delegate_task`、Boring sidebar 等），缺什么再加；不另起一套。
 - 新功能放新文件（`vibeboss/`、`VibeBoss*`），上游文件只加入口；要藏的上游功能用过滤，不删。这样合并上游时冲突少。
-- 合并上游后跑 `vp run vibeboss:rebrand`，再按改动总览各节的“上游注意”检查。保留 `LICENSE` 里 T3 的版权声明（MIT 要求）。
+- 合并上游后跑 `vp run vibeboss:rebrand`，再按 `docs/更新/` 各篇的「合并上游注意」检查。保留 `LICENSE` 里 T3 的版权声明（MIT 要求）。
 - 用户能看到的地方严禁出现「T3 Code」（界面、翻译、系统权限弹窗、安装包说明）。新写的文案直接写 VibeBoss；提交前检查会跑 `vp run vibeboss:brand-check` 拦住漏网的；发版前用 `--artifact` 查安装包。
-- 研发过程、方案、评审和验收记录（`docs/更新/`、`docs/claude建议/`）只留本机，已在 .gitignore 里忽略，不提交。公开文档只写用户可见的变化和必要的使用说明。
+- 每个功能写一篇 PRD：动手的人边做边写到主工作目录（`git worktree list` 的第一行）的 `docs/更新/`，格式见那里的 README；主控的方案放 `docs/claude建议/`。这两个文件夹只留本机，已在 .gitignore 里忽略，不提交，功能分支的工作副本里没有。英文部分 Documentation、Plans 两节管的是公开文档，不管这两个文件夹。
+- 没有手机端，只做桌面和网页。英文部分要求检查 mobile 的地方不适用，`apps/mobile` 不用跟着改。
 
 # Working in this codebase
 
@@ -53,7 +56,7 @@ Of note: Most contributions come from agents running inside VibeBoss itself, oft
 
 ## The three ways to hurt yourself
 
-1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
+1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn.
 2. **Writing to the live install.** `~/.vibeboss/userdata` is the developer's real VibeBoss database, in use while you work. Reading or copying from it is fine. Never start a server against it, never open it read-write, never clean it up.
 3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks every remote browser.
 
