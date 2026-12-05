@@ -23,7 +23,8 @@ const roots = [
 ];
 // Packaging scripts write text users see (macOS permission prompts, app description). Only their
 // string literals are renamed, so comments about upstream and paths in tests stay as they are.
-const literalOnlyFiles = ["scripts/build-desktop-artifact.ts"];
+// The boot error page renders before i18n loads, so its literals are the copy users see.
+const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
 // Repo docs a visitor reads on GitHub. README, TRADEMARK and the top of AGENTS name upstream on purpose.
 const docFiles = [
   "CONTRIBUTING.md",
@@ -50,6 +51,10 @@ const guideLinkFiles = [
   "apps/web/src/components/settings/MultipleAccountsNote.tsx",
   "apps/web/src/components/workflows/WorkflowInbox.tsx",
 ];
+const repoLinkFiles = [
+  "apps/web/src/components/GitHubStarPrompt.tsx",
+  "apps/web/src/lib/bootError.ts",
+];
 const guideLinks = (text: string) =>
   text
     .replaceAll(
@@ -57,6 +62,15 @@ const guideLinks = (text: string) =>
       "AKin-lvyifang/vibeboss/blob/main/docs/user/faq.md#multiple-accounts",
     )
     .replaceAll("pingdotgg/t3code/blob/main/", "AKin-lvyifang/vibeboss/blob/main/");
+// Only these web files: the star prompt and the boot error page point at our repo and releases.
+const repoLinks = (text: string) =>
+  guideLinks(text)
+    .replaceAll(
+      "https://t3.codes/download",
+      "https://github.com/AKin-lvyifang/vibeboss/releases/latest",
+    )
+    .replaceAll('"pingdotgg/t3code"', '"AKin-lvyifang/vibeboss"')
+    .replaceAll("github.com/pingdotgg/t3code/issues", "github.com/AKin-lvyifang/vibeboss/issues");
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
 const rules: ReadonlyArray<readonly [RegExp, string]> = [
   [/T3 Code/g, "VibeBoss"],
@@ -94,6 +108,7 @@ const walk = (dir: string) => {
 roots.forEach(walk);
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));
+repoLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, repoLinks));
 docFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, rename));
 const strayUserDocs = existsSync("docs/user")
   ? readdirSync("docs/user")
