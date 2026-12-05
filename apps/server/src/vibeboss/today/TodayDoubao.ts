@@ -9,6 +9,7 @@ import { type FactMessage, fittingCount, formatMessages } from "./TodayLogic.ts"
 
 export const PROMPT_LIMIT = 240_000;
 const MESSAGE_TARGET = 150_000;
+const AUTO_MODEL = ["--model", "9"];
 const encodeDiagnostic = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const timeout = {
   fetch: "读取飞书超时",
@@ -28,13 +29,18 @@ export const ask = Effect.fn("TodayDoubao.ask")(function* (
   }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const result = yield* Effect.promise(() =>
-    LarkAgent.run(["-C", dir, "-p", "-", "--output-format", "json"], {
-      cwd: dir,
-      input: prompt,
-      timeoutMs: 8 * 60_000,
-    }),
-  );
+  const run = (model: ReadonlyArray<string>) =>
+    Effect.promise(() =>
+      LarkAgent.run(["-C", dir, ...model, "-p", "-", "--output-format", "json"], {
+        cwd: dir,
+        input: prompt,
+        timeoutMs: 8 * 60_000,
+      }),
+    );
+  // Without --model the CLI uses the account's default, which the user cannot see from Today.
+  // An account without Auto rejects the flag at once; fall back to its default then.
+  const auto = yield* run(AUTO_MODEL);
+  const result = auto.stdout.includes('"invalid_arguments"') ? yield* run([]) : auto;
   yield* fs
     .writeFileString(
       path.join(dir, "last-run.json"),

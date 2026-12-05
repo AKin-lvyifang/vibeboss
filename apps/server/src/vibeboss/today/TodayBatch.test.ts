@@ -49,6 +49,28 @@ const offline = {
   ...tooLong,
   stdout: '{"is_error":true,"errors":["暂时离线"],"error":{"code":"offline"}}',
 };
+const noAuto = {
+  code: 2,
+  timedOut: false,
+  stderr: "",
+  stdout: '{"is_error":true,"errors":["未找到模型"],"error":{"code":"invalid_arguments"}}',
+};
+it.layer(layers)("TodayDoubao model", (it) => {
+  it.effect("asks with the Auto model and falls back to the account default without it", () =>
+    Effect.gen(function* () {
+      using cli = vi.spyOn(Agent, "run").mockResolvedValue(output("ok"));
+      const { work } = yield* Today.files;
+      yield* Effect.promise(() => NodeFSP.mkdir(work, { recursive: true }));
+      assert.strictEqual((yield* Doubao.ask(work, "judge", "hi")).text, "ok");
+      assert.include(cli.mock.calls[0]![0].join(" "), "--model 9");
+      cli.mockClear();
+      cli.mockResolvedValueOnce(noAuto).mockResolvedValueOnce(output("default"));
+      assert.strictEqual((yield* Doubao.ask(work, "judge", "hi")).text, "default");
+      assert.strictEqual(cli.mock.calls.length, 2);
+      assert.notInclude(cli.mock.calls[1]![0].join(" "), "--model");
+    }),
+  );
+});
 const messages = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
     id: `om_${i}`,
