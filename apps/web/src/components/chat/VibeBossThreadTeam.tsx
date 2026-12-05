@@ -6,6 +6,7 @@ import type {
   EnvironmentId,
   OrchestrationV2Subagent,
   ProviderDriverKind,
+  ProviderInstanceId,
   ScopedThreadRef,
   ServerProvider,
   ThreadId,
@@ -30,7 +31,12 @@ import type { ReactNode } from "react";
 
 import { resolveInlineCodeFileLinkMeta, resolveMarkdownFileLinkMeta } from "../../markdown-links";
 import { useRightPanelStore } from "../../rightPanelStore";
+import {
+  brandProviderInstanceEntries,
+  deriveProviderInstanceEntries,
+} from "../../providerInstances";
 import { useEnvironmentProviders } from "../../state/environments";
+import { serverEnvironment } from "../../state/server";
 import { useQuietThreadProjection } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
@@ -46,6 +52,7 @@ import {
   isDeliverable,
   memberForDelegation,
 } from "../../vibebossDeliverables";
+import { useAtomValue } from "@effect/atom-react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../ui/spinner";
@@ -71,11 +78,13 @@ interface Group<T> {
   readonly key: string;
   readonly name: string;
   readonly driver: ProviderDriverKind | null;
+  readonly instanceId: ProviderInstanceId | null;
   readonly items: ReadonlyArray<T>;
 }
 
 interface Agent {
   readonly driver: ProviderDriverKind;
+  readonly instanceId: ProviderInstanceId;
   readonly name: string;
 }
 
@@ -110,7 +119,12 @@ function groupDelegations(
 ): ReadonlyArray<Group<Delegation>> {
   const groups = new Map<
     string,
-    { name: string; driver: ProviderDriverKind; items: Delegation[] }
+    {
+      name: string;
+      driver: ProviderDriverKind;
+      instanceId: ProviderInstanceId;
+      items: Delegation[];
+    }
   >();
   for (const delegation of delegations) {
     const { subagent } = delegation;
@@ -128,7 +142,12 @@ function groupDelegations(
       providers.find((provider) => provider.instanceId === subagent.providerInstanceId)
         ?.displayName ??
       subagent.providerInstanceId;
-    const group = groups.get(key) ?? { name, driver: subagent.driver, items: [] };
+    const group = groups.get(key) ?? {
+      name,
+      driver: subagent.driver,
+      instanceId: subagent.providerInstanceId,
+      items: [],
+    };
     group.items.push({ ...delegation, title });
     groups.set(key, group);
   }
@@ -147,15 +166,46 @@ function modelLabel(
   return model?.shortName ?? model?.name ?? slug;
 }
 
+/** The agent's own icon as Settings shows it, so ACP agents such as Doubao Work keep their logo. */
+function AgentIcon(props: {
+  readonly environmentId: EnvironmentId;
+  readonly driver: ProviderDriverKind;
+  readonly instanceId: ProviderInstanceId | null;
+  readonly name: string;
+}) {
+  const providers = useEnvironmentProviders().get(props.environmentId) ?? [];
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
+  const derived = deriveProviderInstanceEntries(
+    providers.filter((provider) => provider.instanceId === props.instanceId),
+  );
+  const entry = (settings ? brandProviderInstanceEntries(derived, settings) : derived)[0];
+  return (
+    <ProviderInstanceIcon
+      driverKind={props.driver}
+      displayName={props.name}
+      acpRegistryAgentId={entry?.acpRegistryAgentId}
+      acpRegistryIconUrl={entry?.acpRegistryIconUrl}
+      size="compact"
+    />
+  );
+}
+
 function GroupHeading(props: {
+  readonly environmentId: EnvironmentId;
   readonly driver: ProviderDriverKind | null;
+  readonly instanceId: ProviderInstanceId | null;
   readonly name: string;
   readonly meta?: ReactNode;
 }) {
   return (
     <div className={cn(THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS, "flex items-center")}>
       {props.driver ? (
-        <ProviderInstanceIcon driverKind={props.driver} displayName={props.name} size="compact" />
+        <AgentIcon
+          environmentId={props.environmentId}
+          driver={props.driver}
+          instanceId={props.instanceId}
+          name={props.name}
+        />
       ) : null}
       <span className="min-w-0 flex-1 truncate">{props.name}</span>
       {props.meta ? (
@@ -167,6 +217,7 @@ function GroupHeading(props: {
 
 /** A section whose heading folds it; folded, the heading shows each agent family once. */
 function FoldableSection(props: {
+  readonly environmentId: EnvironmentId;
   readonly storageKey: string;
   readonly headingId: string;
   readonly title: string;
@@ -175,11 +226,11 @@ function FoldableSection(props: {
   readonly "data-thread-team-panel"?: true;
   readonly "data-thread-deliverables-panel"?: true;
 }) {
-  const { storageKey, headingId, title, agents, children, ...data } = props;
+  const { environmentId, storageKey, headingId, title, agents, children, ...data } = props;
   const [folded, setFolded] = useLocalStorage(storageKey, false, Schema.Boolean);
-  const families = new Map<ProviderDriverKind, string>();
+  const families = new Map<ProviderInstanceId, Agent>();
   for (const agent of agents) {
-    if (!families.has(agent.driver)) families.set(agent.driver, agent.name);
+    if (!families.has(agent.instanceId)) families.set(agent.instanceId, agent);
   }
   return (
     <ThreadDetailsSection headingId={headingId} title={title} showHeading={false} {...data}>
@@ -196,12 +247,13 @@ function FoldableSection(props: {
             </span>
             {folded ? (
               <span className="flex shrink-0 items-center gap-1.5">
-                {[...families].map(([driver, name]) => (
-                  <ProviderInstanceIcon
-                    key={driver}
-                    driverKind={driver}
-                    displayName={name}
-                    size="compact"
+                {[...families].map(([instanceId, agent]) => (
+                  <AgentIcon
+                    key={instanceId}
+                    environmentId={environmentId}
+                    driver={agent.driver}
+                    instanceId={instanceId}
+                    name={agent.name}
                   />
                 ))}
               </span>
@@ -247,11 +299,16 @@ export function ThreadTeamSection(props: {
 
   return (
     <FoldableSection
+      environmentId={props.environmentId}
       storageKey="vibeboss:thread-details-team-folded"
       headingId="thread-details-team-heading"
       title={gt`Team`}
       agents={groups.flatMap((group) =>
-        group.items.map((item) => ({ driver: item.subagent.driver, name: group.name })),
+        group.items.map((item) => ({
+          driver: item.subagent.driver,
+          instanceId: item.subagent.providerInstanceId,
+          name: group.name,
+        })),
       )}
       data-thread-team-panel
     >
@@ -263,7 +320,9 @@ export function ThreadTeamSection(props: {
           return (
             <div key={group.key} className="flex flex-col">
               <GroupHeading
+                environmentId={props.environmentId}
                 driver={group.driver}
+                instanceId={group.instanceId}
                 name={group.name}
                 meta={
                   running > 0
@@ -453,12 +512,15 @@ export function ThreadDeliverablesSection(props: {
             .flatMap((entry) => entry.files.map((file) => file.path)),
         );
         const leadName = gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`;
-        const leadMaker = lead ? { driver: lead.driver, name: leadName } : null;
+        const leadMaker = lead
+          ? { driver: lead.driver, instanceId: lead.instanceId, name: leadName }
+          : null;
         const groups: ReadonlyArray<Group<MadeFile>> = [
           {
             key: "lead",
             name: leadName,
             driver: lead?.driver ?? null,
+            instanceId: lead?.instanceId ?? null,
             items: filesOf(props.threadId)
               .filter((file) => !childPaths.has(file.path))
               .map((file) => ({ ...file, maker: leadMaker })),
@@ -467,13 +529,18 @@ export function ThreadDeliverablesSection(props: {
             key: group.key,
             name: group.name,
             driver: group.driver,
+            instanceId: group.instanceId,
             // Newest delegation first, so a file several of them touched keeps its latest row.
             // A member can switch agents between tasks, so each file keeps the one that made it.
             items: uniqueByPath(
               group.items.toReversed().flatMap((item) =>
                 filesOf(item.childThreadId).map((file) => ({
                   ...file,
-                  maker: { driver: item.subagent.driver, name: group.name },
+                  maker: {
+                    driver: item.subagent.driver,
+                    instanceId: item.subagent.providerInstanceId,
+                    name: group.name,
+                  },
                 })),
               ),
             ),
@@ -520,6 +587,7 @@ function DeliverableGroups(props: {
   if (groups.length === 0) return null;
   return (
     <FoldableSection
+      environmentId={props.environmentId}
       storageKey="vibeboss:thread-details-deliverables-folded"
       headingId="thread-details-deliverables-heading"
       title={gt`Deliverables`}
@@ -529,7 +597,12 @@ function DeliverableGroups(props: {
       <div className="flex flex-col">
         {groups.map((group) => (
           <div key={group.key} className="flex flex-col">
-            <GroupHeading driver={group.driver} name={group.name} />
+            <GroupHeading
+              environmentId={props.environmentId}
+              driver={group.driver}
+              instanceId={group.instanceId}
+              name={group.name}
+            />
             {group.items.map((file) => {
               const Icon = KIND_ICON[file.kind];
               return (
