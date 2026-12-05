@@ -10,6 +10,7 @@ import {
   VibeBossTodayModel,
   VibeBossTodayModelFallback,
   type VibeBossTodayRun,
+  type VibeBossTodaySnooze,
   type VibeBossTodayState,
   VibeBossTodayExtractSchedule,
   VibeBossTodayInsightSchedule,
@@ -30,12 +31,16 @@ import * as LarkAgent from "./LarkAgent.ts";
 import { fingerprint, validPosition, validWindow } from "./TodayCheckpoint.ts";
 import * as Doubao from "./TodayDoubao.ts";
 import * as Groups from "./TodayGroups.ts";
+import { attentionView, NOTIFICATION_INTERVAL_MS, snoozeUntil } from "./TodayAttention.ts";
+import { applyExternal, judgeExternal, type ReadMerged } from "./TodayEvidence.ts";
+import { shelveQuietTodos } from "./TodayShelving.ts";
 import * as MacCalendar from "./MacCalendar.ts";
 import { syncReminders, toMeetings } from "./TodayMac.ts";
 import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
 import {
   cleanTimes,
   type Correction,
+  type FactMessage,
   DEFAULT_EXTRACT_SCHEDULE,
   doubaoProviderAdded,
   extractSlot,
@@ -80,6 +85,9 @@ const Extraction = Schema.Struct({
   step: Schema.Number,
   added: Schema.Number,
   updated: Schema.Number,
+  autoDoneIds: Schema.optional(Schema.Array(Schema.String)),
+  autoDone: Schema.optional(Schema.Number),
+  shelved: Schema.optional(Schema.Number),
   gaps: Schema.Array(Schema.String),
   proof: Schema.String,
 });
@@ -87,14 +95,16 @@ type Extraction = typeof Extraction.Type;
 
 function sealExtraction(progress: Omit<Extraction, "proof">): Extraction {
   const { start, end, snapshotId, next, step, added, updated, gaps } = progress;
-  const parts = [snapshotId, start, end, next, step, added, updated, gaps];
-  return {
-    ...progress,
-    proof:
-      progress.goals === undefined && progress.excludedChatIds === undefined
-        ? fingerprint(...parts)
-        : fingerprint(...parts, progress.goals, progress.excludedChatIds),
-  };
+  const parts: unknown[] = [snapshotId, start, end, next, step, added, updated, gaps];
+  if (progress.goals !== undefined || progress.excludedChatIds !== undefined)
+    parts.push(progress.goals, progress.excludedChatIds);
+  if (
+    progress.autoDone !== undefined ||
+    progress.shelved !== undefined ||
+    progress.autoDoneIds !== undefined
+  )
+    parts.push(progress.autoDone, progress.shelved, progress.autoDoneIds);
+  return { ...progress, proof: fingerprint(...parts) };
 }
 
 function restartExtraction(
@@ -111,6 +121,9 @@ function restartExtraction(
     step: 0,
     added: 0,
     updated: 0,
+    autoDone: 0,
+    autoDoneIds: [],
+    shelved: 0,
     gaps,
   });
 }
@@ -125,6 +138,7 @@ const Store = Schema.Struct({
   ),
   lastRun: Schema.NullOr(VibeBossTodayLastRun),
   lastSuccessAt: Schema.NullOr(Schema.String),
+  lastNotificationAt: Schema.optional(Schema.String),
   extraction: Schema.optional(Extraction),
   goalsUpdatedAt: Schema.NullOr(Schema.String),
   goalsUpdatedBy: Schema.NullOr(Schema.String),
@@ -386,6 +400,83 @@ export const providerAdded = Effect.gen(function* () {
   );
 });
 
+export const getAttention = Effect.fn("Today.getAttention")(function* () {
+  const store = yield* readStore();
+  const { attentionTodos, nextSnoozeAt } = yield* attentionView(
+    store.todos,
+    new Date(),
+    store.extractSchedule?.remind !== false,
+  );
+  return { attentionTodos, nextSnoozeAt };
+});
+
+export const claimNotification = Effect.fn("Today.claimNotification")(function* () {
+  const store = yield* readStore();
+  const now = new Date();
+  if (now.getTime() - Date.parse(store.lastNotificationAt ?? "") < NOTIFICATION_INTERVAL_MS)
+    return { todo: null };
+  const day = localDate(now);
+  const claimed = new Set(
+    store.todos.filter((item) => item.remindedOn === day).map((item) => item.id),
+  );
+  const view = yield* attentionView(store.todos, now, store.extractSchedule?.remind !== false);
+  const todo = view.attentionTodos.find((item) => !claimed.has(item.todoId));
+  if (!todo) return { todo: null };
+  yield* writeStore({
+    ...store,
+    lastNotificationAt: now.toISOString(),
+    todos: store.todos.map((item) =>
+      item.id === todo.todoId ? { ...item, remindedOn: day } : item,
+    ),
+  });
+  return { todo };
+}, storeLock.withPermits(1));
+
+const changeLiveTodo = Effect.fn("Today.changeLiveTodo")(function* (
+  id: string,
+  change: (todo: VibeBossTodayTodo) => VibeBossTodayTodo,
+) {
+  const store = yield* readStore();
+  const found = store.todos.find((todo) => todo.id === id);
+  if (!found) return yield* new VibeBossError({ detail: "这条待办已经不在实时列表里" });
+  const next = change(found);
+  if (next !== found)
+    yield* writeStore({
+      ...store,
+      todos: store.todos.map((todo) => (todo.id === id ? next : todo)),
+    });
+  return {};
+}, storeLock.withPermits(1));
+
+export const undoAutoDone = (id: string) =>
+  changeLiveTodo(id, (todo) =>
+    todo.done && todo.doneBy === "auto"
+      ? {
+          ...todo,
+          done: false,
+          doneAt: undefined,
+          doneBy: undefined,
+          doneProof: undefined,
+          autoDoneOff: true,
+          statusEditedAt: nowIso(),
+        }
+      : todo,
+  );
+export const restoreShelved = (id: string) =>
+  changeLiveTodo(id, (todo) =>
+    todo.shelvedAt ? { ...todo, shelvedAt: undefined, shelfOff: true } : todo,
+  );
+export const unsnooze = (id: string) =>
+  changeLiveTodo(id, (todo) =>
+    todo.snoozedUntil ? { ...todo, snoozedUntil: undefined, snoozeMode: undefined } : todo,
+  );
+export const snooze = Effect.fn("Today.snooze")(function* (id: string, mode: VibeBossTodaySnooze) {
+  const until = snoozeUntil(mode, new Date());
+  return yield* changeLiveTodo(id, (todo) =>
+    todo.done || todo.shelvedAt ? todo : { ...todo, snoozedUntil: until, snoozeMode: mode },
+  );
+});
+
 export const getState = Effect.fn("Today.getState")(function* () {
   yield* syncMacReminders();
   const store = yield* readStore();
@@ -394,6 +485,11 @@ export const getState = Effect.fn("Today.getState")(function* () {
   const hasCustomGoals = Groups.customGoalsId(goals, DEFAULT_GOALS) !== null;
   const reading = hasCustomGoals && store.groupReading?.goalsId ? store.groupReading : null;
   const skipped = reading?.groups.filter((row) => Groups.skipped(row.kind)).length ?? 0;
+  const view = yield* attentionView(
+    store.todos,
+    new Date(),
+    store.extractSchedule?.remind !== false,
+  );
   return {
     model: store.model ?? null,
     modelFallback: store.modelFallback ?? null,
@@ -401,14 +497,15 @@ export const getState = Effect.fn("Today.getState")(function* () {
     groupSummary: reading
       ? { read: reading.groups.length - skipped, skipped, updatedAt: reading.updatedAt }
       : null,
-    todos: store.todos,
+    todos: view.todos,
+    attentionTodos: view.attentionTodos,
     projects: store.projects,
     goals,
     goalsUpdatedAt: store.goalsUpdatedAt,
     goalsUpdatedBy: store.goalsUpdatedBy,
     running,
     lastRun: store.lastRun,
-    schedule: store.extractSchedule ?? DEFAULT_EXTRACT_SCHEDULE,
+    schedule: { ...DEFAULT_EXTRACT_SCHEDULE, ...store.extractSchedule },
     agent: { added: yield* providerAdded, installed: LarkAgent.installed(), signedIn },
     reminders: remindersStatus,
   } satisfies VibeBossTodayState;
@@ -442,8 +539,24 @@ export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayU
       ...(patch.done === undefined
         ? {}
         : patch.done
-          ? { done: true, doneAt: nowIso() }
-          : { done: false, doneAt: undefined }),
+          ? {
+              done: true,
+              doneAt: nowIso(),
+              statusEditedAt: nowIso(),
+              doneBy: undefined,
+              doneProof: undefined,
+              shelvedAt: undefined,
+              snoozedUntil: undefined,
+              snoozeMode: undefined,
+            }
+          : {
+              done: false,
+              doneAt: undefined,
+              doneBy: undefined,
+              doneProof: undefined,
+              statusEditedAt: nowIso(),
+              ...(todo.doneBy === "auto" ? { autoDoneOff: true } : {}),
+            }),
     };
     const learnsProject = project !== undefined && project !== todo.project && todo.chat !== "";
     const correction: Correction | null =
@@ -585,7 +698,7 @@ export const fetchFacts = Effect.fn("Today.fetchFacts")(function* (
   });
 });
 
-const runExtraction = Effect.fn("Today.runExtraction")(function* () {
+const runExtraction = Effect.fn("Today.runExtraction")(function* (readMerged: ReadMerged) {
   const paths = yield* files;
   const path = yield* Path.Path;
   const store = yield* readStore();
@@ -642,8 +755,16 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   let excludedChatIds = savedScope;
   if (!pending) excludedChatIds = yield* prepareGroups(facts, goals, paths.work, model, true);
   else if (!matching) excludedChatIds = facts.gaps.length ? [] : refetchScope;
-  const humans = humanMessages(Groups.filterFacts(facts, excludedChatIds)).toSorted((a, b) =>
-    a.at.localeCompare(b.at),
+  const filtered = humanMessages(Groups.filterFacts(facts, excludedChatIds));
+  // Older fetches encoded an unidentified sender as false. Only a positive self match survives recovery.
+  const humans = (
+    matching && facts.selfIdentityKnown === undefined
+      ? filtered.map((m) => (m.fromSelf === false ? { ...m, fromSelf: undefined } : m))
+      : filtered
+  ).toSorted((a, b) =>
+    pending && facts.selfIdentityKnown === undefined
+      ? a.at.localeCompare(b.at)
+      : Date.parse(a.at) - Date.parse(b.at),
   );
   const anchor = { start: facts.start!, end: facts.end!, snapshotId: fingerprint(facts) };
   let progress: Extraction;
@@ -666,7 +787,9 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   const clock = new Date(progress.end);
   while (progress.next < humans.length) {
     const snapshot = yield* readStore();
-    const candidates = followupCandidates(snapshot.todos, clock.getTime(), Date.now());
+    const through = Date.now();
+    const candidatesFor = (batch: readonly FactMessage[]) =>
+      followupCandidates(snapshot.todos, clock.getTime(), through, batch);
     const step = progress.step + 1;
     running = { phase: "judging", startedAt: running?.startedAt ?? nowIso(), step };
     const judged = yield* Doubao.askBatch({
@@ -679,7 +802,7 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
       prompt: (messages) =>
         judgePrompt({
           facts: { messages, gaps: [] },
-          candidates,
+          candidates: candidatesFor(messages),
           goals,
           projects: snapshot.projects,
           projectRules: snapshot.projectRules,
@@ -687,6 +810,7 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
           today: localDate(clock),
         }),
     });
+    const candidates = candidatesFor(judged.batch);
     const drafts = parseReply(judged.text);
     if (drafts === null)
       return yield* new VibeBossError({ detail: "Doubao Work 的回复里没有待办清单" });
@@ -699,6 +823,7 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
         todos: latest.todos,
         projectRules: latest.projectRules,
         now: nowIso(),
+        autoDone: latest.extractSchedule?.autoDone !== false,
         newId: () => NodeCrypto.randomUUID(),
       });
       const projects = [
@@ -707,8 +832,15 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
           ...result.todos.slice(0, result.added).map((todo) => todo.project),
         ]),
       ];
+      const changed = new Set([...(before.autoDoneIds ?? []), ...result.autoDoneIds]);
+      const autoDoneIds = result.todos
+        .filter((t) => t.doneBy === "auto" && changed.has(t.id))
+        .map((t) => t.id);
       progress = sealExtraction({
         ...before,
+        autoDoneIds,
+        autoDone: autoDoneIds.length,
+        shelved: 0,
         next: before.next + judged.batch.length,
         step,
         added: before.added + result.added,
@@ -718,23 +850,56 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
     });
   }
   const completed = progress;
-  yield* modifyStore((latest) => ({
-    ...latest,
-    extraction: undefined,
-    lastSuccessAt: new Date(completed.end).toISOString(),
-    lastRun: {
-      at: nowIso(),
-      messages: completed.next,
-      added: completed.added,
-      updated: completed.updated,
-      gaps: completed.gaps,
-      error: null,
-    },
-  }));
+  const snapshot = yield* readStore();
+  const matches =
+    snapshot.extractSchedule?.autoDone === false
+      ? null
+      : yield* judgeExternal(
+          snapshot.todos,
+          snapshot.lastSuccessAt ?? completed.start,
+          completed.end,
+          paths.work,
+          model,
+          readMerged,
+        );
+  yield* modifyStore((latest) => {
+    const at = nowIso();
+    const autoDoneIds = new Set(completed.autoDoneIds);
+    const todos = latest.todos.map((todo) => {
+      const next =
+        latest.extractSchedule?.autoDone === false
+          ? todo
+          : applyExternal(todo, matches?.get(todo.id), at);
+      if (next !== todo) autoDoneIds.add(todo.id);
+      return next;
+    });
+    const final =
+      latest.extractSchedule?.shelf === false
+        ? { todos, shelved: 0 }
+        : shelveQuietTodos(todos, facts, excludedChatIds, completed.end);
+    return {
+      ...latest,
+      todos: final.todos,
+      extraction: undefined,
+      lastSuccessAt: new Date(completed.end).toISOString(),
+      lastRun: {
+        at,
+        messages: completed.next,
+        added: completed.added,
+        updated: completed.updated,
+        autoDone: todos.filter((t) => t.doneBy === "auto" && autoDoneIds.has(t.id)).length,
+        shelved: final.shelved,
+        gaps: completed.gaps,
+        error: null,
+      },
+    };
+  });
 });
 
-export const extract = Effect.fn("Today.extract")(function* () {
-  yield* runExtraction().pipe(
+export const extract = Effect.fn("Today.extract")(function* (
+  readMerged: ReadMerged = () => Effect.succeed([]),
+) {
+  yield* runExtraction(readMerged).pipe(
     Effect.catchCause((cause) =>
       Effect.gen(function* () {
         const reason = cause.reasons.find((item) => item._tag === "Fail");
@@ -749,6 +914,8 @@ export const extract = Effect.fn("Today.extract")(function* () {
             messages: store.extraction?.next ?? 0,
             added: store.extraction?.added ?? 0,
             updated: store.extraction?.updated ?? 0,
+            autoDone: store.extraction?.autoDone ?? 0,
+            shelved: store.extraction?.shelved ?? 0,
             gaps: store.extraction?.gaps ?? [],
             error: detail,
           },
@@ -761,7 +928,7 @@ export const extract = Effect.fn("Today.extract")(function* () {
 });
 
 /** Starts an extraction in the background; fails when one is running or the agent is signed out. */
-export const startExtract = Effect.fn("Today.startExtract")(function* () {
+export const startExtract = Effect.fn("Today.startExtract")(function* (readMerged: ReadMerged) {
   if (running !== null) return yield* getState();
   if (!(yield* providerAdded)) {
     return yield* new VibeBossError({ detail: "先在「智能体提供方」里添加 Doubao Work" });
@@ -777,7 +944,7 @@ export const startExtract = Effect.fn("Today.startExtract")(function* () {
   const context = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
   >();
-  yield* extract().pipe(Effect.provideContext(context), Effect.forkDetach);
+  yield* extract(readMerged).pipe(Effect.provideContext(context), Effect.forkDetach);
   return yield* getState();
 });
 
@@ -786,7 +953,16 @@ export const setExtractSchedule = Effect.fn("Today.setExtractSchedule")(function
 ) {
   const times = cleanTimes(schedule.times);
   if (times === null) return yield* new VibeBossError({ detail: "至少留一个时间" });
-  yield* modifyStore((store) => ({ ...store, extractSchedule: { ...schedule, times } }));
+  yield* modifyStore((store) => ({
+    ...store,
+    extractSchedule: {
+      ...schedule,
+      times,
+      autoDone: schedule.autoDone ?? store.extractSchedule?.autoDone ?? true,
+      shelf: schedule.shelf ?? store.extractSchedule?.shelf ?? true,
+      remind: schedule.remind ?? store.extractSchedule?.remind ?? true,
+    },
+  }));
   return yield* getState();
 });
 

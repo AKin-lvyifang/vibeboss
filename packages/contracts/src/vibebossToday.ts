@@ -22,6 +22,57 @@ export const VibeBossTodayMessage = Schema.Struct({
 });
 export type VibeBossTodayMessage = typeof VibeBossTodayMessage.Type;
 
+export const VibeBossTodayDoneProof = Schema.Struct({
+  kind: Schema.Literals(["lark", "calendar", "pr"]),
+  label: Schema.Literals(["selfReply", "confirmed", "meetingEnded", "prMerged"]),
+  source: Schema.String,
+  who: Schema.String,
+  quote: Schema.String,
+  at: Schema.String,
+  link: Schema.optional(Schema.String),
+  start: Schema.optional(Schema.String),
+});
+export type VibeBossTodayDoneProof = typeof VibeBossTodayDoneProof.Type;
+
+export const VibeBossTodaySnooze = Schema.Literals(["later", "tomorrow"]);
+export type VibeBossTodaySnooze = typeof VibeBossTodaySnooze.Type;
+export const VibeBossTodayAttentionReason = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("overdue"), days: Schema.Number }),
+  Schema.Struct({ kind: Schema.Literal("dueToday"), time: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("awaitingReply"),
+    who: Schema.String,
+    count: Schema.Number,
+    since: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("dueThisWeek"),
+    date: Schema.String,
+    quietDays: Schema.Number,
+  }),
+]);
+export type VibeBossTodayAttentionReason = typeof VibeBossTodayAttentionReason.Type;
+export const VibeBossTodayAttentionTodo = Schema.Struct({
+  todoId: Schema.String,
+  title: Schema.String,
+  project: Schema.String,
+  reasons: Schema.Array(VibeBossTodayAttentionReason),
+  snooze: VibeBossTodaySnooze,
+});
+export type VibeBossTodayAttentionTodo = typeof VibeBossTodayAttentionTodo.Type;
+export const VibeBossTodayAttention = Schema.Struct({
+  nextSnoozeAt: Schema.NullOr(Schema.String),
+  attentionTodos: Schema.Array(VibeBossTodayAttentionTodo),
+});
+export const VibeBossTodayNotification = Schema.Struct({
+  todo: Schema.NullOr(VibeBossTodayAttentionTodo),
+});
+export const VibeBossTodayTodoId = Schema.Struct({ id: Schema.String });
+export const VibeBossTodaySnoozeInput = Schema.Struct({
+  id: Schema.String,
+  snooze: VibeBossTodaySnooze,
+});
+
 export const VibeBossTodayTodo = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
@@ -34,6 +85,19 @@ export const VibeBossTodayTodo = Schema.Struct({
   createdAt: Schema.String,
   newsAt: Schema.optional(Schema.String),
   doneAt: Schema.optional(Schema.String),
+  statusEditedAt: Schema.optional(Schema.String),
+  doneBy: Schema.optional(Schema.Literal("auto")),
+  doneProof: Schema.optional(VibeBossTodayDoneProof),
+  autoDoneOff: Schema.optional(Schema.Boolean),
+  shelvedAt: Schema.optional(Schema.String),
+  shelfOff: Schema.optional(Schema.Boolean),
+  snoozedUntil: Schema.optional(Schema.String),
+  snoozeMode: Schema.optional(VibeBossTodaySnooze),
+  remindedOn: Schema.optional(Schema.String),
+  chatId: Schema.optional(Schema.String),
+  directChat: Schema.optional(Schema.Boolean),
+  replyRequests: Schema.optional(Schema.Array(VibeBossTodayMessage)),
+  lastReplyAt: Schema.optional(Schema.String),
   source: Schema.Literals(["lark", "reminders", "manual"]),
   /** The Mac reminder behind a "reminders" to-do; completing one completes the other. */
   reminderId: Schema.optional(Schema.String),
@@ -76,6 +140,8 @@ export const VibeBossTodayLastRun = Schema.Struct({
   at: Schema.String,
   added: Schema.Number,
   updated: Schema.optional(Schema.Number),
+  autoDone: Schema.optional(Schema.Number),
+  shelved: Schema.optional(Schema.Number),
   messages: Schema.Number,
   /** Chats or searches the fetch could not read, e.g. a group that blocks copying. */
   gaps: Schema.Array(Schema.String),
@@ -96,6 +162,9 @@ export type VibeBossTodayAgent = typeof VibeBossTodayAgent.Type;
 export const VibeBossTodayExtractSchedule = Schema.Struct({
   enabled: Schema.Boolean,
   times: Schema.Array(Schema.String),
+  autoDone: Schema.optional(Schema.Boolean),
+  shelf: Schema.optional(Schema.Boolean),
+  remind: Schema.optional(Schema.Boolean),
   days: Schema.Literals(["workdays", "daily"]),
 });
 export type VibeBossTodayExtractSchedule = typeof VibeBossTodayExtractSchedule.Type;
@@ -144,6 +213,7 @@ export const VibeBossTodayState = Schema.Struct({
   model: Schema.NullOr(VibeBossTodayModel),
   modelFallback: Schema.NullOr(VibeBossTodayModelFallback),
   hasCustomGoals: Schema.Boolean,
+  attentionTodos: Schema.optional(Schema.Array(VibeBossTodayAttentionTodo)),
   groupSummary: Schema.NullOr(VibeBossTodayGroupSummary),
   todos: Schema.Array(VibeBossTodayTodo),
   projects: Schema.Array(Schema.String),

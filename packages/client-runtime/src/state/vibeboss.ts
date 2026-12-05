@@ -189,6 +189,31 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:personal-memory-run",
       tag: WS_METHODS.vibebossPersonalMemoryRun,
     }),
+    todayAttention: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today-getAttention",
+      tag: WS_METHODS.vibebossTodayGetAttention,
+      staleTimeMs: 0,
+    }),
+    claimTodayNotification: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-claimNotification",
+      tag: WS_METHODS.vibebossTodayClaimNotification,
+    }),
+    undoTodayAutoDone: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-undoAutoDone",
+      tag: WS_METHODS.vibebossTodayUndoAutoDone,
+    }),
+    restoreTodayShelved: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-restoreShelved",
+      tag: WS_METHODS.vibebossTodayRestoreShelved,
+    }),
+    snoozeTodayTodo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-snooze",
+      tag: WS_METHODS.vibebossTodaySnooze,
+    }),
+    unsnoozeTodayTodo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-unsnooze",
+      tag: WS_METHODS.vibebossTodayUnsnooze,
+    }),
     today: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:today",
       tag: WS_METHODS.vibebossTodayGetState,

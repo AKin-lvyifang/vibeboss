@@ -23431,5 +23431,171 @@
   "e8e589e38f263767": "Ältere Einträge laden",
   "ff8188e4994c4e22": "Älteste aufbewahrte Version",
   "c1e265bef677c477": "Das wurde woanders geändert. Der Unterschied ist aktualisiert; prüfe ihn und stelle erneut wieder her.",
-  "c38ffcb1abd8f23b": "Nicht wiederhergestellt"
+  "c38ffcb1abd8f23b": "Nicht wiederhergestellt",
+  "5790e92d47208b33": "To-dos",
+  "280365d7f1f2d966": "Done",
+  "d4942a9d8fe6ba94": "No reminders",
+  "37d310fd58a867f8": "Do now",
+  "1a496bfbd0efc3fb": "Mark finished ones done",
+  "57b4907631b42810": "You can undo a wrong one",
+  "b441ca9320b7e2ed": "Shelve quiet ones",
+  "14ec059f6cfe98c6": "Normal to-dos with no new message and no deadline for 7 days",
+  "583c4c7cec00b83f": "Remind me of important ones",
+  "fef2c69796f9ff09": "Up to 7 at a time, notified when you have no meeting",
+  "b48fff89e2c2a8b6": "Also, when extracting",
+  "712fc477d130b512": ["Remind later: ", ["title"]],
+  "da86d7c72d9bb527": ["Remind tomorrow: ", ["title"]],
+  "c9debc56f4908fc8": "Back in your to-dos. This one won't be completed automatically again.",
+  "44e76ceb8403f08f": "Back in your to-dos",
+  "51fd3a9fbab74445": "Shelved",
+  "0d5a91d865baf16d": [["count"], " completed automatically"],
+  "5e1047d5aab5a559": ["Quiet for ", ["days"], " days"],
+  "6dd2651e076f6acd": "Do now",
+  "81f5ca76a0b28720": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": completed",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "automatically, shelved",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    ", added",
+    " ",
+    {
+      "t": "b",
+      "i": 6,
+      "c": {
+        "i": 7,
+        "v": "v"
+      }
+    }
+  ],
+  "10255a955aad800e": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": completed",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "automatically, added",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    }
+  ],
+  "827e4665e6a8f2e8": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": shelved",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ", added",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    }
+  ],
+  "79f08d3f9d9f5985": "Put back",
+  "418f81a2dcd9babc": "You replied",
+  "27c8d97d8f534236": "They confirmed",
+  "da8e011cfe197ae9": "Meeting ended",
+  "e21caba3fba3711b": "PR merged",
+  "cd33df1e72a7f15c": "Completed automatically",
+  "8b442d47680a5d31": ["Completed automatically · ", ["time"]],
+  "dd50c153276edd06": ["Shelved · quiet for ", ["days"], " days"],
+  "e56a954fb5ee3e3c": [
+    "Nothing has come up about this for ",
+    ["days"],
+    " days and it has no deadline. A new message puts it back automatically."
+  ],
+  "c0f3abd59277516f": "Undo, not done yet",
+  "79000c2f6299b158": "Put back in to-dos",
+  "d196bbded33998b4": "Mark done",
+  "181cef02747ba4ca": "Remind me now",
+  "60cc32e87b00b800": "How we know",
+  "9896f1cb326bc328": "Why now",
+  "9925ab5ee797b6ff": "Past its deadline",
+  "5c4a264ef298cd95": [
+    "Overdue by ",
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "898ad247d3f33489": ["Due today at ", ["time"]],
+  "0aa9b143da8ff068": [["who"], " asked ", ["count"], " times"],
+  "d1df2bb852c35e44": [["who"], " is waiting"],
+  "14cb833f599f8732": ["Due ", ["day"], ", quiet for ", ["days"], " days"],
+  "a08c522e799831a9": "The deadline has just passed",
+  "e973fc6e34233258": ["Past its deadline by ", ["days"], " days"],
+  "4aa77148a682b4fb": [["who"], " asked at ", ["since"], " and you have not replied"],
+  "2c65c36729628614": ["Due ", ["day"], ", with nothing new for ", ["days"], " days"],
+  "c4f34012cb174757": ", ",
+  "cceca93f4e32e49d": "Remind me later",
+  "6f0ee0247ad7520a": "Remind me tomorrow",
+  "07ca13cf439ff3c7": ["Back at ", ["time"]],
+  "591b2c42390a8b7e": "Back tomorrow",
+  "41236b6ff80a16cd": "Review",
+  "2da892f86de70ed5": "Undo",
+  "992ab9ba8994afff": [
+    ["who"],
+    " has asked ",
+    ["count"],
+    " times since ",
+    ["since"],
+    ", and you have not replied"
+  ]
 }

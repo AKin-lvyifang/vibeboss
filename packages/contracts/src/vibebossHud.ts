@@ -1,3 +1,4 @@
+import { VibeBossTodaySnooze } from "./vibebossToday.ts";
 import * as Schema from "effect/Schema";
 
 /**
@@ -70,7 +71,27 @@ export const VibeBossHudSnapshot = Schema.Struct({
       ),
     }),
   ),
+  todos: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        todoId: HudText,
+        environmentId: HudText,
+        title: HudText,
+        reason: HudText,
+        snooze: VibeBossTodaySnooze,
+        snoozeLabel: HudText,
+      }),
+    ),
+  ),
+  todoNotice: Schema.optional(
+    Schema.Struct({ environmentId: HudText, todoId: HudText, at: HudText }),
+  ),
   labels: Schema.Struct({
+    todos: Schema.optional(HudText),
+    todoDone: Schema.optional(HudText),
+    noTodos: Schema.optional(HudText),
+    /** The right ear while a reminder peeks: "现在该做". */
+    todoNow: Schema.optional(HudText),
     threads: HudText,
     usage: HudText,
     approve: HudText,
@@ -84,12 +105,24 @@ export const VibeBossHudSnapshot = Schema.Struct({
 });
 export type VibeBossHudSnapshot = typeof VibeBossHudSnapshot.Type;
 
-export const VibeBossHudAction = Schema.Struct({
-  type: Schema.Literals(["approve", "decline", "answer", "open", "clear-done", "refresh-usage"]),
+const threadActionFields = {
   environmentId: Schema.optional(HudText),
   threadId: Schema.optional(HudText),
   requestId: Schema.optional(HudText),
   questionId: Schema.optional(HudText),
   value: Schema.optional(HudText),
-});
+};
+const todoActionFields = { ...threadActionFields, environmentId: HudText, todoId: HudText };
+export const VibeBossHudAction = Schema.Union([
+  Schema.Struct({
+    ...threadActionFields,
+    type: Schema.Literals(["approve", "decline", "answer", "open", "clear-done", "refresh-usage"]),
+  }),
+  Schema.Struct({ ...todoActionFields, type: Schema.Literals(["todo-done", "todo-open"]) }),
+  Schema.Struct({
+    ...todoActionFields,
+    type: Schema.Literal("todo-snooze"),
+    snooze: VibeBossTodaySnooze,
+  }),
+]);
 export type VibeBossHudAction = typeof VibeBossHudAction.Type;

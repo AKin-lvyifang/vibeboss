@@ -194,4 +194,42 @@ describe("buildHudSnapshot", () => {
   it("says nothing when every thread is idle", () => {
     expect(snapshot([thread("quiet")]).collapsed).toBeNull();
   });
+
+  it("lists the do-now to-dos with their reasons and snooze button", () => {
+    const result = snapshot([], {
+      now: new Date("2026-12-07T10:15:00"),
+      todos: {
+        environmentId: "env",
+        items: [
+          {
+            todoId: "a",
+            title: "回复酒店行程",
+            project: "商服",
+            reasons: [
+              { kind: "overdue", days: 3 },
+              { kind: "awaitingReply", who: "施雨纯", count: 1, since: "" },
+            ],
+            snooze: "tomorrow",
+          },
+        ],
+      },
+      todoNotice: { environmentId: "env", todoId: "a", at: "2026-12-07T10:15:00.000Z" },
+    });
+    expect(result.todos).toEqual([
+      {
+        todoId: "a",
+        environmentId: "env",
+        title: "回复酒店行程",
+        reason: "Overdue by 3 days, 施雨纯 is waiting",
+        snooze: "tomorrow",
+        snoozeLabel: "Remind me tomorrow",
+      },
+    ]);
+    expect(result.todoNotice?.todoId).toBe("a");
+    expect(result.labels.noTodos).toBe("No reminders");
+  });
+
+  it("sends no to-dos when there is no list", () => {
+    expect(snapshot([]).todos).toEqual([]);
+  });
 });

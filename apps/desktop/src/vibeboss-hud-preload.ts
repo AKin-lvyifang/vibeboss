@@ -5,6 +5,7 @@ import { ipcRenderer } from "electron";
 
 import { VIBEBOSS_HUD_WINDOW_CHANNEL } from "./ipc/channels.ts";
 import { HUD_ICONS, HUD_PROVIDER_ICONS } from "./vibeboss/hudIcons.ts";
+import { freshNotice, type HudTab, hudTodoKey, tabOnOpen } from "./vibeboss/hudTodos.ts";
 
 interface HudLayout {
   readonly notchWidth: number;
@@ -22,8 +23,11 @@ const MAX_INLINE_OPTIONS = 3;
 
 let state: HudState | null = null;
 let open = false;
-let tab: "threads" | "usage" = "threads";
+let tab: HudTab = "threads";
 let peekKey: string | null = null;
+let peekTodo: string | null = null;
+// Undefined until the first snapshot, which only records the latest reminder.
+let knownNotice: string | null | undefined;
 let peekTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 let knownDone: ReadonlySet<string> | null = null;
@@ -208,13 +212,55 @@ function usagePanel(snapshot: VibeBossHudSnapshot) {
   return fragment;
 }
 
+type HudTodo = NonNullable<VibeBossHudSnapshot["todos"]>[number];
+
+function todoRow(todo: HudTodo, snapshot: VibeBossHudSnapshot) {
+  const ref = { environmentId: todo.environmentId, todoId: todo.todoId };
+  const element = h(
+    "div",
+    "row",
+    icon(HUD_ICONS.flag, "warn"),
+    h(
+      "div",
+      "grow",
+      h("div", "line title", todo.title),
+      todo.reason ? h("div", "sub", todo.reason) : null,
+    ),
+    button(todo.snoozeLabel, "pill", () =>
+      act({ type: "todo-snooze", ...ref, snooze: todo.snooze }),
+    ),
+    button(snapshot.labels.todoDone ?? "", "pill primary", () =>
+      act({ type: "todo-done", ...ref }),
+    ),
+  );
+  element.addEventListener("click", () => {
+    act({ type: "todo-open", ...ref });
+    open = false;
+    peekTodo = null;
+    render();
+  });
+  return element;
+}
+
+function todosPanel(snapshot: VibeBossHudSnapshot) {
+  const fragment = document.createDocumentFragment();
+  for (const todo of snapshot.todos ?? []) fragment.append(todoRow(todo, snapshot));
+  if (!fragment.hasChildNodes()) {
+    fragment.append(h("div", "empty", snapshot.labels.noTodos ?? ""));
+  }
+  return fragment;
+}
+
 function tabs(snapshot: VibeBossHudSnapshot) {
-  const tabButton = (id: typeof tab, label: string) =>
+  const tabButton = (id: HudTab, label: string) =>
     button(label, tab === id ? "on" : "", () => {
       tab = id;
       if (id === "usage") act({ type: "refresh-usage" });
       render();
     });
+  const todoCount = snapshot.todos?.length ?? 0;
+  const todoTab = snapshot.labels.todos ? tabButton("todos", snapshot.labels.todos) : null;
+  if (todoTab && todoCount > 0) todoTab.append(h("span", "count", String(todoCount)));
   return h(
     "div",
     "tabs",
@@ -222,6 +268,7 @@ function tabs(snapshot: VibeBossHudSnapshot) {
       "span",
       "seg",
       tabButton("threads", snapshot.labels.threads),
+      todoTab,
       tabButton("usage", snapshot.labels.usage),
     ),
   );
@@ -330,6 +377,11 @@ function render() {
       : snapshot.groups
           .find((group) => group.kind === "done")
           ?.rows.find((row) => row.key === peekKey);
+  const peekTodoRow =
+    peekTodo === null || !snapshot.enabled || snapshot.doNotDisturb
+      ? undefined
+      : snapshot.todos?.find((todo) => hudTodoKey(todo) === peekTodo);
+  const todoCount = snapshot.enabled ? (snapshot.todos?.length ?? 0) : 0;
   let stage = root.querySelector<HTMLElement>(".stage");
   if (!stage) {
     stage = h("div", "stage");
@@ -350,10 +402,23 @@ function render() {
   if (snapshot.enabled && snapshot.doNotDisturb) {
     left.append(avatar(snapshot, false) ?? "");
     right.append(icon(HUD_ICONS.moon, "dim"));
+  } else if (peekTodoRow && !showOpen) {
+    // A reminder: the ear only says it is time; the row below names the to-do.
+    left.append(avatar(snapshot, true) ?? "");
+    right.append(h("b", "warn", snapshot.labels.todoNow ?? ""));
   } else if (peekRow && !showOpen) {
     // The row below already names the thread; repeating it here pushed the bar off-centre.
     left.append(avatar(snapshot, false) ?? "");
     right.append(h("span", "ok", snapshot.labels.finished));
+  } else if (todoCount > 0) {
+    // With reminders waiting, the status moves beside the avatar and the right ear counts them.
+    const urgent = !showOpen && (collapsed?.tone === "attention" || collapsed?.tone === "error");
+    left.append(avatar(snapshot, urgent) ?? "");
+    if (collapsed) {
+      const tone = collapsed.tone === "error" ? "err" : collapsed.tone === "working" ? "" : "warn";
+      left.append(h("b", tone, collapsed.text));
+    }
+    right.append(icon(HUD_ICONS.flag, "warn"), h("b", "warn", String(todoCount)));
   } else if (collapsed) {
     const urgent = !showOpen && (collapsed.tone === "attention" || collapsed.tone === "error");
     left.append(avatar(snapshot, urgent) ?? "");
@@ -362,13 +427,22 @@ function render() {
   }
   let panel: HTMLElement | null = null;
   if (showOpen) {
+    if (tab === "todos" && !snapshot.labels.todos) tab = "threads";
     panel = h("div", "panel", tabs(snapshot));
-    panel.append(tab === "usage" ? usagePanel(snapshot) : threadsPanel(snapshot));
+    panel.append(
+      tab === "usage"
+        ? usagePanel(snapshot)
+        : tab === "todos"
+          ? todosPanel(snapshot)
+          : threadsPanel(snapshot),
+    );
+  } else if (peekTodoRow) {
+    panel = h("div", "panel peek", todoRow(peekTodoRow, snapshot));
   } else if (peekRow) {
     panel = h("div", "panel peek", rowElement(peekRow, "done", snapshot));
   }
   // Snapshots arrive while the panel is open; only a change of view fades its content.
-  const mode = showOpen ? tab : peekRow ? "peek" : "closed";
+  const mode = showOpen ? tab : peekTodoRow ? "peek-todo" : peekRow ? "peek" : "closed";
   const changed = mode !== lastMode;
   lastMode = mode;
   // Hide a completion immediately when do not disturb is enabled, even if it is fading out.
@@ -428,14 +502,26 @@ function receive(next: HudState) {
       .flatMap((group) => group.rows)
       .map((row) => row.key),
   );
+  const notice = freshNotice(next.snapshot, knownNotice);
+  knownNotice = notice.key;
   if (next.snapshot.doNotDisturb) {
     clearTimeout(peekTimer);
     peekKey = null;
+    peekTodo = null;
+  } else if (notice.peek !== null && !open) {
+    peekTodo = notice.peek;
+    peekKey = null;
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => {
+      peekTodo = null;
+      render();
+    }, PEEK_MS);
   } else if (knownDone && !open) {
     // The first snapshot only records what was already finished; later arrivals peek.
     const fresh = [...done].find((key) => !knownDone?.has(key));
     if (fresh) {
       peekKey = fresh;
+      peekTodo = null;
       clearTimeout(peekTimer);
       peekTimer = setTimeout(() => {
         peekKey = null;
@@ -457,6 +543,8 @@ function setMouseInside(inside: boolean) {
   if (inside) {
     if (!open) {
       open = true;
+      tab = tabOnOpen(tab, peekTodo !== null, !!state?.snapshot.labels.todos);
+      peekTodo = null;
       render();
     }
   } else {

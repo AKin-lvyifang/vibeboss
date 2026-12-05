@@ -33,6 +33,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .seg { display: inline-flex; background: var(--line); border-radius: 14px; padding: 2px; }
 .seg button { padding: 2px 14px; border-radius: 12px; color: var(--muted); }
 .seg button.on { background: rgb(255 255 255 / 18%); color: #fff; }
+.seg .count { margin-left: 5px; color: var(--warn); font-variant-numeric: tabular-nums; }
+.empty { padding: 18px 8px; color: var(--muted); text-align: center; }
 .group { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 2px; color: var(--muted); }
 .account { display: inline-flex; align-items: center; gap: 8px; color: #fff; font-weight: 500; }
 .row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; }

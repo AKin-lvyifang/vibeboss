@@ -143,6 +143,8 @@ it("retains confirmed rows from partial pages and flags a search that returned o
     at_me: ok({ messages: [mention], has_more: true }),
     p2p: ok({ message_ids: ["om_private"], note: "failed to fetch message details" }),
   });
+  expect(facts.selfIdentityKnown).toBe(false);
+  expect(facts.messages.every((message) => message.fromSelf === undefined)).toBe(true);
   expect(facts.gaps.map((g) => g.scope)).toEqual(["chat", "at_me", "p2p"]);
   expect(facts.messages.find((m) => m.id === "om_mention")).toMatchObject({
     pinned: true,

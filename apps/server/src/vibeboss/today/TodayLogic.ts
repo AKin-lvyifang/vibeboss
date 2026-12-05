@@ -3,6 +3,7 @@
 // facts, copies facts onto the to-do, and merges without duplicates or overwriting user edits.
 // @effect-diagnostics globalDate:off - local-time formatting for lark-cli, which wants the machine's offset.
 import type {
+  VibeBossTodayDoneProof,
   VibeBossTodayExtractSchedule,
   VibeBossTodayMessage,
   VibeBossTodayTodoPatch,
@@ -10,6 +11,7 @@ import type {
   VibeBossTodayTodo,
 } from "@t3tools/contracts";
 
+import { lastMessageTime } from "./TodayShelving.ts";
 import * as Schema from "effect/Schema";
 
 const FactMessage = Schema.Struct({
@@ -43,6 +45,7 @@ export const LegacyFacts = Schema.Struct({
 });
 export const Facts = Schema.Struct({
   ...LegacyFacts.fields,
+  selfIdentityKnown: Schema.optional(Schema.Boolean),
   chats: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -144,7 +147,12 @@ export function followupCandidates(
   todos: readonly VibeBossTodayTodo[],
   nowMs: number,
   throughMs = nowMs,
+  batch: readonly FactMessage[] = [],
 ) {
+  const ids = new Set(batch.map((m) => m.chatId));
+  const names = new Set(batch.map((m) => m.chat).filter(Boolean));
+  const relevant = (todo: VibeBossTodayTodo) =>
+    todo.chatId ? ids.has(todo.chatId) : names.has(todo.chat);
   const cutoff = nowMs - 7 * 86_400_000;
   return todos
     .filter((todo) => {
@@ -153,7 +161,11 @@ export function followupCandidates(
       const completed = Date.parse(todo.doneAt ?? "");
       return completed >= cutoff && completed <= throughMs;
     })
-    .toSorted((a, b) => Date.parse(b.doneAt ?? b.createdAt) - Date.parse(a.doneAt ?? a.createdAt))
+    .toSorted(
+      (a, b) =>
+        Number(relevant(b)) - Number(relevant(a)) ||
+        Date.parse(b.doneAt ?? b.createdAt) - Date.parse(a.doneAt ?? a.createdAt),
+    )
     .slice(0, 80)
     .map((todo, i) => ({ alias: `T${i + 1}`, todo }));
 }
@@ -191,7 +203,9 @@ export function judgePrompt(input: {
       ({ alias, todo }) =>
         `[${alias}] ${todo.title}（${todo.project}·${todo.done ? "已完成" : todo.tier === "lo" ? "不用做" : "未完成"}）`,
     ),
-    "新消息属于已有待办、且还需要用户动手时，必须填写 todo，值为对应别名；新待办省略 todo；同一件事只出一次。只是收尾（好的、谢谢、已解决）就跳过。所有草稿必须有标题。",
+    "新消息属于已有待办、且还需要用户动手时，必须填写 todo，值为对应别名；新待办省略 todo；同一件事如先办完又有新要求，按发生时间分别输出完成记录和新要求，不能合并消息编号。普通待办草稿必须有标题。",
+    '已有待办确已全部办完时只输出 {"finished":true,"todo":"T1","messageId":"证明办完的消息编号","finishKind":"selfReply 或 confirmed"}。selfReply 只认标记（本人）的原话中已给出结论或已交付；confirmed 只认对方明确确认交付物已收到或问题已解决。单说收到、好的、谢谢、承诺稍后发，均跳过。不可把其他人的结论算作本人回复。',
+    '另在相关草稿中用 requestIds 引用明确催本人回答的消息，replyId 引用本人已回答该追问的消息；普通聊天、回执不算。若仅解除等待而没有新任务，用 {"waitingOnly":true,"todo":"T1","messageId":"本人回复编号","replyId":"本人回复编号"}，不重开待办。',
     "【消息】按会话列出，每行是 [消息编号] 时间 发送人：内容。",
     lines,
     "",
@@ -200,12 +214,18 @@ export function judgePrompt(input: {
     `[{"todo":"${input.candidates[0]?.alias ?? "T1"}","messageId":"上面出现过的消息编号，选最能代表这件事的一条","relatedMessageIds":["同一件事的其他消息编号"],"title":"一句话动作，20 字内","project":"项目名","tier":"hi|mid|lo","due":{"date":"YYYY-MM-DD","time":"HH:MM 或 null"} 或 null,"people":["和这件事有关的人，只写名字"],"why":"为什么是这个轻重，一句话","background":"来龙去脉，2 到 3 句","asks":["要用户做的具体事"],"waiting":"谁在等、什么时候要"}]`,
     "```",
     "todo 只在属于已有待办时填，值只写别名本身（如 T1）；新待办不要这个字段。",
-    "tier：hi＝重要（要用户亲自推进、给结论，或有人在等他），mid＝普通（要做但常规），lo＝不用做（只是知会）。同一件事只出一条。没有待办就输出 []。",
+    "tier：hi＝重要（要用户亲自推进、给结论，或有人在等他），mid＝普通（要做但常规），lo＝不用做（只是知会）。没有待办或可核实的进展就输出 []。",
   ].join("\n");
 }
 
 export interface Draft {
   readonly todo?: unknown;
+  readonly finished?: unknown;
+  readonly evidence?: unknown;
+  readonly finishKind?: unknown;
+  readonly requestIds?: unknown;
+  readonly replyId?: unknown;
+  readonly waitingOnly?: unknown;
   readonly messageId?: unknown;
   readonly relatedMessageIds?: unknown;
   readonly title?: unknown;
@@ -259,6 +279,80 @@ const toMessage = (fact: FactMessage): VibeBossTodayMessage => ({
   link: fact.link,
 });
 
+const messageText = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ text: Schema.String })),
+);
+function isAcknowledgement(raw: string) {
+  const decoded = raw.trimStart().startsWith("{") ? messageText(raw) : null;
+  const text = decoded?._tag === "Some" ? decoded.value.text.trim() : raw.trim();
+  const phrases = text
+    .split(/[。.!！~～,，、]+/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return phrases.every((phrase) =>
+    /^(?:好[的嘞]?|收到了?|已收悉|明白了?|谢谢|感谢|ok(?:ay)?|got it|thanks)$/iu.test(phrase),
+  );
+}
+
+function waitingEvidence(
+  draft: Draft,
+  facts: ReadonlyMap<string, FactMessage>,
+  primary: FactMessage,
+  todo?: VibeBossTodayTodo,
+) {
+  const related = (fact?: FactMessage) =>
+    fact &&
+    Number.isFinite(Date.parse(fact.at)) &&
+    (fact.id === primary.id || (!!primary.chatId && primary.chatId === fact.chatId));
+  const reply = facts.get(str(draft.replyId));
+  const lastReplyAt =
+    reply &&
+    related(reply) &&
+    reply.fromSelf === true &&
+    !isAcknowledgement(reply.text) &&
+    !(Date.parse(todo?.lastReplyAt ?? "") >= Date.parse(reply.at))
+      ? reply.at
+      : todo?.lastReplyAt;
+  const asks = strings(draft.requestIds, 20)
+    .map((id) => facts.get(id))
+    .filter(
+      (m): m is FactMessage =>
+        !!m && !!related(m) && m.fromSelf === false && !isAcknowledgement(m.text),
+    );
+  if (!asks.length && lastReplyAt === todo?.lastReplyAt) return {};
+  const requests = new Map((todo?.replyRequests ?? []).map((m) => [m.id, m]));
+  for (const m of asks) requests.set(m.id, toMessage(m));
+  return {
+    lastReplyAt,
+    replyRequests: [...requests.values()]
+      .filter((m) => !lastReplyAt || Date.parse(m.at) > Date.parse(lastReplyAt))
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
+  };
+}
+
+export function canAutoComplete(todo: VibeBossTodayTodo) {
+  return !todo.done && !todo.autoDoneOff && todo.tier !== "lo" && eligibleSource(todo);
+}
+
+export function completeWithProof(
+  todo: VibeBossTodayTodo,
+  proof: VibeBossTodayDoneProof,
+  now: string,
+): VibeBossTodayTodo {
+  return {
+    ...todo,
+    done: true,
+    doneAt: now,
+    doneBy: "auto",
+    doneProof: proof,
+    shelvedAt: undefined,
+    newsAt: undefined,
+    snoozedUntil: undefined,
+    snoozeMode: undefined,
+    replyRequests: undefined,
+  };
+}
+
 /**
  * Turns the agent's drafts into to-dos. A draft citing a message the fetch did not return is
  * dropped, so every id, sender, time and link comes from the facts.
@@ -271,6 +365,7 @@ export function applyTodoDrafts(input: {
   readonly projectRules: Readonly<Record<string, string>>;
   readonly now: string;
   readonly newId: () => string;
+  readonly autoDone?: boolean;
 }) {
   const byId = new Map(humanMessages(input.facts).map((message) => [message.id, message]));
   const taken = knownMessageIds([
@@ -288,11 +383,79 @@ export function applyTodoDrafts(input: {
   const aliases = new Map(input.candidates.map(({ alias, todo }) => [alias, todo]));
   const added = new Map<string, VibeBossTodayTodo>();
   const updated = new Set<string>();
-  for (const draft of input.drafts) {
+  const autoDoneIds = new Set<string>();
+  const timeOf = (draft: Draft) => Date.parse(byId.get(str(draft?.messageId))?.at ?? "") || 0;
+  const drafts = input.drafts.toSorted(
+    (a, b) => timeOf(a) - timeOf(b) || Number(b?.finished === true) - Number(a?.finished === true),
+  );
+  for (const draft of drafts) {
     if (!draft || typeof draft !== "object") continue;
     const primary = byId.get(str(draft.messageId));
     const title = str(draft.title, 60);
-    if (!primary || !title) continue;
+    if (!primary) continue;
+    if ((draft.finished !== undefined && draft.finished !== false) || draft.waitingOnly === true) {
+      const before = aliases.get(str(draft.todo));
+      const target = before && latest.get(before.id);
+      if (!target || !eligibleSource(target) || !Number.isFinite(Date.parse(primary.at))) continue;
+      const owner = owners.get(primary.id);
+      if (owner !== undefined && owner !== target.id) continue;
+      const waiting = waitingEvidence(draft, byId, primary, target);
+      if (draft.waitingOnly === true && draft.finished === undefined) {
+        if (Object.keys(waiting).length) {
+          latest.set(target.id, {
+            ...target,
+            ...waiting,
+            ...(target.shelvedAt ? { shelvedAt: undefined, newsAt: input.now } : {}),
+          });
+          updated.add(target.id);
+        }
+        continue;
+      }
+      if (
+        draft.finished !== true ||
+        target.done ||
+        target.tier === "lo" ||
+        before?.statusEditedAt !== target.statusEditedAt ||
+        Date.parse(target.statusEditedAt ?? "") >= Date.parse(primary.at) ||
+        before?.title !== target.title ||
+        (target.source === "manual" && Date.parse(target.createdAt) > Date.parse(primary.at)) ||
+        Date.parse(primary.at) < lastMessageTime(target) ||
+        isAcknowledgement(primary.text)
+      )
+        continue;
+      const label = draft.finishKind;
+      if (
+        !(label === "selfReply" && primary.fromSelf === true) &&
+        !(label === "confirmed" && primary.fromSelf === false)
+      )
+        continue;
+      const message = toMessage(primary);
+      const proof: VibeBossTodayDoneProof = {
+        kind: "lark",
+        label,
+        source: primary.chat,
+        who: message.sender,
+        quote: primary.text,
+        at: primary.at,
+        ...(primary.link ? { link: primary.link } : {}),
+      };
+      const withMessage = {
+        ...target,
+        ...waiting,
+        messages: owner === target.id ? target.messages : [...target.messages, message],
+      };
+      if (input.autoDone !== false && !target.autoDoneOff) {
+        latest.set(target.id, completeWithProof(withMessage, proof, input.now));
+        autoDoneIds.add(target.id);
+      } else if (owner !== target.id) {
+        latest.set(target.id, { ...withMessage, shelvedAt: undefined, newsAt: input.now });
+        updated.add(target.id);
+      }
+      taken.add(primary.id);
+      owners.set(primary.id, target.id);
+      continue;
+    }
+    if (!title) continue;
     const fresh = taken.has(primary.id) ? [] : [primary];
     const cited = new Set([primary.id]);
     if (Array.isArray(draft.relatedMessageIds)) {
@@ -308,7 +471,15 @@ export function applyTodoDrafts(input: {
       }
     }
     const main = fresh[0];
-    if (!main) continue;
+    if (!main) {
+      const snapshot = aliases.get(str(draft.todo));
+      const target = snapshot && latest.get(snapshot.id);
+      if (target && eligibleSource(target) && owners.get(primary.id) === target.id) {
+        const waiting = waitingEvidence(draft, byId, primary, target);
+        if (Object.keys(waiting).length) latest.set(target.id, { ...target, ...waiting });
+      }
+      continue;
+    }
     fresh.forEach((message) => taken.add(message.id));
     const messages = fresh.map(toMessage);
     const snapshot = aliases.get(str(draft.todo).match(/^T\d+/)?.[0] ?? "");
@@ -322,14 +493,20 @@ export function applyTodoDrafts(input: {
       const before = snapshot ?? input.candidates.find(({ todo }) => todo.id === target.id)?.todo;
       const keepDone =
         target.done &&
-        (!before?.done ||
-          target.doneAt !== before.doneAt ||
-          Date.parse(target.doneAt ?? "") >= Date.parse(input.facts.end ?? ""));
+        (target.doneBy === "auto" && target.doneProof
+          ? Math.max(...fresh.map((m) => Date.parse(m.at))) < Date.parse(target.doneProof.at)
+          : !before?.done ||
+            target.doneAt !== before.doneAt ||
+            Date.parse(target.doneAt ?? "") >= Date.parse(input.facts.end ?? ""));
       const destination = added.has(target.id) ? added : latest;
       destination.set(target.id, {
         ...target,
+        ...waitingEvidence(draft, byId, primary, target),
         ...(keepDone ? {} : { newsAt: input.now }),
-        ...(target.done && !keepDone ? { done: false, doneAt: undefined } : {}),
+        ...(target.shelvedAt && !keepDone ? { shelvedAt: undefined } : {}),
+        ...(target.done && !keepDone
+          ? { done: false, doneAt: undefined, doneBy: undefined, doneProof: undefined }
+          : {}),
         messages: [
           ...new Map([...target.messages, ...messages].map((m) => [m.id, m])).values(),
         ].sort((a, b) => a.at.localeCompare(b.at)),
@@ -356,11 +533,15 @@ export function applyTodoDrafts(input: {
       asks: strings(draft.asks, 6),
       waiting: str(draft.waiting, 200),
       chat: main.chat,
+      ...(main.chatId ? { chatId: main.chatId } : {}),
+      ...(main.p2p || main.chatType === "p2p" ? { directChat: true } : {}),
+      ...waitingEvidence(draft, byId, primary),
       messages: messages.sort((a, b) => a.at.localeCompare(b.at)),
     });
   }
   return {
     todos: [...added.values(), ...latest.values()],
+    autoDoneIds: [...autoDoneIds],
     added: added.size,
     updated: updated.size,
   };
@@ -387,6 +568,9 @@ const HOUR = 3_600_000;
 
 export const DEFAULT_EXTRACT_SCHEDULE: VibeBossTodayExtractSchedule = {
   enabled: true,
+  autoDone: true,
+  shelf: true,
+  remind: true,
   times: ["08:30"],
   days: "daily",
 };

@@ -72,6 +72,10 @@ import {
   VibeBossTodayLoginStartInput,
   VibeBossTodayMeetings,
   VibeBossTodayMeetingsInput,
+  VibeBossTodayAttention,
+  VibeBossTodayNotification,
+  VibeBossTodayTodoId,
+  VibeBossTodaySnoozeInput,
   VibeBossTodayArchive,
   VibeBossTodayArchiveInput,
   VibeBossTodayModels,
@@ -658,6 +662,12 @@ export const WS_METHODS = {
   vibebossTodayListModels: "vibeboss.today.listModels",
   vibebossTodaySetModel: "vibeboss.today.setModel",
   vibebossTodayGetGroupReading: "vibeboss.today.getGroupReading",
+  vibebossTodayGetAttention: "vibeboss.today.getAttention",
+  vibebossTodayClaimNotification: "vibeboss.today.claimNotification",
+  vibebossTodayUndoAutoDone: "vibeboss.today.undoAutoDone",
+  vibebossTodayRestoreShelved: "vibeboss.today.restoreShelved",
+  vibebossTodaySnooze: "vibeboss.today.snooze",
+  vibebossTodayUnsnooze: "vibeboss.today.unsnooze",
   vibebossTodayGetState: "vibeboss.today.getState",
   vibebossTodayUpdate: "vibeboss.today.update",
   vibebossTodaySaveGoals: "vibeboss.today.saveGoals",
@@ -2285,6 +2295,36 @@ const WsVibeBossTodayGetGroupReadingRpc = Rpc.make(WS_METHODS.vibebossTodayGetGr
   success: VibeBossTodayGroupReading,
   error: todayError,
 });
+const WsVibeBossTodayGetAttentionRpc = Rpc.make(WS_METHODS.vibebossTodayGetAttention, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayAttention,
+  error: todayError,
+});
+const WsVibeBossTodayClaimNotificationRpc = Rpc.make(WS_METHODS.vibebossTodayClaimNotification, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayNotification,
+  error: todayError,
+});
+const WsVibeBossTodayUndoAutoDoneRpc = Rpc.make(WS_METHODS.vibebossTodayUndoAutoDone, {
+  payload: VibeBossTodayTodoId,
+  success: Schema.Struct({}),
+  error: todayError,
+});
+const WsVibeBossTodayRestoreShelvedRpc = Rpc.make(WS_METHODS.vibebossTodayRestoreShelved, {
+  payload: VibeBossTodayTodoId,
+  success: Schema.Struct({}),
+  error: todayError,
+});
+const WsVibeBossTodaySnoozeRpc = Rpc.make(WS_METHODS.vibebossTodaySnooze, {
+  payload: VibeBossTodaySnoozeInput,
+  success: Schema.Struct({}),
+  error: todayError,
+});
+const WsVibeBossTodayUnsnoozeRpc = Rpc.make(WS_METHODS.vibebossTodayUnsnooze, {
+  payload: VibeBossTodayTodoId,
+  success: Schema.Struct({}),
+  error: todayError,
+});
 const WsVibeBossTodayGetStateRpc = Rpc.make(WS_METHODS.vibebossTodayGetState, {
   payload: Schema.Struct({}),
   success: VibeBossTodayState,
@@ -3331,6 +3371,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayListModelsRpc,
   WsVibeBossTodaySetModelRpc,
   WsVibeBossTodayGetGroupReadingRpc,
+  WsVibeBossTodayGetAttentionRpc,
+  WsVibeBossTodayClaimNotificationRpc,
+  WsVibeBossTodayUndoAutoDoneRpc,
+  WsVibeBossTodayRestoreShelvedRpc,
+  WsVibeBossTodaySnoozeRpc,
+  WsVibeBossTodayUnsnoozeRpc,
   WsVibeBossTodayGetStateRpc,
   WsVibeBossTodayUpdateRpc,
   WsVibeBossTodaySaveGoalsRpc,

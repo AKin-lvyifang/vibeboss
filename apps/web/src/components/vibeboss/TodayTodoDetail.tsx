@@ -1,29 +1,65 @@
 import type {
+  VibeBossTodayAttentionTodo,
+  VibeBossTodayDoneProof,
+  VibeBossTodaySnooze,
   VibeBossTodayTier,
   VibeBossTodayTodo,
   VibeBossTodayTodoPatch,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import {
+  ArchiveIcon,
   BookmarkIcon,
+  CalendarCheckIcon,
   CalendarIcon,
+  CheckIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
+  ClockIcon,
   ExternalLinkIcon,
   FlagIcon,
   FolderIcon,
+  MessageSquareIcon,
   MinusIcon,
+  CheckCheckIcon,
+  Undo2Icon,
   UsersIcon,
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
 
+import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Calendar } from "../ui/calendar";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { quietDays, reasonDetail, snoozedTag, snoozeLabel } from "./todayAttention";
+import { todayStamp } from "./todayTime";
 import { DEFAULT_DUE_TIME, dueLabel, isoDate, parseDate } from "./todayWeek";
+
+/** The short label for what proved a to-do done: "你已回复", "PR 已合并". */
+export function proofLabel(label: VibeBossTodayDoneProof["label"], resolve: MessageResolver) {
+  switch (label) {
+    case "selfReply":
+      return resolve(msg("You replied"));
+    case "confirmed":
+      return resolve(msg("They confirmed"));
+    case "meetingEnded":
+      return resolve(msg("Meeting ended"));
+    case "prMerged":
+      return resolve(msg("PR merged"));
+  }
+}
+
+export const PROOF_ICONS = {
+  lark: MessageSquareIcon,
+  calendar: CalendarCheckIcon,
+  pr: PullRequestGlyph.merged,
+} as const;
 
 export function useWeekdays(): ReadonlyArray<string> {
   const gt = useGT();
@@ -36,11 +72,61 @@ export function TodayTodoDetail(props: {
   readonly now: Date;
   /** Archived to-dos are kept for looking back and can't be changed. */
   readonly readOnly: boolean;
+  /** Set while the to-do is in "do now"; the panel then says why. */
+  readonly attention?: VibeBossTodayAttentionTodo | null;
   readonly onPatch: (patch: VibeBossTodayTodoPatch) => void;
+  /** The tracking actions; without them (e.g. from insights) the panel only edits. */
+  readonly actions?: {
+    readonly onToggleDone: () => void;
+    readonly onUndoAuto: () => void;
+    readonly onRestore: () => void;
+    readonly onSnooze: (mode: VibeBossTodaySnooze) => void;
+    readonly onUnsnooze: () => void;
+  };
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const { todo, onPatch } = props;
+  const resolve = useMessages();
+  const { todo, onPatch, actions } = props;
+  const attention = props.attention ?? null;
+  const proof = todo.done && todo.doneBy === "auto" ? (todo.doneProof ?? null) : null;
+  const shelved = !todo.done && todo.shelvedAt !== undefined;
+  const snoozed = snoozedTag(todo, props.now, resolve);
+  const quiet = quietDays(todo, props.now);
+  const ProofIcon = proof === null ? null : PROOF_ICONS[proof.kind];
+  const footer =
+    props.readOnly || actions === undefined ? null : proof !== null ? (
+      <Button variant="outline" size="sm" onClick={actions.onUndoAuto}>
+        <Undo2Icon />
+        <T>Undo, not done yet</T>
+      </Button>
+    ) : shelved ? (
+      <>
+        <Button size="sm" onClick={actions.onRestore}>
+          <Undo2Icon />
+          <T>Put back in to-dos</T>
+        </Button>
+        <Button variant="outline" size="sm" onClick={actions.onToggleDone}>
+          <T>Mark done</T>
+        </Button>
+      </>
+    ) : !todo.done && (attention !== null || snoozed !== null) ? (
+      <>
+        <Button size="sm" onClick={actions.onToggleDone}>
+          <CheckIcon />
+          <T>Mark done</T>
+        </Button>
+        {attention !== null ? (
+          <Button variant="outline" size="sm" onClick={() => actions.onSnooze(attention.snooze)}>
+            {snoozeLabel(attention.snooze, resolve)}
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" onClick={actions.onUnsnooze}>
+            <T>Remind me now</T>
+          </Button>
+        )}
+      </>
+    ) : null;
   const [showMessages, setShowMessages] = useState(false);
   const tiers: ReadonlyArray<[VibeBossTodayTier, string, React.ReactNode]> = [
     ["hi", gt`Important`, <FlagIcon key="hi" />],
@@ -56,6 +142,82 @@ export function TodayTodoDetail(props: {
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {proof !== null && ProofIcon !== null ? (
+          <div className="mb-5 flex flex-col gap-3 text-sm">
+            <div>
+              <Badge size="lg" variant="success">
+                <CheckCheckIcon />
+                {todo.doneAt === undefined
+                  ? gt`Completed automatically`
+                  : gt`Completed automatically · ${{ time: todayStamp(todo.doneAt) }}`}
+              </Badge>
+            </div>
+            <div>
+              <h3 className="mb-1.5 text-muted-foreground text-xs">
+                <T>How we know</T>
+              </h3>
+              <div className="rounded-lg border bg-card px-3 py-2.5">
+                <div className="mb-1 flex items-center gap-1.5 text-muted-foreground text-xs">
+                  <ProofIcon className="size-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {proof.at === "" ? proof.source : `${proof.source} · ${todayStamp(proof.at)}`}
+                  </span>
+                  {proof.link !== undefined && proof.link !== "" ? (
+                    <a
+                      href={proof.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex shrink-0 items-center gap-1 hover:text-foreground"
+                    >
+                      <ExternalLinkIcon className="size-3" />
+                      <T>Open</T>
+                    </a>
+                  ) : null}
+                </div>
+                <div className="border-l-2 py-0.5 pl-2.5">
+                  <div className="text-muted-foreground text-xs">
+                    {proof.who !== "" ? proof.who : proofLabel(proof.label, resolve)}
+                  </div>
+                  <p className="whitespace-pre-wrap break-words">{proof.quote}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {shelved ? (
+          <div className="mb-5 flex flex-col gap-3 text-sm">
+            <div>
+              <Badge size="lg" variant="secondary">
+                <ArchiveIcon />
+                {gt`Shelved · quiet for ${{ days: quiet }} days`}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground">
+              {gt`Nothing has come up about this for ${{ days: quiet }} days and it has no deadline. A new message puts it back automatically.`}
+            </p>
+          </div>
+        ) : null}
+        {!todo.done && snoozed !== null ? (
+          <div className="mb-3">
+            <Badge size="lg" variant="secondary">
+              <ClockIcon />
+              {snoozed}
+            </Badge>
+          </div>
+        ) : null}
+        {!todo.done && attention !== null ? (
+          <div className="mb-5 text-sm">
+            <h3 className="mb-1.5 text-muted-foreground text-xs">
+              <T>Why now</T>
+            </h3>
+            {attention.reasons.map((reason) => (
+              <div key={reason.kind} className="flex items-center gap-2 py-1">
+                <CircleAlertIcon className="size-3.5 shrink-0 text-warning" />
+                <span>{reasonDetail(reason, props.now, resolve)}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <fieldset disabled={props.readOnly} className="min-w-0">
           <dl className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-3 text-sm">
             <dt className="text-muted-foreground">
@@ -177,6 +339,7 @@ export function TodayTodoDetail(props: {
           </div>
         ) : null}
       </div>
+      {footer !== null ? <div className="flex gap-2 border-t px-4 py-3">{footer}</div> : null}
     </aside>
   );
 }

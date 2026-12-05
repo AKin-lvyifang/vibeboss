@@ -1,0 +1,219 @@
+import type {
+  VibeBossTodayAttentionTodo,
+  VibeBossTodayMeeting,
+  VibeBossTodayTodo,
+} from "@t3tools/contracts";
+import { mFallback } from "gt-react";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  freeToRemind,
+  mayClaimReminder,
+  pinnedTodos,
+  quietDays,
+  reasonsLine,
+  reasonShort,
+  snoozedTag,
+} from "./todayAttention";
+import { weekStart, weekView } from "./todayWeek";
+
+const todo = (patch: Partial<VibeBossTodayTodo>): VibeBossTodayTodo => ({
+  id: "t",
+  title: "t",
+  project: "工作",
+  tier: "hi",
+  due: null,
+  people: [],
+  done: false,
+  createdAt: "2026-12-01T09:00:00",
+  source: "lark",
+  why: "",
+  background: "",
+  asks: [],
+  waiting: "",
+  chat: "",
+  messages: [],
+  ...patch,
+});
+
+const attention = (todoId: string): VibeBossTodayAttentionTodo => ({
+  todoId,
+  title: todoId,
+  project: "工作",
+  reasons: [{ kind: "overdue", days: 3 }],
+  snooze: "tomorrow",
+});
+
+const meeting = (start: string, end: string, allDay = false): VibeBossTodayMeeting => ({
+  id: start,
+  title: "会",
+  start,
+  end,
+  allDay,
+  location: "",
+  calendar: "",
+  notes: "",
+  joinUrl: "",
+  attendees: 2,
+  people: [],
+  organizer: "",
+  canceled: false,
+  myStatus: "accepted",
+  tier: "mid",
+});
+
+describe("pinnedTodos", () => {
+  it("keeps the server's order and drops done, shelved, missing and repeated to-dos", () => {
+    const todos = [
+      todo({ id: "a" }),
+      todo({ id: "b", done: true }),
+      todo({ id: "c", shelvedAt: "2026-12-06T08:00:00" }),
+      todo({ id: "d" }),
+    ];
+    const pinned = pinnedTodos(
+      [
+        attention("d"),
+        attention("b"),
+        attention("c"),
+        attention("gone"),
+        attention("a"),
+        attention("d"),
+      ],
+      todos,
+    );
+    expect(pinned.map((entry) => entry.todo.id)).toEqual(["d", "a"]);
+  });
+
+  it("leaves the groups without the pinned to-dos, so counts add up", () => {
+    const now = new Date("2026-12-07T10:15:00");
+    const todos = [
+      todo({ id: "a" }),
+      todo({ id: "b" }),
+      todo({ id: "c", shelvedAt: "2026-12-06T08:00:00" }),
+    ];
+    const pinned = new Set(pinnedTodos([attention("a")], todos).map((entry) => entry.todo.id));
+    const view = weekView(
+      todos.filter((item) => !pinned.has(item.id)),
+      [],
+      weekStart(now, 0),
+      now,
+    );
+    expect(view.groups.flatMap((group) => group.todos).map((item) => item.id)).toEqual(["b"]);
+    expect(view.shelved.map((item) => item.id)).toEqual(["c"]);
+    const open = todos.filter((item) => !item.done && item.shelvedAt === undefined).length;
+    expect(pinned.size + view.groups.flatMap((group) => group.todos).length).toBe(open);
+  });
+});
+
+describe("weekView", () => {
+  it("lists auto-completed to-dos first among the done ones", () => {
+    const now = new Date("2026-12-07T10:15:00");
+    const view = weekView(
+      [
+        todo({ id: "manual", done: true, doneAt: "2026-12-07T09:00:00" }),
+        todo({ id: "auto", done: true, doneAt: "2026-12-07T08:00:00", doneBy: "auto" }),
+      ],
+      [],
+      weekStart(now, 0),
+      now,
+    );
+    expect(view.done.map((item) => item.id)).toEqual(["auto", "manual"]);
+  });
+});
+
+describe("freeToRemind", () => {
+  const now = new Date("2026-12-07T10:15:00");
+
+  it("waits without calendar access", () => {
+    expect(freeToRemind(null, now)).toBe(false);
+    expect(freeToRemind({ status: "denied", connected: false, meetings: [] }, now)).toBe(false);
+  });
+
+  it("stays quiet during a meeting and just before the next one", () => {
+    const ok = (meetings: Array<VibeBossTodayMeeting>) =>
+      freeToRemind({ status: "ok", connected: true, meetings }, now);
+    expect(ok([])).toBe(true);
+    expect(ok([meeting("2026-12-07T10:00:00", "2026-12-07T10:30:00")])).toBe(false);
+    expect(ok([meeting("2026-12-07T10:25:00", "2026-12-07T11:00:00")])).toBe(false);
+    expect(ok([meeting("2026-12-07T10:30:00", "2026-12-07T11:00:00")])).toBe(true);
+    expect(ok([meeting("2026-12-07T09:00:00", "2026-12-07T10:00:00")])).toBe(true);
+    expect(ok([meeting("2026-12-07T00:00:00", "2026-12-08T00:00:00", true)])).toBe(true);
+    expect(
+      ok([{ ...meeting("2026-12-07T10:00:00", "2026-12-07T10:30:00"), myStatus: "declined" }]),
+    ).toBe(true);
+  });
+});
+
+describe("mayClaimReminder", () => {
+  it("needs a way to show the reminder and no do-not-disturb", () => {
+    expect(mayClaimReminder({ doNotDisturb: false, canNotify: true, canPeek: false })).toBe(true);
+    expect(mayClaimReminder({ doNotDisturb: false, canNotify: false, canPeek: true })).toBe(true);
+    expect(mayClaimReminder({ doNotDisturb: false, canNotify: false, canPeek: false })).toBe(false);
+    expect(mayClaimReminder({ doNotDisturb: true, canNotify: true, canPeek: true })).toBe(false);
+  });
+});
+
+describe("reason copy", () => {
+  const now = new Date("2026-12-07T10:15:00");
+
+  it("says each reason in a few words", () => {
+    expect(reasonShort({ kind: "overdue", days: 3 }, now, mFallback)).toBe("Overdue by 3 days");
+    expect(reasonShort({ kind: "overdue", days: 0 }, now, mFallback)).toBe("Past its deadline");
+    expect(reasonShort({ kind: "dueToday", time: "13:00" }, now, mFallback)).toBe(
+      "Due today at 13:00",
+    );
+    expect(
+      reasonShort({ kind: "awaitingReply", who: "齐冰洁", count: 2, since: "" }, now, mFallback),
+    ).toBe("齐冰洁 asked 2 times");
+    expect(
+      reasonShort({ kind: "dueThisWeek", date: "2026-12-11", quietDays: 3 }, now, mFallback),
+    ).toBe("Due Fri, quiet for 3 days");
+    expect(
+      reasonsLine(
+        {
+          reasons: [
+            { kind: "overdue", days: 3 },
+            { kind: "awaitingReply", who: "施雨纯", count: 1, since: "" },
+          ],
+        },
+        now,
+        mFallback,
+      ),
+    ).toBe("Overdue by 3 days, 施雨纯 is waiting");
+  });
+
+  it("marks a snoozed row until it comes back", () => {
+    expect(
+      snoozedTag(
+        { snoozedUntil: "2026-12-07T14:00:00", snoozeMode: "later", done: false },
+        now,
+        mFallback,
+      ),
+    ).toBe("Back at 14:00");
+    expect(
+      snoozedTag(
+        { snoozedUntil: "2026-12-08T09:00:00", snoozeMode: "tomorrow", done: false },
+        now,
+        mFallback,
+      ),
+    ).toBe("Back tomorrow");
+    expect(
+      snoozedTag(
+        { snoozedUntil: "2026-12-07T09:00:00", snoozeMode: "later", done: false },
+        now,
+        mFallback,
+      ),
+    ).toBeNull();
+  });
+
+  it("counts quiet days from the latest message", () => {
+    const shelved = todo({
+      createdAt: "2026-11-20T09:00:00",
+      shelvedAt: "2026-12-07T08:00:00",
+      messages: [
+        { id: "m", chat: "群", sender: "x", at: "2026-11-28T09:00:00", text: "", link: "" },
+      ],
+    });
+    expect(quietDays(shelved, new Date("2026-12-07T10:15:00"))).toBe(9);
+  });
+});

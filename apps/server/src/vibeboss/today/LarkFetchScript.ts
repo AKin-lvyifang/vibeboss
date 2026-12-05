@@ -95,6 +95,7 @@ def compact(m, chat=None):
     text = m.get("content") or ""
     if not isinstance(text, str):
         text = json.dumps(text, ensure_ascii=False)
+    sender_ids = [v for k in ("id", "open_id", "sender_id") if isinstance(v := s.get(k), str) and v.startswith("ou_")]
     return {
         "id": m.get("message_id"),
         "chatId": m.get("chat_id") or (chat or {}).get("id"),
@@ -102,7 +103,7 @@ def compact(m, chat=None):
         "chatType": m.get("chat_type") or (chat or {}).get("mode") or "",
         "sender": s.get("name") or "",
         "senderType": s.get("sender_type") or "",
-        "fromSelf": bool(SELF_ID and SELF_ID in (s.get("id"), s.get("open_id"), s.get("sender_id"))),
+        **({"fromSelf": SELF_ID in sender_ids} if SELF_ID and sender_ids else {}),
         "at": m.get("create_time") or "",
         "text": text[:TEXT_MAX],
         "link": m.get("message_app_link") or "",
@@ -155,6 +156,6 @@ for scope, extra in (("at_me", ["--is-at-me"]), ("p2p", ["--chat-type", "p2p"]))
 
 rows = sorted(messages.values(), key=lambda r: r["at"])
 with open(os.path.join(HERE, "facts.json"), "w", encoding="utf-8") as f:
-    json.dump({"start": START, "end": END, "chats": chats, "messages": rows, "gaps": gaps}, f, ensure_ascii=False)
+    json.dump({"start": START, "end": END, "chats": chats, "messages": rows, "gaps": gaps, "selfIdentityKnown": bool(SELF_ID)}, f, ensure_ascii=False)
 print(f"VIBEBOSS_FETCH_DONE messages={len(rows)} chats={len(chats)} gaps={len(gaps)}")
 `;

@@ -1,7 +1,13 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
-import type { VibeBossHudRow, VibeBossHudSnapshot } from "@t3tools/contracts";
+import type {
+  VibeBossHudRow,
+  VibeBossHudSnapshot,
+  VibeBossTodayAttentionTodo,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
+
+import { reasonsLine, snoozeLabel } from "./components/vibeboss/todayAttention";
 
 import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import type { MessageResolver } from "./i18n/messages";
@@ -52,6 +58,18 @@ export interface HudSnapshotInput {
   readonly watchedThreadKey: string | null;
   readonly dismissedDoneKeys: ReadonlySet<string>;
   readonly usage: ReadonlyArray<HudUsageAccount>;
+  /** The "do now" list, the same one Today pins and notifications draw from. */
+  readonly todos?: {
+    readonly environmentId: string;
+    readonly items: ReadonlyArray<VibeBossTodayAttentionTodo>;
+  } | null;
+  /** The reminder this window just claimed; the HUD peeks at it once. */
+  readonly todoNotice?: {
+    readonly environmentId: string;
+    readonly todoId: string;
+    readonly at: string;
+  } | null;
+  readonly now?: Date;
   readonly appearance: {
     readonly enabled: boolean;
     readonly doNotDisturb: boolean;
@@ -230,12 +248,26 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
     collapsed = { tone: "working", text: resolve(msg`${{ count: workingCount }} at work`) };
   }
 
+  const now = input.now ?? new Date();
+  const todos = input.todos
+    ? input.todos.items.map((todo) => ({
+        todoId: todo.todoId,
+        environmentId: input.todos?.environmentId ?? "",
+        title: clip(todo.title),
+        reason: clip(reasonsLine(todo, now, resolve)),
+        snooze: todo.snooze,
+        snoozeLabel: snoozeLabel(todo.snooze, resolve),
+      }))
+    : [];
+
   return {
     enabled: appearance.enabled,
     doNotDisturb: appearance.doNotDisturb,
     avatar: appearance.avatar,
     avatarShape: appearance.avatarShape,
     collapsed,
+    todos,
+    ...(input.todoNotice ? { todoNotice: input.todoNotice } : {}),
     groups: [
       {
         kind: "attention",
@@ -267,6 +299,10 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       })),
     })),
     labels: {
+      todos: resolve(msg`To-dos`),
+      todoDone: resolve(msg({ context: "button, marks a to-do done" })`Done`),
+      noTodos: resolve(msg`No reminders`),
+      todoNow: resolve(msg`Do now`),
       threads: resolve(msg`Threads`),
       usage: resolve(msg`Quota left`),
       approve: resolve(msg`Approve`),

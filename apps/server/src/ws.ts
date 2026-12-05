@@ -150,6 +150,7 @@ import * as VibeBossMemoryTidy from "./vibeboss/ProjectMemoryTidy.ts";
 import * as VibeBossPersonalMemory from "./vibeboss/PersonalMemory.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
 import * as VibeBossLarkAgent from "./vibeboss/today/LarkAgent.ts";
+import { mergedReader as todayMergedReader } from "./vibeboss/today/TodayEvidence.ts";
 import * as VibeBossToday from "./vibeboss/today/Today.ts";
 import * as VibeBossTodayInsight from "./vibeboss/today/TodayInsight.ts";
 import { memoryModelAsk } from "./vibeboss/ProjectMemoryTidyWorker.ts";
@@ -788,7 +789,7 @@ const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation);
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Near 200 methods that
 // crosses TypeScript's instantiation limit and the layer's requirements degrade to
-// `any`, so the handlers are registered as two disjoint, smaller groups.
+// `any`, so the handlers are registered as disjoint, smaller groups.
 type ServerWsRpc = RpcGroup.Rpcs<typeof ServerWsRpcGroup>;
 const SPLIT_WS_RPC_PREFIXES = [
   "server",
@@ -804,10 +805,15 @@ type SplitWsRpc = Extract<
 >;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+type VibeBossWsRpc = Extract<ServerWsRpc, { readonly _tag: `vibeboss.${string}` }>;
+const isVibeBossWsRpc = (rpc: ServerWsRpc): rpc is VibeBossWsRpc =>
+  rpc._tag.startsWith("vibeboss.");
+type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc | VibeBossWsRpc>;
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc =>
+  !isSplitWsRpc(rpc) && !isVibeBossWsRpc(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
+const VibeBossWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isVibeBossWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 function toAuthAccessStreamEvent(
   change: Exclude<
@@ -2995,6 +3001,18 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossToday.setModel(input.model)),
         [WS_METHODS.vibebossTodayGetGroupReading]: () =>
           withVibeBossServices(VibeBossToday.getGroupReading()),
+        [WS_METHODS.vibebossTodayGetAttention]: () =>
+          withVibeBossServices(VibeBossToday.getAttention()),
+        [WS_METHODS.vibebossTodayClaimNotification]: () =>
+          withVibeBossServices(VibeBossToday.claimNotification()),
+        [WS_METHODS.vibebossTodayUndoAutoDone]: (input) =>
+          withVibeBossServices(VibeBossToday.undoAutoDone(input.id)),
+        [WS_METHODS.vibebossTodayRestoreShelved]: (input) =>
+          withVibeBossServices(VibeBossToday.restoreShelved(input.id)),
+        [WS_METHODS.vibebossTodaySnooze]: (input) =>
+          withVibeBossServices(VibeBossToday.snooze(input.id, input.snooze)),
+        [WS_METHODS.vibebossTodayUnsnooze]: (input) =>
+          withVibeBossServices(VibeBossToday.unsnooze(input.id)),
         [WS_METHODS.vibebossTodayGetState]: () =>
           withVibeBossServices(
             VibeBossToday.touch().pipe(Effect.andThen(VibeBossToday.getState())),
@@ -3003,7 +3021,8 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossToday.update(input)),
         [WS_METHODS.vibebossTodaySaveGoals]: (input) =>
           withVibeBossServices(VibeBossToday.saveGoals(input.goals, "user")),
-        [WS_METHODS.vibebossTodayExtract]: () => withVibeBossServices(VibeBossToday.startExtract()),
+        [WS_METHODS.vibebossTodayExtract]: () =>
+          withVibeBossServices(VibeBossToday.startExtract(todayMergedReader(sql))),
         [WS_METHODS.vibebossTodayExtractSchedule]: (input) =>
           withVibeBossServices(VibeBossToday.setExtractSchedule(input)),
         [WS_METHODS.vibebossTodayLoginStart]: (input) =>
@@ -4386,9 +4405,10 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
-      return Context.merge(
+      const vibeBossHandlers: Pick<typeof handlers, VibeBossWsRpc["_tag"]> = handlers;
+      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
+      return Context.mergeAll(
+        yield* VibeBossWsRpcGroup.toHandlers(vibeBossHandlers),
         yield* SplitWsRpcGroup.toHandlers(splitHandlers),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );

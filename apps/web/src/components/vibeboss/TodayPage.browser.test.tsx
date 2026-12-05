@@ -17,10 +17,15 @@ vi.mock("../../state/vibeboss", () => ({
     todayArchive: () => archive,
     todayModels: () => models,
     todayGroupReading: () => groupReading,
+    todayAttention: () => attention,
   },
 }));
 const meetings = Atom.make(AsyncResult.success({ status: "ok", connected: true, meetings: [] }));
 const archive = Atom.make(AsyncResult.success({ todos: [] }));
+const readAttention = vi.fn(() =>
+  AsyncResult.success({ nextSnoozeAt: null, attentionTodos: [] as Array<unknown> }),
+);
+let attention = Atom.make(() => readAttention());
 const models = Atom.make(AsyncResult.success({ models: [] }));
 const groupReading = Atom.make(
   AsyncResult.success({
@@ -120,4 +125,74 @@ it("says how many messages the last extraction read", async () => {
   await expect
     .element(again.getByText("新增 6 · 更新 2 · 读了 1315 条 · 12-05 08:31"))
     .toBeVisible();
+});
+
+it("pins the do-now list above the groups without listing it twice, and sums up the run", async () => {
+  today = Atom.make(() => read());
+  attention = Atom.make(() => readAttention());
+  const base = loaded.todos[0];
+  const todo = (id: string, patch: object) => ({
+    ...base,
+    id,
+    title: id,
+    project: "商服产品",
+    tier: "hi" as const,
+    due: null,
+    people: [],
+    done: false,
+    createdAt: "2026-12-05T08:00:00",
+    source: "lark" as const,
+    why: "",
+    background: "",
+    asks: [],
+    waiting: "",
+    chat: "",
+    messages: [],
+    ...patch,
+  });
+  read.mockReturnValue(
+    AsyncResult.success({
+      ...loaded,
+      todos: [
+        todo("回复施雨纯", {}),
+        todo("写发版说明", { tier: "mid" }),
+        todo("给 Bonnie 排时间", { tier: "mid", shelvedAt: "2026-12-05T09:00:00" }),
+      ],
+      lastRun: {
+        at: "2026-12-05T08:31:00",
+        added: 1,
+        autoDone: 3,
+        shelved: 1,
+        messages: 36,
+        gaps: [],
+        error: null,
+      },
+    }),
+  );
+  readAttention.mockReturnValue(
+    AsyncResult.success({
+      nextSnoozeAt: null,
+      attentionTodos: [
+        {
+          todoId: "回复施雨纯",
+          title: "回复施雨纯",
+          project: "商服产品",
+          reasons: [{ kind: "awaitingReply", who: "施雨纯", count: 2, since: "12-04 10:00" }],
+          snooze: "tomorrow",
+        },
+      ],
+    }),
+  );
+  await using screen = await render(<TodayPage initialTab="todos" />, { locale: "zh" });
+  await expect.element(screen.getByRole("heading", { name: "现在该做" })).toBeVisible();
+  await expect.element(screen.getByText("施雨纯问了 2 遍")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "明天再提" })).toBeVisible();
+  await expect.element(screen.getByText("回复施雨纯", { exact: true })).toBeVisible();
+  expect(screen.getByText("回复施雨纯", { exact: true }).elements()).toHaveLength(1);
+  await expect.element(screen.getByRole("button", { name: /^待办/ })).toHaveTextContent("待办2");
+  await expect
+    .element(screen.getByText("读了 36 条：自动完成 3 件，搁置 1 件，新增 1 件"))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "核对" }).click();
+  await expect.element(screen.getByText("给 Bonnie 排时间")).toBeVisible();
 });

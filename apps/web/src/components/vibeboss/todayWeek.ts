@@ -21,6 +21,9 @@ export interface WeekView {
     readonly todos: ReadonlyArray<VibeBossTodayTodo>;
   }>;
   readonly skipped: ReadonlyArray<VibeBossTodayTodo>;
+  /** Quiet ones put aside by extraction; they leave the groups until something new arrives. */
+  readonly shelved: ReadonlyArray<VibeBossTodayTodo>;
+  /** Auto-completed ones first, so a check after extraction starts with them. */
   readonly done: ReadonlyArray<VibeBossTodayTodo>;
 }
 
@@ -49,7 +52,7 @@ export function weekView(
   };
   const shown = todos.filter(inWeek);
   const open = shown
-    .filter((todo) => !todo.done)
+    .filter((todo) => !todo.done && todo.shelvedAt === undefined)
     .toSorted(
       (a, b) => TIER_ORDER[a.tier] - TIER_ORDER[b.tier] || dueKey(a).localeCompare(dueKey(b)),
     );
@@ -62,7 +65,10 @@ export function weekView(
       todos: active.filter((todo) => todo.project === project),
     })),
     skipped: open.filter((todo) => todo.tier === "lo"),
-    done: shown.filter((todo) => todo.done),
+    shelved: shown.filter((todo) => !todo.done && todo.shelvedAt !== undefined),
+    done: shown
+      .filter((todo) => todo.done)
+      .toSorted((a, b) => Number(b.doneBy === "auto") - Number(a.doneBy === "auto")),
   };
 }
 

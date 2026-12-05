@@ -143,7 +143,51 @@ export function ExtractSchedulePanel(props: {
           state={props.state}
           onSaved={props.onSaved}
         />
+        <div className="flex flex-col py-3">
+          <h3 className="pb-1 text-muted-foreground text-xs">
+            <T>Also, when extracting</T>
+          </h3>
+          <TrackingSwitch
+            id="today-auto-done"
+            label={gt`Mark finished ones done`}
+            detail={gt`You can undo a wrong one`}
+            checked={schedule.autoDone !== false}
+            onChange={(autoDone) => void change({ autoDone })}
+          />
+          <TrackingSwitch
+            id="today-shelf"
+            label={gt`Shelve quiet ones`}
+            detail={gt`Normal to-dos with no new message and no deadline for 7 days`}
+            checked={schedule.shelf !== false}
+            onChange={(shelf) => void change({ shelf })}
+          />
+          <TrackingSwitch
+            id="today-remind"
+            label={gt`Remind me of important ones`}
+            detail={gt`Up to 7 at a time, notified when you have no meeting`}
+            checked={schedule.remind !== false}
+            onChange={(remind) => void change({ remind })}
+          />
+        </div>
       </div>
     </aside>
+  );
+}
+
+function TrackingSwitch(props: {
+  readonly id: string;
+  readonly label: string;
+  readonly detail: string;
+  readonly checked: boolean;
+  readonly onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-3 py-1.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <Label htmlFor={props.id}>{props.label}</Label>
+        <span className="text-muted-foreground text-xs">{props.detail}</span>
+      </div>
+      <Switch id={props.id} checked={props.checked} onCheckedChange={props.onChange} />
+    </div>
   );
 }

@@ -25,6 +25,7 @@ const timeout = {
   groups: "判断群范围超时",
   fetch: "读取飞书超时",
   judge: "整理待办超时",
+  evidence: "判断完成依据超时",
   pick: "挑选飞书消息超时",
   write: "写报告超时",
 };
