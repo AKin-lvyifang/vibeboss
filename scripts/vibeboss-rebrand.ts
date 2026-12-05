@@ -48,7 +48,7 @@ const userDocsKept = new Set([
 // Web components that link to a guide; only the link is rewritten (see the gt note above).
 const guideLinkFiles = [
   "apps/web/src/components/settings/MultipleAccountsNote.tsx",
-  "apps/web/src/components/workflows/WorkflowRunsView.tsx",
+  "apps/web/src/components/workflows/WorkflowInbox.tsx",
 ];
 const guideLinks = (text: string) =>
   text

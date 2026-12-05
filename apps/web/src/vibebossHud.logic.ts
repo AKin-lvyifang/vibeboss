@@ -3,7 +3,7 @@ import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread
 import type { VibeBossHudRow, VibeBossHudSnapshot } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
-import type { SidebarThreadStatus } from "./components/Sidebar.logic";
+import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import type { MessageResolver } from "./i18n/messages";
 
 const MAX_TEXT = 160;
@@ -21,7 +21,7 @@ export interface HudThread {
     EnvironmentThreadShell,
     "environmentId" | "id" | "title" | "lineage" | "delegatedFrom" | "runtime" | "latestRun"
   > & { readonly providerInstanceId: string };
-  readonly status: SidebarThreadStatus;
+  readonly status: ThreadListStatus;
   readonly unseenCompletion: boolean;
   /** Subagents and delegated tasks have no sidebar row; they show under their parent. */
   readonly shownUnderParent: boolean;

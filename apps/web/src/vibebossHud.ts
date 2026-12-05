@@ -2,6 +2,10 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import {
   AuthOrchestrationOperateScope,
@@ -13,11 +17,7 @@ import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import type { AnyRouter } from "@tanstack/react-router";
 import { type AtomRegistry, Atom } from "effect/reactivity";
 
-import {
-  hasUnseenCompletion,
-  resolveSidebarRowStatus,
-  resolveThreadLastVisitedAt,
-} from "./components/Sidebar.logic";
+import { resolveThreadLastVisitedAt } from "./components/Sidebar.logic";
 import { providerClients } from "./components/settings/providerDriverMeta";
 import { subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { m } from "./i18n/messages";
@@ -52,7 +52,7 @@ const hudThreadsAtom = Atom.make((get): ReadonlyArray<HudThread> => {
       ...thread,
       lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisitedAt),
     };
-    const status = resolveSidebarRowStatus(visited);
+    const status = resolveThreadListRowStatus(visited);
     const ownsPendingRequest = thread.hasPendingApprovals || thread.hasPendingUserInput;
     const working = status === "working" || status === "preparing";
     const todo = working

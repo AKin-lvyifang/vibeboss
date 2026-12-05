@@ -1,6 +1,6 @@
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary } from "./types";
-import { resolveSidebarThreadStatus } from "./components/Sidebar.logic";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 
 const LIVE_STATUSES = new Set(["preparing", "working", "waiting", "approval", "input"]);
 
@@ -29,7 +29,7 @@ export function sortFolderThreadsByLiveActivity<T extends SidebarThreadSummary>(
     threads.map((thread) => [
       thread,
       {
-        live: LIVE_STATUSES.has(resolveSidebarThreadStatus(thread)) ? 1 : 0,
+        live: LIVE_STATUSES.has(resolveThreadListStatus(thread)) ? 1 : 0,
         at: activityMs(thread),
       },
     ]),
