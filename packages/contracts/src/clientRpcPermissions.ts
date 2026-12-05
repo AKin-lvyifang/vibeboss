@@ -30,6 +30,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossTasteRemove]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossJudgeTest]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesStartGuide]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossMemoryProposalResolve]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossMemoryProposalResolveAll]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossMemoryProposalUndo]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossMemoryProposalRedo]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesConfirmDraft]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossPersonalMemoryRestore]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesRestore]: AuthSettingsWriteScope,
@@ -156,9 +160,15 @@ export function clientRpcRequiredScopes(
   }
   if (
     method === WS_METHODS.vibebossRulesStartGuide ||
+    method === WS_METHODS.vibebossMemoryProposalResolve ||
+    method === WS_METHODS.vibebossMemoryProposalResolveAll ||
+    method === WS_METHODS.vibebossMemoryProposalUndo ||
+    method === WS_METHODS.vibebossMemoryProposalRedo ||
     method === WS_METHODS.vibebossRulesConfirmDraft
   )
     return [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
+  if (method === WS_METHODS.vibebossMemoryProposalPreview)
+    return [AuthOrchestrationReadScope, AuthSettingsWriteScope];
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
   }

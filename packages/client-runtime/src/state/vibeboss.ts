@@ -40,6 +40,32 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "vibeboss:rules.history",
       tag: WS_METHODS.vibebossRulesHistory,
     }),
+    memoryProposalList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:memoryProposal.listForThread",
+      tag: WS_METHODS.vibebossMemoryProposalListForThread,
+    }),
+    // A command, not a query: only commands carry the session's scopes, and the preview needs
+    // orchestration:read and settings:write. It still only reads.
+    memoryProposalPreview: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:memoryProposal.preview",
+      tag: WS_METHODS.vibebossMemoryProposalPreview,
+    }),
+    memoryProposalResolve: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:memoryProposal.resolve",
+      tag: WS_METHODS.vibebossMemoryProposalResolve,
+    }),
+    memoryProposalResolveAll: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:memoryProposal.resolveAll",
+      tag: WS_METHODS.vibebossMemoryProposalResolveAll,
+    }),
+    memoryProposalUndo: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:memoryProposal.undo",
+      tag: WS_METHODS.vibebossMemoryProposalUndo,
+    }),
+    memoryProposalRedo: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:memoryProposal.redo",
+      tag: WS_METHODS.vibebossMemoryProposalRedo,
+    }),
     confirmDraft: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:rules.confirmDraft",
       tag: WS_METHODS.vibebossRulesConfirmDraft,

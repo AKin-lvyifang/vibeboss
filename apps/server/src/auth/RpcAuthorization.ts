@@ -209,6 +209,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.attachmentsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerUploadFeedback]: AuthOrchestrationOperateScope,
   [WS_METHODS.mcpAppsCallTool]: AuthOrchestrationOperateScope,
+  [WS_METHODS.vibebossMemoryProposalListForThread]: AuthOrchestrationReadScope,
+  [WS_METHODS.vibebossMemoryProposalPreview]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteList]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteTurnInjections]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesHistory]: AuthSettingsWriteScope,

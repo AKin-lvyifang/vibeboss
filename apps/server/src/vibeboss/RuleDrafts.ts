@@ -20,7 +20,7 @@ export const guideFile = Effect.fn("RulesGuide.file")(function* (id: string) {
   );
 });
 
-export const Proposal = Schema.Struct({
+const Proposal = Schema.Struct({
   draftId: Schema.String,
   baseVersion: Schema.String,
   leadRules: Schema.String,

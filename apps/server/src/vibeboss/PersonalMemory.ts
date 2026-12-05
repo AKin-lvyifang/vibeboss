@@ -678,7 +678,7 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
   if (running !== null) running = { ...running, phase: "merging" };
   const config = yield* VibeBoss.readConfig();
   const current = config.sharedRules ?? "";
-  const taste = yield* TasteStore.entries(deps.sql).pipe(Effect.mapError(fail("读取审美记忆失败")));
+  const taste = yield* TasteStore.entries(deps.sql).pipe(Effect.mapError(fail("读取避坑记忆失败")));
   const excluded = exclusions(config, taste.filter(TasteStore.isClassified));
   let doc: ReturnType<typeof parseMergeAnswer>;
   if (mode === "tidy") {

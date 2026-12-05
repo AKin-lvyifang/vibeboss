@@ -1,0 +1,1005 @@
+import { expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { DEFAULT_SERVER_SETTINGS, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Settings from "../serverSettings.ts";
+import * as Providers from "../provider/ProviderRegistry.ts";
+import * as Projects from "../project/ProjectService.ts";
+import * as Invocation from "../mcp/McpInvocationContext.ts";
+import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
+import * as ToolHandlers from "../mcp/toolkits/taste/handlers.ts";
+import * as ToolAccess from "../mcp/McpToolAccess.ts";
+import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
+import * as Exposure from "../mcp/McpToolExposure.ts";
+import { advertisedJsonSchema } from "../mcp/advertisedJsonSchema.ts";
+import * as Stream from "effect/Stream";
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import * as Store from "./TasteStore.ts";
+import * as Config from "../config.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { ensureVibeBossSchema, hasPendingVibeBossSchema } from "./VibeBossSchema.ts";
+import * as Rules from "./VibeBoss.ts";
+import * as Versions from "./RulesVersions.ts";
+import * as Guide from "./RulesGuide.ts";
+import * as Adapters from "./VibeBossProposalTools.ts";
+import * as Proposals from "./VibeBossMemoryProposals.ts";
+import { appendMarkdown } from "./VibeBossProposalFile.ts";
+const origin = {
+  threadId: ThreadId.make("main"),
+  projectId: ProjectId.make("project"),
+  title: "Review",
+  runId: RunId.make("run"),
+  nodeId: NodeId.make("root"),
+};
+it("inserts only new bytes at the section end and preserves CRLF and numbering", () => {
+  expect(appendMarkdown("# Rules\r\n## One\r\n7. first\r\n## Two\r\n", "next", "One")).toBe(
+    "# Rules\r\n## One\r\n7. first\r\n8. next\r\n## Two\r\n",
+  );
+  expect(() => appendMarkdown("## A\n## A\n", "text", "A")).toThrow("不唯一");
+});
+interface Fixture {
+  root: string;
+  file: string;
+  original: string;
+  receipts: string[];
+}
+const fixture = <A, E, R>(test: (fixture: Fixture) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem,
+      path = yield* Path.Path;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const file = path.join(root, "rules.md"),
+      original = "## One\n1. first\n## Two\n";
+    const config = yield* Config.ServerConfig.pipe(Effect.provide(Config.layerTest(root, root)));
+    const receipts: string[] = [];
+    yield* Effect.gen(function* () {
+      yield* ensureVibeBossSchema();
+      expect(yield* hasPendingVibeBossSchema()).toBe(false);
+      yield* ensureVibeBossSchema();
+      yield* fs.writeFileString(file, original);
+      const cfg = {
+        version: 2,
+        leadRules: "",
+        sharedRules: "",
+        members: [],
+        perAgent: {},
+        lead: { providerInstanceId: "codex", note: "" },
+        memoryProposalFiles: [{ path: file, projectId: origin.projectId, label: "Review" }],
+      };
+      yield* Versions.atomic((yield* Rules.resolvePaths).configPath, JSON.stringify(cfg));
+      return yield* test({ root, file, original, receipts });
+    }).pipe(
+      Effect.provideService(Config.ServerConfig, {
+        ...config,
+        stateDir: root,
+        devUrl: new URL("http://localhost"),
+      }),
+      Effect.provide(
+        Layer.mergeAll(
+          NodeSqliteClient.layer({ filename: path.join(root, "state.db") }),
+          Layer.mock(Providers.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+          Layer.mock(Settings.ServerSettingsService)({
+            getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, tasteMemoryEnabled: true }),
+          }),
+          Layer.mock(Projects.ProjectService)({
+            getById: () => Effect.succeedSome({ workspaceRoot: root } as never),
+          }),
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadShell: (id) =>
+              Effect.succeed({ ...liveThreadShell(id), projectId: origin.projectId }),
+            dispatch: (command) => {
+              if (command.type === "message.dispatch") receipts.push(command.messageId);
+              return Effect.succeed({} as never);
+            },
+          }),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+it.effect("serializes two clients and undoes stacked file writes in order", () =>
+  fixture(({ root, file, original, receipts }) =>
+    Effect.gen(function* () {
+      const db = yield* SqlClient.SqlClient,
+        fs = yield* FileSystem.FileSystem,
+        path = yield* Path.Path;
+      const op = { kind: "file" as const, path: file, text: "second", section: "One" };
+      expect(
+        (yield* Effect.result(
+          Proposals.create(origin, [{ ...op, path: path.join(root, "sibling.md") }]),
+        ))._tag,
+      ).toBe("Failure");
+      expect(
+        (yield* Effect.result(
+          Proposals.create({ ...origin, projectId: ProjectId.make("other") }, [op]),
+        ))._tag,
+      ).toBe("Failure");
+      const card = yield* Proposals.create(origin, [op, { ...op, section: "Two" }], {
+        clientRequestId: "create",
+      });
+      const ref = { threadId: origin.threadId, proposalId: card.proposalId };
+      const all = { ...ref, expectedProposalRevision: 0, clientRequestId: "save" };
+      expect((yield* Effect.result(Proposals.mutate(all, "accept", [])))._tag).toBe("Failure");
+      expect(yield* fs.readFileString(file)).toBe(original);
+      const scopes = ["filesystem:write", "filesystem:read"] as const;
+      const one = { ...ref, itemId: card.items[0]!.itemId };
+      expect(yield* Effect.flip(Proposals.preview(one, ["filesystem:write"]))).toMatchObject({
+        detail: expect.stringContaining("文件权限"),
+      });
+      expect((yield* Proposals.preview(one, scopes)).changes.after).toContain("2. second");
+      const [a, b] = yield* Effect.all(
+        [Proposals.mutate(all, "accept", scopes), Proposals.mutate(all, "accept", scopes)],
+        { concurrency: 2 },
+      );
+      expect(a).toEqual(b);
+      expect(yield* fs.readFileString(file)).toBe("## One\n1. first\n2. second\n## Two\nsecond\n");
+      const blocked = yield* Proposals.mutate(
+        { ...one, expectedItemRevision: 1, clientRequestId: "wrong-order" },
+        "undo",
+        scopes,
+      );
+      expect(blocked.results[0]?.ok).toBe(false);
+      const two = { ...ref, itemId: card.items[1]!.itemId };
+      yield* Proposals.mutate(
+        { ...two, expectedItemRevision: 1, clientRequestId: "undo2" },
+        "undo",
+        scopes,
+      );
+      yield* Proposals.mutate(
+        { ...one, expectedItemRevision: 2, clientRequestId: "undo1" },
+        "undo",
+        scopes,
+      );
+      expect(yield* fs.readFileString(file)).toBe(original);
+      const latest = (yield* Proposals.listForThread(origin.threadId))[0]!;
+      yield* Proposals.mutate(
+        { ...all, expectedProposalRevision: latest.revision, clientRequestId: "again" },
+        "accept",
+        scopes,
+      );
+      yield* Proposals.recover();
+      yield* Proposals.recover();
+      expect(new Set(receipts).size).toBe(4);
+      expect((yield* db`SELECT id FROM vibeboss_memory_outbox`).length).toBe(0);
+    }),
+  ),
+);
+it.effect("restores initial empty personal memory, rules, pitfall IDs and project files", () =>
+  fixture(({ root }) =>
+    Effect.gen(function* () {
+      const db = yield* SqlClient.SqlClient,
+        fs = yield* FileSystem.FileSystem,
+        path = yield* Path.Path;
+      const scopes = ["filesystem:write", "filesystem:read"] as const;
+      const roundTrip = Effect.fn(function* (
+        operation: import("./VibeBossProposalTargets.ts").Operation,
+      ) {
+        const proposal = yield* Proposals.create(origin, [operation]);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: proposal.proposalId,
+          itemId: proposal.items[0]!.itemId,
+        };
+        const saved = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 0, clientRequestId: "save" },
+          "accept",
+          scopes,
+        );
+        expect(saved.results).toEqual([{ itemId: ref.itemId, ok: true }]);
+        return {
+          row: saved.proposal.items[0]!,
+          undo: Proposals.mutate(
+            { ...ref, expectedItemRevision: 1, clientRequestId: "undo" },
+            "undo",
+            scopes,
+          ).pipe(
+            Effect.tap((result) => Effect.sync(() => expect(result.results[0]?.ok).toBe(true))),
+          ),
+        };
+      });
+      const personal = yield* roundTrip({ kind: "personal", text: "A personal fact" });
+      expect((yield* Rules.readConfig()).sharedRules).toContain("A personal fact");
+      yield* personal.undo;
+      expect((yield* Rules.readConfig()).sharedRules).toBe("");
+      const rules = yield* roundTrip({
+        kind: "lead_rules",
+        mode: "append",
+        text: "Ask before publishing.",
+      });
+      const replaced = yield* roundTrip({
+        kind: "lead_rules",
+        mode: "replace",
+        before: "publishing",
+        after: "shipping",
+      });
+      yield* replaced.undo;
+      expect((yield* Rules.readConfig()).leadRules).toContain("publishing");
+      expect(rules.row.viewTarget).toBeDefined();
+      const fields = {
+        title: "Buttons",
+        scene: "uiCopy" as const,
+        avoid: "Submit",
+        want: "Save",
+        recallWhen: "Button labels",
+      };
+      const pit = yield* roundTrip({ kind: "pitfall", ...fields });
+      const entryId = pit.row.viewTarget!.id;
+      expect((yield* Store.get(db, entryId))?.editedByUser).toBe(true);
+      const edit = yield* roundTrip({
+        kind: "pitfall_change",
+        change: {
+          kind: "update",
+          id: entryId,
+          expectedVersion: 1,
+          fields: { ...fields, title: "Actions" },
+        },
+      });
+      yield* edit.undo;
+      expect((yield* Store.get(db, entryId))?.title).toBe("Buttons");
+      const removed = yield* roundTrip({
+        kind: "pitfall_change",
+        change: { kind: "remove", id: entryId, expectedVersion: 1 },
+      });
+      expect(yield* Store.get(db, entryId)).toBeNull();
+      yield* removed.undo;
+      expect((yield* Store.get(db, entryId))?.id).toBe(entryId);
+      yield* pit.undo;
+      expect(yield* Store.get(db, entryId)).toBeNull();
+      yield* fs.makeDirectory(path.join(root, ".vibeboss-memory"));
+      const proj = yield* roundTrip({
+        kind: "project_memory",
+        path: "spec/notes.md",
+        text: "A note",
+      });
+      const note = path.join(root, ".vibeboss-memory", "spec", "notes.md");
+      expect(yield* fs.readFileString(note)).toBe("A note\n");
+      yield* proj.undo;
+      expect(yield* fs.exists(note)).toBe(false);
+    }),
+  ),
+);
+it.effect(
+  "recovers a committed file after losing the SQLite acknowledgement and sends three distinct receipts",
+  () =>
+    fixture(({ file, original, receipts }) =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient,
+          fs = yield* FileSystem.FileSystem;
+        const card = yield* Proposals.create(origin, [
+          { kind: "file", path: file, text: "Durable append" },
+        ]);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: card.proposalId,
+          itemId: card.items[0]!.itemId,
+        };
+        const writtenAt = "2026-12-06T08:42:00.000Z";
+        yield* TestClock.setTime(Date.parse(writtenAt));
+        const action = { ...ref, expectedItemRevision: 0, clientRequestId: "first" };
+        const scopes = ["filesystem:write"] as const;
+        yield* db`CREATE TRIGGER lose_ack BEFORE UPDATE ON vibeboss_memory_proposals BEGIN SELECT RAISE(FAIL,'simulated shutdown'); END`;
+        expect((yield* Effect.result(Proposals.mutate(action, "accept", scopes)))._tag).toBe(
+          "Failure",
+        );
+        expect(yield* fs.readFileString(file)).toBe(original + "Durable append\n");
+        yield* db`DROP TRIGGER lose_ack`;
+        yield* TestClock.adjust("1 hour");
+        yield* Proposals.recover();
+        expect((yield* Proposals.mutate(action, "accept", scopes)).proposal.items[0]).toMatchObject(
+          {
+            state: "saved",
+            savedAt: writtenAt,
+            textTruncated: false,
+          },
+        );
+        yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "revert" },
+          "undo",
+          scopes,
+        );
+        yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 2, clientRequestId: "second" },
+          "accept",
+          scopes,
+        );
+        yield* Proposals.recover();
+        yield* Proposals.recover();
+        expect(receipts.length).toBe(3);
+        expect(new Set(receipts).size).toBe(3);
+        expect(yield* fs.readFileString(file)).toBe(original + "Durable append\n");
+      }),
+    ),
+);
+
+it.effect(
+  "checks all batch permissions before writing and reports a changed registration per item",
+  () =>
+    fixture(({ root, file, original }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem,
+          path = yield* Path.Path;
+        const cfg = yield* Rules.readConfig(),
+          configPath = (yield* Rules.resolvePaths).configPath;
+        const other = path.join(root, "other.md"),
+          outside = path.join(root, "undeclared.md"),
+          link = path.join(root, "link.md");
+        yield* fs.writeFileString(other, "");
+        yield* fs.writeFileString(outside, "private");
+        yield* fs.symlink(outside, link);
+        const allow = (names: readonly string[]) =>
+          Versions.atomic(
+            configPath,
+            JSON.stringify({
+              ...cfg,
+              memoryProposalFiles: names.map((path) => ({ path, label: "Notes" })),
+            }),
+          );
+        yield* allow([file, other, link, path.join(root, "notes.txt")]);
+        for (const name of [link, outside, path.join(root, "notes.txt")])
+          expect(
+            (yield* Effect.result(
+              Proposals.create(origin, [{ kind: "file", path: name, text: "x" }]),
+            ))._tag,
+          ).toBe("Failure");
+        const card = yield* Proposals.create(origin, [
+          { kind: "personal", text: "fact" },
+          { kind: "file", path: other, text: "revoked" },
+          { kind: "file", path: file, text: "keep" },
+        ]);
+        yield* allow([file]);
+        const denied = {
+          threadId: origin.threadId,
+          proposalId: card.proposalId,
+          clientRequestId: "batch",
+          expectedProposalRevision: 0,
+        };
+        expect((yield* Effect.result(Proposals.mutate(denied, "accept", [])))._tag).toBe("Failure");
+        expect((yield* Rules.readConfig()).sharedRules).toBe("");
+        const partial = yield* Proposals.mutate(denied, "accept", ["filesystem:write"]);
+        expect(partial.results.map((x) => x.ok)).toEqual([true, false, true]);
+        expect(partial.proposal.items.map((x) => x.state)).toEqual(["saved", "pending", "saved"]);
+        const row = partial.proposal.items[1]!,
+          ref = { threadId: origin.threadId, proposalId: card.proposalId, itemId: row.itemId };
+        expect((yield* Effect.result(Proposals.preview(ref, ["filesystem:read"])))._tag).toBe(
+          "Failure",
+        );
+        yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: row.revision, clientRequestId: "decline" },
+          "decline",
+          ["filesystem:write"],
+        );
+        expect(yield* fs.readFileString(other)).toBe("");
+        expect(yield* fs.readFileString(file)).toBe(original + "keep\n");
+      }),
+    ),
+);
+
+it.effect(
+  "automatic changes restore the original entry and personal history without starting a confirmation turn",
+  () =>
+    fixture(({ receipts }) =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const card = yield* Proposals.automaticPersonal(origin, {
+          kind: "personal_edit",
+          mode: "auto",
+          edit: { add: ["Likes birds"] },
+        });
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: card.proposalId,
+          itemId: card.items[0]!.itemId,
+        };
+        expect(card.items[0]?.state).toBe("saved");
+        const undo = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "undo" },
+          "undo",
+          [],
+        );
+        expect(undo.proposal.items[0]?.state).toBe("undone");
+        const redo = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 2, clientRequestId: "redo" },
+          "redo",
+          [],
+        );
+        expect(redo.proposal.items[0]?.state).toBe("saved");
+        expect((yield* Rules.readConfig()).sharedRules).toContain("Likes birds");
+        const fields = {
+          scene: "code" as const,
+          title: "Types",
+          avoid: "Unclear types",
+          want: "Clear types",
+          recallWhen: "Review",
+        };
+        const id = yield* Proposals.automaticPitfall(origin, { kind: "add", fields }, "message");
+        expect(yield* Proposals.automaticPitfall(origin, { kind: "add", fields }, "message")).toBe(
+          id,
+        );
+        const cards = yield* Proposals.listForThread(origin.threadId);
+        const pit = cards.find((c) => c.items[0]?.viewTarget?.id === id)!;
+        const pitRef = {
+          threadId: origin.threadId,
+          proposalId: pit.proposalId,
+          itemId: pit.items[0]!.itemId,
+        };
+        yield* Proposals.mutate(
+          { ...pitRef, expectedItemRevision: 0, clientRequestId: "undo" },
+          "undo",
+          [],
+        );
+        expect(yield* Store.get(db, id)).toBeNull();
+        yield* Proposals.mutate(
+          { ...pitRef, expectedItemRevision: 1, clientRequestId: "redo" },
+          "redo",
+          [],
+        );
+        expect((yield* Store.get(db, id))?.id).toBe(id);
+        yield* Proposals.recover();
+        expect(receipts).toHaveLength(0);
+      }),
+    ),
+);
+function callerLayer(
+  provider: string,
+  role: "main" | "native" | "delegated" | "linked" | "external",
+) {
+  const instance = ProviderInstanceId.make(provider);
+  const scope: Invocation.McpInvocationScope = {
+    environmentId: EnvironmentId.make("local"),
+    issuedAt: 0,
+    capabilities: new Set(["orchestration"]),
+    requestNamespace: "test",
+    thread:
+      role === "external"
+        ? undefined
+        : {
+            threadId: origin.threadId,
+            providerInstanceId: instance,
+            providerSessionId: "test",
+            subagent: role === "native",
+          },
+    client:
+      role === "external"
+        ? { sessionId: "external", label: "external", access: "full-access" }
+        : undefined,
+  };
+  const shell = {
+    ...liveThreadShell(origin.threadId),
+    providerInstanceId: instance,
+    projectId: origin.projectId,
+    ...(role === "linked"
+      ? {
+          delegatedFrom: {
+            environmentId: EnvironmentId.make("remote"),
+            threadId: origin.threadId,
+            title: "parent",
+          },
+        }
+      : {}),
+    ...(role === "delegated"
+      ? {
+          lineage: {
+            rootThreadId: origin.threadId,
+            parentThreadId: origin.threadId,
+            relationshipToParent: "subagent" as const,
+          },
+        }
+      : {}),
+  };
+  return Layer.merge(
+    Layer.succeed(Invocation.McpInvocationContext, scope),
+    Layer.mock(Threads.ThreadManagementService)({
+      getThreadShell: () => Effect.succeed(shell),
+      getThreadRecords: () =>
+        Effect.succeed({
+          runs: [
+            {
+              status: "running",
+              id: origin.runId,
+              ordinal: 1,
+              rootNodeId: origin.nodeId,
+              providerInstanceId: instance,
+            },
+          ],
+        } as never),
+    }),
+  );
+}
+it.effect(
+  "offers the complete deferred tool schema and admits only eligible main callers for the entire proposal",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const toolkit = yield* TasteToolkit.pipe(
+          Effect.provide(ToolAccess.HandlersLayer.layer(ToolHandlers.layer)),
+        );
+        const tool = TasteToolkit.tools.memory_propose;
+        const schema = advertisedJsonSchema(tool);
+        const discovered = yield* Exposure.make(
+          () => [
+            { name: "memory_propose", description: tool.description ?? "", inputSchema: schema },
+          ],
+          () => Effect.void,
+        ).search("test", "memory_propose", { mode: "deferred-proxy" });
+        expect(discovered[0]?.inputSchema).toEqual(schema);
+        const call = Effect.fn(function* (
+          provider: string,
+          role: "main" | "native" | "delegated" | "linked" | "external",
+          rule = false,
+        ) {
+          const deps = callerLayer(provider, role);
+          const result = yield* toolkit
+            .handle("memory_propose", {
+              items: [
+                { kind: "personal", text: "A fact" },
+                ...(rule
+                  ? [{ kind: "lead_rules" as const, mode: "append" as const, text: "A rule" }]
+                  : []),
+              ],
+            })
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(deps));
+          return result.at(-1)?.result;
+        });
+        for (const provider of ["codex", "claudeAgent", "antigravity", "acpRegistry_doubao"])
+          expect(yield* call(provider, "main")).toMatchObject({ status: "pending" });
+        const before = yield* Proposals.listForThread(origin.threadId);
+        for (const role of ["native", "delegated", "linked"] as const)
+          expect(yield* call("codex", role)).toMatchObject({ code: "invalid_request" });
+        expect(yield* call("codex", "external")).toMatchObject({
+          code: "thread_credential_required",
+        });
+        expect(yield* call("other", "main", true)).toMatchObject({ code: "invalid_request" });
+        expect((yield* Proposals.listForThread(origin.threadId)).length).toBe(before.length);
+        expect((yield* Rules.readConfig()).sharedRules).toBe("");
+      }),
+    ),
+);
+
+it.effect(
+  "stages complete member changes and historical restores even in automatic rules mode",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const cfg = yield* Rules.readConfig(),
+          id = origin.threadId;
+        const team = [
+          {
+            id: "editor",
+            name: "Editor",
+            providerInstanceId: "codex",
+            model: "m",
+            effort: "high",
+            speed: "fast",
+            note: "Review",
+          },
+        ];
+        yield* Rules.persistConfig({
+          ...cfg,
+          leadRules: "Old rules",
+          leadRulesWriteMode: "auto",
+          members: team,
+        });
+        yield* Guide.read(id);
+        const proposal = yield* Adapters.rule({ leadRules: "New rules", members: [] }).pipe(
+          Effect.provide(callerLayer("codex", "main")),
+        );
+        const accept = Effect.fn(function* (p: typeof proposal) {
+          expect(p.items).toHaveLength(1);
+          const ref = { threadId: id, proposalId: p.proposalId, itemId: p.items[0]!.itemId };
+          const detail = yield* Proposals.preview(ref, []);
+          const result = yield* Proposals.mutate(
+            { ...ref, expectedItemRevision: 0, clientRequestId: "accept" },
+            "accept",
+            [],
+          );
+          expect(result.results[0]?.ok).toBe(true);
+          return detail;
+        });
+        expect((yield* Rules.readConfig()).members).toEqual(team);
+        expect((yield* accept(proposal)).memberChanges?.before).toContain("speed=fast");
+        const changed = yield* Guide.read(id);
+        expect(changed.members).toHaveLength(0);
+        const history = yield* Versions.history((yield* Rules.resolvePaths).dir, changed);
+        const back = yield* Adapters.rule({
+          versionId: history.versions[0]!.id,
+          expectedVersion: history.version,
+        }).pipe(Effect.provide(callerLayer("codex", "main")));
+        expect((yield* Rules.readConfig()).leadRules).toBe("New rules");
+        expect((yield* accept(back)).memberChanges?.after).toContain("model=m");
+        const ref = { threadId: id, proposalId: back.proposalId, itemId: back.items[0]!.itemId };
+        expect(
+          (yield* Proposals.mutate(
+            { ...ref, expectedItemRevision: 1, clientRequestId: "undo" },
+            "undo",
+            [],
+          )).results[0]?.ok,
+        ).toBe(true);
+        expect(
+          (yield* Proposals.mutate(
+            { ...ref, expectedItemRevision: 2, clientRequestId: "accept-again" },
+            "accept",
+            [],
+          )).results[0]?.ok,
+        ).toBe(true);
+        expect(yield* Rules.readConfig()).toMatchObject({ leadRules: "Old rules", members: team });
+      }),
+    ),
+);
+it.effect(
+  "requires a single client decision for a multiline personal edit and rejects an intervening mode change",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const cfg = {
+          ...(yield* Rules.readConfig()),
+          sharedRules: "- Old fact",
+          personalMemoryWriteMode: "manual" as const,
+        };
+        yield* Rules.persistConfig(cfg);
+        const propose = Adapters.personal({
+          add: ["New fact", "Another fact"],
+          remove: ["Old fact"],
+        }).pipe(Effect.provide(callerLayer("codex", "main")));
+        const first = yield* propose;
+        if (first.status !== "pending") throw new Error("expected pending");
+        expect(first.items).toHaveLength(1);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: first.proposalId,
+          itemId: first.items[0]!.itemId,
+          expectedItemRevision: 0,
+          clientRequestId: "accept",
+        };
+        expect((yield* Proposals.preview(ref, [])).changes).toMatchObject({
+          before: expect.stringContaining("Old fact"),
+          after: expect.stringContaining("Another fact"),
+        });
+        yield* Rules.persistConfig({ ...cfg, personalMemoryWriteMode: "auto" });
+        expect((yield* Proposals.mutate(ref, "accept", [])).results[0]?.ok).toBe(false);
+        expect((yield* Rules.readConfig()).sharedRules).toBe("- Old fact");
+        yield* Rules.persistConfig(cfg);
+        const second = yield* propose;
+        if (second.status !== "pending") throw new Error("expected pending");
+        expect(
+          (yield* Proposals.mutate(
+            { ...ref, proposalId: second.proposalId, itemId: second.items[0]!.itemId },
+            "accept",
+            [],
+          )).results[0]?.ok,
+        ).toBe(true);
+        expect((yield* Rules.readConfig()).sharedRules).toBe("- New fact\n- Another fact\n");
+      }),
+    ),
+);
+it.effect(
+  "restores the original evicted raw row and observes the current pitfall setting at confirmation",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const fields = {
+          title: "Label",
+          scene: "uiCopy" as const,
+          avoid: "Repeat",
+          want: "Save",
+          recallWhen: "Button",
+        };
+        const sample = yield* Store.newEntry(fields);
+        const old = JSON.stringify({
+          ...sample,
+          id: "0",
+          author: "model",
+          editedByUser: false,
+          scene: "legacy label",
+        });
+        yield* db`INSERT INTO vibeboss_taste_entries(id,body,scene_checked) VALUES('0',${old},0)`;
+        for (let i = 1; i < 200; i++) {
+          const id = String(i);
+          yield* db`INSERT INTO vibeboss_taste_entries(id,body,scene_checked) VALUES(${id},${JSON.stringify({ ...sample, id })},1)`;
+        }
+        const card = yield* Proposals.create(origin, [{ kind: "pitfall", ...fields }]);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: card.proposalId,
+          itemId: card.items[0]!.itemId,
+        };
+        const action = { ...ref, expectedItemRevision: 0, clientRequestId: "off" };
+        const off = Layer.mock(Settings.ServerSettingsService)({
+          getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, tasteMemoryEnabled: false }),
+        });
+        expect(
+          (yield* Proposals.mutate(action, "accept", []).pipe(Effect.provide(off))).results[0]?.ok,
+        ).toBe(false);
+        expect(
+          (yield* Proposals.mutate(
+            { ...action, expectedItemRevision: 1, clientRequestId: "on" },
+            "accept",
+            [],
+          )).results[0]?.ok,
+        ).toBe(true);
+        expect(yield* db`SELECT id FROM vibeboss_taste_entries WHERE id='0'`).toHaveLength(0);
+        expect(
+          (yield* Proposals.mutate(
+            { ...action, expectedItemRevision: 2, clientRequestId: "undo" },
+            "undo",
+            [],
+          )).results[0]?.ok,
+        ).toBe(true);
+        expect(
+          yield* db`SELECT body,scene_checked FROM vibeboss_taste_entries WHERE id='0'`,
+        ).toEqual([{ body: old, scene_checked: 0 }]);
+        expect(yield* db`SELECT count(*) n FROM vibeboss_taste_entries`).toEqual([{ n: 200 }]);
+      }),
+    ),
+);
+
+it.effect(
+  "separates identical proposal IDs across environments and spends a shown revision once",
+  () =>
+    fixture(({ file, original }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const local = yield* Proposals.create(
+          origin,
+          [{ kind: "file", path: file, text: "Local" }],
+          { clientRequestId: "shared-id" },
+        );
+        yield* fixture(({ file: other, original }) =>
+          Effect.gen(function* () {
+            const remote = yield* Proposals.create(
+              origin,
+              [{ kind: "file", path: other, text: "Remote" }],
+              { clientRequestId: "shared-id" },
+            );
+            expect(remote.proposalId).toBe(local.proposalId);
+            const ref = {
+              threadId: origin.threadId,
+              proposalId: local.proposalId,
+              itemId: local.items[0]!.itemId,
+              expectedItemRevision: 0,
+            };
+            expect((yield* Proposals.preview(ref, ["filesystem:read"])).displayPath).toBe(other);
+            const results = yield* Effect.forEach(
+              ["window-A", "window-B"],
+              (clientRequestId) =>
+                Proposals.mutate({ ...ref, clientRequestId }, "accept", ["filesystem:write"]),
+              { concurrency: 2 },
+            );
+            expect(results.map((r) => r.results[0]?.ok).sort()).toEqual([false, true]);
+            expect(yield* fs.readFileString(other)).toBe(original + "Remote\n");
+          }),
+        );
+        expect(yield* fs.readFileString(file)).toBe(original);
+        expect((yield* Proposals.listForThread(origin.threadId))[0]?.items[0]?.state).toBe(
+          "pending",
+        );
+      }),
+    ),
+);
+it.effect(
+  "previews a new project file without creating it, appends decisions at EOF and rejects ambiguous replacement",
+  () =>
+    fixture(({ root }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem,
+          path = yield* Path.Path;
+        const base = path.join(root, ".vibeboss-memory");
+        yield* fs.makeDirectory(base);
+        const shared = path.join(base, "decisions.md");
+        yield* fs.writeFileString(shared, "## One\n1. A\n## Two\n2. B\n");
+        const valid = yield* Proposals.create(origin, [
+          { kind: "project_memory", path: "decisions.md", text: "A new decision", section: "One" },
+          { kind: "project_memory", path: "spec/new.md", section: "Section", text: "Rule" },
+        ]);
+        const ref = { threadId: origin.threadId, proposalId: valid.proposalId };
+        expect(
+          (yield* Proposals.preview({ ...ref, itemId: valid.items[1]!.itemId }, [])).changes.after,
+        ).toContain("## Section");
+        expect(yield* fs.exists(path.join(base, "spec"))).toBe(false);
+        yield* Proposals.mutate(
+          { ...ref, expectedProposalRevision: 0, clientRequestId: "save" },
+          "accept",
+          [],
+        );
+        expect(yield* fs.readFileString(shared)).toBe(
+          "## One\n1. A\n## Two\n2. B\nA new decision\n",
+        );
+        const cfg = yield* Rules.readConfig();
+        yield* Rules.persistConfig({ ...cfg, leadRules: "Old line\nOld line" });
+        for (const before of ["Missing", "Old line"])
+          expect(
+            (yield* Effect.result(
+              Proposals.create(origin, [
+                { kind: "lead_rules", mode: "replace", before, after: "Line" },
+              ]),
+            ))._tag,
+          ).toBe("Failure");
+      }),
+    ),
+);
+
+it.effect(
+  "reads full automatic personal changes privately and keeps the write time through retries",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const initial = "Unrelated private fact";
+        const removed = "Previous fact";
+        yield* Rules.persistConfig({
+          ...(yield* Rules.readConfig()),
+          sharedRules: "- " + initial + "\n- " + removed + "\n",
+        });
+        const fact = "x".repeat(650) + " personal ending";
+        const first = "2026-12-06T08:42:00.000Z";
+        const later = "2026-12-06T09:30:00.000Z";
+        yield* TestClock.setTime(Date.parse(first));
+        const card = yield* Proposals.automaticPersonal(origin, {
+          kind: "personal_edit",
+          mode: "auto",
+          edit: { add: [fact], remove: [removed] },
+        });
+        const item = card.items[0]!;
+        const ref = { threadId: card.threadId, proposalId: card.proposalId, itemId: item.itemId };
+        expect(item).toMatchObject({ textTruncated: true, savedAt: first });
+        expect(item.text.length).toBeLessThanOrEqual(600);
+        expect(JSON.stringify(card)).not.toContain("personal ending");
+        const detail = yield* Proposals.preview(ref, []);
+        expect(detail.fullText).toBe("- - " + removed + "\n+ - " + fact);
+        expect(detail.fullText).not.toContain(initial);
+        expect(detail.savedAt).toBe(first);
+        const undo = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: item.revision, clientRequestId: "undo" },
+          "undo",
+          [],
+        );
+        expect(undo.proposal.items[0]?.savedAt).toBeUndefined();
+        expect((yield* Proposals.preview(ref, [])).fullText).toBe(detail.fullText);
+        yield* TestClock.setTime(Date.parse(later));
+        const args = {
+          ...ref,
+          expectedItemRevision: undo.proposal.items[0]!.revision,
+          clientRequestId: "redo",
+        };
+        expect((yield* Proposals.mutate(args, "redo", [])).proposal.items[0]?.savedAt).toBe(later);
+        yield* TestClock.adjust("1 minute");
+        expect((yield* Proposals.mutate(args, "redo", [])).proposal.items[0]?.savedAt).toBe(later);
+        expect((yield* Proposals.preview(ref, [])).savedAt).toBe(later);
+        // A trace persisted before summaries carried metadata still has its original delta.
+        const db = yield* SqlClient.SqlClient;
+        yield* db`UPDATE vibeboss_memory_proposals SET body=json_remove(body,
+    '$.targets[0].display.textTruncated','$.targets[0].display.savedAt','$.targets[0].delta.savedAt',
+    '$.card.items[0].textTruncated','$.card.items[0].savedAt') WHERE id=${card.proposalId}`;
+        expect(
+          (yield* Proposals.listForThread(card.threadId))[0]?.items[0]?.textTruncated,
+        ).toBeUndefined();
+        const legacy = yield* Proposals.preview(ref, []);
+        expect(legacy.fullText).toBe(detail.fullText);
+        expect(legacy.savedAt).toBeUndefined();
+      }),
+    ),
+);
+
+it.effect(
+  "keeps complete pitfall add, edit and removal traces and exposes the writing conversation on the settings list",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const first = "2026-12-06T08:42:00.000Z",
+          second = "2026-12-06T09:23:00.000Z";
+        const fields = {
+          title: "Buttons",
+          scene: "uiCopy" as const,
+          avoid: "a".repeat(350),
+          want: "b".repeat(350),
+          recallWhen: "Button labels",
+        };
+        const body = (title: string) =>
+          [
+            title,
+            "别做成：" + fields.avoid,
+            "要做成：" + fields.want,
+            "适用时机：" + fields.recallWhen,
+          ].join("\n");
+        const manual = yield* Proposals.create(origin, [{ kind: "pitfall", ...fields }]);
+        const ref = {
+          threadId: manual.threadId,
+          proposalId: manual.proposalId,
+          itemId: manual.items[0]!.itemId,
+        };
+        expect((yield* Proposals.preview(ref, [])).savedAt).toBeUndefined();
+        yield* TestClock.setTime(Date.parse(first));
+        const accepted = yield* Proposals.mutate(
+          { ...ref, clientRequestId: "save", expectedItemRevision: 0 },
+          "accept",
+          [],
+        );
+        expect(accepted.proposal.items[0]?.savedAt).toBe(first);
+        const original = accepted.proposal.items[0]!.viewTarget!.id;
+        const handAdded = yield* Store.create(db, fields);
+        const rows = () => Store.list(db, false, true).pipe(Effect.map((x) => x.entries));
+        expect((yield* rows()).find((e) => e.id === original)).toMatchObject({
+          originThread: { threadId: origin.threadId, title: origin.title, at: first },
+          createdAt: first,
+          editedByUser: true,
+          author: "user",
+          sources: [],
+        });
+        const source = { ...origin, title: "Design review", threadId: ThreadId.make("review") };
+        yield* TestClock.setTime(Date.parse(second));
+        const quote = {
+          threadId: source.threadId,
+          threadTitle: source.title,
+          quote: "Original quotation",
+          at: first,
+        };
+        const auto = yield* Proposals.automaticPitfall(
+          source,
+          { kind: "add", fields, source: quote },
+          "new",
+        );
+        expect((yield* rows()).find((e) => e.id === auto)).toMatchObject({
+          originThread: { threadId: source.threadId, title: source.title, at: second },
+          editedByUser: false,
+          author: "model",
+          sources: [quote],
+        });
+        yield* Proposals.automaticPitfall(
+          source,
+          {
+            kind: "update",
+            id: original,
+            expectedVersion: 1,
+            fields: { ...fields, title: "Updated buttons" },
+          },
+          "edit",
+        );
+        expect((yield* rows()).find((e) => e.id === original)).toMatchObject({
+          createdAt: first,
+          originThread: { threadId: origin.threadId, title: origin.title, at: first },
+          sources: [],
+        });
+        yield* Proposals.automaticPitfall(
+          origin,
+          {
+            kind: "update",
+            id: handAdded.id,
+            expectedVersion: 1,
+            fields: { ...fields, title: "From chat" },
+          },
+          "attribute-manual",
+        );
+        expect((yield* rows()).find((e) => e.id === handAdded.id)).toMatchObject({
+          createdAt: first,
+          originThread: { threadId: origin.threadId, title: origin.title, at: second },
+          sources: [],
+        });
+        yield* Proposals.automaticPitfall(
+          source,
+          { kind: "remove", id: original, expectedVersion: 2 },
+          "remove",
+        );
+        const cards = yield* Proposals.listForThread(source.threadId);
+        expect(cards).toHaveLength(3);
+        for (const card of cards) {
+          const row = card.items[0]!;
+          expect(row.textTruncated).toBe(true);
+          expect(row.text.length).toBeLessThanOrEqual(600);
+          const detail = yield* Proposals.preview(
+            { threadId: source.threadId, proposalId: card.proposalId, itemId: row.itemId },
+            [],
+          );
+          expect(detail.fullText).toBe(
+            body(row.changeKind === "add" ? "Buttons" : "Updated buttons"),
+          );
+          expect(detail.savedAt).toBe(second);
+        }
+      }),
+    ),
+);

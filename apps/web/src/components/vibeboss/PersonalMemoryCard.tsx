@@ -292,6 +292,8 @@ export function PersonalMemoryHistoryAside(props: {
   readonly onClose: () => void;
   /** The saved text changed: the editor reads it again. */
   readonly onRestored: () => void;
+  /** A version to light up, such as the one a memory card wrote. */
+  readonly highlight?: string;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -464,7 +466,11 @@ export function PersonalMemoryHistoryAside(props: {
       preview={previewed?.preview ?? null}
       restoring={restoring}
       onRestore={(id) => void run(id)}
-      fresh={freshAfter !== null && items[0]?.id !== freshAfter ? (items[0]?.id ?? null) : null}
+      fresh={
+        freshAfter !== null && items[0]?.id !== freshAfter
+          ? (items[0]?.id ?? null)
+          : (props.highlight ?? null)
+      }
       notice={
         unsynced === null ? null : (
           <PendingSyncNotice

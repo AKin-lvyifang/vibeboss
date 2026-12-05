@@ -97,10 +97,6 @@ export const DraftFields = Schema.Struct({
   members: Schema.optionalKey(members),
   leadRules: Schema.String.check(Schema.isMaxLength(60000)),
 });
-export const Proposed = Schema.Struct({
-  ...Drafts.Proposal.fields,
-  changes: Schema.String,
-});
 export const read = Effect.fn("RulesGuide.read")(function* (id: string) {
   const cfg = yield* Rules.readConfig();
   const baseVersion = Versions.version(cfg);
@@ -244,7 +240,7 @@ export const confirm = Effect.fn("RulesGuide.confirm")(function* (
   yield* Drafts.save(id, {
     baseVersion: result.version,
     rulesRevision: (yield* Rules.readDraftRevisions).rules,
-    draft: { ...saved, appliedVersion: result.version },
+    draft: { ...saved, applying: result.pendingFiles.length > 0, appliedVersion: result.version },
   });
   return result;
 }, Versions.serialized);

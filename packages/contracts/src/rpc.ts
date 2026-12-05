@@ -119,6 +119,7 @@ import {
   ChatGptHandoffInput,
   ChatGptHandoffState,
 } from "./providerSetup.ts";
+import * as Proposal from "./vibebossMemoryProposal.ts";
 import * as Taste from "./vibebossTaste.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
@@ -581,6 +582,7 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  ...Proposal.MEMORY_PROPOSAL_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2108,6 +2110,36 @@ const WsVibeBossRulesHistoryRpc = Rpc.make(WS_METHODS.vibebossRulesHistory, {
   success: Taste.RulesHistory,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
+const WsMemoryProposalListForThreadRpc = Rpc.make(WS_METHODS.vibebossMemoryProposalListForThread, {
+  payload: Proposal.MemoryProposalThread,
+  success: Schema.Array(Proposal.MemoryProposal),
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsMemoryProposalPreviewRpc = Rpc.make(WS_METHODS.vibebossMemoryProposalPreview, {
+  payload: Proposal.MemoryProposalRef,
+  success: Proposal.MemoryProposalPreview,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsMemoryProposalResolveRpc = Rpc.make(WS_METHODS.vibebossMemoryProposalResolve, {
+  payload: Proposal.MemoryProposalResolve,
+  success: Proposal.MemoryProposalResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsMemoryProposalResolveAllRpc = Rpc.make(WS_METHODS.vibebossMemoryProposalResolveAll, {
+  payload: Proposal.MemoryProposalResolveAll,
+  success: Proposal.MemoryProposalResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsMemoryProposalUndoRpc = Rpc.make(WS_METHODS.vibebossMemoryProposalUndo, {
+  payload: Proposal.MemoryProposalMutation,
+  success: Proposal.MemoryProposalResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsMemoryProposalRedoRpc = Rpc.make(WS_METHODS.vibebossMemoryProposalRedo, {
+  payload: Proposal.MemoryProposalMutation,
+  success: Proposal.MemoryProposalResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
 const WsVibeBossRulesConfirmDraftRpc = Rpc.make(WS_METHODS.vibebossRulesConfirmDraft, {
   payload: Taste.RulesDraftConfirm,
   success: Schema.NullOr(Taste.RulesSaved),
@@ -3338,6 +3370,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossJudgeTestRpc,
   WsVibeBossRulesStartGuideRpc,
   WsVibeBossRulesHistoryRpc,
+  WsMemoryProposalListForThreadRpc,
+  WsMemoryProposalPreviewRpc,
+  WsMemoryProposalResolveRpc,
+  WsMemoryProposalResolveAllRpc,
+  WsMemoryProposalUndoRpc,
+  WsMemoryProposalRedoRpc,
   WsVibeBossRulesConfirmDraftRpc,
   WsVibeBossRulesRestoreRpc,
   WsVibeBossRulesWorkflowRpc,

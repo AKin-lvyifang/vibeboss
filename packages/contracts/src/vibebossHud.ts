@@ -7,6 +7,10 @@ import * as Schema from "effect/Schema";
  * the HUD sends back the few actions a row offers.
  */
 const HudText = Schema.String.check(Schema.isMaxLength(400));
+const HudDiffSegment = Schema.Struct({
+  text: Schema.String.check(Schema.isMaxLength(600)),
+  changed: Schema.Boolean,
+});
 
 export const VibeBossHudRow = Schema.Struct({
   key: HudText,
@@ -20,6 +24,35 @@ export const VibeBossHudRow = Schema.Struct({
   code: Schema.optional(HudText),
   progress: Schema.optional(Schema.Struct({ done: Schema.Number, total: Schema.Number })),
   children: Schema.optional(Schema.Array(Schema.Struct({ title: HudText, detail: HudText }))),
+  memoryItems: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        proposalId: HudText,
+        proposalRevision: Schema.Int,
+        itemId: HudText,
+        itemRevision: Schema.Int,
+        text: Schema.String.check(Schema.isMaxLength(600)),
+        destination: HudText,
+        /** Which icon the destination shows; "skill" is a registered file of a skill. */
+        destinationKind: Schema.optional(
+          Schema.Literals(["file", "skill", "project_memory", "personal", "pitfall", "lead_rules"]),
+        ),
+        scope: HudText,
+        state: Schema.Literals(["pending", "saved", "declined", "undone"]),
+        /** The accept button's words when they differ from labels.memorySave, e.g. "修改规则". */
+        acceptLabel: Schema.optional(HudText),
+        /** A change whose before and after could not be read yet; saving waits until it can. */
+        unseenChange: Schema.optional(Schema.Boolean),
+        /** A change to existing words, split into runs so the changed ones can be marked. */
+        diff: Schema.optional(
+          Schema.Struct({
+            before: Schema.Array(HudDiffSegment),
+            after: Schema.Array(HudDiffSegment),
+          }),
+        ),
+      }),
+    ),
+  ),
   approvalRequestId: Schema.optional(HudText),
   question: Schema.optional(
     Schema.Struct({
@@ -47,6 +80,7 @@ export const VibeBossHudSnapshot = Schema.Struct({
       text: HudText,
     }),
   ),
+  attentionCount: Schema.optional(Schema.Int),
   groups: Schema.Array(
     Schema.Struct({
       kind: VibeBossHudGroupKind,
@@ -101,6 +135,12 @@ export const VibeBossHudSnapshot = Schema.Struct({
     finished: HudText,
     asks: HudText,
     noUsage: HudText,
+    memorySave: Schema.optional(HudText),
+    memorySkip: Schema.optional(HudText),
+    memorySaveAll: Schema.optional(HudText),
+    memoryUndo: Schema.optional(HudText),
+    memorySaved: Schema.optional(HudText),
+    memoryNotSaved: Schema.optional(HudText),
   }),
 });
 export type VibeBossHudSnapshot = typeof VibeBossHudSnapshot.Type;
@@ -117,6 +157,25 @@ export const VibeBossHudAction = Schema.Union([
   Schema.Struct({
     ...threadActionFields,
     type: Schema.Literals(["approve", "decline", "answer", "open", "clear-done", "refresh-usage"]),
+  }),
+  Schema.Struct({
+    ...threadActionFields,
+    environmentId: HudText,
+    threadId: HudText,
+    proposalId: HudText,
+    itemId: HudText,
+    expectedItemRevision: Schema.Int,
+    clientRequestId: HudText,
+    type: Schema.Literals(["memory-accept", "memory-decline", "memory-undo"]),
+  }),
+  Schema.Struct({
+    ...threadActionFields,
+    environmentId: HudText,
+    threadId: HudText,
+    proposalId: HudText,
+    expectedProposalRevision: Schema.Int,
+    clientRequestId: HudText,
+    type: Schema.Literal("memory-accept-all"),
   }),
   Schema.Struct({ ...todoActionFields, type: Schema.Literals(["todo-done", "todo-open"]) }),
   Schema.Struct({

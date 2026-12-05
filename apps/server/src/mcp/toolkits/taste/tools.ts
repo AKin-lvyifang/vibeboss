@@ -1,6 +1,8 @@
 import {
   OrchestratorMcpFailure,
   RulesSaved,
+  MemoryPropose,
+  MemoryProposePending,
   RulesHistory,
   RulesRestore,
   TasteFields,
@@ -15,10 +17,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as Projects from "../../../project/ProjectService.ts";
+import * as Settings from "../../../serverSettings.ts";
 import * as Config from "../../../config.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Providers from "../../../provider/ProviderRegistry.ts";
-import { DraftFields, Proposed } from "../../../vibeboss/RulesGuide.ts";
+import { DraftFields } from "../../../vibeboss/RulesGuide.ts";
 import * as Invocation from "../../McpInvocationContext.ts";
 const base = {
   failure: OrchestratorMcpFailure,
@@ -33,6 +37,21 @@ const base = {
     SqlClient.SqlClient,
   ],
 };
+const proposalDeps = [
+  ...base.dependencies,
+  Projects.ProjectService,
+  Settings.ServerSettingsService,
+];
+const memoryPropose = Tool.make("memory_propose", {
+  ...base,
+  dependencies: proposalDeps,
+  description:
+    "Propose lasting facts, rules, or lessons that need the user's decision. In a main conversation select a destination defined by the project or skill. For a file use its exact registered path. Only the configured lead may propose lead rules. The card returns immediately. Continue your task without asking again. Report saved only after the receipt.",
+  parameters: MemoryPropose,
+  success: MemoryProposePending,
+})
+  .annotate(Tool.Readonly, false)
+  .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const read = Tool.make("vibeboss_rules_read", {
   ...base,
   description: "Read rules, team and append mode before proposing changes.",
@@ -53,9 +72,11 @@ const read = Tool.make("vibeboss_rules_read", {
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const propose = Tool.make("vibeboss_rules_propose", {
   ...base,
-  description: "Show a rules draft. Omit members to keep the team. Wait for its confirmation.",
+  description:
+    "Propose rules and member changes on one card. Omit members to keep the team. Continue after proposing. Report saved only after the receipt.",
   parameters: DraftFields,
-  success: Proposed,
+  dependencies: proposalDeps,
+  success: MemoryProposePending,
 })
   .annotate(Tool.Readonly, false)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
@@ -98,16 +119,17 @@ const history = Tool.make("vibeboss_rules_history", {
 const restore = Tool.make("vibeboss_rules_restore", {
   ...base,
   description:
-    "On request, show the previous rules as a draft. Read rules and history first. Ask the user to confirm on the card.",
+    "Read rules and history first. Propose restoring the previous rules and team on one card. Wait for the save receipt before reporting success.",
   parameters: RulesRestore,
-  success: Proposed,
+  dependencies: proposalDeps,
+  success: MemoryProposePending,
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 const search = Tool.make("taste_memory_search", {
   ...base,
-  description: "Find style preferences for deliverables. Optionally filter by output type.",
+  description: "Find pitfall memory entries about deliverables. Optionally filter by output type.",
   parameters: Schema.Struct({
     query: Schema.optionalKey(Schema.String),
     scene: Schema.optionalKey(TasteScene),
@@ -123,7 +145,8 @@ const search = Tool.make("taste_memory_search", {
 const update = Tool.make("taste_memory_update", {
   ...base,
   description:
-    "Apply an explicit user edit to a deliverable style preference. Choose one output type. Supply the current version for update or remove.",
+    "Record an explicit user correction in pitfall memory, leaving an undoable trace. Choose one output type. Supply the current version for update or remove.",
+  dependencies: [...base.dependencies, Settings.ServerSettingsService],
   parameters: Schema.Struct({
     change: Schema.Union([
       Schema.Struct({ kind: Schema.Literal("add"), fields: TasteFields }),
@@ -138,6 +161,7 @@ const update = Tool.make("taste_memory_update", {
   .annotate(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 export const TasteToolkit = Toolkit.make(
   read,
+  memoryPropose,
   propose,
   write,
   append,

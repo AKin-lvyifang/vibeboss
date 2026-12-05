@@ -28,6 +28,8 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../serverActivation.ts";
 import { memoryModelAsk } from "./ProjectMemoryTidyWorker.ts";
 import { cleanMessage } from "./PersonalMemory.ts";
+import { automaticPitfall } from "./VibeBossMemoryProposals.ts";
+import type { NodeId, ProjectId, RunId } from "@t3tools/contracts";
 import * as VibeBoss from "./VibeBoss.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
@@ -57,6 +59,9 @@ const Result = Schema.Union([
 const readResult = Schema.decodeEffect(Schema.fromJsonString(Result));
 const CUT_OFF = "帮我梳理主控规则";
 type Row = {
+  project_id?: ProjectId;
+  run_id?: RunId;
+  node_id?: NodeId;
   message_id: string;
   thread_id: ThreadId;
   title: string;
@@ -151,7 +156,24 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
           now.some((e) => !catalog.some((old) => old.id === e.id && old.version === e.version))
         )
           return;
-        yield* Store.create(db, { ...decision.fields, scene }, source, decision.scriptable);
+        if (r.project_id && r.run_id && r.node_id) {
+          yield* automaticPitfall(
+            {
+              threadId: r.thread_id,
+              projectId: r.project_id,
+              title: r.title,
+              runId: r.run_id,
+              nodeId: r.node_id,
+            },
+            {
+              kind: "add",
+              fields: { ...decision.fields, scene },
+              source,
+              scriptable: decision.scriptable,
+            },
+            r.message_id,
+          ).pipe(Effect.provideService(SqlClient.SqlClient, db));
+        } else yield* Store.create(db, { ...decision.fields, scene }, source, decision.scriptable);
         return;
       }
       const current = yield* Store.get(db, decision.id);
@@ -293,7 +315,7 @@ export const pendingMessages = Effect.fn("TasteWorker.pendingMessages")(function
   const now = yield* DateTime.now;
   const cutoff = DateTime.formatIso(DateTime.subtract(now, { days: 180 }));
   const rows =
-    yield* db<Row>`SELECT m.message_id,m.thread_id,t.title,m.created_at,json_extract(m.payload_json,'$.text') AS text,
+    yield* db<Row>`SELECT m.message_id,m.thread_id,t.title,t.project_id,r.run_id,json_extract(r.payload_json,'$.rootNodeId') AS node_id,m.created_at,json_extract(m.payload_json,'$.text') AS text,
  (SELECT substr(json_extract(a.payload_json,'$.text'),-1500) FROM orchestration_v2_projection_messages a WHERE a.thread_id=m.thread_id AND a.role='assistant' AND a.created_at<m.created_at ORDER BY a.created_at DESC LIMIT 1) AS previous
  FROM orchestration_v2_projection_messages m JOIN orchestration_v2_projection_threads t ON t.thread_id=m.thread_id
  JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id

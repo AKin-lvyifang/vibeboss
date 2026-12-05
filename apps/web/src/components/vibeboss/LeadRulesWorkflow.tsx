@@ -136,7 +136,7 @@ function layoutWorkflow(graph: Graph, size: Size) {
 function useGraphWords() {
   const gt = useGT();
   return {
-    title: (node: GraphNode) => (node.kind === "memory" ? gt`Taste memory` : node.title),
+    title: (node: GraphNode) => (node.kind === "memory" ? gt`Pitfall memory` : node.title),
     edgeLabel: (edge: Graph["edges"][number], from: GraphNode) =>
       from.kind === "memory" ? gt`In chats and delegations` : edge.label,
   };

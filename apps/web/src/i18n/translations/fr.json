@@ -308,6 +308,9 @@
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activé"],
   "c3ebf54d06929c29": [["label"], " désactivé"],
+  "b6bcd5a674924f68": "Pull requests",
+  "b1b6544a2908aef6": "Tickets",
+  "883cb1fd1467ce6f": "Utilisation",
   "a4656c0da1840e7b": [
     ["names"],
     " nécessite ",
@@ -2608,6 +2611,14 @@
   "bbb06b41a032f146": "Sous-agents en cours",
   "62d0b7045746d0a3": "Heure et statut",
   "064952735a6b1186": "Espace",
+  "671bbeb40c37e051": "Ajouter des workflows dynamiques à l’app mobile",
+  "2e109cbe2e177777": "Petite question sur la barre latérale",
+  "a8c4fb20a2f35c12": "Corriger la vérification de déploiement instable",
+  "d55514f06c3526dd": "Renommer les sections des réglages",
+  "5a71c832489d5820": "Accélérer le cache de build",
+  "b069ded57ef01684": "Relire les textes d'accueil",
+  "01f591cca48d38b4": "Passer l'éditeur à la nouvelle API",
+  "10205cfa484b5416": "Comprendre pourquoi la barre latérale saute quand on redimensionne la fenêtre en vue partagée",
   "df4fdf30955a7955": "Compactage avant l’expiration du cache…",
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
@@ -6102,6 +6113,7 @@
   "e053282fe38fdc95": "Versions incompatibles. Essayez d’aligner le client et le serveur sur la même version de VibeBoss.",
   "fedb1ca8c25b0b36": [["agent"], " needs approval"],
   "58ec52d24131135f": [["agent"], " has a question"],
+  "e2643e6a64d5c54d": [["agent"], " has memory to confirm"],
   "cb93225910666add": [["agent"], " went wrong"],
   "a4762685d2a9ea6c": [["name"], " has ", ["percent"], "% left"],
   "91e6847056d21d67": [["count"], " at work"],
@@ -6110,6 +6122,10 @@
   "0c08f5c048766d37": "At work",
   "153dca26049e2574": "Finished",
   "dc2dba10a4ff852d": [["percent"], "% left"],
+  "5790e92d47208b33": "To-dos",
+  "280365d7f1f2d966": "Done",
+  "d4942a9d8fe6ba94": "No reminders",
+  "37d310fd58a867f8": "Do now",
   "3d57efc5e941cd4b": "Conversations",
   "4dfd4d0da31e7372": "Quota left",
   "24cb27df6ff1c9fc": "Approuver",
@@ -6118,6 +6134,18 @@
   "290da5e05f921716": "Nothing needs you right now",
   "33a2fa44aa7abaa6": "Asks: ",
   "fedbe87d5ce43dcd": "No usage limits reported yet",
+  "67d3354f288d341f": "Save it",
+  "583f1154efa86514": "Skip",
+  "2b0f4435afc8245e": "Save all",
+  "94ca46380b1ff1b9": "Undo",
+  "cf5742939464ce61": "Written",
+  "3b62e133c2a61f4b": "Not saved",
+  "33685b681bbd49c8": [["count"], " to confirm"],
+  "89853efdc2756562": "Handled",
+  "9f155dbf5490646b": "Change rule",
+  "b80b9f86f2172c46": "Tous les projets",
+  "74bf72dc905fcfb6": ["Only ", ["project"]],
+  "355f2bd0227a21b9": "This project only",
   "5a9071da109c45cb": "Ce fichier de thème n’est pas un JSON valide.",
   "891e0ec4c7b45484": "Thème VS Code",
   "a7bcc4ed3e4e3383": "Ce thème VS Code n’a pas de couleur « editor.background » ; impossible d’en dériver une palette.",
@@ -6519,6 +6547,7 @@
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
   "48b6684ebd5e0190": "Disponible une fois le worktree du fil configuré.",
   "f8abce94738017ae": "Échec du compactage du contexte.",
+  "b5c3bd0f05b3cde3": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
   "a4207f6bc2774754": [
     [
       "count",
@@ -7619,6 +7648,7 @@
   "c3117cc485d775d5": "Regardez un simulateur iOS ou un émulateur Android.",
   "fe2705a1000b4615": "Demo",
   "e00d3a5841d2ccdc": "Posez une question annexe pendant que ce fil continue de travailler.",
+  "b4a488c1e9b569c1": "Memory preview",
   "e2633438ba15081e": "Memory",
   "39727ba5f67a4a40": ["Fil sur ", ["label"]],
   "f95dc5670367329e": "approbation requise",
@@ -7751,6 +7781,7 @@
   "652b166e9c350086": "Approbation en attente",
   "1fa6718f54a57470": "Réponse attendue",
   "058666c8064ee0d4": "Demande d’invité",
+  "146ba5e562e2673e": "Memory to confirm",
   "81637e5d81ca080e": "Connexion",
   "290697130e4e1406": "Reconnexion",
   "63017a5a1c6eb4e8": "Hors ligne",
@@ -7759,7 +7790,6 @@
   "feb74aaaa671c005": "Cette heure de report est passée. Choisissez-en une autre.",
   "9fc9c45ad6a9bd17": "Action sur le fil indisponible",
   "c09ae2eda0c0bdb5": "Cette connexion ne peut pas modifier un ou plusieurs des fils sélectionnés.",
-  "b80b9f86f2172c46": "Tous les projets",
   "7f1ecb85ce32596b": "Échec de la copie de la branche",
   "373e4ba119612e4e": "Échec de la copie de l’ID du fil",
   "7108fc8e304a8ef2": ["Start a thread in ", ["project"], " to see its memory"],
@@ -9297,6 +9327,7 @@
   "2188eee8f81b0f51": "Ouvrir le sous-agent",
   "b90e87f4b7125237": "Détails",
   "16dc67f5429d8bae": "Travail en arrière-plan",
+  "cd4d7b3556bc9fdf": "L’image collée n’a pas fini d’être copiée. Collez-la à nouveau dans un instant.",
   "3a630343c380cc91": "La sortie du terminal ne peut pas être ajoutée à la réponse à une question.",
   "f18898795b277134": "Répondez à la question ou ignorez-la d’abord, puis ajoutez-la à la discussion.",
   "8178a60ae9696668": "Mettez à jour ce serveur pour envoyer des fichiers avec les réponses aux questions",
@@ -9466,7 +9497,6 @@
   "62e73a0258ffec13": "Rechercher un langage",
   "71d8b593668d2106": "Aucun langage correspondant.",
   "f7801b67d901b54d": "Fichiers et dossiers",
-  "b6bcd5a674924f68": "Pull requests",
   "a1959ad320a84f28": "Commandes",
   "3625049ca3119da9": "Skills",
   "8f8e68974908693e": "App",
@@ -11322,6 +11352,7 @@
   "0a58171324dc365f": "Impossible d’ouvrir l’aperçu",
   "d20f79d41609a48e": "Bloc de code de la discussion",
   "31b60d3150b19482": "Cette question n’accepte pas de pièces jointes.",
+  "ae7c801438d57a3c": ["« ", ["name"], " » n’a pas pu être lu comme une image."],
   "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
   "e6fe89c225496515": [
     "'",
@@ -11336,7 +11367,6 @@
     ["shortcut"],
     " pour garder un long collage dans le texte."
   ],
-  "ae7c801438d57a3c": ["« ", ["name"], " » n’a pas pu être lu comme une image."],
   "019717b4c58809c6": [
     "« ",
     ["name"],
@@ -12141,8 +12171,8 @@
   "f3722f25e8b86480": "Supprimer le commentaire",
   "af7899e312a4e8a6": "Ajouter un commentaire…",
   "2460963f1dc69e20": ["Commenter les lignes ", ["rangeLabel"]],
-  "e0148ba13fb4142d": "Commenter",
   "be7ff035ead03fdb": [["shortcut"], " pour envoyer"],
+  "e0148ba13fb4142d": "Commenter",
   "fb7f161a96a63695": "Chargement du diff…",
   "b69b7d542a6b90d3": "Réessayer de charger le diff",
   "77b6eadd6d957a32": "Aperçu partiel du diff",
@@ -12286,7 +12316,6 @@
   "9b06e8601b5b3727": "Copier la mention",
   "b0e67819483ba238": "Échec de la copie de la mention",
   "95acc5776c80a51d": "Ouvrez une discussion pour ce projet et réessayez.",
-  "b5c3bd0f05b3cde3": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
   "da538f16f19de0d3": "Chargement…",
   "4a60f865b23293c1": ["Rechercher dans les fichiers de ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Cliquez pour réessayer."],
@@ -12501,7 +12530,6 @@
   "46cff07dcff340b3": "Cette archive ne contient aucune entrée lisible.",
   "2880df3937daae2b": "Cette entrée de l’archive n’est pas disponible.",
   "a94654682a3c939c": "Les aperçus des entrées sont limités à 10 Mo.",
-  "cd4d7b3556bc9fdf": "L’image collée n’a pas fini d’être copiée. Collez-la à nouveau dans un instant.",
   "ce02217e83bceb77": "Cette image disque est endommagée.",
   "e18015e452847023": "L’aperçu prend en charge les images disque contenant un volume HFS+.",
   "9e9790c111ff47b6": "Cette image disque utilise APFS, qui ne peut pas encore être prévisualisé.",
@@ -17581,12 +17609,14 @@
   "7073bd8395c4b9b2": "Désactivée",
   "cfda9bd75efbf07a": "Toute la mémoire",
   "654f98c560103819": [["count"], " caractères"],
-  "f1d5d89e495588bf": "Taste memory",
+  "d7e1bdec59e6e84e": "Pitfall memory",
   "c1231b32f9415bee": [["count"], " projets"],
   "77160d499a814870": [["count"], " fichiers"],
   "c2a3620e345d59ff": "Personal memory",
   "68423777b2f652d2": "Mémoire personnelle enregistrée.",
-  "6c9970a17eef3b9e": "La mémoire de goût est désactivée. Elle n'apprend plus et n'injecte plus d'entrées.",
+  "dbfa48a4b6607d70": "Modifications abandonnées",
+  "0bffc8a542762ae0": "Annuler",
+  "59263cb6e44a5933": "Pitfall memory is off. It no longer learns or brings entries in.",
   "040addccd8a5d0be": "Liste des projets",
   "5d7f88cff012483f": "No memory yet",
   "2100f68a1e4a1b65": [["project"], " · fichiers de mémoire"],
@@ -17595,16 +17625,16 @@
   "5a32ded6775651c0": "Modèle de sélection",
   "3976794f233f5f08": "Vue d'ensemble",
   "9b5c546491ff8a8e": "Personal memory",
-  "24204c3e33bb7623": "Taste memory",
+  "e34583f6ac6235c4": "Pitfall memory",
   "a080582b0b529b95": "Mémoire de projet",
   "d12ecbddd4e65312": "Ranger",
   "61e43832e7cb407a": "Apprendre",
   "d41a35a6dbda40eb": "Choisir",
   "00513a3b28638818": "View",
   "e4377dd5d13d8074": "No personal memory yet",
-  "1e9ecf55af0ab82f": "Apprentissage des goûts",
+  "2e4821f5042524a7": "Pitfall memory learning",
   "550ac8e54c783981": "Diagramme de workflow",
-  "a06ea9daae612c44": "Choix des goûts",
+  "eef79d1e0af2a03f": "Pitfall memory picking",
   "a533a48f50de8fa3": "Modèle de mémoire personnelle",
   "f16d8a867b45a0d7": "Tidy every day",
   "507e620e607df9e4": "Confirmer les modifications de la mémoire personnelle",
@@ -18162,6 +18192,7 @@
   "e466d65f3252de93": ["Impossible de mettre à jour ", ["provider"]],
   "f3d22b20bb1626fd": "La commande de mise à jour du fournisseur n’a pas pu démarrer.",
   "bf8dc75bfb03ff52": "Impossible de mettre à jour l’instance du fournisseur",
+  "1e152e52e1854268": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y VibeBoss à jour.",
   "169deb753849aaea": ["Supprimer l’instance du fournisseur ", ["provider"], " ?"],
   "c7cbf68c5346e288": "Impossible de supprimer l’instance du fournisseur",
   "e2b388715f77b641": "Fournisseur supprimé, mais des fichiers gérés restent",
@@ -20926,7 +20957,6 @@
   "12036a935185b94f": "Connectez un environnement pour enregistrer ce paramètre.",
   "a13bf104e9658b64": "Connectez les checkouts sélectionnés, ou mettez à jour leurs environnements, pour réinitialiser ce remplacement.",
   "ccbf9b85953438d9": "Connectez les environnements pour réinitialiser ces remplacements.",
-  "1e152e52e1854268": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y VibeBoss à jour.",
   "bb07d11abf370eed": "Détails de la règle d’arrière-plan",
   "0a8e9faa011e7f80": ["Réinitialiser ", ["title"], " à la valeur par défaut"],
   "c0b6755ebd063022": "Réinitialiser le remplacement à la valeur par défaut",
@@ -21026,7 +21056,7 @@
   "5100b41c18d510a4": "bêta associer une autre machine vps pair agents y travaillent déléguer",
   "250a9fc4b7e8bbda": "bêta workflow exécutions durables automatisation étapes planification webhook dossier",
   "ad9c3407cab83d7a": "workflow historique rétention supprimer anciennes exécutions ignorées webhook history retention skipped runs",
-  "a1cdf35c0746e9cc": "project memory taste memory workflow tidy model agent",
+  "3d5075803802520d": "project memory pitfall memory workflow tidy model agent",
   "d661942931dd9608": "bêta corrections habitudes préférences retenir injecter catégorie catégories non classées",
   "eee0aac58f0a6e76": "à propos de moi profil préférences habitudes ranger historique",
   "41c78e5f7adb11e2": "Mémoire de projet",
@@ -21125,7 +21155,7 @@
   "9064800223f7e641": "Générateurs de texte",
   "4789486105d5b4aa": "modèle api clé d’api openai openrouter anthropic ollama lm studio point de terminaison personnalisé url de base titres de fils messages de commit",
   "07bef364460f3a61": "Judge model",
-  "fe45e0be1b542a0e": "taste memory systemone drex openai compatible pick select relevance",
+  "c575369754f7f5e9": "pitfall memory systemone drex openai compatible pick select relevance",
   "ba742ef27be1950e": "Intervalle de vérification de l’état",
   "17705d2a5c2f4986": "actualiser disponibilité versions état d’authentification modèles sondes en arrière-plan secondes désactivé",
   "9218dce2812c9f0d": "autoriser désactiver activer ouvrir piloter aperçu outils sessions remplacement par projet",
@@ -21190,14 +21220,6 @@
   "f1d6eafab620f7a8": "nouveau coffre 1password op cli compte",
   "3ef2f40a87c9dfca": "Fils archivés",
   "bdf0ae3b21ae39bf": "restaurer rouvrir supprimés historique projets",
-  "671bbeb40c37e051": "Ajouter des workflows dynamiques à l’app mobile",
-  "2e109cbe2e177777": "Petite question sur la barre latérale",
-  "a8c4fb20a2f35c12": "Corriger la vérification de déploiement instable",
-  "d55514f06c3526dd": "Renommer les sections des réglages",
-  "5a71c832489d5820": "Accélérer le cache de build",
-  "b069ded57ef01684": "Relire les textes d'accueil",
-  "01f591cca48d38b4": "Passer l'éditeur à la nouvelle API",
-  "10205cfa484b5416": "Comprendre pourquoi la barre latérale saute quand on redimensionne la fenêtre en vue partagée",
   "848e3a957d60d93d": "Donnez un libellé à l’hôte.",
   "86b5603ea9b67297": "Saisissez l’origine de la passerelle, comme https://gateway.example.ts.net:4700.",
   "95cd621651262be3": "Gardez les limites dans les plages indiquées.",
@@ -21264,8 +21286,6 @@
   "24ae6c8911c03ca1": "Roles & rules",
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
-  "b1b6544a2908aef6": "Tickets",
-  "883cb1fd1467ce6f": "Utilisation",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21363,6 +21383,7 @@
   "4e36ecfa529e06a6": "Approbation",
   "853f8ef3cf7eddc8": "Réponse",
   "6a2627f2d443b9d1": "Demande",
+  "e1ac91925ddaaa5f": "To confirm",
   "4e2cda7e59c8b279": "Limité",
   "f2c2d92538d121a6": "Échec",
   "615d2fdc0a93bb24": "Réveillé",
@@ -22314,6 +22335,15 @@
   "1908d71f8751f132": ["Connect Lark MCP to ", ["agent"]],
   "3620aa63641e1b5a": "MCP address",
   "a60371dda7e2dcf3": "Create a remote MCP server in Lark, then paste its address here.",
+  "a9f00c0857848adc": "Une conversation qui n’est plus dans la liste",
+  "ff8188e4994c4e22": "Plus ancienne version conservée",
+  "c32834250f9e3864": "Enregistré à la main",
+  "e360bd13b4217c07": "Ajouté par le coordinateur",
+  "61da018e79dd0d7c": "Rédaction guidée",
+  "a67764fcc3b051f0": "Source non enregistrée",
+  "54a8167cdb54e62b": "Version antérieure restaurée",
+  "12a56a28ba33b23c": ["Version du ", ["time"], " restaurée"],
+  "b8df21b280017813": "Historique des règles de coordination",
   "33b15ac544e76ba2": "In chats and delegations",
   "8bf8edb524c655a6": [["count"], " in total"],
   "8bba1147ae9806d0": "Redraw",
@@ -22331,10 +22361,40 @@
   "740c078e1f96a882": "Edit rules",
   "e3a20ced48ee7bc1": "Effort",
   "cce49a6819116ac9": "Edit note",
+  "006b6461bf7ea43e": "Change lead rules",
+  "d09627b77f8b81a8": "To confirm",
+  "65531633f681bb30": ["From ", ["from"]],
+  "cc27b6c426af6edb": "Could not read what this changes, so it cannot be saved yet.",
+  "3c1a8386ed301226": ["Could not read what this changes, so it cannot be saved yet: ", ["detail"]],
+  "67fdf19b52132461": "Try again",
+  "2143579005dacdaa": "Reading what this changes…",
+  "ccf7e7a7df8d20b8": "Member changes",
+  "a2f1cc7531245e93": ["Not written: ", ["detail"]],
+  "87c50d61c3aa87b3": ["Written to ", ["destination"]],
+  "45284d6bbfc9d0f8": "Some rule files not synced",
+  "08963de326f6e3b6": "View",
+  "85454677657fc24c": "Restore previous",
+  "9778dd396e3cb5d0": "Saved to",
+  "7bb3c060a63bd44d": "Undone, not saved",
+  "8dc86cfa8169bc8c": "Restore",
+  "a1643f381aed9651": "Show full text",
+  "85e200872266f486": "Save all",
+  "2e414dc4b3b4f265": "Change rule",
+  "00b01914c778de24": "Save it",
+  "c95f2b0fc596b7d7": "Green is how it reads after the change. Not written yet.",
+  "786c8c9250b96557": "Green is what will be added. Not written yet.",
+  "ab48e84f6167c617": ["Written · ", ["time"]],
+  "d2b0a3247c4e058b": "Open in place",
+  "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
+  "58f04cd10c2f65f4": "Not saved",
   "80630d60c6bdb41d": "About me",
+  "48954e5b27114c2f": "Au début de l’historique",
+  "a58d576f0690187d": "Modifié par le coordinateur",
+  "5618c0c42167594a": "Enregistré à la main",
   "120a114fe5ea7ad5": "Tidy",
   "ae50ece5cbbe036c": "Built from conversations",
   "7c4211b0c2a536aa": [["count"], " conversations · ", ["model"]],
+  "55e5874c8d2ac978": "Mémoire personnelle restaurée",
   "5f0038b4205f5ba2": [
     "Tidied ",
     {
@@ -22365,6 +22425,7 @@
   ],
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
+  "99d06644946a920f": "Historique",
   "5090aaead00fb7d1": [
     {
       "i": 1,
@@ -22378,7 +22439,8 @@
     " ",
     "characters"
   ],
-  "0817637f54e4d91b": "No changes yet",
+  "e52c2c3732120fcb": "Historique de la mémoire personnelle",
+  "e8e589e38f263767": "Charger les entrées plus anciennes",
   "f9039535129177a3": "Current state",
   "76761b7ac7ebd970": "Decisions",
   "330b8dfdbdedd73d": "Project specs",
@@ -22401,6 +22463,8 @@
   "f2463accb734435f": "Add new decisions at the end. Earlier decisions stay.",
   "fa587649c0e6691c": "Nothing here yet",
   "52e09b6df32b7ff5": "No updates yet",
+  "96d566970f3d9eba": "Insérer un membre",
+  "f8d6bbee05c2911e": "Historique",
   "60e4a1fa9afaec93": "Lead rules view",
   "d2656de46d50b4e7": "Lead rules",
   "ccd0c3099618477e": "Members and lead rules restored.",
@@ -22409,10 +22473,10 @@
   "03147a248473dcdc": "Guided writing",
   "f16efdddeb85358b": "Text",
   "5d1d588012e70b8d": "Workflow",
-  "8520f5b5cbbc0f09": "The lead's agent is off or has no known rule file.",
-  "f05fd81ac6bbf23e": "Restore previous",
   "afd36e97fd8cb88b": "No lead rules",
   "f62a13bf27b0e7f1": "Write manually",
+  "8520f5b5cbbc0f09": "The lead's agent is off or has no known rule file.",
+  "f523288b01125878": "Le coordinateur peut ajouter de lui-même",
   "06bd89122cffe56e": "Rules saved and synced.",
   "ea18a4e869d2de7d": [
     "Synced. Backed up ",
@@ -22482,13 +22546,13 @@
   "8f789c0d93a52bcc": "Règles de coordination enregistrées",
   "2e756817cc0e5568": "Members and lead rules written.",
   "540da41f95e26f6d": "Members and lead rules restored.",
+  "f05fd81ac6bbf23e": "Restore previous",
   "6502c22714ab1cb0": "Take a look",
   "c69a8fea8d7c85fe": "Brouillon de mémoire personnelle",
   "c30f6227f70d68ef": "Brouillon des règles de coordination",
   "57bff33017d55079": "Aucune modification",
+  "97e55228f645de74": "This old draft has expired and can no longer be confirmed.",
   "1d5b32ceccd8ff24": "Mémoire personnelle enregistrée",
-  "24816e75205e7368": "Confirmer le brouillon",
-  "8860e5948300efc1": "Impossible d’envoyer la confirmation",
   "cb25d3495d67db89": ["Project memory of ", ["project"]],
   "a3c02fbd808c4288": [
     "Project memory of ",
@@ -22497,13 +22561,13 @@
       "v": "v"
     }
   ],
-  "adb0d36e7bedbd4d": [
+  "8084f60e6dccab24": [
     [
       "count",
       "plural",
       {
-        "one": "Brought in 1 taste memory",
-        "other": ["Brought in ", ["count"], " taste memories"]
+        "one": "Brought in 1 pitfall memory",
+        "other": ["Brought in ", ["count"], " pitfall memories"]
       }
     ]
   ],
@@ -22539,7 +22603,9 @@
   "bad8bbecdafdfe0a": "Catégorie",
   "d7f5e8f7c90a89f4": [["count"], " non classées"],
   "1a4f43bedf5fc065": [["count"], " rewriting"],
+  "fe196b655977ef1e": "Just saved",
   "5cd5f987f7a92407": "Non classée",
+  "86a9a073e6b1eaf9": ["From the conversation “", ["title"], "” · ", ["time"]],
   "d8ef8736b59877c5": "Choisir une catégorie",
   "e9b4a51c6dd8d411": "Avoid",
   "668be3c9d58e04c6": "Want",
@@ -22583,7 +22649,7 @@
     },
     " in total"
   ],
-  "d4910c2cf9ff7b30": "No taste memory yet",
+  "688dc16a9da42a3a": "No pitfall memory yet",
   "8083c10f8b5f0948": "No memories of this kind",
   "cf9312eec1b75620": "Avoid",
   "d95b08c3259d2bda": "Want",
@@ -22596,18 +22662,28 @@
   "c317fa79a76d4963": "Source",
   "450ef5559124bc0d": "Added by hand",
   "3c0a8a882eb7adf2": "In your words",
-  "3ab25d76f1ce9cca": "Add taste memory",
+  "4c9457d7cf887b0a": "Add pitfall memory",
   "3ac8ed47fe50bd34": "Title",
   "c5e59155769870aa": ["Workdays ", ["time"]],
   "e55cac18cd8ee3d7": ["Every day ", ["time"]],
+  "2754aa4f7edd3b5b": [["when"], " · ", ["model"]],
+  "cfb393529caf26a6": "Extraction settings",
   "d4a6f90d893371b1": "Remove time",
   "ccd1176d1d1ca762": "Repeat",
+  "1a496bfbd0efc3fb": "Mark finished ones done",
+  "57b4907631b42810": "You can undo a wrong one",
+  "b441ca9320b7e2ed": "Shelve quiet ones",
+  "14ec059f6cfe98c6": "Normal to-dos with no new message and no deadline for 7 days",
+  "583c4c7cec00b83f": "Remind me of important ones",
+  "fef2c69796f9ff09": "Up to 7 at a time, notified when you have no meeting",
   "d149a8c61d161c2c": "Extract automatically",
   "6fbc16eb1eeb41a1": "Add time",
   "32f9e30cd9e86199": "Repeat",
   "a5d3ca5f78f39bd7": "Workdays",
   "d46a5c1810ce27f2": "Every day",
+  "b48fff89e2c2a8b6": "Also, when extracting",
   "d3c7d3d7c457c952": "you",
+  "1aa771d52a19b568": "Back to groups",
   "e378357756829c27": "Goals & principles",
   "8055ef04f444050a": "To-dos are ranked by this. Edit it here, or tell any agent in a conversation what changed.",
   "137fc7f043447017": [
@@ -22622,6 +22698,24 @@
       "v": "v"
     }
   ],
+  "6eb2c042fe08f0d5": "Which groups to read",
+  "f816783218bbe9c0": ["Groups: ", ["read"], " read · ", ["skipped"], " skipped"],
+  "e80fa29579315173": [["count"], " this round"],
+  "da10074d1bbdba2b": "Judged by goals and principles",
+  "500532733a5e76e9": ["Judged by goals and principles · ", ["time"]],
+  "4083462c01236e14": "Edit",
+  "950e0dd7ba20daf6": "Direct messages and @mentions",
+  "9d0220e12dea4d45": ["Skipped · ", ["count"], " groups"],
+  "7a6dda7012a11715": ["Reading · ", ["count"], " groups"],
+  "ecb2e3488efa88de": "Not judged yet, read for now",
+  "0760246928948dae": [
+    ["count"],
+    " more pinned groups not judged yet; they will be when they get messages."
+  ],
+  "37b35a7face76f3d": "No current focus written yet, so every pinned group is read.",
+  "b0395b6a46186f34": "Write your focus",
+  "dbd2b0d8a35ca154": "After the next extraction, the groups read will be listed here.",
+  "45da826a1c27154a": "Always read",
   "cbc36652d81502f3": [["month"], "/", ["day"], " work insight"],
   "602d10219055c83f": "Reading Lark messages",
   "ab273a458d8cc35b": ["Processing batch ", ["step"]],
@@ -22644,6 +22738,7 @@
     ["open"],
     " left."
   ],
+  "1628e915385fbbc2": "Insight settings",
   "14b2fc8d1e691b8e": [
     "Doubao Work · written at ",
     {
@@ -22671,11 +22766,11 @@
     "meetings"
   ],
   "f1b20923096a555b": "Regenerate",
-  "a04840afa4f805eb": "No report this day.",
   "0f4bbc64435a7948": "Install Doubao Work and sign in: it writes this report every day.",
   "daa7e0352cc176f8": "The report is written by Doubao Work. Add it in providers first.",
   "ebcc421dfdf692e4": "Add Doubao Work in providers",
   "767d40f343fae06e": "Doubao Work is signed out",
+  "a04840afa4f805eb": "No report this day.",
   "d4c55bcabf156b85": [
     "Written at ",
     {
@@ -22738,28 +22833,139 @@
   "f25b94c510c53c28": "Meetings come from the Mac's Calendar app, so they show in the Mac desktop app.",
   "378b9977d5669085": "No meetings this day.",
   "5bd442d9c4542320": "Join video meeting",
+  "f4d590506700046c": "Auto",
+  "28dabf92e1a40637": [["name"], " is no longer available, so it's back to Auto."],
+  "c45deef8d2d53bf1": "Shared by to-dos and insights",
   "779c52d2ea72c0ca": ["Done: ", ["title"]],
+  "712fc477d130b512": ["Remind later: ", ["title"]],
+  "da86d7c72d9bb527": ["Remind tomorrow: ", ["title"]],
+  "c9debc56f4908fc8": "Back in your to-dos. This one won't be completed automatically again.",
+  "44e76ceb8403f08f": "Back in your to-dos",
+  "a881f20ee1d07f09": "Mark done",
   "1eea211b7c1382e7": "Previous week",
   "67a3ce4fde4e03a4": "This week",
   "5a6f466b4ae36c04": "Last week",
   "b1adbbc8fcdfd388": "Nothing to do",
+  "51fd3a9fbab74445": "Shelved",
+  "0d5a91d865baf16d": [["count"], " completed automatically"],
+  "41236b6ff80a16cd": "Review",
   "60d164c9bfad578a": "Sorting out to-dos",
   "4f37836176d125ae": ["Processed ", ["count"], " messages before stopping: ", ["reason"]],
-  "a8f99e0913dc2955": "Mark not done",
-  "a881f20ee1d07f09": "Mark done",
-  "7157ea04938aeb1d": "New updates",
+  "2da892f86de70ed5": "Undo",
+  "5e1047d5aab5a559": ["Quiet for ", ["days"], " days"],
   "d34c05a5bb85e35d": "Not important",
   "27929b5fd41b18ff": "Mark important",
   "1f9146af83daaab8": ["Was due ", ["date"]],
+  "a8f99e0913dc2955": "Mark not done",
+  "7157ea04938aeb1d": "New updates",
   "95f0f891ddfcc59f": "Meetings",
   "814e279cb2aa2ff7": "To-dos",
   "7e1bf0b081bb42cb": "Work insight",
   "86e9333078cd3bb6": "Goals & principles",
   "70b4668458314992": "Current focus",
+  "6dd2651e076f6acd": "Do now",
+  "81f5ca76a0b28720": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": completed",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "automatically, shelved",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    ", added",
+    " ",
+    {
+      "t": "b",
+      "i": 6,
+      "c": {
+        "i": 7,
+        "v": "v"
+      }
+    }
+  ],
+  "10255a955aad800e": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": completed",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "automatically, added",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    }
+  ],
+  "827e4665e6a8f2e8": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": shelved",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ", added",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    }
+  ],
   "cb3b6ac0bd1ab006": "Extract now",
   "6c5728dc3329e268": "To-dos come from your Lark chats, read by Doubao Work. Add it in providers first.",
   "3c3653107e57f430": "No to-dos this week. Doubao Work reads your Lark chats every day and lists what needs you.",
   "ad86c910677e79b9": "Install Doubao Work and sign in: it reads your Lark chats every day and lists what needs you.",
+  "79f08d3f9d9f5985": "Put back",
+  "418f81a2dcd9babc": "You replied",
+  "27c8d97d8f534236": "They confirmed",
+  "da8e011cfe197ae9": "Meeting ended",
+  "e21caba3fba3711b": "PR merged",
   "f79ce7fd293bcd7e": "Mon",
   "e50744ee24cb389a": "Tue",
   "15b85075c656c51e": "Wed",
@@ -22767,19 +22973,97 @@
   "bf43162c940c1963": "Fri",
   "6410d504a489b1be": "Sat",
   "119e9fcf20fec824": "Sun",
+  "cd33df1e72a7f15c": "Completed automatically",
+  "8b442d47680a5d31": ["Completed automatically · ", ["time"]],
+  "dd50c153276edd06": ["Shelved · quiet for ", ["days"], " days"],
+  "e56a954fb5ee3e3c": [
+    "Nothing has come up about this for ",
+    ["days"],
+    " days and it has no deadline. A new message puts it back automatically."
+  ],
   "aa7944f48eaf1328": [["chat"], " · ", ["count"], " original messages"],
   "5f5922d5d7e55f27": "No deadline",
   "624e3b933452b4c6": "Choose a deadline",
   "9af30506fb3e6f7c": "Time",
   "ecdb60422ab8b527": "Add people",
+  "c0f3abd59277516f": "Undo, not done yet",
+  "79000c2f6299b158": "Put back in to-dos",
+  "d196bbded33998b4": "Mark done",
+  "181cef02747ba4ca": "Remind me now",
+  "60cc32e87b00b800": "How we know",
+  "115c69de3202f664": "Ouvrir",
+  "9896f1cb326bc328": "Why now",
   "6273f808804072c6": "Background",
   "50c2908acb5d76c8": "What you need to do",
   "04b39af83cbb1fe5": "Who is waiting",
   "a14f7668ce49cc1b": "Open in Lark",
   "c19780196a6178f9": "No deadline",
+  "c1e265bef677c477": "Cela a changé ailleurs. La différence est mise à jour ; vérifiez-la et restaurez à nouveau.",
+  "c38ffcb1abd8f23b": "Non restauré",
+  "2ed5d2449baade99": "Réduire",
+  "0339f46f0b236e96": [
+    "Afficher les ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " lignes"
+  ],
+  "5b1774bfc3e4439c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " lignes de plus non affichées"
+  ],
+  "5ecc59b82fdc8fc2": "Comparaison avec l’état actuel…",
+  "97a2bba8c292b6ea": "Identique à maintenant",
+  "dab196be482704e1": "Après restauration, par rapport à maintenant",
+  "c81846d09f84af77": "Les membres changent aussi",
+  "e0e633b024f426fa": "Restaurer",
+  "58df1d76d22b943a": "Modifications non enregistrées. Enregistrez-les ou abandonnez-les pour restaurer.",
+  "a678242327c2fafc": "Abandonner les modifications",
+  "0817637f54e4d91b": "No changes yet",
+  "2abfe5f4b5f623e1": "Les entrées plus anciennes ne gardent que les lignes modifiées et sont en lecture seule.",
+  "0ad34be890736fa2": "Actuelle",
+  "355ed6c804a69dd7": "Membres modifiés",
+  "040c4ff1f68297da": "Restaurer cette version",
+  "312f410abd0341c3": "Depuis la conversation :",
   "90201f2048a59e2a": [["agent"], " is off"],
+  "9925ab5ee797b6ff": "Past its deadline",
+  "5c4a264ef298cd95": [
+    "Overdue by ",
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "898ad247d3f33489": ["Due today at ", ["time"]],
+  "0aa9b143da8ff068": [["who"], " asked ", ["count"], " times"],
+  "d1df2bb852c35e44": [["who"], " is waiting"],
+  "14cb833f599f8732": ["Due ", ["day"], ", quiet for ", ["days"], " days"],
+  "a08c522e799831a9": "The deadline has just passed",
+  "e973fc6e34233258": ["Past its deadline by ", ["days"], " days"],
+  "992ab9ba8994afff": [
+    ["who"],
+    " has asked ",
+    ["count"],
+    " times since ",
+    ["since"],
+    ", and you have not replied"
+  ],
+  "4aa77148a682b4fb": [["who"], " asked at ", ["since"], " and you have not replied"],
+  "2c65c36729628614": ["Due ", ["day"], ", with nothing new for ", ["days"], " days"],
+  "c4f34012cb174757": ", ",
+  "cceca93f4e32e49d": "Remind me later",
+  "6f0ee0247ad7520a": "Remind me tomorrow",
+  "07ca13cf439ff3c7": ["Back at ", ["time"]],
+  "591b2c42390a8b7e": "Back tomorrow",
   "031988470bd05699": "This was updated elsewhere. The latest is loaded; your edits are kept, save again.",
-  "58f04cd10c2f65f4": "Not saved",
   "ce090394867122c2": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
   "b2b0196ed100a298": "Modifications non enregistrées",
   "e2c568e32501dd8e": "Enregistré et en service",
@@ -22835,38 +23119,111 @@
   "8e97cf734b4463e7": "Créer",
   "2ec0d5108fd6cebe": "Aucun workflow pour l’instant. Créez le premier fichier ici ou demandez à un agent d’en écrire un dans ce dossier.",
   "5601350626e8cfe9": "Ne se charge pas",
-  "e9fa2a9e07bc739a": "Ouvrir sur sa propre page",
+  "4ac409f8bf70ce6e": "Autres",
+  "7d6347e616f3d1dd": "Impossible de charger les exécutions de workflow",
+  "e9afc8b777d5ad22": "Cette exécution n’est pas ici",
+  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
+  "c39d3d15fe08b066": "Cette exécution ne le mentionne plus.",
+  "fe37795066feca8e": "Aucune exécution de workflow pour l’instant",
+  "7f9ba1635ae9dda1": "Exécutions de workflow",
   "7782481f5c90d8ae": "Questions en attente de votre réponse",
   "929542200fbf35bf": "Filtrer",
   "6ab17ee6d574224b": "Filtrer les exécutions",
   "d3f471b112c784d1": "Filtrer les questions",
+  "7a14fd27fb7d2023": "Workflow",
   "1f234f546c8cb9d5": "Tous les workflows",
   "1678039af0cea7ea": "Type de question",
+  "543a3951db444a35": "Tous les types",
   "a38e1ea592180dcf": "Ordre",
   "ac0aa5d12ede894b": "Chargement des exécutions de workflows",
+  "cbffef669b8d6c8f": "Pas encore exécuté.",
   "3c5913885f50099a": "Aucune exécution ne correspond au filtre.",
+  "faddd2cd3785f761": "Rien n’attend votre réponse.",
   "42db5ac20ca78625": "Aucune question ne correspond au filtre.",
   "9df234c85ea4dd13": "Exécutions",
   "cf89c8609f7d9be1": "Questions",
   "ddb4eff81475fcdd": "Fermée ailleurs",
+  "53df0600313b6fc3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " exécution"],
+        "many": [["count"], " exécutions"],
+        "other": [["count"], " exécutions"]
+      }
+    ]
+  ],
   "6e273cbecdaed47a": [["count"], " en attente de votre réponse"],
   "eea200a1bede92b3": [["count"], " en attente"],
   "417e75621733422e": [["count"], " répondues"],
+  "63b544ca065ab8d5": "Masquer les éléments ignorés",
+  "8ee0c7ef7b01eb58": ["Afficher ", ["count"], " ignorés"],
   "db71c0643c33a4eb": "L'exécution sélectionnée",
   "1a0156884c000be7": "La question sélectionnée",
   "e9a2106deb26d981": "Retour à la liste",
+  "60fbd9ca94b40a70": ["Raison pour ", ["title"]],
   "f12c220132c148da": "Motif (r). Joint à la réponse que vous choisissez.",
   "df319c2f329d9589": "L'exécution",
+  "e9fa2a9e07bc739a": "Ouvrir sur sa propre page",
   "43940245d18474c4": "Ouvrir sur le web",
   "5b2d286c615193ef": "Élément lié",
   "3b1102df77761fb7": "Rien ici n'attend votre réponse.",
   "6abe01667275d0ab": "File d'attente vide.",
   "98c3e3f0f7430d74": [["count"], " répondues dans cette session. "],
+  "032890dd9de2a6a3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " autre attend hors de ce filtre."],
+        "many": [["count"], " autres attendent hors de ce filtre."],
+        "other": [["count"], " autres attendent hors de ce filtre."]
+      }
+    ]
+  ],
   "ca238566fb4e2e4a": "Raccourcis clavier",
+  "cae5c3205c01d062": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "Un fichier de workflow présente un problème."
+    },
+    " ",
+    "La dernière version valide continue de s’exécuter."
+  ],
+  "ed8ce6ebc73dc12d": "Ouvrir le fichier",
+  "145e1f7503ba3b2c": [
+    "Cet environnement n’a aucune exécution avec ce lien.",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "Retour aux exécutions"
+    }
+  ],
+  "7934a79b6cf5cf3e": "Retour à la liste",
+  "783e616cb0476c17": [
+    "Un workflow réunit agents, code, planifications et questions qui vous sont posées en une seule exécution qui survit aux redémarrages. Écrivez-en un dans",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "Définitions"
+    },
+    ", ou demandez-le à un agent.",
+    " ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Lire le guide"
+    }
+  ],
   "4af0894e3bf41cce": "Chargement de l'exécution…",
+  "5d8d278ff828102d": "Tous les workflows",
+  "3b0f1659172107e4": "Tous les types",
   "33f61ceb98a7f91d": "Plus anciennes d’abord",
   "fafb84c35e1cd95d": "Plus récentes d’abord",
-  "7934a79b6cf5cf3e": "Retour à la liste",
   "5609160185fd6322": [
     "posée",
     " ",
@@ -22875,6 +23232,7 @@
       "v": "v"
     }
   ],
+  "c98009be9a273b31": "Ouvrir l’exécution",
   "92b3fd4692be3196": "Cette question a été fermée ailleurs ; impossible d'y répondre ici. Appuyez sur J pour passer à la suivante.",
   "4533c2667c3e567d": [
     "Répondu : ",
@@ -22939,15 +23297,6 @@
   "e5f0a740f34abf81": "ouvrir l'exécution",
   "b64bad46b0393fcc": "lire l'exécution",
   "8779da9f65deb1b4": "filtrer",
-  "baafd874834e2074": "Aller à la décision",
-  "5b89593fcd070edf": "peut-être bloquée",
-  "1cc2901cea59419c": "Affichage des workflows",
-  "5a91caa9e89d9378": "Définitions",
-  "bf25ea7a59cfa33d": "Vous attendent",
-  "ff20ebd6cbe36638": "Toutes les exécutions",
-  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
-  "c39d3d15fe08b066": "Cette exécution ne le mentionne plus.",
-  "115c69de3202f664": "Ouvrir",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -23021,7 +23370,6 @@
   "00bca85ab38e38e2": "Raison de la pause",
   "8c4411e98c9b2ba2": ["En pause à ", ["step"]],
   "cd3a5d96dda4cc72": "Impossible de répondre à la question",
-  "60fbd9ca94b40a70": ["Raison pour ", ["title"]],
   "b309ef79a47395cb": "Pourquoi, en une phrase. Elle accompagne la réponse que vous choisissez.",
   "004c41aff9c97873": "Exécutions",
   "2996e0b92cb5a68f": [
@@ -23118,7 +23466,6 @@
       "v": "v"
     }
   ],
-  "c98009be9a273b31": "Ouvrir l’exécution",
   "1c8fbdd3d75ac3ae": [
     "Fil sur ",
     {
@@ -23129,6 +23476,7 @@
   "3d9761e81798fcd8": "Reprendre",
   "8cebd63fc4c967d5": "Seule l’étape en échec est relancée ; ce qui s’est terminé avant est conservé.",
   "bc1e0a2a0f1e9552": "Vous attendent",
+  "baafd874834e2074": "Aller à la décision",
   "5ff658b6115e1070": [
     "question posée",
     " ",
@@ -23148,65 +23496,22 @@
     },
     " nécessite une raison."
   ],
-  "7f9ba1635ae9dda1": "Exécutions de workflow",
-  "faddd2cd3785f761": "Rien n’attend votre réponse.",
-  "e9afc8b777d5ad22": "Cette exécution n’est pas ici",
-  "4ac409f8bf70ce6e": "Autres",
-  "7d6347e616f3d1dd": "Impossible de charger les exécutions de workflow",
-  "fe37795066feca8e": "Aucune exécution de workflow pour l’instant",
-  "7a14fd27fb7d2023": "Workflow",
-  "543a3951db444a35": "Tous les types",
-  "cbffef669b8d6c8f": "Pas encore exécuté.",
-  "63b544ca065ab8d5": "Masquer les éléments ignorés",
-  "8ee0c7ef7b01eb58": ["Afficher ", ["count"], " ignorés"],
-  "cae5c3205c01d062": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": "Un fichier de workflow présente un problème."
-    },
-    " ",
-    "La dernière version valide continue de s’exécuter."
-  ],
-  "ed8ce6ebc73dc12d": "Ouvrir le fichier",
-  "145e1f7503ba3b2c": [
-    "Cet environnement n’a aucune exécution avec ce lien.",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "Retour aux exécutions"
-    }
-  ],
-  "2400254d362de84d": "Chargement des exécutions de workflow…",
-  "783e616cb0476c17": [
-    "Un workflow réunit agents, code, planifications et questions qui vous sont posées en une seule exécution qui survit aux redémarrages. Écrivez-en un dans",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "Définitions"
-    },
-    ", ou demandez-le à un agent.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Lire le guide"
-    }
-  ],
-  "5d8d278ff828102d": "Tous les workflows",
-  "3b0f1659172107e4": "Tous les types",
+  "5b89593fcd070edf": "peut-être bloquée",
   "16f1a3f1b6ae2035": "Ce fil n’existe plus.",
   "4963c6955bddfb92": "Chargement du fil…",
   "11dd359b78813cb2": "Fil d’Ariane des workflows",
   "6dee991a67aeabcf": "Environnement",
+  "1cc2901cea59419c": "Affichage des workflows",
+  "5a91caa9e89d9378": "Définitions",
   "97c2f81dfd3f97c7": "Les workflows sont désactivés",
   "6b3d4937bd201f1a": "Aucun environnement connecté",
   "1f4cbbe2dbf718ea": "Connectez un environnement pour voir ses exécutions de workflow.",
   "2d6107cb78382d08": "Workflows",
   "16f7df687349b399": "Définitions",
+  "bf25ea7a59cfa33d": "Vous attendent",
+  "ff20ebd6cbe36638": "Toutes les exécutions",
   "f0a212aadfe1257b": "Chargement de l’éditeur…",
+  "2400254d362de84d": "Chargement des exécutions de workflow…",
   "20f194e003885e95": [
     "Activez-les pour ce serveur dans",
     " ",
@@ -23381,256 +23686,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "53df0600313b6fc3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " exécution"],
-        "many": [["count"], " exécutions"],
-        "other": [["count"], " exécutions"]
-      }
-    ]
-  ],
-  "032890dd9de2a6a3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " autre attend hors de ce filtre."],
-        "many": [["count"], " autres attendent hors de ce filtre."],
-        "other": [["count"], " autres attendent hors de ce filtre."]
-      }
-    ]
-  ],
-  "2754aa4f7edd3b5b": [["when"], " · ", ["model"]],
-  "cfb393529caf26a6": "Extraction settings",
-  "1aa771d52a19b568": "Back to groups",
-  "6eb2c042fe08f0d5": "Which groups to read",
-  "f816783218bbe9c0": ["Groups: ", ["read"], " read · ", ["skipped"], " skipped"],
-  "e80fa29579315173": [["count"], " this round"],
-  "da10074d1bbdba2b": "Judged by goals and principles",
-  "500532733a5e76e9": ["Judged by goals and principles · ", ["time"]],
-  "4083462c01236e14": "Edit",
-  "950e0dd7ba20daf6": "Direct messages and @mentions",
-  "9d0220e12dea4d45": ["Skipped · ", ["count"], " groups"],
-  "7a6dda7012a11715": ["Reading · ", ["count"], " groups"],
-  "ecb2e3488efa88de": "Not judged yet, read for now",
-  "0760246928948dae": [
-    ["count"],
-    " more pinned groups not judged yet; they will be when they get messages."
-  ],
-  "37b35a7face76f3d": "No current focus written yet, so every pinned group is read.",
-  "b0395b6a46186f34": "Write your focus",
-  "dbd2b0d8a35ca154": "After the next extraction, the groups read will be listed here.",
-  "45da826a1c27154a": "Always read",
-  "1628e915385fbbc2": "Insight settings",
-  "f4d590506700046c": "Auto",
-  "28dabf92e1a40637": [["name"], " is no longer available, so it's back to Auto."],
-  "c45deef8d2d53bf1": "Shared by to-dos and insights",
-  "dbfa48a4b6607d70": "Modifications abandonnées",
-  "0bffc8a542762ae0": "Annuler",
-  "a9f00c0857848adc": "Une conversation qui n’est plus dans la liste",
-  "c32834250f9e3864": "Enregistré à la main",
-  "e360bd13b4217c07": "Ajouté par le coordinateur",
-  "61da018e79dd0d7c": "Rédaction guidée",
-  "a67764fcc3b051f0": "Source non enregistrée",
-  "54a8167cdb54e62b": "Version antérieure restaurée",
-  "12a56a28ba33b23c": ["Version du ", ["time"], " restaurée"],
-  "b8df21b280017813": "Historique des règles de coordination",
-  "48954e5b27114c2f": "Au début de l’historique",
-  "a58d576f0690187d": "Modifié par le coordinateur",
-  "5618c0c42167594a": "Enregistré à la main",
-  "55e5874c8d2ac978": "Mémoire personnelle restaurée",
-  "99d06644946a920f": "Historique",
-  "e52c2c3732120fcb": "Historique de la mémoire personnelle",
-  "96d566970f3d9eba": "Insérer un membre",
-  "f8d6bbee05c2911e": "Historique",
-  "f523288b01125878": "Le coordinateur peut ajouter de lui-même",
-  "2ed5d2449baade99": "Réduire",
-  "0339f46f0b236e96": ["Afficher les ", { "i": 1, "v": "v" }, " lignes"],
-  "5b1774bfc3e4439c": [{ "i": 1, "v": "v" }, " lignes de plus non affichées"],
-  "5ecc59b82fdc8fc2": "Comparaison avec l’état actuel…",
-  "97a2bba8c292b6ea": "Identique à maintenant",
-  "dab196be482704e1": "Après restauration, par rapport à maintenant",
-  "c81846d09f84af77": "Les membres changent aussi",
-  "e0e633b024f426fa": "Restaurer",
-  "58df1d76d22b943a": "Modifications non enregistrées. Enregistrez-les ou abandonnez-les pour restaurer.",
-  "a678242327c2fafc": "Abandonner les modifications",
-  "2abfe5f4b5f623e1": "Les entrées plus anciennes ne gardent que les lignes modifiées et sont en lecture seule.",
-  "0ad34be890736fa2": "Actuelle",
-  "355ed6c804a69dd7": "Membres modifiés",
-  "040c4ff1f68297da": "Restaurer cette version",
-  "312f410abd0341c3": "Depuis la conversation :",
-  "e8e589e38f263767": "Charger les entrées plus anciennes",
-  "ff8188e4994c4e22": "Plus ancienne version conservée",
-  "c1e265bef677c477": "Cela a changé ailleurs. La différence est mise à jour ; vérifiez-la et restaurez à nouveau.",
-  "c38ffcb1abd8f23b": "Non restauré",
-  "5790e92d47208b33": "To-dos",
-  "280365d7f1f2d966": "Done",
-  "d4942a9d8fe6ba94": "No reminders",
-  "37d310fd58a867f8": "Do now",
-  "1a496bfbd0efc3fb": "Mark finished ones done",
-  "57b4907631b42810": "You can undo a wrong one",
-  "b441ca9320b7e2ed": "Shelve quiet ones",
-  "14ec059f6cfe98c6": "Normal to-dos with no new message and no deadline for 7 days",
-  "583c4c7cec00b83f": "Remind me of important ones",
-  "fef2c69796f9ff09": "Up to 7 at a time, notified when you have no meeting",
-  "b48fff89e2c2a8b6": "Also, when extracting",
-  "712fc477d130b512": ["Remind later: ", ["title"]],
-  "da86d7c72d9bb527": ["Remind tomorrow: ", ["title"]],
-  "c9debc56f4908fc8": "Back in your to-dos. This one won't be completed automatically again.",
-  "44e76ceb8403f08f": "Back in your to-dos",
-  "51fd3a9fbab74445": "Shelved",
-  "0d5a91d865baf16d": [["count"], " completed automatically"],
-  "5e1047d5aab5a559": ["Quiet for ", ["days"], " days"],
-  "6dd2651e076f6acd": "Do now",
-  "81f5ca76a0b28720": [
-    "Read ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": completed",
-    " ",
-    {
-      "t": "b",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " ",
-    "automatically, shelved",
-    " ",
-    {
-      "t": "b",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ", added",
-    " ",
-    {
-      "t": "b",
-      "i": 6,
-      "c": {
-        "i": 7,
-        "v": "v"
-      }
-    }
-  ],
-  "10255a955aad800e": [
-    "Read ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": completed",
-    " ",
-    {
-      "t": "b",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " ",
-    "automatically, added",
-    " ",
-    {
-      "t": "b",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    }
-  ],
-  "827e4665e6a8f2e8": [
-    "Read ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": shelved",
-    " ",
-    {
-      "t": "b",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", added",
-    " ",
-    {
-      "t": "b",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    }
-  ],
-  "79f08d3f9d9f5985": "Put back",
-  "418f81a2dcd9babc": "You replied",
-  "27c8d97d8f534236": "They confirmed",
-  "da8e011cfe197ae9": "Meeting ended",
-  "e21caba3fba3711b": "PR merged",
-  "cd33df1e72a7f15c": "Completed automatically",
-  "8b442d47680a5d31": ["Completed automatically · ", ["time"]],
-  "dd50c153276edd06": ["Shelved · quiet for ", ["days"], " days"],
-  "e56a954fb5ee3e3c": [
-    "Nothing has come up about this for ",
-    ["days"],
-    " days and it has no deadline. A new message puts it back automatically."
-  ],
-  "c0f3abd59277516f": "Undo, not done yet",
-  "79000c2f6299b158": "Put back in to-dos",
-  "d196bbded33998b4": "Mark done",
-  "181cef02747ba4ca": "Remind me now",
-  "60cc32e87b00b800": "How we know",
-  "9896f1cb326bc328": "Why now",
-  "9925ab5ee797b6ff": "Past its deadline",
-  "5c4a264ef298cd95": [
-    "Overdue by ",
-    [
-      "days",
-      "plural",
-      {
-        "one": [["days"], " day"],
-        "other": [["days"], " days"]
-      }
-    ]
-  ],
-  "898ad247d3f33489": ["Due today at ", ["time"]],
-  "0aa9b143da8ff068": [["who"], " asked ", ["count"], " times"],
-  "d1df2bb852c35e44": [["who"], " is waiting"],
-  "14cb833f599f8732": ["Due ", ["day"], ", quiet for ", ["days"], " days"],
-  "a08c522e799831a9": "The deadline has just passed",
-  "e973fc6e34233258": ["Past its deadline by ", ["days"], " days"],
-  "4aa77148a682b4fb": [["who"], " asked at ", ["since"], " and you have not replied"],
-  "2c65c36729628614": ["Due ", ["day"], ", with nothing new for ", ["days"], " days"],
-  "c4f34012cb174757": ", ",
-  "cceca93f4e32e49d": "Remind me later",
-  "6f0ee0247ad7520a": "Remind me tomorrow",
-  "07ca13cf439ff3c7": ["Back at ", ["time"]],
-  "591b2c42390a8b7e": "Back tomorrow",
-  "41236b6ff80a16cd": "Review",
-  "2da892f86de70ed5": "Undo",
-  "992ab9ba8994afff": [
-    ["who"],
-    " has asked ",
-    ["count"],
-    " times since ",
-    ["since"],
-    ", and you have not replied"
-  ]
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

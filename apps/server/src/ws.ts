@@ -131,6 +131,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
+import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
 import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as TasteRecall from "./vibeboss/TasteRecall.ts";
 import * as JudgeModel from "./vibeboss/JudgeModel.ts";
@@ -1719,6 +1720,30 @@ export const layerWsRpc = (
         "reusable-dev-token-child",
         EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
       ].includes(currentSession.subject);
+      const withProposals = <A, E>(
+        effect: Effect.Effect<
+          A,
+          E,
+          | SqlClient.SqlClient
+          | ProviderRegistry.ProviderRegistry
+          | ProjectService.ProjectService
+          | ServerSettings.ServerSettingsService
+          | Orchestrator.OrchestratorV2
+          | FileSystem.FileSystem
+          | Path.Path
+          | ServerConfig.ServerConfig
+        >,
+      ) =>
+        withVibeBossServices(
+          tasteResult(
+            effect.pipe(
+              Effect.provideService(ProjectService.ProjectService, projectService),
+              Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(Orchestrator.OrchestratorV2, orchestrationEngine),
+            ),
+          ),
+        );
       const refreshedTaste = <A, E>(effect: Effect.Effect<A, E>) =>
         tasteResult(effect.pipe(Effect.tap(() => TasteRecall.refresh(config.stateDir))));
 
@@ -2927,16 +2952,19 @@ export const layerWsRpc = (
               );
             }).pipe(RulesVersions.serialized),
           ),
-        [WS_METHODS.vibebossRulesConfirmDraft]: (input) =>
-          withVibeBossServices(
-            providerRegistry.getProviders.pipe(
-              Effect.flatMap((providers) =>
-                confirmRuleDraft(input, providers).pipe(
-                  Effect.provideService(Orchestrator.OrchestratorV2, orchestrationEngine),
-                ),
-              ),
-            ),
-          ),
+        [WS_METHODS.vibebossMemoryProposalListForThread]: (i) =>
+          withProposals(MemoryProposals.listForThread(i.threadId)),
+        [WS_METHODS.vibebossMemoryProposalPreview]: (i) =>
+          withProposals(MemoryProposals.preview(i, currentSession.scopes)),
+        [WS_METHODS.vibebossMemoryProposalResolve]: (i) =>
+          withProposals(MemoryProposals.mutate(i, i.decision, currentSession.scopes)),
+        [WS_METHODS.vibebossMemoryProposalResolveAll]: (i) =>
+          withProposals(MemoryProposals.mutate(i, "accept", currentSession.scopes)),
+        [WS_METHODS.vibebossMemoryProposalUndo]: (i) =>
+          withProposals(MemoryProposals.mutate(i, "undo", currentSession.scopes)),
+        [WS_METHODS.vibebossMemoryProposalRedo]: (i) =>
+          withProposals(MemoryProposals.mutate(i, "redo", currentSession.scopes)),
+        [WS_METHODS.vibebossRulesConfirmDraft]: () => confirmRuleDraft(),
         [WS_METHODS.vibebossRulesRestore]: (i) =>
           withVibeBossServices(
             providerRegistry.getProviders.pipe(Effect.flatMap((p) => RulesGuide.restore(i, p))),

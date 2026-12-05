@@ -7,7 +7,7 @@ import {
   type VibeBossRuleSuggestion,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { AtSignIcon, CrownIcon, FileTextIcon, HistoryIcon, MessagesSquareIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -35,6 +35,7 @@ import { RuleCheckButton } from "./RuleCheckButton";
 import { RuleReviewPanel } from "./RuleReviewPanel";
 import { RolesSection, invalidMemberName } from "./RolesSection";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { environmentPresentations } from "../../state/presentation";
 import { useRulesConfig } from "./useRulesConfig";
 import { VibeBossPage } from "./VibeBossShared";
 
@@ -343,6 +344,16 @@ function LeadRulesCard(props: {
   );
 }
 
+/** The environment asked for in the address when it is connected here, else this machine's. */
+function useRulesEnvironmentId(): EnvironmentId | null {
+  const primary = usePrimaryEnvironmentId();
+  const machine = useSearch({ strict: false, select: (search) => search.machine });
+  const known = useAtomValue(environmentPresentations.presentationsAtom);
+  return machine !== undefined && known.has(machine as EnvironmentId)
+    ? (machine as EnvironmentId)
+    : primary;
+}
+
 /** Roles on top, rules below: both edit one config and save together. */
 export function RolesRulesPage() {
   const gt = useGT();
@@ -360,7 +371,7 @@ export function RolesRulesPage() {
     saveDrafts,
     saveSettings: saveMemorySettings,
     reloadAfterRestore,
-  } = useRulesConfig(usePrimaryEnvironmentId(), "rules");
+  } = useRulesConfig(useRulesEnvironmentId(), "rules");
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
   const {

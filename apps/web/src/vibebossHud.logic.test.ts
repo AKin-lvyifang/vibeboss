@@ -1,9 +1,12 @@
+import { type MemoryProposal, memoryProposalExamples } from "@t3tools/contracts";
 import { mFallback } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildHudSnapshot,
   hudDoneKey,
+  hudMemoryItemKey,
+  hudMemoryRefresh,
   type HudSnapshotInput,
   type HudThread,
 } from "./vibebossHud.logic";
@@ -231,5 +234,165 @@ describe("buildHudSnapshot", () => {
 
   it("sends no to-dos when there is no list", () => {
     expect(snapshot([]).todos).toEqual([]);
+  });
+});
+
+describe("memory cards in the HUD", () => {
+  const card = memoryProposalExamples.standards;
+  const approval = thread("merge", {
+    status: "approval",
+    ownsPendingRequest: true,
+    requests: {
+      approvals: [
+        {
+          requestId: "r1",
+          requestKind: "command",
+          detail: "git merge",
+          responseCapability: "live",
+        },
+      ],
+      userInputs: [],
+    } as unknown as HudThread["requests"],
+  });
+  const asking = thread("example-main", { pendingMemory: 3 });
+  const answer = (proposal: MemoryProposal, count: number): MemoryProposal => ({
+    ...proposal,
+    revision: proposal.revision + count,
+    items: proposal.items.map((item, index) =>
+      index < count ? { ...item, state: "saved", allowedActions: ["undo"] } : item,
+    ),
+  });
+  const withCards = (proposal: MemoryProposal, overrides: Partial<HudSnapshotInput> = {}) =>
+    snapshot([approval, asking], {
+      memoryCards: new Map([["env:example-main", [proposal]]]),
+      memoryScope: (destination) => (destination.scope === "global" ? "All projects" : "VibeBoss"),
+      ...overrides,
+    });
+
+  it("lists memory after approvals and counts one approval and three items as 4", () => {
+    const result = withCards(card);
+    const attention = rows(result, "attention");
+    expect(attention.map((row) => row.key)).toEqual(["env:merge", "env:example-main:memory"]);
+    expect(attention[1]).toMatchObject({ detail: "3 to confirm", title: "example-main" });
+    expect(attention[1]?.memoryItems).toHaveLength(3);
+    expect(attention[1]?.memoryItems?.[0]).toMatchObject({
+      proposalId: "standards",
+      proposalRevision: 1,
+      itemId: "undo",
+      itemRevision: 1,
+      destination: "项目评审要点",
+      scope: "VibeBoss",
+      state: "pending",
+    });
+    expect(result.attentionCount).toBe(4);
+  });
+
+  it("counts down 4, 3, 2, 1 as items are answered and keeps the answered ones to undo", () => {
+    expect([0, 1, 2, 3].map((count) => withCards(answer(card, count)).attentionCount)).toEqual([
+      4, 3, 2, 1,
+    ]);
+    const handled = rows(withCards(answer(card, 3)), "attention")[1];
+    expect(handled?.detail).toBe("Handled");
+    expect(handled?.memoryItems?.map((item) => item.state)).toEqual(["saved", "saved", "saved"]);
+  });
+
+  it("counts from the thread list before its cards are read", () => {
+    const result = snapshot([asking], { memoryCards: new Map() });
+    expect(result.attentionCount).toBe(3);
+    expect(rows(result, "attention")[0]).toMatchObject({ detail: "3 to confirm", memoryItems: [] });
+    expect(result.collapsed).toEqual({ tone: "attention", text: "Claude has memory to confirm" });
+  });
+
+  it("leaves out the thread the user is looking at", () => {
+    const result = withCards(card, { watchedThreadKey: "env:example-main" });
+    expect(rows(result, "attention").map((row) => row.key)).toEqual(["env:merge"]);
+    expect(result.attentionCount).toBe(1);
+  });
+
+  it("ignores automatic writes, which ask nothing", () => {
+    const result = snapshot([thread("example-main")], {
+      memoryCards: new Map([["env:example-main", [memoryProposalExamples.pitfall]]]),
+    });
+    expect(rows(result, "attention")).toEqual([]);
+    expect(result.attentionCount).toBe(0);
+  });
+
+  it("marks the changed words of a rule change and words its button", () => {
+    const rule = memoryProposalExamples.rules;
+    const item = rule.items[0]!;
+    const result = snapshot([thread("example-main", { pendingMemory: 1 })], {
+      memoryCards: new Map([["env:example-main", [rule]]]),
+      memoryChanges: new Map([
+        [
+          hudMemoryItemKey("env", rule, item.itemId, item.revision),
+          { before: "交 @backend 跑", after: "交 @QA 跑" },
+        ],
+      ]),
+    });
+    expect(rows(result, "attention")[0]?.memoryItems?.[0]).toMatchObject({
+      acceptLabel: "Change rule",
+      diff: {
+        before: [
+          { text: "交 @", changed: false },
+          { text: "backend", changed: true },
+          { text: " 跑", changed: false },
+        ],
+        after: [
+          { text: "交 @", changed: false },
+          { text: "QA", changed: true },
+          { text: " 跑", changed: false },
+        ],
+      },
+    });
+  });
+});
+
+describe("hudMemoryRefresh", () => {
+  it("reads the cards again whenever the thread list's count changes, down to 0", () => {
+    expect(hudMemoryRefresh({ pending: 1, cached: false, watched: false, readAt: undefined })).toBe(
+      "read",
+    );
+    expect(hudMemoryRefresh({ pending: 1, cached: true, watched: false, readAt: "1" })).toBe(
+      "none",
+    );
+    // Another client answered: the count fell to 0 and the cached card must be replaced.
+    expect(hudMemoryRefresh({ pending: 0, cached: true, watched: false, readAt: "1" })).toBe(
+      "read",
+    );
+    expect(hudMemoryRefresh({ pending: 0, cached: true, watched: false, readAt: "0" })).toBe(
+      "none",
+    );
+  });
+
+  it("lets a thread's answered cards go once the user opens it", () => {
+    expect(hudMemoryRefresh({ pending: 0, cached: true, watched: true, readAt: "0" })).toBe("drop");
+    expect(hudMemoryRefresh({ pending: 0, cached: false, watched: true, readAt: undefined })).toBe(
+      "none",
+    );
+    expect(hudMemoryRefresh({ pending: 0, cached: false, watched: false, readAt: undefined })).toBe(
+      "none",
+    );
+  });
+});
+
+describe("memory item details in the HUD", () => {
+  it("names each destination's kind and holds a rule change until it can be shown", () => {
+    const card: MemoryProposal = {
+      ...memoryProposalExamples.standards,
+      items: [...memoryProposalExamples.standards.items, memoryProposalExamples.rules.items[0]!],
+    };
+    const items = rows(
+      snapshot([thread("example-main", { pendingMemory: 4 })], {
+        memoryCards: new Map([["env:example-main", [card]]]),
+      }),
+      "attention",
+    )[0]?.memoryItems;
+    expect(items?.map((item) => item.destinationKind)).toEqual([
+      "file",
+      "file",
+      "skill",
+      "lead_rules",
+    ]);
+    expect(items?.map((item) => item.unseenChange ?? false)).toEqual([false, false, false, true]);
   });
 });

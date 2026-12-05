@@ -30,6 +30,7 @@ import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
+import { MemoryProposalPanel } from "../vibeboss/MemoryProposalPanel";
 import { ProjectMemoryPanel } from "../vibeboss/ProjectMemoryPanel";
 
 const PreviewPanel = lazy(() =>
@@ -98,6 +99,8 @@ export function RightPanelSurfaceContent(props: {
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
+    case "memory-proposal":
+      return <MemoryProposalPanel threadRef={threadRef} />;
     case "demo":
       return (
         <Suspense fallback={null}>

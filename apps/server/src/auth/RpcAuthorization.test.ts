@@ -1,4 +1,5 @@
 import {
+  AuthAdministrativeClientScopes,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -6,6 +7,7 @@ import {
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
   DEFAULT_SERVER_SETTINGS,
+  memoryProposalExamples,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -1084,5 +1086,111 @@ it.effect("only clients with settings and thread operation grants can confirm a 
       }
     }
     expect(handled).toBe(1);
+  }),
+);
+
+it.effect("protects the new card actions before the RPC handler runs", () =>
+  Effect.gen(function* () {
+    const tag = WS_METHODS.vibebossMemoryProposalResolve;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (item): item is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => item !== tag,
+      ),
+    );
+    let clicks = 0;
+    const proposal = memoryProposalExamples.personal;
+    const item = proposal.items[0]!;
+    const handler = group.toLayerHandler(tag, () =>
+      Effect.sync(() => {
+        clicks++;
+        return {
+          proposal: {
+            ...proposal,
+            revision: proposal.revision + 1,
+            items: [
+              {
+                ...item,
+                state: "saved" as const,
+                revision: item.revision + 1,
+                allowedActions: ["undo" as const],
+              },
+            ],
+          },
+          results: [{ itemId: item.itemId, ok: true }],
+        };
+      }),
+    );
+    for (const scopes of [
+      [AuthOrchestrationReadScope],
+      [AuthSettingsWriteScope],
+      [AuthOrchestrationOperateScope],
+      [AuthOrchestrationOperateScope, AuthSettingsWriteScope],
+    ]) {
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+      );
+      const result = yield* Effect.result(
+        client[tag]({
+          threadId: proposal.threadId,
+          proposalId: proposal.proposalId,
+          itemId: item.itemId,
+          decision: "accept",
+          expectedItemRevision: item.revision,
+          clientRequestId: "click",
+        }),
+      );
+      if (scopes.length === 2) expect(result._tag).toBe("Success");
+      else
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "EnvironmentAuthorizationError" },
+        });
+    }
+    expect(clicks).toBe(1);
+  }),
+);
+
+it.effect("admits desktop preview requests and rejects sessions missing either preview grant", () =>
+  Effect.gen(function* () {
+    const tag = WS_METHODS.vibebossMemoryProposalPreview;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (item): item is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => item !== tag,
+      ),
+    );
+    const card = memoryProposalExamples.personal,
+      row = card.items[0]!;
+    const ref = { threadId: card.threadId, proposalId: card.proposalId, itemId: row.itemId };
+    let reads = 0;
+    const handler = group.toLayerHandler(tag, () =>
+      Effect.sync(() => {
+        reads++;
+        return {
+          itemRevision: row.revision,
+          destination: row.destination,
+          context: "",
+          changes: { before: "", after: "personal change" },
+          fullText: "personal change",
+        };
+      }),
+    );
+    for (const scopes of [
+      [AuthOrchestrationReadScope],
+      [AuthSettingsWriteScope],
+      AuthAdministrativeClientScopes,
+    ]) {
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+      );
+      const result = yield* Effect.result(client[tag](ref));
+      if (scopes === AuthAdministrativeClientScopes)
+        expect(result).toMatchObject({ _tag: "Success", success: { fullText: "personal change" } });
+      else
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "EnvironmentAuthorizationError" },
+        });
+    }
+    expect(reads).toBe(1);
   }),
 );

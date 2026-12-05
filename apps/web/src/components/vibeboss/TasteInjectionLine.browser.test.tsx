@@ -22,7 +22,7 @@ describe("TasteInjectionLine", () => {
   it("opens an entry it brought in on the Memory page of the thread's environment", async () => {
     await using screen = await render(<TasteInjectionLine environmentId={REMOTE} run={run} />);
 
-    await userEvent.click(page.getByRole("button", { name: "Brought in 2 taste memories" }));
+    await userEvent.click(page.getByRole("button", { name: "Brought in 2 pitfall memories" }));
     const kept = page.getByRole("button", { name: "详情放右面板" });
     await expect.element(kept).toHaveAttribute("data-slot", "inline-button");
     await userEvent.click(kept);

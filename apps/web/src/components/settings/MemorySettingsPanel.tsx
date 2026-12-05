@@ -80,7 +80,7 @@ type Aside =
   | { readonly kind: "memory-model" }
   | { readonly kind: "judge-model" }
   | { readonly kind: "personal-model" }
-  | { readonly kind: "personal-history" }
+  | { readonly kind: "personal-history"; readonly highlight?: string }
   | { readonly kind: "taste"; readonly id: string }
   | { readonly kind: "taste-new" }
   | {
@@ -94,6 +94,8 @@ type Aside =
 export function MemorySettingsPanel(props: {
   readonly tab: MemoryTab | undefined;
   readonly entry: string | undefined;
+  /** The entry was just saved from a memory card; the list marks it. */
+  readonly fresh?: boolean;
 }) {
   const { environment, scope } = useSettingsScope();
   const gt = useGT();
@@ -115,6 +117,8 @@ function MemoryPage(props: {
   readonly environmentId: EnvironmentId;
   readonly tab: MemoryTab | undefined;
   readonly entry: string | undefined;
+  /** The entry was just saved from a memory card; the list marks it. */
+  readonly fresh?: boolean;
 }) {
   const gt = useGT();
   // A search result lands on a row of the overview.
@@ -122,8 +126,13 @@ function MemoryPage(props: {
   const [tab, setTab] = useState<MemoryTab>(
     hash !== "" ? "overview" : (props.tab ?? (props.entry ? "taste" : "overview")),
   );
+  // An entry with the personal tab is a version in its history, opened from a memory card.
   const [aside, setAside] = useState<Aside | null>(
-    props.entry ? { kind: "taste", id: props.entry } : null,
+    props.entry
+      ? props.tab === "personal"
+        ? { kind: "personal-history", highlight: props.entry }
+        : { kind: "taste", id: props.entry }
+      : null,
   );
   const [tasteFilter, setTasteFilter] = useState<TasteFilter>("all");
   // Every search result is a row of the overview: a new one shows it from any tab.
@@ -174,7 +183,11 @@ function MemoryPage(props: {
     ) : aside.kind === "personal-model" ? (
       <PersonalModelAside rules={rules} onClose={close} />
     ) : aside.kind === "personal-history" ? (
-      <PersonalHistoryAside rules={rules} onClose={close} />
+      <PersonalHistoryAside
+        rules={rules}
+        onClose={close}
+        {...(aside.highlight === undefined ? {} : { highlight: aside.highlight })}
+      />
     ) : aside.kind === "taste" ? (
       <TasteEntryAsideById
         environmentId={environmentId}
@@ -238,7 +251,7 @@ function MemoryPage(props: {
             <T>Personal memory</T>
           </Toggle>
           <Toggle value="taste" size="segmented" variant="segmented">
-            <T>Taste memory</T>
+            <T>Pitfall memory</T>
           </Toggle>
           <Toggle value="project" size="segmented" variant="segmented">
             <T>Project memory</T>
@@ -266,6 +279,7 @@ function MemoryPage(props: {
             filter={tasteFilter}
             onFilterChange={setTasteFilter}
             onOpenAside={setAside}
+            {...(props.fresh === true && props.entry !== undefined ? { freshId: props.entry } : {})}
           />
         ) : (
           <ProjectTab environmentId={environmentId} aside={aside} onOpenAside={setAside} />
@@ -478,7 +492,7 @@ function OverviewTab(props: {
           {...setting("taste-memory")}
           title={name(
             <PaletteIcon className="size-4 text-muted-foreground" />,
-            <T>Taste memory</T>,
+            <T>Pitfall memory</T>,
             tasteStatus,
           )}
           control={controls(
@@ -497,7 +511,7 @@ function OverviewTab(props: {
                 checked={taste.enabled}
                 disabled={props.readOnly}
                 onCheckedChange={(checked) => taste.set(Boolean(checked))}
-                aria-label={gt`Taste memory`}
+                aria-label={gt`Pitfall memory`}
               />
               {view("taste")}
             </>,
@@ -530,7 +544,7 @@ function OverviewTab(props: {
         titleAction={
           <span className="ms-1 flex flex-wrap items-center gap-1">
             {purpose(<T>Project memory</T>)}
-            {purpose(<T>Taste memory learning</T>)}
+            {purpose(<T>Pitfall memory learning</T>)}
             {purpose(<T>Workflow chart</T>)}
           </span>
         }
@@ -541,7 +555,7 @@ function OverviewTab(props: {
         key={`judge-model:${props.environmentId}`}
         environmentId={props.environmentId}
         readOnly={props.readOnly}
-        titleAction={<span className="ms-1">{purpose(<T>Taste memory picking</T>)}</span>}
+        titleAction={<span className="ms-1">{purpose(<T>Pitfall memory picking</T>)}</span>}
       />
       <SettingsSection title={gt`Personal memory`}>
         <PersonalMemorySettingRows rules={rules} />
@@ -659,9 +673,11 @@ function usePersonalMemorySave(rules: RulesConfig) {
 function PersonalHistoryAside({
   rules,
   onClose,
+  highlight,
 }: {
   readonly rules: RulesConfig;
   readonly onClose: () => void;
+  readonly highlight?: string;
 }) {
   const gt = useGT();
   const save = usePersonalMemorySave(rules);
@@ -687,6 +703,7 @@ function PersonalHistoryAside({
       onDiscard={discard}
       onClose={onClose}
       onRestored={rules.reloadAfterRestore}
+      {...(highlight === undefined ? {} : { highlight })}
     />
   );
 }
@@ -765,6 +782,7 @@ function TasteTab(props: {
   readonly filter: TasteFilter;
   readonly onFilterChange: (filter: TasteFilter) => void;
   readonly onOpenAside: (aside: Aside) => void;
+  readonly freshId?: string;
 }) {
   const gt = useGT();
   const taste = useTasteSwitch(props.environmentId);
@@ -792,7 +810,7 @@ function TasteTab(props: {
       >
         <LabeledSwitch
           id="memory-page-taste"
-          label={<T>Taste memory</T>}
+          label={<T>Pitfall memory</T>}
           checked={taste.enabled}
           onCheckedChange={taste.set}
         />
@@ -800,13 +818,14 @@ function TasteTab(props: {
       <TasteMemoryList
         environmentId={props.environmentId}
         selectedId={props.aside?.kind === "taste" ? props.aside.id : null}
+        {...(props.freshId === undefined ? {} : { freshId: props.freshId })}
         adding={props.aside?.kind === "taste-new"}
         filter={props.filter}
         notice={
           taste.enabled ? null : (
             <Alert variant="warning">
               <TriangleAlertIcon />
-              <AlertTitle>{gt`Taste memory is off. It no longer learns or brings entries in.`}</AlertTitle>
+              <AlertTitle>{gt`Pitfall memory is off. It no longer learns or brings entries in.`}</AlertTitle>
               <AlertAction>
                 <Button size="xs" variant="outline" onClick={() => taste.set(true)}>
                   <T context="turn taste memory back on">Turn on</T>

@@ -1330,6 +1330,7 @@ type ShellThreadRow = {
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
+  readonly pending_memory_count: number;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
@@ -2067,6 +2068,14 @@ export function threadShellFromProjection(
       providerSession?.lastError ?? null,
     ),
     pendingRuntimeRequest,
+    pendingMemoryItemCount: projection.turnItems.reduce(
+      (sum, item) =>
+        sum +
+        (item.type === "memory_proposal"
+          ? item.proposal.items.filter((row) => row.state === "pending").length
+          : 0),
+      0,
+    ),
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2189,6 +2198,7 @@ function isActivityRunForShell(
 }
 
 type ShellThreadState = {
+  readonly pendingMemoryItemCount: number;
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
@@ -2386,6 +2396,7 @@ function shellFromState(input: {
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
+    pendingMemoryItemCount: input.state.pendingMemoryItemCount,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
@@ -9188,6 +9199,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY link.updated_at DESC, link.turn_item_id DESC
                 LIMIT 1
               ) AS pending_link_request_payload_json,
+              (SELECT COALESCE(SUM(pending),0) FROM vibeboss_memory_proposals WHERE thread_id=t.thread_id) AS pending_memory_count,
               (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
@@ -9609,6 +9621,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'
               )
+              AND NOT EXISTS (SELECT 1 FROM vibeboss_memory_proposals WHERE thread_id=t.thread_id AND pending>0)
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_turn_items link
                   INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
@@ -9986,6 +9999,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           ),
           pendingRuntimeRequest,
+          pendingMemoryItemCount: row.pending_memory_count ?? 0,
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

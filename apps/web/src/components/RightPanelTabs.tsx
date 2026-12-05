@@ -45,6 +45,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  BookmarkPlus,
   Bot,
   BrainIcon,
   CircleDotIcon,
@@ -648,6 +649,8 @@ function surfaceTitle(
       return resolve(msg("Diff"));
     case "demo":
       return resolve(msg`Demo`);
+    case "memory-proposal":
+      return resolve(msg`Memory preview`);
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -746,6 +749,8 @@ function SurfaceIcon({
       return <Files className="size-3 shrink-0" />;
     case "demo":
       return <LayoutGrid className="size-3 shrink-0" />;
+    case "memory-proposal":
+      return <BookmarkPlus className="size-3 shrink-0" />;
     case "file":
       return (
         <PierreEntryIcon

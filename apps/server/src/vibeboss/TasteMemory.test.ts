@@ -14,6 +14,8 @@ import {
   ThreadId,
   RunId,
   ProviderInstanceId,
+  ProjectId,
+  NodeId,
   TextGeneratorConfig,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -545,7 +547,13 @@ it.effect(
   "deduplicates across worker runs, checks quotes, and rejects a late extraction after manual deletion",
   () =>
     Effect.gen(function* () {
-      const { db, row } = yield* extractionFixture;
+      const { db, row: message } = yield* extractionFixture;
+      const row = {
+        ...message,
+        project_id: ProjectId.make("example"),
+        node_id: NodeId.make("root"),
+        run_id: RunId.make("run"),
+      };
       let calls = 0;
       const ask = (decision: object) => () =>
         Effect.sync(() => {
@@ -557,11 +565,20 @@ it.effect(
       yield* extract(db, DEFAULT_SERVER_SETTINGS, make, row);
       expect(calls).toBe(1);
       const [entry] = yield* Store.entries(db);
+      const traces = db<{
+        id: string;
+      }>`SELECT id FROM vibeboss_memory_proposals WHERE thread_id=${row.thread_id}`;
+      expect(yield* traces).toHaveLength(1);
       expect(entry).toMatchObject({ author: "model", editedByUser: false, weeklyHits: [] });
       const match = ask({ kind: "match", id: entry!.id, quote: row.text });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
       expect((yield* Store.get(db, entry!.id))?.weeklyHits[0]?.corrections).toBe(1);
+      yield* extract(db, DEFAULT_SERVER_SETTINGS, ask({ kind: "skip" }), {
+        ...row,
+        message_id: "skip",
+      });
+      expect(yield* traces).toHaveLength(1);
       yield* extract(
         db,
         DEFAULT_SERVER_SETTINGS,
@@ -707,10 +724,10 @@ it.effect("filters guest forwards at the projection query before preference extr
     yield* migration;
     const db = yield* SqlClient.SqlClient;
     yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
-    yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT)`;
-    yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT)`;
-    yield* db`INSERT INTO orchestration_v2_projection_threads VALUES ('team','Team',NULL,'{}')`;
-    yield* db`INSERT INTO orchestration_v2_projection_runs VALUES ('run','completed')`;
+    yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
+    yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
+    yield* db`INSERT INTO orchestration_v2_projection_threads(thread_id,title,deleted_at,payload_json) VALUES ('team','Team',NULL,'{}')`;
+    yield* db`INSERT INTO orchestration_v2_projection_runs(run_id,status) VALUES ('run','completed')`;
     const at = "1970-01-01T00:00:00.000Z";
     yield* db`INSERT INTO vibeboss_taste_state VALUES (1,${at},1)`;
     for (const id of ["owner", "forwarded"]) {

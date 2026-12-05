@@ -671,6 +671,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "message";
     case "handoff_request":
       return "computer";
+    case "memory_proposal":
+      return "message";
     case "link_request":
       return "globe";
   }
@@ -753,6 +755,8 @@ function itemSummary(
       return resolve(msg("Feedback for the T3 team"));
     case "handoff_request":
       return resolve(msg("Move this thread"));
+    case "memory_proposal":
+      return item.title ?? item.proposal.source;
     case "link_request":
       return resolve(msg`Link ${{ target: linkRequestTargetName(item, resolve) }}`);
     case "dynamic_tool": {
@@ -825,6 +829,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
     case "fork":
     case "thread_created":
       return item.targetThreadId;
+    case "memory_proposal":
+      return item.proposal.items.map((row) => row.text).join("\n");
     case "secret_request":
     case "link_request":
       return item.reason || null;

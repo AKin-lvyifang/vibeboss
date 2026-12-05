@@ -34,6 +34,7 @@ const RIGHT_PANEL_KINDS = [
   "linked-thread",
   "memory",
   "demo",
+  "memory-proposal",
   "workflow-run",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -61,6 +62,8 @@ export type RightPanelSurface =
     }
   | { id: "diff"; kind: "diff" }
   | { id: "demo"; kind: "demo" }
+  /** VibeBoss: a memory proposal item's landing spot; which one lives in its own store. */
+  | { id: "memory-proposal"; kind: "memory-proposal" }
   | {
       id: "files";
       kind: "files";
@@ -396,6 +399,8 @@ const singletonSurface = (
       return { id: "device", kind };
     case "demo":
       return { id: "demo", kind };
+    case "memory-proposal":
+      return { id: "memory-proposal", kind };
   }
 };
 

@@ -314,7 +314,7 @@ describe("Memory settings page", () => {
     await expect.element(page.getByRole("region", { name: "All memory" })).toBeVisible();
     await userEvent.click(tab("Personal memory"));
     await expect.element(page.getByRole("textbox", { name: "Personal memory" })).toBeVisible();
-    await userEvent.click(tab("Taste memory"));
+    await userEvent.click(tab("Pitfall memory"));
     await expect.element(row("泳道图竖着画")).toBeVisible();
     await userEvent.click(tab("Project memory"));
     await expect.element(page.getByText("No projects yet")).toBeVisible();
@@ -342,7 +342,7 @@ describe("Memory settings page", () => {
     );
     expect(server.scopedPatches.at(-1)?.memoryModelSelection).not.toBeNull();
 
-    await userEvent.click(page.getByRole("switch", { name: "Taste memory" }));
+    await userEvent.click(page.getByRole("switch", { name: "Pitfall memory" }));
     expect(server.settingsPatches.at(-1)).toEqual({ tasteMemoryEnabled: false });
     await expect
       .element(page.getByRole("region", { name: "All memory" }).getByText("Off", { exact: true }))
@@ -373,7 +373,7 @@ describe("Memory settings page", () => {
     await using _screen = await render(<MemorySettingsPanel tab="taste" entry={undefined} />);
 
     await expect
-      .element(page.getByText("Taste memory is off. It no longer learns or brings entries in."))
+      .element(page.getByText("Pitfall memory is off. It no longer learns or brings entries in."))
       .toBeVisible();
     await expect.element(row("泳道图竖着画")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Turn on" }));
@@ -391,6 +391,60 @@ describe("Memory settings page", () => {
     await using _gone = await render(<MemorySettingsPanel tab="taste" entry="deleted" />);
     await expect.element(row("泳道图竖着画")).toBeVisible();
     await expect.element(page.getByRole("complementary")).not.toBeInTheDocument();
+  });
+});
+
+describe("Where pitfall memory came from", () => {
+  it("names the conversation an entry was saved from and marks the one just saved", async () => {
+    freshServer();
+    server.taste = [
+      tasteEntry("a", "详情放右面板", {
+        originThread: {
+          threadId: "thread-1" as never,
+          title: "记忆页文案调整",
+          at: "2026-12-06T08:42:00.000Z",
+        },
+      }),
+      tasteEntry("b", "泳道图竖着画", {
+        scene: "diagram",
+        originThread: { threadId: "thread-2" as never, title: "旧的一次会话" },
+      }),
+      tasteEntry("c", "流程图节点文字要短", { scene: "diagram" }),
+    ];
+    await using _screen = await render(<MemorySettingsPanel tab="taste" entry="a" fresh />);
+    await expect.element(row("详情放右面板").getByText(/记忆页文案调整/u)).toBeVisible();
+    await expect.element(row("详情放右面板").getByText("Just saved")).toBeVisible();
+    // An older entry without a time shows when it was created.
+    await expect.element(row("泳道图竖着画").getByText(/旧的一次会话/u)).toBeVisible();
+    expect(row("泳道图竖着画").getByText("Just saved").elements()).toHaveLength(0);
+    // Entries with no conversation stay as they were.
+    expect(
+      row("流程图节点文字要短")
+        .getByText(/From the conversation/u)
+        .elements(),
+    ).toHaveLength(0);
+  });
+
+  it("names the same conversation in the details, and says by hand only for hand-made entries", async () => {
+    freshServer();
+    server.taste = [
+      tasteEntry("a", "详情放右面板", {
+        originThread: {
+          threadId: "thread-1" as never,
+          title: "记忆页文案调整",
+          at: "2026-12-06T08:42:00.000Z",
+        },
+      }),
+      tasteEntry("c", "流程图节点文字要短", { scene: "diagram" }),
+    ];
+    const first = await render(<MemorySettingsPanel tab="taste" entry="a" fresh />);
+    const details = page.getByRole("complementary");
+    await expect.element(details.getByText(/记忆页文案调整/u)).toBeVisible();
+    expect(details.getByText("Added by hand").elements()).toHaveLength(0);
+    await first[Symbol.asyncDispose]();
+
+    await using _hand = await render(<MemorySettingsPanel tab="taste" entry="c" />);
+    await expect.element(page.getByRole("complementary").getByText("Added by hand")).toBeVisible();
   });
 });
 
@@ -629,7 +683,7 @@ describe("Memory settings page, second review", () => {
       .element(page.getByRole("region", { name: "All memory" }).getByText("2 projects · 4 files"))
       .toBeVisible();
     expect(server.memoryFetches).toBe(2);
-    await userEvent.click(tab("Taste memory"));
+    await userEvent.click(tab("Pitfall memory"));
     await expect.element(row("泳道图竖着画")).toBeVisible();
     await userEvent.click(tab("Overview"));
     await userEvent.click(tab("Project memory"));

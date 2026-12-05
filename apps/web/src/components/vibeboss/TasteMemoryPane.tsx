@@ -35,7 +35,7 @@ type TasteStatus = TasteEntry["status"];
 /** What the list shows: everything, one category, entries waiting for one, or those being rewritten. */
 export type TasteFilter = "all" | "unclassified" | "rewriting" | TasteScene;
 
-const SCENE_LABELS = {
+export const TASTE_SCENE_LABELS = {
   ui: msg({ context: "taste memory category" })`UI & prototypes`,
   uiCopy: msg({ context: "taste memory category" })`UI copy`,
   doc: msg({ context: "taste memory category" })`Documents`,
@@ -80,7 +80,7 @@ function SceneBadge({ scene }: { scene: TasteScene }) {
   const m = useMessages();
   return (
     <Badge variant="outline" size="sm">
-      {m(SCENE_LABELS[scene])}
+      {m(TASTE_SCENE_LABELS[scene])}
     </Badge>
   );
 }
@@ -135,6 +135,8 @@ function ScriptableMark({ hint }: { hint: string }) {
 export function TasteMemoryList(props: {
   readonly environmentId: EnvironmentId;
   readonly selectedId: string | null;
+  /** Just saved from a memory card: marked so the user sees which one it was. */
+  readonly freshId?: string;
   readonly adding: boolean;
   readonly filter: TasteFilter;
   /** Shown at the top of the list, such as that taste memory is off. */
@@ -190,7 +192,7 @@ export function TasteMemoryList(props: {
             </Toggle>
             {used.map((scene) => (
               <Toggle key={scene} size="xs" value={scene}>
-                {m(SCENE_LABELS[scene])}
+                {m(TASTE_SCENE_LABELS[scene])}
               </Toggle>
             ))}
             {unclassified > 0 ? (
@@ -214,7 +216,7 @@ export function TasteMemoryList(props: {
         <p className="p-4 text-destructive text-sm">{list.error}</p>
       ) : shown.length === 0 ? (
         <p className="p-8 text-center text-muted-foreground text-sm">
-          {entries.length === 0 ? <T>No taste memory yet</T> : <T>No memories of this kind</T>}
+          {entries.length === 0 ? <T>No pitfall memory yet</T> : <T>No memories of this kind</T>}
         </p>
       ) : (
         <ul className="divide-y">
@@ -228,14 +230,22 @@ export function TasteMemoryList(props: {
                   props.selectedId === entry.id && "bg-accent",
                 )}
               >
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate",
-                    entry.scene === null && "text-muted-foreground",
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cn("truncate", entry.scene === null && "text-muted-foreground")}>
+                    {entry.title}
+                  </span>
+                  {entry.originThread === undefined ? null : (
+                    <EntryOrigin
+                      title={entry.originThread.title}
+                      at={entry.originThread.at ?? entry.createdAt}
+                    />
                   )}
-                >
-                  {entry.title}
                 </span>
+                {props.freshId === entry.id ? (
+                  <Badge variant="success" size="sm">
+                    {gt`Just saved`}
+                  </Badge>
+                ) : null}
                 {entry.scene === null ? (
                   <Badge variant="warning" size="sm">
                     {gt({ context: "a taste memory without a category" })`Unclassified`}
@@ -257,6 +267,19 @@ export function TasteMemoryList(props: {
   );
 }
 
+/** The conversation an entry was saved from, under its title. */
+function EntryOrigin(props: { readonly title: string; readonly at: string }) {
+  const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  return (
+    <span className="truncate text-muted-foreground text-xs">
+      {gt`From the conversation “${{ title: props.title }}” · ${{
+        time: formatDayAwareTimestamp(props.at, timestampFormat),
+      }}`}
+    </span>
+  );
+}
+
 /** The one category an entry belongs to; empty until one is chosen. */
 function SceneSelect(props: {
   readonly value: TasteScene | null;
@@ -273,13 +296,13 @@ function SceneSelect(props: {
     >
       <SelectTrigger size="sm" aria-label={gt`Category`}>
         <SelectValue placeholder={gt`Choose a category`}>
-          {props.value === null ? undefined : m(SCENE_LABELS[props.value])}
+          {props.value === null ? undefined : m(TASTE_SCENE_LABELS[props.value])}
         </SelectValue>
       </SelectTrigger>
       <SelectPopup>
         {TASTE_SCENES.map((scene) => (
           <SelectItem key={scene} value={scene}>
-            {m(SCENE_LABELS[scene])}
+            {m(TASTE_SCENE_LABELS[scene])}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -496,13 +519,33 @@ function TasteEntryAside(props: {
           <WeeklyBars entry={entry} />
         </AsideField>
       ) : null}
-      {entry.author === "user" ? (
+      {/* The conversation it was saved from comes first; quotes and "by hand" only when they apply. */}
+      {entry.originThread === undefined ? null : (
         <AsideField label={<T>Source</T>}>
-          <p className="text-sm">
-            <T>Added by hand</T>
-          </p>
+          <button
+            type="button"
+            className="max-w-full cursor-pointer truncate text-left text-sm hover:underline"
+            onClick={() =>
+              entry.originThread &&
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams({
+                  environmentId: props.environmentId,
+                  threadId: entry.originThread.threadId,
+                }),
+              })
+            }
+          >
+            {gt`From the conversation “${{ title: entry.originThread.title }}” · ${{
+              time: formatDayAwareTimestamp(
+                entry.originThread.at ?? entry.createdAt,
+                timestampFormat,
+              ),
+            }}`}
+          </button>
         </AsideField>
-      ) : (
+      )}
+      {entry.sources.length > 0 ? (
         <AsideField label={<T>In your words</T>}>
           <ul className="flex flex-col gap-2">
             {entry.sources.map((source) => (
@@ -530,7 +573,13 @@ function TasteEntryAside(props: {
             ))}
           </ul>
         </AsideField>
-      )}
+      ) : entry.originThread === undefined && entry.author === "user" ? (
+        <AsideField label={<T>Source</T>}>
+          <p className="text-sm">
+            <T>Added by hand</T>
+          </p>
+        </AsideField>
+      ) : null}
     </VibeBossAside>
   );
 }
@@ -585,7 +634,7 @@ export function TasteNewAside(props: {
 
   return (
     <VibeBossAside
-      title={<T>Add taste memory</T>}
+      title={<T>Add pitfall memory</T>}
       onClose={props.onClose}
       footer={
         <>

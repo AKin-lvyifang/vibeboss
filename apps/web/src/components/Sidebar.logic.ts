@@ -639,6 +639,7 @@ type ThreadStatusInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
+  | "pendingMemoryItemCount"
   | "interactionMode"
   | "latestRun"
   | "runtime"
@@ -1087,6 +1088,16 @@ export function resolveThreadStatusPill(input: {
       label: msg("Guest Request"),
       colorClass: "text-guest-foreground",
       dotClass: "bg-guest",
+      pulse: false,
+    };
+  }
+
+  // VibeBoss: memory the user has yet to confirm waits on them like a question would.
+  if ((thread.pendingMemoryItemCount ?? 0) > 0) {
+    return {
+      label: msg("Memory to confirm"),
+      colorClass: "text-amber-600 dark:text-amber-300/90",
+      dotClass: "bg-amber-500 dark:bg-amber-300/90",
       pulse: false,
     };
   }

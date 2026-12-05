@@ -2,6 +2,7 @@ import { RulesHistoryEntry, RulesRestorePreview } from "./vibebossHistory.ts";
 import * as Schema from "effect/Schema";
 import {
   CommandId,
+  IsoDateTime,
   NonNegativeInt,
   ProjectId,
   RunId,
@@ -57,6 +58,13 @@ export const TasteEntry = Schema.Struct({
   editedByUser: Schema.Boolean,
   createdAt: Schema.String,
   updatedAt: Schema.String,
+  originThread: Schema.optionalKey(
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String,
+      at: Schema.optionalKey(IsoDateTime),
+    }),
+  ),
   sources: Schema.Array(TasteSource),
   weeklyHits: Schema.Array(TasteWeek),
 });

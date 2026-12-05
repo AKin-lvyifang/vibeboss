@@ -1,6 +1,6 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   hasUnseenCompletion,
@@ -9,7 +9,10 @@ import {
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
   type EnvironmentId,
+  type MemoryProposal,
+  type ThreadId,
   type VibeBossHudAction,
   type VibeBossHudSnapshot,
 } from "@t3tools/contracts";
@@ -42,10 +45,27 @@ import {
 import {
   buildHudSnapshot,
   hudDoneKey,
+  hudMemoryItemKey,
+  hudMemoryRefresh,
   hudThreadKey,
   type HudThread,
   type HudUsageAccount,
 } from "./vibebossHud.logic";
+import { showsChange } from "./components/vibeboss/memoryProposal.logic";
+import { msg } from "gt-react";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { environmentProjects } from "./state/projects";
+import {
+  memoryProposalKey,
+  newestProposal,
+  useMemoryProposalStore,
+} from "./vibebossMemoryProposalStore";
+import { refreshMemoryDestinations } from "./vibebossMemoryDestinationRefresh";
+import {
+  loadMemoryProposalPreview,
+  previewKey,
+  useMemoryProposalPreviews,
+} from "./vibebossMemoryProposalPreview";
 
 const AVATAR_PIXELS = 88;
 
@@ -75,6 +95,7 @@ const hudThreadsAtom = Atom.make((get): ReadonlyArray<HudThread> => {
         unseenCompletion: hasUnseenCompletion(visited),
         shownUnderParent: isShownUnderParent(ref, thread.lineage, delegatedUnderParent),
         ownsPendingRequest,
+        pendingMemory: thread.pendingMemoryItemCount ?? 0,
         requests: ownsPendingRequest
           ? get(environmentThreadDetails.pendingRequestsAtom(ref))
           : null,
@@ -160,6 +181,165 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   // Dismissed with "Clear" for this session only; opening the thread is what marks it read.
   let dismissedDone: ReadonlySet<string> = new Set();
 
+  // Cards read per thread, so a thread never opened since launch can be answered here too.
+  const memoryCards = new Map<string, ReadonlyArray<MemoryProposal>>();
+  // The thread list's pending count each thread's cards were last read at.
+  const memoryRead = new Map<string, string>();
+
+  const readMemoryCards = (environmentId: EnvironmentId, threadId: ThreadId, mark: string) => {
+    const key = hudThreadKey({ environmentId, id: threadId });
+    memoryRead.set(key, mark);
+    void executeAtomQuery(
+      registry,
+      vibeBossEnvironment.memoryProposalList({ environmentId, input: { threadId } }),
+      { refresh: true, reportFailure: false },
+    ).then((result) => {
+      if (result._tag !== "Success") {
+        memoryRead.delete(key);
+        return;
+      }
+      // The server's answer replaces what was read before, including answers given elsewhere.
+      memoryCards.set(key, result.value);
+      schedule();
+    });
+  };
+
+  /** Each thread's cards with any newer answer a click in the app or here brought back. */
+  const currentMemoryCards = () => {
+    const watched = watchedThreadKey();
+    const answered = useMemoryProposalStore.getState().answered;
+    const cards = new Map<string, ReadonlyArray<MemoryProposal>>();
+    for (const entry of registry.get(hudThreadsAtom)) {
+      const { environmentId, id } = entry.thread;
+      const key = hudThreadKey(entry.thread);
+      const pending = entry.pendingMemory ?? 0;
+      const plan = hudMemoryRefresh({
+        pending,
+        cached: memoryCards.has(key),
+        watched: key === watched,
+        readAt: memoryRead.get(key),
+      });
+      if (plan === "drop") {
+        memoryCards.delete(key);
+        memoryRead.delete(key);
+      } else if (plan === "read") {
+        readMemoryCards(environmentId, id, String(pending));
+      }
+      const read = memoryCards.get(key);
+      if (read === undefined) continue;
+      cards.set(
+        key,
+        read.map(
+          (card) =>
+            newestProposal(
+              card,
+              answered[memoryProposalKey(environmentId, card.threadId, card.proposalId)],
+            ) ?? card,
+        ),
+      );
+    }
+    return cards;
+  };
+
+  /** Before and after of each pending change to existing words, read through the shared preview. */
+  const currentMemoryChanges = (cards: ReadonlyMap<string, ReadonlyArray<MemoryProposal>>) => {
+    const previews = useMemoryProposalPreviews.getState().entries;
+    const changes = new Map<string, { before: string; after: string }>();
+    for (const entry of registry.get(hudThreadsAtom)) {
+      const environmentId = entry.thread.environmentId;
+      for (const card of cards.get(hudThreadKey(entry.thread)) ?? []) {
+        for (const item of card.items) {
+          if (item.state !== "pending" || !showsChange(item)) continue;
+          const ref = {
+            environmentId,
+            threadId: card.threadId,
+            proposalId: card.proposalId,
+            itemId: item.itemId,
+            revision: item.revision,
+          };
+          const state = previews[previewKey(ref)];
+          if (state === undefined) void loadMemoryProposalPreview(registry, ref);
+          if (state?.status === "ready") {
+            changes.set(
+              hudMemoryItemKey(environmentId, card, item.itemId, item.revision),
+              state.data.changes,
+            );
+          }
+        }
+      }
+    }
+    return changes;
+  };
+
+  const onMemoryAction = async (
+    action: Extract<
+      VibeBossHudAction,
+      { type: "memory-accept" | "memory-decline" | "memory-undo" | "memory-accept-all" }
+    >,
+  ) => {
+    const entry = findThread(action);
+    if (!entry) return;
+    const environmentId = entry.thread.environmentId;
+    if (
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      !readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+    )
+      return;
+    const threadId = entry.thread.id;
+    const result =
+      action.type === "memory-accept-all"
+        ? await runAtomCommand(registry, vibeBossEnvironment.memoryProposalResolveAll, {
+            environmentId,
+            input: {
+              threadId,
+              proposalId: action.proposalId,
+              expectedProposalRevision: action.expectedProposalRevision,
+              clientRequestId: action.clientRequestId,
+            },
+          })
+        : action.type === "memory-undo"
+          ? await runAtomCommand(registry, vibeBossEnvironment.memoryProposalUndo, {
+              environmentId,
+              input: {
+                threadId,
+                proposalId: action.proposalId,
+                itemId: action.itemId,
+                expectedItemRevision: action.expectedItemRevision,
+                clientRequestId: action.clientRequestId,
+              },
+            })
+          : await runAtomCommand(registry, vibeBossEnvironment.memoryProposalResolve, {
+              environmentId,
+              input: {
+                threadId,
+                proposalId: action.proposalId,
+                itemId: action.itemId,
+                expectedItemRevision: action.expectedItemRevision,
+                clientRequestId: action.clientRequestId,
+                decision: action.type === "memory-accept" ? "accept" : "decline",
+              },
+            });
+    if (result._tag === "Success") {
+      useMemoryProposalStore.getState().recordAnswer(environmentId, result.value.proposal);
+      refreshMemoryDestinations(registry, environmentId, result.value);
+    }
+    schedule();
+  };
+
+  const memoryScope = (
+    destination: MemoryProposal["items"][number]["destination"],
+    environmentId: EnvironmentId,
+  ) => {
+    if (destination.scope === "global") return m(msg`All projects`);
+    const title =
+      destination.projectId === undefined
+        ? undefined
+        : registry.get(
+            environmentProjects.projectAtom(scopeProjectRef(environmentId, destination.projectId)),
+          )?.title;
+    return title ? m(msg`Only ${{ project: title }}`) : m(msg`This project only`);
+  };
+
   const watchedThreadKey = () => {
     if (document.visibilityState !== "visible" || !document.hasFocus()) return null;
     const { environmentId, threadId } = (router.state.matches.at(-1)?.params ?? {}) as {
@@ -200,6 +380,9 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
 
   const build = (): VibeBossHudSnapshot => {
     const appearance = readHudAppearance();
+    const cards = appearance.enabled
+      ? currentMemoryCards()
+      : new Map<string, ReadonlyArray<MemoryProposal>>();
     return buildHudSnapshot({
       threads: appearance.enabled ? registry.get(hudThreadsAtom) : [],
       watchedThreadKey: watchedThreadKey(),
@@ -207,6 +390,9 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       usage: appearance.enabled ? usageAccounts(registry) : [],
       todos: appearance.enabled ? todoList() : null,
       todoNotice: appearance.enabled ? registry.get(todayNoticeAtom) : null,
+      memoryCards: cards,
+      memoryChanges: appearance.enabled ? currentMemoryChanges(cards) : new Map(),
+      memoryScope,
       appearance: {
         enabled: appearance.enabled,
         doNotDisturb: appearance.doNotDisturb,
@@ -302,6 +488,15 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       void onTodoAction(action);
       return;
     }
+    if (
+      action.type === "memory-accept" ||
+      action.type === "memory-decline" ||
+      action.type === "memory-undo" ||
+      action.type === "memory-accept-all"
+    ) {
+      void onMemoryAction(action);
+      return;
+    }
     const entry = findThread(action);
     if (!entry) return;
     const { environmentId, id: threadId } = entry.thread;
@@ -346,6 +541,8 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   registry.subscribe(hudThreadsAtom, schedule);
   registry.subscribe(todayAttentionAtom, schedule);
   registry.subscribe(todayNoticeAtom, schedule);
+  useMemoryProposalStore.subscribe(schedule);
+  useMemoryProposalPreviews.subscribe(schedule);
   registry.subscribe(environmentPresentations.presentationsWithProvidersAtom, schedule);
   useUiStateStore.subscribe(schedule);
   router.subscribe("onResolved", schedule);

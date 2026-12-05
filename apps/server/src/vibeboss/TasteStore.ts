@@ -51,8 +51,7 @@ export const save = (db: Db, entry: TasteEntry) => {
   return db`UPDATE vibeboss_taste_entries SET body=CASE WHEN scene_checked=1 THEN ${body}
      ELSE json_set(${body}, '$.scene', json_extract(body, '$.scene')) END WHERE id=${entry.id}`;
 };
-export const create = Effect.fn("TasteStore.create")(function* (
-  db: Db,
+export const newEntry = Effect.fn("TasteStore.newEntry")(function* (
   fields: Fields,
   source?: TasteEntry["sources"][number],
   scriptable: string | null = null,
@@ -73,14 +72,23 @@ export const create = Effect.fn("TasteStore.create")(function* (
     sources: source ? [source] : [],
     weeklyHits: [],
   };
+  return entry;
+});
+export const evictionCandidate = (current: readonly TasteEntry[]) =>
+  current.filter((e) => !e.editedByUser).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0];
+export const create = Effect.fn("TasteStore.create")(function* (
+  db: Db,
+  fields: Fields,
+  source?: TasteEntry["sources"][number],
+  scriptable: string | null = null,
+) {
+  const entry = yield* newEntry(fields, source, scriptable);
   return yield* db.withTransaction(
     Effect.gen(function* () {
       const current = yield* entries(db);
       if (current.length >= 200) {
-        const oldest = current
-          .filter((e) => !e.editedByUser)
-          .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0];
-        if (!oldest) return yield* error("审美记忆已满，请先删除一条。");
+        const oldest = evictionCandidate(current);
+        if (!oldest) return yield* error("避坑记忆已满，请先删除一条。");
         yield* db`DELETE FROM vibeboss_taste_entries WHERE id=${oldest.id}`;
       }
       yield* db`INSERT INTO vibeboss_taste_entries(id,body,scene_checked) VALUES(${entry.id},${encodeJson(entry)},1)`;
@@ -96,7 +104,7 @@ export const change = Effect.fn("TasteStore.change")(function* (
     Effect.gen(function* () {
       const before = yield* get(db, input.id);
       if (!before || before.version !== input.expectedVersion)
-        return yield* error("这条审美记忆已经改变，请刷新。");
+        return yield* error("这条避坑记忆已经改变，请刷新。");
       if (!("fields" in input)) {
         yield* db`DELETE FROM vibeboss_taste_entries WHERE id=${input.id}`;
         return before;

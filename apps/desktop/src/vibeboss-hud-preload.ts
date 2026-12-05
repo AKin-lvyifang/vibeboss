@@ -4,7 +4,15 @@ import type { VibeBossHudAction, VibeBossHudRow, VibeBossHudSnapshot } from "@t3
 import { ipcRenderer } from "electron";
 
 import { VIBEBOSS_HUD_WINDOW_CHANNEL } from "./ipc/channels.ts";
-import { HUD_ICONS, HUD_PROVIDER_ICONS } from "./vibeboss/hudIcons.ts";
+import { HUD_DESTINATION_ICONS, HUD_ICONS, HUD_PROVIDER_ICONS } from "./vibeboss/hudIcons.ts";
+import {
+  hudClientRequestId,
+  hudEarCounts,
+  type HudMemoryCard,
+  hudMemoryCards,
+  hudMemoryItemId,
+  hudMemoryPending,
+} from "./vibeboss/hudMemory.ts";
 import { type HudTab, hudTodoKey, pendingTodoPeek, tabOnOpen } from "./vibeboss/hudTodos.ts";
 
 interface HudLayout {
@@ -34,6 +42,8 @@ let peekTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 let knownDone: ReadonlySet<string> | null = null;
 let mouseInside = false;
+// Memory items whose full text the user opened; a click on the text toggles it.
+const fullMemory = new Set<string>();
 
 const send = (message: unknown) => ipcRenderer.send(VIBEBOSS_HUD_WINDOW_CHANNEL, message);
 const act = (action: VibeBossHudAction) => send({ kind: "action", action });
@@ -150,6 +160,126 @@ function rowElement(row: VibeBossHudRow, kind: string, snapshot: VibeBossHudSnap
   return fragment;
 }
 
+type HudMemoryItem = NonNullable<VibeBossHudRow["memoryItems"]>[number];
+
+function diffLine(sign: "m" | "p", parts: ReadonlyArray<{ text: string; changed: boolean }>) {
+  return h(
+    "div",
+    sign,
+    sign === "m" ? "− " : "+ ",
+    ...parts.map((part) => (part.changed ? h("mark", "", part.text) : part.text)),
+  );
+}
+
+function memoryItemElement(
+  row: VibeBossHudRow,
+  item: HudMemoryItem,
+  snapshot: VibeBossHudSnapshot,
+) {
+  const { labels } = snapshot;
+  const ref = {
+    environmentId: row.environmentId,
+    threadId: row.threadId,
+    proposalId: item.proposalId,
+    itemId: item.itemId,
+    expectedItemRevision: item.itemRevision,
+  };
+  if (item.state !== "pending") {
+    const saved = item.state === "saved";
+    return h(
+      "div",
+      "mem done",
+      icon(saved ? HUD_ICONS.check : HUD_ICONS.x, saved ? "ok" : ""),
+      h("span", "el", item.text),
+      h("span", "", (saved ? labels.memorySaved : labels.memoryNotSaved) ?? ""),
+      button(labels.memoryUndo ?? "", "link", () =>
+        act({ type: "memory-undo", ...ref, clientRequestId: hudClientRequestId() }),
+      ),
+    );
+  }
+  const id = hudMemoryItemId(row, item);
+  let body: HTMLElement;
+  if (item.diff) {
+    body = h("div", "df", diffLine("m", item.diff.before), diffLine("p", item.diff.after));
+  } else {
+    body = h("div", fullMemory.has(id) ? "tx all" : "tx", item.text);
+    body.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (fullMemory.has(id)) fullMemory.delete(id);
+      else fullMemory.add(id);
+      render();
+    });
+  }
+  return h(
+    "div",
+    "mem",
+    body,
+    h(
+      "div",
+      "ft",
+      h(
+        "span",
+        "dst",
+        icon(HUD_DESTINATION_ICONS[item.destinationKind ?? "file"], ""),
+        h("span", "", item.scope ? `${item.destination} · ${item.scope}` : item.destination),
+      ),
+      button(labels.memorySkip ?? "", "pill", () =>
+        act({ type: "memory-decline", ...ref, clientRequestId: hudClientRequestId() }),
+      ),
+      // A change is saved only once its before and after are on screen.
+      item.unseenChange
+        ? null
+        : button(item.acceptLabel ?? labels.memorySave ?? "", "pill primary", () =>
+            act({ type: "memory-accept", ...ref, clientRequestId: hudClientRequestId() }),
+          ),
+    ),
+  );
+}
+
+function saveAllButton(row: VibeBossHudRow, card: HudMemoryCard, label: string) {
+  return button(label, "pill", () =>
+    act({
+      type: "memory-accept-all",
+      environmentId: row.environmentId,
+      threadId: row.threadId,
+      proposalId: card.proposalId,
+      expectedProposalRevision: card.revision,
+      clientRequestId: hudClientRequestId(),
+    }),
+  );
+}
+
+/**
+ * A thread with memory to confirm: the row opens it, each item below is answered in place. Each
+ * card keeps its own "Save all"; with one card it sits on the row, as in the thread.
+ */
+function memoryRowElement(row: VibeBossHudRow, snapshot: VibeBossHudSnapshot) {
+  const pending = hudMemoryPending(row);
+  const cards = hudMemoryCards(row);
+  const saveAll = snapshot.labels.memorySaveAll;
+  const sub = h("div", "sub", row.agent, row.detail ? ` · ${row.detail}` : "");
+  const element = h(
+    "div",
+    "row",
+    icon(HUD_ICONS.bookmark, pending > 0 ? "warn" : "dim"),
+    h("div", "grow", h("div", "line title", row.title), sub),
+  );
+  element.addEventListener("click", () => openThread(row));
+  const [only] = cards;
+  if (cards.length === 1 && only?.canSaveAll && saveAll) {
+    element.append(saveAllButton(row, only, saveAll));
+  }
+  const fragment = document.createDocumentFragment();
+  fragment.append(element);
+  for (const card of cards) {
+    if (cards.length > 1 && card.canSaveAll && saveAll) {
+      fragment.append(h("div", "memcard", saveAllButton(row, card, saveAll)));
+    }
+    for (const item of card.items) fragment.append(memoryItemElement(row, item, snapshot));
+  }
+  return fragment;
+}
+
 function threadsPanel(snapshot: VibeBossHudSnapshot) {
   const fragment = document.createDocumentFragment();
   for (const group of snapshot.groups) {
@@ -163,7 +293,11 @@ function threadsPanel(snapshot: VibeBossHudSnapshot) {
           ? button(snapshot.labels.clear, "pill", () => act({ type: "clear-done" }))
           : null,
       ),
-      ...group.rows.map((row) => rowElement(row, group.kind, snapshot)),
+      ...group.rows.map((row) =>
+        row.memoryItems !== undefined
+          ? memoryRowElement(row, snapshot)
+          : rowElement(row, group.kind, snapshot),
+      ),
     );
   }
   if (!fragment.hasChildNodes()) fragment.append(h("div", "group", snapshot.labels.idle));
@@ -261,18 +395,15 @@ function tabs(snapshot: VibeBossHudSnapshot) {
       render();
     });
   const todoCount = snapshot.todos?.length ?? 0;
+  const threadsTab = tabButton("threads", snapshot.labels.threads);
+  const attention = snapshot.attentionCount ?? 0;
+  if (attention > 0) threadsTab.append(h("span", "count", String(attention)));
   const todoTab = snapshot.labels.todos ? tabButton("todos", snapshot.labels.todos) : null;
   if (todoTab && todoCount > 0) todoTab.append(h("span", "count", String(todoCount)));
   return h(
     "div",
     "tabs",
-    h(
-      "span",
-      "seg",
-      tabButton("threads", snapshot.labels.threads),
-      todoTab,
-      tabButton("usage", snapshot.labels.usage),
-    ),
+    h("span", "seg", threadsTab, todoTab, tabButton("usage", snapshot.labels.usage)),
   );
 }
 
@@ -398,6 +529,7 @@ function render() {
       ? undefined
       : snapshot.todos?.find((todo) => hudTodoKey(todo) === peekTodo);
   const todoCount = snapshot.enabled ? (snapshot.todos?.length ?? 0) : 0;
+  const attentionCount = snapshot.enabled ? (snapshot.attentionCount ?? 0) : 0;
   let stage = root.querySelector<HTMLElement>(".stage");
   if (!stage) {
     stage = h("div", "stage");
@@ -426,15 +558,21 @@ function render() {
     // The row below already names the thread; repeating it here pushed the bar off-centre.
     left.append(avatar(snapshot, false) ?? "");
     right.append(h("span", "ok", snapshot.labels.finished));
-  } else if (todoCount > 0) {
-    // With reminders waiting, the status moves beside the avatar and the right ear counts them.
+  } else if (hudEarCounts(snapshot) && (todoCount > 0 || attentionCount > 0)) {
+    // With anything waiting on the user, the status moves beside the avatar and the right ear
+    // counts what waits: the same number as the Threads tab, then reminders.
     const urgent = !showOpen && (collapsed?.tone === "attention" || collapsed?.tone === "error");
     left.append(avatar(snapshot, urgent) ?? "");
     if (collapsed) {
       const tone = collapsed.tone === "error" ? "err" : collapsed.tone === "working" ? "" : "warn";
       left.append(h("b", tone, collapsed.text));
     }
-    right.append(icon(HUD_ICONS.flag, "warn"), h("b", "warn", String(todoCount)));
+    if (attentionCount > 0) {
+      right.append(icon(HUD_ICONS.hand, "warn"), h("b", "warn", String(attentionCount)));
+    }
+    if (todoCount > 0) {
+      right.append(icon(HUD_ICONS.flag, "warn"), h("b", "warn", String(todoCount)));
+    }
   } else if (collapsed) {
     const urgent = !showOpen && (collapsed.tone === "attention" || collapsed.tone === "error");
     left.append(avatar(snapshot, urgent) ?? "");

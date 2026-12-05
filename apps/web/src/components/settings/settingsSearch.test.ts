@@ -9,7 +9,9 @@ import * as Schema from "effect/Schema";
 import { mFallback, type Msg } from "gt-react";
 
 import fr from "../../i18n/translations/fr.json";
+import en from "../../i18n/translations/en.json";
 import ja from "../../i18n/translations/ja.json";
+import zh from "../../i18n/translations/zh.json";
 
 import {
   filterAvailableSettingsSearchItems,
@@ -318,6 +320,26 @@ describe("searchSettings", () => {
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }
+  });
+
+  it("finds pitfall memory by its new name only, in English and Chinese", () => {
+    const keyOf = new Map(
+      Object.entries(en).flatMap(([key, value]) =>
+        typeof value === "string" ? [[value, key] as const] : [],
+      ),
+    );
+    const chinese = (message: string | Msg) => {
+      const english = mFallback(message);
+      const value = (zh as Record<string, unknown>)[keyOf.get(english) ?? ""];
+      return typeof value === "string" ? value : english;
+    };
+    const ids = (query: string, translate?: (message: string | Msg) => string) =>
+      searchSettings(query, SETTINGS_SEARCH_ITEMS, translate).map((item) => item.id);
+
+    expect(ids("pitfall memory")).toContain("taste-memory");
+    expect(ids("taste memory")).toEqual([]);
+    expect(ids("避坑记忆", chinese)).toContain("taste-memory");
+    expect(ids("审美", chinese)).toEqual([]);
   });
 
   it("finds voice cleanup by its displayed French heading", () => {

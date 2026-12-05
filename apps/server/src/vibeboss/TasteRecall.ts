@@ -163,7 +163,7 @@ function selection(
   const entries = selected.flatMap((id) => state.entries.find((e) => e.id === id) ?? []);
   return {
     note: entries.length
-      ? "## 审美记忆（本轮相关）\n" +
+      ? "## 避坑记忆（本轮相关）\n" +
         entries
           .map(
             (e) =>

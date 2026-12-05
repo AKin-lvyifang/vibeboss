@@ -1,11 +1,14 @@
 // VibeBoss: the main agent keeps the user's personal memory current through this tool, so each
 // change is checked, logged and synced into every agent's rule file. Members get a refusal.
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { MemoryProposePending, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import * as Projects from "../../../project/ProjectService.ts";
+import * as Settings from "../../../serverSettings.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -27,19 +30,21 @@ const saved = Schema.Struct({ status: Schema.Literal("saved"), characters: Schem
 const PersonalMemoryUpdateTool = Tool.make("personal_memory_update", {
   ...base,
   description:
-    "Lead only. Record personal facts: name, language, expression, background, habits, hobbies. Skip global-rule duplicates. Project rules and design taste belong in their own memories. In manual mode show the pending draft. Add under section; remove exact lines.",
+    "Lead only. Record personal facts: name, language, expression, background, habits, hobbies. Skip global-rule duplicates. Project rules and pitfalls belong in their own memories. Manual mode returns a card. Do not ask again; report saved after the receipt. Add under section; remove exact lines.",
   parameters: Schema.Struct({
     section: Schema.optional(Schema.String),
     add: Schema.optional(Schema.Array(Schema.String)),
     remove: Schema.optional(Schema.Array(Schema.String)),
   }),
+  dependencies: [
+    ...base.dependencies,
+    Projects.ProjectService,
+    Settings.ServerSettingsService,
+    SqlClient.SqlClient,
+  ],
   success: Schema.Union([
-    saved,
-    Schema.Struct({
-      status: Schema.Literal("pending"),
-      draftId: Schema.String,
-      changes: Schema.String,
-    }),
+    Schema.Struct({ ...saved.fields, proposalId: Schema.optionalKey(Schema.String) }),
+    MemoryProposePending,
   ]),
 })
   .annotate(Tool.Readonly, false)

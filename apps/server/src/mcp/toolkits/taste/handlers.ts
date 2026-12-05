@@ -1,9 +1,9 @@
 import * as Schema from "effect/Schema";
-import { isDelegatedAppThread, OrchestratorMcpFailure, VibeBossError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, VibeBossError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
+
 import * as Config from "../../../config.ts";
-import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
+
 import * as Providers from "../../../provider/ProviderRegistry.ts";
 import * as Rules from "../../../vibeboss/VibeBoss.ts";
 import * as Versions from "../../../vibeboss/RulesVersions.ts";
@@ -12,7 +12,7 @@ import { GUIDE_INSTRUCTIONS, isGuide } from "../../../vibeboss/TastePrompts.ts";
 import * as Guide from "../../../vibeboss/RulesGuide.ts";
 import * as Store from "../../../vibeboss/TasteStore.ts";
 import * as Recall from "../../../vibeboss/TasteRecall.ts";
-import * as Invocation from "../../McpInvocationContext.ts";
+import * as Proposals from "../../../vibeboss/VibeBossProposalTools.ts";
 import * as Access from "../../McpToolAccess.ts";
 import { TasteToolkit } from "./tools.ts";
 const failure = (detail: string) =>
@@ -25,17 +25,8 @@ const translate = (cause: unknown) =>
     : isMcpError(cause)
       ? cause
       : failure("Operation could not be completed.");
-const lead = Effect.gen(function* () {
-  const scope = yield* Invocation.McpInvocationContext;
-  if (!scope.thread || scope.thread.subagent || scope.client)
-    return yield* failure("Open the main conversation.");
-  const threads = yield* Threads.ThreadManagementService;
-  const shell = yield* threads.getThreadShell(scope.thread.threadId);
-  if (!shell || isDelegatedAppThread(shell))
-    return yield* failure("Only the main agent can change personal settings.");
-  return shell;
-}).pipe(Effect.mapError(translate));
 export const layer = Access.toLayer(TasteToolkit, {
+  memory_propose: Access.actsAsCaller((i) => Proposals.propose(i).pipe(Effect.mapError(translate))),
   vibeboss_rules_read: Access.readsAsCaller(() =>
     Effect.gen(function* () {
       const shell = yield* ruleLead;
@@ -55,9 +46,7 @@ export const layer = Access.toLayer(TasteToolkit, {
     }).pipe(Effect.mapError(translate)),
   ),
   vibeboss_rules_propose: Access.actsAsCaller((i) =>
-    Effect.gen(function* () {
-      return yield* Guide.propose((yield* ruleLead).id, i);
-    }).pipe(Effect.mapError(translate)),
+    Proposals.rule(i).pipe(Effect.mapError(translate)),
   ),
   vibeboss_rules_write: Access.actsAsCaller(() =>
     ruleLead.pipe(Effect.andThen(failure("等待用户在草稿卡片上确认。"))),
@@ -69,9 +58,7 @@ export const layer = Access.toLayer(TasteToolkit, {
     }).pipe(Effect.mapError(translate)),
   ),
   vibeboss_rules_restore: Access.actsAsCaller((input) =>
-    Effect.gen(function* () {
-      return yield* Guide.proposeRestore((yield* ruleLead).id, input);
-    }).pipe(Effect.mapError(translate)),
+    Proposals.rule(input).pipe(Effect.mapError(translate)),
   ),
   vibeboss_rules_append: Access.actsAsCaller((input) =>
     Effect.gen(function* () {
@@ -109,17 +96,6 @@ export const layer = Access.toLayer(TasteToolkit, {
     }),
   ),
   taste_memory_update: Access.actsAsCaller(({ change }) =>
-    Effect.gen(function* () {
-      yield* lead;
-      const root = (yield* Config.ServerConfig).stateDir;
-      if (!Recall.active(root)) return yield* failure("Enable taste memory in Labs first.");
-      const db = yield* SqlClient.SqlClient;
-      const entry =
-        change.kind === "add"
-          ? yield* Store.create(db, change.fields)
-          : yield* Store.change(db, change);
-      yield* Recall.refresh(root);
-      return { id: entry.id };
-    }).pipe(Effect.mapError(translate)),
+    Proposals.pitfall(change).pipe(Effect.mapError(translate)),
   ),
 });

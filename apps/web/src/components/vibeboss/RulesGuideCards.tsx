@@ -1,6 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, RulesSaved, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, T, useGT, useLocale } from "gt-react";
 import { CheckIcon, ScanSearchIcon } from "lucide-react";
@@ -229,55 +227,20 @@ function RulesWrittenReceipt(props: {
   );
 }
 
-function ChangeDraftCard(props: {
-  draftId: string;
-  changes: string;
-  memory: boolean;
-  threadId: ThreadId;
-  environmentId: EnvironmentId;
-  canOperate: boolean;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<typeof RulesSaved.Type | null>();
-  const confirm = useAtomCommand(vibeBossEnvironment.confirmDraft);
-  const permitted = useAtomValue(
-    vibeBossEnvironment.confirmDraft.permissionAtom(props.environmentId),
-  );
+/**
+ * A draft from before memory proposal cards. The server no longer accepts it, so it only shows
+ * what was proposed; agents now propose memory with a card that can be answered.
+ */
+function ChangeDraftCard(props: { changes: string; memory: boolean }) {
   return (
     <div className="space-y-2 rounded-xl border bg-card px-3 py-2 text-sm">
       <strong>{props.memory ? <T>Personal memory draft</T> : <T>Lead rules draft</T>}</strong>
-      <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">
+      <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-muted-foreground text-xs">
         {props.changes || <T>No changes</T>}
       </pre>
-      {saved === null && <T>Personal memory saved</T>}
-      {saved && (
-        <RulesWrittenReceipt environmentId={props.environmentId} {...saved} append={false} />
-      )}
-      {props.canOperate && permitted && saved === undefined && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError(null);
-            const result = await confirm({
-              environmentId: props.environmentId,
-              input: { threadId: props.threadId, draftId: props.draftId },
-            });
-            if (result._tag === "Success") setSaved(result.value);
-            else {
-              const failure = squashAtomCommandFailure(result);
-              setError(failure instanceof Error ? failure.message : "");
-            }
-            setBusy(false);
-          }}
-        >
-          <T>Confirm draft</T>
-        </Button>
-      )}
-      {error !== null && <p role="alert">{error || <T>Could not send confirmation</T>}</p>}
+      <p className="text-muted-foreground text-xs">
+        <T>This old draft has expired and can no longer be confirmed.</T>
+      </p>
     </div>
   );
 }
@@ -306,12 +269,9 @@ export function RulesGuideTimelineRow({
   if (change)
     return (
       <ChangeDraftCard
-        {...change}
+        changes={change.changes}
         memory={row.tool === "memory"}
         key={change.draftId}
-        threadId={row.sourceThreadId}
-        environmentId={environmentId}
-        canOperate={ctx.canOperateThread && ctx.threadRef?.threadId === row.sourceThreadId}
       />
     );
   if (row.tool === "memory")

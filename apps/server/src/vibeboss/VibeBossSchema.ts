@@ -45,6 +45,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         'vibeboss_taste_messages',
         'vibeboss_taste_retries',
         'vibeboss_taste_state',
+        'vibeboss_memory_proposals','vibeboss_memory_actions','vibeboss_memory_outbox',
         'vibeboss_taste_settlements'
       )) AS tableCount,
       EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_runs') WHERE name = 'delivery_id')
@@ -52,13 +53,18 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
       EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_entries') WHERE name = 'scene_checked')
         AS hasSceneChecked
   `;
-  return schema?.tableCount !== 7 || schema.hasDeliveryId !== 1 || schema.hasSceneChecked !== 1;
+  return schema?.tableCount !== 10 || schema.hasDeliveryId !== 1 || schema.hasSceneChecked !== 1;
 });
 
 export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_proposals (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, body TEXT NOT NULL, pending INTEGER NOT NULL, revision INTEGER NOT NULL)`;
+      yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_memory_proposals_thread ON vibeboss_memory_proposals(thread_id,pending)`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_actions (id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL, body TEXT NOT NULL, done INTEGER NOT NULL)`;
+      yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_memory_actions_pending ON vibeboss_memory_actions(proposal_id) WHERE done=0`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_outbox (id TEXT PRIMARY KEY, body TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_demo_reservations(task_id TEXT PRIMARY KEY, child_id TEXT UNIQUE NOT NULL, parent_id TEXT NOT NULL, root TEXT NOT NULL,slot INTEGER NOT NULL,round_id TEXT NOT NULL,agent TEXT NOT NULL,state TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_entries (id TEXT PRIMARY KEY, body TEXT NOT NULL, scene_checked INTEGER NOT NULL DEFAULT 0)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_runs (thread_id TEXT NOT NULL, run_id TEXT NOT NULL, matched TEXT NOT NULL, selected TEXT NOT NULL, latency_ms INTEGER NOT NULL, at TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, delivery_id TEXT, PRIMARY KEY(thread_id, run_id))`;

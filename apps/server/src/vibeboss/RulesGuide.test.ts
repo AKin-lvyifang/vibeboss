@@ -4,7 +4,6 @@ import {
   ProviderInstanceId,
   EnvironmentId,
   ThreadId,
-  type OrchestrationV2Command,
   type ServerProvider,
   type VibeBossConfig,
 } from "@t3tools/contracts";
@@ -12,7 +11,9 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Drafts from "./RuleDrafts.ts";
+import { recoverLegacyDrafts } from "./VibeBossLegacyProposalRecovery.ts";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -26,7 +27,6 @@ import { confirmRuleDraft } from "./ConfirmRuleDraft.ts";
 import { ruleLead } from "../mcp/toolkits/ruleLead.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as TestClock from "effect/testing/TestClock";
 import * as Personal from "./PersonalMemory.ts";
@@ -606,19 +606,7 @@ it.effect(
               code: "invalid_request",
               message: expect.stringContaining("卡片"),
             });
-            const click = confirmRuleDraft(
-              { threadId: ThreadId.make(id), draftId: draft.draftId },
-              [],
-            ).pipe(
-              Effect.provide(
-                Layer.mock(Orchestrator.OrchestratorV2)({
-                  getThreadShell: (thread) => Effect.succeed(liveThreadShell(thread)),
-                  dispatch: () => Effect.succeed({} as never),
-                }),
-              ),
-              Effect.result,
-            );
-            expect((yield* click)._tag).toBe("Failure");
+            expect((yield* Effect.flip(confirmRuleDraft())).detail).toContain("旧草稿已失效");
             expect(yield* Rules.readConfig()).toEqual(original);
             const memory = yield* Personal.update(
               { add: ["Likes birds"] },
@@ -688,144 +676,51 @@ it.effect("never revives drafts when the lead mode, rules or personal memory cha
   ),
 );
 
-it.effect(
-  "card confirmation sends system receipts for both outcomes and writes once on concurrent clicks",
-  () =>
-    inPreview(
-      Effect.gen(function* () {
-        const threadId = ThreadId.make(writer.threadId);
-        const receipts: Extract<OrchestrationV2Command, { type: "message.dispatch" }>[] = [];
-        const deps = Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              if (command.type !== "message.dispatch") throw new Error("expected receipt");
-              receipts.push(command);
-            }).pipe(Effect.as({} as never)),
-        });
-        yield* Rules.persistConfig({ ...initial, personalMemoryWriteMode: "manual" });
-        yield* Guide.read(threadId);
-        const rules = yield* Guide.propose(threadId, { leadRules: "Revised" });
-        const memory = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
-        if (memory.status !== "pending") throw new Error("expected draft");
-        const delegated = Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadShell: (id) =>
-            Effect.succeed({
-              ...liveThreadShell(id),
-              lineage: {
-                rootThreadId: ThreadId.make("parent"),
-                parentThreadId: ThreadId.make("parent"),
-                relationshipToParent: "subagent",
-              },
-            }),
-        });
-        expect(
-          yield* confirmRuleDraft({ threadId, draftId: memory.draftId }, []).pipe(
-            Effect.provide(delegated),
-            Effect.flip,
-          ),
-        ).toMatchObject({ detail: expect.stringContaining("主控会话") });
-        expect((yield* Personal.getState()).log).toEqual([]);
-        const click = (draftId: string) =>
-          confirmRuleDraft({ threadId, draftId }, []).pipe(Effect.provide(deps));
-        expect((yield* Effect.result(click(rules.draftId)))._tag).toBe("Failure");
-        expect(receipts[0]).toMatchObject({
-          threadId,
-          createdBy: "agent",
-          creationSource: "server",
-          dispatchMode: { type: "queue_after_active" },
-          notification: {
-            source: { kind: "system" },
-            outcome: "failed",
-            summary: expect.stringContaining("最新展示的草稿"),
-          },
-          text: expect.stringContaining("最新展示的草稿"),
-        });
-        const apply = click(memory.draftId);
-        yield* Effect.all([apply, apply], { concurrency: "unbounded" });
-        expect(
-          (yield* Personal.getState()).log.map((entry) => entry.action ?? entry.author),
-        ).toEqual(["agent", "baseline"]);
-        expect(receipts[1]).toMatchObject({
-          threadId,
-          createdBy: "agent",
-          creationSource: "server",
-          dispatchMode: { type: "queue_after_active" },
-          notification: {
-            source: { kind: "system" },
-            outcome: "completed",
-            summary: "个人记忆已保存。",
-          },
-          text: expect.stringContaining("个人记忆已保存"),
-        });
-        expect(receipts[2]).toEqual(receipts[1]);
-        yield* Guide.read(threadId);
-        const latest = yield* Guide.propose(threadId, { leadRules: "Revised" });
-        const history = () =>
-          Effect.gen(function* () {
-            return yield* Versions.history(
-              (yield* Rules.resolvePaths).dir,
-              yield* Rules.readConfig(),
-            );
-          });
-        const before = (yield* history()).versions.length;
-        const saveRules = click(latest.draftId);
-        yield* Effect.all([saveRules, saveRules], { concurrency: "unbounded" });
-        expect((yield* history()).versions).toHaveLength(before + 1);
-        expect(receipts.at(-1)?.text).toContain("主控规则已保存");
-      }),
+it.effect("upgrade completes an already applying operation and expires a pending legacy card", () =>
+  inPreview(
+    Effect.gen(function* () {
+      const cfg = { ...initial, personalMemoryWriteMode: "manual" as const };
+      yield* Rules.persistConfig(cfg);
+      const old = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
+      if (old.status !== "pending") throw new Error("expected pending");
+      expect((yield* Effect.flip(confirmRuleDraft())).detail).toContain("旧草稿已失效");
+      expect((yield* Rules.readConfig()).sharedRules).toBe(cfg.sharedRules);
+      const slot = yield* Drafts.read(writer.threadId);
+      yield* Drafts.save(writer.threadId, {
+        ...slot,
+        memory: { ...slot.memory!, status: "applying" },
+      });
+      const db = yield* SqlClient.SqlClient;
+      yield* db`CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY)`;
+      yield* db`INSERT INTO orchestration_v2_projection_threads VALUES(${writer.threadId})`;
+      yield* recoverLegacyDrafts();
+      yield* recoverLegacyDrafts();
+      expect((yield* Rules.readConfig()).sharedRules).toContain("Likes birds");
+      expect((yield* Drafts.read(writer.threadId)).memory?.status).toBe("saved");
+      yield* Guide.read(writer.threadId);
+      const oldRules = yield* Guide.propose(writer.threadId, {
+        leadRules: "Recovered rules",
+        members: team,
+      });
+      const oldSlot = yield* Drafts.read(writer.threadId);
+      yield* Drafts.save(writer.threadId, {
+        ...oldSlot,
+        draft: { ...oldSlot.draft!, applying: true },
+      });
+      yield* recoverLegacyDrafts();
+      yield* recoverLegacyDrafts();
+      expect((yield* Rules.readConfig()).members).toEqual(team);
+      expect((yield* Drafts.read(writer.threadId)).draft).toMatchObject({
+        draftId: oldRules.draftId,
+        applying: false,
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          NodeSqliteClient.layer({ filename: ":memory:" }),
+          Layer.mock(Providers.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+        ),
+      ),
     ),
-);
-
-it.effect(
-  "a failed receipt logs a warning and preserves the confirmation result on both outcomes",
-  () =>
-    inPreview(
-      Effect.gen(function* () {
-        const threadId = ThreadId.make(writer.threadId);
-        const warnings: unknown[] = [];
-        const deps = Layer.merge(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
-            dispatch: (command) =>
-              Effect.fail(
-                new Orchestrator.OrchestratorDispatchError({
-                  commandId: command.commandId,
-                  commandType: command.type,
-                  cause: "Receipt unavailable",
-                }),
-              ),
-          }),
-          Logger.layer(
-            [
-              Logger.make(({ message, logLevel }) => {
-                if (logLevel === "Warn") warnings.push(message);
-              }),
-            ],
-            { mergeWithExisting: false },
-          ),
-        );
-        yield* Rules.persistConfig({ ...initial, personalMemoryWriteMode: "manual" });
-        yield* Guide.read(threadId);
-        const stale = yield* Guide.propose(threadId, { leadRules: "Old draft" });
-        const memory = yield* Personal.update({ add: ["Likes birds"] }, writer, []);
-        if (memory.status !== "pending") throw new Error("expected draft");
-        const click = (draftId: string) =>
-          confirmRuleDraft({ threadId, draftId }, []).pipe(Effect.provide(deps));
-        expect((yield* Effect.flip(click(stale.draftId))).detail).toContain("最新展示的草稿");
-        expect(yield* click(memory.draftId)).toBeNull();
-        expect((yield* Rules.readConfig()).sharedRules).toContain("Likes birds");
-        expect(yield* click(memory.draftId)).toBeNull();
-        expect(
-          (yield* Personal.getState()).log.map((entry) => entry.action ?? entry.author),
-        ).toEqual(["agent", "baseline"]);
-        const latest = yield* Guide.propose(threadId, { leadRules: "Revised" });
-        expect(yield* click(latest.draftId)).toMatchObject({
-          version: expect.any(String),
-          pendingFiles: [],
-        });
-        expect((yield* Rules.readConfig()).leadRules).toBe("Revised");
-        expect(warnings).toHaveLength(4);
-      }),
-    ),
+  ),
 );

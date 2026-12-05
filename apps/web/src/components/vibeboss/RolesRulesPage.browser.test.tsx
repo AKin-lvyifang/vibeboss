@@ -455,9 +455,9 @@ describe("Rules page without memory", () => {
     expect(
       page.getByRole("button", { name: "Personal memory", exact: true }).elements(),
     ).toHaveLength(0);
-    expect(page.getByRole("button", { name: "Taste memory", exact: true }).elements()).toHaveLength(
-      0,
-    );
+    expect(
+      page.getByRole("button", { name: "Pitfall memory", exact: true }).elements(),
+    ).toHaveLength(0);
   });
 
   it("shows personal memory above an agent's rules with a way to edit it on the Memory page", async () => {

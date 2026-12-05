@@ -24,6 +24,7 @@ import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as MemoryHistory from "./PersonalMemoryHistory.ts";
+import { RegisteredMemoryFile } from "./VibeBossProposalFile.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -51,9 +52,12 @@ const DISPATCH_RULE =
 export const PERSONAL_MEMORY_RULE = [
   "## Personal memory",
   "In VibeBoss, when you are the lead speaking directly with the user, use personal_memory_update to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
-  "The personal memory tool saves in auto mode and displays a draft in manual mode. For pending results, ask the user to confirm the displayed draft; only report saved after a saved result. Only the user can confirm using the draft card. Chat replies cannot save it.",
-  "Most new collaboration rules belong to the current project: use project_memory_write. Global lead rules rarely need changes. For a genuinely cross-project rule read vibeboss_rules_read. In auto mode use vibeboss_rules_append only for additional text. In manual mode, or for replacements, deletions or any team change, display vibeboss_rules_propose and ask the user to confirm on the card and wait for the save receipt. Design preferences belong in taste memory; when it is off, leave them out of personal memory too.",
+  "The personal memory tool saves in auto mode and displays a draft in manual mode. For a pending result, continue without asking again. Only report saved after a save receipt. Only the user can confirm using the draft card. Chat replies cannot save it.",
+  "Most new collaboration rules belong to the current project: use project_memory_write. Global lead rules rarely need changes. For a genuinely cross-project rule read vibeboss_rules_read. In auto mode use vibeboss_rules_append only for additional text. In manual mode, or for replacements, deletions or any team change, use vibeboss_rules_propose and report success after its receipt. Deliverable corrections belong in pitfall memory; when it is off, leave them out of personal memory too.",
 ].join("\n\n");
+
+export const MEMORY_PROPOSAL_RULE =
+  "在主会话里，评审中发现值得长期复用的做法，或用户纠正后有一条可沉淀的经验，需要用户点头时用 memory_propose，按项目或技能选落点。出卡后继续工作，收到回执再说已写入。";
 
 const WORKER_RULES = "## 被派活时\n\n收到主控派来的任务时，只做这件事，不再往下派。";
 
@@ -216,6 +220,7 @@ const writeText = Effect.fn("VibeBoss.writeText")(function* (file: string, text:
 // These server-owned revisions travel in the same atomic write as the values they protect.
 const DiskConfig = Schema.Struct({
   ...VibeBossConfigSchema.fields,
+  memoryProposalFiles: Schema.optionalKey(Schema.Unknown),
   draftRevisions: Schema.optionalKey(
     Schema.Struct({ rules: Schema.String, memory: Schema.String }),
   ),
@@ -458,6 +463,7 @@ export function renderRuleFile(
     (config.perAgent[targetId] ?? "").trim(),
     leadSection,
     isLead ? PERSONAL_MEMORY_RULE : "",
+    MEMORY_PROPOSAL_RULE,
     WORKER_RULES,
   ].filter((section) => section !== "");
   return `${GENERATED_MARKER}\n\n${sections.join("\n\n")}\n`;
@@ -484,10 +490,17 @@ const initialRevisions = { rules: "initial", memory: "initial" };
 const loadConfig = (paths: Paths) =>
   loadDiskConfig(paths).pipe(
     Effect.map((disk: typeof DiskConfig.Type) => {
-      const { draftRevisions: _private, ...config } = disk;
+      const { draftRevisions: _private, memoryProposalFiles: _files, ...config } = disk;
       return config;
     }),
   );
+const decodeMemoryFiles = Schema.decodeUnknownEffect(Schema.Array(RegisteredMemoryFile));
+export const readMemoryProposalFiles = Effect.gen(function* () {
+  const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
+  return yield* decodeMemoryFiles(disk.memoryProposalFiles ?? []).pipe(
+    Effect.mapError(() => Versions.error("文件登记格式无效。")),
+  );
+});
 export const readDraftRevisions = Effect.gen(function* () {
   const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
   return disk.draftRevisions ?? initialRevisions;
@@ -587,6 +600,9 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   }
   const save = writeConfig(paths.configPath, {
     ...config,
+    ...(Object.hasOwn(disk, "memoryProposalFiles")
+      ? { memoryProposalFiles: disk.memoryProposalFiles }
+      : {}),
     draftRevisions: {
       rules: rulesChanged ? (options.revision ?? NodeCrypto.randomUUID()) : draftRevisions.rules,
       memory: revision,

@@ -56,6 +56,22 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5
 .bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 5px; }
 .bar i { display: block; height: 100%; background: var(--pri); }
 .bar i.low { background: var(--warn); }
+.memcard { display: flex; justify-content: flex-end; margin: 2px 8px 4px 34px; }
+.mem { margin: 0 8px 6px 34px; padding: 8px 10px; border-radius: 10px; background: rgb(255 255 255 / 6%); }
+.mem .tx { line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; white-space: pre-wrap; }
+.mem .tx.all { -webkit-line-clamp: unset; }
+.mem .ft { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.mem .dst { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; min-width: 0; flex: 1; }
+.mem .dst span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem .dst .icon, .mem .dst .icon svg { width: 13px; height: 13px; }
+.mem.done { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; padding: 6px 10px; }
+.mem.done .el { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb(255 255 255 / 80%); }
+.mem.done .icon, .mem.done .icon svg { width: 14px; height: 14px; }
+.mem .link { color: #fff; white-space: nowrap; }
+.mem .link:hover { text-decoration: underline; }
+.mem .df { font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+.mem .df .m { color: #ff9a9a; } .mem .df .p { color: #5fe0a8; margin-top: 2px; }
+.mem .df mark { background: rgb(255 255 255 / 16%); color: inherit; border-radius: 3px; padding: 0 2px; }
 .icon { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .icon svg, .icon img { width: 16px; height: 16px; }
 .icon.spin svg { animation: spin 1s linear infinite; }

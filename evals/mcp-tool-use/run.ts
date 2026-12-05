@@ -75,7 +75,10 @@ import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previ
 import { ProjectMemoryToolkit } from "../../apps/server/src/mcp/toolkits/memory/tools.ts";
 import { TasteToolkit } from "../../apps/server/src/mcp/toolkits/taste/tools.ts";
 import { PersonalMemoryToolkit } from "../../apps/server/src/mcp/toolkits/personalMemory/tools.ts";
-import { PERSONAL_MEMORY_RULE } from "../../apps/server/src/vibeboss/VibeBoss.ts";
+import {
+  MEMORY_PROPOSAL_RULE,
+  PERSONAL_MEMORY_RULE,
+} from "../../apps/server/src/vibeboss/VibeBoss.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -1228,7 +1231,9 @@ export const buildMessages = (sample: Sample) => {
         });
   const native = role === "native-subagent";
   const notes = [
-    testCase.area === "personal-memory" && role === "top" ? PERSONAL_MEMORY_RULE : undefined,
+    testCase.area === "personal-memory" && role === "top"
+      ? [PERSONAL_MEMORY_RULE, MEMORY_PROPOSAL_RULE].join("\n")
+      : undefined,
     native
       ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
       : undefined,

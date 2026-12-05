@@ -264,6 +264,9 @@
   "ecc6d3027eee509d": "보통",
   "4d4fa2e9cff279f9": [["label"], " 켜짐"],
   "c3ebf54d06929c29": [["label"], " 꺼짐"],
+  "b6bcd5a674924f68": "풀 리퀘스트",
+  "b1b6544a2908aef6": "이슈",
+  "883cb1fd1467ce6f": "사용량",
   "a4656c0da1840e7b": [
     ["names"],
     "을(를) 사용하려면 ",
@@ -2283,6 +2286,14 @@
   "bbb06b41a032f146": "실행 중인 하위 에이전트",
   "62d0b7045746d0a3": "시간과 상태",
   "064952735a6b1186": "간격",
+  "671bbeb40c37e051": "모바일에 동적 워크플로 추가",
+  "2e109cbe2e177777": "사이드바에 대한 간단한 질문",
+  "a8c4fb20a2f35c12": "불안정한 배포 검사 고치기",
+  "d55514f06c3526dd": "설정 섹션 이름 바꾸기",
+  "5a71c832489d5820": "빌드 캐시 속도 높이기",
+  "b069ded57ef01684": "온보딩 문구 검토하기",
+  "01f591cca48d38b4": "편집기를 새 API로 업그레이드하기",
+  "10205cfa484b5416": "분할 보기에서 창 크기를 바꿀 때 사이드바가 튀는 이유 찾기",
   "df4fdf30955a7955": "캐시가 만료되기 전에 압축하는 중…",
   "01072a167f10eb08": "압축하는 중…",
   "cd7b04b6cf312a8e": "캐시 만료 전에 자동 압축됨",
@@ -5634,6 +5645,7 @@
   "e053282fe38fdc95": "버전이 일치하지 않습니다. 클라이언트와 서버를 같은 VibeBoss 버전으로 맞춰 보세요.",
   "fedb1ca8c25b0b36": [["agent"], " needs approval"],
   "58ec52d24131135f": [["agent"], " has a question"],
+  "e2643e6a64d5c54d": [["agent"], " has memory to confirm"],
   "cb93225910666add": [["agent"], " went wrong"],
   "a4762685d2a9ea6c": [["name"], " has ", ["percent"], "% left"],
   "91e6847056d21d67": [["count"], " at work"],
@@ -5642,6 +5654,10 @@
   "0c08f5c048766d37": "At work",
   "153dca26049e2574": "Finished",
   "dc2dba10a4ff852d": [["percent"], "% left"],
+  "5790e92d47208b33": "To-dos",
+  "280365d7f1f2d966": "Done",
+  "d4942a9d8fe6ba94": "No reminders",
+  "37d310fd58a867f8": "Do now",
   "3d57efc5e941cd4b": "스레드",
   "4dfd4d0da31e7372": "Quota left",
   "24cb27df6ff1c9fc": "승인",
@@ -5650,6 +5666,18 @@
   "290da5e05f921716": "Nothing needs you right now",
   "33a2fa44aa7abaa6": "Asks: ",
   "fedbe87d5ce43dcd": "No usage limits reported yet",
+  "67d3354f288d341f": "Save it",
+  "583f1154efa86514": "Skip",
+  "2b0f4435afc8245e": "Save all",
+  "94ca46380b1ff1b9": "Undo",
+  "cf5742939464ce61": "Written",
+  "3b62e133c2a61f4b": "Not saved",
+  "33685b681bbd49c8": [["count"], " to confirm"],
+  "89853efdc2756562": "Handled",
+  "9f155dbf5490646b": "Change rule",
+  "b80b9f86f2172c46": "모든 프로젝트",
+  "74bf72dc905fcfb6": ["Only ", ["project"]],
+  "355f2bd0227a21b9": "This project only",
   "5a9071da109c45cb": "해당 테마 파일은 유효한 JSON이 아닙니다.",
   "891e0ec4c7b45484": "VS Code 테마",
   "a7bcc4ed3e4e3383": "해당 VS Code 테마에는 \"editor.background\" 색이 없어 팔레트를 만들 수 없습니다.",
@@ -6023,6 +6051,7 @@
   "04c97ae61f290b83": "사이드 채팅은 첫 메시지 후에 시작됩니다.",
   "48b6684ebd5e0190": "스레드의 워크트리가 설정되면 사용할 수 있습니다.",
   "f8abce94738017ae": "컨텍스트를 압축하지 못했습니다.",
+  "b5c3bd0f05b3cde3": "지금은 채팅에서 입력을 받을 수 없습니다.",
   "a4207f6bc2774754": [
     [
       "count",
@@ -7102,6 +7131,7 @@
   "c3117cc485d775d5": "iOS 시뮬레이터나 Android 에뮬레이터를 봅니다.",
   "fe2705a1000b4615": "Demo",
   "e00d3a5841d2ccdc": "이 스레드가 계속 작업하는 동안 곁가지 질문을 하세요.",
+  "b4a488c1e9b569c1": "Memory preview",
   "e2633438ba15081e": "Memory",
   "39727ba5f67a4a40": [["label"], "의 스레드"],
   "f95dc5670367329e": "승인 필요",
@@ -7230,6 +7260,7 @@
   "652b166e9c350086": "승인 대기 중",
   "1fa6718f54a57470": "입력 대기 중",
   "058666c8064ee0d4": "게스트 요청",
+  "146ba5e562e2673e": "Memory to confirm",
   "81637e5d81ca080e": "연결하는 중",
   "290697130e4e1406": "다시 연결 중",
   "63017a5a1c6eb4e8": "오프라인",
@@ -7238,7 +7269,6 @@
   "feb74aaaa671c005": "해당 다시 알림 시간이 지났습니다. 다른 시간을 선택하세요.",
   "9fc9c45ad6a9bd17": "스레드 작업을 사용할 수 없음",
   "c09ae2eda0c0bdb5": "이 연결로는 선택한 스레드 중 하나 이상을 변경할 수 없습니다.",
-  "b80b9f86f2172c46": "모든 프로젝트",
   "7f1ecb85ce32596b": "브랜치를 복사하지 못했습니다",
   "373e4ba119612e4e": "스레드 ID를 복사하지 못했습니다",
   "7108fc8e304a8ef2": ["Start a thread in ", ["project"], " to see its memory"],
@@ -8658,6 +8688,7 @@
   "2188eee8f81b0f51": "서브에이전트 열기",
   "b90e87f4b7125237": "세부 정보",
   "16dc67f5429d8bae": "백그라운드 작업",
+  "cd4d7b3556bc9fdf": "붙여넣은 이미지가 아직 복사되지 않았습니다. 잠시 후 다시 붙여넣으세요.",
   "3a630343c380cc91": "질문 답변에는 터미널 출력을 추가할 수 없습니다.",
   "f18898795b277134": "먼저 질문에 답하거나 닫은 후 채팅에 추가하세요.",
   "8178a60ae9696668": "질문 답변과 함께 파일을 보내려면 이 서버를 업데이트하세요",
@@ -8822,7 +8853,6 @@
   "62e73a0258ffec13": "언어 검색",
   "71d8b593668d2106": "일치하는 언어가 없습니다.",
   "f7801b67d901b54d": "파일 및 폴더",
-  "b6bcd5a674924f68": "풀 리퀘스트",
   "a1959ad320a84f28": "명령",
   "3625049ca3119da9": "스킬",
   "8f8e68974908693e": "앱",
@@ -10604,6 +10634,7 @@
   "0a58171324dc365f": "미리 보기를 열 수 없습니다",
   "d20f79d41609a48e": "채팅 코드 블록",
   "31b60d3150b19482": "이 질문에는 첨부 파일을 추가할 수 없습니다.",
+  "ae7c801438d57a3c": ["‘", ["name"], "’을(를) 이미지로 읽을 수 없습니다."],
   "422734bb99eac85f": ["메시지당 최대 ", ["max"], "개 파일을 첨부할 수 있습니다."],
   "e6fe89c225496515": [
     "'",
@@ -10618,7 +10649,6 @@
     ["shortcut"],
     "을(를) 사용하세요."
   ],
-  "ae7c801438d57a3c": ["‘", ["name"], "’을(를) 이미지로 읽을 수 없습니다."],
   "019717b4c58809c6": ["‘", ["name"], "’은(는) 압축 후에도 너무 커서 첨부할 수 없습니다."],
   "0fcedfe017ea763a": [
     ["names"],
@@ -11398,8 +11428,8 @@
   "f3722f25e8b86480": "댓글 삭제",
   "af7899e312a4e8a6": "댓글 추가…",
   "2460963f1dc69e20": [["rangeLabel"], "행에 댓글 달기"],
-  "e0148ba13fb4142d": "댓글",
   "be7ff035ead03fdb": [["shortcut"], "로 보내기"],
+  "e0148ba13fb4142d": "댓글",
   "fb7f161a96a63695": "변경 사항을 불러오는 중…",
   "b69b7d542a6b90d3": "변경 사항 다시 불러오기",
   "77b6eadd6d957a32": "변경 사항 일부 미리 보기",
@@ -11539,7 +11569,6 @@
   "9b06e8601b5b3727": "멘션 복사",
   "b0e67819483ba238": "멘션을 복사하지 못했습니다",
   "95acc5776c80a51d": "이 프로젝트의 채팅을 연 후 다시 시도하세요.",
-  "b5c3bd0f05b3cde3": "지금은 채팅에서 입력을 받을 수 없습니다.",
   "da538f16f19de0d3": "불러오는 중…",
   "4a60f865b23293c1": [["projectName"], " 파일 검색"],
   "2a318dcf1e4415f9": [["error"], " 클릭하여 다시 시도하세요."],
@@ -11747,7 +11776,6 @@
   "46cff07dcff340b3": "이 압축 파일에는 읽을 수 있는 항목이 없습니다.",
   "2880df3937daae2b": "이 압축 파일 항목을 사용할 수 없습니다.",
   "a94654682a3c939c": "항목 미리 보기는 10MB로 제한됩니다.",
-  "cd4d7b3556bc9fdf": "붙여넣은 이미지가 아직 복사되지 않았습니다. 잠시 후 다시 붙여넣으세요.",
   "ce02217e83bceb77": "이 디스크 이미지가 손상되었습니다.",
   "e18015e452847023": "미리보기는 HFS+ 볼륨이 있는 디스크 이미지를 지원합니다.",
   "9e9790c111ff47b6": "이 디스크 이미지는 APFS를 사용하므로 아직 미리 볼 수 없습니다.",
@@ -16558,12 +16586,14 @@
   "7073bd8395c4b9b2": "꺼짐",
   "cfda9bd75efbf07a": "전체 메모리",
   "654f98c560103819": [["count"], "자"],
-  "f1d5d89e495588bf": "Taste memory",
+  "d7e1bdec59e6e84e": "Pitfall memory",
   "c1231b32f9415bee": ["프로젝트 ", ["count"], "개"],
   "77160d499a814870": ["파일 ", ["count"], "개"],
   "c2a3620e345d59ff": "Personal memory",
   "68423777b2f652d2": "개인 메모리를 저장했습니다.",
-  "6c9970a17eef3b9e": "취향 메모리가 꺼져 있습니다. 더 이상 학습하거나 가져오지 않습니다.",
+  "dbfa48a4b6607d70": "변경 사항을 버렸습니다",
+  "0bffc8a542762ae0": "실행 취소",
+  "59263cb6e44a5933": "Pitfall memory is off. It no longer learns or brings entries in.",
   "040addccd8a5d0be": "프로젝트 목록",
   "5d7f88cff012483f": "No memory yet",
   "2100f68a1e4a1b65": [["project"], " · 메모리 파일"],
@@ -16572,16 +16602,16 @@
   "5a32ded6775651c0": "판단 모델",
   "3976794f233f5f08": "개요",
   "9b5c546491ff8a8e": "Personal memory",
-  "24204c3e33bb7623": "Taste memory",
+  "e34583f6ac6235c4": "Pitfall memory",
   "a080582b0b529b95": "프로젝트 메모리",
   "d12ecbddd4e65312": "정리",
   "61e43832e7cb407a": "학습",
   "d41a35a6dbda40eb": "선택",
   "00513a3b28638818": "View",
   "e4377dd5d13d8074": "No personal memory yet",
-  "1e9ecf55af0ab82f": "취향 학습",
+  "2e4821f5042524a7": "Pitfall memory learning",
   "550ac8e54c783981": "워크플로 차트",
-  "a06ea9daae612c44": "취향 선택",
+  "eef79d1e0af2a03f": "Pitfall memory picking",
   "a533a48f50de8fa3": "개인 메모리 모델",
   "f16d8a867b45a0d7": "Tidy every day",
   "507e620e607df9e4": "개인 메모리 변경 확인",
@@ -17125,6 +17155,7 @@
   "e466d65f3252de93": [["provider"], "을(를) 업데이트할 수 없습니다"],
   "f3d22b20bb1626fd": "제공자 업데이트 명령을 시작할 수 없습니다.",
   "bf8dc75bfb03ff52": "제공자 인스턴스를 업데이트할 수 없습니다",
+  "1e152e52e1854268": "이 환경은 이 설정을 지원하지 않습니다. 해당 환경의 VibeBoss를 업데이트하세요.",
   "169deb753849aaea": [["provider"], " 제공자 인스턴스를 제거할까요?"],
   "c7cbf68c5346e288": "제공자 인스턴스를 삭제할 수 없습니다",
   "e2b388715f77b641": "제공자는 삭제되었지만 관리 파일이 남아 있습니다",
@@ -19786,7 +19817,6 @@
   "12036a935185b94f": "이 설정을 저장하려면 환경을 연결하세요.",
   "a13bf104e9658b64": "이 재정의를 재설정하려면 선택한 체크아웃을 연결하거나 해당 환경을 업데이트하세요.",
   "ccbf9b85953438d9": "이 재정의를 재설정하려면 환경을 연결하세요.",
-  "1e152e52e1854268": "이 환경은 이 설정을 지원하지 않습니다. 해당 환경의 VibeBoss를 업데이트하세요.",
   "bb07d11abf370eed": "백그라운드 정책 세부 정보",
   "0a8e9faa011e7f80": [["title"], " 기본값으로 재설정"],
   "c0b6755ebd063022": "재정의 기본값으로 재설정",
@@ -19886,7 +19916,7 @@
   "5100b41c18d510a4": "베타 다른 머신 연결 vps 피어 에이전트 원격 작업 위임",
   "250a9fc4b7e8bbda": "베타 워크플로 workflow 지속 실행 자동화 단계 일정 webhook 폴더",
   "ad9c3407cab83d7a": "워크플로 기록 보관 삭제 오래된 건너뛴 실행 webhook workflow history retention skipped runs",
-  "a1cdf35c0746e9cc": "project memory taste memory workflow tidy model agent",
+  "3d5075803802520d": "project memory pitfall memory workflow tidy model agent",
   "d661942931dd9608": "베타 수정 습관 선호 기억 주입 카테고리 분류 미분류",
   "eee0aac58f0a6e76": "나에 대해 프로필 선호 습관 정리 기록",
   "41c78e5f7adb11e2": "프로젝트 메모리",
@@ -19985,7 +20015,7 @@
   "9064800223f7e641": "텍스트 생성기",
   "4789486105d5b4aa": "모델 API API 키 OpenAI OpenRouter Anthropic Ollama LM Studio 사용자 지정 엔드포인트 기본 URL 스레드 제목 커밋 메시지",
   "07bef364460f3a61": "Judge model",
-  "fe45e0be1b542a0e": "taste memory systemone drex openai compatible pick select relevance",
+  "c575369754f7f5e9": "pitfall memory systemone drex openai compatible pick select relevance",
   "ba742ef27be1950e": "상태 확인 간격",
   "17705d2a5c2f4986": "새로 고침 가용성 버전 인증 상태 모델 백그라운드 검사 초 끔",
   "9218dce2812c9f0d": "허용 끄기 켜기 열기 조작 미리 보기 도구 세션 프로젝트 재정의",
@@ -20050,14 +20080,6 @@
   "f1d6eafab620f7a8": "새 1Password 볼트 op cli 계정",
   "3ef2f40a87c9dfca": "보관된 스레드",
   "bdf0ae3b21ae39bf": "복원 다시 열기 삭제된 기록 프로젝트",
-  "671bbeb40c37e051": "모바일에 동적 워크플로 추가",
-  "2e109cbe2e177777": "사이드바에 대한 간단한 질문",
-  "a8c4fb20a2f35c12": "불안정한 배포 검사 고치기",
-  "d55514f06c3526dd": "설정 섹션 이름 바꾸기",
-  "5a71c832489d5820": "빌드 캐시 속도 높이기",
-  "b069ded57ef01684": "온보딩 문구 검토하기",
-  "01f591cca48d38b4": "편집기를 새 API로 업그레이드하기",
-  "10205cfa484b5416": "분할 보기에서 창 크기를 바꿀 때 사이드바가 튀는 이유 찾기",
   "848e3a957d60d93d": "호스트에 레이블을 지정하세요.",
   "86b5603ea9b67297": "https://gateway.example.ts.net:4700 같은 게이트웨이 원본을 입력하세요.",
   "95cd621651262be3": "한도를 표시된 범위 안으로 유지하세요.",
@@ -20113,8 +20135,6 @@
   "24ae6c8911c03ca1": "Roles & rules",
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
-  "b1b6544a2908aef6": "이슈",
-  "883cb1fd1467ce6f": "사용량",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -20201,6 +20221,7 @@
   "4e36ecfa529e06a6": "승인",
   "853f8ef3cf7eddc8": "입력",
   "6a2627f2d443b9d1": "요청",
+  "e1ac91925ddaaa5f": "To confirm",
   "4e2cda7e59c8b279": "한도 도달",
   "f2c2d92538d121a6": "실패",
   "615d2fdc0a93bb24": "깨어남",
@@ -21090,6 +21111,15 @@
   "1908d71f8751f132": ["Connect Lark MCP to ", ["agent"]],
   "3620aa63641e1b5a": "MCP address",
   "a60371dda7e2dcf3": "Create a remote MCP server in Lark, then paste its address here.",
+  "a9f00c0857848adc": "목록에 없는 대화",
+  "ff8188e4994c4e22": "보관된 가장 이른 버전",
+  "c32834250f9e3864": "직접 저장",
+  "e360bd13b4217c07": "주 에이전트가 추가",
+  "61da018e79dd0d7c": "안내 작성",
+  "a67764fcc3b051f0": "출처 기록 없음",
+  "54a8167cdb54e62b": "이전 버전으로 복원함",
+  "12a56a28ba33b23c": [["time"], " 버전으로 복원함"],
+  "b8df21b280017813": "주 에이전트 규칙 기록",
   "33b15ac544e76ba2": "In chats and delegations",
   "8bf8edb524c655a6": [["count"], " in total"],
   "8bba1147ae9806d0": "Redraw",
@@ -21107,10 +21137,40 @@
   "740c078e1f96a882": "Edit rules",
   "e3a20ced48ee7bc1": "Effort",
   "cce49a6819116ac9": "Edit note",
+  "006b6461bf7ea43e": "Change lead rules",
+  "d09627b77f8b81a8": "To confirm",
+  "65531633f681bb30": ["From ", ["from"]],
+  "cc27b6c426af6edb": "Could not read what this changes, so it cannot be saved yet.",
+  "3c1a8386ed301226": ["Could not read what this changes, so it cannot be saved yet: ", ["detail"]],
+  "67fdf19b52132461": "Try again",
+  "2143579005dacdaa": "Reading what this changes…",
+  "ccf7e7a7df8d20b8": "Member changes",
+  "a2f1cc7531245e93": ["Not written: ", ["detail"]],
+  "87c50d61c3aa87b3": ["Written to ", ["destination"]],
+  "45284d6bbfc9d0f8": "Some rule files not synced",
+  "08963de326f6e3b6": "View",
+  "85454677657fc24c": "Restore previous",
+  "9778dd396e3cb5d0": "Saved to",
+  "7bb3c060a63bd44d": "Undone, not saved",
+  "8dc86cfa8169bc8c": "Restore",
+  "a1643f381aed9651": "Show full text",
+  "85e200872266f486": "Save all",
+  "2e414dc4b3b4f265": "Change rule",
+  "00b01914c778de24": "Save it",
+  "c95f2b0fc596b7d7": "Green is how it reads after the change. Not written yet.",
+  "786c8c9250b96557": "Green is what will be added. Not written yet.",
+  "ab48e84f6167c617": ["Written · ", ["time"]],
+  "d2b0a3247c4e058b": "Open in place",
+  "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
+  "58f04cd10c2f65f4": "Not saved",
   "80630d60c6bdb41d": "About me",
+  "48954e5b27114c2f": "기록 시작 시 내용",
+  "a58d576f0690187d": "주 에이전트가 수정",
+  "5618c0c42167594a": "직접 저장",
   "120a114fe5ea7ad5": "Tidy",
   "ae50ece5cbbe036c": "Built from conversations",
   "7c4211b0c2a536aa": [["count"], " conversations · ", ["model"]],
+  "55e5874c8d2ac978": "개인 메모리를 복원했습니다",
   "5f0038b4205f5ba2": [
     "Tidied ",
     {
@@ -21141,6 +21201,7 @@
   ],
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
+  "99d06644946a920f": "기록",
   "5090aaead00fb7d1": [
     {
       "i": 1,
@@ -21154,7 +21215,8 @@
     " ",
     "characters"
   ],
-  "0817637f54e4d91b": "No changes yet",
+  "e52c2c3732120fcb": "개인 메모리 기록",
+  "e8e589e38f263767": "이전 기록 더 보기",
   "f9039535129177a3": "Current state",
   "76761b7ac7ebd970": "Decisions",
   "330b8dfdbdedd73d": "Project specs",
@@ -21177,6 +21239,8 @@
   "f2463accb734435f": "Add new decisions at the end. Earlier decisions stay.",
   "fa587649c0e6691c": "Nothing here yet",
   "52e09b6df32b7ff5": "No updates yet",
+  "96d566970f3d9eba": "멤버 삽입",
+  "f8d6bbee05c2911e": "기록",
   "60e4a1fa9afaec93": "Lead rules view",
   "d2656de46d50b4e7": "Lead rules",
   "ccd0c3099618477e": "Members and lead rules restored.",
@@ -21185,10 +21249,10 @@
   "03147a248473dcdc": "Guided writing",
   "f16efdddeb85358b": "Text",
   "5d1d588012e70b8d": "Workflow",
-  "8520f5b5cbbc0f09": "The lead's agent is off or has no known rule file.",
-  "f05fd81ac6bbf23e": "Restore previous",
   "afd36e97fd8cb88b": "No lead rules",
   "f62a13bf27b0e7f1": "Write manually",
+  "8520f5b5cbbc0f09": "The lead's agent is off or has no known rule file.",
+  "f523288b01125878": "주 에이전트 자동 추가 허용",
   "06bd89122cffe56e": "Rules saved and synced.",
   "ea18a4e869d2de7d": [
     "Synced. Backed up ",
@@ -21258,13 +21322,13 @@
   "8f789c0d93a52bcc": "주 에이전트 규칙을 저장했습니다",
   "2e756817cc0e5568": "Members and lead rules written.",
   "540da41f95e26f6d": "Members and lead rules restored.",
+  "f05fd81ac6bbf23e": "Restore previous",
   "6502c22714ab1cb0": "Take a look",
   "c69a8fea8d7c85fe": "개인 메모리 초안",
   "c30f6227f70d68ef": "주 에이전트 규칙 초안",
   "57bff33017d55079": "변경 사항 없음",
+  "97e55228f645de74": "This old draft has expired and can no longer be confirmed.",
   "1d5b32ceccd8ff24": "개인 메모리를 저장했습니다",
-  "24816e75205e7368": "초안 확인",
-  "8860e5948300efc1": "확인을 보내지 못했습니다",
   "cb25d3495d67db89": ["Project memory of ", ["project"]],
   "a3c02fbd808c4288": [
     "Project memory of ",
@@ -21273,13 +21337,13 @@
       "v": "v"
     }
   ],
-  "adb0d36e7bedbd4d": [
+  "8084f60e6dccab24": [
     [
       "count",
       "plural",
       {
-        "one": "Brought in 1 taste memory",
-        "other": ["Brought in ", ["count"], " taste memories"]
+        "one": "Brought in 1 pitfall memory",
+        "other": ["Brought in ", ["count"], " pitfall memories"]
       }
     ]
   ],
@@ -21315,7 +21379,9 @@
   "bad8bbecdafdfe0a": "카테고리",
   "d7f5e8f7c90a89f4": ["미분류 ", ["count"], "개"],
   "1a4f43bedf5fc065": [["count"], " rewriting"],
+  "fe196b655977ef1e": "Just saved",
   "5cd5f987f7a92407": "미분류",
+  "86a9a073e6b1eaf9": ["From the conversation “", ["title"], "” · ", ["time"]],
   "d8ef8736b59877c5": "카테고리 선택",
   "e9b4a51c6dd8d411": "Avoid",
   "668be3c9d58e04c6": "Want",
@@ -21359,7 +21425,7 @@
     },
     " in total"
   ],
-  "d4910c2cf9ff7b30": "No taste memory yet",
+  "688dc16a9da42a3a": "No pitfall memory yet",
   "8083c10f8b5f0948": "No memories of this kind",
   "cf9312eec1b75620": "Avoid",
   "d95b08c3259d2bda": "Want",
@@ -21372,18 +21438,28 @@
   "c317fa79a76d4963": "Source",
   "450ef5559124bc0d": "Added by hand",
   "3c0a8a882eb7adf2": "In your words",
-  "3ab25d76f1ce9cca": "Add taste memory",
+  "4c9457d7cf887b0a": "Add pitfall memory",
   "3ac8ed47fe50bd34": "Title",
   "c5e59155769870aa": ["Workdays ", ["time"]],
   "e55cac18cd8ee3d7": ["Every day ", ["time"]],
+  "2754aa4f7edd3b5b": [["when"], " · ", ["model"]],
+  "cfb393529caf26a6": "Extraction settings",
   "d4a6f90d893371b1": "Remove time",
   "ccd1176d1d1ca762": "Repeat",
+  "1a496bfbd0efc3fb": "Mark finished ones done",
+  "57b4907631b42810": "You can undo a wrong one",
+  "b441ca9320b7e2ed": "Shelve quiet ones",
+  "14ec059f6cfe98c6": "Normal to-dos with no new message and no deadline for 7 days",
+  "583c4c7cec00b83f": "Remind me of important ones",
+  "fef2c69796f9ff09": "Up to 7 at a time, notified when you have no meeting",
   "d149a8c61d161c2c": "Extract automatically",
   "6fbc16eb1eeb41a1": "Add time",
   "32f9e30cd9e86199": "Repeat",
   "a5d3ca5f78f39bd7": "Workdays",
   "d46a5c1810ce27f2": "Every day",
+  "b48fff89e2c2a8b6": "Also, when extracting",
   "d3c7d3d7c457c952": "you",
+  "1aa771d52a19b568": "Back to groups",
   "e378357756829c27": "Goals & principles",
   "8055ef04f444050a": "To-dos are ranked by this. Edit it here, or tell any agent in a conversation what changed.",
   "137fc7f043447017": [
@@ -21398,6 +21474,24 @@
       "v": "v"
     }
   ],
+  "6eb2c042fe08f0d5": "Which groups to read",
+  "f816783218bbe9c0": ["Groups: ", ["read"], " read · ", ["skipped"], " skipped"],
+  "e80fa29579315173": [["count"], " this round"],
+  "da10074d1bbdba2b": "Judged by goals and principles",
+  "500532733a5e76e9": ["Judged by goals and principles · ", ["time"]],
+  "4083462c01236e14": "Edit",
+  "950e0dd7ba20daf6": "Direct messages and @mentions",
+  "9d0220e12dea4d45": ["Skipped · ", ["count"], " groups"],
+  "7a6dda7012a11715": ["Reading · ", ["count"], " groups"],
+  "ecb2e3488efa88de": "Not judged yet, read for now",
+  "0760246928948dae": [
+    ["count"],
+    " more pinned groups not judged yet; they will be when they get messages."
+  ],
+  "37b35a7face76f3d": "No current focus written yet, so every pinned group is read.",
+  "b0395b6a46186f34": "Write your focus",
+  "dbd2b0d8a35ca154": "After the next extraction, the groups read will be listed here.",
+  "45da826a1c27154a": "Always read",
   "cbc36652d81502f3": [["month"], "/", ["day"], " work insight"],
   "602d10219055c83f": "Reading Lark messages",
   "ab273a458d8cc35b": ["Processing batch ", ["step"]],
@@ -21420,6 +21514,7 @@
     ["open"],
     " left."
   ],
+  "1628e915385fbbc2": "Insight settings",
   "14b2fc8d1e691b8e": [
     "Doubao Work · written at ",
     {
@@ -21447,11 +21542,11 @@
     "meetings"
   ],
   "f1b20923096a555b": "Regenerate",
-  "a04840afa4f805eb": "No report this day.",
   "0f4bbc64435a7948": "Install Doubao Work and sign in: it writes this report every day.",
   "daa7e0352cc176f8": "The report is written by Doubao Work. Add it in providers first.",
   "ebcc421dfdf692e4": "Add Doubao Work in providers",
   "767d40f343fae06e": "Doubao Work is signed out",
+  "a04840afa4f805eb": "No report this day.",
   "d4c55bcabf156b85": [
     "Written at ",
     {
@@ -21514,28 +21609,139 @@
   "f25b94c510c53c28": "Meetings come from the Mac's Calendar app, so they show in the Mac desktop app.",
   "378b9977d5669085": "No meetings this day.",
   "5bd442d9c4542320": "Join video meeting",
+  "f4d590506700046c": "Auto",
+  "28dabf92e1a40637": [["name"], " is no longer available, so it's back to Auto."],
+  "c45deef8d2d53bf1": "Shared by to-dos and insights",
   "779c52d2ea72c0ca": ["Done: ", ["title"]],
+  "712fc477d130b512": ["Remind later: ", ["title"]],
+  "da86d7c72d9bb527": ["Remind tomorrow: ", ["title"]],
+  "c9debc56f4908fc8": "Back in your to-dos. This one won't be completed automatically again.",
+  "44e76ceb8403f08f": "Back in your to-dos",
+  "a881f20ee1d07f09": "Mark done",
   "1eea211b7c1382e7": "Previous week",
   "67a3ce4fde4e03a4": "This week",
   "5a6f466b4ae36c04": "Last week",
   "b1adbbc8fcdfd388": "Nothing to do",
+  "51fd3a9fbab74445": "Shelved",
+  "0d5a91d865baf16d": [["count"], " completed automatically"],
+  "41236b6ff80a16cd": "Review",
   "60d164c9bfad578a": "Sorting out to-dos",
   "4f37836176d125ae": ["Processed ", ["count"], " messages before stopping: ", ["reason"]],
-  "a8f99e0913dc2955": "Mark not done",
-  "a881f20ee1d07f09": "Mark done",
-  "7157ea04938aeb1d": "New updates",
+  "2da892f86de70ed5": "Undo",
+  "5e1047d5aab5a559": ["Quiet for ", ["days"], " days"],
   "d34c05a5bb85e35d": "Not important",
   "27929b5fd41b18ff": "Mark important",
   "1f9146af83daaab8": ["Was due ", ["date"]],
+  "a8f99e0913dc2955": "Mark not done",
+  "7157ea04938aeb1d": "New updates",
   "95f0f891ddfcc59f": "Meetings",
   "814e279cb2aa2ff7": "To-dos",
   "7e1bf0b081bb42cb": "Work insight",
   "86e9333078cd3bb6": "Goals & principles",
   "70b4668458314992": "Current focus",
+  "6dd2651e076f6acd": "Do now",
+  "81f5ca76a0b28720": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": completed",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "automatically, shelved",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    },
+    ", added",
+    " ",
+    {
+      "t": "b",
+      "i": 6,
+      "c": {
+        "i": 7,
+        "v": "v"
+      }
+    }
+  ],
+  "10255a955aad800e": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": completed",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "automatically, added",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    }
+  ],
+  "827e4665e6a8f2e8": [
+    "Read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": shelved",
+    " ",
+    {
+      "t": "b",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ", added",
+    " ",
+    {
+      "t": "b",
+      "i": 4,
+      "c": {
+        "i": 5,
+        "v": "v"
+      }
+    }
+  ],
   "cb3b6ac0bd1ab006": "Extract now",
   "6c5728dc3329e268": "To-dos come from your Lark chats, read by Doubao Work. Add it in providers first.",
   "3c3653107e57f430": "No to-dos this week. Doubao Work reads your Lark chats every day and lists what needs you.",
   "ad86c910677e79b9": "Install Doubao Work and sign in: it reads your Lark chats every day and lists what needs you.",
+  "79f08d3f9d9f5985": "Put back",
+  "418f81a2dcd9babc": "You replied",
+  "27c8d97d8f534236": "They confirmed",
+  "da8e011cfe197ae9": "Meeting ended",
+  "e21caba3fba3711b": "PR merged",
   "f79ce7fd293bcd7e": "Mon",
   "e50744ee24cb389a": "Tue",
   "15b85075c656c51e": "Wed",
@@ -21543,19 +21749,98 @@
   "bf43162c940c1963": "Fri",
   "6410d504a489b1be": "Sat",
   "119e9fcf20fec824": "Sun",
+  "cd33df1e72a7f15c": "Completed automatically",
+  "8b442d47680a5d31": ["Completed automatically · ", ["time"]],
+  "dd50c153276edd06": ["Shelved · quiet for ", ["days"], " days"],
+  "e56a954fb5ee3e3c": [
+    "Nothing has come up about this for ",
+    ["days"],
+    " days and it has no deadline. A new message puts it back automatically."
+  ],
   "aa7944f48eaf1328": [["chat"], " · ", ["count"], " original messages"],
   "5f5922d5d7e55f27": "No deadline",
   "624e3b933452b4c6": "Choose a deadline",
   "9af30506fb3e6f7c": "Time",
   "ecdb60422ab8b527": "Add people",
+  "c0f3abd59277516f": "Undo, not done yet",
+  "79000c2f6299b158": "Put back in to-dos",
+  "d196bbded33998b4": "Mark done",
+  "181cef02747ba4ca": "Remind me now",
+  "60cc32e87b00b800": "How we know",
+  "115c69de3202f664": "열기",
+  "9896f1cb326bc328": "Why now",
   "6273f808804072c6": "Background",
   "50c2908acb5d76c8": "What you need to do",
   "04b39af83cbb1fe5": "Who is waiting",
   "a14f7668ce49cc1b": "Open in Lark",
   "c19780196a6178f9": "No deadline",
+  "c1e265bef677c477": "다른 곳에서 변경되었습니다. 차이를 갱신했으니 확인 후 다시 복원하세요.",
+  "c38ffcb1abd8f23b": "복원되지 않음",
+  "2ed5d2449baade99": "접기",
+  "0339f46f0b236e96": [
+    "전체 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 줄 보기"
+  ],
+  "5b1774bfc3e4439c": [
+    "표시되지 않은 줄 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "개"
+  ],
+  "5ecc59b82fdc8fc2": "현재 내용과 비교 중…",
+  "97a2bba8c292b6ea": "현재와 같은 내용",
+  "dab196be482704e1": "복원 후 현재와 비교",
+  "c81846d09f84af77": "멤버 설정도 바뀝니다",
+  "e0e633b024f426fa": "복원",
+  "58df1d76d22b943a": "저장하지 않은 변경 사항이 있습니다. 저장하거나 버린 뒤 복원할 수 있습니다.",
+  "a678242327c2fafc": "변경 사항 버리기",
+  "0817637f54e4d91b": "No changes yet",
+  "2abfe5f4b5f623e1": "이전 기록은 바뀐 줄만 저장되어 있어 보기만 가능합니다.",
+  "0ad34be890736fa2": "현재",
+  "355ed6c804a69dd7": "멤버 설정 변경됨",
+  "040c4ff1f68297da": "이 버전으로 복원",
+  "312f410abd0341c3": "대화에서:",
   "90201f2048a59e2a": [["agent"], " is off"],
+  "9925ab5ee797b6ff": "Past its deadline",
+  "5c4a264ef298cd95": [
+    "Overdue by ",
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "898ad247d3f33489": ["Due today at ", ["time"]],
+  "0aa9b143da8ff068": [["who"], " asked ", ["count"], " times"],
+  "d1df2bb852c35e44": [["who"], " is waiting"],
+  "14cb833f599f8732": ["Due ", ["day"], ", quiet for ", ["days"], " days"],
+  "a08c522e799831a9": "The deadline has just passed",
+  "e973fc6e34233258": ["Past its deadline by ", ["days"], " days"],
+  "992ab9ba8994afff": [
+    ["who"],
+    " has asked ",
+    ["count"],
+    " times since ",
+    ["since"],
+    ", and you have not replied"
+  ],
+  "4aa77148a682b4fb": [["who"], " asked at ", ["since"], " and you have not replied"],
+  "2c65c36729628614": ["Due ", ["day"], ", with nothing new for ", ["days"], " days"],
+  "c4f34012cb174757": ", ",
+  "cceca93f4e32e49d": "Remind me later",
+  "6f0ee0247ad7520a": "Remind me tomorrow",
+  "07ca13cf439ff3c7": ["Back at ", ["time"]],
+  "591b2c42390a8b7e": "Back tomorrow",
   "031988470bd05699": "This was updated elsewhere. The latest is loaded; your edits are kept, save again.",
-  "58f04cd10c2f65f4": "Not saved",
   "ce090394867122c2": "저장하지 않고 나갈까요? 이 파일의 변경 사항이 사라집니다.",
   "b2b0196ed100a298": "저장되지 않은 변경 사항",
   "e2c568e32501dd8e": "저장되어 실행 중",
@@ -21606,38 +21891,107 @@
   "8e97cf734b4463e7": "만들기",
   "2ec0d5108fd6cebe": "아직 워크플로가 없습니다. 여기에서 첫 파일을 만들거나 에이전트에게 해당 폴더에 작성해 달라고 요청하세요.",
   "5601350626e8cfe9": "불러올 수 없음",
-  "e9fa2a9e07bc739a": "전용 페이지에서 열기",
+  "4ac409f8bf70ce6e": "기타",
+  "7d6347e616f3d1dd": "워크플로 실행을 불러올 수 없습니다",
+  "e9afc8b777d5ad22": "이 실행은 여기에 없습니다",
+  "cfb5a6c51e948b3f": "이 링크에는 어느 실행에서 온 것인지 나와 있지 않습니다.",
+  "c39d3d15fe08b066": "이 실행에 더 이상 포함되지 않습니다.",
+  "fe37795066feca8e": "아직 워크플로 실행이 없습니다",
+  "7f9ba1635ae9dda1": "워크플로 실행",
   "7782481f5c90d8ae": "응답을 기다리는 질문",
   "929542200fbf35bf": "필터",
   "6ab17ee6d574224b": "실행 필터",
   "d3f471b112c784d1": "질문 필터",
+  "7a14fd27fb7d2023": "워크플로",
   "1f234f546c8cb9d5": "모든 워크플로",
   "1678039af0cea7ea": "질문 유형",
+  "543a3951db444a35": "모든 유형",
   "a38e1ea592180dcf": "정렬",
   "ac0aa5d12ede894b": "워크플로 실행 불러오는 중",
+  "cbffef669b8d6c8f": "아직 실행된 적이 없습니다.",
   "3c5913885f50099a": "필터와 일치하는 실행이 없습니다.",
+  "faddd2cd3785f761": "확인이 필요한 항목이 없습니다.",
   "42db5ac20ca78625": "필터와 일치하는 질문이 없습니다.",
   "9df234c85ea4dd13": "실행",
   "cf89c8609f7d9be1": "질문",
   "ddb4eff81475fcdd": "다른 곳에서 닫힘",
+  "53df0600313b6fc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["실행 ", ["count"], "개"]
+      }
+    ]
+  ],
   "6e273cbecdaed47a": [["count"], "개가 응답 대기 중"],
   "eea200a1bede92b3": [["count"], "개 대기 중"],
   "417e75621733422e": [["count"], "개 응답함"],
+  "63b544ca065ab8d5": "건너뛴 항목 숨기기",
+  "8ee0c7ef7b01eb58": ["건너뛴 항목 ", ["count"], "개 표시"],
   "db71c0643c33a4eb": "선택한 실행",
   "1a0156884c000be7": "선택한 질문",
   "e9a2106deb26d981": "목록으로 돌아가기",
+  "60fbd9ca94b40a70": [["title"], "의 이유"],
   "f12c220132c148da": "이유 (r). 어떤 답을 고르든 함께 전송됩니다.",
   "df319c2f329d9589": "실행",
+  "e9fa2a9e07bc739a": "전용 페이지에서 열기",
   "43940245d18474c4": "웹에서 열기",
   "5b2d286c615193ef": "연결된 항목",
   "3b1102df77761fb7": "응답을 기다리는 항목이 없습니다.",
   "6abe01667275d0ab": "대기열이 비었습니다.",
   "98c3e3f0f7430d74": ["이번 세션에서 ", ["count"], "개에 응답했습니다. "],
+  "032890dd9de2a6a3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["이 필터 밖에서 ", ["count"], "개가 더 기다리고 있습니다."]
+      }
+    ]
+  ],
   "ca238566fb4e2e4a": "키보드 단축키",
+  "cae5c3205c01d062": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "워크플로 파일에 문제가 있습니다."
+    },
+    " ",
+    "마지막으로 불러온 버전이 계속 실행됩니다."
+  ],
+  "ed8ce6ebc73dc12d": "파일 열기",
+  "145e1f7503ba3b2c": [
+    "이 환경에는 해당 링크의 실행이 없습니다.",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "실행 목록으로 돌아가기"
+    }
+  ],
+  "7934a79b6cf5cf3e": "목록으로 돌아가기",
+  "783e616cb0476c17": [
+    "워크플로는 에이전트, 코드, 일정, 사용자에게 묻는 질문을 다시 시작해도 유지되는 하나의 실행으로 묶습니다.",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "정의"
+    },
+    "에서 직접 작성하거나 에이전트에게 요청하세요.",
+    " ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "가이드 읽기"
+    }
+  ],
   "4af0894e3bf41cce": "실행 불러오는 중…",
+  "5d8d278ff828102d": "모든 워크플로",
+  "3b0f1659172107e4": "모든 유형",
   "33f61ceb98a7f91d": "오래된순",
   "fafb84c35e1cd95d": "최신순",
-  "7934a79b6cf5cf3e": "목록으로 돌아가기",
   "5609160185fd6322": [
     {
       "i": 1,
@@ -21646,6 +22000,7 @@
     " ",
     "질문함"
   ],
+  "c98009be9a273b31": "실행 열기",
   "92b3fd4692be3196": "이 질문은 다른 곳에서 닫혀 여기서 응답할 수 없습니다. J를 눌러 다음 질문으로 이동하세요.",
   "4533c2667c3e567d": [
     {
@@ -21707,15 +22062,6 @@
   "e5f0a740f34abf81": "실행 열기",
   "b64bad46b0393fcc": "실행 읽기",
   "8779da9f65deb1b4": "필터",
-  "baafd874834e2074": "결정으로 이동",
-  "5b89593fcd070edf": "멈췄을 수 있음",
-  "1cc2901cea59419c": "워크플로 표시 방식",
-  "5a91caa9e89d9378": "정의",
-  "bf25ea7a59cfa33d": "확인 필요",
-  "ff20ebd6cbe36638": "모든 실행",
-  "cfb5a6c51e948b3f": "이 링크에는 어느 실행에서 온 것인지 나와 있지 않습니다.",
-  "c39d3d15fe08b066": "이 실행에 더 이상 포함되지 않습니다.",
-  "115c69de3202f664": "열기",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -21787,7 +22133,6 @@
   "00bca85ab38e38e2": "일시 중지된 이유",
   "8c4411e98c9b2ba2": [["step"], "에서 일시 중지됨"],
   "cd3a5d96dda4cc72": "질문에 답변할 수 없습니다",
-  "60fbd9ca94b40a70": [["title"], "의 이유"],
   "b309ef79a47395cb": "이유를 한 문장으로 적어 주세요. 어떤 답변을 고르든 함께 전달됩니다.",
   "004c41aff9c97873": "실행",
   "2996e0b92cb5a68f": [
@@ -21878,7 +22223,6 @@
     " ",
     "답변됨"
   ],
-  "c98009be9a273b31": "실행 열기",
   "1c8fbdd3d75ac3ae": [
     {
       "i": 1,
@@ -21889,6 +22233,7 @@
   "3d9761e81798fcd8": "재개",
   "8cebd63fc4c967d5": "실패한 단계만 다시 실행되며, 그 전에 완료된 내용은 유지됩니다.",
   "bc1e0a2a0f1e9552": "확인 필요",
+  "baafd874834e2074": "결정으로 이동",
   "5ff658b6115e1070": [
     {
       "i": 1,
@@ -21908,65 +22253,22 @@
     },
     "에는 이유가 필요합니다."
   ],
-  "7f9ba1635ae9dda1": "워크플로 실행",
-  "faddd2cd3785f761": "확인이 필요한 항목이 없습니다.",
-  "e9afc8b777d5ad22": "이 실행은 여기에 없습니다",
-  "4ac409f8bf70ce6e": "기타",
-  "7d6347e616f3d1dd": "워크플로 실행을 불러올 수 없습니다",
-  "fe37795066feca8e": "아직 워크플로 실행이 없습니다",
-  "7a14fd27fb7d2023": "워크플로",
-  "543a3951db444a35": "모든 유형",
-  "cbffef669b8d6c8f": "아직 실행된 적이 없습니다.",
-  "63b544ca065ab8d5": "건너뛴 항목 숨기기",
-  "8ee0c7ef7b01eb58": ["건너뛴 항목 ", ["count"], "개 표시"],
-  "cae5c3205c01d062": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": "워크플로 파일에 문제가 있습니다."
-    },
-    " ",
-    "마지막으로 불러온 버전이 계속 실행됩니다."
-  ],
-  "ed8ce6ebc73dc12d": "파일 열기",
-  "145e1f7503ba3b2c": [
-    "이 환경에는 해당 링크의 실행이 없습니다.",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "실행 목록으로 돌아가기"
-    }
-  ],
-  "2400254d362de84d": "워크플로 실행을 불러오는 중…",
-  "783e616cb0476c17": [
-    "워크플로는 에이전트, 코드, 일정, 사용자에게 묻는 질문을 다시 시작해도 유지되는 하나의 실행으로 묶습니다.",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "정의"
-    },
-    "에서 직접 작성하거나 에이전트에게 요청하세요.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "가이드 읽기"
-    }
-  ],
-  "5d8d278ff828102d": "모든 워크플로",
-  "3b0f1659172107e4": "모든 유형",
+  "5b89593fcd070edf": "멈췄을 수 있음",
   "16f1a3f1b6ae2035": "이 스레드는 더 이상 존재하지 않습니다.",
   "4963c6955bddfb92": "스레드를 불러오는 중…",
   "11dd359b78813cb2": "워크플로 탐색 경로",
   "6dee991a67aeabcf": "환경",
+  "1cc2901cea59419c": "워크플로 표시 방식",
+  "5a91caa9e89d9378": "정의",
   "97c2f81dfd3f97c7": "워크플로가 꺼져 있습니다",
   "6b3d4937bd201f1a": "연결된 환경 없음",
   "1f4cbbe2dbf718ea": "환경을 연결하면 해당 환경의 워크플로 실행을 볼 수 있습니다.",
   "2d6107cb78382d08": "워크플로",
   "16f7df687349b399": "정의",
+  "bf25ea7a59cfa33d": "확인 필요",
+  "ff20ebd6cbe36638": "모든 실행",
   "f0a212aadfe1257b": "편집기를 불러오는 중…",
+  "2400254d362de84d": "워크플로 실행을 불러오는 중…",
   "20f194e003885e95": [
     "이 서버의",
     " ",
@@ -22127,252 +22429,5 @@
   "8a7fde7c3ead39fc": "검토 가이드 준비됨",
   "6d7f7e9d1c304fbf": "검토 가이드 실패",
   "3c0251c48f1b09b1": "가이드 열기",
-  "f105ebba00bd4f07": "검토 가이드를 시작할 수 없습니다",
-  "53df0600313b6fc3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["실행 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "032890dd9de2a6a3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["이 필터 밖에서 ", ["count"], "개가 더 기다리고 있습니다."]
-      }
-    ]
-  ],
-  "2754aa4f7edd3b5b": [["when"], " · ", ["model"]],
-  "cfb393529caf26a6": "Extraction settings",
-  "1aa771d52a19b568": "Back to groups",
-  "6eb2c042fe08f0d5": "Which groups to read",
-  "f816783218bbe9c0": ["Groups: ", ["read"], " read · ", ["skipped"], " skipped"],
-  "e80fa29579315173": [["count"], " this round"],
-  "da10074d1bbdba2b": "Judged by goals and principles",
-  "500532733a5e76e9": ["Judged by goals and principles · ", ["time"]],
-  "4083462c01236e14": "Edit",
-  "950e0dd7ba20daf6": "Direct messages and @mentions",
-  "9d0220e12dea4d45": ["Skipped · ", ["count"], " groups"],
-  "7a6dda7012a11715": ["Reading · ", ["count"], " groups"],
-  "ecb2e3488efa88de": "Not judged yet, read for now",
-  "0760246928948dae": [
-    ["count"],
-    " more pinned groups not judged yet; they will be when they get messages."
-  ],
-  "37b35a7face76f3d": "No current focus written yet, so every pinned group is read.",
-  "b0395b6a46186f34": "Write your focus",
-  "dbd2b0d8a35ca154": "After the next extraction, the groups read will be listed here.",
-  "45da826a1c27154a": "Always read",
-  "1628e915385fbbc2": "Insight settings",
-  "f4d590506700046c": "Auto",
-  "28dabf92e1a40637": [["name"], " is no longer available, so it's back to Auto."],
-  "c45deef8d2d53bf1": "Shared by to-dos and insights",
-  "dbfa48a4b6607d70": "변경 사항을 버렸습니다",
-  "0bffc8a542762ae0": "실행 취소",
-  "a9f00c0857848adc": "목록에 없는 대화",
-  "c32834250f9e3864": "직접 저장",
-  "e360bd13b4217c07": "주 에이전트가 추가",
-  "61da018e79dd0d7c": "안내 작성",
-  "a67764fcc3b051f0": "출처 기록 없음",
-  "54a8167cdb54e62b": "이전 버전으로 복원함",
-  "12a56a28ba33b23c": [["time"], " 버전으로 복원함"],
-  "b8df21b280017813": "주 에이전트 규칙 기록",
-  "48954e5b27114c2f": "기록 시작 시 내용",
-  "a58d576f0690187d": "주 에이전트가 수정",
-  "5618c0c42167594a": "직접 저장",
-  "55e5874c8d2ac978": "개인 메모리를 복원했습니다",
-  "99d06644946a920f": "기록",
-  "e52c2c3732120fcb": "개인 메모리 기록",
-  "96d566970f3d9eba": "멤버 삽입",
-  "f8d6bbee05c2911e": "기록",
-  "f523288b01125878": "주 에이전트 자동 추가 허용",
-  "2ed5d2449baade99": "접기",
-  "0339f46f0b236e96": ["전체 ", { "i": 1, "v": "v" }, " 줄 보기"],
-  "5b1774bfc3e4439c": ["표시되지 않은 줄 ", { "i": 1, "v": "v" }, "개"],
-  "5ecc59b82fdc8fc2": "현재 내용과 비교 중…",
-  "97a2bba8c292b6ea": "현재와 같은 내용",
-  "dab196be482704e1": "복원 후 현재와 비교",
-  "c81846d09f84af77": "멤버 설정도 바뀝니다",
-  "e0e633b024f426fa": "복원",
-  "58df1d76d22b943a": "저장하지 않은 변경 사항이 있습니다. 저장하거나 버린 뒤 복원할 수 있습니다.",
-  "a678242327c2fafc": "변경 사항 버리기",
-  "2abfe5f4b5f623e1": "이전 기록은 바뀐 줄만 저장되어 있어 보기만 가능합니다.",
-  "0ad34be890736fa2": "현재",
-  "355ed6c804a69dd7": "멤버 설정 변경됨",
-  "040c4ff1f68297da": "이 버전으로 복원",
-  "312f410abd0341c3": "대화에서:",
-  "e8e589e38f263767": "이전 기록 더 보기",
-  "ff8188e4994c4e22": "보관된 가장 이른 버전",
-  "c1e265bef677c477": "다른 곳에서 변경되었습니다. 차이를 갱신했으니 확인 후 다시 복원하세요.",
-  "c38ffcb1abd8f23b": "복원되지 않음",
-  "5790e92d47208b33": "To-dos",
-  "280365d7f1f2d966": "Done",
-  "d4942a9d8fe6ba94": "No reminders",
-  "37d310fd58a867f8": "Do now",
-  "1a496bfbd0efc3fb": "Mark finished ones done",
-  "57b4907631b42810": "You can undo a wrong one",
-  "b441ca9320b7e2ed": "Shelve quiet ones",
-  "14ec059f6cfe98c6": "Normal to-dos with no new message and no deadline for 7 days",
-  "583c4c7cec00b83f": "Remind me of important ones",
-  "fef2c69796f9ff09": "Up to 7 at a time, notified when you have no meeting",
-  "b48fff89e2c2a8b6": "Also, when extracting",
-  "712fc477d130b512": ["Remind later: ", ["title"]],
-  "da86d7c72d9bb527": ["Remind tomorrow: ", ["title"]],
-  "c9debc56f4908fc8": "Back in your to-dos. This one won't be completed automatically again.",
-  "44e76ceb8403f08f": "Back in your to-dos",
-  "51fd3a9fbab74445": "Shelved",
-  "0d5a91d865baf16d": [["count"], " completed automatically"],
-  "5e1047d5aab5a559": ["Quiet for ", ["days"], " days"],
-  "6dd2651e076f6acd": "Do now",
-  "81f5ca76a0b28720": [
-    "Read ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": completed",
-    " ",
-    {
-      "t": "b",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " ",
-    "automatically, shelved",
-    " ",
-    {
-      "t": "b",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    },
-    ", added",
-    " ",
-    {
-      "t": "b",
-      "i": 6,
-      "c": {
-        "i": 7,
-        "v": "v"
-      }
-    }
-  ],
-  "10255a955aad800e": [
-    "Read ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": completed",
-    " ",
-    {
-      "t": "b",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " ",
-    "automatically, added",
-    " ",
-    {
-      "t": "b",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    }
-  ],
-  "827e4665e6a8f2e8": [
-    "Read ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": shelved",
-    " ",
-    {
-      "t": "b",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", added",
-    " ",
-    {
-      "t": "b",
-      "i": 4,
-      "c": {
-        "i": 5,
-        "v": "v"
-      }
-    }
-  ],
-  "79f08d3f9d9f5985": "Put back",
-  "418f81a2dcd9babc": "You replied",
-  "27c8d97d8f534236": "They confirmed",
-  "da8e011cfe197ae9": "Meeting ended",
-  "e21caba3fba3711b": "PR merged",
-  "cd33df1e72a7f15c": "Completed automatically",
-  "8b442d47680a5d31": ["Completed automatically · ", ["time"]],
-  "dd50c153276edd06": ["Shelved · quiet for ", ["days"], " days"],
-  "e56a954fb5ee3e3c": [
-    "Nothing has come up about this for ",
-    ["days"],
-    " days and it has no deadline. A new message puts it back automatically."
-  ],
-  "c0f3abd59277516f": "Undo, not done yet",
-  "79000c2f6299b158": "Put back in to-dos",
-  "d196bbded33998b4": "Mark done",
-  "181cef02747ba4ca": "Remind me now",
-  "60cc32e87b00b800": "How we know",
-  "9896f1cb326bc328": "Why now",
-  "9925ab5ee797b6ff": "Past its deadline",
-  "5c4a264ef298cd95": [
-    "Overdue by ",
-    [
-      "days",
-      "plural",
-      {
-        "one": [["days"], " day"],
-        "other": [["days"], " days"]
-      }
-    ]
-  ],
-  "898ad247d3f33489": ["Due today at ", ["time"]],
-  "0aa9b143da8ff068": [["who"], " asked ", ["count"], " times"],
-  "d1df2bb852c35e44": [["who"], " is waiting"],
-  "14cb833f599f8732": ["Due ", ["day"], ", quiet for ", ["days"], " days"],
-  "a08c522e799831a9": "The deadline has just passed",
-  "e973fc6e34233258": ["Past its deadline by ", ["days"], " days"],
-  "4aa77148a682b4fb": [["who"], " asked at ", ["since"], " and you have not replied"],
-  "2c65c36729628614": ["Due ", ["day"], ", with nothing new for ", ["days"], " days"],
-  "c4f34012cb174757": ", ",
-  "cceca93f4e32e49d": "Remind me later",
-  "6f0ee0247ad7520a": "Remind me tomorrow",
-  "07ca13cf439ff3c7": ["Back at ", ["time"]],
-  "591b2c42390a8b7e": "Back tomorrow",
-  "41236b6ff80a16cd": "Review",
-  "2da892f86de70ed5": "Undo",
-  "992ab9ba8994afff": [
-    ["who"],
-    " has asked ",
-    ["count"],
-    " times since ",
-    ["since"],
-    ", and you have not replied"
-  ]
+  "f105ebba00bd4f07": "검토 가이드를 시작할 수 없습니다"
 }

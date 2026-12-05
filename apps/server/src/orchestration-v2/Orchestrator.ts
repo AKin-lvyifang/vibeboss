@@ -1,3 +1,4 @@
+import { projectionEvent as memoryProposalEvent } from "../vibeboss/VibeBossProposalProjection.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -760,6 +761,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.completion-delivery.dispose":
     case "thread.created.record":
       return command.parentThreadId;
+    case "memory_proposal.record":
     case "secret_request.record":
     case "link_request.record":
     case "feedback_request.record":
@@ -17438,6 +17440,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "handoff_request.record":
         yield* dispatchHandoffRequestRecord(command, events);
         break;
+      case "memory_proposal.record": {
+        const event = yield* memoryProposalEvent(projectionStore, command).pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause,
+              }),
+          ),
+        );
+        if (event) yield* emit(events, command)(event);
+        break;
+      }
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
         break;

@@ -112,8 +112,8 @@ export function TasteInjectionLine({
           ? gt`${plural(
               { count },
               {
-                one: "Brought in 1 taste memory",
-                other: part`Brought in ${{ count }} taste memories`,
+                one: "Brought in 1 pitfall memory",
+                other: part`Brought in ${{ count }} pitfall memories`,
               },
             )}`
           : gt`Sent to ${{ member }} · ${plural(

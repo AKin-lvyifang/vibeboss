@@ -652,11 +652,11 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Memory model"),
     to: "/settings/memory",
     scope: "environment",
-    searchTerms: [msg("project memory taste memory workflow tidy model agent")],
+    searchTerms: [msg("project memory pitfall memory workflow tidy model agent")],
   },
   {
     id: "taste-memory",
-    title: msg("Taste memory"),
+    title: msg("Pitfall memory"),
     to: "/settings/memory",
     scope: "environment",
     searchTerms: [
@@ -1262,7 +1262,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "judge-model",
     title: msg("Judge model"),
     to: "/settings/memory",
-    searchTerms: [msg("taste memory systemone drex openai compatible pick select relevance")],
+    searchTerms: [msg("pitfall memory systemone drex openai compatible pick select relevance")],
     providerSettingsOnly: true,
   },
   {

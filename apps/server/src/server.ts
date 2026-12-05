@@ -245,6 +245,7 @@ import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementSer
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as DemoWorker from "./vibeboss/DemoWorker.ts";
 import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
+import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
 import * as TasteWorker from "./vibeboss/TasteWorker.ts";
 import * as VibeBossMemoryTidyWorker from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
@@ -767,6 +768,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerIdleCompactionWorker,
   Layer.effectDiscard(DemoWorker.start()),
   Layer.effectDiscard(RuleWorkflow.start()),
+  Layer.effectDiscard(MemoryProposals.start()),
   Layer.effectDiscard(TasteWorker.start()),
   layerMemoryTidyWorker,
   layerPersonalMemoryWorker,

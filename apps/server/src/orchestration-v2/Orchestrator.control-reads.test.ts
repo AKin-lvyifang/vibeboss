@@ -1,3 +1,12 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Config from "../config.ts";
+import * as Rules from "../vibeboss/VibeBoss.ts";
+import * as Proposals from "../vibeboss/VibeBossMemoryProposals.ts";
+import * as Versions from "../vibeboss/RulesVersions.ts";
+import * as Projects from "../project/ProjectService.ts";
+import * as Providers from "../provider/ProviderRegistry.ts";
+import * as Settings from "../serverSettings.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -3702,4 +3711,110 @@ it.effect("a message waits for the worktree a launch is still preparing", () =>
     assert.equal(projection.thread.worktreePath, "/repo-worktrees/t3-send-before-bind");
     assert.lengthOf(projection.runs, 1);
   }).pipe(Effect.provide(Layer.mergeAll(layerTest, WorktreeSetupTracker.layer))),
+);
+it.effect(
+  "publishes memory cards and unblocked pending counts across later messages in the real store",
+  () =>
+    Effect.gen(function* () {
+      const engine = yield* Orchestrator.OrchestratorV2,
+        store = yield* ProjectionStore.ProjectionStoreV2;
+      const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const cfg = yield* Config.ServerConfig.pipe(Effect.provide(Config.layerTest(root, root)));
+      const threadId = ThreadId.make("thread:memory"),
+        projectId = ProjectId.make("project:memory");
+      yield* engine.dispatch({
+        type: "thread.create",
+        threadId,
+        projectId,
+        commandId: CommandId.make("memory-create"),
+        title: "Memory",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const message = (id: string) =>
+        engine.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(id),
+          threadId,
+          messageId: MessageId.make(id),
+          text: "Continue",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      yield* message("memory-start");
+      const run = (yield* store.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      const origin = {
+        threadId,
+        projectId,
+        title: "Memory",
+        runId: run.id,
+        nodeId: run.rootNodeId!,
+      };
+      yield* Effect.gen(function* () {
+        yield* Versions.atomic(
+          (yield* Rules.resolvePaths).configPath,
+          JSON.stringify({
+            version: 2,
+            leadRules: "",
+            sharedRules: "",
+            members: [],
+            perAgent: {},
+            lead: { providerInstanceId: "codex", note: "" },
+          }),
+        );
+        const a = yield* Proposals.create(origin, [{ kind: "personal", text: "A fact" }]);
+        yield* Proposals.create(origin, [{ kind: "personal", text: "Another fact" }]);
+        yield* Proposals.recover();
+        yield* message("memory-next");
+        const shell = yield* engine.getThreadShell(threadId);
+        assert.equal(shell?.pendingMemoryItemCount, 2);
+        assert.isNull(shell?.pendingRuntimeRequest);
+        assert.equal(
+          (yield* store.getThreadRecords(threadId, ["turnItems"], {
+            turnItemTypes: ["memory_proposal"],
+          })).turnItems.length,
+          2,
+        );
+        const ref = {
+          threadId,
+          proposalId: a.proposalId,
+          itemId: a.items[0]!.itemId,
+          expectedItemRevision: 0,
+          clientRequestId: "reject",
+        };
+        yield* Proposals.mutate(ref, "decline", []);
+        yield* Proposals.recover();
+        const card = yield* store.getTurnItem({ threadId, itemId: TurnItemId.make(a.proposalId) });
+        assert.equal(card?.type, "memory_proposal");
+        if (card?.type === "memory_proposal")
+          assert.equal(card.proposal.items[0]?.state, "declined");
+        assert.equal((yield* engine.getThreadShell(threadId))?.pendingMemoryItemCount, 1);
+        const msgs = (yield* store.getThreadRecords(threadId, ["messages"])).messages;
+        assert.ok(msgs.some((m) => m.text.includes("1 条未记录")));
+      }).pipe(
+        Effect.provideService(Config.ServerConfig, {
+          ...cfg,
+          stateDir: root,
+          devUrl: new URL("http://localhost"),
+        }),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerTest,
+          Layer.mock(Projects.ProjectService)({}),
+          Layer.mock(Providers.ProviderRegistry)({}),
+          Layer.mock(Settings.ServerSettingsService)({}),
+        ),
+      ),
+      Effect.scoped,
+      Effect.provide(NodeServices.layer),
+    ),
 );

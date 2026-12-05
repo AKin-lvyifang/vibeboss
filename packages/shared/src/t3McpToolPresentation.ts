@@ -446,6 +446,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   demo_open: tool(["Open", "Opening", "Opened", "a Demo slot"], "project-read"),
   demo_progress: tool(["Report", "Reporting", "Reported", "Demo progress"], "project-read"),
   demo_submit: tool(["Submit", "Submitting", "Submitted", "a Demo"], "project-read"),
+  memory_propose: tool(["Propose", "Proposing", "Proposed", "a memory change"], "project-memory"),
   project_memory_write: tool(["Update", "Updating", "Updated", "project memory"], "project-memory"),
   personal_memory_update: tool(
     ["Update", "Updating", "Updated", "personal memory"],

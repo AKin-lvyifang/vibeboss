@@ -1,11 +1,20 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type {
+  EnvironmentId,
+  MemoryProposal,
   VibeBossHudRow,
   VibeBossHudSnapshot,
   VibeBossTodayAttentionTodo,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
+
+import {
+  destinationIcon,
+  diffInline,
+  isRuleItem,
+  showsChange,
+} from "./components/vibeboss/memoryProposal.logic";
 
 import { reasonsLine, snoozeLabel } from "./components/vibeboss/todayAttention";
 
@@ -33,6 +42,8 @@ export interface HudThread {
   readonly shownUnderParent: boolean;
   readonly ownsPendingRequest: boolean;
   readonly requests: PendingThreadRequests | null;
+  /** Memory items still waiting for the user, as the thread list counts them. */
+  readonly pendingMemory?: number;
   readonly steps: {
     readonly done: number;
     readonly total: number;
@@ -69,6 +80,18 @@ export interface HudSnapshotInput {
     readonly todoId: string;
     readonly at: string;
   } | null;
+  /**
+   * Memory cards read for a thread, by `hudThreadKey`. A thread keeps its cards after the last
+   * item is answered so the HUD can still undo them, until the user opens the thread.
+   */
+  readonly memoryCards?: ReadonlyMap<string, ReadonlyArray<MemoryProposal>>;
+  /** Before and after of pending changes to existing words, by `hudMemoryItemKey`. */
+  readonly memoryChanges?: ReadonlyMap<string, { readonly before: string; readonly after: string }>;
+  /** Scope words for a destination, already translated. */
+  readonly memoryScope?: (
+    destination: MemoryProposal["items"][number]["destination"],
+    environmentId: EnvironmentId,
+  ) => string;
   readonly now?: Date;
   readonly appearance: {
     readonly enabled: boolean;
@@ -81,6 +104,44 @@ export interface HudSnapshotInput {
 
 export const hudThreadKey = (thread: { environmentId: string; id: string }) =>
   `${thread.environmentId}:${thread.id}`;
+
+export const hudMemoryItemKey = (
+  environmentId: string,
+  proposal: Pick<MemoryProposal, "threadId" | "proposalId">,
+  itemId: string,
+  revision: number,
+) => `${environmentId}:${proposal.threadId}:${proposal.proposalId}:${itemId}:${revision}`;
+
+/**
+ * What to do with a thread's cached memory cards on each snapshot. The thread list's pending
+ * count is the signal: any change of it, down to 0 when another client answered, reads the cards
+ * again so the server's state replaces the cache. A thread the user opens with nothing left lets
+ * its answered cards go.
+ */
+export function hudMemoryRefresh(input: {
+  readonly pending: number;
+  readonly cached: boolean;
+  readonly watched: boolean;
+  readonly readAt: string | undefined;
+}): "drop" | "read" | "none" {
+  if (input.watched && input.pending === 0) return input.cached ? "drop" : "none";
+  if (input.pending === 0 && !input.cached) return "none";
+  return input.readAt === String(input.pending) ? "none" : "read";
+}
+
+const MAX_MEMORY_TEXT = 600;
+const clipMemory = (text: string) =>
+  text.length > MAX_MEMORY_TEXT ? `${text.slice(0, MAX_MEMORY_TEXT - 1).trimEnd()}…` : text;
+
+/** Manual cards only: an automatic write is a trace in the thread, not something to answer. */
+const askingCards = (cards: ReadonlyArray<MemoryProposal> | undefined) =>
+  (cards ?? []).filter((card) => card.origin === "manual");
+
+const hudPendingMemory = (cards: ReadonlyArray<MemoryProposal> | undefined) =>
+  askingCards(cards).reduce(
+    (sum, card) => sum + card.items.filter((item) => item.state === "pending").length,
+    0,
+  );
 
 /** A finished run is one reminder; a later run of the same thread is a new one. */
 export const hudDoneKey = (entry: HudThread) =>
@@ -164,6 +225,13 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       // A parent that only relays its child's request would repeat the child's row.
       (entry.ownsPendingRequest || !childAsks.has(hudThreadKey(entry.thread))),
   );
+  // Approvals hold an agent up, so they come first; memory waits on the user without blocking.
+  const memoryThreads = input.threads.filter((entry) => {
+    if (!reminded(entry)) return false;
+    const cards = askingCards(input.memoryCards?.get(hudThreadKey(entry.thread)));
+    return cards.length > 0 || (entry.pendingMemory ?? 0) > 0;
+  });
+  const memoryRows = memoryThreads.map((entry) => memoryRow(entry, input));
   const listed = input.threads.filter((entry) => !entry.shownUnderParent);
   const errors = listed.filter(
     (entry) => (entry.status === "failed" || entry.status === "limited") && reminded(entry),
@@ -220,6 +288,7 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
   let collapsed: VibeBossHudSnapshot["collapsed"] = null;
   const firstAttention = attention[0];
   const firstError = errors[0];
+  const firstMemory = memoryThreads.find((entry) => memoryPending(entry, input) > 0);
   if (firstAttention) {
     const agent = agentName(firstAttention);
     collapsed = {
@@ -229,6 +298,11 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
           ? resolve(msg`${{ agent }} needs approval`)
           : resolve(msg`${{ agent }} has a question`),
       ),
+    };
+  } else if (firstMemory) {
+    collapsed = {
+      tone: "attention",
+      text: clip(resolve(msg`${{ agent: agentName(firstMemory) }} has memory to confirm`)),
     };
   } else if (firstError) {
     collapsed = {
@@ -260,8 +334,13 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       }))
     : [];
 
+  // One number for the ear and the Threads tab: each approval or question, plus each memory item.
+  const attentionCount =
+    attention.length + memoryThreads.reduce((sum, entry) => sum + memoryPending(entry, input), 0);
+
   return {
     enabled: appearance.enabled,
+    attentionCount,
     doNotDisturb: appearance.doNotDisturb,
     avatar: appearance.avatar,
     avatarShape: appearance.avatarShape,
@@ -272,7 +351,7 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       {
         kind: "attention",
         label: resolve(msg`Waiting for you`),
-        rows: attention.map(attentionRow),
+        rows: [...attention.map(attentionRow), ...memoryRows],
       },
       {
         kind: "error",
@@ -312,6 +391,66 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       finished: resolve(msg`Finished`),
       asks: resolve(msg`Asks: `),
       noUsage: resolve(msg`No usage limits reported yet`),
+      memorySave: resolve(msg`Save it`),
+      memorySkip: resolve(msg({ context: "memory proposal: do not write this item" })`Skip`),
+      memorySaveAll: resolve(msg`Save all`),
+      memoryUndo: resolve(msg({ context: "take back a memory decision" })`Undo`),
+      memorySaved: resolve(msg`Written`),
+      memoryNotSaved: resolve(msg({ context: "memory proposal item the user skipped" })`Not saved`),
     },
+  };
+}
+
+/** Read cards are newer than the thread list's count; before they arrive, the count stands in. */
+function memoryPending(entry: HudThread, input: HudSnapshotInput): number {
+  const cards = askingCards(input.memoryCards?.get(hudThreadKey(entry.thread)));
+  return cards.length > 0 ? hudPendingMemory(cards) : (entry.pendingMemory ?? 0);
+}
+
+/** A thread's memory cards in the HUD: each item to answer in place, and those already answered. */
+function memoryRow(entry: HudThread, input: HudSnapshotInput): VibeBossHudRow {
+  const { resolve } = input;
+  const cards = askingCards(input.memoryCards?.get(hudThreadKey(entry.thread)));
+  const pending = memoryPending(entry, input);
+  return {
+    ...baseRow(entry),
+    key: `${hudThreadKey(entry.thread)}:memory`,
+    detail:
+      pending > 0
+        ? resolve(msg`${{ count: pending }} to confirm`)
+        : resolve(msg({ context: "memory proposal card: every item answered" })`Handled`),
+    memoryItems: cards.flatMap((card) =>
+      card.items
+        .filter((item) => item.state !== "undone")
+        .map((item) => {
+          const change = input.memoryChanges?.get(
+            hudMemoryItemKey(entry.thread.environmentId, card, item.itemId, item.revision),
+          );
+          const diff = change === undefined ? undefined : diffInline(change.before, change.after);
+          return {
+            proposalId: card.proposalId,
+            proposalRevision: card.revision,
+            itemId: item.itemId,
+            itemRevision: item.revision,
+            text: clipMemory(item.text),
+            destination: clip(item.destination.label),
+            destinationKind: destinationIcon(item.destination),
+            scope: clip(input.memoryScope?.(item.destination, entry.thread.environmentId) ?? ""),
+            state: item.state,
+            ...(isRuleItem(item) ? { acceptLabel: resolve(msg`Change rule`) } : {}),
+            ...(item.state === "pending" && showsChange(item) && diff === undefined
+              ? { unseenChange: true }
+              : {}),
+            ...(diff === undefined || item.state !== "pending"
+              ? {}
+              : {
+                  diff: {
+                    before: diff.before.map((part) => ({ ...part, text: clipMemory(part.text) })),
+                    after: diff.after.map((part) => ({ ...part, text: clipMemory(part.text) })),
+                  },
+                }),
+          };
+        }),
+    ),
   };
 }

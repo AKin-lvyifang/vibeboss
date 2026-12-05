@@ -15,6 +15,8 @@ import type {
 import { VibeBossError } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Semaphore from "effect/Semaphore";
+import { atomic } from "./RulesVersions.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -25,6 +27,7 @@ import * as ServerConfig from "../config.ts";
 
 export const MEMORY_FOLDER = ".vibeboss-memory";
 const LEGACY_FOLDER = ".codex-memory";
+export const serialized = Semaphore.makeUnsafe(1).withPermits(1);
 const MAX_FILE_BYTES = 64 * 1024;
 const KEEP_DAYS = 90;
 const RECENT = 5;
@@ -120,7 +123,8 @@ type LogEntry = typeof LogEntry.Type;
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(LogEntry));
 const encodeLine = Schema.encodeSync(Schema.fromJsonString(LogEntry));
 
-const hashOf = (content: string) => NodeCrypto.createHash("sha256").update(content).digest("hex");
+export const hashOf = (content: string) =>
+  NodeCrypto.createHash("sha256").update(content).digest("hex");
 
 const logFile = Effect.fn("VibeBossMemory.logFile")(function* (root: string) {
   const config = yield* ServerConfig.ServerConfig;
@@ -129,9 +133,14 @@ const logFile = Effect.fn("VibeBossMemory.logFile")(function* (root: string) {
   return path.join(config.stateDir, "vibeboss", "memory", `${key}.jsonl`);
 });
 
-const readLog = Effect.fn("VibeBossMemory.readLog")(function* (root: string) {
+export const readLog = Effect.fn("VibeBossMemory.readLog")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
-  const raw = yield* fs.readFileString(yield* logFile(root)).pipe(Effect.orElseSucceed(() => ""));
+  const raw = yield* fs.readFileString(yield* logFile(root)).pipe(
+    Effect.catchIf(
+      (e) => e.reason._tag === "NotFound",
+      () => Effect.succeed(""),
+    ),
+  );
   const entries: Array<LogEntry> = [];
   for (const line of raw.split("\n")) {
     const entry = decodeLine(line);
@@ -140,7 +149,7 @@ const readLog = Effect.fn("VibeBossMemory.readLog")(function* (root: string) {
   return entries;
 });
 
-const writeLog = Effect.fn("VibeBossMemory.writeLog")(function* (
+export const writeLog = Effect.fn("VibeBossMemory.writeLog")(function* (
   root: string,
   entries: ReadonlyArray<LogEntry>,
 ) {
@@ -150,7 +159,7 @@ const writeLog = Effect.fn("VibeBossMemory.writeLog")(function* (
   const cutoff = (yield* Clock.currentTimeMillis) - KEEP_DAYS * 24 * 60 * 60 * 1000;
   const kept = entries.filter((entry) => Date.parse(entry.at) >= cutoff);
   yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-  yield* fs.writeFileString(file, kept.map((entry) => `${encodeLine(entry)}\n`).join(""));
+  yield* atomic(file, kept.map((entry) => `${encodeLine(entry)}\n`).join(""));
 });
 
 const publicEntry = (entry: LogEntry): VibeBossMemoryLogEntry => ({
@@ -219,7 +228,7 @@ export const listMetas = Effect.fn("VibeBossMemory.listMetas")(function* () {
   return metas;
 });
 
-const markWritten = Effect.fn("VibeBossMemory.markWritten")(function* (
+export const markWritten = Effect.fn("VibeBossMemory.markWritten")(function* (
   root: string,
   threadId: string | undefined,
 ) {
@@ -320,7 +329,7 @@ export const applyChange = Effect.fn("VibeBossMemory.applyChange")(function* (
   };
   yield* writeLog(root, [...(yield* readLog(root)), entry]);
   return entry;
-});
+}, serialized);
 
 /**
  * Copies a `.codex-memory/` folder's Markdown into the new layout and leaves the old folder as it
@@ -498,33 +507,37 @@ export const archiveTask = Effect.fn("VibeBossMemory.archiveTask")(function* (
  * Puts back what one change replaced. Refused when a file changed again afterwards, so an undo
  * never throws away a later edit.
  */
-export const undo = Effect.fn("VibeBossMemory.undo")(function* (root: string, logId: string) {
-  const path = yield* Path.Path;
-  const folder = yield* folderOf(root);
-  const log = yield* readLog(root);
-  const entry = log.find((candidate) => candidate.id === logId);
-  if (entry === undefined) return yield* fail("找不到这条更新记录");
-  if (entry.undone) return yield* fail("这条更新已经撤销过了");
-  for (const change of entry.changes) {
-    const now = yield* readOptional(path.join(folder, change.path));
-    if ((now === null ? null : hashOf(now)) !== change.afterHash) {
-      return yield* fail(`${change.path} 之后又改过，不能单独撤销这一条`);
+export const undo = Effect.fn("VibeBossMemory.undo")(
+  function* (root: string, logId: string) {
+    const path = yield* Path.Path;
+    const folder = yield* folderOf(root);
+    const log = yield* readLog(root);
+    const entry = log.find((candidate) => candidate.id === logId);
+    if (entry === undefined) return yield* fail("找不到这条更新记录");
+    if (entry.undone) return yield* fail("这条更新已经撤销过了");
+    for (const change of entry.changes) {
+      const now = yield* readOptional(path.join(folder, change.path));
+      if ((now === null ? null : hashOf(now)) !== change.afterHash) {
+        return yield* fail(`${change.path} 之后又改过，不能单独撤销这一条`);
+      }
     }
-  }
-  const fs = yield* FileSystem.FileSystem;
-  for (const change of entry.changes) {
-    const absolute = path.join(folder, change.path);
-    if (change.before === null) yield* fs.remove(absolute).pipe(Effect.ignore);
-    else {
-      yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
-      yield* fs.writeFileString(absolute, change.before);
+    const fs = yield* FileSystem.FileSystem;
+    for (const change of entry.changes) {
+      const absolute = path.join(folder, change.path);
+      if (change.before === null) yield* fs.remove(absolute).pipe(Effect.ignore);
+      else {
+        yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
+        yield* fs.writeFileString(absolute, change.before);
+      }
     }
-  }
-  yield* writeLog(
-    root,
-    log.map((candidate) => (candidate.id === logId ? { ...candidate, undone: true } : candidate)),
-  );
-}, failsAs("撤销失败"));
+    yield* writeLog(
+      root,
+      log.map((candidate) => (candidate.id === logId ? { ...candidate, undone: true } : candidate)),
+    );
+  },
+  serialized,
+  failsAs("撤销失败"),
+);
 
 export const getLog = Effect.fn("VibeBossMemory.getLog")(function* (root: string | undefined) {
   if (root === undefined) return { entries: [] };
