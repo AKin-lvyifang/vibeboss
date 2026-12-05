@@ -256,6 +256,9 @@ let expanded = false;
 let animationFrame = 0;
 let lastTick = 0;
 let lastMode = "";
+let lastEars = "";
+let rightEarWidth = 0;
+let notchHalfWidth = 0;
 
 function paint() {
   const blob = document.querySelector<HTMLElement>(".blob");
@@ -267,6 +270,18 @@ function paint() {
   blob.style.borderRadius = `0 0 ${current.radius}px ${current.radius}px`;
   // The content stays put on screen while the shape around it moves and clips it.
   stage.style.left = `${-current.left}px`;
+  // The ears ride the shape's two edges, so opening carries them out to the panel's corners.
+  const left = stage.querySelector<HTMLElement>(".ear:not(.end)");
+  const right = stage.querySelector<HTMLElement>(".ear.end");
+  if (left) left.style.left = `${current.left}px`;
+  if (right) {
+    const edge = current.left + current.width;
+    // A longer status can arrive before the spring has made room for it beside the notch.
+    const start =
+      notchHalfWidth > 0 ? Math.max(notchHalfWidth, edge - rightEarWidth) : edge - rightEarWidth;
+    right.style.left = `${start}px`;
+    if (notchHalfWidth > 0) right.style.width = `${Math.max(0, edge - start)}px`;
+  }
 }
 
 function tick(now: number) {
@@ -327,11 +342,12 @@ function render() {
 
   const showOpen = open && snapshot.enabled;
   const quiet = !showOpen && snapshot.enabled && snapshot.doNotDisturb;
-  const collapsed = showOpen || !snapshot.enabled ? null : snapshot.collapsed;
+  const collapsed = snapshot.enabled ? snapshot.collapsed : null;
   // Left says who (the avatar), right says what; the right side hugs its outer edge.
+  // The open panel keeps the same top row as the closed bar.
   const left = h("div", "ear");
   const right = h("div", "ear end");
-  if (quiet) {
+  if (snapshot.enabled && snapshot.doNotDisturb) {
     left.append(avatar(snapshot, false) ?? "");
     right.append(icon(HUD_ICONS.moon, "dim"));
   } else if (peekRow && !showOpen) {
@@ -339,7 +355,7 @@ function render() {
     left.append(avatar(snapshot, false) ?? "");
     right.append(h("span", "ok", snapshot.labels.finished));
   } else if (collapsed) {
-    const urgent = collapsed.tone === "attention" || collapsed.tone === "error";
+    const urgent = !showOpen && (collapsed.tone === "attention" || collapsed.tone === "error");
     left.append(avatar(snapshot, urgent) ?? "");
     const tone = collapsed.tone === "error" ? "err" : collapsed.tone === "working" ? "" : "warn";
     right.append(h("b", tone, collapsed.text));
@@ -365,7 +381,11 @@ function render() {
         return old;
       })
     : [...stage.querySelectorAll<HTMLElement>(`${outgoingPanel}.leave`)];
-  if (changed) for (const part of [left, right, panel]) part?.classList.add("enter");
+  if (changed) panel?.classList.add("enter");
+  // The ears only fade when what they say changes, not when they slide out with the panel.
+  const ears = `${left.childElementCount}|${right.textContent}|${right.childElementCount}`;
+  if (ears !== lastEars) for (const ear of [left, right]) ear.classList.add("enter");
+  lastEars = ears;
   stage.replaceChildren(...leaving, left, right, ...(panel ? [panel] : []));
 
   if (notch) {
@@ -374,14 +394,14 @@ function render() {
       Math.max(left.getBoundingClientRect().width, right.getBoundingClientRect().width),
     );
     left.style.width = right.style.width = `${ear}px`;
+    right.style.overflow = "hidden";
   }
   const leftWidth = notch ? Math.max(left.offsetWidth, right.offsetWidth) : left.offsetWidth;
   const rightWidth = notch ? leftWidth : right.offsetWidth;
+  rightEarWidth = rightWidth;
   // Without a notch the two ears meet at an offset that keeps the whole bar centered.
-  const seam = notch ? layout.notchWidth / 2 : 0;
+  notchHalfWidth = layout.notchWidth / 2;
   const center = notch ? 0 : (leftWidth - rightWidth) / 2;
-  left.style.right = `${seam - center}px`;
-  right.style.left = `${seam + center}px`;
   const barWidth = leftWidth + rightWidth + layout.notchWidth;
   expanded = panel !== null;
   rest = panel
@@ -392,7 +412,7 @@ function render() {
         radius: PANEL_RADIUS,
       }
     : {
-        left: center - seam - leftWidth,
+        left: center - notchHalfWidth - leftWidth,
         width: barWidth,
         height: barWidth > 0 && snapshot.enabled ? layout.barHeight : 0,
         radius: BAR_RADIUS,
