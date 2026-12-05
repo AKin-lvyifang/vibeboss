@@ -100,7 +100,51 @@ export const VibeBossTodayExtractSchedule = Schema.Struct({
 });
 export type VibeBossTodayExtractSchedule = typeof VibeBossTodayExtractSchedule.Type;
 
+export const VibeBossTodayModel = Schema.Struct({
+  id: Schema.NonEmptyString,
+  name: Schema.NonEmptyString,
+});
+export type VibeBossTodayModel = typeof VibeBossTodayModel.Type;
+export const VibeBossTodayModels = Schema.Struct({ models: Schema.Array(VibeBossTodayModel) });
+export type VibeBossTodayModels = typeof VibeBossTodayModels.Type;
+export const VibeBossTodaySetModelInput = Schema.Struct({
+  model: Schema.NullOr(VibeBossTodayModel),
+});
+export type VibeBossTodaySetModelInput = typeof VibeBossTodaySetModelInput.Type;
+export const VibeBossTodayModelFallback = Schema.Struct({
+  at: Schema.String,
+  previousName: Schema.String,
+});
+export type VibeBossTodayModelFallback = typeof VibeBossTodayModelFallback.Type;
+export const VibeBossTodayGroupRow = Schema.Struct({
+  chatId: Schema.String,
+  name: Schema.String,
+  messageCount: Schema.Number,
+  kind: Schema.Literals(["read", "uncertain", "skipWork", "skipOther", "pending"]),
+  reason: Schema.NullOr(Schema.String),
+});
+export type VibeBossTodayGroupRow = typeof VibeBossTodayGroupRow.Type;
+export const VibeBossTodayGroupReading = Schema.Struct({
+  window: Schema.NullOr(Schema.Struct({ start: Schema.String, end: Schema.String })),
+  judgedAt: Schema.NullOr(Schema.String),
+  alwaysReadMessages: Schema.Number,
+  quietGroups: Schema.NullOr(Schema.Number),
+  groups: Schema.Array(VibeBossTodayGroupRow),
+});
+export type VibeBossTodayGroupReading = typeof VibeBossTodayGroupReading.Type;
+export const VibeBossTodayGroupSummary = Schema.Struct({
+  read: Schema.Number,
+  skipped: Schema.Number,
+  updatedAt: Schema.String,
+});
+
+export type VibeBossTodayGroupSummary = typeof VibeBossTodayGroupSummary.Type;
+
 export const VibeBossTodayState = Schema.Struct({
+  model: Schema.NullOr(VibeBossTodayModel),
+  modelFallback: Schema.NullOr(VibeBossTodayModelFallback),
+  hasCustomGoals: Schema.Boolean,
+  groupSummary: Schema.NullOr(VibeBossTodayGroupSummary),
   todos: Schema.Array(VibeBossTodayTodo),
   projects: Schema.Array(Schema.String),
   /** Goals and principles: plain prose the agent ranks by. */

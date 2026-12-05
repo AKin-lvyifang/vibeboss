@@ -29,7 +29,7 @@ const FactMessage = Schema.Struct({
   p2p: Schema.optional(Schema.Boolean),
 });
 export type FactMessage = typeof FactMessage.Type;
-export const Facts = Schema.Struct({
+export const LegacyFacts = Schema.Struct({
   start: Schema.optional(Schema.String),
   end: Schema.optional(Schema.String),
   messages: Schema.Array(FactMessage),
@@ -38,6 +38,26 @@ export const Facts = Schema.Struct({
       scope: Schema.String,
       chat: Schema.optional(Schema.String),
       error: Schema.String,
+    }),
+  ),
+});
+export const Facts = Schema.Struct({
+  ...LegacyFacts.fields,
+  chats: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        mode: Schema.String,
+      }),
+    ),
+  ),
+  gaps: Schema.Array(
+    Schema.Struct({
+      scope: Schema.String,
+      chat: Schema.optional(Schema.String),
+      error: Schema.String,
+      chatId: Schema.optional(Schema.String),
     }),
   ),
 });

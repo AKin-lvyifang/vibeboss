@@ -32,6 +32,8 @@ import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { GroupReadingButton } from "./TodayGroups";
+import { TodayModelRow, useTodayModelName } from "./TodayModel";
 import { TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
 import { isoDate, parseDate } from "./todayWeek";
 
@@ -73,6 +75,7 @@ export function TodayInsight(props: {
   readonly refreshState: () => void;
   readonly detailHidden: boolean;
   readonly onDetailOpen: () => void;
+  readonly onOpenGroups: () => void;
   readonly onLogin: () => void;
   readonly onOpenMeetings: () => void;
   readonly onSeen: (date: string) => void;
@@ -93,7 +96,7 @@ export function TodayInsight(props: {
   const update = useAtomCommand(vibeBossEnvironment.updateToday);
   const running = data?.running ?? null;
   const report = data?.report?.date === date ? data.report : null;
-  const { onSeen } = props;
+  const { onSeen, refreshState } = props;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server writes the report in the background; poll until it ends
   useEffect(() => {
@@ -102,8 +105,10 @@ export function TodayInsight(props: {
     return () => {
       clearInterval(timer);
       refresh();
+      // A run re-judges the groups and may fall back to Auto; the shared toolbar reads both.
+      refreshState();
     };
-  }, [running, refresh]);
+  }, [running, refresh, refreshState]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers in browser storage that the newest report was opened
   useEffect(() => {
@@ -141,8 +146,8 @@ export function TodayInsight(props: {
   };
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="scrollbar-gutter-both min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto grid w-full max-w-4xl grid-cols-[120px_minmax(0,1fr)] gap-8 px-6 py-6 max-md:grid-cols-1">
           <nav className="flex flex-col gap-0.5 self-start max-md:flex-row max-md:overflow-x-auto md:sticky md:top-0">
             {days.map((day) => {
@@ -186,14 +191,25 @@ export function TodayInsight(props: {
                   </p>
                 ) : null}
               </div>
-              {date === today && data !== null ? (
-                <ScheduleButton
-                  schedule={data.schedule}
-                  onClick={() => {
-                    props.onDetailOpen();
-                    setPanel(panel === "schedule" && !props.detailHidden ? null : "schedule");
-                  }}
-                />
+              {/* Shared settings, so they stay whichever day is open. */}
+              {data !== null ? (
+                <>
+                  <ScheduleButton
+                    schedule={data.schedule}
+                    model={state.model}
+                    onClick={() => {
+                      props.onDetailOpen();
+                      setPanel(panel === "schedule" && !props.detailHidden ? null : "schedule");
+                    }}
+                  />
+                  <GroupReadingButton
+                    summary={state.groupSummary}
+                    onClick={() => {
+                      setPanel(null);
+                      props.onOpenGroups();
+                    }}
+                  />
+                </>
               ) : null}
               {report !== null && running === null && canRun(state) ? (
                 <Button size="sm" variant="outline" onClick={() => void runGenerate()}>
@@ -227,7 +243,9 @@ export function TodayInsight(props: {
         <SchedulePanel
           environmentId={environmentId}
           schedule={data.schedule}
+          state={state}
           onSaved={refresh}
+          onModelSaved={props.refreshState}
           onClose={() => setPanel(null)}
         />
       ) : null}
@@ -262,18 +280,21 @@ const canRun = (state: VibeBossTodayState) =>
 
 function ScheduleButton(props: {
   readonly schedule: VibeBossTodayInsightSchedule;
+  readonly model: VibeBossTodayState["model"];
   readonly onClick: () => void;
 }) {
   const gt = useGT();
   const { schedule } = props;
+  const model = useTodayModelName(props.model);
+  const when = !schedule.enabled
+    ? gt`Paused`
+    : schedule.days === "workdays"
+      ? gt`Workdays ${{ time: schedule.time }}`
+      : gt`Every day ${{ time: schedule.time }}`;
   return (
-    <Button size="sm" variant="ghost-muted" onClick={props.onClick}>
+    <Button size="sm" variant="ghost-muted" className="min-w-0 shrink" onClick={props.onClick}>
       <AlarmClockIcon />
-      {!schedule.enabled
-        ? gt`Paused`
-        : schedule.days === "workdays"
-          ? gt`Workdays ${{ time: schedule.time }}`
-          : gt`Every day ${{ time: schedule.time }}`}
+      <span className="truncate">{gt`${{ when }} · ${{ model }}`}</span>
     </Button>
   );
 }
@@ -569,7 +590,9 @@ function Report(props: {
 function SchedulePanel(props: {
   readonly environmentId: EnvironmentId;
   readonly schedule: VibeBossTodayInsightSchedule;
+  readonly state: VibeBossTodayState;
   readonly onSaved: () => void;
+  readonly onModelSaved: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -582,7 +605,7 @@ function SchedulePanel(props: {
   return (
     <aside className="flex w-[340px] shrink-0 flex-col border-l bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Schedule`}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Insight settings`}</h2>
         <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
@@ -635,6 +658,11 @@ function SchedulePanel(props: {
             </Toggle>
           </ToggleGroup>
         </div>
+        <TodayModelRow
+          environmentId={props.environmentId}
+          state={props.state}
+          onSaved={props.onModelSaved}
+        />
       </div>
     </aside>
   );

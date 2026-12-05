@@ -1,8 +1,10 @@
 import type { EnvironmentId, VibeBossTodayState } from "@t3tools/contracts";
+import { todayStamp } from "./todayTime";
 import { T, useGT, Var } from "gt-react";
-import { XIcon } from "lucide-react";
+import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { cn } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Button } from "../ui/button";
@@ -15,6 +17,8 @@ export function TodayGoals(props: {
   readonly state: VibeBossTodayState;
   readonly onClose: () => void;
   readonly onSaved: () => void;
+  /** Set when opened from another panel: the header gets a back arrow, and save and cancel go back. */
+  readonly onBack?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const save = useAtomCommand(vibeBossEnvironment.saveTodayGoals);
@@ -27,16 +31,9 @@ export function TodayGoals(props: {
       : props.state.goalsUpdatedBy === "user"
         ? gt`you`
         : props.state.goalsUpdatedBy;
-  const at =
-    props.state.goalsUpdatedAt === null
-      ? ""
-      : new Date(props.state.goalsUpdatedAt).toLocaleString(undefined, {
-          month: "numeric",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        });
+  const at = props.state.goalsUpdatedAt === null ? "" : todayStamp(props.state.goalsUpdatedAt);
 
+  const leave = () => (props.onBack ?? props.onClose)();
   const submit = async () => {
     setSaving(true);
     const result = await save({
@@ -46,12 +43,27 @@ export function TodayGoals(props: {
     setSaving(false);
     if (result._tag !== "Success") return;
     props.onSaved();
-    props.onClose();
+    leave();
   };
 
   return (
     <aside className="flex w-[420px] shrink-0 flex-col border-l bg-background">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
+      <div
+        className={cn(
+          "flex h-12 shrink-0 items-center gap-2 border-b pr-2",
+          props.onBack ? "pl-2" : "pl-4",
+        )}
+      >
+        {props.onBack ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back to groups`}
+            onClick={props.onBack}
+          >
+            <ArrowLeftIcon />
+          </Button>
+        ) : null}
         <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Goals & principles`}</h2>
         <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
@@ -88,7 +100,7 @@ export function TodayGoals(props: {
         </div>
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t px-4 py-3">
-        <Button variant="outline" onClick={props.onClose}>
+        <Button variant="outline" onClick={leave}>
           <T>Cancel</T>
         </Button>
         <Button disabled={!changed || saving} onClick={() => void submit()}>

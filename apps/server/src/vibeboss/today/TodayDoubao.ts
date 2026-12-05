@@ -4,14 +4,25 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type * as ServerConfig from "../../config.ts";
 import * as LarkAgent from "./LarkAgent.ts";
 import { type FactMessage, fittingCount, formatMessages } from "./TodayLogic.ts";
 
 export const PROMPT_LIMIT = 240_000;
 const MESSAGE_TARGET = 150_000;
-const AUTO_MODEL = ["--model", "9"];
+export interface RunModel {
+  id: string | null;
+  readonly onRejected: (
+    id: string,
+  ) => Effect.Effect<
+    void,
+    VibeBossError,
+    ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+  >;
+}
 const encodeDiagnostic = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const timeout = {
+  groups: "判断群范围超时",
   fetch: "读取飞书超时",
   judge: "整理待办超时",
   pick: "挑选飞书消息超时",
@@ -23,6 +34,7 @@ export const ask = Effect.fn("TodayDoubao.ask")(function* (
   stage: keyof typeof timeout,
   prompt: string,
   step?: number,
+  model?: RunModel,
 ) {
   if (prompt.length > PROMPT_LIMIT) {
     return { text: "", tooLong: true, error: "完整提示词超过 24 万字" };
@@ -37,10 +49,22 @@ export const ask = Effect.fn("TodayDoubao.ask")(function* (
         timeoutMs: 8 * 60_000,
       }),
     );
-  // Without --model the CLI uses the account's default, which the user cannot see from Today.
-  // An account without Auto rejects the flag at once; fall back to its default then.
-  const auto = yield* run(AUTO_MODEL);
-  const result = auto.stdout.includes('"invalid_arguments"') ? yield* run([]) : auto;
+  let modelId: string | null = model?.id ?? "9";
+  let result = yield* run(["--model", modelId]);
+  let parsed = LarkAgent.parseRun(result, timeout[stage]);
+  if (parsed.modelRejected && model?.id) {
+    const rejected = model.id;
+    model.id = null;
+    yield* model.onRejected(rejected);
+    modelId = "9";
+    result = yield* run(["--model", modelId]);
+    parsed = LarkAgent.parseRun(result, timeout[stage]);
+  }
+  if (parsed.modelRejected && modelId === "9") {
+    modelId = null;
+    result = yield* run([]);
+    parsed = LarkAgent.parseRun(result, timeout[stage]);
+  }
   yield* fs
     .writeFileString(
       path.join(dir, "last-run.json"),
@@ -48,6 +72,7 @@ export const ask = Effect.fn("TodayDoubao.ask")(function* (
         at: new Date().toISOString(),
         stage,
         step,
+        modelId,
         promptChars: prompt.length,
         code: result.code,
         timedOut: result.timedOut,
@@ -56,7 +81,7 @@ export const ask = Effect.fn("TodayDoubao.ask")(function* (
       }),
     )
     .pipe(Effect.ignore);
-  return LarkAgent.parseRun(result, timeout[stage]);
+  return parsed;
 });
 
 export const askBatch = Effect.fn("TodayDoubao.askBatch")(function* (input: {
@@ -67,6 +92,7 @@ export const askBatch = Effect.fn("TodayDoubao.askBatch")(function* (input: {
   next: number;
   prompt: (batch: readonly FactMessage[]) => string;
   limit?: number;
+  model?: RunModel | undefined;
 }) {
   const limit = Math.min(input.limit ?? PROMPT_LIMIT, PROMPT_LIMIT);
   if (input.prompt([]).length > limit)
@@ -85,7 +111,7 @@ export const askBatch = Effect.fn("TodayDoubao.askBatch")(function* (input: {
     const batch = slice(count);
     const prompt = input.prompt(batch);
     if (prompt.length <= limit) {
-      const result = yield* ask(input.dir, input.stage, prompt, input.step);
+      const result = yield* ask(input.dir, input.stage, prompt, input.step, input.model);
       if (result.error === null) return { text: result.text, batch };
       if (!result.tooLong || count === 1) return yield* new VibeBossError({ detail: result.error });
     } else if (count === 1)

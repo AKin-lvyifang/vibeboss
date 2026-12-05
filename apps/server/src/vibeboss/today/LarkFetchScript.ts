@@ -11,20 +11,56 @@ START, END = sys.argv[1], sys.argv[2]
 TEXT_MAX = 800
 
 
-def lark(args):
+def lark(args, field):
     try:
         p = subprocess.run(["lark-cli", *args, "--format", "json"], capture_output=True, text=True, timeout=180)
     except Exception as e:  # noqa: BLE001
-        return None, f"run failed: {e}"
-    out = p.stdout.strip()
+        return [], f"run failed: {e}"
     try:
-        data = json.loads(out) if out else None
+        reply = json.loads(p.stdout)
     except ValueError:
-        return None, (p.stderr or out)[-300:]
-    if isinstance(data, dict) and data.get("ok") is False:
-        err = data.get("error") or {}
-        return None, f"{err.get('code', '')} {err.get('message', '')}".strip()
-    return data, None
+        reply = None
+    if not isinstance(reply, dict):
+        return [], (p.stderr.strip() or p.stdout.strip() or "飞书未返回 JSON 对象")[-300:]
+    if p.returncode != 0 or reply.get("ok", True) is not True or reply.get("code", 0) != 0 or reply.get("error") is not None:
+        err = reply.get("error")
+        reason = (err.get("message") or err.get("code")) if isinstance(err, dict) else err
+        fallback = f"飞书命令退出（{p.returncode}）" if p.returncode else "飞书未确认请求成功"
+        return [], str(reason or p.stderr.strip() or fallback)[-300:]
+
+    data = reply.get("data", reply)
+    rows = data.get(field) if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        return [], f"飞书返回缺少 {field} 列表"
+    problem = None
+    for part in (reply, data):
+        if not isinstance(part, dict):
+            continue
+        meta = part.get("meta") or {}
+        pagination = meta.get("pagination", {}) if isinstance(meta, dict) else {}
+        if part.get("has_more", False) is not False or (isinstance(pagination, dict) and pagination.get("complete", True) is not True):
+            problem = "飞书仅返回部分结果"
+    valid = []
+    for row in rows:
+        if not isinstance(row, dict):
+            problem = f"飞书 {field} 列表含无效记录"
+            continue
+        if field == "shortcuts":
+            # Other feed card types are valid shortcuts, but are not Lark chats.
+            if row.get("type", 1) not in (1, "1", "CHAT") and row.get("feed_card_id"):
+                continue
+            detail = row.get("detail", row)
+            if isinstance(detail, dict) and isinstance(detail.get("chat_id"), str) and detail["chat_id"]:
+                valid.append(detail)
+                continue
+            problem = "飞书置顶会话缺少详情"
+            if isinstance(row.get("feed_card_id"), str) and row["feed_card_id"]:
+                valid.append({"chat_id": row["feed_card_id"]})
+        elif isinstance(row.get("message_id"), str) and row["message_id"]:
+            valid.append(row)
+        else:
+            problem = "飞书消息缺少编号"
+    return valid, problem
 
 
 def walk(o, key):
@@ -55,7 +91,7 @@ SELF_ID = current_user_id()
 
 
 def compact(m, chat=None):
-    s = m.get("sender") or {}
+    s = m.get("sender") if isinstance(m.get("sender"), dict) else {}
     text = m.get("content") or ""
     if not isinstance(text, str):
         text = json.dumps(text, ensure_ascii=False)
@@ -77,21 +113,20 @@ def compact(m, chat=None):
 
 gaps, messages, chats = [], {}, []
 
-pinned, err = lark(["im", "+feed-shortcut-list", "--as", "user"])
+pinned, err = lark(["im", "+feed-shortcut-list", "--as", "user"], "shortcuts")
 if err:
     gaps.append({"scope": "pinned", "error": err})
-else:
-    seen = set()
-    for c in walk(pinned, "chat_id"):
-        cid = c.get("chat_id")
-        if cid and cid not in seen:
-            seen.add(cid)
-            chats.append({"id": cid, "name": c.get("name") or "", "mode": c.get("chat_mode") or ""})
+seen = set()
+for c in pinned:
+    cid = c["chat_id"]
+    if cid not in seen:
+        seen.add(cid)
+        chats.append({"id": cid, "name": c.get("name") or "", "mode": c.get("chat_mode") or ""})
 
 
 def chat_messages(c):
     data, e = lark(["im", "+chat-messages-list", "--as", "user", "--chat-id", c["id"], "--start", START, "--end", END,
-                    "--order", "asc", "--page-all", "--page-limit", "20", "--no-reactions"])
+                    "--order", "asc", "--page-all", "--page-limit", "20", "--no-reactions"], "messages")
     return c, data, e
 
 
@@ -99,7 +134,6 @@ with cf.ThreadPoolExecutor(max_workers=6) as pool:
     for c, data, e in pool.map(chat_messages, chats):
         if e:
             gaps.append({"scope": "chat", "chatId": c["id"], "chat": c["name"], "error": e})
-            continue
         for m in walk(data, "message_id"):
             row = compact(m, c)
             row["pinned"] = True
@@ -108,10 +142,9 @@ with cf.ThreadPoolExecutor(max_workers=6) as pool:
 
 for scope, extra in (("at_me", ["--is-at-me"]), ("p2p", ["--chat-type", "p2p"])):
     data, e = lark(["im", "+messages-search", "--as", "user", "--query", "", *extra, "--start", START, "--end", END,
-                    "--page-size", "50", "--page-all"])
+                    "--page-size", "50", "--page-all"], "messages")
     if e:
         gaps.append({"scope": scope, "error": e})
-        continue
     for m in walk(data, "message_id"):
         row = compact(m)
         if row["id"] and row["id"] not in messages:

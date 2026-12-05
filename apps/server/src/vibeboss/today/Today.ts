@@ -7,6 +7,8 @@ import * as NodeCrypto from "node:crypto";
 import {
   VibeBossError,
   VibeBossTodayLastRun,
+  VibeBossTodayModel,
+  VibeBossTodayModelFallback,
   type VibeBossTodayRun,
   type VibeBossTodayState,
   VibeBossTodayExtractSchedule,
@@ -27,6 +29,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as LarkAgent from "./LarkAgent.ts";
 import { fingerprint, validPosition, validWindow } from "./TodayCheckpoint.ts";
 import * as Doubao from "./TodayDoubao.ts";
+import * as Groups from "./TodayGroups.ts";
 import * as MacCalendar from "./MacCalendar.ts";
 import { syncReminders, toMeetings } from "./TodayMac.ts";
 import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
@@ -39,6 +42,7 @@ import {
   applyTodoDrafts,
   followupCandidates,
   Facts,
+  LegacyFacts,
   gapLabels,
   humanMessages,
   judgePrompt,
@@ -70,6 +74,8 @@ const ExtractionAnchor = Schema.Struct({
 });
 const Extraction = Schema.Struct({
   ...ExtractionAnchor.fields,
+  goals: Schema.optional(Schema.String),
+  excludedChatIds: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.Number,
   step: Schema.Number,
   added: Schema.Number,
@@ -81,17 +87,23 @@ type Extraction = typeof Extraction.Type;
 
 function sealExtraction(progress: Omit<Extraction, "proof">): Extraction {
   const { start, end, snapshotId, next, step, added, updated, gaps } = progress;
+  const parts = [snapshotId, start, end, next, step, added, updated, gaps];
   return {
     ...progress,
-    proof: fingerprint(snapshotId, start, end, next, step, added, updated, gaps),
+    proof:
+      progress.goals === undefined && progress.excludedChatIds === undefined
+        ? fingerprint(...parts)
+        : fingerprint(...parts, progress.goals, progress.excludedChatIds),
   };
 }
 
 function restartExtraction(
   anchor: typeof ExtractionAnchor.Type,
   gaps: readonly string[],
+  scope?: Pick<Extraction, "goals" | "excludedChatIds">,
 ): Extraction {
   return sealExtraction({
+    ...scope,
     start: anchor.start,
     end: anchor.end,
     snapshotId: anchor.snapshotId,
@@ -125,6 +137,10 @@ const Store = Schema.Struct({
       Schema.Struct({ title: Schema.String, due: Schema.NullOr(Schema.String) }),
     ),
   ),
+  model: Schema.optional(VibeBossTodayModel),
+  modelFallback: Schema.optional(VibeBossTodayModelFallback),
+  groupDecisions: Schema.optional(Schema.Record(Schema.String, Groups.Decision)),
+  groupReading: Schema.optional(Groups.ReadingSnapshot),
   extractSchedule: Schema.optional(VibeBossTodayExtractSchedule),
   insightSchedule: Schema.optional(VibeBossTodayInsightSchedule),
   /** The last insight run, so a failed scheduled run is not retried every round. */
@@ -140,13 +156,16 @@ const decodeStore = Schema.decodeUnknownOption(
     }),
   ),
 );
-const decodeAnchor = Schema.decodeUnknownOption(ExtractionAnchor);
+const decodeRecoveryAnchor = Schema.decodeUnknownOption(
+  Schema.Struct({ ...ExtractionAnchor.fields, snapshotId: Schema.optional(Schema.Unknown) }),
+);
 const decodeExtraction = Schema.decodeUnknownOption(Extraction);
 const Archive = Schema.Array(VibeBossTodayTodo);
 const decodeArchive = Schema.decodeUnknownOption(Schema.fromJsonString(Archive));
 const encodeArchive = Schema.encodeSync(Schema.fromJsonString(Archive));
 const encodeStore = Schema.encodeSync(Schema.fromJsonString(Store));
 const isVibeBossError = Schema.is(VibeBossError);
+const legacyFacts = Schema.decodeUnknownSync(LegacyFacts);
 const decodeFacts = Schema.decodeUnknownOption(Schema.fromJsonString(Facts));
 
 const EMPTY: Store = {
@@ -216,12 +235,21 @@ export const readStore = Effect.fn("Today.readStore")(function* () {
   const store: Store = core;
   const progress = decodeExtraction(extraction);
   if (progress._tag === "Some") return { ...store, extraction: progress.value };
-  // Keep the snapshot identity when only its cursor is broken. It may still be replayable.
-  const anchor = decodeAnchor(extraction);
+  // The fetch window is still useful if the cursor or the snapshot identity was damaged.
+  const anchor = decodeRecoveryAnchor(extraction);
   if (anchor._tag === "Some")
     return {
       ...store,
-      extraction: { ...anchor.value, next: 0, step: 0, added: 0, updated: 0, gaps: [], proof: "" },
+      extraction: {
+        ...anchor.value,
+        snapshotId: typeof anchor.value.snapshotId === "string" ? anchor.value.snapshotId : "",
+        next: 0,
+        step: 0,
+        added: 0,
+        updated: 0,
+        gaps: [],
+        proof: "",
+      },
     };
   return store;
 });
@@ -362,10 +390,20 @@ export const getState = Effect.fn("Today.getState")(function* () {
   yield* syncMacReminders();
   const store = yield* readStore();
   const signedIn = yield* Effect.promise(() => LarkAgent.signedIn());
+  const goals = yield* readGoals();
+  const hasCustomGoals = Groups.customGoalsId(goals, DEFAULT_GOALS) !== null;
+  const reading = hasCustomGoals && store.groupReading?.goalsId ? store.groupReading : null;
+  const skipped = reading?.groups.filter((row) => Groups.skipped(row.kind)).length ?? 0;
   return {
+    model: store.model ?? null,
+    modelFallback: store.modelFallback ?? null,
+    hasCustomGoals,
+    groupSummary: reading
+      ? { read: reading.groups.length - skipped, skipped, updatedAt: reading.updatedAt }
+      : null,
     todos: store.todos,
     projects: store.projects,
-    goals: yield* readGoals(),
+    goals,
     goalsUpdatedAt: store.goalsUpdatedAt,
     goalsUpdatedBy: store.goalsUpdatedBy,
     running,
@@ -443,11 +481,80 @@ export const saveGoals = Effect.fn("Today.saveGoals")(function* (goals: string, 
 
 export const goalsText = readGoals;
 
+export const setModel = Effect.fn("Today.setModel")(function* (model: VibeBossTodayModel | null) {
+  yield* modifyStore((store) => ({
+    ...store,
+    model: model?.id === "9" ? undefined : (model ?? undefined),
+    modelFallback: undefined,
+  }));
+  return yield* getState();
+});
+
+export function runModel(store: Store): Doubao.RunModel {
+  return {
+    id: store.model?.id ?? null,
+    onRejected: (id) =>
+      modifyStore((latest) =>
+        latest.model?.id === id
+          ? {
+              ...latest,
+              model: undefined,
+              modelFallback: { previousName: latest.model.name, at: nowIso() },
+            }
+          : latest,
+      ),
+  };
+}
+
+export const getGroupReading = Effect.fn("Today.getGroupReading")(function* () {
+  const snapshot = (yield* readStore()).groupReading;
+  if (!snapshot?.goalsId || Groups.customGoalsId(yield* readGoals(), DEFAULT_GOALS) === null)
+    return Groups.EMPTY_READING;
+  const { groups, window, alwaysReadMessages, quietGroups, judgedAt } = snapshot;
+  return { groups, window, alwaysReadMessages, quietGroups, judgedAt };
+});
+
+const groupLock = Semaphore.makeUnsafe(1);
+export const prepareGroups = Effect.fn("Today.prepareGroups")(function* (
+  facts: Facts,
+  goals: string,
+  dir: string,
+  model: Doubao.RunModel,
+  publish: boolean,
+) {
+  const cache = (yield* readStore()).groupDecisions ?? {};
+  const result = yield* Groups.judgeGroups(
+    facts,
+    goals,
+    Groups.customGoalsId(goals, DEFAULT_GOALS),
+    cache,
+    dir,
+    model,
+    nowIso(),
+  );
+  yield* modifyStore((latest) => {
+    const decisions = { ...latest.groupDecisions };
+    for (const [id, decision] of Object.entries(result.updates)) {
+      if (!decisions[id] || Date.parse(decisions[id].windowEnd) <= Date.parse(decision.windowEnd))
+        decisions[id] = decision;
+    }
+    const currentEnd = latest.groupReading?.window?.end;
+    const show = publish && (!currentEnd || Date.parse(currentEnd) <= Date.parse(facts.end!));
+    return {
+      ...latest,
+      groupDecisions: decisions,
+      groupReading: show ? result.reading : latest.groupReading,
+    };
+  });
+  return result.excluded;
+}, groupLock.withPermits(1));
+
 /** Has the Lark agent run the fixed fetch script in `dir` for [start, end) and reads its facts. */
 export const fetchFacts = Effect.fn("Today.fetchFacts")(function* (
   dir: string,
   start: string,
   end: string,
+  model?: Doubao.RunModel,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -462,6 +569,8 @@ export const fetchFacts = Effect.fn("Today.fetchFacts")(function* (
     dir,
     "fetch",
     `在当前目录运行这条命令，不要做任何别的事，运行完只回复它输出的最后一行：python3 fetch.py '${start}' '${end}'`,
+    undefined,
+    model,
   );
   const raw = yield* readText(factsFile);
   const decoded = raw !== null ? decodeFacts(raw) : null;
@@ -480,6 +589,7 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   const paths = yield* files;
   const path = yield* Path.Path;
   const store = yield* readStore();
+  const model = runModel(store);
   const pending = store.extraction;
   const windowValid = pending && validWindow(pending.start, pending.end);
   const saved = windowValid
@@ -490,44 +600,66 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
     saved?._tag === "Some" &&
     saved.value.start === pending.start &&
     saved.value.end === pending.end &&
-    fingerprint(saved.value) === pending.snapshotId
+    (fingerprint(saved.value) === pending.snapshotId ||
+      (pending.excludedChatIds === undefined &&
+        fingerprint(legacyFacts(saved.value)) === pending.snapshotId))
       ? saved.value
       : null;
   const trustedWindow =
-    pending && windowValid && pending.proof === sealExtraction(pending).proof ? pending : undefined;
+    pending &&
+    windowValid &&
+    (pending.goals === undefined) === (pending.excludedChatIds === undefined) &&
+    pending.proof === sealExtraction(pending).proof
+      ? pending
+      : undefined;
+  const savedScope = trustedWindow?.excludedChatIds ?? []; // Legacy progress counted every message.
+  const refetchScope = trustedWindow?.gaps.length === 0 ? savedScope : [];
   let facts: Facts;
   if (matching) {
     facts = matching;
   } else {
     if (pending) {
-      // If the snapshot vanished, keep a verified fetch window even if fetching it fails this time.
-      const reset = trustedWindow && restartExtraction(trustedWindow, []);
+      if (!windowValid)
+        return yield* new VibeBossError({ detail: "无法确认中断前的取数时间范围，已保留进度" });
+      // Keep the original bounds and conservative scope if the fetch fails or the process exits.
+      const scope =
+        trustedWindow?.goals === undefined
+          ? undefined
+          : { goals: trustedWindow.goals, excludedChatIds: refetchScope };
+      const reset = restartExtraction(pending, [], scope);
       yield* modifyStore((latest) => ({ ...latest, extraction: reset }));
     }
     const now = new Date();
     facts = yield* fetchFacts(
       paths.work,
-      trustedWindow?.start ?? localIso(windowStart(now, store.lastSuccessAt)),
-      trustedWindow?.end ?? localIso(now),
+      pending?.start ?? localIso(windowStart(now, store.lastSuccessAt)),
+      pending?.end ?? localIso(now),
+      model,
     );
   }
-  const humans = humanMessages(facts).toSorted((a, b) => a.at.localeCompare(b.at));
+  const goals = trustedWindow?.goals ?? (yield* readGoals());
+  // A new decision during recovery could remove messages the previous run was still due to process.
+  let excludedChatIds = savedScope;
+  if (!pending) excludedChatIds = yield* prepareGroups(facts, goals, paths.work, model, true);
+  else if (!matching) excludedChatIds = facts.gaps.length ? [] : refetchScope;
+  const humans = humanMessages(Groups.filterFacts(facts, excludedChatIds)).toSorted((a, b) =>
+    a.at.localeCompare(b.at),
+  );
+  const anchor = { start: facts.start!, end: facts.end!, snapshotId: fingerprint(facts) };
   let progress: Extraction;
   if (
     matching &&
     trustedWindow &&
     validPosition(trustedWindow.next, trustedWindow.step, humans.length)
   ) {
-    progress = trustedWindow;
+    progress =
+      trustedWindow.excludedChatIds === undefined
+        ? sealExtraction({ ...trustedWindow, ...anchor, goals, excludedChatIds })
+        : trustedWindow;
   } else {
-    progress = restartExtraction(
-      {
-        start: facts.start!,
-        end: facts.end!,
-        snapshotId: matching && pending ? pending.snapshotId : fingerprint(facts),
-      },
-      gapLabels(facts),
-    );
+    progress = restartExtraction(anchor, gapLabels(facts), { goals, excludedChatIds });
+  }
+  if (progress !== pending) {
     const initial = progress;
     yield* modifyStore((latest) => ({ ...latest, extraction: initial }));
   }
@@ -535,12 +667,12 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   while (progress.next < humans.length) {
     const snapshot = yield* readStore();
     const candidates = followupCandidates(snapshot.todos, clock.getTime(), Date.now());
-    const goals = yield* readGoals();
     const step = progress.step + 1;
     running = { phase: "judging", startedAt: running?.startedAt ?? nowIso(), step };
     const judged = yield* Doubao.askBatch({
       dir: paths.work,
       stage: "judge",
+      model,
       messages: humans,
       next: progress.next,
       step,

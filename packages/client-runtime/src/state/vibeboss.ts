@@ -190,6 +190,20 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       tag: WS_METHODS.vibebossTodayGetState,
       staleTimeMs: 0,
     }),
+    todayModels: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today-models",
+      tag: WS_METHODS.vibebossTodayListModels,
+      staleTimeMs: 0,
+    }),
+    setTodayModel: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-set-model",
+      tag: WS_METHODS.vibebossTodaySetModel,
+    }),
+    todayGroupReading: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today-group-reading",
+      tag: WS_METHODS.vibebossTodayGetGroupReading,
+      staleTimeMs: 0,
+    }),
     updateToday: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:today-update",
       tag: WS_METHODS.vibebossTodayUpdate,

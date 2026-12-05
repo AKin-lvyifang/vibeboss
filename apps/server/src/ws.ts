@@ -2982,6 +2982,12 @@ export const layerWsRpc = (
               return yield* VibeBossPersonalMemory.start(input.mode, "user", deps);
             }),
           ),
+        [WS_METHODS.vibebossTodayListModels]: () =>
+          Effect.promise(() => VibeBossLarkAgent.listModels()),
+        [WS_METHODS.vibebossTodaySetModel]: (input) =>
+          withVibeBossServices(VibeBossToday.setModel(input.model)),
+        [WS_METHODS.vibebossTodayGetGroupReading]: () =>
+          withVibeBossServices(VibeBossToday.getGroupReading()),
         [WS_METHODS.vibebossTodayGetState]: () =>
           withVibeBossServices(
             VibeBossToday.touch().pipe(Effect.andThen(VibeBossToday.getState())),

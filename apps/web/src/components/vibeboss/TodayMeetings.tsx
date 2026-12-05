@@ -83,8 +83,8 @@ export function TodayMeetings(props: {
   };
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="scrollbar-gutter-both min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
           <div className="flex items-center gap-1">
             <Button

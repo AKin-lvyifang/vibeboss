@@ -5,6 +5,7 @@ import type {
   VibeBossTodayTodo,
   VibeBossTodayTodoPatch,
 } from "@t3tools/contracts";
+import { todayStamp } from "./todayTime";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -32,6 +33,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ExtractScheduleButton, ExtractSchedulePanel } from "./TodayExtractSchedule";
 import { TodayGoals } from "./TodayGoals";
+import { GroupReadingButton, GroupReadingPanel } from "./TodayGroups";
 import { TodayInsight, useInsightSeen } from "./TodayInsight";
 import { TodayLoginDialog } from "./TodayLoginDialog";
 import { TodayMacAccess } from "./TodayMacAccess";
@@ -40,6 +42,8 @@ import { TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
 import { currentFocus, dueLabel, isoDate, rolledOver, weekStart, weekView } from "./todayWeek";
 
 const POLL_MS = 3000;
+// The tab panes carry min-w-0 down to their scroll areas: without it a flex child keeps its
+// toolbar's full width and pushes the fixed-width side panel past the window edge.
 
 export function TodayPage() {
   const gt = useGT();
@@ -50,7 +54,8 @@ export function TodayPage() {
   const state = query.data;
   const { refresh } = query;
   const running = state?.running ?? null;
-  const [goalsOpen, setGoalsOpen] = useState(false);
+  // The page-wide side panels; a tab's own panels (schedule, to-do detail) hide while one is open.
+  const [side, setSide] = useState<"goals" | "goalsFromGroups" | "groups" | null>(null);
   const [tab, setTab] = useState<"meetings" | "todos" | "insight">("meetings");
   const [now] = useState(() => new Date());
   const openTodos = state?.todos.filter((todo) => !todo.done && todo.tier !== "lo").length ?? 0;
@@ -110,7 +115,11 @@ export function TodayPage() {
             </Toggle>
           </ToggleGroup>
           <span className="flex-1" />
-          <Button size="sm" variant="outline" onClick={() => setGoalsOpen(!goalsOpen)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setSide(side === "goals" || side === "goalsFromGroups" ? null : "goals")}
+          >
             <TargetIcon />
             <T>Goals & principles</T>
           </Button>
@@ -135,21 +144,22 @@ export function TodayPage() {
             )}
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1">
             {tab === "meetings" ? (
               <TodayMeetings
                 environmentId={environmentId}
                 now={now}
-                detailHidden={goalsOpen}
-                onDetailOpen={() => setGoalsOpen(false)}
+                detailHidden={side !== null}
+                onDetailOpen={() => setSide(null)}
               />
             ) : tab === "insight" ? (
               <TodayInsight
                 environmentId={environmentId}
                 state={state}
                 refreshState={refresh}
-                detailHidden={goalsOpen}
-                onDetailOpen={() => setGoalsOpen(false)}
+                detailHidden={side !== null}
+                onDetailOpen={() => setSide(null)}
+                onOpenGroups={() => setSide(side === "groups" ? null : "groups")}
                 onLogin={() => void openLogin()}
                 onOpenMeetings={() => setTab("meetings")}
                 onSeen={markSeen}
@@ -159,18 +169,27 @@ export function TodayPage() {
                 environmentId={environmentId}
                 state={state}
                 refresh={refresh}
-                detailHidden={goalsOpen}
-                onDetailOpen={() => setGoalsOpen(false)}
-                onOpenGoals={() => setGoalsOpen(true)}
+                detailHidden={side !== null}
+                onDetailOpen={() => setSide(null)}
+                onOpenGoals={() => setSide("goals")}
+                onOpenGroups={() => setSide(side === "groups" ? null : "groups")}
                 onLogin={() => void openLogin()}
               />
             )}
-            {goalsOpen ? (
+            {side === "goals" || side === "goalsFromGroups" ? (
               <TodayGoals
                 environmentId={environmentId}
                 state={state}
-                onClose={() => setGoalsOpen(false)}
+                onClose={() => setSide(null)}
                 onSaved={refresh}
+                onBack={side === "goalsFromGroups" ? () => setSide("groups") : undefined}
+              />
+            ) : side === "groups" ? (
+              <GroupReadingPanel
+                environmentId={environmentId}
+                state={state}
+                onOpenGoals={() => setSide("goalsFromGroups")}
+                onClose={() => setSide(null)}
               />
             ) : null}
           </div>
@@ -194,6 +213,7 @@ function TodayBody(props: {
   readonly state: VibeBossTodayState;
   readonly refresh: () => void;
   readonly onOpenGoals: () => void;
+  readonly onOpenGroups: () => void;
   readonly detailHidden: boolean;
   readonly onDetailOpen: () => void;
   readonly onLogin: () => void;
@@ -269,8 +289,8 @@ function TodayBody(props: {
   );
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="scrollbar-gutter-both min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
           {focus !== "" ? (
             <button
@@ -287,7 +307,7 @@ function TodayBody(props: {
               <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
             </button>
           ) : null}
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
             <Button
               size="icon-sm"
               variant="ghost"
@@ -296,7 +316,7 @@ function TodayBody(props: {
             >
               <ChevronLeftIcon />
             </Button>
-            <span className="font-medium text-sm">
+            <span className="shrink-0 whitespace-nowrap font-medium text-sm">
               {week === 0
                 ? gt`This week`
                 : week === -1
@@ -305,7 +325,9 @@ function TodayBody(props: {
                     ? gt`Next week`
                     : ""}
             </span>
-            <span className="ml-2 text-muted-foreground text-sm tabular-nums">{range}</span>
+            <span className="ml-2 shrink-0 whitespace-nowrap text-muted-foreground text-sm tabular-nums">
+              {range}
+            </span>
             <Button
               size="icon-sm"
               variant="ghost"
@@ -314,17 +336,24 @@ function TodayBody(props: {
             >
               <ChevronRightIcon />
             </Button>
-            <span className="flex-1" />
-            <ExtractStatus
-              state={state}
-              onExtract={() => void runExtract()}
-              onSchedule={() => {
-                props.onDetailOpen();
-                setSelectedId(null);
-                setScheduleOpen(!scheduleOpen || props.detailHidden);
-              }}
-              onLogin={props.onLogin}
-            />
+            {/* Takes the rest of the row; drops to its own line when under 18rem is left. */}
+            <div className="flex min-w-72 flex-1 basis-0 justify-end">
+              <ExtractStatus
+                state={state}
+                onExtract={() => void runExtract()}
+                onSchedule={() => {
+                  props.onDetailOpen();
+                  setSelectedId(null);
+                  setScheduleOpen(!scheduleOpen || props.detailHidden);
+                }}
+                onGroups={() => {
+                  setSelectedId(null);
+                  setScheduleOpen(false);
+                  props.onOpenGroups();
+                }}
+                onLogin={props.onLogin}
+              />
+            </div>
           </div>
           {state.reminders === "denied" ? (
             <TodayMacAccess
@@ -395,7 +424,7 @@ function TodayBody(props: {
       {scheduleOpen && !props.detailHidden ? (
         <ExtractSchedulePanel
           environmentId={environmentId}
-          schedule={state.schedule}
+          state={state}
           onSaved={refresh}
           onClose={() => setScheduleOpen(false)}
         />
@@ -419,6 +448,7 @@ function ExtractStatus(props: {
   readonly state: VibeBossTodayState;
   readonly onExtract: () => void;
   readonly onSchedule: () => void;
+  readonly onGroups: () => void;
   readonly onLogin: () => void;
 }) {
   const gt = useGT();
@@ -454,22 +484,29 @@ function ExtractStatus(props: {
           ? gt`Processed ${{ count: last.messages }} messages before stopping: ${{ reason: last.error }}`
           : last.error
         : (() => {
-            const time = new Date(last.at).toLocaleString(undefined, {
-              month: "numeric",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            });
+            const time = todayStamp(last.at);
             const updated = last.updated ?? 0;
+            const read = last.messages;
             return updated > 0
-              ? gt`${{ count: last.added }} new · ${{ updated }} updated · ${{ time }}`
-              : gt`${{ count: last.added }} new · ${{ time }}`;
+              ? gt`${{ count: last.added }} new · ${{ updated }} updated · read ${{ read }} · ${{ time }}`
+              : gt`${{ count: last.added }} new · read ${{ read }} · ${{ time }}`;
           })();
   return (
-    <span className="flex items-center gap-2">
-      <ExtractScheduleButton schedule={state.schedule} onClick={props.onSchedule} />
+    <span className="flex min-w-0 items-center gap-2">
+      <ExtractScheduleButton
+        schedule={state.schedule}
+        model={state.model}
+        onClick={props.onSchedule}
+      />
+      <GroupReadingButton summary={state.groupSummary} onClick={props.onGroups} />
       {lastText !== null ? (
-        <span className={cn("text-xs", last?.error ? "text-destructive" : "text-muted-foreground")}>
+        <span
+          className={cn(
+            // Gives way first when the toolbar is tight; the buttons stay clickable.
+            "min-w-0 shrink-[1000] truncate text-xs",
+            last?.error ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
           {lastText}
         </span>
       ) : null}

@@ -8,7 +8,28 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import type { VibeBossTodayLogin } from "@t3tools/contracts";
+import { VibeBossTodayModels, type VibeBossTodayLogin } from "@t3tools/contracts";
+
+import * as Schema from "effect/Schema";
+
+const decodeModels = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      is_error: Schema.optional(Schema.Boolean),
+      result: VibeBossTodayModels,
+    }),
+  ),
+);
+export async function listModels() {
+  return availableModels(await run(["model", "list", "--json"], { timeoutMs: 15_000 }));
+}
+
+export function availableModels(result: RunResult) {
+  const reply = decodeModels(result.stdout);
+  if (result.code !== 0 || result.timedOut || reply._tag === "None" || reply.value.is_error)
+    return { models: [] };
+  return { models: reply.value.result.models.filter((model) => model.id !== "9") };
+}
 
 const BINARY = NodePath.join(
   NodeOS.homedir(),
@@ -102,7 +123,13 @@ export function parseRun(run: RunResult, timeoutMessage: string) {
       : result && typeof result === "object" && "content" in result
         ? String(result.content ?? "")
         : "";
-  return { text, error, tooLong: !run.timedOut && code === "message_too_long" };
+  const modelRejected =
+    !run.timedOut &&
+    code === "invalid_arguments" &&
+    /未找到模型|模型不存在|不支持此模型|模型不可用|unknown model|model not found|unsupported model/i.test(
+      first || "",
+    );
+  return { text, error, modelRejected, tooLong: !run.timedOut && code === "message_too_long" };
 }
 
 let status: { at: number; signedIn: boolean } | null = null;

@@ -1,4 +1,8 @@
-import type { EnvironmentId, VibeBossTodayExtractSchedule } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  VibeBossTodayExtractSchedule,
+  VibeBossTodayState,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { AlarmClockIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 
@@ -9,37 +13,41 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { TodayModelRow, useTodayModelName } from "./TodayModel";
 
 const SUGGESTED_TIMES = ["14:00", "18:00", "11:00", "16:00", "20:00", "09:00"];
 
 export function ExtractScheduleButton(props: {
   readonly schedule: VibeBossTodayExtractSchedule;
+  readonly model: VibeBossTodayState["model"];
   readonly onClick: () => void;
 }) {
   const gt = useGT();
   const { schedule } = props;
+  const model = useTodayModelName(props.model);
   const time = schedule.times.toSorted().join(" · ");
+  const when = !schedule.enabled
+    ? gt`Paused`
+    : schedule.days === "workdays"
+      ? gt`Workdays ${{ time }}`
+      : gt`Every day ${{ time }}`;
   return (
-    <Button size="sm" variant="ghost-muted" onClick={props.onClick}>
+    <Button size="sm" variant="ghost-muted" className="min-w-0 shrink" onClick={props.onClick}>
       <AlarmClockIcon />
-      {!schedule.enabled
-        ? gt`Paused`
-        : schedule.days === "workdays"
-          ? gt`Workdays ${{ time }}`
-          : gt`Every day ${{ time }}`}
+      <span className="truncate">{gt`${{ when }} · ${{ model }}`}</span>
     </Button>
   );
 }
 
 export function ExtractSchedulePanel(props: {
   readonly environmentId: EnvironmentId;
-  readonly schedule: VibeBossTodayExtractSchedule;
+  readonly state: VibeBossTodayState;
   readonly onSaved: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const save = useAtomCommand(vibeBossEnvironment.setTodayExtractSchedule);
-  const { schedule } = props;
+  const schedule = props.state.schedule;
   const change = async (next: Partial<VibeBossTodayExtractSchedule>) => {
     await save({ environmentId: props.environmentId, input: { ...schedule, ...next } });
     props.onSaved();
@@ -50,7 +58,7 @@ export function ExtractSchedulePanel(props: {
   return (
     <aside className="flex w-[340px] shrink-0 flex-col border-l bg-background">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Extraction schedule`}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Extraction settings`}</h2>
         <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </Button>
@@ -130,6 +138,11 @@ export function ExtractSchedulePanel(props: {
             </Toggle>
           </ToggleGroup>
         </div>
+        <TodayModelRow
+          environmentId={props.environmentId}
+          state={props.state}
+          onSaved={props.onSaved}
+        />
       </div>
     </aside>
   );

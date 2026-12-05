@@ -20,6 +20,7 @@ import type * as ServerConfig from "../../config.ts";
 import type * as ServerSettings from "../../serverSettings.ts";
 import * as LarkAgent from "./LarkAgent.ts";
 import { fingerprint, validPosition, validWindow } from "./TodayCheckpoint.ts";
+import { filterFacts } from "./TodayGroups.ts";
 import * as Doubao from "./TodayDoubao.ts";
 import * as Today from "./Today.ts";
 import {
@@ -181,7 +182,10 @@ function stagedReportMatches(raw: string | null, snapshotId: string, date: strin
   );
 }
 
-const reportInput = Effect.fn("TodayInsight.reportInput")(function* (date: string) {
+const reportInput = Effect.fn("TodayInsight.reportInput")(function* (
+  date: string,
+  model: Doubao.RunModel,
+) {
   const paths = yield* Today.files;
   const now = reportClock(
     date,
@@ -194,7 +198,16 @@ const reportInput = Effect.fn("TodayInsight.reportInput")(function* (date: strin
     new Date(Math.min(windowStart(now, since).getTime(), now.getTime() - DAY_MS)),
   );
   const end = localIso(now);
-  const facts = yield* Today.fetchFacts(paths.insightWork, start, end);
+  const raw = yield* Today.fetchFacts(paths.insightWork, start, end, model);
+  const goals = yield* Today.goalsText();
+  const excluded = yield* Today.prepareGroups(
+    raw,
+    goals,
+    paths.insightWork,
+    model,
+    date === localDate(new Date()),
+  );
+  const facts = filterFacts(raw, excluded);
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const calendar = yield* Today.meetings(
     dayStart.toISOString(),
@@ -204,7 +217,7 @@ const reportInput = Effect.fn("TodayInsight.reportInput")(function* (date: strin
     start,
     end,
     facts,
-    goals: yield* Today.goalsText(),
+    goals,
     todos: (yield* Today.readStore()).todos,
     meetings: calendar.meetings,
   };
@@ -248,7 +261,8 @@ export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
   }
   if (saved && stagedReportMatches(rawProgress, saved.snapshotId, date, saved.input.end))
     return yield* publishSelection(progressFile, reportFile);
-  const input = saved?.input ?? (yield* reportInput(date));
+  const model = Today.runModel(yield* Today.readStore());
+  const input = saved?.input ?? (yield* reportInput(date, model));
   const now = new Date(input.end);
   const computed = compute({ todos: input.todos, meetings: input.meetings, now });
   const messages = humanMessages(input.facts).toSorted((a, b) => a.at.localeCompare(b.at));
@@ -277,7 +291,7 @@ export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
   if (!saved) {
     const direct = prompt(messages);
     if (direct.length <= limit) {
-      const result = yield* Doubao.ask(paths.insightWork, "write", direct);
+      const result = yield* Doubao.ask(paths.insightWork, "write", direct, undefined, model);
       if (result.error === null) reply = result.text;
       else if (!result.tooLong || !messages.length)
         return yield* new VibeBossError({ detail: result.error });
@@ -310,6 +324,7 @@ export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
       const judged = yield* Doubao.askBatch({
         dir: paths.insightWork,
         stage: "pick",
+        model,
         messages,
         next: selection.next,
         step,
@@ -334,7 +349,13 @@ export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
     let count = fittingCount(picked.length, (n) => prompt(latest(n), notes).length <= limit);
     while (true) {
       reportRows = latest(count);
-      const result = yield* Doubao.ask(paths.insightWork, "write", prompt(reportRows, notes));
+      const result = yield* Doubao.ask(
+        paths.insightWork,
+        "write",
+        prompt(reportRows, notes),
+        undefined,
+        model,
+      );
       if (result.error === null) {
         reply = result.text;
         break;

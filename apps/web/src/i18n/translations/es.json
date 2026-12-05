@@ -22483,7 +22483,6 @@
   "3ac8ed47fe50bd34": "Title",
   "c5e59155769870aa": ["Workdays ", ["time"]],
   "e55cac18cd8ee3d7": ["Every day ", ["time"]],
-  "d807066ae748ca57": "Extraction schedule",
   "d4a6f90d893371b1": "Remove time",
   "ccd1176d1d1ca762": "Repeat",
   "d149a8c61d161c2c": "Extract automatically",
@@ -22528,7 +22527,6 @@
     ["open"],
     " left."
   ],
-  "52e452daee895624": "Schedule",
   "14b2fc8d1e691b8e": [
     "Doubao Work · written at ",
     {
@@ -22630,8 +22628,6 @@
   "b1adbbc8fcdfd388": "Nothing to do",
   "60d164c9bfad578a": "Sorting out to-dos",
   "4f37836176d125ae": ["Processed ", ["count"], " messages before stopping: ", ["reason"]],
-  "12c2d6a58a961747": [["count"], " new · ", ["updated"], " updated · ", ["time"]],
-  "94871aefeb9c5e66": [["count"], " new · ", ["time"]],
   "a8f99e0913dc2955": "Mark not done",
   "a881f20ee1d07f09": "Mark done",
   "7157ea04938aeb1d": "New updates",
@@ -23294,5 +23290,40 @@
         "other": [["count"], " más esperan fuera de este filtro."]
       }
     ]
-  ]
+  ],
+  "2754aa4f7edd3b5b": [["when"], " · ", ["model"]],
+  "cfb393529caf26a6": "Extraction settings",
+  "1aa771d52a19b568": "Back to groups",
+  "6eb2c042fe08f0d5": "Which groups to read",
+  "f816783218bbe9c0": ["Groups: ", ["read"], " read · ", ["skipped"], " skipped"],
+  "e80fa29579315173": [["count"], " this round"],
+  "da10074d1bbdba2b": "Judged by goals and principles",
+  "500532733a5e76e9": ["Judged by goals and principles · ", ["time"]],
+  "4083462c01236e14": "Edit",
+  "950e0dd7ba20daf6": "Direct messages and @mentions",
+  "9d0220e12dea4d45": ["Skipped · ", ["count"], " groups"],
+  "7a6dda7012a11715": ["Reading · ", ["count"], " groups"],
+  "ecb2e3488efa88de": "Not judged yet, read for now",
+  "0760246928948dae": [
+    ["count"],
+    " more pinned groups not judged yet; they will be when they get messages."
+  ],
+  "37b35a7face76f3d": "No current focus written yet, so every pinned group is read.",
+  "b0395b6a46186f34": "Write your focus",
+  "dbd2b0d8a35ca154": "After the next extraction, the groups read will be listed here.",
+  "45da826a1c27154a": "Always read",
+  "1628e915385fbbc2": "Insight settings",
+  "f4d590506700046c": "Auto",
+  "28dabf92e1a40637": [["name"], " is no longer available, so it's back to Auto."],
+  "c45deef8d2d53bf1": "Shared by to-dos and insights",
+  "5780138b11138c99": [
+    ["count"],
+    " new · ",
+    ["updated"],
+    " updated · read ",
+    ["read"],
+    " · ",
+    ["time"]
+  ],
+  "963b61db71a9bc77": [["count"], " new · read ", ["read"], " · ", ["time"]]
 }

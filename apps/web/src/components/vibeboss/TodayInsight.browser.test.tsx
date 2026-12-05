@@ -34,6 +34,10 @@ it("opens yesterday's unfinished first report and resumes its own date", async (
     <TodayInsight
       environmentId={environmentId}
       state={{
+        model: null,
+        modelFallback: null,
+        hasCustomGoals: false,
+        groupSummary: null,
         todos: [],
         projects: [],
         goals: "",
@@ -48,6 +52,7 @@ it("opens yesterday's unfinished first report and resumes its own date", async (
       refreshState={vi.fn()}
       detailHidden={false}
       onDetailOpen={vi.fn()}
+      onOpenGroups={vi.fn()}
       onLogin={vi.fn()}
       onOpenMeetings={vi.fn()}
       onSeen={vi.fn()}
@@ -55,6 +60,9 @@ it("opens yesterday's unfinished first report and resumes its own date", async (
     { locale: "zh" },
   );
   await screen.getByText(date.slice(5), { exact: true }).click();
+  // The shared model and group entries stay on a past day too.
+  await expect.element(screen.getByRole("button", { name: "每天 09:00 · 自动" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "读哪些群" })).toBeVisible();
   await screen.getByRole("button", { name: "现在生成" }).click();
   expect(generate).toHaveBeenCalledWith({ environmentId, input: { date } });
 });

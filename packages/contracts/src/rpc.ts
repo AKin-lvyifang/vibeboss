@@ -68,6 +68,9 @@ import {
   VibeBossTodayMeetingsInput,
   VibeBossTodayArchive,
   VibeBossTodayArchiveInput,
+  VibeBossTodayModels,
+  VibeBossTodaySetModelInput,
+  VibeBossTodayGroupReading,
   VibeBossTodayExtractSchedule,
   VibeBossTodayInsightSchedule,
   VibeBossTodayInsights,
@@ -645,6 +648,9 @@ export const WS_METHODS = {
   vibebossMemoryTidy: "vibeboss.memory.tidy",
   vibebossPersonalMemoryGetState: "vibeboss.personalMemory.getState",
   vibebossPersonalMemoryRun: "vibeboss.personalMemory.run",
+  vibebossTodayListModels: "vibeboss.today.listModels",
+  vibebossTodaySetModel: "vibeboss.today.setModel",
+  vibebossTodayGetGroupReading: "vibeboss.today.getGroupReading",
   vibebossTodayGetState: "vibeboss.today.getState",
   vibebossTodayUpdate: "vibeboss.today.update",
   vibebossTodaySaveGoals: "vibeboss.today.saveGoals",
@@ -2251,6 +2257,21 @@ const WsVibeBossPersonalMemoryRunRpc = Rpc.make(WS_METHODS.vibebossPersonalMemor
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 const todayError = Schema.Union([VibeBossError, EnvironmentAuthorizationError]);
+const WsVibeBossTodayListModelsRpc = Rpc.make(WS_METHODS.vibebossTodayListModels, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayModels,
+  error: todayError,
+});
+const WsVibeBossTodaySetModelRpc = Rpc.make(WS_METHODS.vibebossTodaySetModel, {
+  payload: VibeBossTodaySetModelInput,
+  success: VibeBossTodayState,
+  error: todayError,
+});
+const WsVibeBossTodayGetGroupReadingRpc = Rpc.make(WS_METHODS.vibebossTodayGetGroupReading, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayGroupReading,
+  error: todayError,
+});
 const WsVibeBossTodayGetStateRpc = Rpc.make(WS_METHODS.vibebossTodayGetState, {
   payload: Schema.Struct({}),
   success: VibeBossTodayState,
@@ -3293,6 +3314,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossMemoryTidyRpc,
   WsVibeBossPersonalMemoryGetStateRpc,
   WsVibeBossPersonalMemoryRunRpc,
+  WsVibeBossTodayListModelsRpc,
+  WsVibeBossTodaySetModelRpc,
+  WsVibeBossTodayGetGroupReadingRpc,
   WsVibeBossTodayGetStateRpc,
   WsVibeBossTodayUpdateRpc,
   WsVibeBossTodaySaveGoalsRpc,
