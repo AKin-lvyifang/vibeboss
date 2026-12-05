@@ -25,6 +25,8 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as LarkAgent from "./LarkAgent.ts";
+import { fingerprint, validPosition, validWindow } from "./TodayCheckpoint.ts";
+import * as Doubao from "./TodayDoubao.ts";
 import * as MacCalendar from "./MacCalendar.ts";
 import { syncReminders, toMeetings } from "./TodayMac.ts";
 import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
@@ -36,8 +38,7 @@ import {
   extractSlot,
   applyTodoDrafts,
   followupCandidates,
-  type Draft,
-  type Facts,
+  Facts,
   gapLabels,
   humanMessages,
   judgePrompt,
@@ -49,8 +50,6 @@ import {
   windowStart,
 } from "./TodayLogic.ts";
 
-const FETCH_TIMEOUT_MS = 8 * 60_000;
-const JUDGE_TIMEOUT_MS = 8 * 60_000;
 const CORRECTIONS_KEPT = 20;
 const DONE_KEPT_DAYS = 30;
 
@@ -64,6 +63,46 @@ const DEFAULT_GOALS = `## 现在的重点
 阻塞别人的事优先，哪怕不大。只抄送我的会和群消息，看纪要就行。团建、接龙这类行政事务不用做。
 `;
 
+const ExtractionAnchor = Schema.Struct({
+  start: Schema.String,
+  end: Schema.String,
+  snapshotId: Schema.String,
+});
+const Extraction = Schema.Struct({
+  ...ExtractionAnchor.fields,
+  next: Schema.Number,
+  step: Schema.Number,
+  added: Schema.Number,
+  updated: Schema.Number,
+  gaps: Schema.Array(Schema.String),
+  proof: Schema.String,
+});
+type Extraction = typeof Extraction.Type;
+
+function sealExtraction(progress: Omit<Extraction, "proof">): Extraction {
+  const { start, end, snapshotId, next, step, added, updated, gaps } = progress;
+  return {
+    ...progress,
+    proof: fingerprint(snapshotId, start, end, next, step, added, updated, gaps),
+  };
+}
+
+function restartExtraction(
+  anchor: typeof ExtractionAnchor.Type,
+  gaps: readonly string[],
+): Extraction {
+  return sealExtraction({
+    start: anchor.start,
+    end: anchor.end,
+    snapshotId: anchor.snapshotId,
+    next: 0,
+    step: 0,
+    added: 0,
+    updated: 0,
+    gaps,
+  });
+}
+
 const Store = Schema.Struct({
   todos: Schema.Array(VibeBossTodayTodo),
   projects: Schema.Array(Schema.String),
@@ -74,6 +113,7 @@ const Store = Schema.Struct({
   ),
   lastRun: Schema.NullOr(VibeBossTodayLastRun),
   lastSuccessAt: Schema.NullOr(Schema.String),
+  extraction: Schema.optional(Extraction),
   goalsUpdatedAt: Schema.NullOr(Schema.String),
   goalsUpdatedBy: Schema.NullOr(Schema.String),
   /** Meeting title → tier the user picked; recurring meetings keep it. */
@@ -92,13 +132,22 @@ const Store = Schema.Struct({
   insightError: Schema.optional(Schema.NullOr(Schema.String)),
 });
 type Store = typeof Store.Type;
-const decodeStore = Schema.decodeUnknownOption(Schema.fromJsonString(Store));
+const decodeStore = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      ...Store.fields,
+      extraction: Schema.optional(Schema.Unknown),
+    }),
+  ),
+);
+const decodeAnchor = Schema.decodeUnknownOption(ExtractionAnchor);
+const decodeExtraction = Schema.decodeUnknownOption(Extraction);
 const Archive = Schema.Array(VibeBossTodayTodo);
 const decodeArchive = Schema.decodeUnknownOption(Schema.fromJsonString(Archive));
 const encodeArchive = Schema.encodeSync(Schema.fromJsonString(Archive));
 const encodeStore = Schema.encodeSync(Schema.fromJsonString(Store));
 const isVibeBossError = Schema.is(VibeBossError);
-const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeFacts = Schema.decodeUnknownOption(Schema.fromJsonString(Facts));
 
 const EMPTY: Store = {
   todos: [],
@@ -142,21 +191,51 @@ export const writeText = Effect.fn("Today.writeText")(function* (file: string, t
     .pipe(Effect.andThen(fs.writeFileString(file, text)), Effect.mapError(fail("保存待办失败")));
 });
 
+/** Only a missing file is a new store. A failed read must never authorize a replacement. */
+const readStoredText = Effect.fn("Today.readStoredText")(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs
+    .readFileString(file)
+    .pipe(
+      Effect.catch((error) =>
+        error.reason._tag === "NotFound"
+          ? Effect.succeed(null)
+          : Effect.fail(fail(`读取待办存档失败，已保留原文件 ${file}`)(error)),
+      ),
+    );
+});
+
 export const readStore = Effect.fn("Today.readStore")(function* () {
-  const raw = yield* readText((yield* files).store);
+  const file = (yield* files).store;
+  const raw = yield* readStoredText(file);
   if (raw === null) return EMPTY;
   const decoded = decodeStore(raw);
-  return decoded._tag === "Some" ? decoded.value : EMPTY;
+  if (decoded._tag === "None")
+    return yield* new VibeBossError({ detail: `待办存档格式不完整，已保留原文件 ${file}` });
+  const { extraction, ...core } = decoded.value;
+  const store: Store = core;
+  const progress = decodeExtraction(extraction);
+  if (progress._tag === "Some") return { ...store, extraction: progress.value };
+  // Keep the snapshot identity when only its cursor is broken. It may still be replayable.
+  const anchor = decodeAnchor(extraction);
+  if (anchor._tag === "Some")
+    return {
+      ...store,
+      extraction: { ...anchor.value, next: 0, step: 0, added: 0, updated: 0, gaps: [], proof: "" },
+    };
+  return store;
 });
 
 const readArchive = Effect.fn("Today.readArchive")(function* () {
-  const raw = yield* readText((yield* files).archive);
+  const raw = yield* readStoredText((yield* files).archive);
   if (raw === null) return [];
   const decoded = decodeArchive(raw);
-  return decoded._tag === "Some" ? decoded.value : [];
+  if (decoded._tag === "None")
+    return yield* new VibeBossError({ detail: "归档待办格式不完整，已保留原文件" });
+  return decoded.value;
 });
 
-const replaceJson = Effect.fn("Today.replaceJson")(function* (file: string, text: string) {
+export const replaceJson = Effect.fn("Today.replaceJson")(function* (file: string, text: string) {
   const fs = yield* FileSystem.FileSystem;
   const temporary = `${file}.${NodeCrypto.randomUUID()}.tmp`;
   yield* writeText(temporary, text).pipe(
@@ -168,12 +247,25 @@ const replaceJson = Effect.fn("Today.replaceJson")(function* (file: string, text
 /** Done to-dos past DONE_KEPT_DAYS move to the archive, written first so none are lost. */
 const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
   const { live, expired } = splitExpired(store.todos, Date.now() - DONE_KEPT_DAYS * 86_400_000);
+  const paths = yield* files;
+  let todos = store.todos;
   if (expired.length > 0) {
-    const ids = new Set(expired.map((todo) => todo.id));
-    const kept = (yield* readArchive()).filter((todo) => !ids.has(todo.id));
-    yield* replaceJson((yield* files).archive, `${encodeArchive([...kept, ...expired])}\n`);
+    const archive = yield* readArchive().pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("today archive unreadable; keeping completed to-dos in the main store", {
+          file: paths.archive,
+          detail: error.detail,
+        }).pipe(Effect.as(null)),
+      ),
+    );
+    if (archive !== null) {
+      const ids = new Set(expired.map((todo) => todo.id));
+      const kept = archive.filter((todo) => !ids.has(todo.id));
+      yield* replaceJson(paths.archive, `${encodeArchive([...kept, ...expired])}\n`);
+      todos = live;
+    }
   }
-  yield* replaceJson((yield* files).store, `${encodeStore({ ...store, todos: live })}\n`);
+  yield* replaceJson(paths.store, `${encodeStore({ ...store, todos })}\n`);
 });
 
 const storeLock = Semaphore.makeUnsafe(1);
@@ -362,104 +454,178 @@ export const fetchFacts = Effect.fn("Today.fetchFacts")(function* (
   const script = path.join(dir, "fetch.py");
   const factsFile = path.join(dir, "facts.json");
   yield* writeText(script, LARK_FETCH_SCRIPT);
-  yield* fs.remove(factsFile).pipe(Effect.ignore);
+  yield* fs
+    .remove(factsFile, { force: true })
+    .pipe(Effect.mapError(fail("无法更换本轮飞书消息快照")));
 
-  const fetch = yield* Effect.promise(() =>
-    LarkAgent.run(
-      [
-        "-C",
-        dir,
-        "-p",
-        `在当前目录运行这条命令，不要做任何别的事，运行完只回复它输出的最后一行：python3 fetch.py '${start}' '${end}'`,
-        "--output-format",
-        "json",
-      ],
-      { timeoutMs: FETCH_TIMEOUT_MS, cwd: dir },
-    ),
+  const fetch = yield* Doubao.ask(
+    dir,
+    "fetch",
+    `在当前目录运行这条命令，不要做任何别的事，运行完只回复它输出的最后一行：python3 fetch.py '${start}' '${end}'`,
   );
-  const rawFacts = yield* readText(factsFile);
-  if (rawFacts === null) {
-    const why = fetch.timedOut
-      ? "读取飞书超时"
-      : LarkAgent.replyText(fetch.stdout) || "Doubao Work 没有运行取数脚本";
-    return yield* new VibeBossError({ detail: why.slice(0, 200) });
-  }
-  return (yield* decodeJson(rawFacts).pipe(
-    Effect.mapError(fail("取到的飞书消息格式不对")),
-  )) as Facts;
+  const raw = yield* readText(factsFile);
+  const decoded = raw !== null ? decodeFacts(raw) : null;
+  if (decoded?._tag === "Some" && decoded.value.start === start && decoded.value.end === end)
+    return decoded.value;
+  return yield* new VibeBossError({
+    detail:
+      fetch.error ??
+      (raw === null
+        ? fetch.text.slice(0, 200) || "Doubao Work 没有运行取数脚本"
+        : "取到的飞书消息格式或时间范围不对"),
+  });
 });
 
 const runExtraction = Effect.fn("Today.runExtraction")(function* () {
   const paths = yield* files;
-  const store = yield* readStore().pipe(storeLock.withPermits(1));
-  const now = new Date();
-  const facts = yield* fetchFacts(
-    paths.work,
-    localIso(windowStart(now, store.lastSuccessAt)),
-    localIso(now),
-  );
-  const gaps = gapLabels(facts);
-  const humans = humanMessages(facts);
-
-  const candidates = followupCandidates(store.todos, now.getTime());
-  let drafts: readonly Draft[] = [];
-  if (humans.length > 0) {
-    running = { phase: "judging", startedAt: running?.startedAt ?? nowIso() };
-    const prompt = judgePrompt({
-      facts,
-      candidates,
-      goals: yield* readGoals(),
-      projects: store.projects,
-      projectRules: store.projectRules,
-      corrections: store.corrections,
-      today: localDate(now),
-    });
-    const judged = yield* Effect.promise(() =>
-      LarkAgent.run(["-C", paths.work, "-p", "-", "--output-format", "json"], {
-        timeoutMs: JUDGE_TIMEOUT_MS,
-        input: prompt,
-        cwd: paths.work,
-      }),
-    );
-    const parsed = parseReply(LarkAgent.replyText(judged.stdout));
-    if (parsed === null) {
-      return yield* new VibeBossError({
-        detail: judged.timedOut ? "整理待办超时" : "Doubao Work 的回复里没有待办清单",
-      });
+  const path = yield* Path.Path;
+  const store = yield* readStore();
+  const pending = store.extraction;
+  const windowValid = pending && validWindow(pending.start, pending.end);
+  const saved = windowValid
+    ? decodeFacts(yield* readText(path.join(paths.work, "facts.json")))
+    : null;
+  const matching =
+    pending &&
+    saved?._tag === "Some" &&
+    saved.value.start === pending.start &&
+    saved.value.end === pending.end &&
+    fingerprint(saved.value) === pending.snapshotId
+      ? saved.value
+      : null;
+  const trustedWindow =
+    pending && windowValid && pending.proof === sealExtraction(pending).proof ? pending : undefined;
+  let facts: Facts;
+  if (matching) {
+    facts = matching;
+  } else {
+    if (pending) {
+      // If the snapshot vanished, keep a verified fetch window even if fetching it fails this time.
+      const reset = trustedWindow && restartExtraction(trustedWindow, []);
+      yield* modifyStore((latest) => ({ ...latest, extraction: reset }));
     }
-    drafts = parsed;
+    const now = new Date();
+    facts = yield* fetchFacts(
+      paths.work,
+      trustedWindow?.start ?? localIso(windowStart(now, store.lastSuccessAt)),
+      trustedWindow?.end ?? localIso(now),
+    );
   }
-  yield* modifyStore((latest) => {
-    const result = applyTodoDrafts({
-      drafts,
-      facts,
-      candidates,
-      todos: latest.todos,
-      projectRules: latest.projectRules,
-      now: nowIso(),
-      newId: () => NodeCrypto.randomUUID(),
-    });
-    const projects = [
-      ...new Set([
-        ...latest.projects,
-        ...result.todos.slice(0, result.added).map((todo) => todo.project),
-      ]),
-    ];
-    return {
-      ...latest,
-      todos: result.todos,
-      projects,
-      lastRun: {
-        at: nowIso(),
-        added: result.added,
-        updated: result.updated,
-        messages: humans.length,
-        gaps,
-        error: null,
+  const humans = humanMessages(facts).toSorted((a, b) => a.at.localeCompare(b.at));
+  let progress: Extraction;
+  if (
+    matching &&
+    trustedWindow &&
+    validPosition(trustedWindow.next, trustedWindow.step, humans.length)
+  ) {
+    progress = trustedWindow;
+  } else {
+    progress = restartExtraction(
+      {
+        start: facts.start!,
+        end: facts.end!,
+        snapshotId: matching && pending ? pending.snapshotId : fingerprint(facts),
       },
-      lastSuccessAt: now.toISOString(),
-    };
-  });
+      gapLabels(facts),
+    );
+    const initial = progress;
+    yield* modifyStore((latest) => ({ ...latest, extraction: initial }));
+  }
+  const clock = new Date(progress.end);
+  while (progress.next < humans.length) {
+    const snapshot = yield* readStore();
+    const candidates = followupCandidates(snapshot.todos, clock.getTime(), Date.now());
+    const goals = yield* readGoals();
+    const step = progress.step + 1;
+    running = { phase: "judging", startedAt: running?.startedAt ?? nowIso(), step };
+    const judged = yield* Doubao.askBatch({
+      dir: paths.work,
+      stage: "judge",
+      messages: humans,
+      next: progress.next,
+      step,
+      prompt: (messages) =>
+        judgePrompt({
+          facts: { messages, gaps: [] },
+          candidates,
+          goals,
+          projects: snapshot.projects,
+          projectRules: snapshot.projectRules,
+          corrections: snapshot.corrections,
+          today: localDate(clock),
+        }),
+    });
+    const drafts = parseReply(judged.text);
+    if (drafts === null)
+      return yield* new VibeBossError({ detail: "Doubao Work 的回复里没有待办清单" });
+    const before = progress;
+    yield* modifyStore((latest) => {
+      const result = applyTodoDrafts({
+        drafts,
+        facts: { messages: judged.batch, gaps: [], end: before.end },
+        candidates,
+        todos: latest.todos,
+        projectRules: latest.projectRules,
+        now: nowIso(),
+        newId: () => NodeCrypto.randomUUID(),
+      });
+      const projects = [
+        ...new Set([
+          ...latest.projects,
+          ...result.todos.slice(0, result.added).map((todo) => todo.project),
+        ]),
+      ];
+      progress = sealExtraction({
+        ...before,
+        next: before.next + judged.batch.length,
+        step,
+        added: before.added + result.added,
+        updated: before.updated + result.updated,
+      });
+      return { ...latest, todos: result.todos, projects, extraction: progress };
+    });
+  }
+  const completed = progress;
+  yield* modifyStore((latest) => ({
+    ...latest,
+    extraction: undefined,
+    lastSuccessAt: new Date(completed.end).toISOString(),
+    lastRun: {
+      at: nowIso(),
+      messages: completed.next,
+      added: completed.added,
+      updated: completed.updated,
+      gaps: completed.gaps,
+      error: null,
+    },
+  }));
+});
+
+export const extract = Effect.fn("Today.extract")(function* () {
+  yield* runExtraction().pipe(
+    Effect.catchCause((cause) =>
+      Effect.gen(function* () {
+        const reason = cause.reasons.find((item) => item._tag === "Fail");
+        const detail =
+          reason?._tag === "Fail" && isVibeBossError(reason.error)
+            ? reason.error.detail
+            : "提取失败";
+        yield* modifyStore((store) => ({
+          ...store,
+          lastRun: {
+            at: nowIso(),
+            messages: store.extraction?.next ?? 0,
+            added: store.extraction?.added ?? 0,
+            updated: store.extraction?.updated ?? 0,
+            gaps: store.extraction?.gaps ?? [],
+            error: detail,
+          },
+        }));
+        yield* Effect.logWarning("today extraction failed", { detail });
+      }),
+    ),
+    Effect.ensuring(Effect.sync(() => (running = null))),
+  );
 });
 
 /** Starts an extraction in the background; fails when one is running or the agent is signed out. */
@@ -479,25 +645,7 @@ export const startExtract = Effect.fn("Today.startExtract")(function* () {
   const context = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
   >();
-  yield* runExtraction().pipe(
-    Effect.catchCause((cause) =>
-      Effect.gen(function* () {
-        const reason = cause.reasons.find((item) => item._tag === "Fail");
-        const detail =
-          reason !== undefined && reason._tag === "Fail" && isVibeBossError(reason.error)
-            ? reason.error.detail
-            : "提取失败";
-        yield* modifyStore((store) => ({
-          ...store,
-          lastRun: { at: nowIso(), added: 0, messages: 0, gaps: [], error: detail },
-        }));
-        yield* Effect.logWarning("today extraction failed", { cause });
-      }).pipe(Effect.ignore),
-    ),
-    Effect.ensuring(Effect.sync(() => (running = null))),
-    Effect.provideContext(context),
-    Effect.forkDetach,
-  );
+  yield* extract().pipe(Effect.provideContext(context), Effect.forkDetach);
   return yield* getState();
 });
 
@@ -529,7 +677,10 @@ export const extractDue = Effect.fn("Today.extractDue")(function* () {
 /** Marks Today as in use, so the daily run starts. */
 export const touch = Effect.fn("Today.touch")(function* () {
   yield* Effect.gen(function* () {
-    if ((yield* readText((yield* files).store)) === null) yield* writeStore(EMPTY);
+    const fs = yield* FileSystem.FileSystem;
+    const file = (yield* files).store;
+    if (!(yield* fs.exists(file).pipe(Effect.mapError(fail(`无法检查待办存档 ${file}`)))))
+      yield* writeStore(EMPTY);
   }).pipe(storeLock.withPermits(1));
 });
 

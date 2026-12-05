@@ -12,7 +12,16 @@ import {
   todayTodoDate,
 } from "@t3tools/contracts";
 
-import { type Facts, gapLabels, humanMessages, localDate, shortName } from "./TodayLogic.ts";
+import {
+  type Facts,
+  type FactMessage,
+  formatMessages,
+  parseReply,
+  gapLabels,
+  humanMessages,
+  localDate,
+  shortName,
+} from "./TodayLogic.ts";
 
 export const DEFAULT_INSIGHT_SCHEDULE: VibeBossTodayInsightSchedule = {
   enabled: true,
@@ -130,6 +139,7 @@ export function compute(input: {
 }
 
 export function insightPrompt(input: {
+  readonly notes?: ReadonlyMap<string, string>;
   readonly facts: Facts;
   readonly goals: string;
   readonly meetings: ReadonlyArray<VibeBossTodayMeeting>;
@@ -145,11 +155,7 @@ export function insightPrompt(input: {
   const meetings = input.meetings
     .filter((item) => !item.canceled && item.myStatus !== "declined")
     .map((item) => `${clock(item.start)}–${clock(item.end)} ${item.title}`);
-  const messages = humanMessages(input.facts).map((message) => {
-    const tags = (["pinned", "at_me", "p2p"] as const).filter((key) => message[key] === true);
-    const text = message.text.replace(/\s+/g, " ").slice(0, PROMPT_TEXT_MAX);
-    return `[${message.id}] ${message.at} 〔${message.chat}〕${message.sender}（${tags.join(",")}）：${text}`;
-  });
+  const messages = formatMessages(humanMessages(input.facts), PROMPT_TEXT_MAX, input.notes);
   const already = [
     ...computed.clashes.map((item) => `${item.start} 会议撞车：${item.titles.join("、")}`),
     ...computed.overdue.map((item) => `已过期：${item.title}（原定 ${item.since}）`),
@@ -171,8 +177,8 @@ export function insightPrompt(input: {
     "【系统已经算好的提醒，报告里会单独列出，不用重复】",
     ...(already.length > 0 ? already : ["（无）"]),
     "",
-    "【最近的飞书消息】每行：[消息编号] 时间 〔会话〕发送人（来源）：内容。私聊里发送人和会话名不同的那条是用户本人发的。",
-    ...(messages.length > 0 ? messages : ["（无）"]),
+    "【最近的飞书消息】按会话列出，每行是 [消息编号] 时间 发送人：内容。依据对话判断谁在等用户回复，身份不明确时不要猜。",
+    messages || "（无）",
     "",
     "【输出】只输出一个 JSON 代码块，不要别的文字。句子用书面语，短，具体到人和时间：",
     "```json",
@@ -180,6 +186,37 @@ export function insightPrompt(input: {
     "```",
     "focus 最多 3 条，按轻重排；replies 只挑别人明确在等用户本人回答、而且后面还没看到用户回复的，最多 4 条；risks 最多 2 条；updates 最多 4 条；advice 最多 3 条。没有就给空数组。",
   ].join("\n");
+}
+
+export function pickPrompt(messages: readonly FactMessage[], goals: string) {
+  return [
+    "从这批飞书消息中挑出和用户有关的待回复、进展和风险。不要运行任何工具。",
+    "同时挑出明确的答复或已解决的消息，备注中说明已回复；已经有人回复或已解决的不要挑成‘在等回复’。身份不明确时不要猜。",
+    goals.trim(),
+    formatMessages(messages, PROMPT_TEXT_MAX),
+    '最多 40 条。只输出 JSON 数组，每条形如 {"messageId":"原消息编号","note":"一句话说明"}。没有就输出 []。',
+  ].join("\n");
+}
+
+export function parsePicks(text: string, batch: readonly FactMessage[]) {
+  const drafts = parseReply(text);
+  if (!drafts) return null;
+  const valid = new Set(batch.map((message) => message.id));
+  const picks = new Map<string, string>();
+  for (const draft of drafts) {
+    if (
+      !draft ||
+      typeof draft !== "object" ||
+      typeof draft.messageId !== "string" ||
+      !valid.has(draft.messageId)
+    )
+      continue;
+    const note =
+      "note" in draft && typeof draft.note === "string" ? draft.note.trim().slice(0, 160) : "";
+    picks.set(draft.messageId, note);
+    if (picks.size >= 40) break;
+  }
+  return drafts.length && !picks.size ? null : [...picks].map(([id, note]) => ({ id, note }));
 }
 
 const str = (value: unknown, max = 300) =>
@@ -214,6 +251,7 @@ export function buildInsight(input: {
   readonly computed: Computed;
   readonly now: Date;
   readonly durationMs: number;
+  readonly readMessages?: number;
 }): VibeBossTodayInsight {
   const todos = new Map(input.todos.map((todo) => [todo.id, todo]));
   // The prompt numbers open to-dos T1, T2…; long ids get shortened by the model.
@@ -258,7 +296,7 @@ export function buildInsight(input: {
     generatedAt: input.now.toISOString(),
     durationMs: input.durationMs,
     read: {
-      messages: humanMessages(input.facts).length,
+      messages: input.readMessages ?? humanMessages(input.facts).length,
       todos: computed.open.length,
       meetings: input.meetings,
     },

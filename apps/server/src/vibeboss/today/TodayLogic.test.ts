@@ -7,6 +7,7 @@ import {
   doubaoProviderAdded,
   applyTodoDrafts,
   followupCandidates,
+  formatMessages,
   judgePrompt,
   acknowledgeNews,
   extractSlot,
@@ -47,6 +48,25 @@ const make = (drafts: ReadonlyArray<object>, todos: readonly VibeBossTodayTodo[]
   }).todos;
 };
 
+it("groups by chat id and marks the sender as self only with known identity", () => {
+  const base = { ...fact("a", "2026-01-02 09:00"), chat: "", p2p: true };
+  const text = formatMessages(
+    [
+      { ...base, fromSelf: true },
+      { ...base, id: "b", chatId: "different", at_me: true },
+      { ...base, id: "c", pinned: true, text: "abcdefgh" },
+    ],
+    5,
+  );
+  assert.deepStrictEqual(text.split("\n"), [
+    "〔未命名会话〕（置顶）（私聊）",
+    "[a] 01-02 09:00 余磊（本人）：text ",
+    "[c] 01-02 09:00 余磊：abcde",
+    "〔未命名会话〕（私聊）",
+    "[b] 01-02 09:00 余磊（@我）：text ",
+  ]);
+});
+
 it("copies facts from the fetch and drops drafts citing unknown messages", () => {
   const todos = make([
     {
@@ -81,6 +101,17 @@ it("never repeats a message already turned into a to-do", () => {
     ]).length,
     1,
   );
+});
+
+it("attaches new evidence to the sole owner of a cited message without an alias", () => {
+  const existing = make([{ messageId: "om_1", title: "原待办" }]);
+  const next = make(
+    [{ messageId: "om_2", relatedMessageIds: ["om_1"], title: "同一件事" }],
+    existing,
+  );
+  assert.lengthOf(next, 1);
+  assert.strictEqual(next[0]?.title, "原待办");
+  assert.lengthOf(next[0]!.messages, 2);
 });
 
 it("reads the JSON block out of a reply", () => {

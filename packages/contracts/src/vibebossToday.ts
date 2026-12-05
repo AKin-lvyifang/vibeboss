@@ -67,6 +67,7 @@ export const todayTodoDate = (todo: VibeBossTodayTodo): string => {
 /** An extraction in progress: first the agent runs the fetch, then it judges the messages. */
 export const VibeBossTodayRun = Schema.Struct({
   phase: Schema.Literals(["fetching", "judging"]),
+  step: Schema.optional(Schema.Number),
   startedAt: Schema.String,
 });
 export type VibeBossTodayRun = typeof VibeBossTodayRun.Type;
@@ -273,12 +274,15 @@ export const VibeBossTodayInsightGenerateInput = Schema.Struct({
 export const VibeBossTodayInsights = Schema.Struct({
   /** Days with a report, newest first. */
   days: Schema.Array(Schema.String),
+  /** Days with an interrupted run, including days without a published report. */
+  pendingDays: Schema.optional(Schema.Array(Schema.String)),
   /** The asked day's report, or the newest one when no day is asked. */
   report: Schema.NullOr(VibeBossTodayInsight),
   schedule: VibeBossTodayInsightSchedule,
   running: Schema.NullOr(
     Schema.Struct({
       phase: Schema.Literals(["fetching", "writing"]),
+      step: Schema.optional(Schema.Number),
       startedAt: Schema.String,
       /** The day being written; older servers left it out and only wrote today. */
       date: Schema.optional(Schema.String),

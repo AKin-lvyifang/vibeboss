@@ -64,24 +64,45 @@ export function run(
   });
 }
 
-/** The text of a `--output-format json` reply. */
-export function replyText(stdout: string): string {
-  const line = stdout
+/** The CLI can exit with its only explanation in the JSON envelope on stdout. */
+export function parseRun(run: RunResult, timeoutMessage: string) {
+  const line = run.stdout
     .trim()
     .split("\n")
     .findLast((item) => item.trim().startsWith("{"));
-  if (line === undefined) return "";
+  let envelope: {
+    result?: unknown;
+    is_error?: boolean;
+    errors?: unknown;
+    error?: { code?: unknown };
+  } = {};
   try {
-    const parsed = JSON.parse(line) as { result?: unknown };
-    const result = parsed.result;
-    if (typeof result === "string") return result;
-    if (result !== null && typeof result === "object" && "content" in result) {
-      return String((result as { content: unknown }).content ?? "");
-    }
+    envelope = JSON.parse(line ?? "{}") ?? {};
   } catch {
-    return "";
+    // Successful runs without an envelope are diagnosed by the caller's business parser.
   }
-  return "";
+  const code = typeof envelope.error?.code === "string" ? envelope.error.code : "";
+  const first = Array.isArray(envelope.errors)
+    ? envelope.errors.find((s): s is string => typeof s === "string" && s.trim() !== "")
+    : "";
+  const reason =
+    first ||
+    code ||
+    run.stderr.trim().split("\n").at(-1) ||
+    `命令退出（${run.code ?? "未知状态"}）`;
+  const error = run.timedOut
+    ? timeoutMessage
+    : envelope.is_error || first || code || run.code !== 0
+      ? `Doubao Work：${reason.slice(0, 200)}`
+      : null;
+  const result = envelope.result;
+  const text =
+    typeof result === "string"
+      ? result
+      : result && typeof result === "object" && "content" in result
+        ? String(result.content ?? "")
+        : "";
+  return { text, error, tooLong: !run.timedOut && code === "message_too_long" };
 }
 
 let status: { at: number; signedIn: boolean } | null = null;

@@ -5,6 +5,8 @@
 import {
   VibeBossError,
   VibeBossTodayInsight,
+  VibeBossTodayMeeting,
+  VibeBossTodayTodo,
   type VibeBossTodayInsightSchedule,
   type VibeBossTodayInsights,
 } from "@t3tools/contracts";
@@ -17,6 +19,8 @@ import * as Schema from "effect/Schema";
 import type * as ServerConfig from "../../config.ts";
 import type * as ServerSettings from "../../serverSettings.ts";
 import * as LarkAgent from "./LarkAgent.ts";
+import { fingerprint, validPosition, validWindow } from "./TodayCheckpoint.ts";
+import * as Doubao from "./TodayDoubao.ts";
 import * as Today from "./Today.ts";
 import {
   buildInsight,
@@ -24,13 +28,24 @@ import {
   DEFAULT_INSIGHT_SCHEDULE,
   insightPrompt,
   parseInsightReply,
+  parsePicks,
+  pickPrompt,
   scheduledAt,
 } from "./TodayInsightLogic.ts";
-import { localDate, localIso, windowStart } from "./TodayLogic.ts";
+import {
+  Facts,
+  type FactMessage,
+  fittingCount,
+  humanMessages,
+  localDate,
+  localIso,
+  windowStart,
+} from "./TodayLogic.ts";
 
-const WRITE_TIMEOUT_MS = 8 * 60_000;
 const DAY_MS = 86_400_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const canWriteDay = (date: string, today: string) =>
+  DATE.test(date) && date <= today && localDate(new Date(date + "T00:00:00")) === date;
 
 const decodeInsight = Schema.decodeUnknownOption(Schema.fromJsonString(VibeBossTodayInsight));
 const encodeInsight = Schema.encodeSync(Schema.fromJsonString(VibeBossTodayInsight));
@@ -51,6 +66,22 @@ const reportDays = Effect.fn("TodayInsight.reportDays")(function* () {
     .toReversed();
 });
 
+const pendingDays = Effect.fn("TodayInsight.pendingDays")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = (yield* Today.files).insightWork;
+  const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
+  const pending: string[] = [];
+  const today = localDate(new Date());
+  for (const date of names.filter((name) => canWriteDay(name, today))) {
+    const files = yield* fs
+      .readDirectory(path.join(dir, date))
+      .pipe(Effect.orElseSucceed((): string[] => []));
+    if (files.includes("progress.json") || files.includes("input.json")) pending.push(date);
+  }
+  return pending.toSorted().toReversed();
+});
+
 const readReport = Effect.fn("TodayInsight.readReport")(function* (date: string) {
   const path = yield* Path.Path;
   const raw = yield* Today.readText(path.join((yield* Today.files).insights, `${date}.json`));
@@ -69,6 +100,7 @@ export const insights = Effect.fn("TodayInsight.insights")(function* (date: stri
     store.insightTriedAt === undefined ? null : localDate(new Date(store.insightTriedAt));
   return {
     days,
+    pendingDays: yield* pendingDays(),
     report: day === null ? null : yield* readReport(day),
     schedule: store.insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE,
     running,
@@ -97,70 +129,244 @@ const reportClock = (date: string, schedule: VibeBossTodayInsightSchedule) => {
   return at;
 };
 
-const writeReport = Effect.fn("TodayInsight.writeReport")(function* (date: string) {
-  const startedAt = Date.now();
+const ReportInput = Schema.Struct({
+  start: Schema.String,
+  end: Schema.String,
+  facts: Facts,
+  goals: Schema.String,
+  todos: Schema.Array(VibeBossTodayTodo),
+  meetings: Schema.Array(VibeBossTodayMeeting),
+});
+const Selection = Schema.Struct({
+  next: Schema.Number,
+  step: Schema.Number,
+  picks: Schema.Array(Schema.Struct({ id: Schema.String, note: Schema.String })),
+});
+const SavedInput = Schema.Struct({ ...ReportInput.fields, snapshotId: Schema.String });
+const SavedSelection = Schema.Struct({ ...Selection.fields, proof: Schema.String });
+const StagedReport = Schema.Struct({ ...VibeBossTodayInsight.fields, proof: Schema.String });
+const encodeInput = Schema.encodeSync(Schema.fromJsonString(ReportInput));
+const encodeSavedInput = Schema.encodeSync(Schema.fromJsonString(SavedInput));
+const encodeSelection = Schema.encodeSync(Schema.fromJsonString(SavedSelection));
+const encodeStaged = Schema.encodeSync(Schema.fromJsonString(StagedReport));
+const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(SavedInput));
+const decodeSelection = Schema.decodeUnknownOption(Schema.fromJsonString(SavedSelection));
+const decodeStaged = Schema.decodeUnknownOption(Schema.fromJsonString(StagedReport));
+
+function checkedInput(raw: string | null, date: string) {
+  const decoded = decodeInput(raw);
+  if (decoded._tag === "None") return null;
+  const { snapshotId, ...input } = decoded.value;
+  return validWindow(input.start, input.end) &&
+    localDate(new Date(input.end)) === date &&
+    input.start === input.facts.start &&
+    input.end === input.facts.end &&
+    snapshotId === fingerprint(encodeInput(input))
+    ? { input, snapshotId }
+    : null;
+}
+
+function selectionProof(snapshotId: string, selection: typeof Selection.Type) {
+  return fingerprint(snapshotId, selection.next, selection.step, selection.picks);
+}
+
+function stagedReportMatches(raw: string | null, snapshotId: string, date: string, end: string) {
+  const decoded = decodeStaged(raw);
+  if (decoded._tag === "None") return false;
+  const { proof, ...report } = decoded.value;
+  return (
+    report.date === date &&
+    Date.parse(report.generatedAt) === Date.parse(end) &&
+    proof === fingerprint(snapshotId, encodeInsight(report))
+  );
+}
+
+const reportInput = Effect.fn("TodayInsight.reportInput")(function* (date: string) {
   const paths = yield* Today.files;
-  const path = yield* Path.Path;
   const now = reportClock(
     date,
     (yield* Today.readStore()).insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE,
   );
-  // Since the last report on an earlier day, never under a day: regenerating reads the same span.
-  const previous = (yield* reportDays()).find((day) => day < localDate(now));
+  const previous = (yield* reportDays()).find((day) => day < date);
   const since =
     previous === undefined ? null : ((yield* readReport(previous))?.generatedAt ?? null);
-  const start = Math.min(windowStart(now, since).getTime(), now.getTime() - DAY_MS);
-  const facts = yield* Today.fetchFacts(
-    paths.insightWork,
-    localIso(new Date(start)),
-    localIso(now),
+  const start = localIso(
+    new Date(Math.min(windowStart(now, since).getTime(), now.getTime() - DAY_MS)),
   );
+  const end = localIso(now);
+  const facts = yield* Today.fetchFacts(paths.insightWork, start, end);
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const calendar = yield* Today.meetings(
+    dayStart.toISOString(),
+    new Date(dayStart.getTime() + DAY_MS).toISOString(),
+  );
+  return {
+    start,
+    end,
+    facts,
+    goals: yield* Today.goalsText(),
+    todos: (yield* Today.readStore()).todos,
+    meetings: calendar.meetings,
+  };
+});
 
-  running = {
-    phase: "writing",
+/** Renaming the completed checkpoint publishes the report and consumes its resume marker at once. */
+const publishSelection = Effect.fn("TodayInsight.publishSelection")(function* (
+  progressFile: string,
+  reportFile: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.makeDirectory(path.dirname(reportFile), { recursive: true });
+  yield* fs.rename(progressFile, reportFile);
+  yield* fs.remove(path.dirname(progressFile), { recursive: true }).pipe(Effect.ignore);
+});
+
+export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
+  date: string,
+  budget = Doubao.PROMPT_LIMIT,
+) {
+  const startedAt = Date.now();
+  const limit = Math.min(budget, Doubao.PROMPT_LIMIT);
+  const paths = yield* Today.files;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = path.join(paths.insightWork, date);
+  const inputFile = path.join(dir, "input.json");
+  const progressFile = path.join(dir, "progress.json");
+  const reportFile = path.join(paths.insights, `${date}.json`);
+  const rawProgress = yield* Today.readText(progressFile);
+  const rawInput = yield* Today.readText(inputFile);
+  let saved = checkedInput(rawInput, date);
+  if (
+    saved &&
+    rawProgress === null &&
+    stagedReportMatches(yield* Today.readText(reportFile), saved.snapshotId, date, saved.input.end)
+  ) {
+    // Publishing consumed the marker, but the process may have exited before removing input.json.
+    saved = null;
+  }
+  if (saved && stagedReportMatches(rawProgress, saved.snapshotId, date, saved.input.end))
+    return yield* publishSelection(progressFile, reportFile);
+  const input = saved?.input ?? (yield* reportInput(date));
+  const now = new Date(input.end);
+  const computed = compute({ todos: input.todos, meetings: input.meetings, now });
+  const messages = humanMessages(input.facts).toSorted((a, b) => a.at.localeCompare(b.at));
+  const prompt = (rows: readonly FactMessage[], notes?: ReadonlyMap<string, string>) =>
+    insightPrompt({
+      facts: { messages: rows, gaps: [] },
+      goals: input.goals,
+      meetings: input.meetings,
+      computed,
+      now,
+      ...(notes ? { notes } : {}),
+    });
+  const status = {
+    phase: "writing" as const,
     startedAt: running?.startedAt ?? new Date(startedAt).toISOString(),
     date,
   };
-  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const dayEnd = new Date(dayStart.getTime() + DAY_MS);
-  const calendar = yield* Today.meetings(dayStart.toISOString(), dayEnd.toISOString());
-  const store = yield* Today.readStore();
-  const computed = compute({ todos: store.todos, meetings: calendar.meetings, now });
-  const goals = yield* Today.goalsText();
-  const reply = yield* Effect.promise(() =>
-    LarkAgent.run(["-C", paths.insightWork, "-p", "-", "--output-format", "json"], {
-      timeoutMs: WRITE_TIMEOUT_MS,
-      input: insightPrompt({
-        facts,
-        goals,
-        meetings: calendar.meetings,
-        computed,
-        now,
-      }),
-      cwd: paths.insightWork,
-    }),
-  );
-  const replyText = LarkAgent.replyText(reply.stdout);
-  yield* Today.writeText(path.join(paths.insightWork, "reply.txt"), replyText);
-  const parsed = parseInsightReply(replyText);
-  if (parsed === null) {
+  running = status;
+  if (prompt([]).length > limit)
     return yield* new VibeBossError({
-      detail: reply.timedOut ? "写报告超时" : "Doubao Work 的回复里没有报告",
+      detail: "去掉飞书消息后，目标、待办和会议仍超过单次写报告上限",
     });
+  let selectionSnapshotId: string | null = null;
+  let reportRows = messages;
+  let reply: string | null = null;
+  if (!saved) {
+    const direct = prompt(messages);
+    if (direct.length <= limit) {
+      const result = yield* Doubao.ask(paths.insightWork, "write", direct);
+      if (result.error === null) reply = result.text;
+      else if (!result.tooLong || !messages.length)
+        return yield* new VibeBossError({ detail: result.error });
+    }
   }
+  if (reply === null) {
+    const snapshotId = saved?.snapshotId ?? fingerprint(encodeInput(input));
+    selectionSnapshotId = snapshotId;
+    if (!saved) yield* Today.replaceJson(inputFile, encodeSavedInput({ ...input, snapshotId }));
+    const progress = decodeSelection(rawProgress);
+    let selection: typeof Selection.Type = { next: 0, step: 0, picks: [] };
+    const save = (position: typeof Selection.Type) =>
+      Today.replaceJson(
+        progressFile,
+        encodeSelection({ ...position, proof: selectionProof(snapshotId, position) }),
+      );
+    if (
+      saved &&
+      progress._tag === "Some" &&
+      validPosition(progress.value.next, progress.value.step, messages.length) &&
+      progress.value.proof === selectionProof(snapshotId, progress.value)
+    ) {
+      selection = progress.value;
+    } else {
+      yield* save(selection);
+    }
+    while (selection.next < messages.length) {
+      const step = selection.step + 1;
+      running = { ...status, step };
+      const judged = yield* Doubao.askBatch({
+        dir: paths.insightWork,
+        stage: "pick",
+        messages,
+        next: selection.next,
+        step,
+        limit,
+        prompt: (rows) => pickPrompt(rows, input.goals),
+      });
+      const picks = parsePicks(judged.text, judged.batch);
+      if (picks === null)
+        return yield* new VibeBossError({ detail: "Doubao Work 的回复里没有可用的消息编号清单" });
+      selection = {
+        next: selection.next + judged.batch.length,
+        step,
+        picks: [...selection.picks, ...picks],
+      };
+      yield* save(selection);
+    }
+    running = status;
+    const notes = new Map(selection.picks.map((pick) => [pick.id, pick.note]));
+    const picked = messages.filter((message) => notes.has(message.id));
+    // Keep the latest evidence, including later replies, when the final report cannot hold it all.
+    const latest = (n: number) => picked.slice(picked.length - n);
+    let count = fittingCount(picked.length, (n) => prompt(latest(n), notes).length <= limit);
+    while (true) {
+      reportRows = latest(count);
+      const result = yield* Doubao.ask(paths.insightWork, "write", prompt(reportRows, notes));
+      if (result.error === null) {
+        reply = result.text;
+        break;
+      }
+      if (!result.tooLong || count === 0) return yield* new VibeBossError({ detail: result.error });
+      count = Math.floor(count / 2);
+    }
+  }
+  const parsed = parseInsightReply(reply);
+  if (parsed === null) return yield* new VibeBossError({ detail: "Doubao Work 的回复里没有报告" });
   const report = buildInsight({
     reply: parsed,
-    facts,
-    todos: store.todos,
-    meetings: calendar.meetings.length,
+    facts: { messages: reportRows, gaps: input.facts.gaps },
+    readMessages: messages.length,
+    todos: input.todos,
+    meetings: input.meetings.length,
     computed,
     now,
     durationMs: Date.now() - startedAt,
   });
-  yield* Today.writeText(
-    path.join(paths.insights, `${report.date}.json`),
-    `${encodeInsight(report)}\n`,
-  );
+  if (selectionSnapshotId !== null) {
+    const proof = fingerprint(selectionSnapshotId, encodeInsight(report));
+    yield* Today.replaceJson(progressFile, encodeStaged({ ...report, proof }));
+    yield* publishSelection(progressFile, reportFile);
+  } else {
+    yield* Today.replaceJson(reportFile, encodeInsight(report) + "\n");
+    if (rawInput !== null || rawProgress !== null) {
+      yield* fs.remove(progressFile, { force: true }).pipe(Effect.ignore);
+      yield* fs.remove(inputFile, { force: true }).pipe(Effect.ignore);
+      yield* fs.remove(dir).pipe(Effect.ignore);
+    }
+  }
 });
 
 /** Starts writing a day's report (today when null) in the background; fails when the agent cannot run. */
@@ -169,7 +375,7 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
 ) {
   const today = localDate(new Date());
   const date = asked ?? today;
-  if (!DATE.test(date) || localDate(new Date(`${date}T00:00:00`)) !== date || date > today) {
+  if (!canWriteDay(date, today)) {
     return yield* new VibeBossError({ detail: "只能生成今天或以前的报告" });
   }
   if (running !== null) return yield* insights(date);

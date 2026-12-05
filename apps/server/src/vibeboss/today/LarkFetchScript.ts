@@ -38,6 +38,22 @@ def walk(o, key):
             yield from walk(v, key)
 
 
+def current_user_id():
+    # The same CLI identity as the fetch; no network verification or extra permissions.
+    try:
+        p = subprocess.run(["lark-cli", "auth", "status", "--json"], capture_output=True, text=True, timeout=5)
+        user = json.loads(p.stdout)["identities"]["user"]
+        uid = user.get("openId")
+        if p.returncode == 0 and user.get("available") is True and isinstance(uid, str) and uid.startswith("ou_"):
+            return uid
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+SELF_ID = current_user_id()
+
+
 def compact(m, chat=None):
     s = m.get("sender") or {}
     text = m.get("content") or ""
@@ -50,6 +66,7 @@ def compact(m, chat=None):
         "chatType": m.get("chat_type") or (chat or {}).get("mode") or "",
         "sender": s.get("name") or "",
         "senderType": s.get("sender_type") or "",
+        "fromSelf": bool(SELF_ID and SELF_ID in (s.get("id"), s.get("open_id"), s.get("sender_id"))),
         "at": m.get("create_time") or "",
         "text": text[:TEXT_MAX],
         "link": m.get("message_app_link") or "",

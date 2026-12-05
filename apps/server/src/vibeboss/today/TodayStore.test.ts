@@ -1,10 +1,15 @@
-import type { VibeBossTodayTodo } from "@t3tools/contracts";
+import { ProviderInstanceId, type VibeBossTodayTodo } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as ServerConfig from "../../config.ts";
+import * as Path from "effect/Path";
+import { onTestFinished, vi } from "vite-plus/test";
+import * as Settings from "../../serverSettings.ts";
+import * as Agent from "./LarkAgent.ts";
+import * as Insight from "./TodayInsight.ts";
 import * as Today from "./Today.ts";
 
 const oldTodo: VibeBossTodayTodo = {
@@ -84,4 +89,53 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect("lists an unfinished first report without treating it as published", () =>
+  Effect.gen(function* () {
+    using _installed = vi.spyOn(Agent, "installed").mockReturnValue(true);
+    using _auth = vi.spyOn(Agent, "signedIn").mockResolvedValue(true);
+    const files = yield* Today.files;
+    const path = yield* Path.Path;
+    const today = "2026-01-03",
+      yesterday = "2026-01-02";
+    const now = today + "T12:00:00";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    for (const date of [yesterday, today, "2026-99-99"]) {
+      yield* Today.writeText(path.join(files.insightWork, date, "progress.json"), "{");
+    }
+    yield* Today.modifyStore((store) => ({
+      ...store,
+      insightSchedule: { enabled: true, days: "daily", time: "00:00" },
+    }));
+    const result = yield* Insight.insights(null);
+    assert.deepStrictEqual(result.pendingDays, [today, yesterday]);
+    assert.deepStrictEqual(result.days, []);
+    assert.isNull(result.report);
+    assert.isTrue(yield* Insight.insightDue());
+    yield* Today.modifyStore((store) => ({ ...store, insightTriedAt: now }));
+    assert.isFalse(yield* Insight.insightDue());
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        ServerConfig.layerTest(".", { prefix: "vb-today-pending-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+        Settings.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("doubao")]: {
+              driver: "acpRegistry",
+              enabled: true,
+              config: { source: "local", commandPath: "doubao" },
+            },
+          },
+        }),
+      ),
+    ),
+  ),
 );

@@ -116,8 +116,23 @@ export function TodayPage() {
           </Button>
         </WorkspacePageHeader>
         {environmentId === null || state === undefined || state === null ? (
-          <div className="flex flex-1 items-center justify-center">
-            <Spinner />
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
+            {query.error && !query.isPending ? (
+              <>
+                <p
+                  role="alert"
+                  className="flex max-w-full items-start gap-2 break-all text-destructive text-sm"
+                >
+                  <CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
+                  {query.error}
+                </p>
+                <Button size="sm" variant="outline" onClick={refresh}>
+                  {gt`Retry`}
+                </Button>
+              </>
+            ) : (
+              <Spinner />
+            )}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1">
@@ -414,7 +429,11 @@ function ExtractStatus(props: {
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
         <Spinner className="size-3.5" />
-        {state.running.phase === "fetching" ? gt`Reading Lark messages` : gt`Sorting out to-dos`}
+        {state.running.phase === "fetching"
+          ? gt`Reading Lark messages`
+          : state.running.step !== undefined
+            ? gt`Processing batch ${{ step: state.running.step }}`
+            : gt`Sorting out to-dos`}
       </span>
     );
   }
@@ -431,7 +450,9 @@ function ExtractStatus(props: {
     last === null
       ? null
       : last.error !== null
-        ? last.error
+        ? last.messages > 0
+          ? gt`Processed ${{ count: last.messages }} messages before stopping: ${{ reason: last.error }}`
+          : last.error
         : (() => {
             const time = new Date(last.at).toLocaleString(undefined, {
               month: "numeric",

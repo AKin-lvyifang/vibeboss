@@ -10,30 +10,38 @@ import type {
   VibeBossTodayTodo,
 } from "@t3tools/contracts";
 
-export interface FactMessage {
-  readonly id: string;
-  readonly chatId: string;
-  readonly chat: string;
-  readonly chatType: string;
-  readonly sender: string;
-  readonly senderType: string;
-  readonly at: string;
-  readonly text: string;
-  readonly link: string;
-  readonly deleted?: boolean;
-  readonly pinned?: boolean;
-  readonly at_me?: boolean;
-  readonly p2p?: boolean;
-}
+import * as Schema from "effect/Schema";
 
-export interface Facts {
-  readonly messages: ReadonlyArray<FactMessage>;
-  readonly gaps: ReadonlyArray<{
-    readonly scope: string;
-    readonly chat?: string;
-    readonly error: string;
-  }>;
-}
+const FactMessage = Schema.Struct({
+  id: Schema.String,
+  chatId: Schema.NullOr(Schema.String),
+  chat: Schema.String,
+  chatType: Schema.String,
+  sender: Schema.String,
+  senderType: Schema.String,
+  fromSelf: Schema.optional(Schema.Boolean),
+  at: Schema.String,
+  text: Schema.String,
+  link: Schema.String,
+  deleted: Schema.optional(Schema.Boolean),
+  pinned: Schema.optional(Schema.Boolean),
+  at_me: Schema.optional(Schema.Boolean),
+  p2p: Schema.optional(Schema.Boolean),
+});
+export type FactMessage = typeof FactMessage.Type;
+export const Facts = Schema.Struct({
+  start: Schema.optional(Schema.String),
+  end: Schema.optional(Schema.String),
+  messages: Schema.Array(FactMessage),
+  gaps: Schema.Array(
+    Schema.Struct({
+      scope: Schema.String,
+      chat: Schema.optional(Schema.String),
+      error: Schema.String,
+    }),
+  ),
+});
+export type Facts = typeof Facts.Type;
 
 /** A tier the user set by hand, shown to the agent as an example. */
 export interface Correction {
@@ -57,17 +65,73 @@ export const gapLabels = (facts: Facts) =>
 export const shortName = (name: string) =>
   name.match(/[（(]([^()（）]+)[)）]\s*$/)?.[1]?.trim() ?? name.trim();
 
+/** Chat names can be empty or shared by different conversations. */
+export function formatMessages(
+  messages: readonly FactMessage[],
+  textMax: number,
+  notes?: ReadonlyMap<string, string>,
+) {
+  const groups = new Map<
+    string,
+    { name: string; pinned: boolean; direct: boolean; rows: string[] }
+  >();
+  for (const message of messages) {
+    const key = message.chatId || message.id;
+    const group = groups.get(key) ?? {
+      name: message.chat || "未命名会话",
+      pinned: false,
+      direct: false,
+      rows: [],
+    };
+    group.pinned ||= message.pinned === true;
+    group.direct ||= message.p2p === true || message.chatType === "p2p";
+    const text = message.text.replace(/\s+/g, " ").slice(0, textMax);
+    const at = message.at.replace(/^\d{4}-/, "");
+    const note = notes?.get(message.id);
+    group.rows.push(
+      `[${message.id}] ${at} ${shortName(message.sender)}${message.fromSelf ? "（本人）" : ""}${message.at_me ? "（@我）" : ""}：${text}${note ? `（挑选备注：${note}）` : ""}`,
+    );
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .map(({ name, pinned, direct, rows }) =>
+      [`〔${name}〕${pinned ? "（置顶）" : ""}${direct ? "（私聊）" : ""}`, ...rows].join("\n"),
+    )
+    .join("\n");
+}
+
+/** Find a continuous prefix. Exponential probing limits work to the size of this batch. */
+export function fittingCount(available: number, fits: (count: number) => boolean) {
+  let low = 0;
+  let high = 1;
+  while (high < available && fits(high)) {
+    low = high;
+    high = Math.min(available, high * 2);
+  }
+  high = Math.min(high, available);
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(mid)) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
 const eligibleSource = (todo: VibeBossTodayTodo) =>
   todo.source !== "reminders" && todo.reminderId === undefined;
 
-export function followupCandidates(todos: readonly VibeBossTodayTodo[], nowMs: number) {
+export function followupCandidates(
+  todos: readonly VibeBossTodayTodo[],
+  nowMs: number,
+  throughMs = nowMs,
+) {
   const cutoff = nowMs - 7 * 86_400_000;
   return todos
     .filter((todo) => {
       if (!eligibleSource(todo)) return false;
       if (!todo.done) return true;
       const completed = Date.parse(todo.doneAt ?? "");
-      return completed >= cutoff && completed <= nowMs;
+      return completed >= cutoff && completed <= throughMs;
     })
     .toSorted((a, b) => Date.parse(b.doneAt ?? b.createdAt) - Date.parse(a.doneAt ?? a.createdAt))
     .slice(0, 80)
@@ -83,11 +147,7 @@ export function judgePrompt(input: {
   readonly corrections: ReadonlyArray<Correction>;
   readonly today: string;
 }): string {
-  const lines = humanMessages(input.facts).map((message) => {
-    const tags = (["pinned", "at_me", "p2p"] as const).filter((key) => message[key] === true);
-    const text = message.text.replace(/\s+/g, " ").slice(0, PROMPT_TEXT_MAX);
-    return `[${message.id}] ${message.at} 〔${message.chat}〕${message.sender}（${tags.join(",")}）：${text}`;
-  });
+  const lines = formatMessages(humanMessages(input.facts), PROMPT_TEXT_MAX);
   const rules = Object.entries(input.projectRules).map(
     ([chat, project]) => `- 〔${chat}〕里的事归入「${project}」`,
   );
@@ -112,8 +172,8 @@ export function judgePrompt(input: {
         `[${alias}] ${todo.title}（${todo.project}·${todo.done ? "已完成" : todo.tier === "lo" ? "不用做" : "未完成"}）`,
     ),
     "新消息属于已有待办、且还需要用户动手时，必须填写 todo，值为对应别名；新待办省略 todo；同一件事只出一次。只是收尾（好的、谢谢、已解决）就跳过。所有草稿必须有标题。",
-    "【消息】每行：[消息编号] 时间 〔会话〕发送人（来源）：内容",
-    ...lines,
+    "【消息】按会话列出，每行是 [消息编号] 时间 发送人：内容。",
+    lines,
     "",
     "【输出】只输出一个 JSON 代码块，不要别的文字：",
     "```json",
@@ -198,8 +258,15 @@ export function applyTodoDrafts(input: {
     ...input.candidates.map((candidate) => candidate.todo),
   ]);
   const latest = new Map(input.todos.map((todo) => [todo.id, todo]));
+  const owners = new Map<string, string | null>();
+  for (const todo of input.todos) {
+    for (const message of todo.messages) {
+      const owner = owners.get(message.id);
+      owners.set(message.id, owner === undefined || owner === todo.id ? todo.id : null);
+    }
+  }
   const aliases = new Map(input.candidates.map(({ alias, todo }) => [alias, todo]));
-  const added: VibeBossTodayTodo[] = [];
+  const added = new Map<string, VibeBossTodayTodo>();
   const updated = new Set<string>();
   for (const draft of input.drafts) {
     if (!draft || typeof draft !== "object") continue;
@@ -213,10 +280,11 @@ export function applyTodoDrafts(input: {
       for (const raw of draft.relatedMessageIds) {
         const id = str(raw, 200);
         const fact = byId.get(id);
-        if (!fact || taken.has(id) || cited.has(id)) continue;
+        if (!fact || cited.has(id)) continue;
         cited.add(id);
+        if (taken.has(id) || related === 8) continue;
         fresh.push(fact);
-        if (++related === 8) break;
+        related++;
       }
     }
     const main = fresh[0];
@@ -224,10 +292,21 @@ export function applyTodoDrafts(input: {
     fresh.forEach((message) => taken.add(message.id));
     const messages = fresh.map(toMessage);
     const snapshot = aliases.get(str(draft.todo).match(/^T\d+/)?.[0] ?? "");
-    const target = snapshot && latest.get(snapshot.id);
-    if (snapshot && target && eligibleSource(target)) {
-      const keepDone = target.done && (!snapshot.done || target.doneAt !== snapshot.doneAt);
-      latest.set(target.id, {
+    const citedOwners = new Set(
+      [...cited].filter((id) => owners.has(id)).map((id) => owners.get(id)),
+    );
+    const soleOwner = !str(draft.todo) && citedOwners.size === 1 ? [...citedOwners][0] : null;
+    const targetId = snapshot?.id ?? soleOwner;
+    const target = targetId ? (added.get(targetId) ?? latest.get(targetId)) : undefined;
+    if (target && eligibleSource(target)) {
+      const before = snapshot ?? input.candidates.find(({ todo }) => todo.id === target.id)?.todo;
+      const keepDone =
+        target.done &&
+        (!before?.done ||
+          target.doneAt !== before.doneAt ||
+          Date.parse(target.doneAt ?? "") >= Date.parse(input.facts.end ?? ""));
+      const destination = added.has(target.id) ? added : latest;
+      destination.set(target.id, {
         ...target,
         ...(keepDone ? {} : { newsAt: input.now }),
         ...(target.done && !keepDone ? { done: false, doneAt: undefined } : {}),
@@ -235,12 +314,15 @@ export function applyTodoDrafts(input: {
           ...new Map([...target.messages, ...messages].map((m) => [m.id, m])).values(),
         ].sort((a, b) => a.at.localeCompare(b.at)),
       });
-      updated.add(target.id);
+      for (const message of fresh) owners.set(message.id, target.id);
+      if (destination === latest) updated.add(target.id);
       continue;
     }
     const tier = str(draft.tier);
-    added.push({
-      id: input.newId(),
+    const id = input.newId();
+    for (const message of fresh) owners.set(message.id, id);
+    added.set(id, {
+      id,
       title,
       project: input.projectRules[main.chat] ?? (str(draft.project, 20) || "杂事"),
       tier: TIERS.has(tier) ? (tier as VibeBossTodayTier) : "mid",
@@ -257,7 +339,11 @@ export function applyTodoDrafts(input: {
       messages: messages.sort((a, b) => a.at.localeCompare(b.at)),
     });
   }
-  return { todos: [...added, ...latest.values()], added: added.length, updated: updated.size };
+  return {
+    todos: [...added.values(), ...latest.values()],
+    added: added.size,
+    updated: updated.size,
+  };
 }
 
 /** Message ids already turned into to-dos, done or not, so a later run never repeats them. */

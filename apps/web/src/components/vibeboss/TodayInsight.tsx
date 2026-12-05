@@ -110,7 +110,10 @@ export function TodayInsight(props: {
     if (report !== null) onSeen(report.date);
   }, [report, onSeen]);
 
-  const days = dayRange([...(data?.days ?? []), ...(running?.date ? [running.date] : [])], today);
+  const days = dayRange(
+    [...(data?.days ?? []), ...(data?.pendingDays ?? []), ...(running?.date ? [running.date] : [])],
+    today,
+  );
   const todos = new Map(state.todos.map((todo) => [todo.id, todo]));
   const selected = panel !== null && panel !== "schedule" ? (todos.get(panel) ?? null) : null;
   const openTodo = (id: string) => {
@@ -297,7 +300,11 @@ function TodayStatus(props: {
     return box(
       <span className="flex items-center gap-2">
         <Spinner className="size-4" />
-        {data.running.phase === "fetching" ? gt`Reading Lark messages` : gt`Writing the report`}
+        {data.running.phase === "fetching"
+          ? gt`Reading Lark messages`
+          : data.running.step !== undefined
+            ? gt`Processing batch ${{ step: data.running.step }}`
+            : gt`Writing the report`}
       </span>,
     );
   }
