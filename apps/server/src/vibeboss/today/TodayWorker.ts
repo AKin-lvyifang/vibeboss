@@ -19,7 +19,7 @@ export const start = Effect.fn("VibeBossTodayWorker.start")(function* () {
   >();
   const round = Effect.gen(function* () {
     if (yield* Today.extractDue()) yield* Today.startExtract();
-    if (yield* TodayInsight.insightDue()) yield* TodayInsight.startInsight();
+    if (yield* TodayInsight.insightDue()) yield* TodayInsight.startInsight(null);
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("today daily round failed", { cause })),
     Effect.provideContext(context),

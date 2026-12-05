@@ -265,6 +265,11 @@ export type VibeBossTodayInsight = typeof VibeBossTodayInsight.Type;
 export const VibeBossTodayInsightsInput = Schema.Struct({ date: Schema.NullOr(Schema.String) });
 export type VibeBossTodayInsightsInput = typeof VibeBossTodayInsightsInput.Type;
 
+/** Which day to write; today when left out. A past day is written as of its scheduled time. */
+export const VibeBossTodayInsightGenerateInput = Schema.Struct({
+  date: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
 export const VibeBossTodayInsights = Schema.Struct({
   /** Days with a report, newest first. */
   days: Schema.Array(Schema.String),
@@ -275,6 +280,8 @@ export const VibeBossTodayInsights = Schema.Struct({
     Schema.Struct({
       phase: Schema.Literals(["fetching", "writing"]),
       startedAt: Schema.String,
+      /** The day being written; older servers left it out and only wrote today. */
+      date: Schema.optional(Schema.String),
     }),
   ),
   lastError: Schema.NullOr(Schema.String),

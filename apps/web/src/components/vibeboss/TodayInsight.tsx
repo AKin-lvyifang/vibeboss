@@ -1,3 +1,4 @@
+import { AsyncResult } from "effect/reactivity";
 import type {
   EnvironmentId,
   VibeBossTodayInsight,
@@ -109,16 +110,22 @@ export function TodayInsight(props: {
     if (report !== null) onSeen(report.date);
   }, [report, onSeen]);
 
-  const days = [...new Set([today, ...(data?.days ?? [])])].toSorted().toReversed();
+  const days = dayRange([...(data?.days ?? []), ...(running?.date ? [running.date] : [])], today);
   const todos = new Map(state.todos.map((todo) => [todo.id, todo]));
   const selected = panel !== null && panel !== "schedule" ? (todos.get(panel) ?? null) : null;
   const openTodo = (id: string) => {
     props.onDetailOpen();
     setPanel(panel === id && !props.detailHidden ? null : id);
   };
+  const runningHere = running !== null && (running.date ?? today) === date;
   const runGenerate = async () => {
-    await generate({ environmentId, input: {} });
-    setDate(today);
+    // A shown report is rewritten for its own day. An empty today goes as null so the server's
+    // own day wins across time zones and midnight.
+    const asked = report === null && date === today ? null : date;
+    const result = await generate({ environmentId, input: { date: asked } });
+    // The server may already be on the next day; follow the day it is actually writing.
+    const written = AsyncResult.isSuccess(result) ? result.value.running?.date : undefined;
+    if (written !== undefined && written !== date) setDate(written);
     refresh();
   };
   const patch = async (todo: VibeBossTodayTodo, next: VibeBossTodayTodoPatch) => {
@@ -169,29 +176,35 @@ export function TodayInsight(props: {
                     </T>
                   </p>
                 ) : null}
+                {report !== null && !runningHere && data?.lastError ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-destructive text-xs">
+                    <CircleAlertIcon className="size-3.5" />
+                    {data.lastError}
+                  </p>
+                ) : null}
               </div>
               {date === today && data !== null ? (
-                <>
-                  <ScheduleButton
-                    schedule={data.schedule}
-                    onClick={() => {
-                      props.onDetailOpen();
-                      setPanel(panel === "schedule" && !props.detailHidden ? null : "schedule");
-                    }}
-                  />
-                  {report !== null && running === null && canRun(state) ? (
-                    <Button size="sm" variant="outline" onClick={() => void runGenerate()}>
-                      <RefreshCwIcon />
-                      <T>Regenerate</T>
-                    </Button>
-                  ) : null}
-                </>
+                <ScheduleButton
+                  schedule={data.schedule}
+                  onClick={() => {
+                    props.onDetailOpen();
+                    setPanel(panel === "schedule" && !props.detailHidden ? null : "schedule");
+                  }}
+                />
+              ) : null}
+              {report !== null && running === null && canRun(state) ? (
+                <Button size="sm" variant="outline" onClick={() => void runGenerate()}>
+                  <RefreshCwIcon />
+                  <T>Regenerate</T>
+                </Button>
               ) : null}
             </header>
-            {date === today && (running !== null || report === null) ? (
+            {runningHere || report === null ? (
               <TodayStatus
                 data={data}
                 state={state}
+                today={date === today}
+                busy={running !== null && !runningHere}
                 onGenerate={() => void runGenerate()}
                 onLogin={props.onLogin}
               />
@@ -203,11 +216,7 @@ export function TodayInsight(props: {
                 onTodo={openTodo}
                 onMeetings={props.onOpenMeetings}
               />
-            ) : (
-              <p className="mt-4 text-muted-foreground">
-                <T>No report this day.</T>
-              </p>
-            )}
+            ) : null}
           </article>
         </div>
       </div>
@@ -234,6 +243,17 @@ export function TodayInsight(props: {
   );
 }
 
+/** Every day from the oldest report to the newest of today and the reports, newest first. */
+function dayRange(reportDays: ReadonlyArray<string>, today: string) {
+  const oldest = reportDays.reduce((min, day) => (day < min ? day : min), today);
+  const newest = reportDays.reduce((max, day) => (day > max ? day : max), today);
+  const days: Array<string> = [];
+  for (const at = parseDate(newest); isoDate(at) >= oldest; at.setDate(at.getDate() - 1)) {
+    days.push(isoDate(at));
+  }
+  return days;
+}
+
 const canRun = (state: VibeBossTodayState) =>
   state.agent.installed && state.agent.added && state.agent.signedIn;
 
@@ -258,6 +278,10 @@ function ScheduleButton(props: {
 function TodayStatus(props: {
   readonly data: VibeBossTodayInsights | null;
   readonly state: VibeBossTodayState;
+  /** Today shows the schedule; a past day just offers to write it. */
+  readonly today: boolean;
+  /** Another day's report is being written; only one runs at a time. */
+  readonly busy: boolean;
   readonly onGenerate: () => void;
   readonly onLogin: () => void;
 }) {
@@ -269,7 +293,7 @@ function TodayStatus(props: {
     </div>
   );
   if (data === null) return box(<Spinner />);
-  if (data.running !== null) {
+  if (data.running !== null && !props.busy) {
     return box(
       <span className="flex items-center gap-2">
         <Spinner className="size-4" />
@@ -310,12 +334,14 @@ function TodayStatus(props: {
           <CircleAlertIcon className="size-4" />
           {data.lastError}
         </span>
+      ) : !props.today ? (
+        <T>No report this day.</T>
       ) : schedule.enabled ? (
         <T>
           Written at <Var>{schedule.time}</Var>
         </T>
       ) : null}
-      <Button size="sm" variant="outline" onClick={props.onGenerate}>
+      <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onGenerate}>
         <RefreshCwIcon />
         {data.lastError !== null ? gt`Retry` : gt`Generate now`}
       </Button>

@@ -71,6 +71,7 @@ import {
   VibeBossTodayExtractSchedule,
   VibeBossTodayInsightSchedule,
   VibeBossTodayInsights,
+  VibeBossTodayInsightGenerateInput,
   VibeBossTodayInsightsInput,
   VibeBossTodayMeetingTierInput,
   VibeBossTodayPrivacyInput,
@@ -2316,9 +2317,9 @@ const WsVibeBossTodayInsightsRpc = Rpc.make(WS_METHODS.vibebossTodayInsights, {
   success: VibeBossTodayInsights,
   error: todayError,
 });
-/** Starts writing today's insight in the background and answers at once with its progress. */
+/** Starts writing a day's insight in the background and answers at once with its progress. */
 const WsVibeBossTodayInsightGenerateRpc = Rpc.make(WS_METHODS.vibebossTodayInsightGenerate, {
-  payload: Schema.Struct({}),
+  payload: VibeBossTodayInsightGenerateInput,
   success: VibeBossTodayInsights,
   error: todayError,
 });

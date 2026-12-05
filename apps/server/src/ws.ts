@@ -2995,8 +2995,8 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossToday.setMeetingTier(input.title, input.tier)),
         [WS_METHODS.vibebossTodayInsights]: (input) =>
           withVibeBossServices(VibeBossTodayInsight.insights(input.date)),
-        [WS_METHODS.vibebossTodayInsightGenerate]: () =>
-          withVibeBossServices(VibeBossTodayInsight.startInsight()),
+        [WS_METHODS.vibebossTodayInsightGenerate]: (input) =>
+          withVibeBossServices(VibeBossTodayInsight.startInsight(input.date ?? null)),
         [WS_METHODS.vibebossTodayInsightSchedule]: (input) =>
           withVibeBossServices(VibeBossTodayInsight.setSchedule(input)),
         [WS_METHODS.vibebossSyncRules]: () =>
