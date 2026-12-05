@@ -181,6 +181,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       tag: WS_METHODS.vibebossPersonalMemoryGetState,
       staleTimeMs: 0,
     }),
+    restorePersonalMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:personal-memory-restore",
+      tag: WS_METHODS.vibebossPersonalMemoryRestore,
+    }),
     runPersonalMemory: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:personal-memory-run",
       tag: WS_METHODS.vibebossPersonalMemoryRun,

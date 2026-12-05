@@ -119,6 +119,7 @@ const stageDraft = Effect.fn("RulesGuide.stageDraft")(function* (
   cfg: VibeBossConfig,
   id: string,
   input: typeof DraftFields.Type,
+  restoredFromVersionId?: string,
 ) {
   const session = yield* Drafts.read(id);
   const baseVersion = Versions.version(cfg);
@@ -148,7 +149,7 @@ const stageDraft = Effect.fn("RulesGuide.stageDraft")(function* (
     {
       baseVersion,
       rulesRevision: revision,
-      draft: { ...proposed, revision },
+      draft: { ...proposed, revision, ...(restoredFromVersionId ? { restoredFromVersionId } : {}) },
     },
     { draftId: proposed.draftId, changes: proposed.changes },
   );
@@ -170,16 +171,25 @@ export const proposeRestore = Effect.fn("RulesGuide.proposeRestore")(function* (
   const previous = yield* Versions.history(root, cfg);
   if (previous.versions[0]?.id !== input.versionId || previous.version !== input.expectedVersion)
     return yield* Versions.error("规则已更新，请重新读取历史版本。");
-  return yield* stageDraft(cfg, id, yield* Versions.readSnapshot(root, input.versionId));
+  return yield* stageDraft(
+    cfg,
+    id,
+    yield* Versions.readSnapshot(root, input.versionId),
+    input.versionId,
+  );
 }, Versions.serialized);
 const apply = Effect.fn("RulesGuide.apply")(function* (
   cfg: VibeBossConfig,
   input: Pick<VibeBossConfig, "leadRules" | "members">,
   providers: ReadonlyArray<ServerProvider>,
+  source: Versions.RuleSource,
   draftId?: string,
 ) {
   const next = { ...cfg, ...Versions.fields(input) };
-  yield* Rules.persistConfig(next, undefined, draftId);
+  yield* Rules.persistConfig(next, {
+    ruleSource: source,
+    ...(draftId ? { revision: draftId } : {}),
+  });
   const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
   return { version: Versions.version(next), pendingFiles };
 });
@@ -218,7 +228,19 @@ export const confirm = Effect.fn("RulesGuide.confirm")(function* (
           version: target,
           pendingFiles: (yield* Rules.syncRuleFiles(providers, true)).pendingFiles,
         }
-      : yield* apply(cfg, saved, providers, draftId);
+      : yield* apply(
+          cfg,
+          saved,
+          providers,
+          {
+            kind: saved.restoredFromVersionId ? "restore" : "confirmedDraft",
+            ...(saved.restoredFromVersionId
+              ? { restoredFromVersionId: saved.restoredFromVersionId }
+              : {}),
+            threadId: id,
+          },
+          draftId,
+        );
   yield* Drafts.save(id, {
     baseVersion: result.version,
     rulesRevision: (yield* Rules.readDraftRevisions).rules,
@@ -244,7 +266,10 @@ export const append = Effect.fn("RulesGuide.append")(function* (
     : cfg.leadRules + (cfg.leadRules && !cfg.leadRules.endsWith("\n") ? "\n" : "") + text;
   if (leadRules.length > 60000) return yield* Versions.error("规则过长，请展示整理后的草稿。");
   const next = { ...cfg, leadRules };
-  if (!alreadyAppended) yield* Rules.persistConfig(next, { threadId, text });
+  if (!alreadyAppended)
+    yield* Rules.persistConfig(next, {
+      ruleSource: { kind: "append", threadId, append: { threadId, text } },
+    });
   const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
   return { version: Versions.version(next), pendingFiles };
 }, Versions.serialized);
@@ -252,12 +277,27 @@ export const restore = Effect.fn("RulesGuide.restore")(function* (
   input: typeof RulesRestore.Type,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  const cfg = yield* Rules.readConfig(),
-    item = yield* Versions.readSnapshot((yield* Rules.resolvePaths).dir, input.versionId);
+  const cfg = yield* Rules.readConfig();
+  const receipt = Versions.restoreRevision(input.expectedVersion, input.versionId);
+  if ((yield* Rules.readDraftRevisions).rules === receipt) {
+    // Restoring the oldest retained backup can evict it before a partial sync is retried.
+    const { pendingFiles } = yield* Rules.syncRuleFiles(providers, true);
+    return { version: Versions.version(cfg), pendingFiles };
+  }
+  const item = yield* Versions.readSnapshot((yield* Rules.resolvePaths).dir, input.versionId);
   if (
     Versions.version(cfg) !== input.expectedVersion &&
     Versions.version(cfg) !== Versions.version(item)
   )
     return yield* Versions.error("规则已更新，请刷新版本记录。");
-  return yield* apply(cfg, item, providers);
+  return yield* apply(
+    cfg,
+    item,
+    providers,
+    {
+      kind: "restore",
+      restoredFromVersionId: input.versionId,
+    },
+    receipt,
+  );
 }, Versions.serialized);

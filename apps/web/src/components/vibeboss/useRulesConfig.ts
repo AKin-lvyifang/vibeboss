@@ -222,6 +222,16 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     return saveDrafts(draftKeysOf(edits));
   };
 
+  /**
+   * Reads the server again after it restored an earlier version. The version is a hash of the
+   * content, so a restore can bring back the very version a save here answered over; the answer
+   * kept for that version would then hide the restored text.
+   */
+  const reloadAfterRestore = () => {
+    store.setState({ landed: null });
+    refresh();
+  };
+
   const pageDrafts = draftsToSend(drafts, ownKeys({ ...store.getState(), drafts, memoryPageKeys }));
 
   return {
@@ -235,5 +245,6 @@ export function useRulesConfig(environmentId: EnvironmentId | null, page: RulesC
     discard,
     saveDrafts,
     saveSettings,
+    reloadAfterRestore,
   };
 }

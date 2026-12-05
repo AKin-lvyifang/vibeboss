@@ -1,3 +1,4 @@
+import { HistoryChanges } from "./vibebossHistory.ts";
 import * as Schema from "effect/Schema";
 
 import type { ProviderOptionDescriptor, ProviderOptionSelection } from "./model.ts";
@@ -327,7 +328,9 @@ export const VibeBossNativeTranscriptResult = Schema.Struct({
 export type VibeBossNativeTranscriptResult = typeof VibeBossNativeTranscriptResult.Type;
 
 /** One change to personal memory: who made it, from where, and which lines came and went. */
-export const VibeBossPersonalMemoryLogEntry = Schema.Struct({
+export const VibeBossPersonalMemoryRecord = Schema.Struct({
+  action: Schema.optionalKey(Schema.Literals(["baseline", "restore"])),
+  restoredFromId: Schema.optionalKey(Schema.String),
   id: Schema.String,
   at: Schema.String,
   author: Schema.Literals(["agent", "user", "tidy", "generate"]),
@@ -338,6 +341,10 @@ export const VibeBossPersonalMemoryLogEntry = Schema.Struct({
   conversations: Schema.optional(Schema.Number),
   added: Schema.Array(Schema.String),
   removed: Schema.Array(Schema.String),
+});
+export const VibeBossPersonalMemoryLogEntry = Schema.Struct({
+  ...VibeBossPersonalMemoryRecord.fields,
+  canRestore: Schema.Boolean,
 });
 export type VibeBossPersonalMemoryLogEntry = typeof VibeBossPersonalMemoryLogEntry.Type;
 
@@ -356,6 +363,8 @@ export const VibeBossPersonalMemoryRun = Schema.Struct({
 export type VibeBossPersonalMemoryRun = typeof VibeBossPersonalMemoryRun.Type;
 
 export const VibeBossPersonalMemoryState = Schema.Struct({
+  revision: Schema.String,
+  restorePreview: Schema.optionalKey(HistoryChanges),
   log: Schema.Array(VibeBossPersonalMemoryLogEntry),
   lastTidyAt: Schema.NullOr(Schema.String),
   running: Schema.NullOr(VibeBossPersonalMemoryRun),

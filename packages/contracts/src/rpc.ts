@@ -1,4 +1,10 @@
 import {
+  PersonalHistoryInput,
+  PersonalRestoreInput,
+  PersonalRestoreResult,
+  RulesHistoryInput,
+} from "./vibebossHistory.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -647,6 +653,7 @@ export const WS_METHODS = {
   vibebossMemoryGetLog: "vibeboss.memory.getLog",
   vibebossMemoryTidy: "vibeboss.memory.tidy",
   vibebossPersonalMemoryGetState: "vibeboss.personalMemory.getState",
+  vibebossPersonalMemoryRestore: "vibeboss.personalMemory.restore",
   vibebossPersonalMemoryRun: "vibeboss.personalMemory.run",
   vibebossTodayListModels: "vibeboss.today.listModels",
   vibebossTodaySetModel: "vibeboss.today.setModel",
@@ -2085,7 +2092,7 @@ const WsVibeBossRulesStartGuideRpc = Rpc.make(WS_METHODS.vibebossRulesStartGuide
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 const WsVibeBossRulesHistoryRpc = Rpc.make(WS_METHODS.vibebossRulesHistory, {
-  payload: Schema.Struct({}),
+  payload: RulesHistoryInput,
   success: Taste.RulesHistory,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
@@ -2246,10 +2253,16 @@ const WsVibeBossMemoryTidyRpc = Rpc.make(WS_METHODS.vibebossMemoryTidy, {
   error: vibeBossKnowledgeError,
 });
 const WsVibeBossPersonalMemoryGetStateRpc = Rpc.make(WS_METHODS.vibebossPersonalMemoryGetState, {
-  payload: Schema.Struct({}),
+  payload: PersonalHistoryInput,
   success: VibeBossPersonalMemoryState,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
+const WsVibeBossPersonalMemoryRestoreRpc = Rpc.make(WS_METHODS.vibebossPersonalMemoryRestore, {
+  payload: PersonalRestoreInput,
+  success: PersonalRestoreResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 /** Starts a generate or tidy in the background and answers at once with its progress. */
 const WsVibeBossPersonalMemoryRunRpc = Rpc.make(WS_METHODS.vibebossPersonalMemoryRun, {
   payload: VibeBossPersonalMemoryRunInput,
@@ -3313,6 +3326,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossMemoryGetLogRpc,
   WsVibeBossMemoryTidyRpc,
   WsVibeBossPersonalMemoryGetStateRpc,
+  WsVibeBossPersonalMemoryRestoreRpc,
   WsVibeBossPersonalMemoryRunRpc,
   WsVibeBossTodayListModelsRpc,
   WsVibeBossTodaySetModelRpc,

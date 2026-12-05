@@ -1,3 +1,4 @@
+import { RulesHistoryEntry, RulesRestorePreview } from "./vibebossHistory.ts";
 import * as Schema from "effect/Schema";
 import {
   CommandId,
@@ -108,6 +109,8 @@ export const RulesDraftConfirm = Schema.Struct({
   draftId: Schema.String.check(Schema.isUUID(4)),
 });
 export const RulesHistory = Schema.Struct({
+  entries: Schema.optionalKey(Schema.Array(RulesHistoryEntry)),
+  restorePreview: Schema.optionalKey(RulesRestorePreview),
   version: Schema.String,
   versions: Schema.Array(
     Schema.Struct({

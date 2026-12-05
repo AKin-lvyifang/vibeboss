@@ -505,7 +505,9 @@ it.effect(
         const apply = Personal.confirm(writer.threadId, latest.draftId, []);
         const results = yield* Effect.all([apply, apply], { concurrency: "unbounded" });
         expect(results[0]).toEqual(results[1]);
-        expect((yield* Personal.getState()).log).toHaveLength(1);
+        expect(
+          (yield* Personal.getState()).log.map((entry) => entry.action ?? entry.author),
+        ).toEqual(["agent", "baseline"]);
         expect((yield* Rules.readConfig()).sharedRules).toBe("- Likes birds\n");
       }),
     ),
@@ -741,7 +743,9 @@ it.effect(
         });
         const apply = click(memory.draftId);
         yield* Effect.all([apply, apply], { concurrency: "unbounded" });
-        expect((yield* Personal.getState()).log).toHaveLength(1);
+        expect(
+          (yield* Personal.getState()).log.map((entry) => entry.action ?? entry.author),
+        ).toEqual(["agent", "baseline"]);
         expect(receipts[1]).toMatchObject({
           threadId,
           createdBy: "agent",
@@ -812,7 +816,9 @@ it.effect(
         expect(yield* click(memory.draftId)).toBeNull();
         expect((yield* Rules.readConfig()).sharedRules).toContain("Likes birds");
         expect(yield* click(memory.draftId)).toBeNull();
-        expect((yield* Personal.getState()).log).toHaveLength(1);
+        expect(
+          (yield* Personal.getState()).log.map((entry) => entry.action ?? entry.author),
+        ).toEqual(["agent", "baseline"]);
         const latest = yield* Guide.propose(threadId, { leadRules: "Revised" });
         expect(yield* click(latest.draftId)).toMatchObject({
           version: expect.any(String),

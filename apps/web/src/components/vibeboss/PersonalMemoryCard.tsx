@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  ThreadId,
   textGeneratorForSelection,
   type EnvironmentId,
   type VibeBossConfig,
@@ -9,21 +11,33 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import { HistoryIcon, MoonIcon, MessagesSquareIcon, UserRoundIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { useTextGenerationTargets } from "../../textGenerators";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
 import { ModelSelect } from "./MemberFields";
+import { PendingSyncNotice } from "./RulesGuideCards";
 import { ProviderSelect } from "./VibeBossShared";
+import {
+  ConversationSource,
+  VersionHistoryPanel,
+  useRestoreFailureNotice,
+  type VersionHistoryItem,
+} from "./VersionHistoryPanel";
 
 const SOFT_LIMIT = 6000;
+/** The server lists this many history entries by default and keeps at most HISTORY_KEPT. */
+const HISTORY_PAGE = 100;
+const HISTORY_KEPT = 500;
 const POLL_MS = 2000;
 
 /** Whether personal memory has an API model it can run generate and tidy with. */
@@ -73,6 +87,7 @@ export function PersonalMemoryCard(props: {
   /** A run or an agent changed the saved text. */
   readonly onChanged: () => void;
   readonly onOpenHistory: () => void;
+  readonly historyOpen: boolean;
   /** No API model yet: runs ask for one first. */
   readonly onChooseModel: () => void;
 }) {
@@ -112,12 +127,18 @@ export function PersonalMemoryCard(props: {
   };
 
   const busy = starting || running !== null;
+  // An agent may have changed it since the page read the list.
+  const openHistory = () => {
+    if (!props.historyOpen) refresh();
+    props.onOpenHistory();
+  };
   const progress =
     running === null ? null : running.phase === "merging" ? (
       <T>Writing personal memory</T>
     ) : (
       <T>
-        Reading conversations <Var>{running.done}</Var> / <Var>{running.total}</Var>
+        Reading <Var>{running.conversations}</Var> conversations (batch <Var>{running.done}</Var> /{" "}
+        <Var>{running.total}</Var>)
       </T>
     );
 
@@ -136,6 +157,12 @@ export function PersonalMemoryCard(props: {
           <Button variant="outline" onClick={() => props.onChange(`# ${gt`About me`}\n\n`)}>
             <T>Write it myself</T>
           </Button>
+          {(state.data?.log.length ?? 0) > 0 ? (
+            <Button variant="ghost" onClick={openHistory}>
+              <HistoryIcon />
+              <T context="version history of personal memory">History</T>
+            </Button>
+          ) : null}
         </div>
         {state.data?.lastError ? (
           <p className="text-destructive text-sm">{state.data.lastError}</p>
@@ -171,9 +198,15 @@ export function PersonalMemoryCard(props: {
           </span>
         )}
         <span className="flex-1" />
-        <Button size="sm" variant="ghost" onClick={props.onOpenHistory}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-pressed={props.historyOpen}
+          data-pressed={props.historyOpen ? "" : undefined}
+          onClick={openHistory}
+        >
           <HistoryIcon />
-          <T>History</T>
+          <T context="version history of personal memory">History</T>
         </Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void start("tidy")}>
           <MoonIcon />
@@ -250,66 +283,212 @@ export function MemoryApiFields(props: {
   );
 }
 
-export function PersonalMemoryHistory(props: {
-  readonly entries: ReadonlyArray<VibeBossPersonalMemoryLogEntry>;
+/** Personal memory's version list in the side panel: who changed it, how, and a way back. */
+export function PersonalMemoryHistoryAside(props: {
+  readonly environmentId: EnvironmentId;
+  readonly dirty: boolean;
+  readonly onSave: () => void;
+  readonly onDiscard: () => void;
+  readonly onClose: () => void;
+  /** The saved text changed: the editor reads it again. */
+  readonly onRestored: () => void;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
+  const { environmentId } = props;
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  if (props.entries.length === 0) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        <T>No changes yet</T>
-      </p>
-    );
-  }
-  const who = (entry: VibeBossPersonalMemoryLogEntry) => {
+  // The page's own read: saves and runs refresh it, so its revision is "now".
+  const current = usePersonalMemoryState(environmentId);
+  const [limit, setLimit] = useState(HISTORY_PAGE);
+  const longer = useEnvironmentQuery(
+    limit === HISTORY_PAGE
+      ? null
+      : vibeBossEnvironment.personalMemory({ environmentId, input: { limit } }),
+  );
+  // The longer list last shown: it stays while the next page loads, so the list and its scroll
+  // position hold and the new entries land below.
+  const [shownLonger, setShownLonger] = useState<ReadonlyArray<VibeBossPersonalMemoryLogEntry>>([]);
+  if (longer.data !== null && longer.data.log !== shownLonger) setShownLonger(longer.data.log);
+  const loadingMore = limit !== HISTORY_PAGE && longer.data === null;
+  const nowRevision = current.data?.revision ?? null;
+  const restore = useAtomCommand(vibeBossEnvironment.restorePersonalMemory, {
+    reportFailure: false,
+  });
+  const noticeFailure = useRestoreFailureNotice();
+  const canRestore = useAtomValue(
+    vibeBossEnvironment.restorePersonalMemory.permissionAtom(environmentId),
+  );
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [freshAfter, setFreshAfter] = useState<string | null>(null);
+  const [unsynced, setUnsynced] = useState<ReadonlyArray<string> | null>(null);
+  const preview = useEnvironmentQuery(
+    confirming === null
+      ? null
+      : vibeBossEnvironment.personalMemory({
+          environmentId,
+          input: { previewEntryId: confirming },
+        }),
+  );
+  // Reads that disagree on the revision: whichever is older is read again, so all of them.
+  const longerStale =
+    longer.data !== null && nowRevision !== null && longer.data.revision !== nowRevision
+      ? `${longer.data.revision}:${nowRevision}`
+      : null;
+  const previewStale =
+    preview.data !== null && nowRevision !== null && preview.data.revision !== nowRevision
+      ? `${preview.data.revision}:${nowRevision}`
+      : null;
+  const { refresh: refreshLonger } = longer;
+  const { refresh: refreshPreview } = preview;
+  const { refresh: refreshCurrent } = current;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- personal memory changed after these were read (a save, a run, an agent); read them again
+  useEffect(() => {
+    if (longerStale !== null) refreshLonger();
+    if (previewStale !== null) refreshPreview();
+    if (longerStale !== null || previewStale !== null) refreshCurrent();
+  }, [longerStale, previewStale, refreshLonger, refreshPreview, refreshCurrent]);
+  const previewed =
+    preview.isPending || previewStale !== null || preview.data?.restorePreview === undefined
+      ? null
+      : { preview: preview.data.restorePreview, revision: preview.data.revision };
+  const log =
+    limit === HISTORY_PAGE
+      ? (current.data?.log ?? [])
+      : (longer.data?.log ?? (shownLonger.length > 0 ? shownLonger : (current.data?.log ?? [])));
+  const latest = log[0];
+  const format = (at: string) => formatDayAwareTimestamp(at, timestampFormat);
+
+  const titleOf = (entry: VibeBossPersonalMemoryLogEntry) => {
+    if (entry.action === "restore") {
+      const from = log.find((item) => item.id === entry.restoredFromId);
+      return from === undefined
+        ? gt`Restored an earlier version`
+        : gt`Restored the version from ${{ time: format(from.at) }}`;
+    }
+    if (entry.action === "baseline") return gt`When history started`;
     switch (entry.author) {
       case "agent":
-        return gt({ context: "the lead agent that wrote personal memory" })`Lead`;
+        return gt`Changed by the lead`;
       case "user":
-        return gt({ context: "personal memory history: the user changed it by hand" })`You`;
+        return gt({ context: "personal memory history: the user saved it" })`Saved by hand`;
       case "tidy":
         return gt`Tidy`;
       case "generate":
         return gt`Built from conversations`;
     }
   };
-  const detail = (entry: VibeBossPersonalMemoryLogEntry) =>
-    entry.conversations === undefined
-      ? entry.source
-      : gt`${{ count: entry.conversations }} conversations · ${{ model: entry.source }}`;
+  const sourceOf = (entry: VibeBossPersonalMemoryLogEntry): ReactNode => {
+    if (entry.author === "agent" && entry.source !== "") {
+      const { threadId } = entry;
+      return (
+        <ConversationSource
+          title={entry.source}
+          onOpen={
+            threadId === undefined
+              ? null
+              : () =>
+                  void navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams({
+                      environmentId,
+                      threadId: ThreadId.make(threadId),
+                    }),
+                  })
+          }
+        />
+      );
+    }
+    if (entry.conversations !== undefined) {
+      return (
+        <span className="truncate">
+          {gt`${{ count: entry.conversations }} conversations · ${{ model: entry.source }}`}
+        </span>
+      );
+    }
+    return entry.source === "" ? undefined : <span className="truncate">{entry.source}</span>;
+  };
+  const items = log.map((entry): VersionHistoryItem => ({
+    id: entry.id,
+    title: titleOf(entry),
+    time: format(entry.at),
+    source: sourceOf(entry),
+    added: entry.added,
+    removed: entry.removed,
+    addedCount: entry.added.length,
+    removedCount: entry.removed.length,
+    readOnly: !entry.canRestore,
+    sameAsCurrent:
+      latest !== undefined && latest.action === "restore" && latest.restoredFromId === entry.id,
+  }));
+
+  // Restores against the revision the preview was compared with: if personal memory changed since,
+  // the server refuses and the confirmation reads the new difference.
+  const run = async (entryId: string) => {
+    if (previewed === null || props.dirty) return;
+    setRestoring(true);
+    const result = await restore({
+      environmentId,
+      input: { entryId, expectedRevision: previewed.revision },
+    });
+    setRestoring(false);
+    current.refresh();
+    if (result._tag !== "Success") {
+      if (noticeFailure(result)) props.onRestored();
+      refreshPreview();
+      return;
+    }
+    setConfirming(null);
+    setUnsynced(result.value.pendingFiles.length > 0 ? result.value.pendingFiles : null);
+    setFreshAfter(latest?.id ?? "");
+    setTimeout(() => setFreshAfter(null), 2500);
+    props.onRestored();
+    if (result.value.pendingFiles.length === 0) {
+      toastManager.add({ type: "success", title: gt`Personal memory restored` });
+    }
+  };
+
   return (
-    <div className="flex flex-col divide-y">
-      {props.entries.map((entry) => (
-        <div key={entry.id} className="flex flex-col gap-1.5 py-3">
-          <div className="flex items-center gap-2 text-sm">
-            <span className="font-medium">{who(entry)}</span>
-            <span className="flex-1" />
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {formatDayAwareTimestamp(entry.at, timestampFormat)}
-            </span>
+    <VersionHistoryPanel
+      title={<T>Personal memory history</T>}
+      onClose={props.onClose}
+      items={items}
+      loading={current.isPending}
+      error={longer.error ?? current.error}
+      dirty={props.dirty}
+      onSave={props.onSave}
+      onDiscard={props.onDiscard}
+      canRestore={canRestore}
+      confirming={confirming}
+      onConfirmingChange={setConfirming}
+      preview={previewed?.preview ?? null}
+      restoring={restoring}
+      onRestore={(id) => void run(id)}
+      fresh={freshAfter !== null && items[0]?.id !== freshAfter ? (items[0]?.id ?? null) : null}
+      notice={
+        unsynced === null ? null : (
+          <PendingSyncNotice
+            key={unsynced.join("\n")}
+            environmentId={environmentId}
+            files={unsynced}
+          />
+        )
+      }
+      more={
+        loadingMore || (log.length >= limit && limit < HISTORY_KEPT) ? (
+          <div className="flex justify-center py-3">
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={loadingMore}
+              onClick={() => setLimit(Math.min(limit + HISTORY_PAGE, HISTORY_KEPT))}
+            >
+              {loadingMore ? <Spinner /> : null}
+              <T>Load earlier entries</T>
+            </Button>
           </div>
-          {detail(entry) === "" ? null : (
-            <span className="truncate text-muted-foreground text-xs">{detail(entry)}</span>
-          )}
-          {entry.added.map((line) => (
-            <span
-              key={`+${line}`}
-              className="whitespace-pre-wrap rounded bg-success/10 px-2 font-mono text-xs leading-6"
-            >
-              {line}
-            </span>
-          ))}
-          {entry.removed.map((line) => (
-            <span
-              key={`-${line}`}
-              className="whitespace-pre-wrap rounded bg-destructive/10 px-2 font-mono text-muted-foreground text-xs leading-6 line-through"
-            >
-              {line}
-            </span>
-          ))}
-        </div>
-      ))}
-    </div>
+        ) : null
+      }
+    />
   );
 }

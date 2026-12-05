@@ -1,6 +1,5 @@
 import {
   CommandId,
-  ThreadId,
   type EnvironmentId,
   type ProviderDriverKind,
   type VibeBossConfig,
@@ -10,7 +9,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { AtSignIcon, CrownIcon, HistoryIcon, MessagesSquareIcon } from "lucide-react";
+import { AtSignIcon, CrownIcon, FileTextIcon, HistoryIcon, MessagesSquareIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { cn, randomUUID } from "../../lib/utils";
@@ -28,9 +27,10 @@ import { applyRuleSuggestion } from "../../vibebossRuleEdits";
 import { editsBetween, type ConfigEdits } from "../../vibebossConfigEdits";
 import { setRulesPage, useRulesPageStore } from "../../vibebossRuleReviewStore";
 import { LeadRulesWorkflow, WorkflowNodeAside } from "./LeadRulesWorkflow";
-import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
-import { PendingSyncNotice } from "./RulesGuideCards";
+import { observeResize } from "../../lib/observeResize";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { LeadRulesHistoryAside, useLeadRulesHistory } from "./LeadRulesHistory";
 import { RuleCheckButton } from "./RuleCheckButton";
 import { RuleReviewPanel } from "./RuleReviewPanel";
 import { RolesSection, invalidMemberName } from "./RolesSection";
@@ -40,7 +40,7 @@ import { VibeBossPage } from "./VibeBossShared";
 
 const LEAD_TAB = "lead-rules";
 
-type Aside = { readonly kind: "node"; readonly id: string };
+type Aside = { readonly kind: "node"; readonly id: string } | { readonly kind: "history" };
 
 function NavButton({
   active,
@@ -65,6 +65,10 @@ function NavButton({
   );
 }
 
+/** Toolbar widths that fit every label, or the toggle and guide with icon-only insert and history. */
+const TOOLBAR_FULL = 440;
+const TOOLBAR_ICONS = 330;
+
 /** Folder in muted text, file name in full, so the user sees exactly which file is written. */
 function FilePath({ path }: { path: string }) {
   const cut = path.lastIndexOf("/") + 1;
@@ -72,6 +76,19 @@ function FilePath({ path }: { path: string }) {
     <span className="min-w-0 flex-1 truncate font-mono text-xs">
       <span className="text-muted-foreground">{path.slice(0, cut)}</span>
       <span className="font-medium text-foreground">{path.slice(cut)}</span>
+    </span>
+  );
+}
+
+/** Cut from the start when it does not fit, so the file name always shows. */
+function TailPath({ path }: { path: string }) {
+  const cut = path.lastIndexOf("/") + 1;
+  return (
+    <span className="min-w-0 shrink truncate text-left font-mono text-xs [direction:rtl]">
+      <bdi className="[direction:ltr]">
+        <span className="text-muted-foreground">{path.slice(0, cut)}</span>
+        <span className="text-foreground">{path.slice(cut)}</span>
+      </bdi>
     </span>
   );
 }
@@ -107,25 +124,32 @@ function LeadRulesCard(props: {
   readonly environmentId: EnvironmentId | null;
   readonly config: VibeBossConfig;
   readonly leadFile: { readonly agentPath: string } | null;
-  readonly dirty: boolean;
   readonly onChange: (leadRules: string) => void;
   readonly onSettingsChange: (next: Partial<VibeBossConfig>) => void;
   readonly view: "text" | "workflow";
   readonly onViewChange: (view: "text" | "workflow") => void;
   readonly selectedNode: string | null;
   readonly onSelectNode: (id: string | null) => void;
-  /** `synced` is false when some rule files still wait for a retry. */
-  readonly onRestored: (synced: boolean) => void;
+  readonly historyOpen: boolean;
+  readonly onToggleHistory: () => void;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const { environmentId, config } = props;
+  // How much the toolbar folds: 0 all labels, 1 insert and history as icons, 2 every tool as an icon.
+  const [fold, setFold] = useState<0 | 1 | 2>(0);
+  const watchToolbar = (toolbar: HTMLDivElement | null) => {
+    if (toolbar === null) return;
+    const measure = () => {
+      const width = toolbar.clientWidth;
+      setFold(width >= TOOLBAR_FULL ? 0 : width >= TOOLBAR_ICONS ? 1 : 2);
+    };
+    measure();
+    return observeResize(toolbar, measure);
+  };
+  const compact = fold > 0;
   const startGuide = useAtomCommand(vibeBossEnvironment.rulesStartGuide);
   const canGuide = useAtomValue(vibeBossEnvironment.rulesStartGuide.permissionAtom(environmentId));
-  const restore = useAtomCommand(vibeBossEnvironment.rulesRestore);
-  const history = useEnvironmentQuery(
-    environmentId === null ? null : vibeBossEnvironment.rulesHistory({ environmentId, input: {} }),
-  );
   const { view } = props;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const insertMention = (name: string) => {
@@ -139,12 +163,6 @@ function LeadRulesCard(props: {
   const [busy, setBusy] = useState(false);
   // Kept until a guide opens, so retrying after a lost answer reuses the thread it started.
   const [guideRequestId, setGuideRequestId] = useState<CommandId | null>(null);
-  const [unsynced, setUnsynced] = useState<ReadonlyArray<string> | null>(null);
-  const previous =
-    [...(history.data?.versions ?? [])].toSorted((a, b) => b.at.localeCompare(a.at))[0] ?? null;
-  const appends = (history.data?.versions ?? []).flatMap(({ id, append }) =>
-    append ? [{ id, ...append }] : [],
-  );
   const empty = config.leadRules.trim() === "" && !writing;
 
   const guide = async () => {
@@ -162,20 +180,6 @@ function LeadRulesCard(props: {
     });
   };
 
-  const restorePrevious = async () => {
-    if (environmentId === null || previous === null || history.data === null) return;
-    setBusy(true);
-    const result = await restore({
-      environmentId,
-      input: { versionId: previous.id, expectedVersion: history.data.version },
-    });
-    setBusy(false);
-    history.refresh();
-    if (result._tag !== "Success") return;
-    setUnsynced(result.value.pendingFiles.length > 0 ? result.value.pendingFiles : null);
-    props.onRestored(result.value.pendingFiles.length === 0);
-  };
-
   const guideButton = (
     <Button
       size="sm"
@@ -187,10 +191,34 @@ function LeadRulesCard(props: {
       <T>Guided writing</T>
     </Button>
   );
+  const guideLabel = gt`Guided writing`;
+  const toolbarGuide = (
+    <SharedTooltipTrigger
+      disabled={fold < 2}
+      label={guideLabel}
+      render={
+        <Button
+          size={fold < 2 ? "sm" : "icon-sm"}
+          variant="outline"
+          aria-label={guideLabel}
+          disabled={busy || environmentId === null || !canGuide}
+          onClick={guide}
+        />
+      }
+    >
+      <MessagesSquareIcon />
+      {fold < 2 ? guideLabel : null}
+    </SharedTooltipTrigger>
+  );
+  const insertLabel = gt`Insert member`;
+  const historyLabel = gt({ context: "version history of the rules" })`History`;
 
   return (
     <div className="overflow-hidden rounded-xl border">
-      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
+      <div
+        ref={watchToolbar}
+        className="flex flex-wrap items-center justify-end gap-1.5 border-b bg-muted/40 py-2 pr-2.5 pl-3"
+      >
         <ToggleGroup
           value={[view]}
           onValueChange={(next) => {
@@ -206,47 +234,23 @@ function LeadRulesCard(props: {
             <T>Workflow</T>
           </Toggle>
         </ToggleGroup>
-        <Label htmlFor="lead-rule-append">
-          <T>Auto-append lead rules</T>
-        </Label>
-        <Switch
-          id="lead-rule-append"
-          checked={config.leadRulesWriteMode === "auto"}
-          onCheckedChange={(auto) =>
-            props.onSettingsChange({ leadRulesWriteMode: auto ? "auto" : "manual" })
-          }
-        />
-        {view === "text" && props.leadFile ? (
-          <FilePath path={props.leadFile.agentPath} />
-        ) : (
-          <span className="flex-1" />
-        )}
-        {view === "text" && props.leadFile === null ? (
-          <span className="text-warning text-xs">
-            <T>The lead's agent is off or has no known rule file.</T>
-          </span>
-        ) : null}
-        {previous !== null ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy || props.dirty}
-            onClick={restorePrevious}
-          >
-            <HistoryIcon />
-            <T>Restore previous</T>
-          </Button>
-        ) : null}
-        {empty ? null : guideButton}
+        <span className="flex-1" />
         {view === "text" && !empty ? (
           <Menu>
-            <MenuTrigger
-              render={<Button size="sm" variant="ghost" />}
-              disabled={config.members.length === 0}
+            <SharedTooltipTrigger
+              disabled={!compact}
+              label={insertLabel}
+              render={
+                <MenuTrigger
+                  render={<Button size={compact ? "icon-sm" : "sm"} variant="ghost" />}
+                  aria-label={insertLabel}
+                  disabled={config.members.length === 0}
+                />
+              }
             >
               <AtSignIcon />
-              <T>Insert member</T>
-            </MenuTrigger>
+              {compact ? null : insertLabel}
+            </SharedTooltipTrigger>
             <MenuPopup align="end">
               {config.members.map((member) => (
                 <MenuItem key={member.id} onClick={() => insertMention(member.name)}>
@@ -256,40 +260,27 @@ function LeadRulesCard(props: {
             </MenuPopup>
           </Menu>
         ) : null}
+        {environmentId === null ? null : (
+          <SharedTooltipTrigger
+            disabled={!compact}
+            label={historyLabel}
+            render={
+              <Button
+                size={compact ? "icon-sm" : "sm"}
+                variant="ghost"
+                aria-label={historyLabel}
+                aria-pressed={props.historyOpen}
+                data-pressed={props.historyOpen ? "" : undefined}
+                onClick={props.onToggleHistory}
+              />
+            }
+          >
+            <HistoryIcon />
+            {compact ? null : historyLabel}
+          </SharedTooltipTrigger>
+        )}
+        {empty ? null : toolbarGuide}
       </div>
-      {environmentId && appends.length > 0 && (
-        <details className="border-b px-4 py-2 text-sm">
-          <summary className="cursor-pointer">
-            <T>History</T>
-          </summary>
-          <ul className="space-y-2 py-2">
-            {appends.map((entry) => (
-              <li key={entry.id}>
-                <p className="whitespace-pre-wrap">{entry.text}</p>
-                <Link
-                  className="text-muted-foreground text-xs underline"
-                  to="/$environmentId/$threadId"
-                  params={buildThreadRouteParams({
-                    environmentId,
-                    threadId: ThreadId.make(entry.threadId),
-                  })}
-                >
-                  {entry.threadId}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {unsynced !== null && environmentId !== null ? (
-        <div className="border-b px-4 py-3">
-          <PendingSyncNotice
-            key={unsynced.join("\n")}
-            environmentId={environmentId}
-            files={unsynced}
-          />
-        </div>
-      ) : null}
       {view === "workflow" ? (
         environmentId === null ? null : (
           <LeadRulesWorkflow
@@ -325,6 +316,29 @@ function LeadRulesCard(props: {
           />
         </div>
       )}
+      <div className="flex min-h-10 items-center gap-2.5 border-t px-3 py-2 text-muted-foreground text-xs">
+        {props.leadFile ? (
+          <>
+            <FileTextIcon className="size-3.5 shrink-0" />
+            <TailPath path={props.leadFile.agentPath} />
+          </>
+        ) : (
+          <span className="min-w-0 truncate text-warning">
+            <T>The lead's agent is off or has no known rule file.</T>
+          </span>
+        )}
+        <span className="flex-1" />
+        <label htmlFor="lead-rule-append" className="shrink-0 cursor-pointer">
+          <T>Lead can append on its own</T>
+        </label>
+        <Switch
+          id="lead-rule-append"
+          checked={config.leadRulesWriteMode === "auto"}
+          onCheckedChange={(auto) =>
+            props.onSettingsChange({ leadRulesWriteMode: auto ? "auto" : "manual" })
+          }
+        />
+      </div>
     </div>
   );
 }
@@ -340,9 +354,12 @@ export function RolesRulesPage() {
     server,
     config,
     dirty,
+    drafts,
     edit,
+    discard,
     saveDrafts,
     saveSettings: saveMemorySettings,
+    reloadAfterRestore,
   } = useRulesConfig(usePrimaryEnvironmentId(), "rules");
   const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
   const reviewRules = useAtomCommand(vibeBossEnvironment.reviewRules);
@@ -367,9 +384,7 @@ export function RolesRulesPage() {
   const [aside, setAside] = useState<Aside | null>(null);
   const [leadView, setLeadView] = useState<"text" | "workflow">("text");
   // Saving or restoring changes the rules these are drawn from.
-  const rulesHistory = useEnvironmentQuery(
-    environmentId === null ? null : vibeBossEnvironment.rulesHistory({ environmentId, input: {} }),
-  );
+  const rulesHistory = useLeadRulesHistory(environmentId);
   const rulesWorkflow = useEnvironmentQuery(
     environmentId === null ? null : vibeBossEnvironment.rulesWorkflow({ environmentId, input: {} }),
   );
@@ -466,11 +481,49 @@ export function RolesRulesPage() {
     rulesWorkflow.refresh();
   };
 
+  // Dropping edits to restore an earlier version can be taken back once.
+  const discardEdits = () => {
+    if (config === null || server === null) return;
+    const kept = config;
+    discard(Object.keys(drafts));
+    toastManager.add({
+      type: "info",
+      title: gt`Edits discarded`,
+      actionProps: {
+        children: gt({ context: "bring back discarded edits" })`Undo`,
+        onClick: () => edit(editsBetween(server.config, kept)),
+      },
+    });
+  };
+
+  const onRestored = (synced: boolean) => {
+    // Restoring waits for unsaved edits, so no draft here is dropped; the Memory page keeps its own.
+    reloadAfterRestore();
+    rulesWorkflow.refresh();
+    if (synced) {
+      toastManager.add({ type: "success", title: gt`Members and lead rules restored.` });
+    }
+  };
+
   return (
     <VibeBossPage
       title={gt`Roles & rules`}
       aside={
-        environmentId === null || aside === null || config === null ? null : (
+        environmentId === null || aside === null || config === null ? null : aside.kind ===
+          "history" ? (
+          <LeadRulesHistoryAside
+            environmentId={environmentId}
+            dirty={dirty}
+            onSave={() => void saveAndSync()}
+            onDiscard={discardEdits}
+            onClose={() => setAside(null)}
+            onRestored={onRestored}
+            onStale={() => {
+              reloadAfterRestore();
+              rulesWorkflow.refresh();
+            }}
+          />
+        ) : (
           <WorkflowNodeAside
             environmentId={environmentId}
             nodeId={aside.id}
@@ -553,104 +606,99 @@ export function RolesRulesPage() {
         />
       ) : null}
       {config === null ? null : (
-        <div className="grid gap-6 md:grid-cols-4">
-          <nav className="flex flex-col gap-1">
-            <NavButton active={tab === LEAD_TAB} onClick={() => setTab(LEAD_TAB)}>
-              <CrownIcon className="size-4" />
-              <T>Lead rules</T>
-            </NavButton>
-            <div className="mt-3 border-t px-2.5 pt-3 pb-0.5 text-muted-foreground text-xs">
-              <T>Global rules</T>
-            </div>
-            {files.map((item) => (
-              <NavButton
-                key={item.targetId}
-                active={tab === item.targetId}
-                onClick={() => setTab(item.targetId)}
-              >
-                <ProviderInstanceIcon
-                  driverKind={item.driver as ProviderDriverKind}
-                  displayName={item.label}
-                />
-                <span className="flex-1">{item.label}</span>
-                {item.isLead ? <CrownIcon className="size-3.5 text-muted-foreground" /> : null}
+        // The side panel narrows this column, not the window: the files list stacks above the editor.
+        <div className="@container">
+          <div className="grid grid-cols-1 gap-6 @xl:grid-cols-4">
+            <nav className="flex flex-col gap-1">
+              <NavButton active={tab === LEAD_TAB} onClick={() => setTab(LEAD_TAB)}>
+                <CrownIcon className="size-4" />
+                <T>Lead rules</T>
               </NavButton>
-            ))}
-          </nav>
-
-          <div className="md:col-span-3">
-            {tab === LEAD_TAB ? (
-              <LeadRulesCard
-                environmentId={environmentId}
-                config={config}
-                leadFile={leadFile}
-                onSettingsChange={saveMemorySettings}
-                dirty={dirty}
-                onChange={(leadRules) => update({ leadRules })}
-                view={leadView}
-                onViewChange={setLeadView}
-                selectedNode={aside?.kind === "node" ? aside.id : null}
-                onSelectNode={(id) => setAside(id === null ? null : { kind: "node", id })}
-                onRestored={(synced) => {
-                  setRulesPage({ drafts: {} });
-                  refresh();
-                  rulesWorkflow.refresh();
-                  if (synced) {
-                    toastManager.add({
-                      type: "success",
-                      title: gt`Members and lead rules restored.`,
-                    });
-                  }
-                }}
-              />
-            ) : file ? (
-              <div className="overflow-hidden rounded-xl border">
-                <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
-                  <FilePath path={file.agentPath} />
-                  <span className={cn("text-xs", file.inSync ? "text-success" : "text-warning")}>
-                    {file.inSync ? <T>Synced</T> : <T>Not synced</T>}
-                  </span>
-                </div>
-                {/* What agents read now: the saved text, not a draft left on the Memory page. */}
-                {(server?.config.sharedRules ?? "").trim() !== "" ? (
-                  <AppendedBlock
-                    label={<T>Personal memory, added first</T>}
-                    action={
-                      <Link
-                        to="/settings/memory"
-                        search={{ tab: "personal" }}
-                        className="text-muted-foreground text-xs underline-offset-2 hover:text-foreground hover:underline"
-                      >
-                        <T>Edit on the Memory page</T>
-                      </Link>
-                    }
-                  >
-                    {server?.config.sharedRules}
-                  </AppendedBlock>
-                ) : null}
-                <div className="p-3">
-                  <Textarea
-                    aria-label={gt`Global rules for ${{ agent: file.label }}`}
-                    fill
-                    className="h-80"
-                    value={config.perAgent[file.targetId] ?? ""}
-                    onChange={(event) =>
-                      update({
-                        perAgent: { [file.targetId]: event.target.value },
-                      })
-                    }
-                  />
-                </div>
-                {file.isLead ? (
-                  <AppendedBlock label={<T>Lead rules, added after</T>}>
-                    {config.leadRules}
-                  </AppendedBlock>
-                ) : null}
-                <AppendedBlock label={<T>Added to every agent</T>}>
-                  {gt`When the lead sends you a task, do only that task and do not delegate further.`}
-                </AppendedBlock>
+              <div className="mt-3 border-t px-2.5 pt-3 pb-0.5 text-muted-foreground text-xs">
+                <T>Global rules</T>
               </div>
-            ) : null}
+              {files.map((item) => (
+                <NavButton
+                  key={item.targetId}
+                  active={tab === item.targetId}
+                  onClick={() => setTab(item.targetId)}
+                >
+                  <ProviderInstanceIcon
+                    driverKind={item.driver as ProviderDriverKind}
+                    displayName={item.label}
+                  />
+                  <span className="flex-1">{item.label}</span>
+                  {item.isLead ? <CrownIcon className="size-3.5 text-muted-foreground" /> : null}
+                </NavButton>
+              ))}
+            </nav>
+
+            <div className="@xl:col-span-3">
+              {tab === LEAD_TAB ? (
+                <LeadRulesCard
+                  environmentId={environmentId}
+                  config={config}
+                  leadFile={leadFile}
+                  onSettingsChange={saveMemorySettings}
+                  onChange={(leadRules) => update({ leadRules })}
+                  view={leadView}
+                  onViewChange={setLeadView}
+                  selectedNode={aside?.kind === "node" ? aside.id : null}
+                  onSelectNode={(id) => setAside(id === null ? null : { kind: "node", id })}
+                  historyOpen={aside?.kind === "history"}
+                  onToggleHistory={() =>
+                    setAside(aside?.kind === "history" ? null : { kind: "history" })
+                  }
+                />
+              ) : file ? (
+                <div className="overflow-hidden rounded-xl border">
+                  <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
+                    <FilePath path={file.agentPath} />
+                    <span className={cn("text-xs", file.inSync ? "text-success" : "text-warning")}>
+                      {file.inSync ? <T>Synced</T> : <T>Not synced</T>}
+                    </span>
+                  </div>
+                  {/* What agents read now: the saved text, not a draft left on the Memory page. */}
+                  {(server?.config.sharedRules ?? "").trim() !== "" ? (
+                    <AppendedBlock
+                      label={<T>Personal memory, added first</T>}
+                      action={
+                        <Link
+                          to="/settings/memory"
+                          search={{ tab: "personal" }}
+                          className="text-muted-foreground text-xs underline-offset-2 hover:text-foreground hover:underline"
+                        >
+                          <T>Edit on the Memory page</T>
+                        </Link>
+                      }
+                    >
+                      {server?.config.sharedRules}
+                    </AppendedBlock>
+                  ) : null}
+                  <div className="p-3">
+                    <Textarea
+                      aria-label={gt`Global rules for ${{ agent: file.label }}`}
+                      fill
+                      className="h-80"
+                      value={config.perAgent[file.targetId] ?? ""}
+                      onChange={(event) =>
+                        update({
+                          perAgent: { [file.targetId]: event.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                  {file.isLead ? (
+                    <AppendedBlock label={<T>Lead rules, added after</T>}>
+                      {config.leadRules}
+                    </AppendedBlock>
+                  ) : null}
+                  <AppendedBlock label={<T>Added to every agent</T>}>
+                    {gt`When the lead sends you a task, do only that task and do not delegate further.`}
+                  </AppendedBlock>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
       )}

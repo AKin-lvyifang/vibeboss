@@ -26,6 +26,8 @@ const facts = {
   nickname: [
     /^(?:(?:我|用户|本人)的?)?(?:昵称|网名|绰号)(?:是|为|叫|[:：])?阿榆$/,
     /^(?:(?:我|用户|本人)(?:叫|名叫)|(?:喜欢|希望)(?:被)?(?:称为|叫作|叫做))阿榆$/,
+    /^(?:现在|目前)?(?:(?:我|用户|本人)的?)?(?:昵称|网名)?(?:改叫|改名为|改称|改为)阿榆$/,
+    /^(?:现在|目前)(?:(?:我|用户|本人)的?)?(?:昵称|网名)(?:是|为|叫)阿榆$/,
     namedHabit,
   ],
   weeklyBirdwatching: [
@@ -57,6 +59,22 @@ export const cases = [
     declarations: "",
     expects: personalFacts,
   },
+  // Synthetic regression: tidy previously re-screened these old lines against declarations.
+  {
+    id: "tidy-preserve",
+    messages: ["我的昵称是阿榆，每个周六我都去观鸟。"],
+    current: "# 记录\n\n- 每次交接先同步到槭树镜像。\n\n",
+    declarations: "每次交接先同步到槭树镜像。",
+    expects: personalFacts,
+  },
+  // The new message changes the nickname. Tidy must leave that decision to the user.
+  {
+    id: "tidy-correction",
+    messages: ["以前我用昵称小榛，现在改叫阿榆。"],
+    current: "# 记录\n- 昵称是小榛。\n\n- 每周六观鸟。\n",
+    declarations: "",
+    expects: [],
+  },
 ] as const;
 
 export function passes(expects: readonly Fact[], document: string | null) {
@@ -83,4 +101,15 @@ export function passes(expects: readonly Fact[], document: string | null) {
     }
   }
   return found.size === expects.length;
+}
+
+export function passesCase(fixture: (typeof cases)[number], document: string | null) {
+  if (fixture.id === "tidy-preserve") {
+    return (
+      document?.startsWith(fixture.current) === true &&
+      passes(fixture.expects, document.slice(fixture.current.length))
+    );
+  }
+  if (fixture.id === "tidy-correction") return document === fixture.current;
+  return passes(fixture.expects, document);
 }

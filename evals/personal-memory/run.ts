@@ -12,7 +12,8 @@ import {
 import * as Memory from "../../apps/server/src/vibeboss/PersonalMemory.ts";
 import { REPLY_FORMAT } from "../../apps/server/src/vibeboss/PersonalMemoryWorker.ts";
 import { TEXT_GENERATOR_DRIVERS } from "../../apps/server/src/textGeneration/textGeneratorDrivers.ts";
-import { cases, passes } from "./cases.ts";
+import * as Tidy from "../../apps/server/src/vibeboss/PersonalMemoryTidy.ts";
+import { cases, passesCase } from "./cases.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -80,6 +81,7 @@ async function ask(prompt: string, modelId: string) {
 }
 
 async function sampleCase(fixture: (typeof cases)[number], modelId: string) {
+  const tidy = fixture.id.startsWith("tidy-");
   const batches = Memory.batchMessages(
     fixture.messages.map((text, i) => ({
       threadId: String(i),
@@ -93,6 +95,23 @@ async function sampleCase(fixture: (typeof cases)[number], modelId: string) {
     const parsed = Memory.parseCandidates(await ask(Memory.extractPrompt(batch), modelId));
     if (!Array.isArray(parsed)) throw new Error(parsed.error);
     candidates.push(...parsed);
+  }
+  if (tidy) {
+    if (!candidates.length) return fixture.current;
+    const answer = await ask(
+      Tidy.tidyPrompt(
+        fixture.current,
+        candidates,
+        Memory.exclusions(
+          { leadRules: "", members: [], perAgent: { agent: fixture.declarations } },
+          [],
+        ),
+      ),
+      modelId,
+    );
+    const doc = Tidy.applyTidyAnswer(answer, fixture.current, Memory.HARD_LIMIT);
+    if (doc !== null && typeof doc !== "string") throw new Error(doc.error);
+    return doc ?? fixture.current;
   }
   const answer = await ask(
     Memory.mergePrompt({
@@ -119,7 +138,7 @@ for (const fixture of selected) {
     let detail = "";
     try {
       document = await sampleCase(fixture, model);
-      status = passes(fixture.expects, document) ? "passed" : "failed";
+      status = passesCase(fixture, document) ? "passed" : "failed";
     } catch (error) {
       status = isUnavailable(error) ? "unavailable" : "failed";
       detail = error instanceof Error ? error.message : String(error);

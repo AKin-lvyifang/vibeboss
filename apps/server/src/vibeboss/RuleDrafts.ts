@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - stable per-thread identifiers.
 import * as NodeCrypto from "node:crypto";
-import { diffLines } from "diff";
+export { textChanges, roster } from "./HistoryChanges.ts";
 import { VibeBossMember } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -35,6 +35,7 @@ const Session = Schema.Struct({
       revision: Schema.optionalKey(Schema.String),
       appliedVersion: Schema.optionalKey(Schema.String),
       applying: Schema.optionalKey(Schema.Boolean),
+      restoredFromVersionId: Schema.optionalKey(Schema.String),
     }),
   ),
   memory: Schema.optionalKey(
@@ -76,22 +77,3 @@ export const stage = (
   const { draft: _rules, memory: _memory, ...readVersion } = session;
   return save(id, readVersion);
 };
-export function textChanges(before: string, after: string) {
-  return diffLines(before, after)
-    .filter((part) => part.added || part.removed)
-    .flatMap((part) =>
-      part.value
-        .replace(/\n$/, "")
-        .split("\n")
-        .map((line) => (part.added ? "+ " : "- ") + line),
-    )
-    .join("\n");
-}
-export function roster(team: ReadonlyArray<VibeBossMember>) {
-  return team
-    .map(
-      (m) =>
-        `@${m.name} [${m.id}] · ${m.providerInstanceId} · model=${m.model} · effort=${m.effort} · speed=${m.speed ?? "standard"} · ${m.note}`,
-    )
-    .join("\n");
-}

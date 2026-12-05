@@ -45,7 +45,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   MemoryApiFields,
   PersonalMemoryCard,
-  PersonalMemoryHistory,
+  PersonalMemoryHistoryAside,
   PersonalMemoryTidied,
   usePersonalMemoryApiReady,
   usePersonalMemoryState,
@@ -254,7 +254,11 @@ function MemoryPage(props: {
             onOpenAside={setAside}
           />
         ) : tab === "personal" ? (
-          <PersonalTab rules={rules} onOpenAside={setAside} />
+          <PersonalTab
+            rules={rules}
+            historyOpen={aside?.kind === "personal-history"}
+            onOpenAside={setAside}
+          />
         ) : tab === "taste" ? (
           <TasteTab
             environmentId={environmentId}
@@ -632,6 +636,26 @@ function PersonalModelAside({
   );
 }
 
+/** Saves the personal memory draft; it is written into every agent's rule file, so it syncs them. */
+function usePersonalMemorySave(rules: RulesConfig) {
+  const gt = useGT();
+  const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
+  // A save adds a version to the history list.
+  const { refresh: refreshHistory } = usePersonalMemoryState(
+    rules.environmentId ?? ("" as EnvironmentId),
+  );
+  return async () => {
+    const { environmentId } = rules;
+    if (environmentId === null || !(await rules.saveDrafts(["sharedRules"]))) return;
+    const synced = await syncRules({ environmentId, input: {} });
+    if (synced._tag === "Success") {
+      toastManager.add({ type: "success", title: gt`Personal memory saved` });
+    }
+    rules.refresh();
+    refreshHistory();
+  };
+}
+
 function PersonalHistoryAside({
   rules,
   onClose,
@@ -639,27 +663,41 @@ function PersonalHistoryAside({
   readonly rules: RulesConfig;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const save = usePersonalMemorySave(rules);
+  if (rules.environmentId === null || rules.config === null) return null;
+  const kept = rules.config.sharedRules ?? "";
+  // Dropping the edit to restore an earlier version can be taken back once.
+  const discard = () => {
+    rules.discard(["sharedRules"]);
+    toastManager.add({
+      type: "info",
+      title: gt`Edits discarded`,
+      actionProps: {
+        children: gt({ context: "bring back discarded edits" })`Undo`,
+        onClick: () => rules.edit({ sharedRules: kept }),
+      },
+    });
+  };
   return (
-    <VibeBossAside title={<T>History</T>} onClose={onClose}>
-      {rules.environmentId === null ? null : (
-        <PersonalHistoryList environmentId={rules.environmentId} />
-      )}
-    </VibeBossAside>
+    <PersonalMemoryHistoryAside
+      environmentId={rules.environmentId}
+      dirty={"sharedRules" in rules.drafts}
+      onSave={() => void save()}
+      onDiscard={discard}
+      onClose={onClose}
+      onRestored={rules.reloadAfterRestore}
+    />
   );
-}
-
-function PersonalHistoryList(props: { readonly environmentId: EnvironmentId }) {
-  const state = usePersonalMemoryState(props.environmentId);
-  return <PersonalMemoryHistory entries={state.data?.log ?? []} />;
 }
 
 function PersonalTab(props: {
   readonly rules: RulesConfig;
-  readonly onOpenAside: (aside: Aside) => void;
+  readonly historyOpen: boolean;
+  readonly onOpenAside: (aside: Aside | null) => void;
 }) {
-  const gt = useGT();
   const { rules } = props;
-  const syncRules = useAtomCommand(vibeBossEnvironment.syncRules);
+  const save = usePersonalMemorySave(rules);
   const personalModel = usePersonalModelLabel(
     rules.environmentId ?? ("" as EnvironmentId),
     rules.config,
@@ -671,16 +709,6 @@ function PersonalTab(props: {
   if (rules.environmentId === null || rules.config === null) return null;
   const { environmentId, config } = rules;
   const dirty = "sharedRules" in rules.drafts;
-
-  // Personal memory is written into every agent's rule file, so a save also syncs them.
-  const save = async () => {
-    if (!(await rules.saveDrafts(["sharedRules"]))) return;
-    const synced = await syncRules({ environmentId, input: {} });
-    if (synced._tag === "Success") {
-      toastManager.add({ type: "success", title: gt`Personal memory saved` });
-    }
-    rules.refresh();
-  };
 
   return (
     <>
@@ -721,7 +749,10 @@ function PersonalTab(props: {
         onDiscard={() => rules.discard(["sharedRules"])}
         beforeRun={() => rules.saveDrafts(["sharedRules"])}
         onChanged={rules.refresh}
-        onOpenHistory={() => props.onOpenAside({ kind: "personal-history" })}
+        onOpenHistory={() =>
+          props.onOpenAside(props.historyOpen ? null : { kind: "personal-history" })
+        }
+        historyOpen={props.historyOpen}
         onChooseModel={() => props.onOpenAside({ kind: "personal-model" })}
       />
     </>

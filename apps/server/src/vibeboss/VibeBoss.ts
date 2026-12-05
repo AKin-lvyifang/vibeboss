@@ -23,6 +23,7 @@ import { resolveSelectableModel } from "@t3tools/shared/model";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as MemoryHistory from "./PersonalMemoryHistory.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -551,26 +552,55 @@ export const readConfig = Effect.fn("VibeBoss.readConfig")(function* () {
 
 export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   config: VibeBossConfig,
-  append?: typeof Versions.AppendSource.Type,
-  draftId?: string,
+  options: {
+    ruleSource?: Versions.RuleSource;
+    revision?: string;
+    memoryChange?: MemoryHistory.Change;
+    sync?: MemoryHistory.PendingSync;
+  } = {},
 ) {
   const paths = yield* resolvePaths;
   const disk: typeof DiskConfig.Type = yield* loadDiskConfig(paths);
   const { draftRevisions = initialRevisions, ...before } = disk;
   const changed = Versions.version(before) !== Versions.version(config);
-  if (changed) yield* Versions.snapshot(paths.dir, before, append);
+  yield* MemoryHistory.finish(paths.dir, draftRevisions.memory);
   const rulesChanged =
     changed || (before.leadRulesWriteMode ?? "manual") !== (config.leadRulesWriteMode ?? "manual");
-  const memoryChanged =
+  const bodyChanged =
     (before.sharedRules ?? "") !== (config.sharedRules ?? "") ||
+    options.memoryChange?.action === "restore";
+  const memoryChanged =
+    bodyChanged ||
     (before.personalMemoryWriteMode ?? "auto") !== (config.personalMemoryWriteMode ?? "auto");
-  yield* writeConfig(paths.configPath, {
+  const revision = memoryChanged
+    ? (options.revision ?? NodeCrypto.randomUUID())
+    : draftRevisions.memory;
+  if (bodyChanged && options.memoryChange) {
+    yield* MemoryHistory.prepare(
+      paths.dir,
+      before.sharedRules ?? "",
+      config.sharedRules ?? "",
+      revision,
+      options.memoryChange,
+      options.sync,
+    );
+  }
+  const save = writeConfig(paths.configPath, {
     ...config,
     draftRevisions: {
-      rules: rulesChanged ? (draftId ?? NodeCrypto.randomUUID()) : draftRevisions.rules,
-      memory: memoryChanged ? (draftId ?? NodeCrypto.randomUUID()) : draftRevisions.memory,
+      rules: rulesChanged ? (options.revision ?? NodeCrypto.randomUUID()) : draftRevisions.rules,
+      memory: revision,
     },
   });
+  if (changed)
+    yield* Versions.saveWithSnapshot(
+      paths.dir,
+      before,
+      options.ruleSource ?? { kind: "unknown" },
+      save,
+    );
+  else yield* save;
+  if (bodyChanged && options.memoryChange) yield* MemoryHistory.finish(paths.dir, revision);
   if (changed) Versions.onChange.get(paths.dir)?.(config);
 });
 
@@ -578,7 +608,10 @@ export const saveConfig = Effect.fn("VibeBoss.saveConfig")(function* (
   config: VibeBossConfig,
   providers: ReadonlyArray<ServerProvider>,
 ) {
-  yield* persistConfig(config);
+  yield* persistConfig(config, {
+    ruleSource: { kind: "manual" },
+    memoryChange: { author: "user", source: "" },
+  });
   return yield* buildState(yield* resolvePaths, config, providers);
 });
 

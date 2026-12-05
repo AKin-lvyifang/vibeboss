@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { cases, passes } from "./cases.ts";
+import { cases, passes, passesCase } from "./cases.ts";
 
 it("requires the personal facts and rejects collaboration rules alongside them", () => {
   const person = "- 阿榆每周六观鸟。";
@@ -33,4 +33,16 @@ it.each([
   ["## 称呼与生活习惯", true],
 ])("checks profile headings in %s", (heading, expected) => {
   expect(passes(cases[0].expects, "- 昵称是阿榆。\n- 每周六观鸟。\n" + heading)).toBe(expected);
+});
+
+it("requires new facts in the preserve case and the exact original profile in the conflicting case", () => {
+  const preserve = cases.find((fixture) => fixture.id === "tidy-preserve")!;
+  const correction = cases.find((fixture) => fixture.id === "tidy-correction")!;
+  const facts = "- 昵称是阿榆。\n- 每周六观鸟。";
+  expect(passesCase(preserve, facts)).toBe(false);
+  expect(passesCase(preserve, preserve.current + facts)).toBe(true);
+  expect(passesCase(correction, correction.current)).toBe(true);
+  expect(passesCase(correction, correction.current.replace("小榛", "阿榆"))).toBe(false);
+  expect(passesCase(correction, correction.current + "- 现在叫阿榆。\n")).toBe(false);
+  expect(passesCase(correction, correction.current.replace("- 每周六观鸟。\n", ""))).toBe(false);
 });

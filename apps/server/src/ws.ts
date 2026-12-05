@@ -2911,14 +2911,15 @@ export const layerWsRpc = (
               ),
             ),
           ),
-        [WS_METHODS.vibebossRulesHistory]: () =>
+        [WS_METHODS.vibebossRulesHistory]: (input) =>
           withVibeBossServices(
             Effect.gen(function* () {
               return yield* RulesVersions.history(
                 (yield* VibeBoss.resolvePaths).dir,
                 yield* VibeBoss.readConfig(),
+                input,
               );
-            }),
+            }).pipe(RulesVersions.serialized),
           ),
         [WS_METHODS.vibebossRulesConfirmDraft]: (input) =>
           withVibeBossServices(
@@ -2964,8 +2965,14 @@ export const layerWsRpc = (
               ),
             ),
           ),
-        [WS_METHODS.vibebossPersonalMemoryGetState]: () =>
-          withVibeBossServices(VibeBossPersonalMemory.getState()),
+        [WS_METHODS.vibebossPersonalMemoryGetState]: (input) =>
+          withVibeBossServices(VibeBossPersonalMemory.getState(input)),
+        [WS_METHODS.vibebossPersonalMemoryRestore]: (input) =>
+          withVibeBossServices(
+            providerRegistry.getProviders.pipe(
+              Effect.flatMap((providers) => VibeBossPersonalMemory.restore(input, providers)),
+            ),
+          ),
         [WS_METHODS.vibebossPersonalMemoryRun]: (input) =>
           withVibeBossServices(
             Effect.gen(function* () {
