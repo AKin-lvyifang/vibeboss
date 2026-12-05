@@ -5,8 +5,21 @@ import * as Schema from "effect/Schema";
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
+import { VibeBossTodayAttention } from "./vibebossToday.ts";
+
+const decodeTodayAttention = Schema.decodeSync(VibeBossTodayAttention);
 
 describe("WebSocket RPC contracts", () => {
+  it("reads legacy Today lists and preserves the notification channel on the wire", () => {
+    const oldList = { attentionTodos: [], nextSnoozeAt: null };
+    expect(decodeTodayAttention(oldList)).toEqual(oldList);
+    const claim = WsRpcGroup.requests.get(WS_METHODS.vibebossTodayClaimNotification)!;
+    const decode = Schema.decodeUnknownSync(claim.payloadSchema);
+    expect(decode({})).toEqual({});
+    expect(decode({ channel: "hud" })).toEqual({ channel: "hud" });
+    expect(() => decode({ channel: "unknown" })).toThrow();
+  });
+
   it("only accepts asset and upload URLs on their own server routes", () => {
     const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
     const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);

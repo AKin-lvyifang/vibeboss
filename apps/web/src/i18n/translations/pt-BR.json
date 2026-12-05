@@ -23334,16 +23334,6 @@
   "f4d590506700046c": "Auto",
   "28dabf92e1a40637": [["name"], " is no longer available, so it's back to Auto."],
   "c45deef8d2d53bf1": "Shared by to-dos and insights",
-  "5780138b11138c99": [
-    ["count"],
-    " new · ",
-    ["updated"],
-    " updated · read ",
-    ["read"],
-    " · ",
-    ["time"]
-  ],
-  "963b61db71a9bc77": [["count"], " new · read ", ["read"], " · ", ["time"]],
   "dbfa48a4b6607d70": "Alterações descartadas",
   "0bffc8a542762ae0": "Desfazer",
   "a9f00c0857848adc": "Uma conversa que não está mais na lista",

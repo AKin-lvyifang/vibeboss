@@ -189,6 +189,11 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:personal-memory-run",
       tag: WS_METHODS.vibebossPersonalMemoryRun,
     }),
+    todayStateSnapshot: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:today-state-snapshot",
+      tag: WS_METHODS.vibebossTodayGetStateSnapshot,
+      staleTimeMs: 0,
+    }),
     todayAttention: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:today-getAttention",
       tag: WS_METHODS.vibebossTodayGetAttention,

@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 
 import type { MacEvent, MacReminder } from "./MacCalendar.ts";
-import { syncReminders, toMeetings } from "./TodayMac.ts";
+import { changedReminderIds, syncReminders, toMeetings } from "./TodayMac.ts";
 
 const event = (over: Partial<MacEvent>): MacEvent => ({
   id: "e1",
@@ -95,4 +95,96 @@ it("keeps a deadline the user changed until the Mac's own deadline changes", () 
     seen: first.seen,
   });
   assert.deepStrictEqual(again.todos[0]!.due, { date: "2026-12-03", time: "10:00" });
+});
+
+it("preserves concurrent local edits and removals while importing other changes from the same Mac read", () => {
+  let sequence = 0;
+  const first = syncReminders({
+    now: "2026-12-01T04:00:00Z",
+    newId: () => `todo-${++sequence}`,
+    todos: [],
+    reminders: ["edited", "removed", "unchanged"].map((id) => reminder({ id })),
+    seen: {},
+  });
+  const current = first.todos
+    .filter((todo) => todo.reminderId !== "removed")
+    .map((todo) => (todo.reminderId === "edited" ? { ...todo, done: true } : { ...todo }));
+  const result = syncReminders({
+    now: "2026-12-01T05:00:00Z",
+    newId: () => "imported",
+    todos: current,
+    locallyChanged: changedReminderIds(first.todos, current),
+    seen: first.seen,
+    reminders: [
+      reminder({ id: "edited", title: "较早的标题" }),
+      reminder({ id: "removed" }),
+      reminder({ id: "unchanged", title: "修改后的标题" }),
+      reminder({ id: "new", title: "新增提醒" }),
+    ],
+  });
+  assert.deepEqual(
+    result.todos.map((todo) => todo.reminderId),
+    ["edited", "unchanged", "new"],
+  );
+  assert.deepEqual(result.todos[0], current[0]);
+  assert.deepEqual(result.seen.edited, first.seen.edited);
+  assert.equal(result.todos[1]?.title, "修改后的标题");
+  assert.equal(result.todos[2]?.title, "新增提醒");
+});
+
+it("keeps the latest snooze and read state when merging a Mac title change", () => {
+  const mac = reminder({});
+  const base = { now: "2026-12-01T04:00:00Z", newId: () => "todo-1" };
+  const initial = syncReminders({ ...base, todos: [], reminders: [mac], seen: {} });
+  const unread = { ...initial.todos[0]!, newsAt: base.now };
+  const snoozed = {
+    ...unread,
+    snoozedUntil: "2026-12-02T01:00:00Z",
+    snoozeMode: "tomorrow" as const,
+  };
+  const title = "打车报销";
+  for (const [before, current] of [
+    [unread, snoozed],
+    [snoozed, unread],
+    [unread, initial.todos[0]!],
+  ] as const) {
+    const merged = syncReminders({
+      ...base,
+      todos: [current],
+      locallyChanged: changedReminderIds([before], [current]),
+      seen: initial.seen,
+      reminders: [{ ...mac, title }],
+    });
+    assert.deepEqual(merged.todos, [{ ...current, title }]);
+  }
+});
+
+it("protects a local undo and newly extracted evidence from a stale Mac completion", () => {
+  const mac = reminder({});
+  const base = { now: "2026-12-01T04:00:00Z", newId: () => "todo-1" };
+  const initial = syncReminders({ ...base, todos: [], reminders: [mac], seen: {} });
+  const open = initial.todos[0]!;
+  const done = { ...open, done: true, doneBy: "auto" as const, doneAt: base.now };
+  const undone = { ...open, autoDoneOff: true, statusEditedAt: base.now };
+  const message = {
+    id: "m1",
+    at: base.now,
+    chat: "采购",
+    sender: "小林",
+    text: "请补发报价单",
+    link: "",
+  };
+  for (const [before, current] of [
+    [done, undone],
+    [open, { ...open, messages: [message] }],
+  ] as const) {
+    const merged = syncReminders({
+      ...base,
+      todos: [current],
+      locallyChanged: changedReminderIds([before], [current]),
+      seen: initial.seen,
+      reminders: [{ ...mac, done: true }],
+    });
+    assert.deepEqual(merged.todos, [current]);
+  }
 });

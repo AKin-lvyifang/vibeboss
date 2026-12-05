@@ -15,17 +15,23 @@ export function tabOnOpen(last: HudTab, fromReminder: boolean, hasTodoTab: boole
   return last === "todos" && !hasTodoTab ? "threads" : last;
 }
 
+/** A reminder whose row never arrives stops waiting after this long. */
+export const NOTICE_WAIT_MS = 10 * 60_000;
+
 /**
- * The to-do a fresh reminder should peek at. Every snapshot repeats the latest notice, so it
- * counts once by its key; the first snapshot only records what was already there.
+ * The reminder waiting to peek, with its row, or null. A reminder stays pending until it has
+ * actually been drawn (`shown` holds those), its row is in the list, and it is under ten
+ * minutes old; a to-do that was done or snoozed meanwhile has left the list and never peeks.
  */
-export function freshNotice(
+export function pendingTodoPeek(
   snapshot: Pick<VibeBossHudSnapshot, "todoNotice" | "todos">,
-  knownKey: string | null | undefined,
-): { readonly key: string | null; readonly peek: string | null } {
+  shown: ReadonlySet<string>,
+  now: number,
+): { readonly noticeKey: string; readonly todo: HudTodo } | null {
   const notice = snapshot.todoNotice;
-  const key = notice ? hudNoticeKey(notice) : null;
-  if (!notice || knownKey === undefined || key === knownKey) return { key, peek: null };
-  const listed = snapshot.todos?.some((todo) => hudTodoKey(todo) === hudTodoKey(notice));
-  return { key, peek: listed ? hudTodoKey(notice) : null };
+  if (!notice) return null;
+  const noticeKey = hudNoticeKey(notice);
+  if (shown.has(noticeKey) || now - Date.parse(notice.at) >= NOTICE_WAIT_MS) return null;
+  const todo = snapshot.todos?.find((row) => hudTodoKey(row) === hudTodoKey(notice));
+  return todo ? { noticeKey, todo } : null;
 }

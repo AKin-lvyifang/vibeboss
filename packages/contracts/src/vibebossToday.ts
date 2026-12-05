@@ -61,8 +61,14 @@ export const VibeBossTodayAttentionTodo = Schema.Struct({
 });
 export type VibeBossTodayAttentionTodo = typeof VibeBossTodayAttentionTodo.Type;
 export const VibeBossTodayAttention = Schema.Struct({
+  storeVersion: Schema.optional(Schema.Int),
   nextSnoozeAt: Schema.NullOr(Schema.String),
   attentionTodos: Schema.Array(VibeBossTodayAttentionTodo),
+});
+export const VibeBossTodayNotificationChannel = Schema.Literals(["system", "hud"]);
+export type VibeBossTodayNotificationChannel = typeof VibeBossTodayNotificationChannel.Type;
+export const VibeBossTodayClaimNotificationInput = Schema.Struct({
+  channel: Schema.optional(VibeBossTodayNotificationChannel),
 });
 export const VibeBossTodayNotification = Schema.Struct({
   todo: Schema.NullOr(VibeBossTodayAttentionTodo),
@@ -73,7 +79,8 @@ export const VibeBossTodaySnoozeInput = Schema.Struct({
   snooze: VibeBossTodaySnooze,
 });
 
-export const VibeBossTodayTodo = Schema.Struct({
+/** Persisted task content and lifecycle that local edits and extraction can change. */
+export const VibeBossTodayTodoContent = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   project: Schema.String,
@@ -83,7 +90,6 @@ export const VibeBossTodayTodo = Schema.Struct({
   people: Schema.Array(Schema.String),
   done: Schema.Boolean,
   createdAt: Schema.String,
-  newsAt: Schema.optional(Schema.String),
   doneAt: Schema.optional(Schema.String),
   statusEditedAt: Schema.optional(Schema.String),
   doneBy: Schema.optional(Schema.Literal("auto")),
@@ -91,9 +97,6 @@ export const VibeBossTodayTodo = Schema.Struct({
   autoDoneOff: Schema.optional(Schema.Boolean),
   shelvedAt: Schema.optional(Schema.String),
   shelfOff: Schema.optional(Schema.Boolean),
-  snoozedUntil: Schema.optional(Schema.String),
-  snoozeMode: Schema.optional(VibeBossTodaySnooze),
-  remindedOn: Schema.optional(Schema.String),
   chatId: Schema.optional(Schema.String),
   directChat: Schema.optional(Schema.Boolean),
   replyRequests: Schema.optional(Schema.Array(VibeBossTodayMessage)),
@@ -109,6 +112,19 @@ export const VibeBossTodayTodo = Schema.Struct({
   /** The chat the to-do came from, for grouping and "open in Lark". */
   chat: Schema.String,
   messages: Schema.Array(VibeBossTodayMessage),
+});
+
+const todoAttentionFields = {
+  newsAt: Schema.optional(Schema.String),
+  snoozedUntil: Schema.optional(Schema.String),
+  snoozeMode: Schema.optional(VibeBossTodaySnooze),
+  remindedOn: Schema.optional(Schema.String),
+  hudRemindedOn: Schema.optional(Schema.String),
+};
+
+export const VibeBossTodayTodo = Schema.Struct({
+  ...VibeBossTodayTodoContent.fields,
+  ...todoAttentionFields,
 });
 export type VibeBossTodayTodo = typeof VibeBossTodayTodo.Type;
 
@@ -210,6 +226,9 @@ export const VibeBossTodayGroupSummary = Schema.Struct({
 export type VibeBossTodayGroupSummary = typeof VibeBossTodayGroupSummary.Type;
 
 export const VibeBossTodayState = Schema.Struct({
+  storeVersion: Schema.optional(Schema.Int),
+  /** False in a passive snapshot until an active read has checked the agent and Reminders. */
+  runtimeStatusKnown: Schema.optional(Schema.Boolean),
   model: Schema.NullOr(VibeBossTodayModel),
   modelFallback: Schema.NullOr(VibeBossTodayModelFallback),
   hasCustomGoals: Schema.Boolean,

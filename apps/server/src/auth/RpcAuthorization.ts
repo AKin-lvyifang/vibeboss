@@ -248,6 +248,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vibebossPersonalMemoryRun]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayListModels]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayGetGroupReading]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossTodayGetStateSnapshot]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayGetAttention]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayClaimNotification]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayUndoAutoDone]: AuthSettingsWriteScope,

@@ -2,12 +2,14 @@
 // Today to-dos. The Mac stays the source of truth for a reminder's title, deadline and done state,
 // except that a deadline the user changed in VibeBoss stays until the Mac's own value changes.
 // @effect-diagnostics globalDate:off - reminder deadlines are shown in the machine's local time.
-import type {
-  VibeBossTodayDue,
-  VibeBossTodayMeeting,
-  VibeBossTodayTier,
-  VibeBossTodayTodo,
+import {
+  type VibeBossTodayDue,
+  type VibeBossTodayMeeting,
+  type VibeBossTodayTier,
+  type VibeBossTodayTodo,
+  VibeBossTodayTodoContent,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 import type { MacEvent, MacReminder } from "./MacCalendar.ts";
 
@@ -135,6 +137,28 @@ function reminderDue(reminder: MacReminder): VibeBossTodayDue | null {
 
 const dueKey = (due: VibeBossTodayDue | null) => (due === null ? null : `${due.date} ${due.time}`);
 
+const sameTodoContent = Schema.toEquivalence(VibeBossTodayTodoContent);
+
+export function changedReminderIds(
+  before: readonly VibeBossTodayTodo[],
+  current: readonly VibeBossTodayTodo[],
+): Set<string> {
+  const remaining = new Map<string, VibeBossTodayTodo>();
+  for (const todo of before) {
+    if (todo.reminderId !== undefined) remaining.set(todo.reminderId, todo);
+  }
+  const changed = new Set<string>();
+  for (const todo of current) {
+    const id = todo.reminderId;
+    if (id === undefined) continue;
+    const original = remaining.get(id);
+    if (!original || !sameTodoContent(original, todo)) changed.add(id);
+    remaining.delete(id);
+  }
+  for (const removed of remaining.keys()) changed.add(removed);
+  return changed;
+}
+
 /**
  * Brings reminders into the to-do list. New open reminders become to-dos; changes made on the Mac
  * flow in; a reminder deleted on the Mac drops its open to-do.
@@ -143,6 +167,7 @@ export function syncReminders(input: {
   readonly todos: ReadonlyArray<VibeBossTodayTodo>;
   readonly reminders: ReadonlyArray<MacReminder>;
   readonly seen: Readonly<Record<string, ReminderSeen>>;
+  readonly locallyChanged?: ReadonlySet<string> | undefined;
   readonly now: string;
   readonly newId: () => string;
 }): { todos: Array<VibeBossTodayTodo>; seen: Record<string, ReminderSeen>; changed: boolean } {
@@ -150,9 +175,15 @@ export function syncReminders(input: {
   const seen: Record<string, ReminderSeen> = {};
   let changed = false;
   const todos: Array<VibeBossTodayTodo> = [];
-  const linked = new Set<string>();
+  const linked = new Set(input.locallyChanged);
   for (const todo of input.todos) {
     if (todo.reminderId === undefined) {
+      todos.push(todo);
+      continue;
+    }
+    if (input.locallyChanged?.has(todo.reminderId)) {
+      const previous = input.seen[todo.reminderId];
+      if (previous) seen[todo.reminderId] = previous;
       todos.push(todo);
       continue;
     }

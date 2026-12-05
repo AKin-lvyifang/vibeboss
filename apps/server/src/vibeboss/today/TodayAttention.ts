@@ -101,57 +101,78 @@ function afterMeetings(start: number, meetings: readonly MacEvent[]) {
   return resume;
 }
 
-// Keep a resolved snooze from re-reading its old meetings on every lightweight refresh.
-const resumedLater = new Map<string, string>();
-export const attentionView = Effect.fn("Today.attentionView")(function* (
+type SnoozeResolution = { readonly base: string; readonly extendedUntil: string | null };
+export type SnoozeResolutions = Map<string, SnoozeResolution>;
+
+export function cachedAttentionView(
   stored: readonly VibeBossTodayTodo[],
   now: Date,
   enabled: boolean,
+  resolutions?: ReadonlyMap<string, SnoozeResolution>,
 ) {
-  const initial = attentionTodos(stored, now, enabled);
-  const later = stored.filter((t) => t.snoozeMode === "later" && t.snoozedUntil);
-  const active = new Set(later.map((t) => t.id));
-  for (const id of resumedLater.keys()) if (!active.has(id)) resumedLater.delete(id);
-  const expired = initial.length
-    ? later.filter(
-        (t) =>
-          t.tier === "hi" &&
-          !t.done &&
-          !t.shelvedAt &&
-          Date.parse(t.snoozedUntil!) <= now.getTime() &&
-          resumedLater.get(t.id) !== t.snoozedUntil,
-      )
-    : [];
-  const extensions = new Map<string, string>();
-  if (expired.length) {
-    const from = Math.min(...expired.map((t) => Date.parse(t.snoozedUntil!)));
-    const events = yield* Effect.promise(() =>
-      MacCalendar.events(
-        DateTime.formatIso(DateTime.makeUnsafe(from)),
-        DateTime.formatIso(DateTime.makeUnsafe(now.getTime() + 1000)),
-      ),
-    );
-    for (const t of expired) {
-      const until = t.snoozedUntil!;
-      const end = afterMeetings(Date.parse(until), events.status === "ok" ? events.value : []);
-      if (end > now.getTime()) extensions.set(t.id, DateTime.formatIso(DateTime.makeUnsafe(end)));
-      else resumedLater.set(t.id, until);
-    }
-  }
-  const todos = extensions.size
-    ? stored.map((t) => (extensions.has(t.id) ? { ...t, snoozedUntil: extensions.get(t.id) } : t))
+  const todos = resolutions?.size
+    ? stored.map((todo) => {
+        const cached = resolutions.get(todo.id);
+        return cached?.extendedUntil &&
+          todo.snoozeMode === "later" &&
+          cached.base === todo.snoozedUntil &&
+          Date.parse(cached.extendedUntil) > now.getTime()
+          ? { ...todo, snoozedUntil: cached.extendedUntil }
+          : todo;
+      })
     : stored;
   const wake = enabled
-    ? todos.reduce((next, t) => {
-        const until = Date.parse(t.snoozedUntil ?? "");
-        return !t.done && !t.shelvedAt && t.tier === "hi" && until > now.getTime()
+    ? todos.reduce((next, todo) => {
+        const until = Date.parse(todo.snoozedUntil ?? "");
+        return !todo.done && !todo.shelvedAt && todo.tier === "hi" && until > now.getTime()
           ? Math.min(next, until)
           : next;
       }, Infinity)
     : Infinity;
   return {
     todos,
-    attentionTodos: extensions.size ? attentionTodos(todos, now, enabled) : initial,
+    attentionTodos: attentionTodos(todos, now, enabled),
     nextSnoozeAt: Number.isFinite(wake) ? DateTime.formatIso(DateTime.makeUnsafe(wake)) : null,
   };
+}
+
+export const attentionView = Effect.fn("Today.attentionView")(function* (
+  stored: readonly VibeBossTodayTodo[],
+  now: Date,
+  enabled: boolean,
+  resolutions: SnoozeResolutions,
+) {
+  const later = stored.filter((todo) => todo.snoozeMode === "later" && todo.snoozedUntil);
+  const active = new Set(later.map((todo) => todo.id));
+  for (const id of resolutions.keys()) if (!active.has(id)) resolutions.delete(id);
+  const expired = later.filter((todo) => {
+    const cached = resolutions.get(todo.id);
+    // A resumed item stays visible even if a different meeting begins later in the day.
+    const resumed = cached?.base === todo.snoozedUntil && cached?.extendedUntil === null;
+    return (
+      !resumed &&
+      todo.tier === "hi" &&
+      !todo.done &&
+      !todo.shelvedAt &&
+      Date.parse(todo.snoozedUntil!) <= now.getTime()
+    );
+  });
+  if (expired.length && enabled && attentionTodos(stored, now).length) {
+    const from = Math.min(...expired.map((todo) => Date.parse(todo.snoozedUntil!)));
+    const events = yield* Effect.promise(() =>
+      MacCalendar.events(
+        DateTime.formatIso(DateTime.makeUnsafe(from)),
+        DateTime.formatIso(DateTime.makeUnsafe(now.getTime() + 1000)),
+      ),
+    );
+    for (const todo of expired) {
+      const base = todo.snoozedUntil!;
+      const end = afterMeetings(Date.parse(base), events.status === "ok" ? events.value : []);
+      resolutions.set(todo.id, {
+        base,
+        extendedUntil: end > now.getTime() ? DateTime.formatIso(DateTime.makeUnsafe(end)) : null,
+      });
+    }
+  }
+  return cachedAttentionView(stored, now, enabled, resolutions);
 });

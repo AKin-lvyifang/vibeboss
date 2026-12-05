@@ -271,6 +271,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossTodayListModels]: "server",
   [WS_METHODS.vibebossTodaySetModel]: "server",
   [WS_METHODS.vibebossTodayGetGroupReading]: "server",
+  [WS_METHODS.vibebossTodayGetStateSnapshot]: "server",
   [WS_METHODS.vibebossTodayGetAttention]: "server",
   [WS_METHODS.vibebossTodayClaimNotification]: "server",
   [WS_METHODS.vibebossTodayUndoAutoDone]: "server",

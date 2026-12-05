@@ -307,7 +307,11 @@ it.effect(
       const paths = yield* Today.files;
       using mac = vi.spyOn(Mac, "reminders").mockResolvedValue({ status: "unavailable" });
       using _lark = vi.spyOn(Lark, "signedIn").mockResolvedValue(false);
-      assert.deepEqual(yield* Today.getAttention(), { attentionTodos: [], nextSnoozeAt: null });
+      assert.deepEqual(yield* Today.getAttention(), {
+        attentionTodos: [],
+        nextSnoozeAt: null,
+        storeVersion: 0,
+      });
       assert.isNull((yield* Today.claimNotification()).todo);
       assert.isFalse(yield* fs.exists(paths.store));
       const todos = Array.from({ length: 10 }, (_, i) => ({
@@ -376,14 +380,22 @@ it.effect(
         todos: [{ ...base, id: "snoozed", tier: "hi", due: { date: "2026-12-09", time: "16:00" } }],
       }));
       yield* Today.snooze("snoozed", "later");
-      assert.deepEqual(yield* Today.getAttention(), { attentionTodos: [], nextSnoozeAt: from(11) });
+      assert.deepEqual(yield* Today.getAttention(), {
+        attentionTodos: [],
+        nextSnoozeAt: from(11),
+        storeVersion: 2,
+      });
       assert.equal(calendar.mock.calls.length, 0);
       calendar.mockResolvedValue({
         status: "ok",
         value: [{ ...event, start: from(10), end: from(12) }],
       });
       vi.setSystemTime(from(11));
-      assert.deepEqual(yield* Today.getAttention(), { attentionTodos: [], nextSnoozeAt: from(12) });
+      assert.deepEqual(yield* Today.getAttention(), {
+        attentionTodos: [],
+        nextSnoozeAt: from(12),
+        storeVersion: 2,
+      });
       assert.isNull((yield* Today.claimNotification()).todo);
       calendar.mockResolvedValue({
         status: "ok",

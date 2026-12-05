@@ -1,5 +1,6 @@
 import type {
   VibeBossTodayAttentionTodo,
+  VibeBossTodayState,
   VibeBossTodayMeeting,
   VibeBossTodayTodo,
 } from "@t3tools/contracts";
@@ -8,7 +9,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   freeToRemind,
-  mayClaimReminder,
+  newestTodayState,
+  nextReadDelay,
+  reminderClaims,
   pinnedTodos,
   quietDays,
   reasonsLine,
@@ -144,15 +147,78 @@ describe("freeToRemind", () => {
   });
 });
 
-describe("mayClaimReminder", () => {
-  it("needs a way to show the reminder and no do-not-disturb", () => {
-    expect(mayClaimReminder({ doNotDisturb: false, canNotify: true, canPeek: false })).toBe(true);
-    expect(mayClaimReminder({ doNotDisturb: false, canNotify: false, canPeek: true })).toBe(true);
-    expect(mayClaimReminder({ doNotDisturb: false, canNotify: false, canPeek: false })).toBe(false);
-    expect(mayClaimReminder({ doNotDisturb: true, canNotify: true, canPeek: true })).toBe(false);
+describe("reminderClaims", () => {
+  const gate = { doNotDisturb: false, canNotify: true, canPeek: true, channels: true };
+
+  it("claims each channel only where it can show", () => {
+    expect(reminderClaims(gate)).toEqual(["system", "hud"]);
+    expect(reminderClaims({ ...gate, canNotify: false })).toEqual(["hud"]);
+    expect(reminderClaims({ ...gate, canPeek: false })).toEqual(["system"]);
+    expect(reminderClaims({ ...gate, doNotDisturb: true })).toEqual([]);
+  });
+
+  it("makes the single old claim on a server without channels, and only with notifications", () => {
+    expect(reminderClaims({ ...gate, channels: false })).toEqual(["legacy"]);
+    expect(reminderClaims({ ...gate, channels: false, canNotify: false })).toEqual([]);
   });
 });
 
+describe("nextReadDelay", () => {
+  const now = new Date("2026-12-07T12:00:00").getTime();
+  it("waits for a coming snooze, never less than a second, never more than a poll", () => {
+    expect(nextReadDelay(null, now, 300_000)).toBe(300_000);
+    expect(nextReadDelay("2026-12-07T12:01:00", now, 300_000)).toBe(61_000);
+    expect(nextReadDelay("2026-12-07T11:00:00", now, 300_000)).toBe(1_000);
+    expect(nextReadDelay("2026-12-08T09:00:00", now, 300_000)).toBe(300_000);
+  });
+});
+
+describe("newestTodayState", () => {
+  const received = (storeVersion: number | undefined, receivedAt: number, patch: object = {}) => ({
+    receivedAt,
+    state: {
+      storeVersion,
+      runtimeStatusKnown: true,
+      agent: { added: true, installed: true, signedIn: true },
+      reminders: "ok",
+      running: null,
+      todos: [],
+      ...patch,
+    } as unknown as VibeBossTodayState,
+  });
+
+  it("keeps the highest store version, so a late older snapshot never wins back", () => {
+    const shown = received(6, 10);
+    expect(newestTodayState(shown, received(5, 20), received(5, 30))).toBe(shown);
+    const fresh = received(7, 40);
+    expect(newestTodayState(shown, received(5, 20), fresh)).toBe(fresh);
+  });
+
+  it("takes whichever state arrived last at the same version, from either read", () => {
+    const opened = received(3, 10);
+    const extracting = received(3, 20, { running: { phase: "fetching", startedAt: "" } });
+    expect(newestTodayState(null, opened, extracting)?.state.running?.phase).toBe("fetching");
+    const reopened = received(3, 30);
+    expect(newestTodayState(extracting, reopened, extracting)).toBe(reopened);
+  });
+
+  it("keeps the last known sign-in and Reminders status over an unchecked snapshot", () => {
+    const passive = received(8, 20, {
+      runtimeStatusKnown: false,
+      agent: { added: false, installed: false, signedIn: false },
+      reminders: "unavailable",
+    });
+    const picked = newestTodayState(null, received(5, 10), passive);
+    expect(picked?.state.storeVersion).toBe(8);
+    expect(picked?.state.agent.signedIn).toBe(true);
+    expect(picked?.state.reminders).toBe("ok");
+  });
+
+  it("uses the full read alone on a server without versions", () => {
+    const active = received(undefined, 10);
+    expect(newestTodayState(null, active, null)).toBe(active);
+  });
+});
 describe("reason copy", () => {
   const now = new Date("2026-12-07T10:15:00");
 

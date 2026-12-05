@@ -5,7 +5,7 @@ import { ipcRenderer } from "electron";
 
 import { VIBEBOSS_HUD_WINDOW_CHANNEL } from "./ipc/channels.ts";
 import { HUD_ICONS, HUD_PROVIDER_ICONS } from "./vibeboss/hudIcons.ts";
-import { freshNotice, type HudTab, hudTodoKey, tabOnOpen } from "./vibeboss/hudTodos.ts";
+import { type HudTab, hudTodoKey, pendingTodoPeek, tabOnOpen } from "./vibeboss/hudTodos.ts";
 
 interface HudLayout {
   readonly notchWidth: number;
@@ -26,8 +26,10 @@ let open = false;
 let tab: HudTab = "threads";
 let peekKey: string | null = null;
 let peekTodo: string | null = null;
-// Undefined until the first snapshot, which only records the latest reminder.
-let knownNotice: string | null | undefined;
+let todoPeekTimer: ReturnType<typeof setTimeout> | undefined;
+// Reminders already drawn. Only render adds to it, at the moment it draws the row, so a reminder
+// that arrives while the panel is open or before its row is listed waits instead of being lost.
+const shownNotices = new Set<string>();
 let peekTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 let knownDone: ReadonlySet<string> | null = null;
@@ -377,6 +379,20 @@ function render() {
       : snapshot.groups
           .find((group) => group.kind === "done")
           ?.rows.find((row) => row.key === peekKey);
+  if (peekTodo === null && !open && snapshot.enabled && !snapshot.doNotDisturb) {
+    // @effect-diagnostics-next-line globalDate:off - a sandboxed preload has no Effect clock.
+    const pending = pendingTodoPeek(snapshot, shownNotices, Date.now());
+    if (pending) {
+      shownNotices.add(pending.noticeKey);
+      peekTodo = hudTodoKey(pending.todo);
+      peekKey = null;
+      clearTimeout(todoPeekTimer);
+      todoPeekTimer = setTimeout(() => {
+        peekTodo = null;
+        render();
+      }, PEEK_MS);
+    }
+  }
   const peekTodoRow =
     peekTodo === null || !snapshot.enabled || snapshot.doNotDisturb
       ? undefined
@@ -502,26 +518,16 @@ function receive(next: HudState) {
       .flatMap((group) => group.rows)
       .map((row) => row.key),
   );
-  const notice = freshNotice(next.snapshot, knownNotice);
-  knownNotice = notice.key;
   if (next.snapshot.doNotDisturb) {
     clearTimeout(peekTimer);
+    clearTimeout(todoPeekTimer);
     peekKey = null;
     peekTodo = null;
-  } else if (notice.peek !== null && !open) {
-    peekTodo = notice.peek;
-    peekKey = null;
-    clearTimeout(peekTimer);
-    peekTimer = setTimeout(() => {
-      peekTodo = null;
-      render();
-    }, PEEK_MS);
-  } else if (knownDone && !open) {
+  } else if (knownDone && !open && peekTodo === null) {
     // The first snapshot only records what was already finished; later arrivals peek.
     const fresh = [...done].find((key) => !knownDone?.has(key));
     if (fresh) {
       peekKey = fresh;
-      peekTodo = null;
       clearTimeout(peekTimer);
       peekTimer = setTimeout(() => {
         peekKey = null;

@@ -74,6 +74,7 @@ import {
   VibeBossTodayMeetingsInput,
   VibeBossTodayAttention,
   VibeBossTodayNotification,
+  VibeBossTodayClaimNotificationInput,
   VibeBossTodayTodoId,
   VibeBossTodaySnoozeInput,
   VibeBossTodayArchive,
@@ -662,6 +663,7 @@ export const WS_METHODS = {
   vibebossTodayListModels: "vibeboss.today.listModels",
   vibebossTodaySetModel: "vibeboss.today.setModel",
   vibebossTodayGetGroupReading: "vibeboss.today.getGroupReading",
+  vibebossTodayGetStateSnapshot: "vibeboss.today.getStateSnapshot",
   vibebossTodayGetAttention: "vibeboss.today.getAttention",
   vibebossTodayClaimNotification: "vibeboss.today.claimNotification",
   vibebossTodayUndoAutoDone: "vibeboss.today.undoAutoDone",
@@ -2295,13 +2297,18 @@ const WsVibeBossTodayGetGroupReadingRpc = Rpc.make(WS_METHODS.vibebossTodayGetGr
   success: VibeBossTodayGroupReading,
   error: todayError,
 });
+const WsVibeBossTodayGetStateSnapshotRpc = Rpc.make(WS_METHODS.vibebossTodayGetStateSnapshot, {
+  payload: Schema.Struct({}),
+  success: VibeBossTodayState,
+  error: todayError,
+});
 const WsVibeBossTodayGetAttentionRpc = Rpc.make(WS_METHODS.vibebossTodayGetAttention, {
   payload: Schema.Struct({}),
   success: VibeBossTodayAttention,
   error: todayError,
 });
 const WsVibeBossTodayClaimNotificationRpc = Rpc.make(WS_METHODS.vibebossTodayClaimNotification, {
-  payload: Schema.Struct({}),
+  payload: VibeBossTodayClaimNotificationInput,
   success: VibeBossTodayNotification,
   error: todayError,
 });
@@ -3371,6 +3378,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayListModelsRpc,
   WsVibeBossTodaySetModelRpc,
   WsVibeBossTodayGetGroupReadingRpc,
+  WsVibeBossTodayGetStateSnapshotRpc,
   WsVibeBossTodayGetAttentionRpc,
   WsVibeBossTodayClaimNotificationRpc,
   WsVibeBossTodayUndoAutoDoneRpc,

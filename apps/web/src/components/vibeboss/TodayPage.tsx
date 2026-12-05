@@ -23,12 +23,19 @@ import {
   TargetIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { useEnvironmentQuery } from "../../state/query";
+import {
+  environmentQueryDataAtom,
+  useEnvironmentQuery,
+  useEnvironmentQueryData,
+} from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Button } from "../ui/button";
@@ -44,11 +51,61 @@ import { TodayInsight, useInsightSeen } from "./TodayInsight";
 import { TodayLoginDialog } from "./TodayLoginDialog";
 import { TodayMacAccess } from "./TodayMacAccess";
 import { TodayMeetings } from "./TodayMeetings";
-import { pinnedTodos, quietDays, reasonShort, snoozedTag, snoozeLabel } from "./todayAttention";
+import {
+  newestTodayState,
+  type ReceivedTodayState,
+  pinnedTodos,
+  quietDays,
+  reasonShort,
+  snoozedTag,
+  snoozeLabel,
+} from "./todayAttention";
 import { PROOF_ICONS, proofLabel, TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
 import { currentFocus, dueLabel, isoDate, rolledOver, weekStart, weekView } from "./todayWeek";
 
 const POLL_MS = 3000;
+const NO_STATE = Atom.make<ReceivedTodayState | null>(null).pipe(
+  Atom.withLabel("vibeboss-today-view:none"),
+);
+
+/**
+ * What an open Today shows: the active read made on opening, overtaken by passive snapshots as
+ * the store version moves. It remembers the last pick, so an older answer never wins back; each
+ * opening of the page starts that memory over from its own full read.
+ */
+/** A query's last good full state with the time it arrived, kept through a failed refetch. */
+const received = (
+  result: AsyncResult.AsyncResult<VibeBossTodayState, unknown>,
+): ReceivedTodayState | null => {
+  const success =
+    result._tag === "Success"
+      ? result
+      : result._tag === "Failure"
+        ? Option.getOrNull(result.previousSuccess)
+        : null;
+  return success === null ? null : { state: success.value, receivedAt: success.timestamp };
+};
+
+const makeTodayViewFamily = () =>
+  Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ReceivedTodayState | null => {
+      const active = received(get(vibeBossEnvironment.today({ environmentId, input: {} })));
+      const versioned =
+        get(
+          environmentQueryDataAtom(
+            vibeBossEnvironment.todayAttention({ environmentId, input: {} }),
+          ),
+        )?.storeVersion !== undefined;
+      const passive = versioned
+        ? received(get(vibeBossEnvironment.todayStateSnapshot({ environmentId, input: {} })))
+        : null;
+      return newestTodayState(
+        Option.getOrNull(get.self<ReceivedTodayState | null>()),
+        active,
+        passive,
+      );
+    }).pipe(Atom.withLabel("vibeboss-today-view")),
+  );
 const SHELVED_FOLD_ID = "today-shelved";
 const DONE_FOLD_ID = "today-done";
 // The tab panes carry min-w-0 down to their scroll areas: without it a flex child keeps its
@@ -64,16 +121,33 @@ export function TodayPage(props: {
   const query = useEnvironmentQuery(
     environmentId === null ? null : vibeBossEnvironment.today({ environmentId, input: {} }),
   );
-  const attentionQuery = useEnvironmentQuery(
+  const attentionAtom =
     environmentId === null
       ? null
-      : vibeBossEnvironment.todayAttention({ environmentId, input: {} }),
+      : vibeBossEnvironment.todayAttention({ environmentId, input: {} });
+  const attentionQuery = useEnvironmentQuery(attentionAtom);
+  const attentionData = useEnvironmentQueryData(attentionAtom);
+  // A server with store versions also offers a passive snapshot; an older one only the full read.
+  const versioned = attentionData?.storeVersion !== undefined;
+  const snapshotQuery = useEnvironmentQuery(
+    environmentId === null || !versioned
+      ? null
+      : vibeBossEnvironment.todayStateSnapshot({ environmentId, input: {} }),
   );
-  const state = query.data;
+  const [todayView] = useState(makeTodayViewFamily);
+  const view = useAtomValue(environmentId === null ? NO_STATE : todayView(environmentId));
+  const state = view?.state ?? query.data;
   const refreshState = query.refresh;
+  const refreshSnapshot = snapshotQuery.refresh;
   const refreshAttention = attentionQuery.refresh;
-  // The HUD and notifications read the same "do now" list, so every change reloads both.
+  // The HUD and notifications read the same "do now" list, so every change reloads both. Only
+  // what the user asks for again (retry, sign-in, rechecking access) repeats the full read.
   const refresh = () => {
+    if (versioned) refreshSnapshot();
+    else refreshState();
+    refreshAttention();
+  };
+  const refreshActive = () => {
     refreshState();
     refreshAttention();
   };
@@ -81,7 +155,16 @@ export function TodayPage(props: {
   // The page-wide side panels; a tab's own panels (schedule, to-do detail) hide while one is open.
   const [side, setSide] = useState<"goals" | "goalsFromGroups" | "groups" | null>(null);
   const [tab, setTab] = useState<"meetings" | "todos" | "insight">(props.initialTab ?? "meetings");
-  const [now] = useState(() => new Date());
+  const [openedAt] = useState(() => Date.now());
+  // Moves with every read, so a snooze that has come due shows as due, not as still snoozed.
+  const now = new Date(
+    Math.max(
+      openedAt,
+      query.dataUpdatedAt,
+      snapshotQuery.dataUpdatedAt,
+      attentionQuery.dataUpdatedAt,
+    ),
+  );
   const openTodos =
     state?.todos.filter((todo) => !todo.done && todo.tier !== "lo" && todo.shelvedAt === undefined)
       .length ?? 0;
@@ -101,16 +184,34 @@ export function TodayPage(props: {
     if (result._tag === "Success") setLogin(result.value);
   };
 
+  const storeVersion = attentionData?.storeVersion;
+  const shownVersion = state?.storeVersion;
+  const listReadAt = attentionQuery.dataUpdatedAt;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- another window or the HUD saved to the store on the server; take its passive snapshot. Checked after every good list read, so a failed snapshot is retried on the next one rather than in a loop
+  useEffect(() => {
+    if (listReadAt === 0 || storeVersion === undefined || shownVersion === undefined) return;
+    if (storeVersion > shownVersion) refreshSnapshot();
+  }, [listReadAt, storeVersion, shownVersion, refreshSnapshot]);
+
+  const seenAttention = useRef(attentionData);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an older server has no store version; a changed list is the only sign another window changed something
+  useEffect(() => {
+    const previous = seenAttention.current;
+    seenAttention.current = attentionData;
+    if (!versioned && previous !== null && attentionData !== previous) refreshState();
+  }, [attentionData, versioned, refreshState]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server extracts in the background; poll until it ends
   useEffect(() => {
     if (running === null) return;
-    const timer = setInterval(refreshState, POLL_MS);
+    const poll = versioned ? refreshSnapshot : refreshState;
+    const timer = setInterval(poll, POLL_MS);
     return () => {
       clearInterval(timer);
-      refreshState();
+      poll();
       refreshAttention();
     };
-  }, [running, refreshState, refreshAttention]);
+  }, [running, versioned, refreshState, refreshSnapshot, refreshAttention]);
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -162,7 +263,7 @@ export function TodayPage(props: {
                   <CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
                   {query.error}
                 </p>
-                <Button size="sm" variant="outline" onClick={refresh}>
+                <Button size="sm" variant="outline" onClick={refreshActive}>
                   {gt`Retry`}
                 </Button>
               </>
@@ -196,8 +297,10 @@ export function TodayPage(props: {
                 environmentId={environmentId}
                 state={state}
                 attention={attentionQuery.data?.attentionTodos ?? state.attentionTodos ?? []}
+                now={now}
                 focusTodoId={props.focusTodoId ?? null}
                 refresh={refresh}
+                refreshActive={refreshActive}
                 detailHidden={side !== null}
                 onDetailOpen={() => setSide(null)}
                 onOpenGoals={() => setSide("goals")}
@@ -230,7 +333,7 @@ export function TodayPage(props: {
           initial={login}
           onRefresh={() => void openLogin()}
           onClose={() => setLogin(null)}
-          onSignedIn={refresh}
+          onSignedIn={refreshActive}
         />
       ) : null}
     </SidebarInset>
@@ -242,7 +345,10 @@ function TodayBody(props: {
   readonly state: VibeBossTodayState;
   readonly attention: ReadonlyArray<VibeBossTodayAttentionTodo>;
   readonly focusTodoId: string | null;
+  readonly now: Date;
   readonly refresh: () => void;
+  /** The full read again, for what only it checks: Reminders access, the agent's sign-in. */
+  readonly refreshActive: () => void;
   readonly onOpenGoals: () => void;
   readonly onOpenGroups: () => void;
   readonly detailHidden: boolean;
@@ -265,7 +371,7 @@ function TodayBody(props: {
   const [showShelved, setShowShelved] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [now] = useState(() => new Date());
+  const { now } = props;
   const start = weekStart(now, week);
   const end = new Date(start.getTime() + 6 * 86_400_000);
   const archive = useEnvironmentQuery(
@@ -513,7 +619,7 @@ function TodayBody(props: {
               environmentId={environmentId}
               pane="reminders"
               compact
-              onRecheck={refresh}
+              onRecheck={props.refreshActive}
             />
           ) : null}
           {state.lastRun !== null && state.lastRun.gaps.length > 0 ? (
@@ -726,14 +832,8 @@ function ExtractStatus(props: {
         ? last.messages > 0
           ? gt`Processed ${{ count: last.messages }} messages before stopping: ${{ reason: last.error }}`
           : last.error
-        : (() => {
-            const time = todayStamp(last.at);
-            const updated = last.updated ?? 0;
-            const read = last.messages;
-            return updated > 0
-              ? gt`${{ count: last.added }} new · ${{ updated }} updated · read ${{ read }} · ${{ time }}`
-              : gt`${{ count: last.added }} new · read ${{ read }} · ${{ time }}`;
-          })();
+        : // The counts live in the summary line below; the toolbar only says when.
+          todayStamp(last.at);
   return (
     <span className="flex min-w-0 items-center gap-2">
       <ExtractScheduleButton

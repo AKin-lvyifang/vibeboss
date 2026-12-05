@@ -1,4 +1,5 @@
 import type {
+  VibeBossTodayState,
   VibeBossTodayAttentionReason,
   VibeBossTodayAttentionTodo,
   VibeBossTodayMeetings,
@@ -186,10 +187,75 @@ export function freeToRemind(meetings: VibeBossTodayMeetings | null, now: Date):
 export interface ReminderGate {
   /** The HUD's do-not-disturb switch, which quiets reminders everywhere. */
   readonly doNotDisturb: boolean;
+  /** Notifications are on in settings and the browser allows them. */
   readonly canNotify: boolean;
+  /** This window draws the macOS HUD and it is turned on. */
   readonly canPeek: boolean;
+  /** The server claims per channel; an older one only knows a single, system claim. */
+  readonly channels: boolean;
 }
 
-/** Whether this window may try to claim a reminder at all, before asking the calendar. */
-export const mayClaimReminder = (gate: ReminderGate) =>
-  !gate.doNotDisturb && (gate.canNotify || gate.canPeek);
+/** "legacy" is the old single claim, sent without a channel to a server that predates them. */
+export type ReminderClaim = "system" | "hud" | "legacy";
+
+/**
+ * Which reminders this window may claim, before asking the calendar. Each channel is spent for
+ * the day once taken, so a window claims only what it can actually show.
+ */
+export function reminderClaims(gate: ReminderGate): ReadonlyArray<ReminderClaim> {
+  if (gate.doNotDisturb) return [];
+  if (!gate.channels) return gate.canNotify ? ["legacy"] : [];
+  return [
+    ...(gate.canNotify ? ["system" as const] : []),
+    ...(gate.canPeek ? ["hud" as const] : []),
+  ];
+}
+
+/**
+ * When to read the list next. Only a successful read's snooze time counts: a failed read keeps
+ * the last answer, whose snooze may already be past, and would retry every second.
+ */
+export function nextReadDelay(nextSnoozeAt: string | null, now: number, pollMs: number): number {
+  const snoozeWait = Date.parse(nextSnoozeAt ?? "") - now + 1_000;
+  return Number.isFinite(snoozeWait) ? Math.max(1_000, Math.min(pollMs, snoozeWait)) : pollMs;
+}
+
+/** A full state and when this window received it. */
+export interface ReceivedTodayState {
+  readonly state: VibeBossTodayState;
+  readonly receivedAt: number;
+}
+
+/**
+ * The state an open Today shows: the higher store version wins, and at the same version the one
+ * received later wins, whichever read it came from (extraction progress moves without a new
+ * version). An unchecked passive snapshot keeps the last known agent and Reminders status.
+ */
+export function newestTodayState(
+  previous: ReceivedTodayState | null,
+  active: ReceivedTodayState | null,
+  passive: ReceivedTodayState | null,
+): ReceivedTodayState | null {
+  const versioned = [passive, active, previous].filter(
+    (entry): entry is ReceivedTodayState => entry != null && entry.state.storeVersion !== undefined,
+  );
+  if (versioned.length === 0) return active ?? previous;
+  const order = versioned.toSorted(
+    (a, b) =>
+      (b.state.storeVersion ?? 0) - (a.state.storeVersion ?? 0) || b.receivedAt - a.receivedAt,
+  );
+  const best = order[0] ?? null;
+  const known = (entry: ReceivedTodayState) => entry.state.runtimeStatusKnown !== false;
+  if (best === null || known(best)) return best;
+  const lastKnown = order.find(known);
+  return lastKnown === undefined
+    ? best
+    : {
+        ...best,
+        state: {
+          ...best.state,
+          agent: lastKnown.state.agent,
+          reminders: lastKnown.state.reminders,
+        },
+      };
+}

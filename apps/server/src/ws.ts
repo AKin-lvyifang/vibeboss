@@ -3001,10 +3001,12 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossToday.setModel(input.model)),
         [WS_METHODS.vibebossTodayGetGroupReading]: () =>
           withVibeBossServices(VibeBossToday.getGroupReading()),
+        [WS_METHODS.vibebossTodayGetStateSnapshot]: () =>
+          withVibeBossServices(VibeBossToday.getStateSnapshot()),
         [WS_METHODS.vibebossTodayGetAttention]: () =>
           withVibeBossServices(VibeBossToday.getAttention()),
-        [WS_METHODS.vibebossTodayClaimNotification]: () =>
-          withVibeBossServices(VibeBossToday.claimNotification()),
+        [WS_METHODS.vibebossTodayClaimNotification]: (input) =>
+          withVibeBossServices(VibeBossToday.claimNotification(input.channel)),
         [WS_METHODS.vibebossTodayUndoAutoDone]: (input) =>
           withVibeBossServices(VibeBossToday.undoAutoDone(input.id)),
         [WS_METHODS.vibebossTodayRestoreShelved]: (input) =>

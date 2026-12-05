@@ -10,6 +10,7 @@ import {
   VibeBossTodayModel,
   VibeBossTodayModelFallback,
   type VibeBossTodayRun,
+  type VibeBossTodayNotificationChannel,
   type VibeBossTodaySnooze,
   type VibeBossTodayState,
   VibeBossTodayExtractSchedule,
@@ -31,11 +32,17 @@ import * as LarkAgent from "./LarkAgent.ts";
 import { fingerprint, validPosition, validWindow } from "./TodayCheckpoint.ts";
 import * as Doubao from "./TodayDoubao.ts";
 import * as Groups from "./TodayGroups.ts";
-import { attentionView, NOTIFICATION_INTERVAL_MS, snoozeUntil } from "./TodayAttention.ts";
+import {
+  attentionView,
+  cachedAttentionView,
+  NOTIFICATION_INTERVAL_MS,
+  snoozeUntil,
+  type SnoozeResolutions,
+} from "./TodayAttention.ts";
 import { applyExternal, judgeExternal, type ReadMerged } from "./TodayEvidence.ts";
 import { shelveQuietTodos } from "./TodayShelving.ts";
 import * as MacCalendar from "./MacCalendar.ts";
-import { syncReminders, toMeetings } from "./TodayMac.ts";
+import { changedReminderIds, syncReminders, toMeetings } from "./TodayMac.ts";
 import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
 import {
   cleanTimes,
@@ -129,6 +136,7 @@ function restartExtraction(
 }
 
 const Store = Schema.Struct({
+  storeVersion: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   todos: Schema.Array(VibeBossTodayTodo),
   projects: Schema.Array(Schema.String),
   /** Chat name → project, learned when the user moves a to-do. */
@@ -139,6 +147,7 @@ const Store = Schema.Struct({
   lastRun: Schema.NullOr(VibeBossTodayLastRun),
   lastSuccessAt: Schema.NullOr(Schema.String),
   lastNotificationAt: Schema.optional(Schema.String),
+  lastHudNotificationAt: Schema.optional(Schema.String),
   extraction: Schema.optional(Extraction),
   goalsUpdatedAt: Schema.NullOr(Schema.String),
   goalsUpdatedBy: Schema.NullOr(Schema.String),
@@ -183,6 +192,7 @@ const legacyFacts = Schema.decodeUnknownSync(LegacyFacts);
 const decodeFacts = Schema.decodeUnknownOption(Schema.fromJsonString(Facts));
 
 const EMPTY: Store = {
+  storeVersion: 0,
   todos: [],
   projects: [],
   projectRules: {},
@@ -307,7 +317,10 @@ const writeStore = Effect.fn("Today.writeStore")(function* (store: Store) {
       todos = live;
     }
   }
-  yield* replaceJson(paths.store, `${encodeStore({ ...store, todos })}\n`);
+  yield* replaceJson(
+    paths.store,
+    `${encodeStore({ ...store, todos, storeVersion: store.storeVersion + 1 })}\n`,
+  );
 });
 
 const storeLock = Semaphore.makeUnsafe(1);
@@ -337,22 +350,54 @@ const nowIso = () => new Date().toISOString();
 let running: VibeBossTodayRun | null = null;
 
 const REMINDER_SYNC_MS = 30_000;
-let reminderSyncedAt = 0;
-let remindersStatus: "ok" | "denied" | "unavailable" = "unavailable";
+interface TodayRuntime {
+  agent?: VibeBossTodayState["agent"];
+  reminders: VibeBossTodayState["reminders"];
+  reminderSyncedAt: number;
+  reminderRead: number;
+  snoozes: SnoozeResolutions;
+}
+const runtimeByEnvironment = new WeakMap<ServerConfig.ServerDerivedPaths, TodayRuntime>();
+
+function runtimeFor(config: ServerConfig.ServerDerivedPaths): TodayRuntime {
+  let runtime = runtimeByEnvironment.get(config);
+  if (!runtime) {
+    runtime = {
+      reminders: "unavailable",
+      reminderSyncedAt: 0,
+      reminderRead: 0,
+      snoozes: new Map(),
+    };
+    runtimeByEnvironment.set(config, runtime);
+  }
+  return runtime;
+}
 
 /** Pulls the Mac's reminders into the to-do list, at most every 30 seconds. */
-const syncMacReminders = Effect.fn("Today.syncMacReminders")(function* () {
+const syncMacReminders = Effect.fn("Today.syncMacReminders")(function* (runtime: TodayRuntime) {
   // Until access is allowed, check on every read so the page notices the switch right away.
-  if (remindersStatus === "ok" && Date.now() - reminderSyncedAt < REMINDER_SYNC_MS) return;
-  reminderSyncedAt = Date.now();
+  if (runtime.reminders === "ok" && Date.now() - runtime.reminderSyncedAt < REMINDER_SYNC_MS)
+    return;
+  const request = ++runtime.reminderRead;
+  runtime.reminderSyncedAt = Date.now();
+  const before = yield* readStore();
   const result = yield* Effect.promise(() => MacCalendar.reminders());
-  remindersStatus = result.status;
+  if (runtime.reminderRead !== request) return;
+  runtime.reminders = result.status;
   if (result.status !== "ok") return;
   yield* modifyStore((store) => {
+    if (runtime.reminderRead !== request) return store;
+    // Local edits win on the affected reminders. Import the rest of the EventKit result now.
+    const locallyChanged =
+      store.storeVersion === before.storeVersion
+        ? undefined
+        : changedReminderIds(before.todos, store.todos);
+    if (locallyChanged?.size) runtime.reminderSyncedAt = 0;
     const synced = syncReminders({
       todos: store.todos,
       reminders: result.value,
       seen: store.reminderSeen ?? {},
+      locallyChanged,
       now: nowIso(),
       newId: () => NodeCrypto.randomUUID(),
     });
@@ -402,35 +447,49 @@ export const providerAdded = Effect.gen(function* () {
 
 export const getAttention = Effect.fn("Today.getAttention")(function* () {
   const store = yield* readStore();
+  const runtime = runtimeFor(yield* ServerConfig.ServerConfig);
   const { attentionTodos, nextSnoozeAt } = yield* attentionView(
     store.todos,
     new Date(),
     store.extractSchedule?.remind !== false,
+    runtime.snoozes,
   );
-  return { attentionTodos, nextSnoozeAt };
+  return { attentionTodos, nextSnoozeAt, storeVersion: store.storeVersion };
 });
 
-export const claimNotification = Effect.fn("Today.claimNotification")(function* () {
-  const store = yield* readStore();
-  const now = new Date();
-  if (now.getTime() - Date.parse(store.lastNotificationAt ?? "") < NOTIFICATION_INTERVAL_MS)
-    return { todo: null };
-  const day = localDate(now);
-  const claimed = new Set(
-    store.todos.filter((item) => item.remindedOn === day).map((item) => item.id),
-  );
-  const view = yield* attentionView(store.todos, now, store.extractSchedule?.remind !== false);
-  const todo = view.attentionTodos.find((item) => !claimed.has(item.todoId));
-  if (!todo) return { todo: null };
-  yield* writeStore({
-    ...store,
-    lastNotificationAt: now.toISOString(),
-    todos: store.todos.map((item) =>
-      item.id === todo.todoId ? { ...item, remindedOn: day } : item,
-    ),
-  });
-  return { todo };
-}, storeLock.withPermits(1));
+export const claimNotification = Effect.fn("Today.claimNotification")(function* (
+  channel: VibeBossTodayNotificationChannel = "system",
+) {
+  return yield* Effect.gen(function* () {
+    const store = yield* readStore();
+    const now = new Date();
+    const lastAt = channel === "hud" ? "lastHudNotificationAt" : "lastNotificationAt";
+    const remindedOn = channel === "hud" ? "hudRemindedOn" : "remindedOn";
+    if (now.getTime() - Date.parse(store[lastAt] ?? "") < NOTIFICATION_INTERVAL_MS)
+      return { todo: null };
+    const day = localDate(now);
+    const claimed = new Set(
+      store.todos.filter((item) => item[remindedOn] === day).map((item) => item.id),
+    );
+    const runtime = runtimeFor(yield* ServerConfig.ServerConfig);
+    const view = yield* attentionView(
+      store.todos,
+      now,
+      store.extractSchedule?.remind !== false,
+      runtime.snoozes,
+    );
+    const todo = view.attentionTodos.find((item) => !claimed.has(item.todoId));
+    if (!todo) return { todo: null };
+    yield* writeStore({
+      ...store,
+      [lastAt]: now.toISOString(),
+      todos: store.todos.map((item) =>
+        item.id === todo.todoId ? { ...item, [remindedOn]: day } : item,
+      ),
+    });
+    return { todo };
+  }).pipe(storeLock.withPermits(1));
+});
 
 const changeLiveTodo = Effect.fn("Today.changeLiveTodo")(function* (
   id: string,
@@ -477,20 +536,18 @@ export const snooze = Effect.fn("Today.snooze")(function* (id: string, mode: Vib
   );
 });
 
-export const getState = Effect.fn("Today.getState")(function* () {
-  yield* syncMacReminders();
-  const store = yield* readStore();
-  const signedIn = yield* Effect.promise(() => LarkAgent.signedIn());
+const fullState = Effect.fn("Today.fullState")(function* (
+  store: Store,
+  view: ReturnType<typeof cachedAttentionView>,
+  runtime: TodayRuntime | undefined,
+) {
   const goals = yield* readGoals();
   const hasCustomGoals = Groups.customGoalsId(goals, DEFAULT_GOALS) !== null;
   const reading = hasCustomGoals && store.groupReading?.goalsId ? store.groupReading : null;
   const skipped = reading?.groups.filter((row) => Groups.skipped(row.kind)).length ?? 0;
-  const view = yield* attentionView(
-    store.todos,
-    new Date(),
-    store.extractSchedule?.remind !== false,
-  );
   return {
+    storeVersion: store.storeVersion,
+    runtimeStatusKnown: runtime?.agent !== undefined,
     model: store.model ?? null,
     modelFallback: store.modelFallback ?? null,
     hasCustomGoals,
@@ -506,9 +563,36 @@ export const getState = Effect.fn("Today.getState")(function* () {
     running,
     lastRun: store.lastRun,
     schedule: { ...DEFAULT_EXTRACT_SCHEDULE, ...store.extractSchedule },
-    agent: { added: yield* providerAdded, installed: LarkAgent.installed(), signedIn },
-    reminders: remindersStatus,
+    agent: runtime?.agent ?? { added: false, installed: false, signedIn: false },
+    reminders: runtime?.reminders ?? "unavailable",
   } satisfies VibeBossTodayState;
+});
+
+export const getState = Effect.fn("Today.getState")(function* () {
+  const runtime = runtimeFor(yield* ServerConfig.ServerConfig);
+  yield* syncMacReminders(runtime);
+  const signedIn = yield* Effect.promise(() => LarkAgent.signedIn());
+  runtime.agent = { added: yield* providerAdded, installed: LarkAgent.installed(), signedIn };
+  const store = yield* readStore();
+  const view = yield* attentionView(
+    store.todos,
+    new Date(),
+    store.extractSchedule?.remind !== false,
+    runtime.snoozes,
+  );
+  return yield* fullState(store, view, runtime);
+});
+
+export const getStateSnapshot = Effect.fn("Today.getStateSnapshot")(function* () {
+  const runtime = runtimeByEnvironment.get(yield* ServerConfig.ServerConfig);
+  const store = yield* readStore();
+  const view = cachedAttentionView(
+    store.todos,
+    new Date(),
+    store.extractSchedule?.remind !== false,
+    runtime?.snoozes,
+  );
+  return yield* fullState(store, view, runtime);
 });
 
 export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayUpdateInput) {
@@ -997,6 +1081,6 @@ export const openPrivacy = Effect.fn("Today.openPrivacy")(function* (
   pane: "calendars" | "reminders" | "accounts",
 ) {
   yield* Effect.promise(() => MacCalendar.openPrivacy(pane));
-  reminderSyncedAt = 0;
+  runtimeFor(yield* ServerConfig.ServerConfig).reminderSyncedAt = 0;
   return {};
 });

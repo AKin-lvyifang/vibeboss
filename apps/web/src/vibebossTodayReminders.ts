@@ -6,7 +6,9 @@ import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import {
   freeToRemind,
-  mayClaimReminder,
+  nextReadDelay,
+  type ReminderClaim,
+  reminderClaims,
   reasonsLine,
   type ReminderGate,
 } from "./components/vibeboss/todayAttention";
@@ -60,13 +62,15 @@ export const todayNoticeAtom = Atom.make<TodayNotice | null>(null).pipe(
   Atom.withLabel("vibeboss-today-notice"),
 );
 
-/** After any change to a to-do, wherever it was made, every surface reads the lists again. */
+/**
+ * After a change made outside Today (the HUD), read the list again. An open Today page follows
+ * the list's store version, or on an older server its contents, and reloads itself.
+ */
 export function refreshTodayLists(
   registry: AtomRegistry.AtomRegistry,
   environmentId: EnvironmentId,
 ) {
   registry.refresh(attentionQuery(environmentId));
-  registry.refresh(vibeBossEnvironment.today({ environmentId, input: {} }));
 }
 
 /** Opens Today on its to-do tab with one to-do selected. */
@@ -78,7 +82,7 @@ export function openTodayTodo(router: AnyRouter, todoId: string) {
   });
 }
 
-function localGate(): ReminderGate {
+function localGate(channels: boolean): ReminderGate {
   const hud = readHudAppearance();
   const bridge = window.desktopBridge;
   return {
@@ -88,6 +92,7 @@ function localGate(): ReminderGate {
       typeof Notification !== "undefined" &&
       Notification.permission === "granted",
     canPeek: hud.enabled && !!bridge?.setVibeBossHud && bridge.getClientPlatform() === "darwin",
+    channels,
   };
 }
 
@@ -109,24 +114,16 @@ export function startTodayReminders(
   };
   const scheduleRefresh = (nextSnoozeAt: string | null) => {
     clearTimeout(timer);
-    const snoozeWait = Date.parse(nextSnoozeAt ?? "") - Date.now() + 1_000;
-    const wait = Number.isFinite(snoozeWait)
-      ? Math.max(1_000, Math.min(POLL_MS, snoozeWait))
-      : POLL_MS;
-    timer = setTimeout(refresh, wait);
+    timer = setTimeout(refresh, nextReadDelay(nextSnoozeAt, Date.now(), POLL_MS));
   };
 
-  const show = (
-    environmentId: EnvironmentId,
-    todo: VibeBossTodayAttentionTodo,
-    notify: boolean,
-  ) => {
+  const peek = (environmentId: EnvironmentId, todo: VibeBossTodayAttentionTodo) =>
     registry.set(todayNoticeAtom, {
       environmentId,
       todoId: todo.todoId,
       at: new Date().toISOString(),
     });
-    if (!notify) return;
+  const notify = (todo: VibeBossTodayAttentionTodo) => {
     try {
       const notification = new Notification(todo.title, {
         body: reasonsLine(todo, new Date(), m),
@@ -143,9 +140,19 @@ export function startTodayReminders(
     }
   };
 
-  const maybeClaim = async (environmentId: EnvironmentId) => {
-    const gate = localGate();
-    if (claiming || !mayClaimReminder(gate) || Date.now() - lastClaimTry < CLAIM_RETRY_MS) return;
+  const claim = async (environmentId: EnvironmentId, kind: ReminderClaim) => {
+    const claimed = await runAtomCommand(
+      registry,
+      vibeBossEnvironment.claimTodayNotification,
+      { environmentId, input: kind === "legacy" ? {} : { channel: kind } },
+      { reportFailure: false },
+    );
+    return claimed._tag === "Success" ? claimed.value.todo : null;
+  };
+
+  const maybeClaim = async (environmentId: EnvironmentId, channels: boolean) => {
+    const claims = reminderClaims(localGate(channels));
+    if (claiming || claims.length === 0 || Date.now() - lastClaimTry < CLAIM_RETRY_MS) return;
     claiming = true;
     lastClaimTry = Date.now();
     const now = new Date();
@@ -163,27 +170,49 @@ export function startTodayReminders(
       claiming = false;
       return;
     }
-    const claimed = await runAtomCommand(
-      registry,
-      vibeBossEnvironment.claimTodayNotification,
-      { environmentId, input: {} },
-      { reportFailure: false },
+    // Each channel answers on its own; one window can win both, either, or neither.
+    const won = await Promise.all(
+      claims.map(async (kind) => [kind, await claim(environmentId, kind)] as const),
     );
     claiming = false;
-    if (claimed._tag !== "Success" || claimed.value.todo === null) return;
-    // The list may have moved on while the calendar was read.
-    if (registry.get(primaryEnvironmentIdAtom) !== environmentId) return;
-    show(environmentId, claimed.value.todo, gate.canNotify);
+    // The server has counted every reminder it handed out, so each one is shown, even if the
+    // primary environment changed meanwhile; a HUD peek for another environment finds no row
+    // there and expires on its own.
+    for (const [kind, todo] of won) {
+      if (todo === null) continue;
+      if (kind !== "system") peek(environmentId, todo);
+      if (kind !== "hud") notify(todo);
+    }
+    // The server picks from its latest store, which this window's list may trail; read it now
+    // so the HUD gets the claimed row instead of waiting for the next poll.
+    if (won.some(([, todo]) => todo !== null)) refresh();
   };
 
-  const unsubscribe = registry.subscribe(
-    todayAttentionAtom,
-    (view) => {
-      scheduleRefresh(view?.nextSnoozeAt ?? null);
-      if (view !== null && view.attentionTodos.length > 0) void maybeClaim(view.environmentId);
-    },
-    { immediate: true },
-  );
+  // Watches every settled read, not just changed data: an unchanged list still needs the next
+  // poll, and an unchanged list met by a meeting needs another try once the meeting ends.
+  let unsubscribeQuery = () => {};
+  const watch = (environmentId: EnvironmentId | null) => {
+    unsubscribeQuery();
+    clearTimeout(timer);
+    if (environmentId === null) {
+      unsubscribeQuery = () => {};
+      return;
+    }
+    unsubscribeQuery = registry.subscribe(
+      attentionQuery(environmentId),
+      (result) => {
+        if (result.waiting || result._tag === "Initial") return;
+        // A failure still carries the last good answer; its snooze time may be long past.
+        const data = result._tag === "Success" ? result.value : null;
+        scheduleRefresh(data?.nextSnoozeAt ?? null);
+        if (data !== null && data.attentionTodos.length > 0) {
+          void maybeClaim(environmentId, data.storeVersion !== undefined);
+        }
+      },
+      { immediate: true },
+    );
+  };
+  const unsubscribe = registry.subscribe(primaryEnvironmentIdAtom, watch, { immediate: true });
   const onVisible = () => {
     if (document.visibilityState === "visible") refresh();
   };
@@ -192,6 +221,7 @@ export function startTodayReminders(
 
   return () => {
     unsubscribe();
+    unsubscribeQuery();
     clearTimeout(timer);
     window.removeEventListener("focus", refresh);
     document.removeEventListener("visibilitychange", onVisible);

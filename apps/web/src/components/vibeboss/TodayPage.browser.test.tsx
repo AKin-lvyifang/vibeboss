@@ -1,5 +1,7 @@
 import { VibeBossError, type VibeBossTodayState } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import { useContext, useEffect } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -18,14 +20,20 @@ vi.mock("../../state/vibeboss", () => ({
     todayModels: () => models,
     todayGroupReading: () => groupReading,
     todayAttention: () => attention,
+    todayStateSnapshot: () => snapshot,
   },
 }));
 const meetings = Atom.make(AsyncResult.success({ status: "ok", connected: true, meetings: [] }));
 const archive = Atom.make(AsyncResult.success({ todos: [] }));
-const readAttention = vi.fn(() =>
-  AsyncResult.success({ nextSnoozeAt: null, attentionTodos: [] as Array<unknown> }),
-);
+const readAttention = vi.fn<
+  () => AsyncResult.AsyncResult<
+    { nextSnoozeAt: string | null; attentionTodos: Array<unknown> },
+    never
+  >
+>(() => AsyncResult.success({ nextSnoozeAt: null, attentionTodos: [] }));
 let attention = Atom.make(() => readAttention());
+const readSnapshot = vi.fn<() => AsyncResult.AsyncResult<VibeBossTodayState, VibeBossError>>();
+let snapshot = Atom.make(() => readSnapshot());
 const models = Atom.make(AsyncResult.success({ models: [] }));
 const groupReading = Atom.make(
   AsyncResult.success({
@@ -110,21 +118,22 @@ it("keeps one side panel open at a time and returns from goals to the group list
   await expect.element(screen.getByRole("heading", { name: "读哪些群" })).not.toBeInTheDocument();
 });
 
-it("says how many messages the last extraction read", async () => {
+it("shows only when the last extraction ran, leaving its counts to the summary line", async () => {
   today = Atom.make(() => read());
-  const lastRun = { at: "2026-12-05T08:31:00", added: 6, messages: 1315, gaps: [], error: null };
+  const lastRun = {
+    at: "2026-12-05T08:31:00",
+    added: 6,
+    updated: 2,
+    autoDone: 1,
+    messages: 1315,
+    gaps: [],
+    error: null,
+  };
   read.mockReturnValue(AsyncResult.success({ ...loaded, lastRun }));
-  await using screen = await render(<TodayPage />, { locale: "zh" });
-  await screen.getByRole("button", { name: "待办" }).click();
-  await expect.element(screen.getByText("新增 6 · 读了 1315 条 · 12-05 08:31")).toBeVisible();
-
-  today = Atom.make(() => read());
-  read.mockReturnValue(AsyncResult.success({ ...loaded, lastRun: { ...lastRun, updated: 2 } }));
-  await using again = await render(<TodayPage />, { locale: "zh" });
-  await again.getByRole("button", { name: "待办" }).click();
-  await expect
-    .element(again.getByText("新增 6 · 更新 2 · 读了 1315 条 · 12-05 08:31"))
-    .toBeVisible();
+  await using screen = await render(<TodayPage initialTab="todos" />, { locale: "zh" });
+  await expect.element(screen.getByText("12-05 08:31", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("读了 1315 条：自动完成 1 件，新增 6 件")).toBeVisible();
+  await expect.element(screen.getByText(/新增 6 · /)).not.toBeInTheDocument();
 });
 
 it("pins the do-now list above the groups without listing it twice, and sums up the run", async () => {
@@ -195,4 +204,271 @@ it("pins the do-now list above the groups without listing it twice, and sums up 
     .toBeVisible();
   await screen.getByRole("button", { name: "核对" }).click();
   await expect.element(screen.getByText("给 Bonnie 排时间")).toBeVisible();
+});
+
+const lark = (id: string, patch: object) => ({
+  id,
+  title: id,
+  project: "商服产品",
+  tier: "hi" as const,
+  due: null,
+  people: [],
+  done: false,
+  createdAt: "2026-12-05T08:00:00",
+  source: "lark" as const,
+  why: "",
+  background: "",
+  asks: [],
+  waiting: "",
+  chat: "",
+  messages: [],
+  ...patch,
+});
+const reminder = (todoId: string) => ({
+  todoId,
+  title: todoId,
+  project: "商服产品",
+  reasons: [{ kind: "overdue" as const, days: 1 }],
+  snooze: "later" as const,
+});
+let registry: AtomRegistry.AtomRegistry | null = null;
+/** The registry the page reads, so a test can play another window's change. */
+function Grab() {
+  const current = useContext(RegistryContext);
+  useEffect(() => {
+    registry = current;
+  }, [current]);
+  return null;
+}
+
+it("reloads the groups when another window changes the do-now list on an older server", async () => {
+  today = Atom.make(() => read());
+  attention = Atom.make(() => readAttention());
+  read.mockReturnValue(
+    AsyncResult.success({
+      ...loaded,
+      todos: [lark("回复施雨纯", {}), lark("写发版说明", { tier: "mid" })],
+    }),
+  );
+  readAttention.mockReturnValue(
+    AsyncResult.success({ nextSnoozeAt: null, attentionTodos: [reminder("回复施雨纯")] }),
+  );
+  await using screen = await render(
+    <>
+      <TodayPage initialTab="todos" />
+      <Grab />
+    </>,
+    { locale: "zh" },
+  );
+  await expect.element(screen.getByRole("heading", { name: "现在该做" })).toBeVisible();
+
+  // Window A completed it; this window only hears of it through the lightweight list.
+  read.mockReturnValue(
+    AsyncResult.success({
+      ...loaded,
+      todos: [
+        lark("回复施雨纯", { done: true, doneAt: "2026-12-06T10:00:00" }),
+        lark("写发版说明", { tier: "mid" }),
+      ],
+    }),
+  );
+  readAttention.mockReturnValue(AsyncResult.success({ nextSnoozeAt: null, attentionTodos: [] }));
+  registry?.refresh(attention);
+  await expect.element(screen.getByRole("heading", { name: "现在该做" })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("写发版说明")).toBeVisible();
+  await expect.element(screen.getByText("回复施雨纯", { exact: true })).not.toBeInTheDocument();
+});
+
+it("drops the snooze mark once the snooze comes due and the to-do is back on top", async () => {
+  // The page reads its clock from Date.now; stepping it plays the two hours passing.
+  const clock = vi.spyOn(Date, "now").mockReturnValue(new Date("2026-12-07T10:00:00").getTime());
+  try {
+    today = Atom.make(() => read());
+    attention = Atom.make(() => readAttention());
+    read.mockReturnValue(
+      AsyncResult.success({
+        ...loaded,
+        todos: [
+          lark("整理粒度方案", {
+            snoozedUntil: "2026-12-07T12:00:00",
+            snoozeMode: "later",
+          }),
+        ],
+      }),
+    );
+    readAttention.mockReturnValue(
+      AsyncResult.success({ nextSnoozeAt: "2026-12-07T12:00:00", attentionTodos: [] }),
+    );
+    await using screen = await render(
+      <>
+        <TodayPage initialTab="todos" focusTodoId="整理粒度方案" />
+        <Grab />
+      </>,
+      { locale: "zh" },
+    );
+    const panel = screen.getByRole("complementary");
+    await expect.element(panel.getByText("12:00 后再提")).toBeVisible();
+    await expect.element(panel.getByText("为什么现在提醒")).not.toBeInTheDocument();
+
+    clock.mockReturnValue(new Date("2026-12-07T12:01:00").getTime());
+    readAttention.mockReturnValue(
+      AsyncResult.success({ nextSnoozeAt: null, attentionTodos: [reminder("整理粒度方案")] }),
+    );
+    registry?.refresh(attention);
+    await expect.element(panel.getByText("为什么现在提醒")).toBeVisible();
+    await expect.element(panel.getByText("12:00 后再提")).not.toBeInTheDocument();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+/** Opens Today on a server with store versions, showing `todos` at version 1. */
+async function openVersioned(todos: Array<ReturnType<typeof lark>>, patch: object = {}) {
+  today = Atom.make(() => read());
+  attention = Atom.make(() => readAttention());
+  snapshot = Atom.make(() => readSnapshot());
+  const shown = { ...loaded, storeVersion: 1, runtimeStatusKnown: true, todos, ...patch };
+  read.mockReset();
+  read.mockReturnValue(AsyncResult.success(shown));
+  readSnapshot.mockReset();
+  readSnapshot.mockReturnValue(AsyncResult.success(shown));
+  readAttention.mockReturnValue(
+    AsyncResult.success({ storeVersion: 1, nextSnoozeAt: null, attentionTodos: [] }),
+  );
+  return render(
+    <>
+      <TodayPage initialTab="todos" />
+      <Grab />
+    </>,
+    { locale: "zh" },
+  );
+}
+
+/** Another window saved: the list is unchanged except for its version, the snapshot is newer. */
+function anotherWindowSaved(version: number, todos: Array<ReturnType<typeof lark>>) {
+  readSnapshot.mockReturnValue(
+    AsyncResult.success({ ...loaded, storeVersion: version, runtimeStatusKnown: false, todos }),
+  );
+  readAttention.mockReturnValue(
+    AsyncResult.success({ storeVersion: version, nextSnoozeAt: null, attentionTodos: [] }),
+  );
+  registry?.refresh(attention);
+}
+
+it("follows another window completing an ordinary to-do, without the full read", async () => {
+  await using screen = await openVersioned([
+    lark("写发版说明", { tier: "mid" }),
+    lark("约 Bonnie", { tier: "mid" }),
+  ]);
+  await expect.element(screen.getByText("写发版说明")).toBeVisible();
+  const fullReads = read.mock.calls.length;
+
+  anotherWindowSaved(2, [
+    lark("写发版说明", { tier: "mid", done: true, doneAt: "2026-12-06T10:00:00" }),
+    lark("约 Bonnie", { tier: "mid" }),
+  ]);
+  await expect.element(screen.getByText("写发版说明")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("约 Bonnie")).toBeVisible();
+  expect(read.mock.calls.length).toBe(fullReads);
+});
+
+it("keeps its own change when an older snapshot arrives after it", async () => {
+  await using screen = await openVersioned([lark("写发版说明", { tier: "mid" })]);
+  await expect.element(screen.getByText("写发版说明")).toBeVisible();
+
+  // The page completes it; the server answers with version 2.
+  readSnapshot.mockReturnValue(
+    AsyncResult.success({
+      ...loaded,
+      storeVersion: 2,
+      runtimeStatusKnown: false,
+      todos: [lark("写发版说明", { tier: "mid", done: true, doneAt: "2026-12-06T10:00:00" })],
+    }),
+  );
+  await screen.getByRole("button", { name: "标为完成" }).click();
+  await expect.element(screen.getByText("写发版说明")).not.toBeInTheDocument();
+
+  // A snapshot taken before the change lands late.
+  readSnapshot.mockReturnValue(
+    AsyncResult.success({
+      ...loaded,
+      storeVersion: 1,
+      runtimeStatusKnown: false,
+      todos: [lark("写发版说明", { tier: "mid" })],
+    }),
+  );
+  registry?.refresh(snapshot);
+  await expect.poll(() => readSnapshot.mock.calls.length).toBeGreaterThan(2);
+  await expect.element(screen.getByText("写发版说明")).not.toBeInTheDocument();
+});
+
+it("keeps showing a signed-in agent while a passive snapshot has not checked it", async () => {
+  await using screen = await openVersioned([lark("写发版说明", { tier: "mid" })]);
+  await expect.element(screen.getByRole("button", { name: "立即提取" })).toBeVisible();
+  readSnapshot.mockReturnValue(
+    AsyncResult.success({
+      ...loaded,
+      storeVersion: 2,
+      runtimeStatusKnown: false,
+      agent: { added: false, installed: false, signedIn: false },
+      reminders: "unavailable",
+      todos: [lark("写发版说明", { tier: "mid" }), lark("约 Bonnie", { tier: "mid" })],
+    }),
+  );
+  readAttention.mockReturnValue(
+    AsyncResult.success({ storeVersion: 2, nextSnoozeAt: null, attentionTodos: [] }),
+  );
+  registry?.refresh(attention);
+  await expect.element(screen.getByText("约 Bonnie")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "立即提取" })).toBeVisible();
+  await expect.element(screen.getByText("Doubao Work 已退出登录")).not.toBeInTheDocument();
+});
+
+it("shows extraction starting and moving between batches at the same store version", async () => {
+  await using screen = await openVersioned([lark("写发版说明", { tier: "mid" })]);
+  await expect.element(screen.getByRole("button", { name: "立即提取" })).toBeVisible();
+
+  // Extraction progress does not move the store version; the later snapshot must still win.
+  const extracting = (running: VibeBossTodayState["running"]) =>
+    AsyncResult.success({
+      ...loaded,
+      storeVersion: 1,
+      runtimeStatusKnown: false,
+      running,
+      todos: [lark("写发版说明", { tier: "mid" })],
+    });
+  readSnapshot.mockReturnValue(extracting({ phase: "fetching", startedAt: "2026-12-06T10:00:00" }));
+  await screen.getByRole("button", { name: "立即提取" }).click();
+  await expect.element(screen.getByText("正在读取飞书消息")).toBeVisible();
+
+  readSnapshot.mockReturnValue(
+    extracting({ phase: "judging", step: 1, startedAt: "2026-12-06T10:00:00" }),
+  );
+  await expect.element(screen.getByText("正在整理第 1 批")).toBeVisible();
+});
+
+it("catches up on the next list read after a snapshot fails", async () => {
+  await using screen = await openVersioned([lark("写发版说明", { tier: "mid" })]);
+  await expect.element(screen.getByText("写发版说明")).toBeVisible();
+  const snapshotsBefore = readSnapshot.mock.calls.length;
+
+  readSnapshot.mockReturnValue(AsyncResult.fail(new VibeBossError({ detail: "offline" })));
+  // Each list read is a new answer with its own time, as from the server.
+  readAttention.mockImplementation(() =>
+    AsyncResult.success({ storeVersion: 2, nextSnoozeAt: null, attentionTodos: [] }),
+  );
+  registry?.refresh(attention);
+  await expect.poll(() => readSnapshot.mock.calls.length).toBe(snapshotsBefore + 1);
+
+  // The list answers v2 again; the page is still on v1, so it tries the snapshot once more.
+  readSnapshot.mockReturnValue(
+    AsyncResult.success({
+      ...loaded,
+      storeVersion: 2,
+      runtimeStatusKnown: false,
+      todos: [lark("写发版说明", { tier: "mid", done: true, doneAt: "2026-12-06T10:00:00" })],
+    }),
+  );
+  registry?.refresh(attention);
+  await expect.element(screen.getByText("写发版说明")).not.toBeInTheDocument();
 });
