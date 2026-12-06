@@ -20,6 +20,7 @@ import type * as ServerConfig from "../../config.ts";
 import type * as ServerSettings from "../../serverSettings.ts";
 import * as LarkAgent from "./LarkAgent.ts";
 import { fingerprint, validPosition, validWindow } from "./TodayCheckpoint.ts";
+import { restoreReport } from "./TodayMessageIds.ts";
 import { filterFacts } from "./TodayGroups.ts";
 import * as Doubao from "./TodayDoubao.ts";
 import * as Today from "./Today.ts";
@@ -198,14 +199,16 @@ const reportInput = Effect.fn("TodayInsight.reportInput")(function* (
     new Date(Math.min(windowStart(now, since).getTime(), now.getTime() - DAY_MS)),
   );
   const end = localIso(now);
-  const raw = yield* Today.fetchFacts(paths.insightWork, start, end, model);
   const goals = yield* Today.goalsText();
+  const plan = yield* Today.groupPlan(goals);
+  const raw = yield* Today.fetchFacts(paths.insightWork, start, end, model, plan.skip);
   const excluded = yield* Today.prepareGroups(
     raw,
     goals,
     paths.insightWork,
     model,
     date === localDate(new Date()),
+    plan,
   );
   const facts = filterFacts(raw, excluded);
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -367,7 +370,7 @@ export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
   const parsed = parseInsightReply(reply);
   if (parsed === null) return yield* new VibeBossError({ detail: "Doubao Work 的回复里没有报告" });
   const report = buildInsight({
-    reply: parsed,
+    reply: restoreReport(parsed, reportRows),
     facts: { messages: reportRows, gaps: input.facts.gaps },
     readMessages: messages.length,
     todos: input.todos,

@@ -72,7 +72,8 @@ const judged = success(
     { id: "G2", kind: "read", reason: "有关" },
   ]),
 );
-const idsIn = (prompt: string) => [...prompt.matchAll(/\[(om_\d+)\]/g)].map((m) => m[1]!);
+const refsIn = (prompt: string) => [...prompt.matchAll(/^\[(M\d+)\].*?：(om_\d+)/gm)];
+const idsIn = (prompt: string) => refsIn(prompt).map((m) => m[2]!);
 const isGroupPrompt = (prompt: string) => prompt.includes("【群名和最近消息】");
 const fetchTo = (dir: string, prompt: string, rows = facts) => {
   const [, start, end] = prompt.match(/fetch.py '([^']+)' '([^']+)'/)!;
@@ -140,6 +141,7 @@ it.effect(
         (yield* Today.getGroupReading()).groups.find((r) => r.chatId === "skip")?.kind,
         "read",
       );
+      yield* Today.writeText(NodePath.join(paths.dir, "messages.json"), "{");
       yield* Today.extract();
       assert.equal(judgments, 2);
       assert.equal(fetching, 2);
@@ -265,6 +267,23 @@ it.effect(
       assert.deepEqual(yield* Today.getGroupReading(), before);
       yield* run(facts, "重点 B");
       assert.equal(replies, 5);
+      const incomplete = {
+        ...facts,
+        messages: [msg("partial", "work")],
+        gaps: [
+          { scope: "chat", chatId: "work", error: "未读全" },
+          { scope: "chat", chatId: "quiet", error: "231203" },
+        ],
+      };
+      yield* run(incomplete, "重点 B");
+      assert.deepEqual(
+        (yield* Today.getGroupReading()).groups.map((row) => [row.chatId, row.messageCount]),
+        [
+          ["skip", 0],
+          ["work", null],
+          ["quiet", null],
+        ],
+      );
       const gap = { ...facts, gaps: [{ scope: "at_me", error: "不可用" }] };
       assert.deepEqual(yield* run(gap, "重点 B"), []);
       assert.equal(replies, 5);
@@ -298,7 +317,9 @@ it.effect("continues after failed or incomplete judgments and discards an expire
               );
       }
       prompts.push(p);
-      return success('[{"messageId":"om_0","title":"跟进"}]');
+      return success(
+        JSON.stringify([{ messageId: refsIn(p).find((m) => m[2] === "om_0")?.[1], title: "跟进" }]),
+      );
     });
     yield* Today.extract();
     yield* Today.writeText(paths.goals, "新重点");
@@ -378,7 +399,7 @@ it.effect(
       yield* Today.extract();
       assert.equal(sent.length, 1);
       assert.deepEqual(
-        [...sent[0]!.matchAll(/\[(first|second|third)\]/g)].map((m) => m[1]),
+        [...sent[0]!.matchAll(/^\[M\d+\].*?：(first|second|third)$/gm)].map((m) => m[1]),
         ["third"],
       );
       assert.equal((yield* Today.readStore()).lastRun?.messages, 3);
@@ -394,7 +415,7 @@ it.effect("uses the saved filtered report input for picking and writing after go
     using _connected = vi.spyOn(Mac, "connected").mockResolvedValue(false);
     const rows = {
       ...facts,
-      messages: facts.messages.map((m) => ({ ...m, text: "文".repeat(400) })),
+      messages: facts.messages.map((m) => ({ ...m, text: m.id + "文".repeat(400) })),
     };
     const pickIds: string[][] = [];
     let fetches = 0,
@@ -422,13 +443,16 @@ it.effect("uses the saved filtered report input for picking and writing after go
           failPick = false;
           return offline;
         }
-        return success(JSON.stringify(ids.map((id) => ({ messageId: id, note: "需留意" }))));
+        return success(
+          JSON.stringify(refsIn(prompt).map((m) => ({ messageId: m[1], note: "需留意" }))),
+        );
       }
       return success('{"lead":"完成"}');
     });
     const date = "2026-01-03";
     yield* Effect.flip(Insight.writeReport(date, 2200));
     yield* Today.writeText(paths.goals, "新目标");
+    yield* Today.writeText(NodePath.join(paths.dir, "messages.json"), "{");
     yield* Insight.writeReport(date, 2200);
     assert.deepEqual(pickIds[1], pickIds[2]);
     assert.deepEqual([...pickIds[0]!, ...pickIds.slice(2).flat()].toSorted(), [
@@ -557,7 +581,9 @@ it.effect.each([
         if (damage === "lost snapshot" || damage === "refetched with gap")
           assert.include(prompt, "原目标");
       }
-      return success(JSON.stringify(ids.map((id) => ({ messageId: id, title: "待办" + id }))));
+      return success(
+        JSON.stringify(refsIn(prompt).map((m) => ({ messageId: m[1], title: "待办" + m[2] }))),
+      );
     });
     yield* Today.extract();
     const before = yield* Today.readStore();

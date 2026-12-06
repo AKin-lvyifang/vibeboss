@@ -12,6 +12,7 @@ import {
   todayTodoDate,
 } from "@t3tools/contracts";
 
+import { messageIds } from "./TodayMessageIds.ts";
 import {
   type Facts,
   type FactMessage,
@@ -177,12 +178,12 @@ export function insightPrompt(input: {
     "【系统已经算好的提醒，报告里会单独列出，不用重复】",
     ...(already.length > 0 ? already : ["（无）"]),
     "",
-    "【最近的飞书消息】按会话列出，每行是 [消息编号] 时间 发送人：内容。依据对话判断谁在等用户回复，身份不明确时不要猜。",
+    "【最近的飞书消息】按会话列出，每行是 [M编号] 时间 发送人：内容。依据对话判断谁在等用户回复，身份不明确时不要猜。",
     messages || "（无）",
     "",
     "【输出】只输出一个 JSON 代码块，不要别的文字。句子用书面语，短，具体到人和时间：",
     "```json",
-    '{"lead":"一两句话总结今天最要紧的事","focus":[{"todoId":"上面的待办编号","text":"为什么今天要盯它，一句话"}],"replies":[{"messageIds":["在等用户回答的消息编号"],"text":"谁在等用户回什么，一句话"}],"risks":[{"todoId":"待办编号或 null","text":"系统没算到、但用户该注意的风险，一句话"}],"updates":[{"messageIds":["消息编号"],"text":"和用户有关、但不用他回复的进展，一句话"}],"advice":["今天怎么安排的建议，一句话"]}',
+    '{"lead":"一两句话总结今天最要紧的事","focus":[{"todoId":"上面的待办编号","text":"为什么今天要盯它，一句话"}],"replies":[{"messageIds":["M1"],"text":"谁在等用户回什么，一句话"}],"risks":[{"todoId":"待办编号或 null","text":"系统没算到、但用户该注意的风险，一句话"}],"updates":[{"messageIds":["M2"],"text":"和用户有关、但不用他回复的进展，一句话"}],"advice":["今天怎么安排的建议，一句话"]}',
     "```",
     "focus 最多 3 条，按轻重排；replies 只挑别人明确在等用户本人回答、而且后面还没看到用户回复的，最多 4 条；risks 最多 2 条；updates 最多 4 条；advice 最多 3 条。没有就给空数组。",
   ].join("\n");
@@ -194,26 +195,21 @@ export function pickPrompt(messages: readonly FactMessage[], goals: string) {
     "同时挑出明确的答复或已解决的消息，备注中说明已回复；已经有人回复或已解决的不要挑成‘在等回复’。身份不明确时不要猜。",
     goals.trim(),
     formatMessages(messages, PROMPT_TEXT_MAX),
-    '最多 40 条。只输出 JSON 数组，每条形如 {"messageId":"原消息编号","note":"一句话说明"}。没有就输出 []。',
+    '最多 40 条。只输出 JSON 数组，每条形如 {"messageId":"M1","note":"一句话说明"}。没有就输出 []。',
   ].join("\n");
 }
 
 export function parsePicks(text: string, batch: readonly FactMessage[]) {
   const drafts = parseReply(text);
   if (!drafts) return null;
-  const valid = new Set(batch.map((message) => message.id));
+  const { resolve } = messageIds(batch);
   const picks = new Map<string, string>();
   for (const draft of drafts) {
-    if (
-      !draft ||
-      typeof draft !== "object" ||
-      typeof draft.messageId !== "string" ||
-      !valid.has(draft.messageId)
-    )
-      continue;
+    const id = resolve(draft?.messageId);
+    if (!id) continue;
     const note =
       "note" in draft && typeof draft.note === "string" ? draft.note.trim().slice(0, 160) : "";
-    picks.set(draft.messageId, note);
+    picks.set(id, note);
     if (picks.size >= 40) break;
   }
   return drafts.length && !picks.size ? null : [...picks].map(([id, note]) => ({ id, note }));

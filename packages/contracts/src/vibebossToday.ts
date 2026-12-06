@@ -204,7 +204,7 @@ export type VibeBossTodayModelFallback = typeof VibeBossTodayModelFallback.Type;
 export const VibeBossTodayGroupRow = Schema.Struct({
   chatId: Schema.String,
   name: Schema.String,
-  messageCount: Schema.Number,
+  messageCount: Schema.NullOr(Schema.Number),
   kind: Schema.Literals(["read", "uncertain", "skipWork", "skipOther", "pending"]),
   reason: Schema.NullOr(Schema.String),
 });

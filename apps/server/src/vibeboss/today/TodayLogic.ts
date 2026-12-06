@@ -45,6 +45,7 @@ export const LegacyFacts = Schema.Struct({
 });
 export const Facts = Schema.Struct({
   ...LegacyFacts.fields,
+  skippedChatIds: Schema.optional(Schema.Array(Schema.String)),
   selfIdentityKnown: Schema.optional(Schema.Boolean),
   chats: Schema.optional(
     Schema.Array(
@@ -98,7 +99,7 @@ export function formatMessages(
     string,
     { name: string; pinned: boolean; direct: boolean; rows: string[] }
   >();
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
     const key = message.chatId || message.id;
     const group = groups.get(key) ?? {
       name: message.chat || "未命名会话",
@@ -112,7 +113,7 @@ export function formatMessages(
     const at = message.at.replace(/^\d{4}-/, "");
     const note = notes?.get(message.id);
     group.rows.push(
-      `[${message.id}] ${at} ${shortName(message.sender)}${message.fromSelf ? "（本人）" : ""}${message.at_me ? "（@我）" : ""}：${text}${note ? `（挑选备注：${note}）` : ""}`,
+      `[M${index + 1}] ${at} ${shortName(message.sender)}${message.fromSelf ? "（本人）" : ""}${message.at_me ? "（@我）" : ""}：${text}${note ? `（挑选备注：${note}）` : ""}`,
     );
     groups.set(key, group);
   }
@@ -203,15 +204,15 @@ export function judgePrompt(input: {
       ({ alias, todo }) =>
         `[${alias}] ${todo.title}（${todo.project}·${todo.done ? "已完成" : todo.tier === "lo" ? "不用做" : "未完成"}）`,
     ),
-    "新消息属于已有待办、且还需要用户动手时，必须填写 todo，值为对应别名；新待办省略 todo；同一件事如先办完又有新要求，按发生时间分别输出完成记录和新要求，不能合并消息编号。普通待办草稿必须有标题。",
-    '已有待办确已全部办完时只输出 {"finished":true,"todo":"T1","messageId":"证明办完的消息编号","finishKind":"selfReply 或 confirmed"}。selfReply 只认标记（本人）的原话中已给出结论或已交付；confirmed 只认对方明确确认交付物已收到或问题已解决。单说收到、好的、谢谢、承诺稍后发，均跳过。不可把其他人的结论算作本人回复。',
-    '另在相关草稿中用 requestIds 引用明确催本人回答的消息，replyId 引用本人已回答该追问的消息；普通聊天、回执不算。若仅解除等待而没有新任务，用 {"waitingOnly":true,"todo":"T1","messageId":"本人回复编号","replyId":"本人回复编号"}，不重开待办。',
-    "【消息】按会话列出，每行是 [消息编号] 时间 发送人：内容。",
+    "新消息属于已有待办、且还需要用户动手时，必须填写 todo，值为对应别名；新待办省略 todo；同一件事如先办完又有新要求，按发生时间分别输出完成记录和新要求，不能合并消息编号。普通待办草稿必须有标题，messageId 选最能代表这件事的一条，relatedMessageIds 只选同一件事的其他消息。",
+    '已有待办确已全部办完时只输出 {"finished":true,"todo":"T1","messageId":"M1","finishKind":"selfReply 或 confirmed"}。selfReply 只认标记（本人）的原话中已给出结论或已交付；confirmed 只认对方明确确认交付物已收到或问题已解决。单说收到、好的、谢谢、承诺稍后发，均跳过。不可把其他人的结论算作本人回复。',
+    '另在相关草稿中用 requestIds 引用明确催本人回答的消息，replyId 引用本人已回答该追问的消息；普通聊天、回执不算。若仅解除等待而没有新任务，用 {"waitingOnly":true,"todo":"T1","messageId":"M1","replyId":"M1"}，不重开待办。',
+    "【消息】按会话列出，每行是 [M编号] 时间 发送人：内容。",
     lines,
     "",
     "【输出】只输出一个 JSON 代码块，不要别的文字：",
     "```json",
-    `[{"todo":"${input.candidates[0]?.alias ?? "T1"}","messageId":"上面出现过的消息编号，选最能代表这件事的一条","relatedMessageIds":["同一件事的其他消息编号"],"title":"一句话动作，20 字内","project":"项目名","tier":"hi|mid|lo","due":{"date":"YYYY-MM-DD","time":"HH:MM 或 null"} 或 null,"people":["和这件事有关的人，只写名字"],"why":"为什么是这个轻重，一句话","background":"来龙去脉，2 到 3 句","asks":["要用户做的具体事"],"waiting":"谁在等、什么时候要"}]`,
+    `[{"todo":"${input.candidates[0]?.alias ?? "T1"}","messageId":"M1","relatedMessageIds":["M2"],"title":"一句话动作，20 字内","project":"项目名","tier":"hi|mid|lo","due":{"date":"YYYY-MM-DD","time":"HH:MM 或 null"} 或 null,"people":["和这件事有关的人，只写名字"],"why":"为什么是这个轻重，一句话","background":"来龙去脉，2 到 3 句","asks":["要用户做的具体事"],"waiting":"谁在等、什么时候要"}]`,
     "```",
     "todo 只在属于已有待办时填，值只写别名本身（如 T1）；新待办不要这个字段。",
     "tier：hi＝重要（要用户亲自推进、给结论，或有人在等他），mid＝普通（要做但常规），lo＝不用做（只是知会）。没有待办或可核实的进展就输出 []。",

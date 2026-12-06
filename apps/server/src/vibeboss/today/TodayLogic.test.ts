@@ -60,10 +60,10 @@ it("groups by chat id and marks the sender as self only with known identity", ()
   );
   assert.deepStrictEqual(text.split("\n"), [
     "〔未命名会话〕（置顶）（私聊）",
-    "[a] 01-02 09:00 余磊（本人）：text ",
-    "[c] 01-02 09:00 余磊：abcde",
+    "[M1] 01-02 09:00 余磊（本人）：text ",
+    "[M3] 01-02 09:00 余磊：abcde",
     "〔未命名会话〕（私聊）",
-    "[b] 01-02 09:00 余磊（@我）：text ",
+    "[M2] 01-02 09:00 余磊（@我）：text ",
   ]);
 });
 

@@ -79,12 +79,12 @@ it.effect(
         { concurrency: "unbounded" },
       );
       assert.equal((yield* read()).storeVersion, 3);
-      using _cli = vi.spyOn(Doubao, "ask").mockImplementation((_dir, stage, prompt) =>
+      using _cli = vi.spyOn(Doubao, "ask").mockImplementation((dir, stage, prompt) =>
         Effect.gen(function* () {
           assert.equal(stage, "fetch");
           const [, start, end] = prompt.match(/fetch.py '([^']+)' '([^']+)'/)!;
           yield* Today.writeText(
-            paths.work + "/facts.json",
+            dir + "/facts.json",
             JSON.stringify({ start, end, chats: [], messages: [], gaps: [] }),
           );
           return { text: "ok", error: null, tooLong: false, modelRejected: false };

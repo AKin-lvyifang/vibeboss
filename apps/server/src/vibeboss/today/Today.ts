@@ -43,7 +43,8 @@ import { applyExternal, judgeExternal, type ReadMerged } from "./TodayEvidence.t
 import { shelveQuietTodos } from "./TodayShelving.ts";
 import * as MacCalendar from "./MacCalendar.ts";
 import { changedReminderIds, syncReminders, toMeetings } from "./TodayMac.ts";
-import { LARK_FETCH_SCRIPT } from "./LarkFetchScript.ts";
+import { restoreDrafts } from "./TodayMessageIds.ts";
+import * as TodayMessages from "./TodayMessages.ts";
 import {
   cleanTimes,
   type Correction,
@@ -189,6 +190,7 @@ const encodeArchive = Schema.encodeSync(Schema.fromJsonString(Archive));
 const encodeStore = Schema.encodeSync(Schema.fromJsonString(Store));
 const isVibeBossError = Schema.is(VibeBossError);
 const legacyFacts = Schema.decodeUnknownSync(LegacyFacts);
+const encodeFacts = Schema.encodeSync(Schema.fromJsonString(Facts));
 const decodeFacts = Schema.decodeUnknownOption(Schema.fromJsonString(Facts));
 
 const EMPTY: Store = {
@@ -711,6 +713,13 @@ export const getGroupReading = Effect.fn("Today.getGroupReading")(function* () {
   return { groups, window, alwaysReadMessages, quietGroups, judgedAt };
 });
 
+export const groupPlan = Effect.fn("Today.groupPlan")(function* (goals: string) {
+  const cache = (yield* readStore()).groupDecisions ?? {};
+  const goalsId = Groups.customGoalsId(goals, DEFAULT_GOALS);
+  const now = nowIso();
+  return { cache, goalsId, now, skip: Groups.skippedForFetch(cache, goalsId, now) };
+});
+
 const groupLock = Semaphore.makeUnsafe(1);
 export const prepareGroups = Effect.fn("Today.prepareGroups")(function* (
   facts: Facts,
@@ -718,17 +727,18 @@ export const prepareGroups = Effect.fn("Today.prepareGroups")(function* (
   dir: string,
   model: Doubao.RunModel,
   publish: boolean,
+  plan?: Effect.Success<ReturnType<typeof groupPlan>>,
 ) {
-  const cache = (yield* readStore()).groupDecisions ?? {};
-  const result = yield* Groups.judgeGroups(
-    facts,
-    goals,
-    Groups.customGoalsId(goals, DEFAULT_GOALS),
-    cache,
-    dir,
-    model,
-    nowIso(),
-  );
+  const cache = { ...(yield* readStore()).groupDecisions };
+  const goalsId = plan ? plan.goalsId : Groups.customGoalsId(goals, DEFAULT_GOALS);
+  const now = plan?.now ?? nowIso();
+  // Only an omitted group depends on the decision made before the fetch. Other groups can reuse
+  // a judgment the concurrent consumer has already published under this lock.
+  for (const id of facts.skippedChatIds ?? []) {
+    const frozen = plan?.cache[id];
+    if (frozen) cache[id] = frozen;
+  }
+  const result = yield* Groups.judgeGroups(facts, goals, goalsId, cache, dir, model, now);
   yield* modifyStore((latest) => {
     const decisions = { ...latest.groupDecisions };
     for (const [id, decision] of Object.entries(result.updates)) {
@@ -746,40 +756,19 @@ export const prepareGroups = Effect.fn("Today.prepareGroups")(function* (
   return result.excluded;
 }, groupLock.withPermits(1));
 
-/** Has the Lark agent run the fixed fetch script in `dir` for [start, end) and reads its facts. */
+/** Freeze this consumer’s window after the shared incremental fetch. */
 export const fetchFacts = Effect.fn("Today.fetchFacts")(function* (
   dir: string,
   start: string,
   end: string,
   model?: Doubao.RunModel,
+  skip: readonly string[] = [],
 ) {
-  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* files;
   const path = yield* Path.Path;
-  const script = path.join(dir, "fetch.py");
-  const factsFile = path.join(dir, "facts.json");
-  yield* writeText(script, LARK_FETCH_SCRIPT);
-  yield* fs
-    .remove(factsFile, { force: true })
-    .pipe(Effect.mapError(fail("无法更换本轮飞书消息快照")));
-
-  const fetch = yield* Doubao.ask(
-    dir,
-    "fetch",
-    `在当前目录运行这条命令，不要做任何别的事，运行完只回复它输出的最后一行：python3 fetch.py '${start}' '${end}'`,
-    undefined,
-    model,
-  );
-  const raw = yield* readText(factsFile);
-  const decoded = raw !== null ? decodeFacts(raw) : null;
-  if (decoded?._tag === "Some" && decoded.value.start === start && decoded.value.end === end)
-    return decoded.value;
-  return yield* new VibeBossError({
-    detail:
-      fetch.error ??
-      (raw === null
-        ? fetch.text.slice(0, 200) || "Doubao Work 没有运行取数脚本"
-        : "取到的飞书消息格式或时间范围不对"),
-  });
+  const facts = yield* TodayMessages.sync(paths.dir, start, end, skip, model);
+  yield* replaceJson(path.join(dir, "facts.json"), encodeFacts(facts));
+  return facts;
 });
 
 const runExtraction = Effect.fn("Today.runExtraction")(function* (readMerged: ReadMerged) {
@@ -811,6 +800,8 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* (readMerged: Re
       : undefined;
   const savedScope = trustedWindow?.excludedChatIds ?? []; // Legacy progress counted every message.
   const refetchScope = trustedWindow?.gaps.length === 0 ? savedScope : [];
+  const goals = trustedWindow?.goals ?? (yield* readGoals());
+  const plan = pending ? undefined : yield* groupPlan(goals);
   let facts: Facts;
   if (matching) {
     facts = matching;
@@ -832,12 +823,12 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* (readMerged: Re
       pending?.start ?? localIso(windowStart(now, store.lastSuccessAt)),
       pending?.end ?? localIso(now),
       model,
+      plan?.skip,
     );
   }
-  const goals = trustedWindow?.goals ?? (yield* readGoals());
   // A new decision during recovery could remove messages the previous run was still due to process.
   let excludedChatIds = savedScope;
-  if (!pending) excludedChatIds = yield* prepareGroups(facts, goals, paths.work, model, true);
+  if (!pending) excludedChatIds = yield* prepareGroups(facts, goals, paths.work, model, true, plan);
   else if (!matching) excludedChatIds = facts.gaps.length ? [] : refetchScope;
   const filtered = humanMessages(Groups.filterFacts(facts, excludedChatIds));
   // Older fetches encoded an unidentified sender as false. Only a positive self match survives recovery.
@@ -901,7 +892,7 @@ const runExtraction = Effect.fn("Today.runExtraction")(function* (readMerged: Re
     const before = progress;
     yield* modifyStore((latest) => {
       const result = applyTodoDrafts({
-        drafts,
+        drafts: restoreDrafts(drafts, judged.batch),
         facts: { messages: judged.batch, gaps: [], end: before.end },
         candidates,
         todos: latest.todos,

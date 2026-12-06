@@ -27,7 +27,7 @@ export function shelveQuietTodos(
   end: string,
 ) {
   const cutoff = Date.parse(end) - SHELF_AFTER_DAYS * DAY_MS;
-  const skipped = new Set(excluded);
+  const skipped = new Set([...excluded, ...(facts.skippedChatIds ?? [])]);
   const unread = facts.gaps.filter((gap) => gap.scope === "chat");
   const directSearchComplete =
     facts.chats !== undefined && !facts.gaps.some((gap) => gap.scope === "p2p");

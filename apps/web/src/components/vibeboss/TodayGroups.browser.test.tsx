@@ -59,7 +59,7 @@ const reading: VibeBossTodayGroupReading = {
     {
       chatId: "c1",
       name: "二手交易群",
-      messageCount: 160,
+      messageCount: null,
       kind: "skipOther",
       reason: "在买卖闲置",
     },
@@ -118,7 +118,8 @@ it("lists skipped groups first, then the read ones with unsure and pending last"
   await expect.element(screen.getByText("私聊和 @我的消息")).toBeVisible();
   await expect.element(screen.getByText("1008")).toBeVisible();
   await expect.element(screen.getByText("不读 · 2 个群")).toBeVisible();
-  await expect.element(screen.getByText("本轮 215 条")).toBeVisible();
+  await expect.element(screen.getByText("本轮 55 条")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("0", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("本轮 65 条")).toBeVisible();
   await expect.element(screen.getByText("还没判断，先读着")).toBeVisible();
   await expect

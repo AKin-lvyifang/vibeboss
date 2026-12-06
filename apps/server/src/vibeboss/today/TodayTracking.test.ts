@@ -17,6 +17,7 @@ import * as Doubao from "./TodayDoubao.ts";
 import { attentionTodos } from "./TodayAttention.ts";
 import { mergedReader } from "./TodayEvidence.ts";
 import { applyTodoDrafts, followupCandidates, type FactMessage, type Draft } from "./TodayLogic.ts";
+import { restoreDrafts } from "./TodayMessageIds.ts";
 import { shelveQuietTodos } from "./TodayShelving.ts";
 
 const end = "2026-12-09T09:00:00+08:00";
@@ -161,6 +162,10 @@ it("shelves only quiet normal Lark work from a fully read chat and revives it on
     0,
   );
   assert.equal(shelveQuietTodos([base], facts, ["chat"], end).shelved, 0);
+  assert.equal(
+    shelveQuietTodos([base], { ...facts, skippedChatIds: ["chat"] }, [], end).shelved,
+    0,
+  );
   const old = result.todos[0]!;
   const others = Array.from({ length: 85 }, (_, i) => ({
     ...base,
@@ -183,25 +188,31 @@ it("uses distinct verified requests after the last self response and does not in
   assert.deepEqual(attentionTodos([important], day), []);
   const a = message("a", "请给结论", false),
     b = { ...more, id: "b" };
+  const rows = [a, b, delivered];
   const t = batch(
     important,
-    [a, b, delivered],
-    [
-      {
-        todo: "T1",
-        title: "还需结论",
-        messageId: "a",
-        requestIds: ["a", "a", "b", "fake", "result"],
-      },
-    ],
+    rows,
+    restoreDrafts(
+      [
+        {
+          todo: "T1",
+          title: "还需结论",
+          messageId: "M1",
+          relatedMessageIds: ["M2"],
+          requestIds: ["M1", "M1", "M2", "M999", "M3"],
+        },
+      ],
+      rows,
+    ),
   )[0]!;
+  assert.isTrue(t.messages.some((m) => m.id === b.id && m.link === b.link));
   const reason = attentionTodos([t], day)[0]?.reasons[0];
   assert.deepInclude(reason, { kind: "awaitingReply", who: "同事", count: 2 });
   const reply = { ...delivered, at: "2026-12-09T10:00:00+08:00" };
   const [cleared] = batch(
     t,
     [reply],
-    [{ todo: "T1", messageId: "result", waitingOnly: true, replyId: "result" }],
+    restoreDrafts([{ todo: "T1", messageId: "M1", waitingOnly: true, replyId: "M1" }], [reply]),
   );
   assert.deepEqual(attentionTodos([cleared!], day), []);
   assert.equal(cleared!.lastReplyAt, reply.at);
@@ -233,20 +244,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       clock();
-      const paths = yield* Today.files;
       const calls: string[] = [];
       using _cal = vi.spyOn(Mac, "events").mockResolvedValue({
         status: "ok",
         value: [event, { ...event, id: "declined", title: "其他会议", myStatus: "declined" }],
       });
-      using _cli = vi.spyOn(Doubao, "ask").mockImplementation((_dir, stage, prompt) =>
+      using _cli = vi.spyOn(Doubao, "ask").mockImplementation((dir, stage, prompt) =>
         Effect.gen(function* () {
           if (stage === "fetch") {
             const [, start, end] = prompt.match(/fetch.py '([^']+)' '([^']+)'/)!;
-            yield* Today.writeText(
-              paths.work + "/facts.json",
-              JSON.stringify({ ...scope, start, end }),
-            );
+            yield* Today.writeText(dir + "/facts.json", JSON.stringify({ ...scope, start, end }));
           } else {
             calls.push(prompt);
           }
@@ -477,7 +484,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       clock();
-      const paths = yield* Today.files;
       const later = { ...more, at: "2026-12-09T08:45:00+08:00" };
       const earlier = { ...delivered, at: "2026-12-09T07:30:00+08:00" };
       const todo = { ...base, title: "参加版本讨论", tier: "hi" as const };
@@ -492,13 +498,13 @@ it.effect(
         status: "ok",
         value: [{ ...event, end: "2026-12-09T08:00:00+08:00" }],
       });
-      using _ask = vi.spyOn(Doubao, "ask").mockImplementation((_dir, stage, prompt) =>
+      using _ask = vi.spyOn(Doubao, "ask").mockImplementation((dir, stage, prompt) =>
         Effect.gen(function* () {
           if (stage !== "fetch") throw new Error("Stale external evidence reached the model");
           const [, start, end] = prompt.match(/fetch.py '([^']+)' '([^']+)'/)!;
           fetches++;
           yield* Today.writeText(
-            paths.work + "/facts.json",
+            dir + "/facts.json",
             JSON.stringify({
               ...scope,
               start,
@@ -518,7 +524,9 @@ it.effect(
           return {
             batch: [m],
             text: JSON.stringify(
-              m.id === "result" ? [finished] : [{ todo: "T1", messageId: m.id, title: "补交材料" }],
+              m.id === "result"
+                ? [{ ...finished, messageId: "M1" }]
+                : [{ todo: "T1", messageId: "M1", requestIds: ["M1"], title: "补交材料" }],
             ),
           };
         }),
@@ -529,11 +537,16 @@ it.effect(
       assert.equal(pending.extraction?.next, 1);
       assert.equal(pending.lastRun?.error, "暂时离线");
       assert.isTrue(pending.todos[0]!.done);
+      assert.equal(pending.todos[0]!.doneProof?.link, earlier.link);
       yield* Today.extract();
       const s = yield* Today.readStore();
       assert.deepInclude(s.lastRun, { autoDone: 0, messages: 2, error: null });
       assert.isFalse(s.todos[0]!.done);
       assert.isUndefined(s.todos[0]!.doneProof);
+      assert.deepEqual(
+        s.todos[0]!.replyRequests?.map((m) => [m.id, m.link]),
+        [[later.id, later.link]],
+      );
       assert.isUndefined(s.todos[0]!.autoDoneOff);
       assert.equal(fetches, 1);
       assert.equal(judgeCalls, 3);
@@ -546,7 +559,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       clock();
-      const paths = yield* Today.files;
       const merge = { ...base, id: "merge", title: "合并设置页 PR #8" };
       const review = { ...merge, id: "review", title: "亲自审查设置页 PR #8" };
       yield* Today.modifyStore((s) => ({
@@ -555,14 +567,11 @@ it.effect(
         lastSuccessAt: "2026-12-08T00:00:00Z",
       }));
       const evidencePrompts: string[] = [];
-      using _cli = vi.spyOn(Doubao, "ask").mockImplementation((_dir, stage, prompt) =>
+      using _cli = vi.spyOn(Doubao, "ask").mockImplementation((dir, stage, prompt) =>
         Effect.gen(function* () {
           if (stage === "fetch") {
             const [, start, end] = prompt.match(/fetch.py '([^']+)' '([^']+)'/)!;
-            yield* Today.writeText(
-              paths.work + "/facts.json",
-              JSON.stringify({ ...scope, start, end }),
-            );
+            yield* Today.writeText(dir + "/facts.json", JSON.stringify({ ...scope, start, end }));
           } else evidencePrompts.push(prompt);
           return {
             text:

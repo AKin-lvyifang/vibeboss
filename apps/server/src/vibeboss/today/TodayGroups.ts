@@ -45,6 +45,24 @@ export function customGoalsId(goals: string, template: string) {
 }
 const isDirect = (message: FactMessage) => message.p2p || message.chatType === "p2p";
 const alwaysRead = (message: FactMessage) => isDirect(message) || message.at_me;
+function freshDecision(prior: Decision | undefined, goalsId: string | null, now: string) {
+  return prior &&
+    goalsId !== null &&
+    prior.goalsId === goalsId &&
+    Date.parse(now) - Date.parse(prior.judgedAt) < 7 * 86_400_000
+    ? prior
+    : undefined;
+}
+
+export function skippedForFetch(cache: Cache, goalsId: string | null, now: string) {
+  return Object.keys(cache)
+    .filter((id) => {
+      const decision = freshDecision(cache[id], goalsId, now);
+      return decision && skipped(decision.kind);
+    })
+    .sort();
+}
+
 export const skipped = (kind: VibeBossTodayGroupRow["kind"]) =>
   kind === "skipWork" || kind === "skipOther";
 export function filterFacts(facts: Facts, excluded: readonly string[]): Facts {
@@ -138,12 +156,7 @@ export const judgeGroups = Effect.fn("TodayGroups.judgeGroups")(function* (
   const fresh = new Map<string, Decision>();
   const samples: Sample[] = [];
   const sampleChats = new Map<string, { id: string; name: string }>();
-  const freshForGoals = (prior: Decision | undefined) =>
-    prior &&
-    prior.goalsId === goalsId &&
-    Date.parse(now) - Date.parse(prior.judgedAt) < 7 * 86_400_000
-      ? prior
-      : undefined;
+  const freshForGoals = (prior: Decision | undefined) => freshDecision(prior, goalsId, now);
   for (const chat of pinned) {
     const rows = byChat.get(chat.id);
     if (!canExclude || !rows?.length || failed.has(chat.id)) continue;
@@ -195,7 +208,8 @@ export const judgeGroups = Effect.fn("TodayGroups.judgeGroups")(function* (
   for (const chat of pinned) {
     const rows = byChat.get(chat.id) ?? [];
     const previous = cache[chat.id];
-    if (!rows.length && !previous && !failed.has(chat.id)) {
+    const incomplete = failed.has(chat.id) || facts.skippedChatIds?.includes(chat.id);
+    if (!rows.length && !previous && !incomplete) {
       quietGroups++;
       continue;
     }
@@ -209,7 +223,7 @@ export const judgeGroups = Effect.fn("TodayGroups.judgeGroups")(function* (
     groups.push({
       chatId: chat.id,
       name: chat.name || rows.find((row) => row.chat)?.chat || previous?.name || "",
-      messageCount: rows.filter((row) => !alwaysRead(row)).length,
+      messageCount: incomplete ? null : rows.filter((row) => !alwaysRead(row)).length,
       kind: decision?.kind ?? "pending",
       reason: decision?.reason ?? null,
     });

@@ -80,10 +80,11 @@ const messages = (n: number) =>
     sender: "Sender (发送者)",
     senderType: "user",
     at: "2026-01-02 09:00",
-    text: "文".repeat(600),
+    text: `第${i}条${"文".repeat(600)}`,
     link: "",
   }));
-const idsIn = (prompt: string) => [...prompt.matchAll(/\[(om_\d+)\]/g)].map((m) => m[1]!);
+const idsIn = (prompt: string) =>
+  [...prompt.matchAll(/^\[M\d+\].*?：第(\d+)条/gm)].map((m) => `om_${m[1]}`);
 async function fetchSnapshot(dir: string, prompt: string, count: number) {
   const [, start, end] = prompt.match(/fetch.py '([^']+)' '([^']+)'/) ?? [];
   await NodeFSP.writeFile(
@@ -194,7 +195,7 @@ it.effect("matches a to-do completed between batches and keeps it completed on r
       }
       return output(
         JSON.stringify([
-          { messageId: ids[0], title: "初始标题", todo: prompt.match(/\[(T\d+)\] 手动修改/)?.[1] },
+          { messageId: "M1", title: "初始标题", todo: prompt.match(/\[(T\d+)\] 手动修改/)?.[1] },
         ]),
       );
     });
@@ -248,6 +249,7 @@ it.effect(
         writes = 0,
         failPick = false,
         failWrite = false;
+      let halveFinal = false;
       const picked: string[][] = [];
       const lengths: number[] = [];
       using _cli = vi.spyOn(Agent, "run").mockImplementation(async (_args, options) => {
@@ -267,7 +269,9 @@ it.effect(
           }
           return output(
             JSON.stringify([
-              ...ids.filter((id) => id !== "om_0").map((id) => ({ messageId: id, note: "需留意" })),
+              ...ids
+                .filter((id) => id !== "om_0")
+                .map((id) => ({ messageId: `M${ids.indexOf(id) + 1}`, note: "需留意" })),
               { messageId: "fake", note: "未知" },
             ]),
           );
@@ -277,10 +281,14 @@ it.effect(
           failWrite = false;
           return offline;
         }
+        if (halveFinal) {
+          halveFinal = false;
+          return tooLong;
+        }
         return output(
           JSON.stringify({
             lead: `报告 ${writes}`,
-            replies: [{ text: "回复", messageIds: ["om_0", ids.at(-1), "fake"] }],
+            replies: [{ text: "回复", messageIds: ["om_0", `M${ids.length}`, "fake"] }],
           }),
         );
       });
@@ -305,6 +313,7 @@ it.effect(
       const completedPicks = picks;
       assert.strictEqual((yield* Insight.insights(a)).report?.lead, "报告 1");
       const previousCalls = lengths.length;
+      halveFinal = true;
       const fs = yield* FileSystem.FileSystem;
       const reportFile = NodePath.join((yield* Today.files).insights, a + ".json");
       const pausePublication = FileSystem.make({
@@ -327,7 +336,7 @@ it.effect(
       );
       assert.strictEqual((yield* Insight.insights(a)).report?.lead, "报告 1");
       yield* Insight.writeReport(a, 2800);
-      assert.strictEqual(lengths.length, previousCalls + 1);
+      assert.strictEqual(lengths.length, previousCalls + 2);
       assert.isAtMost(lengths.at(-1)!, 2800);
       assert.strictEqual(picks, completedPicks);
       assert.strictEqual(fetches, 3);
@@ -392,7 +401,7 @@ it.effect("saves edits and extraction results while an unreadable archive stays 
       fetchSnapshot(options.cwd!, options.input!, 2);
     cli
       .mockImplementationOnce(fetchTwo)
-      .mockResolvedValueOnce(output('[{"messageId":"om_0","title":"当前待办"}]'));
+      .mockResolvedValueOnce(output('[{"messageId":"M1","title":"当前待办"}]'));
     yield* Today.extract();
     const paths = yield* Today.files;
     const store = yield* Today.readStore();
@@ -407,7 +416,7 @@ it.effect("saves edits and extraction results while an unreadable archive stays 
     yield* Today.extract();
     assert.strictEqual((yield* Today.getState()).lastRun?.error, "Doubao Work：暂时离线");
 
-    cli.mockResolvedValueOnce(output('[{"messageId":"om_1","title":"新待办"}]'));
+    cli.mockResolvedValueOnce(output('[{"messageId":"M2","title":"新待办"}]'));
     yield* Today.extract();
     const done = yield* Today.getState();
     assert.deepInclude(done.lastRun, { messages: 2, added: 1, error: null });
@@ -450,7 +459,7 @@ it.effect.each([
       batches.push(ids);
       if (!repairing && batches.length === 2) return offline;
       return output(
-        JSON.stringify(ids.includes("om_0") ? [{ messageId: "om_0", title: "原任务" }] : []),
+        JSON.stringify(ids.includes("om_0") ? [{ messageId: "M1", title: "原任务" }] : []),
       );
     });
     yield* Today.extract();
@@ -526,7 +535,7 @@ it.effect.each([
       const ids = idsIn(prompt);
       if (prompt.startsWith("从这批")) {
         seen.push(ids);
-        return stop ? offline : output(JSON.stringify([{ messageId: ids[0], note: "回答" }]));
+        return stop ? offline : output(JSON.stringify([{ messageId: "M1", note: "回答" }]));
       }
       return blockFinal ? offline : output(JSON.stringify({ lead: "已发布" }));
     });

@@ -34,7 +34,7 @@ const byOrder = (a: VibeBossTodayGroupRow, b: VibeBossTodayGroupRow) =>
 const isSkipped = (row: VibeBossTodayGroupRow) =>
   row.kind === "skipWork" || row.kind === "skipOther";
 const total = (rows: ReadonlyArray<VibeBossTodayGroupRow>) =>
-  rows.reduce((sum, row) => sum + row.messageCount, 0);
+  rows.reduce((sum, row) => sum + (row.messageCount ?? 0), 0);
 const stamp = todayStamp;
 
 export function GroupReadingButton(props: {
@@ -118,7 +118,9 @@ export function GroupReadingPanel(props: {
     const skipped = data.groups.filter(isSkipped).toSorted(byOrder);
     const reading = data.groups.filter((row) => !isSkipped(row)).toSorted(byOrder);
     const thisRound = (rows: ReadonlyArray<VibeBossTodayGroupRow>) =>
-      gt`${{ count: total(rows) }} this round`;
+      rows.some((row) => row.messageCount === null)
+        ? null
+        : gt`${{ count: total(rows) }} this round`;
     return (
       <>
         <Label>
@@ -219,14 +221,16 @@ function Label(props: { readonly className?: string; readonly children: React.Re
 
 function Row(props: {
   readonly name: string;
-  readonly count: number;
+  readonly count: number | null;
   readonly reason?: string | null;
 }) {
   return (
     <div className="py-1.5">
       <div className="flex items-baseline gap-2">
         <GroupName name={props.name} />
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{props.count}</span>
+        {props.count !== null && (
+          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{props.count}</span>
+        )}
       </div>
       {props.reason ? <p className="mt-0.5 text-muted-foreground text-xs">{props.reason}</p> : null}
     </div>

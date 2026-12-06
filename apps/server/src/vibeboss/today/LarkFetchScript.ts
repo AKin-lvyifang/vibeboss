@@ -1,3 +1,5 @@
+import { LARK_MESSAGE_SYNC } from "./LarkMessageSync.ts";
+
 // VibeBoss: the fixed Lark fetch. The Lark agent runs it once with its own identity; it writes
 // facts.json (ids, senders, times, text, links) so the model never fetches or copies facts itself.
 export const LARK_FETCH_SCRIPT = String.raw`#!/usr/bin/env python3
@@ -108,54 +110,9 @@ def compact(m, chat=None):
         "text": text[:TEXT_MAX],
         "link": m.get("message_app_link") or "",
         "replyTo": m.get("reply_to") or m.get("parent_id") or "",
-        "deleted": bool(m.get("deleted")),
+        **({"deleted": m["deleted"]} if isinstance(m.get("deleted"), bool) else {}),
     }
 
 
-gaps, messages, chats = [], {}, []
-
-pinned, err = lark(["im", "+feed-shortcut-list", "--as", "user"], "shortcuts")
-if err:
-    gaps.append({"scope": "pinned", "error": err})
-seen = set()
-for c in pinned:
-    cid = c["chat_id"]
-    if cid not in seen:
-        seen.add(cid)
-        chats.append({"id": cid, "name": c.get("name") or "", "mode": c.get("chat_mode") or ""})
-
-
-def chat_messages(c):
-    data, e = lark(["im", "+chat-messages-list", "--as", "user", "--chat-id", c["id"], "--start", START, "--end", END,
-                    "--order", "asc", "--page-all", "--page-limit", "20", "--no-reactions"], "messages")
-    return c, data, e
-
-
-with cf.ThreadPoolExecutor(max_workers=6) as pool:
-    for c, data, e in pool.map(chat_messages, chats):
-        if e:
-            gaps.append({"scope": "chat", "chatId": c["id"], "chat": c["name"], "error": e})
-        for m in walk(data, "message_id"):
-            row = compact(m, c)
-            row["pinned"] = True
-            if row["id"]:
-                messages[row["id"]] = row
-
-for scope, extra in (("at_me", ["--is-at-me"]), ("p2p", ["--chat-type", "p2p"])):
-    data, e = lark(["im", "+messages-search", "--as", "user", "--query", "", *extra, "--start", START, "--end", END,
-                    "--page-size", "50", "--page-all"], "messages")
-    if e:
-        gaps.append({"scope": scope, "error": e})
-    for m in walk(data, "message_id"):
-        row = compact(m)
-        if row["id"] and row["id"] not in messages:
-            row[scope] = True
-            messages[row["id"]] = row
-        elif row["id"]:
-            messages[row["id"]][scope] = True
-
-rows = sorted(messages.values(), key=lambda r: r["at"])
-with open(os.path.join(HERE, "facts.json"), "w", encoding="utf-8") as f:
-    json.dump({"start": START, "end": END, "chats": chats, "messages": rows, "gaps": gaps, "selfIdentityKnown": bool(SELF_ID)}, f, ensure_ascii=False)
-print(f"VIBEBOSS_FETCH_DONE messages={len(rows)} chats={len(chats)} gaps={len(gaps)}")
+${LARK_MESSAGE_SYNC}
 `;
