@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalProcess:off - a one-shot rename script; sync Node APIs keep it small.
 // VibeBoss: rewrites upstream "T3 Code" / "T3 <thing>" wording; idempotent, re-run after upstream merges.
-// Web components are skipped because gt keys hash their English source; translations carry that copy.
+// Web copy is opt-in: changing a GT message also requires migrating its hash in every locale.
 // `--check` changes nothing and fails when any file still needs a rename (the commit hook runs it);
 // `--artifact <app.zip>` also fails when the packaged app's Info.plist (macOS permission prompts) says T3.
 import * as NodeChildProcess from "node:child_process";
@@ -25,6 +25,12 @@ const roots = [
 // string literals are renamed, so comments about upstream and paths in tests stay as they are.
 // The boot error page renders before i18n loads, so its literals are the copy users see.
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
+const webCopyFiles = [
+  "apps/web/src/components/chat/McpSignInCard.tsx",
+  "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+  "apps/web/src/components/settings/McpServerDialog.tsx",
+  "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
+];
 // Repo docs a visitor reads on GitHub. README, TRADEMARK and the top of AGENTS name upstream on purpose.
 const docFiles = [
   "CONTRIBUTING.md",
@@ -106,6 +112,7 @@ const walk = (dir: string) => {
   }
 };
 roots.forEach(walk);
+webCopyFiles.forEach((path) => apply(path, (text) => text.replaceAll("T3 Code", "VibeBoss")));
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));
 repoLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, repoLinks));

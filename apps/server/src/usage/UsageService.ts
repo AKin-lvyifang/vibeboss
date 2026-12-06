@@ -2262,9 +2262,6 @@ export const make = Effect.gen(function* () {
         ? DateTime.makeUnsafe(effectiveScannedAtMs)
         : yield* DateTime.now;
     const finishedAtMs = yield* Clock.currentTimeMillis;
-    const pendingAccessRequests = yield* accessRequests(settings).pipe(
-      Effect.provideContext(readerContext),
-    );
 
     const summary = {
       contractVersion: USAGE_CONTRACT_VERSION,
@@ -2277,14 +2274,12 @@ export const make = Effect.gen(function* () {
       pricing: summaryPricing,
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
-      accessRequests: pendingAccessRequests,
     } satisfies UsageSummary;
 
     const isSettledSummary =
       !fromMemory &&
       !staleFileSnapshot &&
       scanFileCacheVersion === fileCacheVersion &&
-      pendingAccessRequests.length === 0 &&
       !sources.some(
         (source) =>
           source.refreshing === true || source.status === "partial" || source.status === "failed",
@@ -2315,9 +2310,15 @@ export const make = Effect.gen(function* () {
   ) {
     const { summary, fromMemory } = yield* scanSummary(input, settings, provisional);
     // With nothing marked refreshing the client would keep a saved answer as final.
-    return fromMemory && !summary.sources.some((source) => source.refreshing === true)
-      ? (yield* scanSummary(input, settings, false)).summary
-      : summary;
+    const result =
+      fromMemory && !summary.sources.some((source) => source.refreshing === true)
+        ? (yield* scanSummary(input, settings, false)).summary
+        : summary;
+    // Cache usage from granted sources. Resolve consent prompts against current instances on every read.
+    return {
+      ...result,
+      accessRequests: yield* accessRequests(settings).pipe(Effect.provideContext(readerContext)),
+    };
   });
 
   const inflightScans = new Map<string, Deferred.Deferred<UsageSummary, UsageReadError>>();

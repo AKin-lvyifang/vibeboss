@@ -1316,52 +1316,56 @@ describe("UsageService", () => {
   );
 
   it.effect(
-    "does not restore saved Cursor usage after the API key becomes an unresolved secret",
+    "does not restore saved Claude usage after its transcript home becomes an unresolved secret",
     () =>
       Effect.gen(function* () {
-        const { settings, home } = yield* setup;
-        yield* TestClock.setTime(CURSOR_NOW);
-        const prefix = "usage-service-cursor-unresolved-key";
-        const cursor = makeFakeCursor();
-        cursor.state.events = [{ timestampMs: CURSOR_NOW - 3 * HOUR_MS, outputTokens: 7 }];
+        const { transcript, settings, home } = yield* setup;
+        yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 7)));
+        const claudeId = ProviderInstanceId.make("claudeAgent");
+        const claude = { driver: ProviderDriverKind.make("claudeAgent") };
+        const instances = {
+          ...settings.providerInstances,
+          [claudeId]: claude,
+          [ProviderInstanceId.make("antigravity")]: {
+            driver: ProviderDriverKind.make("antigravity"),
+            usageAccess: "denied" as const,
+          },
+        };
+        const context = {
+          prefix: "usage-service-claude-unresolved-home",
+          home,
+          environment: { CLAUDE_CONFIG_DIR: NodePath.join(home, "claude") },
+        };
         yield* Effect.gen(function* () {
-          const first = yield* makeWithCursor(cursor.read);
+          const first = yield* UsageService.make;
           const original = yield* first.readSummary({ ...WINDOW, awaitRefresh: true });
-          assert.isTrue(original.buckets.some((bucket) => bucket.provider === "cursor"));
+          assert.strictEqual(totalOutputTokens(original), 7);
           yield* first.awaitPersisted;
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          assert.isTrue(yield* fs.exists(NodePath.join(stateDir, "usage-summary-cache-v1.json")));
         }).pipe(
-          Effect.provide(
-            layerService({
-              prefix,
-              home,
-              settings: withDefaultInstances(settings, "cursor"),
-              platform: "darwin",
-              environment: { CURSOR_API_KEY: "inherited-key" },
-            }),
-          ),
+          Effect.provide(layerService({ ...context, settings: { providerInstances: instances } })),
         );
 
-        const unresolvedSettings = withDefaultInstances(settings, "cursor");
         const restored = yield* Effect.gen(function* () {
-          const restarted = yield* makeWithCursor(makeFakeCursor().read);
+          const restarted = yield* UsageService.make;
           return yield* restarted.readSummary({ ...WINDOW, provisional: true });
         }).pipe(
           Effect.provide(
             layerService({
-              prefix,
-              home,
+              ...context,
               settings: {
-                ...unresolvedSettings,
                 providerInstances: {
-                  ...unresolvedSettings.providerInstances,
-                  [ProviderInstanceId.make("cursor")]: {
-                    driver: ProviderDriverKind.make("cursor"),
+                  ...instances,
+                  [claudeId]: {
+                    ...claude,
                     environment: [
                       {
-                        name: "CURSOR_API_KEY",
+                        name: "CLAUDE_CONFIG_DIR",
                         value: {
                           provider: SecretProviderId.make("personal"),
-                          reference: "op://Private/Cursor/credential",
+                          reference: "op://Private/Claude/home",
                         },
                         sensitive: true,
                       },
@@ -1369,12 +1373,15 @@ describe("UsageService", () => {
                   },
                 },
               },
-              platform: "darwin",
-              environment: { CURSOR_API_KEY: "inherited-key" },
             }),
           ),
         );
-        assert.isFalse(restored.buckets.some((bucket) => bucket.provider === "cursor"));
+        assert.isFalse(restored.buckets.some((bucket) => bucket.provider === "claude"));
+        assert.strictEqual(
+          restored.sources.find((source) => source.fingerprint.provider === "claude")?.fingerprint
+            .resolvedHomePath,
+          NodePath.join(home, ".claude", "projects"),
+        );
       }),
   );
 
@@ -2850,6 +2857,7 @@ describe("UsageService", () => {
         const cursorSecret = "cur_live_secret_account_key_1";
         const mcpSecret = "mcp-header-super-secret-value";
         const piSessionDir = NodePath.join(home, "pi-custom-sessions");
+        // Leave the default Antigravity instance unasked, as on a fresh install.
         const settingsWithSecrets = {
           ...settings,
           providerInstances: {
@@ -2866,9 +2874,10 @@ describe("UsageService", () => {
                 },
               ],
             },
+            // Disabled instances still contribute configuration to the cache key.
             [ProviderInstanceId.make("pi")]: {
               driver: ProviderDriverKind.make("pi"),
-              enabled: true,
+              enabled: false,
               config: { launchArgs: `--session-dir ${piSessionDir} --no-mcp` },
             },
             [ProviderInstanceId.make("cursor")]: {
@@ -2902,6 +2911,13 @@ describe("UsageService", () => {
           const service = yield* UsageService.make;
           const initial = yield* service.readSummary(WINDOW);
           assert.strictEqual(totalOutputTokens(initial), 5);
+          assert.deepStrictEqual(
+            initial.accessRequests?.map((request) => request.instanceId),
+            ["antigravity"],
+          );
+          assert.isFalse(
+            initial.sources.some((source) => source.fingerprint.provider === "antigravity"),
+          );
           yield* service.awaitPersisted;
 
           const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -2912,16 +2928,21 @@ describe("UsageService", () => {
           assert.notInclude(persistedText, secretToken);
           assert.notInclude(persistedText, "unmarked-secret-token");
           assert.notInclude(persistedText, cursorSecret);
-          assert.notInclude(persistedText, mcpSecret);
           assert.notInclude(persistedText, "--no-mcp");
           assert.include(persistedText, piSessionDir);
+          assert.notInclude(persistedText, "accessRequests");
+          assert.notInclude(persistedText, mcpSecret);
           assert.include(persistedText, "sha256:");
 
           // Restart serves provisional directly from usage-summary-cache-v1.json with refreshing: true.
           yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(2, 9)));
+          const cached = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
+          assert.strictEqual(totalOutputTokens(cached), 5);
+          assert.deepStrictEqual(cached.accessRequests, initial.accessRequests);
           const restarted = yield* UsageService.make;
           const fast = yield* restarted.readSummary({ ...WINDOW, provisional: true });
           assert.strictEqual(totalOutputTokens(fast), 5);
+          assert.deepStrictEqual(fast.accessRequests, initial.accessRequests);
           assert.strictEqual(
             fast.sources.find((source) => source.fingerprint.provider === "claude")?.refreshing,
             true,
@@ -2956,22 +2977,22 @@ describe("UsageService", () => {
         yield* TestClock.setTime(Date.parse("2026-08-02T15:00:00Z"));
         const { transcript, settings, home } = yield* setup;
         const sharedDir = NodePath.join(home, "claude", "projects");
-        const piTranscript = NodePath.join(sharedDir, "proj", "pi-session.jsonl");
+        const codexHome = NodePath.join(home, "codex");
         yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(codexHome, { recursive: true });
+          await NodeFSP.symlink(sharedDir, NodePath.join(codexHome, "sessions"), "junction");
           await NodeFSP.writeFile(transcript, claudeLine(1, 5));
           await NodeFSP.writeFile(
-            piTranscript,
+            NodePath.join(sharedDir, "proj", "rollout.jsonl"),
             [
-              { type: "session", id: "pi-session" },
+              { type: "session_meta", payload: { id: "shared-session" } },
+              { type: "turn_context", payload: { model: "gpt-6-astra" } },
               {
-                type: "message",
-                id: "pi-msg-1",
+                type: "event_msg",
                 timestamp: "2026-08-01T10:00:00Z",
-                message: {
-                  role: "assistant",
-                  provider: "anthropic",
-                  model: "claude-fable-5",
-                  usage: { input: 10, output: 11 },
+                payload: {
+                  type: "token_count",
+                  info: { last_token_usage: { input_tokens: 10, output_tokens: 11 } },
                 },
               },
             ]
@@ -2979,25 +3000,20 @@ describe("UsageService", () => {
               .join("\n") + "\n",
           );
         });
-        const sharedSettings = {
-          ...withDefaultInstances(settings, "pi"),
-          providerInstances: {
-            ...withDefaultInstances(settings, "pi").providerInstances,
-            [ProviderInstanceId.make("pi")]: {
-              driver: ProviderDriverKind.make("pi"),
-              enabled: true,
-              environment: [
-                { name: "PI_CODING_AGENT_SESSION_DIR", value: sharedDir, sensitive: false },
-              ],
-            },
-          },
-        };
         const service = yield* UsageService.make.pipe(
           Effect.provide(
             layerService({
               prefix: "usage-service-max-stale-shared-dir",
               home,
-              settings: sharedSettings,
+              settings: {
+                providerInstances: {
+                  ...settings.providerInstances,
+                  [ProviderInstanceId.make("antigravity")]: {
+                    driver: ProviderDriverKind.make("antigravity"),
+                    usageAccess: "denied",
+                  },
+                },
+              },
             }),
           ),
         );
@@ -3021,11 +3037,11 @@ describe("UsageService", () => {
         assert.strictEqual(totalOutputTokens(strict), 25);
         assert.isTrue(
           strict.buckets.some((bucket) => bucket.provider === "claude"),
-          "Claude usage must remain present when sharing a directory with Pi",
+          "Claude usage must remain present when sharing a directory with Codex",
         );
         assert.isTrue(
-          strict.buckets.some((bucket) => bucket.provider === "pi"),
-          "Pi usage must remain present when sharing a directory with Claude",
+          strict.buckets.some((bucket) => bucket.provider === "codex"),
+          "Codex usage must remain present when sharing a directory with Claude",
         );
       }),
   );
