@@ -1,14 +1,18 @@
-import type {
-  ProviderInstanceId,
-  ServerProvider,
-  ServerSettings,
-  VibeBossAgentKind,
-  VibeBossBuiltin,
-  VibeBossBuiltins,
-  VibeBossCapabilities,
-  VibeBossCapabilityInstall,
-  VibeBossCapabilitySection,
-  VibeBossSetCapabilityInput,
+import {
+  suggestMcpServerName,
+  type AgentMcpServer,
+  type McpServerConfig,
+  type McpServerTransport,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ServerSettings,
+  type VibeBossAgentKind,
+  type VibeBossBuiltin,
+  type VibeBossBuiltins,
+  type VibeBossCapabilities,
+  type VibeBossCapabilityInstall,
+  type VibeBossCapabilitySection,
+  type VibeBossSetCapabilityInput,
 } from "@t3tools/contracts";
 import { acpLocalPresetForInstance } from "../settings/acpLocalPresets";
 
@@ -172,19 +176,37 @@ export const installOf = (item: PageItem, agent: string) =>
 
 export interface AgentUsage {
   readonly bySection: Record<VibeBossCapabilitySection, number>;
+  /** The part of `bySection.mcpServers` the unified servers bring. */
+  readonly unified: number;
   readonly total: number;
   readonly unknown: number;
   readonly top: ReadonlyArray<{
     section: VibeBossCapabilitySection;
     item: PageItem;
     tokens: number;
+    /** A unified server; `item` then only carries its name. */
+    unified: boolean;
   }>;
 }
 
-/** What the agent's items in effect keep in context; items without an estimate are counted apart. */
-export function agentUsage(items: PageItems, agent: string): AgentUsage {
+/** A unified server the agent receives, with its borrowed estimate. */
+export interface UnifiedUsage {
+  readonly name: string;
+  readonly tokens: number | null;
+}
+
+/**
+ * What the agent's items in effect keep in context, its unified servers included; items without
+ * an estimate are counted apart.
+ */
+export function agentUsage(
+  items: PageItems,
+  agent: string,
+  unifiedServers: ReadonlyArray<UnifiedUsage> = [],
+): AgentUsage {
   const bySection = { skills: 0, mcpServers: 0, plugins: 0 };
   let unknown = 0;
+  let unified = 0;
   const top: Array<AgentUsage["top"][number]> = [];
   for (const section of SECTIONS) {
     for (const item of items[section]) {
@@ -195,11 +217,22 @@ export function agentUsage(items: PageItems, agent: string): AgentUsage {
         continue;
       }
       bySection[section] += install.tokens;
-      top.push({ section, item, tokens: install.tokens });
+      top.push({ section, item, tokens: install.tokens, unified: false });
     }
+  }
+  for (const server of unifiedServers) {
+    if (server.tokens === null) {
+      unknown += 1;
+      continue;
+    }
+    bySection.mcpServers += server.tokens;
+    unified += server.tokens;
+    const item = { key: `unified:${server.name}`, name: server.name, differs: false, installs: [] };
+    top.push({ section: "mcpServers", item, tokens: server.tokens, unified: true });
   }
   return {
     bySection,
+    unified,
     total: bySection.skills + bySection.mcpServers + bySection.plugins,
     unknown,
     top: top.toSorted((left, right) => right.tokens - left.tokens).slice(0, 6),
@@ -241,4 +274,191 @@ export function recommendedMissing(
         (builtin.needs === "none" || (builtin.needs === "lark-cli" && builtins?.larkCli === true)),
     )
     .map((builtin) => builtin.id);
+}
+
+// ── Unified MCP servers ─────────────────────────────────────────────
+// The environment's own `mcpServers`, which VibeBoss hands every agent's sessions. The page shows
+// them above the servers each agent configures itself.
+
+export type UnifiedServers = Readonly<Record<string, McpServerConfig>>;
+
+/** The unified name an agent's own server goes by once promoted. */
+export const unifiedNameOf = (name: string) => suggestMcpServerName(name, new Set());
+
+function unifiedFor(unified: UnifiedServers, itemName: string) {
+  const name = unifiedNameOf(itemName);
+  return Object.hasOwn(unified, name) ? unified[name] : undefined;
+}
+
+/** Agents VibeBoss starts over ACP only take servers it can start by command. */
+export const receivesUnified = (agent: PageAgent, transport: McpServerTransport) =>
+  agent.kind !== null || transport.type === "stdio";
+
+/**
+ * How an agent's own copy relates to the unified one: kept off since the agent gets the unified
+ * one, or still on beside it. Agents that can't receive the unified one keep theirs unmarked.
+ */
+export function unifiedMark(
+  item: PageItem,
+  agent: PageAgent | undefined,
+  unified: UnifiedServers,
+): "unified" | "duplicate" | null {
+  if (!agent) return null;
+  const install = installOf(item, agent.key);
+  const config = unifiedFor(unified, item.name);
+  if (!install || !config?.enabled || !receivesUnified(agent, config.transport)) return null;
+  return install.enabled ? "duplicate" : "unified";
+}
+
+/** Promoting a server: the own copies it can switch off, and the agents that keep theirs. */
+export function promotionSplit(
+  item: PageItem,
+  agents: ReadonlyArray<PageAgent>,
+  transport: McpServerTransport,
+): { close: Array<PageInstall>; keep: Array<PageAgent> } {
+  const close: Array<PageInstall> = [];
+  const keep: Array<PageAgent> = [];
+  for (const install of item.installs) {
+    const agent = agents.find((candidate) => candidate.key === install.agent);
+    if (!agent || !install.enabled) continue;
+    if (!receivesUnified(agent, transport)) keep.push(agent);
+    else if (install.editable) close.push(install);
+  }
+  return { close, keep };
+}
+
+/** Own copies left off that would lose the server once the unified one goes away. */
+export function copiesToRestore(
+  item: PageItem | undefined,
+  agents: ReadonlyArray<PageAgent>,
+  transport: McpServerTransport,
+): Array<PageInstall> {
+  return (item?.installs ?? []).filter((install) => {
+    const agent = agents.find((candidate) => candidate.key === install.agent);
+    return (
+      agent !== undefined &&
+      !install.enabled &&
+      install.editable &&
+      receivesUnified(agent, transport)
+    );
+  });
+}
+
+/** The agent's own row a unified server stands for, if any. */
+export const ownItemFor = (items: ReadonlyArray<PageItem>, unifiedName: string) =>
+  items.find((item) => unifiedNameOf(item.name) === unifiedName);
+
+/**
+ * A unified server's context cost, borrowed from an agent that loads the same server itself:
+ * VibeBoss measures servers only in the agents' own configs.
+ */
+export function unifiedTokens(items: ReadonlyArray<PageItem>, unifiedName: string) {
+  const tokens = items
+    .filter((item) => unifiedNameOf(item.name) === unifiedName)
+    .flatMap((item) => item.installs.flatMap((install) => install.tokens ?? []));
+  return tokens.length === 0 ? null : Math.max(...tokens);
+}
+
+/** Where a server can be promoted from: each agent whose own config VibeBoss can read for it. */
+export interface PromoteSource {
+  /** Unique among one server's sources: the agent, plus which of its files when it has two. */
+  readonly key: string;
+  readonly agent: PageAgent;
+  readonly server: AgentMcpServer;
+  /** Which of the agent's own files, when two of them write the server differently. */
+  readonly variant: "cli" | "app" | null;
+}
+
+// Antigravity keeps one file for its CLI and one for its app; VibeBoss reads both.
+const AGY_APP_FILE = "/.gemini/antigravity/";
+
+export function promoteSources(
+  item: PageItem,
+  agents: ReadonlyArray<PageAgent>,
+  found: ReadonlyArray<AgentMcpServer>,
+): Array<PromoteSource> {
+  return item.installs.flatMap((install) => {
+    const agent = agents.find((candidate) => candidate.key === install.agent);
+    if (!agent) return [];
+    const ofAgent = (server: AgentMcpServer) =>
+      server.sources.filter((source) => source.driver === agent.provider.driver);
+    const matching = found.filter(
+      (server) => server.name === item.name && ofAgent(server).length > 0,
+    );
+    // User-wide entries before a single project's; the CLI's file comes first.
+    const userWide = matching.filter((server) => ofAgent(server).some((source) => !source.project));
+    const servers = userWide.length > 0 ? userWide : matching.slice(0, 1);
+    return servers.map((server, index) => {
+      const variant =
+        servers.length < 2
+          ? null
+          : ofAgent(server).every((source) => source.file.includes(AGY_APP_FILE))
+            ? ("app" as const)
+            : ("cli" as const);
+      return { key: index === 0 ? agent.key : `${agent.key}#${index}`, agent, server, variant };
+    });
+  });
+}
+
+const variablesOf = (config: McpServerConfig) =>
+  config.transport.type === "stdio" ? config.transport.env : config.transport.headers;
+
+/**
+ * Values it can't start without: empty, and not kept in the secret store. Only `current`, the server
+ * as saved now, proves a value is stored: a stale copy (an old undo, a removed server brought back)
+ * may claim one the store no longer holds. The "sensitive" flag plays no part; a user can untick it.
+ */
+export function missingValues(
+  config: McpServerConfig,
+  current: McpServerConfig | undefined,
+): Array<string> {
+  // Environment variables and headers keep their secrets apart: none carries over a switch.
+  const sameKind = current?.transport.type === config.transport.type;
+  const stored = new Set(
+    (current === undefined || !sameKind ? [] : variablesOf(current))
+      .filter((variable) => variable.valueRedacted === true)
+      .map((variable) => variable.name),
+  );
+  return variablesOf(config)
+    .filter(
+      (variable) =>
+        variable.value.length === 0 &&
+        !(
+          variable.valueRedacted === true &&
+          stored.has(variable.storedAs?.variable ?? variable.name)
+        ),
+    )
+    .map((variable) => variable.name);
+}
+
+/** What's saved instead of an enable that lacks values: switched off, stale stored claims dropped. */
+export function heldOff(
+  config: McpServerConfig,
+  current: McpServerConfig | undefined,
+): McpServerConfig {
+  const missing = new Set(missingValues(config, current));
+  const clear = (variables: ReturnType<typeof variablesOf>) =>
+    variables.map((variable) =>
+      missing.has(variable.name)
+        ? { name: variable.name, value: "", sensitive: variable.sensitive }
+        : variable,
+    );
+  const transport =
+    config.transport.type === "stdio"
+      ? { ...config.transport, env: clear(config.transport.env) }
+      : { ...config.transport, headers: clear(config.transport.headers) };
+  return { enabled: false, transport };
+}
+
+/** Whether a save typed, renamed or dropped a secret, which an undo can't take back. */
+export function secretsChanged(previous: McpServerConfig, next: McpServerConfig) {
+  const kept = variablesOf(next).filter((variable) => variable.valueRedacted === true);
+  const saved = variablesOf(previous).filter((variable) => variable.valueRedacted === true);
+  return (
+    variablesOf(next).some((variable) => variable.sensitive && variable.value.length > 0) ||
+    saved.some(
+      (variable) =>
+        !kept.some((other) => other.name === variable.name && other.storedAs === undefined),
+    )
+  );
 }

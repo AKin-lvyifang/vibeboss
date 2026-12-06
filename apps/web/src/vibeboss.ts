@@ -8,6 +8,8 @@ export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "/settings/devices",
   "/settings/secrets",
   "/settings/maintenance",
+  // MCP servers every agent gets live in Skills, MCP & plugins instead.
+  "/settings/tools",
 ]);
 
 /** Setting rows VibeBoss has no use for (switches all off by default); hidden from the page and search. */

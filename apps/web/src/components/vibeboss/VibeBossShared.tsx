@@ -6,6 +6,7 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import type { ReactNode } from "react";
 
 import { isElectron } from "../../env";
+import { cn } from "~/lib/utils";
 import {
   brandProviderInstanceEntries,
   deriveProviderInstanceEntries,
@@ -106,6 +107,7 @@ export function VibeBossPage({
   actions,
   overlay,
   aside,
+  asideOverWide,
   children,
 }: {
   title: string;
@@ -114,6 +116,8 @@ export function VibeBossPage({
   overlay?: ReactNode;
   /** Details of what is selected on the page, beside it; over it on narrow windows. */
   aside?: ReactNode;
+  /** The page's rows need their width: below extra-wide windows the aside covers the right side. */
+  asideOverWide?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -133,7 +137,14 @@ export function VibeBossPage({
             <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">{children}</div>
           </div>
           {aside ? (
-            <aside className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background md:static md:w-96 md:shrink-0 md:border-l">
+            <aside
+              className={cn(
+                "absolute inset-0 z-10 flex min-h-0 flex-col bg-background",
+                asideOverWide
+                  ? "sm:left-auto sm:w-96 sm:border-l sm:shadow-lg xl:static xl:shrink-0 xl:shadow-none"
+                  : "md:static md:w-96 md:shrink-0 md:border-l",
+              )}
+            >
               {aside}
             </aside>
           ) : null}

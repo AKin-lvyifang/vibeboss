@@ -241,6 +241,13 @@ const configFiles = Effect.gen(function* () {
       path: path.join(home, ".kiro", "settings", "mcp.json"),
       parse: parseMcpServersJson,
     },
+    // VibeBoss: the Antigravity CLI's own file, which the Skills page lists, before the app's.
+    {
+      agent: "Antigravity",
+      driver: ProviderDriverKind.make("antigravity"),
+      path: path.join(home, ".gemini", "config", "mcp_config.json"),
+      parse: parseMcpServersJson,
+    },
     {
       agent: "Antigravity",
       driver: ProviderDriverKind.make("antigravity"),

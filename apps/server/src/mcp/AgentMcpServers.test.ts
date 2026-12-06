@@ -149,3 +149,40 @@ it.effect("lists a server several agents share once, with each file", () =>
     Effect.provide(AgentMcpServers.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   ),
 );
+
+it.effect("reads Antigravity's CLI config beside the app's, the CLI's first", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped();
+    yield* fs.makeDirectory(path.join(home, ".gemini", "config"), { recursive: true });
+    yield* fs.makeDirectory(path.join(home, ".gemini", "antigravity"), { recursive: true });
+    yield* fs.writeFileString(
+      path.join(home, ".gemini", "config", "mcp_config.json"),
+      JSON.stringify({ mcpServers: { figma: { command: "figma-mcp", args: ["0.6"] } } }),
+    );
+    yield* fs.writeFileString(
+      path.join(home, ".gemini", "antigravity", "mcp_config.json"),
+      JSON.stringify({ mcpServers: { figma: { command: "figma-mcp", args: ["0.5"] } } }),
+    );
+    const agentServers = yield* AgentMcpServers.AgentMcpServers;
+    const { servers } = yield* agentServers.list.pipe(
+      Effect.provideService(HostProcess.HomeDirectory, home),
+      Effect.provideService(HostProcess.Environment, {}),
+    );
+    assert.deepStrictEqual(
+      servers.map(({ name, transport, sources }) => ({
+        name,
+        args: transport?.type === "stdio" ? transport.args : [],
+        files: sources.map((source) => source.file),
+      })),
+      [
+        { name: "figma", args: ["0.6"], files: ["~/.gemini/config/mcp_config.json"] },
+        { name: "figma", args: ["0.5"], files: ["~/.gemini/antigravity/mcp_config.json"] },
+      ],
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(AgentMcpServers.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+  ),
+);
