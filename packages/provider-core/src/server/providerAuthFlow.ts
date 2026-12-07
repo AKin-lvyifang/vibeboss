@@ -52,6 +52,7 @@ interface Flow {
   complete?: ((callbackUrl: string) => Effect.Effect<void, ProviderSetupError>) | undefined;
   fiber?: Fiber.Fiber<void>;
   responseFiber?: Fiber.Fiber<void, ProviderSetupError>;
+  finalState?: ProviderAuthState;
   respond:
     | ((response: ProviderAuthResponse) => Effect.Effect<void, ProviderSetupError>)
     | undefined;
@@ -367,6 +368,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
                         ? "Sign-in complete."
                         : failureMessage(result.cause),
                     });
+                    flow.finalState = snapshot.value.state;
                     active = undefined;
                     operation = "idle";
                   }),
@@ -415,7 +417,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
             }),
           );
           yield* Deferred.succeed(ready, undefined);
-          yield* restore(Fiber.join(fiber)).pipe(
+          const exit = yield* restore(Fiber.await(fiber)).pipe(
             Effect.onInterrupt(() => Fiber.interrupt(fiber).pipe(Effect.asVoid)),
             Effect.ensuring(
               lock.withPermit(
@@ -425,6 +427,19 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
               ),
             ),
           );
+          if (Exit.isFailure(exit)) {
+            // Finishing auth can interrupt the very callback that delivered its last input.
+            // Cancellation and unrelated failures still propagate to the caller.
+            if (
+              flow.fiber &&
+              Cause.hasInterruptsOnly(exit.cause) &&
+              Cause.interruptors(exit.cause).has(flow.fiber.id)
+            ) {
+              yield* restore(Fiber.join(flow.fiber));
+              if (flow.finalState) return flow.finalState;
+            }
+            return yield* Effect.failCause(exit.cause);
+          }
           return snapshot.value.state;
         }),
       ),

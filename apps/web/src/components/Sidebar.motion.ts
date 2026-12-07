@@ -277,9 +277,10 @@ export function createSidebarListMotion(
       positions = next;
       if (scroller !== null) scrollTop = scroller.scrollTop;
     },
-    release() {
+    release(labelHeight: number) {
       suspend();
-      const origin = parent.getBoundingClientRect().top;
+      const offset = Math.min(labelHeight, scroller?.scrollTop ?? 0);
+      const origin = parent.getBoundingClientRect().top + offset;
       released = {
         tops: new Map(
           Array.from(parent.children)
@@ -288,7 +289,7 @@ export function createSidebarListMotion(
             )
             .map((node) => [node, node.getBoundingClientRect().top - origin]),
         ),
-        scrollTop: scroller?.scrollTop ?? 0,
+        scrollTop: (scroller?.scrollTop ?? 0) - offset,
       };
     },
     suspend,

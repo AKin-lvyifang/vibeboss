@@ -24,6 +24,7 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -207,9 +208,12 @@ export function ThreadDetailsContext({
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const usedTokens = formatContextWindowTokens(usage?.usedTokens ?? null);
+  const formattingLocale = useFormattingLocale();
+  const usedTokens = formatContextWindowTokens(usage?.usedTokens ?? null, formattingLocale);
   const tokens =
-    maxTokens !== null ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}` : usedTokens;
+    maxTokens !== null
+      ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
+      : usedTokens;
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"

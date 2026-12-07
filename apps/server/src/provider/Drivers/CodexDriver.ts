@@ -1,4 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
+import * as ProcessRunner from "../../processRunner.ts";
+import { makeTerminalSignIn } from "../../vibeboss/TerminalAuth.ts";
 import { CodexSettings, ProviderDriverKind, ProviderSetupError } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -48,9 +50,10 @@ import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
-import { makeTerminalAuth } from "../../vibeboss/TerminalAuth.ts";
-import * as ProcessRunner from "../../processRunner.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  mergeProviderInstanceEnvironment,
+  withVendorCliInstallPath,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeCachedProviderMaintenanceResolution,
@@ -70,6 +73,7 @@ import {
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
+import { makeCodexCliAuth } from "../CodexCliAuth.ts";
 import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
@@ -199,9 +203,8 @@ export const CodexDriver: ProviderDriver<
     const installation = yield* CodexInstallation.CodexInstallation;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
-    const processEnv = yield* mergeProviderInstanceEnvironment(
-      environment,
-      yield* HostProcess.Environment,
+    const processEnv = yield* withVendorCliInstallPath(
+      yield* mergeProviderInstanceEnvironment(environment, yield* HostProcess.Environment),
     );
     const environmentHome = processEnv.CODEX_HOME;
     const homeConfig =
@@ -210,17 +213,20 @@ export const CodexDriver: ProviderDriver<
         : config;
     const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
     const continuationIdentity = codexContinuationIdentity(homeLayout);
-    const withIdentity = withInstanceIdentity({
+    const stampInstance = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
-    // VibeBoss: settings offers in-app sign-in (see TerminalAuth).
-    const stampIdentity = (provider: Parameters<typeof withIdentity>[0]) => ({
-      ...withIdentity(provider),
-      setup: { canAuthenticate: true, canInstall: false },
+    const stampIdentity: typeof stampInstance = (draft) => ({
+      ...stampInstance(draft),
+      // The vendor installer puts `codex` on PATH, so it cannot fill a custom binary path.
+      setup: {
+        canAuthenticate: true,
+        canInstall: ["", "codex"].includes(config.binaryPath.trim()),
+      },
     });
     yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.mapError(
@@ -347,6 +353,61 @@ export const CodexDriver: ProviderDriver<
           }),
       ),
     );
+    // The auth.json directory. Auth overlays use effectiveHomePath; the continuation key would
+    // conflate them with shared homes.
+    const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
+    const authEnv = effectiveConfig.homePath
+      ? { ...processEnv, CODEX_HOME: effectiveConfig.homePath }
+      : processEnv;
+    const processRunner = yield* ProcessRunner.make().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const terminalSignIn = yield* makeTerminalSignIn({
+      instanceId,
+      agent: "Codex",
+      loginArgs: ["login"],
+      binaryPath: effectiveConfig.binaryPath,
+      env: authEnv,
+      cwd: yield* HostProcess.HomeDirectory,
+    });
+    const auth = yield* makeCodexCliAuth({
+      terminalSignIn,
+      // The key goes through stdin so it never appears in process arguments.
+      saveApiKey: (apiKey) =>
+        processRunner
+          .run({
+            command: effectiveConfig.binaryPath,
+            args: ["login", "--with-api-key"],
+            env: authEnv,
+            stdin: apiKey,
+            timeout: "30 seconds",
+          })
+          .pipe(
+            Effect.flatMap((result) =>
+              result.code === 0 ? Effect.void : Effect.fail(result.stderr),
+            ),
+            Effect.mapError(
+              () =>
+                new ProviderSetupError({
+                  instanceId,
+                  operation: "respond",
+                  detail: "Codex could not save the API key.",
+                }),
+            ),
+          ),
+      instanceId,
+      credentialKey: `codex:${accountKey}`,
+      launch: {
+        binaryPath: effectiveConfig.binaryPath,
+        homePath: effectiveConfig.homePath,
+        launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+        environment: processEnv,
+      },
+      onChanged: codexHelper.invalidateAll.pipe(
+        Effect.andThen(snapshot.refresh),
+        Effect.ignoreCause({ log: true }),
+      ),
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
     const textGeneration = yield* makeCodexTextGeneration(
       effectiveConfig,
       processEnv,
@@ -382,8 +443,6 @@ export const CodexDriver: ProviderDriver<
 
     // Redemption spends account credit; serialize by the auth.json directory, keep one idempotency key
     // until the outcome, and bound the wait so a hung app-server cannot hold the account lock.
-    // Auth overlays use effectiveHomePath; the continuation key would conflate them with shared homes.
-    const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
     const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = () =>
       resetCreditCoordinator
         .redeem(accountKey, (idempotencyKey) =>
@@ -480,50 +539,6 @@ export const CodexDriver: ProviderDriver<
         Effect.forkScoped,
       );
     }
-    // The auth.json watcher above refreshes the status once the login writes it.
-    const authEnv = effectiveConfig.homePath
-      ? { ...processEnv, CODEX_HOME: effectiveConfig.homePath }
-      : processEnv;
-    const processRunner = yield* ProcessRunner.make().pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
-    const auth = yield* makeTerminalAuth({
-      instanceId,
-      agent: "Codex",
-      loginArgs: ["login"],
-      logoutArgs: ["logout"],
-      binaryPath: effectiveConfig.binaryPath,
-      env: authEnv,
-      cwd: yield* HostProcess.HomeDirectory,
-      onCredentialsChanged: snapshot.refresh.pipe(Effect.ignore),
-      apiKey: {
-        terminalMethodName: "ChatGPT",
-        fieldLabel: "OpenAI API key",
-        // The key goes through stdin so it never appears in process arguments.
-        login: (apiKey) =>
-          processRunner
-            .run({
-              command: effectiveConfig.binaryPath,
-              args: ["login", "--with-api-key"],
-              env: authEnv,
-              stdin: apiKey,
-              timeout: "30 seconds",
-            })
-            .pipe(
-              Effect.flatMap((result) =>
-                result.code === 0 ? Effect.void : Effect.fail(result.stderr),
-              ),
-              Effect.mapError(
-                () =>
-                  new ProviderSetupError({
-                    instanceId,
-                    operation: "respond",
-                    detail: "Codex could not save the API key.",
-                  }),
-              ),
-            ),
-      },
-    });
     return {
       instanceId,
       driverKind: DRIVER_KIND,
@@ -534,9 +549,9 @@ export const CodexDriver: ProviderDriver<
       snapshot,
       snapshotForCwd,
       consumeResetCredit,
+      auth,
       orchestrationAdapter,
       textGeneration,
-      ...(auth === undefined ? {} : { auth }),
     } satisfies ProviderInstance;
   }),
 };

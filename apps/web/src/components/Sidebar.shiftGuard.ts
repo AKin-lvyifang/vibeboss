@@ -22,10 +22,12 @@ function editsText(event: KeyboardEvent) {
 
 function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
+  // Include list.offsetTop so hiding the empty state above the list keeps bottom-aligned rows invariant.
+  const listTop = list.offsetTop;
   for (const child of list.children) {
     // A sticky dock's offsetTop follows scrolling; its own list guards its rows.
     if (child instanceof HTMLElement && !child.hasAttribute("data-sidebar-dock")) {
-      tops.set(child, child.offsetTop);
+      tops.set(child, listTop + child.offsetTop);
     }
   }
   return tops;

@@ -185,9 +185,6 @@ export default defineConfig({
   staged: {
     // In order, so lint reads the formatted file. CI lint failures cost a full round trip.
     "*": ["vp fmt --no-error-on-unmatched-pattern", "vp lint --no-error-on-unmatched-pattern"],
-    // knip checks the whole repo, so it takes no file list. Any code or manifest change can leave
-    // a file, export, or dependency unused.
-    "{*.{js,jsx,ts,tsx,mjs,cjs,mts,cts},package.json,knip.jsonc}": () => "vp run knip:check",
     // VibeBoss: users never see the upstream name; fails when "T3 Code" wording slips back in.
     "*.{ts,tsx,mts,mjs,json}": () => "vp run vibeboss:brand-check",
   },

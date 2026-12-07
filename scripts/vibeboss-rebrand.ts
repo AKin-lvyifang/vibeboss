@@ -26,6 +26,11 @@ const roots = [
 // The boot error page renders before i18n loads, so its literals are the copy users see.
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
 const webCopyFiles = [
+  "apps/web/src/components/cloud/HostRequests.tsx",
+  "apps/web/src/components/onboarding/WelcomePage.tsx",
+  "apps/web/src/components/onboarding/FirstRunGate.tsx",
+  "apps/web/src/components/settings/ReadAloudSettingsSection.tsx",
+  "apps/web/src/components/settings/RenameEnvironmentDialog.tsx",
   "apps/web/src/components/chat/McpSignInCard.tsx",
   "apps/web/src/components/settings/LabsSettingsPanel.tsx",
   "apps/web/src/components/settings/McpServerDialog.tsx",

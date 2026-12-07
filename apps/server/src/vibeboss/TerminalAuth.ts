@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 
+import type { ProviderAuthFlowContext } from "@t3tools/provider-core/server/providerAuthFlow";
 import type { ProviderAuthController } from "../provider/ProviderAuthService.ts";
 
 // Matches the contract's cap on terminal interaction output.
@@ -279,3 +280,70 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
       SubscriptionRef.changes(flowRef).pipe(Stream.map((flow) => toState(flow, owner))),
   } satisfies ProviderAuthController;
 });
+
+// The settings terminal shares the same credential lock and cancellation as the browser flow.
+export const makeTerminalSignIn = Effect.fn("VibeBoss.makeTerminalSignIn")(function* (
+  options: Pick<
+    Parameters<typeof makeTerminalAuth>[0],
+    "instanceId" | "agent" | "binaryPath" | "env" | "cwd" | "loginArgs"
+  >,
+) {
+  const terminal = yield* makeTerminalAuth({
+    ...options,
+    logoutArgs: [],
+    onCredentialsChanged: Effect.void,
+  });
+  if (!terminal) return undefined;
+  return Effect.fn("VibeBoss.terminalSignIn")(function* (context: ProviderAuthFlowContext) {
+    const owner = context.flowId;
+    const started = yield* Effect.acquireRelease(
+      terminal.start(owner, undefined, "terminal"),
+      (state) =>
+        state.flowId ? terminal.cancel(owner, state.flowId).pipe(Effect.asVoid) : Effect.void,
+    );
+    const flowId = started.flowId;
+    if (!flowId)
+      return yield* new ProviderSetupError({
+        instanceId: options.instanceId,
+        operation: "start",
+        detail: "Could not open the sign-in terminal.",
+      });
+    yield* terminal.subscribe(owner).pipe(
+      Stream.takeUntil(
+        (state) =>
+          state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled",
+      ),
+      Stream.runForEach((state) => {
+        if (state.phase === "failed" || state.phase === "cancelled") {
+          return Effect.fail(
+            new ProviderSetupError({
+              instanceId: options.instanceId,
+              operation: "start",
+              detail: state.message ?? "Terminal sign-in stopped.",
+            }),
+          );
+        }
+        const interaction = state.interaction;
+        return interaction
+          ? context.setInteraction(interaction, (response) =>
+              terminal
+                .respond(owner, {
+                  instanceId: options.instanceId,
+                  flowId,
+                  interactionId: interaction.id,
+                  response,
+                })
+                .pipe(Effect.asVoid),
+            )
+          : Effect.void;
+      }),
+    );
+  });
+});
+
+export const terminalSignInMethod = {
+  id: "terminal",
+  name: "Terminal",
+  description: null,
+  type: "terminal",
+} as const;
