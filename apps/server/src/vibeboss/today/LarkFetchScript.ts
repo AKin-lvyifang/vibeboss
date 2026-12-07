@@ -77,12 +77,12 @@ def walk(o, key):
 
 
 def current_user_id():
-    # The same CLI identity as the fetch; no network verification or extra permissions.
+    # Doubao's bundled lark-cli has no "auth" command; this is the documented way to read the signed-in user.
     try:
-        p = subprocess.run(["lark-cli", "auth", "status", "--json"], capture_output=True, text=True, timeout=5)
-        user = json.loads(p.stdout)["identities"]["user"]
-        uid = user.get("openId")
-        if p.returncode == 0 and user.get("available") is True and isinstance(uid, str) and uid.startswith("ou_"):
+        p = subprocess.run(["lark-cli", "contact", "+get-user", "--as", "user", "--format", "json"], capture_output=True, text=True, timeout=20)
+        reply = json.loads(p.stdout)
+        uid = reply["data"]["user"]["open_id"]
+        if p.returncode == 0 and reply.get("ok") is True and isinstance(uid, str) and uid.startswith("ou_"):
             return uid
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass

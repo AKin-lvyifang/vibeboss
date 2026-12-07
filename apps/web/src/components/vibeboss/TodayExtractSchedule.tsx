@@ -108,15 +108,20 @@ export function ExtractSchedulePanel(props: {
             </div>
           ))}
           {added !== undefined ? (
-            <Button
-              size="sm"
-              variant="ghost-muted"
-              className="self-end"
-              onClick={() => void change({ times: [...schedule.times, added] })}
-            >
-              <PlusIcon />
-              <T>Add time</T>
-            </Button>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground text-xs">
+                <T>Each extra time uses more of Doubao's Lark quota</T>
+              </span>
+              <Button
+                size="sm"
+                variant="ghost-muted"
+                className="shrink-0"
+                onClick={() => void change({ times: [...schedule.times, added] })}
+              >
+                <PlusIcon />
+                <T>Add time</T>
+              </Button>
+            </div>
           ) : null}
         </div>
         <div className="flex h-12 items-center justify-between gap-3">

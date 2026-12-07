@@ -26,8 +26,8 @@ with open("calls.jsonl","a") as out:
     print(json.dumps(args[1:]), file=out)
 with open("responses.json") as f:
     responses = json.load(f)
-if "auth" in args:
-    print(json.dumps(responses.get("auth", {})))
+if "+get-user" in args:
+    print(json.dumps(responses.get("self", {})))
     sys.exit(0)
 scope = ("pinned" if "+feed-shortcut-list" in args else "chat" if "+chat-messages-list" in args
          else "at_me" if "--is-at-me" in args else "p2p")
@@ -187,13 +187,42 @@ it("retains confirmed rows from partial pages and flags a search that returned o
   expect(facts.messages.map((m) => m.id)).toContain("om_other");
 });
 
+it("marks the user's own messages, and refetches without them when the lookup fails or the account changes", async () => {
+  const read = await replayCache();
+  const self = { ok: true, data: { user: { open_id: "ou_self" } } };
+  const mine = { ...ordinary, sender: { sender_type: "user", id: "ou_self" } };
+  const theirs = { ...mention, sender: { sender_type: "user", id: "ou_other" } };
+  const first = await read({ self, chat: ok({ messages: [mine, theirs] }) });
+  expect(first.calls[0]).toEqual(["contact", "+get-user", "--as", "user", "--format", "json"]);
+  expect(first.facts.selfIdentityKnown).toBe(true);
+  expect(first.facts.messages.map((m) => [m.id, m.fromSelf])).toEqual(
+    expect.arrayContaining([
+      ["om_other", true],
+      ["om_mention", false],
+    ]),
+  );
+
+  const later = { ...mine, message_id: "om_later", create_time: "2026-01-03 12:00" };
+  const next = [[], "2026-01-01T00:00:00", "2026-01-04T00:00:00"] as const;
+  const failed = await read({ self: { ok: false }, chat: ok({ messages: [later] }) }, ...next);
+  // The cache may belong to another account once the lookup fails, so it is refetched, not trusted.
+  expect(failed.facts.selfIdentityKnown).toBe(false);
+  expect(failed.facts.messages.find((m) => m.id === "om_later")?.fromSelf).toBeUndefined();
+  expect(failed.facts.messages.map((m) => m.id)).not.toContain("om_other");
+
+  const other = { ok: true, data: { user: { open_id: "ou_next" } } };
+  const switched = await read({ self: other, chat: ok({ messages: [later] }) }, ...next);
+  expect(switched.facts.messages.find((m) => m.id === "om_later")?.fromSelf).toBe(false);
+  expect(switched.facts.messages.map((m) => m.id)).not.toContain("om_other");
+});
+
 const sources = ["chat", "at_me", "p2p"] as const;
 
 it.each(sources)(
   "merges partial %s retries with the other sources by message field",
   async (retry) => {
     const read = await replayCache();
-    const auth = { identities: { user: { openId: "ou_self", available: true } } };
+    const self = { ok: true, data: { user: { open_id: "ou_self" } } };
     const peers = sources.filter((source) => source !== retry);
     const sparse = peers.map((id) => ({ message_id: id, create_time: mention.create_time }));
     const full = sparse.map((row, i) => ({
@@ -204,11 +233,11 @@ it.each(sources)(
       deleted: i === 1,
     }));
     await read({
-      auth,
+      self,
       [retry]: [1, "", "offline"],
       ...Object.fromEntries(peers.map((key, i) => [key, ok({ messages: [full[i]] })])),
     });
-    const partial = await read({ auth, [retry]: ok({ messages: sparse, has_more: true }) });
+    const partial = await read({ self, [retry]: ok({ messages: sparse, has_more: true }) });
     expect(partial.calls.filter((args) => args.includes("--start"))).toHaveLength(1);
     expect(humanMessages(partial.facts).map((m) => m.id)).toEqual([peers[0]]);
     for (const [i, id] of peers.entries()) {
@@ -224,7 +253,7 @@ it.each(sources)(
     }
 
     const updated = await read({
-      auth,
+      self,
       [retry]: ok({
         messages: [
           { ...sparse[1], content: "已修改", sender: { id: "ou_other" }, deleted: false },
@@ -237,7 +266,7 @@ it.each(sources)(
     expect(humanMessages(updated.facts)).toMatchObject([
       { id: peers[1], text: "已修改", senderType: "user", fromSelf: false, deleted: false },
     ]);
-    const complete = await read({ auth, [retry]: ok({ messages: [] }) });
+    const complete = await read({ self, [retry]: ok({ messages: [] }) });
     expect(complete.facts.gaps).toEqual([]);
     expect(complete.facts.messages).toHaveLength(2);
     if (retry !== "chat") expect(complete.facts.messages.every((m) => !m[retry])).toBe(true);
