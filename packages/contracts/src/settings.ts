@@ -1664,6 +1664,10 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("system" as const)),
   ),
   networkEgressProxyUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  // VibeBoss: checks claude.ai's view of the egress before Claude starts; see ClaudeEgress.ts.
+  claudeEgressGuardEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Comma-separated country codes; empty allows any region Claude serves. */
+  claudeEgressAllowedRegions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({
@@ -2333,6 +2337,8 @@ export const ServerSettingsPatch = Schema.Struct({
   memoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   networkEgressMode: Schema.optionalKey(NetworkEgressMode),
   networkEgressProxyUrl: Schema.optionalKey(TrimmedString),
+  claudeEgressGuardEnabled: Schema.optionalKey(Schema.Boolean),
+  claudeEgressAllowedRegions: Schema.optionalKey(TrimmedString),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),

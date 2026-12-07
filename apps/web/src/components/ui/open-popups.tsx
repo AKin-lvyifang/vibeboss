@@ -1,6 +1,7 @@
 import { createContext, use, useEffect, useRef, type RefObject } from "react";
 
-type PopupActionsRef = RefObject<{ close: () => void } | null>;
+// Animate UI's Combobox and Select hand out only `unmount`, so `close` can be missing at runtime.
+type PopupActionsRef = RefObject<{ close?: () => void } | null>;
 
 // One entry per mounted popup; a submenu's popup shares its root menu's actions.
 const openPopups = new Set<{ actionsRef: PopupActionsRef }>();
@@ -11,7 +12,7 @@ const PopupActionsContext = createContext<PopupActionsRef | null>(null);
  * outside press to dismiss popups opened before it, so it closes them here.
  */
 export function closeOpenPopups(): void {
-  for (const { actionsRef } of Array.from(openPopups)) actionsRef.current?.close();
+  for (const { actionsRef } of Array.from(openPopups)) actionsRef.current?.close?.();
 }
 
 /** Gives a popup root the actions ref its popup registers with while open. */

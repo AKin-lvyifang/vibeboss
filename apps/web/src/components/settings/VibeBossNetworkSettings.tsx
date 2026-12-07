@@ -10,6 +10,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { ClaudeEgressSettings } from "./VibeBossClaudeEgressSettings";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const MODES: ReadonlyArray<NetworkEgressMode> = ["system", "direct", "proxy"];
@@ -83,6 +84,7 @@ export function VibeBossNetworkSettingsPanel() {
           />
         ) : null}
       </SettingsSection>
+      <ClaudeEgressSettings />
     </SettingsPageContainer>
   );
 }

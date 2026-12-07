@@ -235,6 +235,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossTasteRemove]: "server",
   [WS_METHODS.vibebossTasteTurnInjections]: "server",
   [WS_METHODS.vibebossJudgeTest]: "server",
+  [WS_METHODS.vibebossClaudeEgressCheck]: "server",
   [WS_METHODS.vibebossRulesStartGuide]: "server",
   [WS_METHODS.vibebossRulesHistory]: "server",
   [WS_METHODS.vibebossMemoryProposalListForThread]: "server",

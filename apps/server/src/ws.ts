@@ -154,6 +154,7 @@ import * as ServerConfig from "./config.ts";
 import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
 import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as TasteRecall from "./vibeboss/TasteRecall.ts";
+import * as VibeBossClaudeEgress from "./vibeboss/ClaudeEgress.ts";
 import * as JudgeModel from "./vibeboss/JudgeModel.ts";
 import * as RulesGuide from "./vibeboss/RulesGuide.ts";
 import * as RulesVersions from "./vibeboss/RulesVersions.ts";
@@ -3572,6 +3573,11 @@ export const layerWsRpc = (
         [WS_METHODS.vibebossTasteRemove]: (i) =>
           refreshedTaste(TasteStore.change(sql, i)).pipe(Effect.asVoid),
         [WS_METHODS.vibebossTasteTurnInjections]: (i) => tasteResult(TasteStore.history(sql, i)),
+        [WS_METHODS.vibebossClaudeEgressCheck]: () =>
+          serverSettings.getSettings.pipe(
+            Effect.mapError(() => new VibeBossError({ detail: "读不到设置，请重试。" })),
+            Effect.flatMap(VibeBossClaudeEgress.check),
+          ),
         [WS_METHODS.vibebossJudgeTest]: () =>
           tasteResult(
             serverSettings.getSettings.pipe(
