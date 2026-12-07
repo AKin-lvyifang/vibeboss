@@ -390,18 +390,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       ? currentMemoryCards()
       : new Map<string, ReadonlyArray<MemoryProposal>>();
     const usage = appearance.enabled ? usageAccounts(registry) : [];
-    const low = hudLowUsage(usage, quietUsage);
-    if (low) {
-      const key = hudUsageKey(low.account, low.window.remainingPercent);
-      if (!shownUsage.has(key)) {
-        shownUsage.add(key);
-        setTimeout(() => {
-          quietUsage = new Set(quietUsage).add(key);
-          schedule();
-        }, USAGE_NOTICE_MS);
-      }
-    }
-    return buildHudSnapshot({
+    const snapshot = buildHudSnapshot({
       threads: appearance.enabled ? registry.get(hudThreadsAtom) : [],
       watchedThreadKey: watchedThreadKey(),
       dismissedDoneKeys: dismissedDone,
@@ -420,6 +409,20 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       },
       resolve: m,
     });
+    // The countdown starts only once the closed bar actually shows the warning, not while a more
+    // urgent state covers it.
+    const low = hudLowUsage(usage, quietUsage);
+    if (low && snapshot.collapsed?.tone === "warning") {
+      const key = hudUsageKey(low.account, low.window.remainingPercent);
+      if (!shownUsage.has(key)) {
+        shownUsage.add(key);
+        setTimeout(() => {
+          quietUsage = new Set(quietUsage).add(key);
+          schedule();
+        }, USAGE_NOTICE_MS);
+      }
+    }
+    return snapshot;
   };
 
   const flush = () => {
