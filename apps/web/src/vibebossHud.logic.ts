@@ -69,6 +69,8 @@ export interface HudSnapshotInput {
   readonly watchedThreadKey: string | null;
   readonly dismissedDoneKeys: ReadonlySet<string>;
   readonly usage: ReadonlyArray<HudUsageAccount>;
+  /** Low-quota warnings already shown for a moment; they stay in the panel, off the closed bar. */
+  readonly quietUsageKeys?: ReadonlySet<string>;
   /** The "do now" list, the same one Today pins and notifications draw from. */
   readonly todos?: {
     readonly environmentId: string;
@@ -211,6 +213,26 @@ function attentionRow(entry: HudThread): VibeBossHudRow {
   };
 }
 
+/** One warning per account and percentage, so a further drop shows again. */
+export function hudUsageKey(account: HudUsageAccount, remainingPercent: number): string {
+  return `${account.key}:${remainingPercent}`;
+}
+
+/** The lowest quota window under the warning line, skipping warnings already shown. */
+export function hudLowUsage(
+  usage: ReadonlyArray<HudUsageAccount>,
+  quiet: ReadonlySet<string> = new Set(),
+) {
+  return usage
+    .flatMap((account) => account.windows.map((window) => ({ account, window })))
+    .filter(
+      ({ account, window }) =>
+        window.remainingPercent <= LOW_USAGE_PERCENT &&
+        !quiet.has(hudUsageKey(account, window.remainingPercent)),
+    )
+    .toSorted((left, right) => left.window.remainingPercent - right.window.remainingPercent)[0];
+}
+
 export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
   const { resolve, appearance } = input;
   const reminded = (entry: HudThread) => hudThreadKey(entry.thread) !== input.watchedThreadKey;
@@ -278,10 +300,7 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
       .map((child) => baseRow(child)),
   ];
 
-  const lowUsage = input.usage
-    .flatMap((account) => account.windows.map((window) => ({ account, window })))
-    .filter(({ window }) => window.remainingPercent <= LOW_USAGE_PERCENT)
-    .toSorted((left, right) => left.window.remainingPercent - right.window.remainingPercent)[0];
+  const lowUsage = hudLowUsage(input.usage, input.quietUsageKeys);
 
   const workingCount = workingRows.length;
   // The closed bar says one thing: the most urgent. Counts, steps and reset times live in the panel.

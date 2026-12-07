@@ -45,9 +45,11 @@ import {
 import {
   buildHudSnapshot,
   hudDoneKey,
+  hudLowUsage,
   hudMemoryItemKey,
   hudMemoryRefresh,
   hudThreadKey,
+  hudUsageKey,
   type HudThread,
   type HudUsageAccount,
 } from "./vibebossHud.logic";
@@ -68,6 +70,7 @@ import {
 } from "./vibebossMemoryProposalPreview";
 
 const AVATAR_PIXELS = 88;
+const USAGE_NOTICE_MS = 8_000;
 
 /** Every thread with what the HUD needs; only asking and working threads open a detail stream. */
 const hudThreadsAtom = Atom.make((get): ReadonlyArray<HudThread> => {
@@ -180,6 +183,9 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   let queued = false;
   // Dismissed with "Clear" for this session only; opening the thread is what marks it read.
   let dismissedDone: ReadonlySet<string> = new Set();
+  // A low-quota warning shows on the closed bar briefly, then folds away; the panel keeps it.
+  let quietUsage: ReadonlySet<string> = new Set();
+  const shownUsage = new Set<string>();
 
   // Cards read per thread, so a thread never opened since launch can be answered here too.
   const memoryCards = new Map<string, ReadonlyArray<MemoryProposal>>();
@@ -383,11 +389,24 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
     const cards = appearance.enabled
       ? currentMemoryCards()
       : new Map<string, ReadonlyArray<MemoryProposal>>();
+    const usage = appearance.enabled ? usageAccounts(registry) : [];
+    const low = hudLowUsage(usage, quietUsage);
+    if (low) {
+      const key = hudUsageKey(low.account, low.window.remainingPercent);
+      if (!shownUsage.has(key)) {
+        shownUsage.add(key);
+        setTimeout(() => {
+          quietUsage = new Set(quietUsage).add(key);
+          schedule();
+        }, USAGE_NOTICE_MS);
+      }
+    }
     return buildHudSnapshot({
       threads: appearance.enabled ? registry.get(hudThreadsAtom) : [],
       watchedThreadKey: watchedThreadKey(),
       dismissedDoneKeys: dismissedDone,
-      usage: appearance.enabled ? usageAccounts(registry) : [],
+      usage,
+      quietUsageKeys: quietUsage,
       todos: appearance.enabled ? todoList() : null,
       todoNotice: appearance.enabled ? registry.get(todayNoticeAtom) : null,
       memoryCards: cards,

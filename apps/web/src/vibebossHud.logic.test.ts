@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildHudSnapshot,
   hudDoneKey,
+  hudUsageKey,
   hudMemoryItemKey,
   hudMemoryRefresh,
   type HudSnapshotInput,
@@ -192,6 +193,27 @@ describe("buildHudSnapshot", () => {
       text: "Claude has 8% left",
     });
     expect(result.usage[0]?.windows[0]?.remaining).toBe("8% left");
+  });
+
+  it("folds a quota warning already shown off the closed bar but keeps it in the panel", () => {
+    const account = {
+      key: "claude",
+      driver: "claudeAgent",
+      name: "Claude",
+      plan: "Max",
+      windows: [{ label: "5 hours", remainingPercent: 8, resets: "resets in 2h" }],
+    };
+    const quiet = snapshot([], {
+      usage: [account],
+      quietUsageKeys: new Set([hudUsageKey(account, 8)]),
+    });
+    expect(quiet.collapsed).toBeNull();
+    expect(quiet.usage[0]?.windows[0]?.remaining).toBe("8% left");
+    const lower = { ...account, windows: [{ ...account.windows[0]!, remainingPercent: 5 }] };
+    expect(
+      snapshot([], { usage: [lower], quietUsageKeys: new Set([hudUsageKey(account, 8)]) }).collapsed
+        ?.text,
+    ).toBe("Claude has 5% left");
   });
 
   it("says nothing when every thread is idle", () => {
