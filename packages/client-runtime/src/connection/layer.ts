@@ -18,6 +18,7 @@ import * as PlatformConnectionSource from "../platform/source.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
+import { VIBEBOSS_CONNECT_AUTO_ADOPT } from "../vibebossConnect.ts";
 
 export const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
   function* () {
@@ -187,7 +188,7 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
       );
       yield* Deferred.await(platformApplied).pipe(
         Effect.timeoutOption("10 seconds"),
-        Effect.andThen(adoptDiscoveredEnvironments()),
+        Effect.andThen(VIBEBOSS_CONNECT_AUTO_ADOPT ? adoptDiscoveredEnvironments() : Effect.void),
         Effect.forkScoped,
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),
