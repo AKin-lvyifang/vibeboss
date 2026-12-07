@@ -126,6 +126,7 @@ import {
 } from "./providerSetup.ts";
 import * as Proposal from "./vibebossMemoryProposal.ts";
 import * as Taste from "./vibebossTaste.ts";
+import { ClaudeEgressCheckResult } from "./vibebossClaudeEgress.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
@@ -636,6 +637,7 @@ export const WS_METHODS = {
   vibebossTasteRemove: "vibeboss.taste.remove",
   vibebossTasteTurnInjections: "vibeboss.taste.turnInjections",
   vibebossJudgeTest: "vibeboss.judge.test",
+  vibebossClaudeEgressCheck: "vibeboss.claudeEgress.check",
   vibebossRulesStartGuide: "vibeboss.rules.startGuide",
   vibebossRulesHistory: "vibeboss.rules.history",
   vibebossRulesConfirmDraft: "vibeboss.rules.confirmDraft",
@@ -2131,6 +2133,11 @@ const WsVibeBossJudgeTestRpc = Rpc.make(WS_METHODS.vibebossJudgeTest, {
   success: Taste.JudgeTest,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
+const WsVibeBossClaudeEgressCheckRpc = Rpc.make(WS_METHODS.vibebossClaudeEgressCheck, {
+  payload: Schema.Struct({}),
+  success: ClaudeEgressCheckResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
 const WsVibeBossRulesStartGuideRpc = Rpc.make(WS_METHODS.vibebossRulesStartGuide, {
   payload: Taste.GuideStart,
   success: Taste.GuideStarted,
@@ -3452,6 +3459,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTasteRemoveRpc,
   WsVibeBossTasteTurnInjectionsRpc,
   WsVibeBossJudgeTestRpc,
+  WsVibeBossClaudeEgressCheckRpc,
   WsVibeBossRulesStartGuideRpc,
   WsVibeBossRulesHistoryRpc,
   WsMemoryProposalListForThreadRpc,

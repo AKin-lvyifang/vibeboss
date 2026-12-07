@@ -16,6 +16,11 @@
   "ece7c59acc26a52f": "Résolution des deltas",
   "72ff7998c0bc5796": "Extraction des fichiers",
   "f999afca00c8768e": "Bloqué",
+  "bdb7c4a9d5519580": [["organization"], " gère les mises à jour de VibeBoss."],
+  "1803f8669316db86": [
+    ["organization"],
+    " gère les mises à jour de VibeBoss. Seules les versions stables peuvent être installées."
+  ],
   "78f24f0bffc911e5": [["organization"], " limite les fils au mode Supervisé."],
   "3d01047596ba4f86": [
     ["organization"],
@@ -56,6 +61,7 @@
   "173fdc5b4643db9d": "Non installé sur cette machine.",
   "844111bf06abda7b": "Nécessite l’accès au Trousseau pour lire ses cookies.",
   "5200d1e06ba2b6af": "Aucune clé de chiffrement dans votre Trousseau. Connectez-vous une fois à ce navigateur, puis réessayez.",
+  "253fe1ca8d8b6dd5": "Accordez à VibeBoss l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
   "0014fd338f658c7e": "Quittez d’abord le navigateur pour que sa base de cookies puisse être lue.",
   "a9c9b92f663fa340": "L’import depuis ce navigateur n’est pas possible sur cette plateforme.",
   "d8429a8868b599d8": "Impossible d’accéder au trousseau du système. Vérifiez que le trousseau de votre bureau est lancé et déverrouillé, puis réessayez.",
@@ -429,6 +435,8 @@
     ]
   ],
   "fdd298e5952bda51": "Répondez à la question pour modifier les messages en file d’attente",
+  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
+  "15dd6ee655517763": "Impossible de reprendre la lecture.",
   "84207cfdd492fd97": "Contexte, sans code",
   "79ffc779b271fe0b": [
     [
@@ -940,6 +948,46 @@
       {
         "one": ["Tentative de mise à jour de ", ["count"], " projet"],
         "other": ["Tentative de mise à jour de ", ["count"], " projets"]
+      }
+    ]
+  ],
+  "63f5d751868066a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated personal memory ", ["count"], " time"],
+        "other": ["Updated personal memory ", ["count"], " times"]
+      }
+    ]
+  ],
+  "c5fc91b04cd1f56b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update personal memory ", ["count"], " time"],
+        "other": ["Tried to update personal memory ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a8b5f5b0f73b8bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated project memory ", ["count"], " time"],
+        "other": ["Updated project memory ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d33e301f1d5fa0c1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update project memory ", ["count"], " time"],
+        "other": ["Tried to update project memory ", ["count"], " times"]
       }
     ]
   ],
@@ -2709,15 +2757,23 @@
     ["host"],
     "."
   ],
+  "2b6d7d75cf1ed6bc": [
+    "Ce client nécessite un serveur plus récent. Mettez à jour VibeBoss sur ",
+    ["host"],
+    " pour vous connecter."
+  ],
   "061db4286660c980": "Cet appareil est hors ligne",
   "7ada273df5553bca": "Cet appareil charge encore sa connexion T3 Connect",
   "bc1e9f13486ec3a5": [["host"], " attend que quelqu’un approuve cet appareil"],
+  "b68860e067e1b886": [["host"], " utilise une ancienne version de VibeBoss"],
   "1264a8595d7f54c0": "L’horloge de cet appareil est décalée",
   "7f1fbbeca06af652": [["host"], " n’est pas associé à votre compte T3 Connect"],
   "a74cb03733de05dd": "T3 Connect a renvoyé une erreur",
   "9cb566bb725d2984": ["Le tunnel de ", ["host"], " est encore en cours de configuration"],
   "57dea97fc7fb406f": ["T3 Connect n’est pas activé sur ", ["host"]],
   "ec84381209552a7a": ["Le tunnel de ", ["host"], " est hors ligne"],
+  "c594e2c8cb5fd94f": ["Le tunnel fonctionne, mais VibeBoss sur ", ["host"], " n’a pas répondu"],
+  "b6420c2ff6bdfb50": ["VibeBoss sur ", ["host"], " a envoyé une réponse inattendue"],
   "1eaee247ae41504e": ["L’adresse du tunnel de ", ["host"], " n’a pas pu être résolue"],
   "e10f24b8aaffb6cc": ["La connexion sécurisée au tunnel de ", ["host"], " a échoué"],
   "89afd6fd3f7e1da0": ["Le tunnel de ", ["host"], " a refusé la connexion"],
@@ -2727,11 +2783,16 @@
   "c987a6d0235cc6c4": "Cet appareil ne parvient pas à joindre T3 Connect",
   "8f820ec6dbabefd2": ["Cet appareil ne parvient pas à joindre le tunnel de ", ["host"]],
   "5ec39810fe974f5c": ["T3 Connect n’a pas pu joindre le tunnel de ", ["host"]],
+  "2af736523173e082": ["VibeBoss sur ", ["host"], " n’a pas accepté cet appareil"],
+  "2024bc475e2d04cd": ["VibeBoss sur ", ["host"], " n’a pas répondu"],
   "bb54c41bcdcd711b": [
     "Sur ",
     ["host"],
     ", vérifiez Paramètres > Partage et accès ou exécutez `t3 connect status`."
   ],
+  "acaa50af4437f740": "Connectez cet appareil à Internet. VibeBoss se reconnecte tout seul.",
+  "25db8352c92b58ad": "Patientez un instant. VibeBoss réessaie tout seul.",
+  "11440deac3bbb481": "Si l’attente se prolonge, rechargez ou redémarrez VibeBoss sur cet appareil.",
   "d8acbd125d2486c5": [
     "Sur un appareil déjà connecté à ",
     ["host"],
@@ -2751,6 +2812,7 @@
     ["host"],
     "."
   ],
+  "39536a9d15298e3d": ["Mettez à jour VibeBoss sur ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Activez la date et l’heure automatiques sur cet appareil et sur ",
     ["host"],
@@ -2762,13 +2824,18 @@
     ["host"],
     ", ouvrez Paramètres > Partage et accès et activez T3 Connect."
   ],
+  "5396e2db36f85fa0": "Patientez une minute. VibeBoss réessaie tout seul.",
+  "5b5416e450016c1a": "Patientez quelques minutes. VibeBoss réessaie tout seul.",
   "e3f82d69d5f4af68": "Si l’échec persiste, copiez les diagnostics et signalez-le.",
+  "a0818f1fbe37ee62": ["Vérifiez que ", ["host"], " est allumé et que VibeBoss y est lancé."],
   "39eb7a38b5f05efa": [
     "Un VPN ou un nœud de sortie Tailscale sur ",
     ["host"],
     " peut bloquer le tunnel (port 7844). Désactivez-le ou autorisez le tunnel."
   ],
+  "abc08437e42b370f": ["Ouvrez ou redémarrez VibeBoss sur ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Vérifiez que ", ["host"], " est allumé et en ligne."],
+  "e81c36ede1b2e75d": "Redémarrez VibeBoss sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
     ["host"],
@@ -2786,9 +2853,11 @@
     ["host"],
     "."
   ],
+  "677c501ff8856314": ["Vérifiez que VibeBoss est lancé sur ", ["host"], "."],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
   "d794ec1b0592d85a": "Cet appareil",
   "febd60fc49e52e52": ["Tunnel de ", ["host"]],
+  "b7a8fa9d0bac5ccf": ["VibeBoss sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
   "5097e97ca9105f0b": "Tentatives",
@@ -2805,6 +2874,13 @@
     "Les identifiants de connexion ",
     ["connectionId"],
     " ne sont pas disponibles."
+  ],
+  "c37570c4c824b9fe": [
+    "Cette adresse exécute désormais une autre installation de VibeBoss (",
+    ["actual"],
+    ", et non ",
+    ["expected"],
+    "). Supprimez cette connexion et ajoutez-la à nouveau."
   ],
   "6a7eefcdebd51956": "Les identifiants de l’environnement ne sont pas valides.",
   "0a923bdf389555ac": "Les identifiants de l’environnement n’accordent pas l’accès requis.",
@@ -2827,6 +2903,7 @@
     ],
     ")."
   ],
+  "d63eed5ed8db2bd3": ["VibeBoss sur ", ["host"], " était trop occupé pour répondre."],
   "8abbb805af80b2a5": "Les informations d’appairage ne sont pas valides.",
   "f0d1a3ad1f6a872f": [
     "Cette adresse mène à ",
@@ -2836,6 +2913,12 @@
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
+  "cfe54a9431ea0892": [
+    "Mettez à jour VibeBoss sur ",
+    ["host"],
+    " manuellement ; il ne peut pas se mettre à jour seul."
+  ],
+  "fce83c3a7bdf4aaa": [["host"], " n’est pas revenu sur une version compatible de VibeBoss."],
   "967e098b5f1cd486": "Disponible",
   "7ca97056e5a14fad": "Hors ligne",
   "e5178e2feb17b236": "Connexion...",
@@ -2993,9 +3076,15 @@
     ["reason"],
     ")."
   ],
+  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
+  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
+  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
+  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
+  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
   "95690dfe04bff138": ["Le relais a rencontré une erreur interne (", ["reason"], ")."],
   "451052f59781a678": "Le relais a expiré avant de terminer la requête (HTTP 504). Réessayez dans quelques minutes. Si l’échec persiste, copiez l’ID de trace lorsque vous le signalez.",
   "cd1b7f7fe4209f60": ["Le relais a renvoyé un HTTP ", ["status"], " inattendu."],
+  "ea61a5cbfa5e151b": "Hors ligne depuis un moment, son tunnel T3 Connect a donc été supprimé. Lancez VibeBoss sur cet ordinateur et mettez-le à jour vers la dernière version pour vous reconnecter.",
   "2047a3b7ca77f365": "Impossible de charger la clé de preuve DPoP du relais.",
   "9516251633488486": "Délai dépassé pour l’échange du jeton d’accès DPoP du relais.",
   "1860144bdea16f13": "Délai dépassé pour la liste des environnements du relais.",
@@ -3012,6 +3101,9 @@
   "aac81e62cf8cd19b": "Délai dépassé pour la recherche de l’association T3 Chat du relais.",
   "fd16edb8e14be650": "Délai dépassé pour la demande d’association T3 Chat du relais.",
   "3757a7e7e6614061": "Délai dépassé pour la dissociation de T3 Chat du relais.",
+  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
+  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
+  "54466884913fc9fd": "Le refus de la machine a expiré.",
   "3972e190f347696f": "L’URL du relais doit être une origine HTTPS absolue et sécurisée.",
   "ea5ada135b0ccf17": "Impossible d’échanger le jeton d’accès DPoP du relais.",
   "737d3906ffff5cc6": "Impossible d’échanger le jeton d’accès DPoP du relais :",
@@ -3043,6 +3135,12 @@
   "2a84feba2a5a0f50": "Impossible de lancer l’association à T3 Chat :",
   "2574c185a04794cc": "Impossible de dissocier le compte T3 Chat.",
   "9aede2e3f482a399": "Impossible de dissocier le compte T3 Chat :",
+  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
+  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
+  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
+  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
+  "a91876ba6f77c9da": "Impossible de refuser la machine.",
+  "9d4f6d521e23b390": "Impossible de refuser la machine :",
   "732a89aba392f0e2": "Le relais a accordé des portées inattendues au jeton d’accès DPoP.",
   "5f452876d6f22e93": "Impossible de créer la preuve DPoP du jeton du relais.",
   "5ccb5d6ac62fb4c4": "Impossible de créer la preuve DPoP de la requête au relais.",
@@ -3052,6 +3150,7 @@
   "5dcd1920bf4390e5": "Connectez-vous à T3 Connect avant de désinscrire un environnement.",
   "90eecee7de5a621f": "Connectez-vous à T3 Connect avant d’associer T3 Chat.",
   "165d0f587b040a74": "Connectez-vous à T3 Connect avant de dissocier T3 Chat.",
+  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
   "4ab74e5b04bcbbdb": "Connectez-vous à T3 Connect avant de charger les données du relais.",
   "f50c2c167df8c59e": "Impossible de charger les données T3 Connect.",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
@@ -3127,6 +3226,7 @@
   "805d4132c9755233": "Les versions n’ont pas été vérifiées. Reconnectez l’hôte et vérifiez les versions.",
   "ee8f10f9673d9aa2": "Mise à jour en attente. Les outils requis s’installeront automatiquement à leur prochaine utilisation. L’hôte doit avoir accès au réseau ; une installation plus ancienne n’est pas utilisée en secours.",
   "97ecf466ac79272d": "Les outils requis s’installent automatiquement quand ils sont nécessaires. Vérifier les versions n’installe ni ne lance rien.",
+  "5ca688a7d6720419": "Le serveur VibeBoss de cet environnement choisit les versions des outils d’appareil pour lui-même et ses hôtes SSH. Mettez à jour ce serveur pour recevoir des versions plus récentes ; mettre à jour uniquement votre navigateur ou l’app mobile ne met pas à jour un serveur distant.",
   "eb6ece736b73c30b": "Aucun signataire DPoP n’est disponible pour autoriser la requête vers l’environnement.",
   "1cc3606699b32265": "Impossible de créer la preuve d’autorisation de la requête vers l’environnement.",
   "80f2e896f90df81a": "L’environnement n’est pas connecté.",
@@ -3382,9 +3482,12 @@
   "94e485621988ab44": ["Chemin : ", ["path"]],
   "ff56417bdb195448": ["Environnement : ", ["environment"]],
   "d4c2ae84e841347e": ["Cela retire ", ["count"], " entrées de projet regroupées."],
+  "24ac7bf663de47ed": "Ces fils et tous les fils archivés sont supprimés de VibeBoss. Les sessions du fournisseur sont conservées.",
+  "6e13f44a8133b6fb": "Tous les fils archivés sont supprimés de VibeBoss. Les sessions du fournisseur sont conservées.",
   "bebcd316dae945d9": "Cela retire uniquement les entrées de projet, pas les fichiers sur le disque.",
   "35dbd4fa0d95b57e": "Les autres entrées de ce projet regroupé ne sont pas affectées.",
   "0e54bead1984a4c7": "Cette action est irréversible.",
+  "33791679026f6872": "Cette session d’environnement n’est plus valide (invalid_credential). Actualisez la page ou quittez et rouvrez VibeBoss.",
   "f35ed412353e4761": "L’environnement n’a pas répondu à la requête de PR.",
   "fbd8f6c6e68baa18": "L’environnement a été supprimé.",
   "d08ccb18ce9f350f": "La connexion HTTP de l’environnement n’est pas prête.",
@@ -3636,6 +3739,7 @@
   "86fd5e56fce46f08": "Hook configuré",
   "983f531acc51c3c2": "Pourquoi cette question ?",
   "2f74dfe54d8347e3": "L’accès complet ignore les approbations, mais une règle « ask » dans les paramètres de l’agent correspond à cette action ; il demande donc quand même. Supprimez ou restreignez cette règle pour ne plus voir ces demandes.",
+  "496457fdc9d3a1d8": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. VibeBoss ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",
   "1c7d050a23500052": [
     [
       "count",
@@ -3988,6 +4092,48 @@
       {
         "one": [["count"], " autre action effectuée"],
         "other": [["count"], " autres actions effectuées"]
+      }
+    ]
+  ],
+  "44a5f0722555b1ee": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated project memory",
+        "declined": "Declined to update project memory",
+        "failed": "Failed to update project memory",
+        "inProgress": "Updating project memory",
+        "other": "Updating project memory",
+        "stopped": "Stopped updating project memory"
+      }
+    ]
+  ],
+  "347eeedb3a2dc6a6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated personal memory",
+        "declined": "Declined to update personal memory",
+        "failed": "Failed to update personal memory",
+        "inProgress": "Updating personal memory",
+        "other": "Updating personal memory",
+        "stopped": "Stopped updating personal memory"
+      }
+    ]
+  ],
+  "b570e2e865c8e10d": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Archived a project memory task",
+        "declined": "Declined to archive a project memory task",
+        "failed": "Failed to archive a project memory task",
+        "inProgress": "Archiving a project memory task",
+        "other": "Archiving a project memory task",
+        "stopped": "Stopped archiving a project memory task"
       }
     ]
   ],
@@ -4425,6 +4571,90 @@
       }
     ]
   ],
+  "97cd8bc06fcde084": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fils VibeBoss créés",
+        "declined": "Refus de créer des fils T3",
+        "failed": "Impossible de créer des fils T3",
+        "inProgress": "Création de fils T3",
+        "other": "Création de fils T3",
+        "stopped": "Arrêt de la création de fils T3"
+      }
+    ]
+  ],
+  "a6f07c882db10285": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fil VibeBoss démarré",
+        "declined": "Refus de démarrer un fil T3",
+        "failed": "Impossible de démarrer un fil T3",
+        "inProgress": "Démarrage d’un fil T3",
+        "other": "Démarrage d’un fil T3",
+        "stopped": "Arrêt du démarrage d’un fil T3"
+      }
+    ]
+  ],
+  "22745b973d488829": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fils VibeBoss listés",
+        "declined": "Refus de lister les fils T3",
+        "failed": "Impossible de lister les fils T3",
+        "inProgress": "Liste des fils T3",
+        "other": "Liste des fils T3",
+        "stopped": "Arrêt de la liste des fils T3"
+      }
+    ]
+  ],
+  "538062d3bf60ec36": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fil VibeBoss lu",
+        "declined": "Refus de lire un fil T3",
+        "failed": "Impossible de lire un fil T3",
+        "inProgress": "Lecture d’un fil T3",
+        "other": "Lecture d’un fil T3",
+        "stopped": "Arrêt de la lecture d’un fil T3"
+      }
+    ]
+  ],
+  "2c5b1f59e8b4c376": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Envoyé vers un fil T3",
+        "declined": "Refus d’envoyer vers un fil T3",
+        "failed": "Impossible d’envoyer vers un fil T3",
+        "inProgress": "Envoi vers un fil T3",
+        "other": "Envoi vers un fil T3",
+        "stopped": "Arrêt de l’envoi vers un fil T3"
+      }
+    ]
+  ],
+  "28eabd66d4f55253": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Fil VibeBoss attendu",
+        "declined": "Refus d’attendre un fil T3",
+        "failed": "Impossible d’attendre un fil T3",
+        "inProgress": "Attente d’un fil T3",
+        "other": "Attente d’un fil T3",
+        "stopped": "Arrêt de l’attente d’un fil T3"
+      }
+    ]
+  ],
   "f4dc2a76137673b2": [
     [
       "status",
@@ -4450,6 +4680,20 @@
         "inProgress": "Mise à jour des attentes en arrière-plan",
         "other": "Mise à jour des attentes en arrière-plan",
         "stopped": "Arrêt de la mise à jour des attentes en arrière-plan"
+      }
+    ]
+  ],
+  "70e20a8dff8f391a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Interruption d’un fil VibeBoss demandée",
+        "declined": "Refus d’interrompre un fil T3",
+        "failed": "Impossible d’interrompre un fil T3",
+        "inProgress": "Interruption d’un fil T3",
+        "other": "Interruption d’un fil T3",
+        "stopped": "Arrêt de l’interruption d’un fil T3"
       }
     ]
   ],
@@ -5097,6 +5341,20 @@
       }
     ]
   ],
+  "9043c5c0c02138b5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Métadonnées du fil VibeBoss mises à jour",
+        "declined": "Refus de mettre à jour les métadonnées d’un fil T3",
+        "failed": "Impossible de mettre à jour les métadonnées d’un fil T3",
+        "inProgress": "Mise à jour des métadonnées d’un fil T3",
+        "other": "Mise à jour des métadonnées d’un fil T3",
+        "stopped": "Arrêt de la mise à jour des métadonnées d’un fil T3"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -5480,7 +5738,7 @@
   "dd4c9171aa1932db": "Contexte transféré",
   "93518930036bf744": "Fil dupliqué",
   "680804065f42e3a9": "Fil créé",
-  "40a7e6fe2f6fce24": "Retour pour l'équipe T3",
+  "7622e97b4147321b": "Feedback for the VibeBoss team",
   "fd895c390f33d87d": "Déplacer ce fil",
   "804788512db53b4b": ["Associer ", ["target"]],
   "3731506899160dae": "Appel d’outil",
@@ -5585,7 +5843,20 @@
   "b6696b946a92478c": [["name"], " (configuration, à la clôture)"],
   "28876a1af0f91aaf": [["name"], " (configuration)"],
   "88cabe9d3d76aa3c": [["name"], " (à la clôture)"],
+  "39ad7168561f3028": [
+    "Ce prompt dépasse ",
+    ["maxLength"],
+    " caractères, VibeBoss ne l’a donc pas ouvert."
+  ],
+  "04db9a013d6eb1aa": "Ce prompt ne contenait que des caractères masqués, il est peut-être malveillant. VibeBoss ne l’a pas ouvert.",
+  "c5d65b141b2e7fc5": "Ce lien désigne une pull request que VibeBoss ne peut pas lire.",
   "7e2a2a42f64ae9aa": "Ce lien ne contient aucun prompt.",
+  "0018bb7dd0cd4580": "Ce lien désigne un dépôt que VibeBoss ne peut pas lire.",
+  "e2dfffc71220a67c": [
+    "Une fois l’enregistrement arrêté, ",
+    ["environment"],
+    " l’envoie à OpenRouter. OpenRouter choisit qui exécute votre modèle. VibeBoss demande une conservation nulle des données ; votre compte OpenRouter peut autoriser une conservation à des fins de sécurité."
+  ],
   "3dddfb8a85fbfab9": [
     "Une fois l’enregistrement arrêté, ",
     ["environment"],
@@ -5629,8 +5900,15 @@
   "40c8e225eed10ca7": "Mettre à jour une tâche planifiée",
   "0e50139ae52e8574": "Supprimer une tâche planifiée",
   "426e688beafeafb5": "Demander un secret",
+  "1a6eb489f0649c0d": "Créer des fils T3",
+  "758cf2cb4855c9e0": "Démarrer un fil T3",
+  "3e7a904f3a705147": "Lister les fils T3",
+  "21b8c1a0a1a8fe9b": "Lire un fil T3",
+  "27c822f1fb3e8807": "Envoyer vers un fil T3",
+  "19183f8fbc810d54": "Attendre un fil T3",
   "6c0f36e93d8e8707": "Arrêter un workflow",
   "ad9eee7524568002": "Mettre à jour les attentes en arrière-plan",
+  "62cf52330ad5dcf8": "Interrompre un fil T3",
   "c2df5bdda884d8bc": "Transférer le fil vers un worktree git",
   "d27ed5407327d529": "Récupérer le statut du worktree du fil",
   "fc504215ae399b8d": "Récupérer le statut du navigateur d’aperçu",
@@ -5677,6 +5955,7 @@
   "b8f026420851a65e": "Rechercher dans le contenu des fils",
   "5f92fd5ae0997594": "Lire les transferts de fil",
   "51dba0dc3fafe4af": "Organiser un fil",
+  "8fbf7164f7e50238": "Mettre à jour les métadonnées d’un fil T3",
   "bfe15d7f26aa7012": "Lister les branches de l’espace de travail",
   "509b376752a0aaac": "Lister les onglets d’aperçu",
   "289a225a6b746ff3": "Fermer un onglet d’aperçu",
@@ -6060,6 +6339,41 @@
   "33097b99f6ffff3b": "Le fichier n’est pas disponible sur cet ordinateur.",
   "5e082ee6394012c0": "Impossible de faire glisser le fichier",
   "e053282fe38fdc95": "Versions incompatibles. Essayez d’aligner le client et le serveur sur la même version de VibeBoss.",
+  "fedb1ca8c25b0b36": [["agent"], " needs approval"],
+  "58ec52d24131135f": [["agent"], " has a question"],
+  "e2643e6a64d5c54d": [["agent"], " has memory to confirm"],
+  "cb93225910666add": [["agent"], " went wrong"],
+  "a4762685d2a9ea6c": [["name"], " has ", ["percent"], "% left"],
+  "91e6847056d21d67": [["count"], " at work"],
+  "a069b8e067b76254": "Waiting for you",
+  "50dd6593b028813e": "Went wrong",
+  "0c08f5c048766d37": "At work",
+  "153dca26049e2574": "Finished",
+  "dc2dba10a4ff852d": [["percent"], "% left"],
+  "5790e92d47208b33": "To-dos",
+  "280365d7f1f2d966": "Done",
+  "d4942a9d8fe6ba94": "No reminders",
+  "37d310fd58a867f8": "Do now",
+  "3d57efc5e941cd4b": "Conversations",
+  "4dfd4d0da31e7372": "Quota left",
+  "24cb27df6ff1c9fc": "Approuver",
+  "b3b64259d6648e1d": "Decline",
+  "3ec5fb24a1d31358": "Clear",
+  "290da5e05f921716": "Nothing needs you right now",
+  "33a2fa44aa7abaa6": "Asks: ",
+  "fedbe87d5ce43dcd": "No usage limits reported yet",
+  "67d3354f288d341f": "Save it",
+  "583f1154efa86514": "Skip",
+  "2b0f4435afc8245e": "Save all",
+  "94ca46380b1ff1b9": "Undo",
+  "cf5742939464ce61": "Written",
+  "3b62e133c2a61f4b": "Not saved",
+  "33685b681bbd49c8": [["count"], " to confirm"],
+  "89853efdc2756562": "Handled",
+  "9f155dbf5490646b": "Change rule",
+  "b80b9f86f2172c46": "Tous les projets",
+  "74bf72dc905fcfb6": ["Only ", ["project"]],
+  "355f2bd0227a21b9": "This project only",
   "5a9071da109c45cb": "Ce fichier de thème n’est pas un JSON valide.",
   "891e0ec4c7b45484": "Thème VS Code",
   "a7bcc4ed3e4e3383": "Ce thème VS Code n’a pas de couleur « editor.background » ; impossible d’en dériver une palette.",
@@ -6259,9 +6573,9 @@
   "7d4bb884e519b298": "Les fichiers sont copiés une fois le clonage terminé. Les dossiers entièrement ignorés par git, comme node_modules, sont exclus.",
   "10da7d087cc8511f": "Fermer",
   "68c3fc91482c027e": "Fermer (Esc)",
+  "5072800bb23ebecb": "Resize column",
   "9cf217639b7829ef": "Afficher/masquer la barre latérale principale",
   "5a5871ff4f304d82": ["Afficher/masquer la barre latérale principale (", ["shortcut"], ")"],
-  "3d57efc5e941cd4b": "Conversations",
   "9ca05b5fe661652d": "Rechercher des refs...",
   "ed84bc1fcb047d58": "Créer le worktree depuis le remote",
   "abe09be0859888d6": "actuelle",
@@ -6696,7 +7010,6 @@
   "941b1f45b9de79b4": "Examiner",
   "c9ae01efe6a2940b": ["Un appareil veut se connecter à ", ["environmentLabel"]],
   "ea9f59d3a7aa3392": [["device"], ". N’approuvez que s’il affiche le code ", ["code"], "."],
-  "24cb27df6ff1c9fc": "Approuver",
   "72291148e8383f9f": "Impossible d’approuver l’appareil",
   "1b724aa461039271": "Refuser",
   "2d761e289538592f": "Impossible de refuser l’appareil",
@@ -7179,6 +7492,7 @@
   "105f99a4e5b6c362": "Fichiers",
   "72c74536ea4cbbb4": "Terminé",
   "b0d6a54da63aa886": "Modifier",
+  "9bbecec926c3b695": "Réessayer",
   "f780864e3218484a": "aucun",
   "df6dad594cd78417": "Exclus",
   "983426d3b3735ae3": "Message de commit (facultatif)",
@@ -7553,6 +7867,7 @@
   "8bd90cda18ebade3": "La branche de ce fil n’a pas encore de pull request.",
   "a6eca6c52b605d23": "Ce fil n’a aucun élément associé.",
   "7c0ef22b4d86d3b2": "Les appareils ne sont disponibles que depuis un fil.",
+  "7840f46d4319fe02": "Demos are only available when a project is open.",
   "55c60f20f43cc38d": "Disponible uniquement dans l’app desktop.",
   "867cd06c54968cc5": "Disponible lorsqu’un projet est ouvert.",
   "087a6522627d7159": "Disponible pour les dépôts Git.",
@@ -7569,7 +7884,10 @@
   "3b14d39c5094189f": "Éléments associés",
   "1764defd1d3b1deb": "Appareil",
   "c3117cc485d775d5": "Regardez un simulateur iOS ou un émulateur Android.",
+  "fe2705a1000b4615": "Demo",
   "e00d3a5841d2ccdc": "Posez une question annexe pendant que ce fil continue de travailler.",
+  "b4a488c1e9b569c1": "Memory preview",
+  "e2633438ba15081e": "Memory",
   "39727ba5f67a4a40": ["Fil sur ", ["label"]],
   "f95dc5670367329e": "approbation requise",
   "89d8a5ccb300286d": "réponse requise",
@@ -7702,6 +8020,7 @@
   "652b166e9c350086": "Approbation en attente",
   "1fa6718f54a57470": "Réponse attendue",
   "058666c8064ee0d4": "Demande d’invité",
+  "146ba5e562e2673e": "Memory to confirm",
   "81637e5d81ca080e": "Connexion",
   "290697130e4e1406": "Reconnexion",
   "63017a5a1c6eb4e8": "Hors ligne",
@@ -7710,9 +8029,9 @@
   "feb74aaaa671c005": "Cette heure de report est passée. Choisissez-en une autre.",
   "9fc9c45ad6a9bd17": "Action sur le fil indisponible",
   "c09ae2eda0c0bdb5": "Cette connexion ne peut pas modifier un ou plusieurs des fils sélectionnés.",
-  "b80b9f86f2172c46": "Tous les projets",
   "7f1ecb85ce32596b": "Échec de la copie de la branche",
   "373e4ba119612e4e": "Échec de la copie de l’ID du fil",
+  "7108fc8e304a8ef2": ["Start a thread in ", ["project"], " to see its memory"],
   "98fc8937fe327596": "Le titre du fil ne peut pas être vide",
   "44d341907571bd4f": "Échec du renommage du fil",
   "19180f7cff28da58": "Échec de la clôture du fil",
@@ -7751,6 +8070,8 @@
   ],
   "fda0450ccea561e4": "Cela efface définitivement l’historique de conversation de ces fils.",
   "2f1902bea5d4da3c": "Échec de la suppression des fils",
+  "2146229c844c526d": "Move to section",
+  "3b9253caa570fffe": "Actifs",
   "d8110806b37e275e": "Impossible de créer le fil",
   "d83ad0e030e11756": "Projet créé",
   "34a59f5a86403a52": "Impossible de transformer le fil en projet",
@@ -7763,10 +8084,6 @@
   "5e26a7ec14a66804": ["Supprimer le fil « ", ["title"], " » ?"],
   "58be89b53188dea6": "Cela efface définitivement l’historique de conversation de ce fil.",
   "2713f967f437f01d": "Échec de la suppression du fil",
-  "2a75a0477e58f02c": ["Projets : ", ["projects"]],
-  "985e9f1dac7c604e": "Rechercher des projets",
-  "c5411f9b4e5753a8": "Rechercher des projets...",
-  "a39800db88f2d5c6": ["Paramètres du projet ", ["project"]],
   "67869bdb794465ef": "Résultats de la recherche de fils",
   "234faf7d865dd9e7": "Impossible de rechercher dans les messages des fils",
   "783b07af89f80cc1": "Aucun fil trouvé",
@@ -7774,18 +8091,22 @@
   "90ed733a01d81862": ["Aucun fil actif dans ", ["project"]],
   "88ebc386a522f422": "Pas encore de fil dans ces projets",
   "cbe7b2d6bc34a814": ["Pas encore de fil dans ", ["project"]],
+  "97979066245a093e": ["Afficher ", ["count"], " de plus"],
   "a23adc330fb9a3a3": "Afficher moins",
   "1c8202dc72ed807c": "Épinglés",
-  "3b9253caa570fffe": "Actifs",
   "abfca5724188e907": "En cours",
   "738ac7479292dfc6": "Reportés",
   "663f4b255cfd45d7": "Clos",
   "3fa8f2db539948b2": "Chargement",
   "b655b62eded46c1a": "Impossible de charger les fils plus anciens. Réessayer",
-  "08ff4b5e32bc46b8": "Aucun projet correspondant.",
+  "2a75a0477e58f02c": ["Projets : ", ["projects"]],
+  "985e9f1dac7c604e": "Rechercher des projets",
+  "c5411f9b4e5753a8": "Rechercher des projets...",
+  "a39800db88f2d5c6": ["Paramètres du projet ", ["project"]],
   "6392f9e0f61ae70c": "Pas encore de projet",
   "19df05d390e2c3ae": "Afficher tous les projets",
   "84fa7d3765db7e84": "Aucun fil pour l’instant",
+  "08ff4b5e32bc46b8": "Aucun projet correspondant.",
   "57f6a7a84e965183": [
     [
       "count",
@@ -7865,8 +8186,8 @@
   "3cfff9baf0809826": "Demande d’invité",
   "fdfb7966ab932a7c": "Réponse requise",
   "c14ef1651db95d7f": "Ouvrir le fil",
-  "70bdebaa3d291d3b": "Fil indisponible",
   "f3de0e2fedbaace6": "Impossible de charger ce fil",
+  "70bdebaa3d291d3b": "Fil indisponible",
   "a351ebbdcf1a3f7a": "Ce fil se trouve dans un environnement auquel cette app n’est pas connectée.",
   "54fccb6e1ebbd42a": [["label"], " :"],
   "3e597ec938e7551b": "Vous :",
@@ -8467,6 +8788,7 @@
   "8f769eaef1b7d7e8": "Jamais",
   "1f8bf7d711574275": "Fil",
   "53f81ff92ff07943": "ID du fil",
+  "718b6dea0c312d8e": "Open the agent's own record",
   "875235e18aff9e7e": "Archiver le fil",
   "22cdd22bba830acc": "Supprimer",
   "6ac6617c5cc58099": "Échec de la génération du titre.",
@@ -8538,10 +8860,12 @@
   ],
   "48a27989d7021873": ["Impossible de lister les cibles : ", ["cause"]],
   "973e4a358c53313f": ["Impossible de lister les cibles désactivées : ", ["cause"]],
+  "90dc1a10c5f91071": ["Impossible de lister les cibles épinglées : ", ["cause"]],
   "85597037a07d509b": ["Impossible d’enregistrer la connexion : ", ["cause"]],
   "23deac1c3ab0c1ab": ["Impossible de définir les routes de la connexion : ", ["cause"]],
   "a16c00b0b70123d2": ["Impossible de supprimer la connexion : ", ["cause"]],
   "0aec0587f838a979": ["Impossible d’activer ou de désactiver la connexion : ", ["cause"]],
+  "a76c815f75905b7c": ["Impossible d’épingler ou de désépingler la connexion : ", ["cause"]],
   "a07cfe14a1b67ee4": ["Impossible de charger le shell : ", ["cause"]],
   "63ad088bf0d29f54": ["Impossible d’enregistrer le shell : ", ["cause"]],
   "dca14d90e7fef651": ["Impossible de charger le fil : ", ["cause"]],
@@ -8675,6 +8999,10 @@
   "609cb65aa4b24ee9": "Impossible de copier le texte dans le presse-papiers.",
   "a2e88c6000ce259f": "L’API Presse-papiers n’est pas disponible pour lire le texte.",
   "29e03bbf849d87e3": "Impossible de lire le texte depuis le presse-papiers.",
+  "2738331b829934c0": "Impossible d’épingler l’environnement",
+  "97f8c83ea826b655": "Impossible de désépingler l’environnement",
+  "fd9d8d170c75cbb5": "Échec de l’épinglage de l’environnement.",
+  "4836930a469c8a9c": "Échec du désépinglage de l’environnement.",
   "d0615e8d78797816": ["Impossible de créer le dépôt ", ["label"]],
   "5c159f439485e134": [["error"], " Utilisez Publier le dépôt dans le menu Git pour réessayer."],
   "2b0b172fde910204": ["Publié sur ", ["label"]],
@@ -8732,6 +9060,8 @@
   "540d71acaee1e158": "VibeBoss n’a pas pu ouvrir de nouveau fil.",
   "6e01e12de3f3f856": "Cette machine ne peut pas démarrer de fils sans projet.",
   "2154e532c4f5d9e7": "Lancement du tri…",
+  "d1059cae999a9652": "Record not found",
+  "f04fb971296adb97": "This agent has not saved a record for this thread on the machine.",
   "73a5d7d37a9886ae": "Actions sur le fil indisponibles",
   "26510fdbb3f18bcb": "Ce fil n’est pas encore chargé.",
   "bc7f37aa902e403d": "Impossible d’archiver tant que le fournisseur est actif.",
@@ -9228,10 +9558,12 @@
   "9589508432b3f913": "Cliquez sur la citation pour réessayer.",
   "6d81f52fa8882a54": "Le texte cité a changé",
   "e6314752a98ebf43": "Affichage de la réponse source. La citation enregistrée n’a pas changé.",
+  "f6b33f6c6ccc404d": "Actions sur la sélection",
   "ffabe82493bb2edc": "Sélection trop longue pour être citée",
   "9e1e62e0dcb6c4a6": "Citer la sélection dans la zone de saisie",
   "3f14c9a413fb5094": "Raccourcir la sélection",
   "66181bbbc33b88fc": "Citer",
+  "a64fc1719e73c34e": "Lire à partir d'ici",
   "b4e94c16db1d9373": "sous-agent",
   "a296bc3c238859b9": "commande",
   "b6ef047cb7b6c0dd": "moniteur",
@@ -9650,6 +9982,7 @@
   "2b36dc7c5be8ad4e": "Média suivant",
   "49e543f73bb88d18": "Reconnectez-vous à cet environnement et ouvrez à nouveau le média.",
   "d6b607cda6d4b09c": "L’environnement a renvoyé une URL de média non valide.",
+  "40a7e6fe2f6fce24": "Retour pour l'équipe T3",
   "4e0710d19dfc2e7e": "Envoyer ce rapport à l'équipe T3 ?",
   "87d0ae0723ba75d1": "Voici tout ce qui quitte votre machine. Rien n'est envoyé tant que vous ne cliquez pas sur Envoyer.",
   "bf19826f81484328": "Inclure la conversation",
@@ -9888,6 +10221,7 @@
   ],
   "247271111f0b1553": ["Se connecter à ", ["server"]],
   "03266c0790a8be16": ["Connecté à ", ["server"]],
+  "39a534dae77fd560": [["server"], " nécessite une connexion dans VibeBoss"],
   "40444c5493b45927": "L'agent a besoin de cette connexion pour utiliser le serveur. Vous la terminerez dans votre navigateur.",
   "8aecbd38f1facf71": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
   "2281dc87b05d4a4c": "Démarrage de la connexion…",
@@ -9905,7 +10239,6 @@
       "v": "v"
     }
   ],
-  "9bbecec926c3b695": "Réessayer",
   "de5331276861cb54": "Copier le message",
   "4e61e6a74e395adc": [
     [
@@ -9919,6 +10252,7 @@
   ],
   "42b5d2e261922d73": "Tentative remplacée",
   "c2cd1abeed1da46d": "Compactage du contexte",
+  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
   "b155a9a21242207e": "Contexte de",
   "fe3b3460786d3529": "Sous-agent de",
   "06eaa31e4413f4f0": "Ouvrir le fil parent",
@@ -10189,6 +10523,16 @@
   "de5c52c3f47ff209": "Envoyé par VibeBoss",
   "ded43a280aed9f20": "Ouvrir le fil",
   "7635dd64bbbe10ec": "Ouvrir l’automatisation",
+  "a5f0bcfda41e0b8c": "Reprendre la lecture",
+  "945aec5c9eb93728": "Mettre la lecture en pause",
+  "e8390228d598643b": "Lire à voix haute",
+  "da71f3e542e592d1": "Préparation de la lecture",
+  "93efe2d31392f93f": "En pause",
+  "1651b2b4470b3502": "Lecture à voix haute",
+  "ee5965c6551e270b": "Aller au passage en cours",
+  "3156457de567e2e3": "Vitesse de lecture à voix haute",
+  "88e63f144acff25e": "Arrêter la lecture",
+  "912fdb97fe4427d7": "Annuler la génération vocale",
   "6f0e108a57a89d78": "Pull requests indisponibles",
   "41a63028636d3638": "Mettez à jour le serveur VibeBoss de cet environnement pour parcourir les pull requests.",
   "9d4dd7d1d3c2c1bf": "Tickets indisponibles",
@@ -10349,6 +10693,27 @@
   "0d10fae8b000d03a": ["Assignés : ", ["names"]],
   "42f634397f3960aa": "Afficher dans les détails du fil",
   "e3738ef0423ddfe7": "Rétablir la valeur par défaut",
+  "378baf0052fef265": [
+    ["free"],
+    " libres sur ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " disque"],
+        "other": [["count"], " disques"]
+      }
+    ]
+  ],
+  "0ac46648469c172c": [["used"], " / ", ["total"], " utilisés (", ["percent"], "%)"],
+  "dad537d19fd2b20d": [["free"], " libres sur ", ["total"]],
+  "db135655b9ec1f23": [["percent"], " % utilisé · 1 disque · ", ["name"]],
+  "5e392fe6184a9cfd": [["percent"], " % utilisé"],
+  "6e3c8364346c2462": ["Espace disque presque plein · ", ["free"], " libres"],
+  "73c1c19ec2b2398d": "Espace disque presque plein",
+  "dc7dde9e5aa8c55e": "Les agents échouent une fois le disque plein. Libérez de l’espace ou supprimez les worktrees inutilisés.",
+  "58a95270c996a4c9": ["Espace disque faible · ", ["free"], " libres"],
+  "8c4d63afc3ec27fc": "Espace disque faible",
   "6db1a671fe0d556c": "Charge de la machine",
   "a249c54a2e2de3b4": "Processeur",
   "15166c1be00d83be": "Indisponible",
@@ -10367,6 +10732,7 @@
   "1c528b5b00db717f": [["available"], " disponibles"],
   "2a38ecc77815d9a8": "Les agents attendent sans cesse que le système libère de la mémoire.",
   "b4d3e3d43fd03323": "Disque",
+  "41301931ddd142c7": [["used"], " sur ", ["total"], " utilisés, ", ["free"], " libres"],
   "8ab1235557b08956": "Choisir ce qui s’affiche",
   "f3e7ef7251a8e6f4": "Ajouté à la zone de saisie",
   "14f9582ca9470f21": "La tâche est dans la zone de saisie. Relisez-la, puis envoyez.",
@@ -10530,11 +10896,14 @@
   "4dd4656ecbf1e048": "Configurer",
   "f70dcd91536eb023": "Fenêtre de contexte",
   "000eb0d8ff801e9b": "Contexte",
+  "fd0a7c2b18ce228b": "Not started",
   "0f31682a17c49180": [["used"], " % utilisé"],
   "dd447f5d45485234": [["usedTokens"], " tokens utilisés"],
+  "81c69eb620db8852": "Shows after the first reply",
   "a082cfba804653ff": ["Contexte : ", ["used"], " % utilisé"],
   "c881c77ced4aa81e": ["Contexte : ", ["usedTokens"], " tokens utilisés"],
   "e284d76bb8a2f715": [["used"], " tokens sur ", ["max"]],
+  "a68d5d74846411f7": "Compact context",
   "95937b8d260b6a03": [["timeLeft"], " % de la fenêtre restant"],
   "faee49a94a7f52f7": ["Réinitialisation dans ", ["duration"], " · ", ["time"]],
   "97e259062514b692": [["left"], " % restant"],
@@ -10678,7 +11047,6 @@
   "b4f7b1026cc9d789": "Chargement des dépôts...",
   "649cf2b56d20bc6c": "Les dépôts apparaissent ici dès que ce fil les modifie.",
   "712008dc3d24f18f": "Ce fil n’a pas encore de worktrees de dépôt.",
-  "97979066245a093e": ["Afficher ", ["count"], " de plus"],
   "04abeda4a56d909d": "Autres dépôts...",
   "320889a026aa8c2a": ["Ajout d’un worktree de ", ["name"], "..."],
   "e89974d6fdbe5552": "Retirer de ce fil",
@@ -10878,6 +11246,7 @@
     }
   ],
   "91aadfc843c600de": "Vérifier le compte Google",
+  "8bdaab9ab0c18e39": "Check egress",
   "a2aaca7ff8310186": "Ouvrir la discussion",
   "3a02a2fef4bc8115": "Activité",
   "2e3883e61e916493": "image",
@@ -10993,6 +11362,26 @@
     }
   ],
   "0832a03c4dc5eac4": "Fil créé",
+  "146a12a1772230ad": "Knowledge: loaded",
+  "61a7d5cf7bfce6a0": "Knowledge: not loaded",
+  "8d2232c904b5fe64": "All knowledge",
+  "dc9701291c412055": "All local",
+  "1c177b184d5b774a": "Local",
+  "1bf64d7135a0f331": "Cloud",
+  "e48dbcde8b96383f": "Load knowledge in this conversation",
+  "88516c68e8bb86e0": "Local",
+  "914d0a2b0cfc73e9": "Cloud",
+  "5d3a9db42ba88e3b": "Building",
+  "b078f0aabd84ae0c": "No documents",
+  "09685f130ea3734c": "Project default",
+  "92cf47e777fd26bd": "Set as project default",
+  "7a4990730aa22034": "Manage knowledge",
+  "97930ffb71aafb87": "Cite selection in a new side chat",
+  "bf1eaad21319e24e": "Team",
+  "fcec2af28d2309e2": [["count"], " en cours"],
+  "b167f47ac56531db": "All done",
+  "afd44e12286ab536": "Lead",
+  "c45dcf56aa7e14a9": "Deliverables",
   "34a2e814d1437969": "Micro bloqué",
   "fd863349018b1913": "Brouillon indisponible",
   "d5bb0dc2473a1317": "Enregistrement déjà en cours",
@@ -11230,12 +11619,17 @@
   "d20f79d41609a48e": "Bloc de code de la discussion",
   "31b60d3150b19482": "Cette question n’accepte pas de pièces jointes.",
   "ae7c801438d57a3c": ["« ", ["name"], " » n’a pas pu être lu comme une image."],
-  "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
   "e6fe89c225496515": [
     "'",
     ["name"],
     "' n’est pas un type d’image pris en charge. Joignez des images GIF, HEIC, HEIF, JPEG, PNG ou WebP."
   ],
+  "019717b4c58809c6": [
+    "« ",
+    ["name"],
+    " » est trop volumineux pour être joint, même après compression."
+  ],
+  "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
   "d4e09351930b6f94": ["'", ["name"], "' est vide ou illisible."],
   "c6ccb0295c76cfbb": ["Long collage joint sous le nom ", ["name"]],
   "e21de5544877528d": [
@@ -11243,11 +11637,6 @@
     " · Utilisez ",
     ["shortcut"],
     " pour garder un long collage dans le texte."
-  ],
-  "019717b4c58809c6": [
-    "« ",
-    ["name"],
-    " » est trop volumineux pour être joint, même après compression."
   ],
   "0fcedfe017ea763a": [
     ["names"],
@@ -11704,6 +12093,46 @@
   "caaf2ca5395728f5": "Ne plus afficher",
   "fb4516dffeebe159": "Terminé",
   "a4461ecfdea68985": "Aucun autre environnement n’est encore publié sur votre compte. Publiez-en un depuis un autre appareil et il apparaîtra ici.",
+  "f86e7e678621647e": "Impossible d'ajouter la machine",
+  "8b883c038d6b98a6": "Impossible de refuser la machine",
+  "d87189f4efe88d9a": "Réessayez dans un instant.",
+  "cd54512f1e4f9f95": "Machines en attente d'ajout",
+  "9dc64c5c41cda0d1": [
+    "Indiqué : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", VibeBoss ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "e68641b96cc3941d": [
+    "Vu depuis ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8993e80e33c44b6": [
+    "Demandé ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8cdfff5c128f754": "Refuser",
+  "826346d0d6895dd7": "Ajouter la machine",
+  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
+  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
   "1a8f76b3aee18b3c": "Vérification de l’installation actuelle",
   "eff1b91c43c2b398": "En attente de l’installateur",
   "5e9af86ca862bfd6": "Téléchargement du client relais",
@@ -12065,6 +12494,7 @@
   "5795a0816a769bb2": "Afficher la source HTML",
   "e72b61666a3eb635": "Afficher la page rendue",
   "66251caf5c62b282": "Impossible de charger ce fichier.",
+  "13d102953829974d": "Impossible de copier le fichier",
   "17152036324b3d69": "Impossible de charger le fichier. Réessayez.",
   "844e7289a3f27db4": "Impossible d’enregistrer le fichier",
   "6c987c36a20ce867": "Veuillez réessayer.",
@@ -12075,7 +12505,6 @@
   "cd5b9b44450869c0": "Activer le retour à la ligne",
   "ee361b7450085f83": "Copier l’aperçu",
   "537ec701af9e7cd6": "Copier le contenu",
-  "13d102953829974d": "Impossible de copier le fichier",
   "54367c72c33f08aa": "Attendez la fin du chargement du fichier avant de le copier.",
   "194297f5a3784c22": "Préparation du fichier…",
   "875b2caa1031dd9a": "Enregistrer le fichier",
@@ -12161,7 +12590,6 @@
   "8fb4451717425201": "Aperçu vidéo",
   "2d65ecab1d4b2e9e": "Aperçu audio",
   "6b15826a94660c9d": "Mettre la narration en pause",
-  "e8390228d598643b": "Lire à voix haute",
   "db2ceba8607de735": "Impossible de lire la narration.",
   "23bbde5000dbfcac": ["Chapitre ", ["number"]],
   "2eadad21918d4f2e": "Chapitre précédent",
@@ -12849,11 +13277,13 @@
   "4c55f95d7bf70897": "Impossible de lire les paramètres",
   "a88b5d1676f9a308": "Connexion en cours",
   "a57764994115b134": "Impossible de charger vos paramètres enregistrés.",
-  "ea18b97c64846a15": "VibeBoss n’a pas pu confirmer cet espace de travail.",
+  "b5eac2496d75655a": "VibeBoss n’a pas pu confirmer cet espace de travail.",
   "cc423ba542c74378": "Recharger",
   "148cf2b3cf1dc68a": "L’API du presse-papiers est indisponible lors de la copie du code de connexion.",
   "462408c0af7ee994": "Impossible de copier le code de connexion dans le presse-papiers.",
+  "b9c52595a28114dd": "Impossible d’installer.",
   "9b69b797e414b981": ["Impossible de lancer la connexion à ", ["agent"], "."],
+  "c870f332717d2183": "Impossible de se connecter. Réessayez.",
   "4591b4cd227d043e": "Installé · ensuite",
   "0275eb1124b6ad4a": "Ensuite",
   "8eacea665a81477b": "Non configuré",
@@ -12863,12 +13293,10 @@
   "263bbf1f89b24081": ["Installation · ", ["downloaded"], " sur ", ["total"], " Mo"],
   "dda722035074c27b": ["Étape ", ["step"], " sur ", ["total"]],
   "b7a51955fca275ca": ["Annuler la configuration : ", ["agent"]],
-  "c870f332717d2183": "Impossible de se connecter. Réessayez.",
   "8301f8ff80b05204": "Impossible d’ouvrir la page de connexion. Copiez le lien et ouvrez-le dans votre navigateur.",
   "fca4fee455eb9f83": ["Installé · ", ["version"]],
   "621605b2a21e3ef5": "Installé",
   "f05e14274ba999ff": ["Installer ", ["agent"]],
-  "b9c52595a28114dd": "Impossible d’installer.",
   "3cb18bcc0f51cfd2": "Lancement du programme d'installation officiel…",
   "fafa2027faa4bc6f": "S'installe avec le programme d'installation officiel.",
   "1f9bc880de61009e": "Installer",
@@ -12880,8 +13308,8 @@
   "30e0e6c6c14637ab": "Connexion arrêtée.",
   "1dc0940634d324a9": "Préparation de la page de connexion…",
   "7b87ecd5d1497d56": "la page de connexion",
-  "e960190b2d7ffefd": [["host"], " ouvert"],
   "32f61b4fa30d9d3e": ["Se connecter sur ", ["host"]],
+  "e960190b2d7ffefd": [["host"], " ouvert"],
   "f1163af4ee00a757": [
     "Terminez la connexion sur ",
     ["host"],
@@ -13003,7 +13431,7 @@
   ],
   "7f07dbeb56cf7789": ["Impossible de vérifier à nouveau les projets. ", ["error"]],
   "37594e7aadec2c39": "Téléphone",
-  "a561dea696a57dbd": "App VibeBoss pour iPhone et Android",
+  "faf2481b486822c8": "App VibeBoss pour iPhone et Android",
   "d555ef79e7e50037": "Vérifier T3 Connect",
   "13cf23e550bff7c3": "T3 Connect est activé, mais l’app ne parvient pas à joindre cet ordinateur.",
   "2a87380f9cfca8b4": "Connecté. Partagez cet ordinateur pour que l’app puisse le joindre.",
@@ -13053,7 +13481,7 @@
   ],
   "e91952ce5869d80c": "maintenant",
   "216ab7514aea1d61": "Commencer sans agent",
-  "b089e0792d542bed": [
+  "c76bf0155bdbdbc6": [
     "VibeBoss collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
     " ",
     {
@@ -13086,7 +13514,7 @@
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
   "53d6f3510e1d2505": "Importez vos projets",
-  "01c6bbc1f4d6794d": [
+  "e8c0ca82b7cc12f7": [
     "VibeBoss peut lire votre historique de sessions ",
     {
       "i": 1,
@@ -13111,7 +13539,7 @@
       "v": "v"
     }
   ],
-  "0070a15f6b693068": "Utilisez VibeBoss sur votre téléphone",
+  "301df891ad51da28": "Utilisez VibeBoss sur votre téléphone",
   "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
   "1b4364ef89b07f35": "Impossible de vérifier T3 Connect.",
   "7b10d40dd15938e5": "Votre téléphone peut joindre cet ordinateur. Connectez-vous à l’app avec le même compte.",
@@ -14056,6 +14484,18 @@
     " est dans son propre worktree, avec un fil ouvert dessus."
   ],
   "8c5f332ff347a550": "Checkout prêt",
+  "34bb5bc6948a02bf": [
+    "Impossible de charger l’activité de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ]
+  ],
   "1517e82329a0bdd1": ["Supprimer la branche ", ["branch"], " ?"],
   "c4d6af780a065085": [
     "Cela supprime ",
@@ -15410,10 +15850,10 @@
   ],
   "dd9d2b582d4110bb": "Téléchargement",
   "2511766c65226760": "Préparation",
-  "a8a9cf4dbacb6fa0": ["À propos de ", ["name"]],
-  "7bad506049b1cd9a": [["name"], " déjà ajouté"],
   "2c2a108aee32383b": ["Téléchargement de ", ["name"]],
   "cdcb2966c3be8c9f": ["Préparation de ", ["name"]],
+  "a8a9cf4dbacb6fa0": ["À propos de ", ["name"]],
+  "7bad506049b1cd9a": [["name"], " déjà ajouté"],
   "616ec985c9a18180": ["Ajouter ", ["name"]],
   "5ada4dd68270c9ff": "Ajouté",
   "74c9bbb10516e2f7": "Ajouter",
@@ -16098,7 +16538,6 @@
     " pour utiliser la dictée OpenRouter."
   ],
   "d7acad5dde4c1d1b": "Recherche d’une clé API…",
-  "8257030da7a4ad4e": "Modèle",
   "e3202f9db28aaf1c": [
     "Demandez à un administrateur de ",
     {
@@ -16345,6 +16784,8 @@
   "4014c9f0505a6337": "Les informations sur l’exposition réseau ne sont pas disponibles.",
   "49811d498a77ce28": "Environnement principal",
   "7174ec78d27b54d4": "Plus d’actions pour cette machine",
+  "70cf445fcddd0a13": "Désépingler",
+  "a0264063c718257f": "Épingler",
   "32f50e2de26da758": "Version",
   "7bc4713b617218c1": "serveur",
   "a6fb12d3c1a0859c": "Réessayer la mise à jour",
@@ -16406,6 +16847,8 @@
   "2a0148ea9068a814": "Port HTTPS",
   "7f4f2ba57d3d1c76": "Saisissez un port entre 1 et 65535.",
   "82af9c66caf2f40c": "Point de terminaison HTTPS",
+  "3f48a92617b7e6ce": "Épinglés",
+  "f505b62311ba6476": "Autres environnements",
   "7925ae502ce5cf55": "valeur",
   "ed9c8f4da4edf8e3": "Valeur du choix",
   "05464c1206795a4e": "Libellé du choix",
@@ -17300,6 +17743,8 @@
   "67b629d0f2dcabdb": "À ma demande",
   "7649181bd2173f19": "Automatique",
   "a0027242afc82925": "Les agents n'envoient aucun retour à l'équipe T3.",
+  "d6400b5f3f3a917d": "À votre demande, les agents vous présentent un court rapport sur VibeBoss et l'envoient à l'équipe VibeBoss si vous l'approuvez.",
+  "faed8e63bdf1c2d4": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans VibeBoss, comme un outil VibeBoss qui échoue.",
   "9d32746c0e493ffb": "Bêta",
   "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
   "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
@@ -17316,6 +17761,7 @@
   "bb45f1f3e73b1a88": "Mixte",
   "1fdf38562bbcf86e": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour Claude ou Codex. Tab l’utilise. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Nécessite Codex 0.165+. Les fils Claude se mettent à jour au redémarrage.",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
+  "e5ca59583f879bd2": "Les agents accèdent aux serveurs MCP HTTP via VibeBoss, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
   "889c35cc22f62748": "Passerelle MCP",
   "a9a30551ce8c448f": "Hôtes d’appareils Simlock",
   "852caba091be79ab": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier VibeBoss home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
@@ -17341,6 +17787,25 @@
       "c": "Connexions"
     },
     ". Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent."
+  ],
+  "e616e3fd9f4ef834": [
+    "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Simlock"
+    },
+    ",",
+    " ",
+    "ajouté dans",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Appareils"
+    },
+    ". Une version alpha susceptible de changer ou de casser. VibeBoss n’installe jamais Simlock."
   ],
   "3836976622328d61": "Ce que les agents d’ici peuvent faire là-bas",
   "b20c269e7ad96f42": "Un agent n’a jamais plus d’accès là-bas que son propre mode ici. Sans accès complet, il ne peut modifier que les fils lancés par cette association, pas les fils, projets ou paramètres propres à cette machine.",
@@ -17496,9 +17961,12 @@
   "d4a54e392cc7b9aa": [["server"], " ajouté"],
   "f59c4eab59b5c8dd": "Ajouter un serveur MCP",
   "d3262164682ff1f5": ["Modifier ", ["server"]],
+  "248d045456d7e502": ["Ajouter ", ["server"], " à VibeBoss"],
+  "ffbaf397858e8756": "Comment VibeBoss le joint",
   "b9c4c7d3dfe7987e": "Enregistrement du client",
   "e97d4e7821636f8b": "Enregistré. Saisissez une valeur pour le remplacer.",
   "29dd981bf838aad1": "Seulement si le client en a un",
+  "ac40e5105ec30caf": ["VibeBoss ne conserve pas ces réglages : ", ["settings"], "."],
   "be21b2f58d2e4c60": "Nom de l’en-tête",
   "1894118c5ac15892": "Nom de la variable",
   "3bcdb4aa83c99ebf": "Valeur",
@@ -17506,6 +17974,7 @@
   "9d81377ebcc1ad8c": ["Valeur de ", ["name"]],
   "305dbd9eab931373": "Retirer l’en-tête",
   "a8f1086a51ee475d": "Retirer la variable",
+  "1ad003e38b165c68": "Chaque agent le reçoit de VibeBoss. La configuration propre de l’agent reste inchangée.",
   "c6441dec648218e1": "Chaque agent de cet environnement le reçoit.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Arguments, un par ligne",
@@ -17525,11 +17994,14 @@
   "8bc4b2121710b2ea": "Enregistrement du client",
   "5f35cdb6701a255d": "Automatique",
   "503855211a14e0ae": "Manuel",
+  "52fbe02a36438de1": "Utilisez un client enregistré auprès du serveur, pour les serveurs comme ceux de Google qui ne laissent pas VibeBoss en enregistrer un.",
+  "e0a03f9f588b704e": "VibeBoss enregistre lui-même un client quand le serveur se connecte avec OAuth et le permet.",
   "43c1f0f9ff920a00": "ID client",
   "c684ff9c409fc8c0": "Secret client",
   "2645be659a9140fb": "Émetteur, s’il n’est pas celui du serveur",
   "7cdd2d273988c65d": "Point de terminaison des jetons, s’il n’est pas à l’adresse de l’émetteur",
   "27b44316eab62b46": "Ajouter un serveur",
+  "cac2b65b2d0f697f": "VibeBoss a déjà un serveur portant ce nom.",
   "d5ae1220fef464ca": "Utilisez des lettres minuscules, des chiffres, - et _, en commençant par une lettre.",
   "b8f689eb90bde889": "Saisissez la commande qui démarre le serveur.",
   "5997d8db800cf069": "Saisissez l’URL du serveur.",
@@ -17539,6 +18011,50 @@
   "25a4a012dd886310": "Ce nom est déjà utilisé plus haut.",
   "00d8e3b4b0df9b81": "Saisissez une valeur ou retirez-la.",
   "5528dc2da8d80128": "Secret",
+  "b51b954619df3afe": ["Reconnectez ", ["label"], " pour modifier ses réglages."],
+  "27fd106989430279": "Memory model",
+  "c4d08add771c3972": "Mémoire",
+  "baae238d32303934": "Non défini",
+  "9f03a34746b1e3a0": [["count"], " entrées"],
+  "29d7f08dd0f32190": [["count"], " efficaces"],
+  "cb971a2860bad711": [["count"], " en réécriture"],
+  "ce2111a42336b5ac": [["count"], " non classées"],
+  "7073bd8395c4b9b2": "Désactivée",
+  "cfda9bd75efbf07a": "Toute la mémoire",
+  "654f98c560103819": [["count"], " caractères"],
+  "d7e1bdec59e6e84e": "Pitfall memory",
+  "c1231b32f9415bee": [["count"], " projets"],
+  "77160d499a814870": [["count"], " fichiers"],
+  "c2a3620e345d59ff": "Personal memory",
+  "68423777b2f652d2": "Mémoire personnelle enregistrée.",
+  "dbfa48a4b6607d70": "Modifications abandonnées",
+  "0bffc8a542762ae0": "Annuler",
+  "59263cb6e44a5933": "Pitfall memory is off. It no longer learns or brings entries in.",
+  "040addccd8a5d0be": "Liste des projets",
+  "5d7f88cff012483f": "No memory yet",
+  "2100f68a1e4a1b65": [["project"], " · fichiers de mémoire"],
+  "c893707203cb6aee": "Connectez d’abord un environnement.",
+  "cf36210c6ddc50ee": "Modèle de mémoire",
+  "5a32ded6775651c0": "Modèle de sélection",
+  "3976794f233f5f08": "Vue d'ensemble",
+  "9b5c546491ff8a8e": "Personal memory",
+  "e34583f6ac6235c4": "Pitfall memory",
+  "a080582b0b529b95": "Mémoire de projet",
+  "d12ecbddd4e65312": "Ranger",
+  "61e43832e7cb407a": "Apprendre",
+  "d41a35a6dbda40eb": "Choisir",
+  "00513a3b28638818": "View",
+  "e4377dd5d13d8074": "No personal memory yet",
+  "2e4821f5042524a7": "Pitfall memory learning",
+  "550ac8e54c783981": "Diagramme de workflow",
+  "eef79d1e0af2a03f": "Pitfall memory picking",
+  "a533a48f50de8fa3": "Modèle de mémoire personnelle",
+  "f16d8a867b45a0d7": "Tidy every day",
+  "507e620e607df9e4": "Confirmer les modifications de la mémoire personnelle",
+  "a92c77ad9df62eea": "Activer",
+  "fd9762d8a2862cd4": "This project's folder is not reachable from here.",
+  "3b4581952506f323": "Tidy",
+  "4562c87ace13d8aa": "Ouvrir dans le panneau du fil",
   "cf6dd5eb5d624b4b": "Microphones, par ordre de préférence",
   "77ed3a8ee4c895f3": ["Monter ", ["name"]],
   "efea9381e4240de0": ["Descendre ", ["name"]],
@@ -17566,6 +18082,17 @@
   "9c44d877725e13a7": "Connectez-vous à votre serveur depuis votre téléphone ou votre tablette.",
   "a70037f5ab490816": ["Lien ", ["store"]],
   "cdcdc54a444a3636": "Scannez avec l’appareil photo de votre téléphone.",
+  "4d8e39af5dac3ee2": "Toutes les langues",
+  "a08041ce01ad26cd": "Rechercher des modèles",
+  "09239b357ef4f844": ["Filtrer par langue : ", ["languagesLabel"]],
+  "8718916fbebbc891": "Rechercher une langue",
+  "77dce8bc4cb85009": "Parcourir les modèles par langue",
+  "ef01f3dbff322a51": ["Trier et filtrer les modèles : ", ["sort"], ", téléchargés uniquement"],
+  "4b3d0128311d3d2f": ["Trier et filtrer les modèles : ", ["sort"]],
+  "dc4980666a27677e": "Toutes les langues",
+  "111dbc8f88feacff": "Aucune langue ne correspond.",
+  "003aa9115365f752": "Trier par",
+  "736406a96ddadcd8": "Téléchargés uniquement",
   "3f2d35c74165d3fb": [
     "Nous déconseillons de gérer plusieurs comptes ",
     {
@@ -17585,6 +18112,16 @@
   "ef17f1556922239b": "Les notifications ne sont pas disponibles dans ce navigateur. Le son seul reste disponible.",
   "9ee6f063bf6f5ed6": "Autorisez les notifications dans les paramètres de votre navigateur ou de votre système, puis choisissez à nouveau cette option. Le son seul reste disponible.",
   "492e983fffbd2d95": "Notifications des fils",
+  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
+  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
+  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
+  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
+  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
+  "3b93e2367d454a12": "Code d’OpenRouter",
+  "efe494823426a7f9": "Se reconnecter",
+  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
+  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
+  "394673f8222519ae": "ou collez une clé d’API",
   "6fecb28c9edcca49": [
     "La requête du manifeste des licences a échoué avec le statut ",
     ["status"],
@@ -18170,8 +18707,169 @@
   "db1e3734340dd332": "Impossible d’enregistrer l’autorisation de routage des pull requests",
   "e91d7f236678f00d": ["Routage des pull requests de ", ["environment"]],
   "ae4761ddc038b102": "Les machines auxquelles vous faites confiance ici peuvent lire les données des PR via l’accès à la gestion de versions des unes et des autres. Activez les deux machines. Lire et agir peut utiliser des autorisations plus larges que celles de la machine qui les possède. Ne s’applique qu’à cet appareil.",
+  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
+  "bee4ec4cd3cfddf7": "La mise à jour de la clé garde la lecture à voix haute activée.",
+  "d714166664a03cf0": [
+    "Toutes les personnes qui utilisent ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour la dictée ou la lecture à voix haute sur ",
+    {
+      "c": {
+        "i": 3,
+        "v": "v"
+      },
+      "i": 2,
+      "t": "strong"
+    },
+    " perdront l’accès."
+  ],
+  "6a2aa7285096e11d": [
+    "Les réponses que vous lisez sont envoyées à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "c": {
+        "i": 3,
+        "v": "v"
+      },
+      "i": 2,
+      "t": "strong"
+    },
+    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
+  ],
+  "82c3fa468dc6423c": [
+    "Connectez-vous à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour continuer."
+  ],
+  "b0900f4938210634": "Clé API",
+  "0387aace40c65bee": [
+    "Cesser d’utiliser votre fichier ",
+    ["name"],
+    " ; le fichier reste sur le disque"
+  ],
+  "d810ec7c6078968a": ["Supprimer ", ["name"]],
+  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
+  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
+  "b04636a77e7686a9": "Recommandé",
+  "d7a188a723ac7d5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " langue"],
+        "other": [["count"], " langues"]
+      }
+    ]
+  ],
+  "382b5d1725db7488": ["Progression du téléchargement de ", ["name"]],
+  "43585b71a2f6edd2": "Vérification du téléchargement…",
+  "f3df412f1662e110": [["percent"], " % téléchargé"],
+  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
+  "71c234bec79ffadf": "Synchronisation des mots",
+  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
+  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
+  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
+  "28b12cbfd2d8ff59": ["Télécharger ", ["size"]],
+  "5980af7915ca477f": "Aucun fichier de modèle vocal n’a été trouvé à cet emplacement.",
+  "f604a0ac7b8d5637": "Chemin d’un fichier ou dossier de modèle déjà présent dans cet environnement",
+  "18cdcfdb859e8bde": "Déjà téléchargé ailleurs ? Collez le chemin du fichier ou du dossier du modèle",
+  "4c322a734555389a": "Le plus petit",
+  "7cf85962765685ae": "Téléchargé une fois dans l’environnement sélectionné, qui lit les réponses sans que le texte le quitte.",
+  "5022f68899d7f68b": "Rechercher des modèles vocaux",
+  "a895ce2cca36dcc5": "Modèles de lecture à voix haute",
+  "885e0aee8c35a656": "Impossible de charger les modèles vocaux. Vérifiez l’environnement sélectionné et la configuration du fournisseur.",
+  "261386581f512a13": "Fournisseur vocal",
+  "9ed2e7d282523c0e": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Ajoutez-en une avec le bouton de clé."
+  ],
+  "effc8d20d853fff8": [
+    "Cet environnement n’a pas de clé d’API ",
+    ["company"],
+    ". Ajoutez-en une avec le bouton de clé."
+  ],
+  "281d3070965b1ad3": "Lisez les réponses terminées avec le bouton de lecture à côté de Copier. Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné ; un modèle local s’y exécute.",
+  "6245b7bc0bbe2c25": "Fournisseur de lecture à voix haute",
+  "2852779774344558": "Environnement choisi (indisponible)",
+  "53e6bb4bce806746": "environnement indisponible",
+  "16686b85fec51704": "Voix du système",
+  "dae732e30148d98c": "Désactivé",
+  "d5d3f2346f187a20": "Gérer la clé de lecture à voix haute",
+  "b4ce3aedbbaf7da7": "Modèle",
+  "22ad648f364e866c": ["Le modèle ", ["company"], " qui lit les réponses à voix haute."],
+  "46358e5ef2c56554": "Modèle de lecture à voix haute",
+  "19e2a9ff13a49122": "Voix",
+  "eebf4c72cea52c81": "Une valeur vide utilise la voix par défaut du fournisseur.",
+  "3a00471c7a24c9ca": "Par défaut",
+  "191adbb054026bc0": "Voix de lecture à voix haute",
+  "97f5396b2104de65": "Rechercher des voix",
+  "95392c8b9041ca83": "Voix par défaut",
+  "b971c34c2a6001c1": "Vitesse",
+  "b406fdff78ca6204": "Vitesse de lecture.",
+  "06159fe223ae0433": "Ignorer les blocs de code",
+  "8e581086faee8a75": "Lit le texte et les identifiants en ligne sans lire les blocs de code.",
+  "a7ed9f047a895afc": "Ignorer les blocs de code pendant la lecture",
+  "c4bc14284dfb850e": "Aperçu",
+  "327315889483ee44": "Lit un court extrait avec le fournisseur vocal sélectionné.",
+  "826f80ec12c8519f": "Voici VibeBoss. La réponse de votre agent est prête à être lue à voix haute.",
+  "95be9183d2878d55": "Arrêter l’aperçu",
+  "92d17671e6a4dff8": "Lire l’aperçu",
+  "41713934f94f2521": [
+    "Utilise votre fichier dans ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bff944189ba9c100": "Télécharger",
+  "b3976c9787134fd1": "Sélectionné",
+  "f4c5cba0cd5dbb68": "Utiliser le modèle",
+  "0b5ab0399461fdbd": "Utiliser l’existant",
+  "b2ae5ae37b088f1b": "Aucun modèle ne correspond.",
+  "3b7e02db063aee0c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "c": [
+        "via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ],
+      "i": 2,
+      "t": "span"
+    }
+  ],
+  "26aafec418058787": "Sur cet appareil",
+  "23196cabaa71f1da": "Dans un environnement",
+  "0380a55af2abd035": [
+    "Cloud via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6793112a0a873441": "Gérer la clé",
+  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
+  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
   "add9fe899cdbb545": "Connectez-vous à cet environnement pour le renommer.",
-  "b628f596e7e9e45d": "Mettez à jour VibeBoss dans cet environnement pour le renommer.",
+  "f200e8a0d9704bf0": "Mettez à jour VibeBoss dans cet environnement pour le renommer.",
   "d9b307729a2ddeaf": "Nom de la machine",
   "7a5b4572ef7aeae7": "Renommer l’environnement",
   "5316e9d9a5da0eb9": [["value"], " s"],
@@ -18378,6 +19076,8 @@
   ],
   "356a351409aa54b5": ["serveur ", ["label"]],
   "7c16da895b8f6c2a": "Mettre à jour",
+  "36fe056f9e13d36f": ["Désépingler ", ["label"]],
+  "b71568956ab7ff02": ["Épingler ", ["label"]],
   "b0c86b3130480d20": ["Éteindre ", ["label"]],
   "84cc62623bcaa084": ["Allumer ", ["label"]],
   "9e36adf4dc5897ed": "Éteindre",
@@ -18451,11 +19151,6 @@
   "0f484a0f0e6fd385": ["Chargement des tâches planifiées sur ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Impossible de charger les tâches planifiées : ", ["environments"]],
   "8e9ec7138b378b59": ["Aucune tâche sur ", ["environments"]],
-  "ee29435a561b86a5": "Non planifiée",
-  "91c0fe1419e4a850": "dans moins d’une minute",
-  "7137f6f0bd5b92f5": ["dans ", ["minutes"], " min"],
-  "6a7f69bef2f46ade": ["dans ", ["hours"], " h"],
-  "1f2255cd761b5a11": ["dans ", ["days"], " j"],
   "c234d189cb320d47": "Jamais exécutée",
   "fc52382a95ac165d": "En cours",
   "5ff891d376a6312e": "Réussie",
@@ -18480,8 +19175,8 @@
   "5c31830a0107114a": ["Supprimer « ", ["title"], " » ?"],
   "916cac37cfe13e64": "Cette action est irréversible.",
   "b0526919863fa87e": "Impossible de mettre à jour la tâche planifiée",
-  "93efe2d31392f93f": "En pause",
   "1c4e8f979f5fe1f0": "À l’écoute",
+  "ee29435a561b86a5": "Non planifiée",
   "9eef6c4b1c023fee": ["Activer ", ["title"]],
   "8e922e5211799412": ["Actions pour ", ["title"]],
   "8b56e0605e19e3dc": "Exécution planifiée",
@@ -18639,7 +19334,6 @@
   "a64cd4ce499fb678": "Activé",
   "a8fad08ceff4e04f": "Les tâches désactivées restent enregistrées mais ne s’exécutent pas.",
   "defe064067aaf23a": "Secret enregistré, saisissez une nouvelle valeur pour le remplacer",
-  "baae238d32303934": "Non défini",
   "7b421fa00833aeca": "Saisissez un nom.",
   "ee817488b5716bc0": "Saisissez le compte 1Password.",
   "75302d75e5939d6a": "Un fournisseur de secrets porte déjà ce nom.",
@@ -20047,6 +20741,7 @@
   "55691ca2a2110600": "Titres des fils et autres textes générés",
   "2445d23d94ec5409": "Messages de commit, pull requests et noms de branche",
   "59380ed34b3c571f": "Nettoyage des transcriptions vocales",
+  "3483c269996c5e45": "Memory and workflow",
   "6cb5f2443c1202cc": "Aucun générateur de texte pour l’instant",
   "797a847b60405422": "Ajoutez une API de modèle pour rédiger les titres des fils, les messages de commit et d’autres textes courts sans démarrer d’agent de code.",
   "6cd8b646b9e46f4f": "Désactivé · ",
@@ -20077,7 +20772,6 @@
     ]
   ],
   "62ed9af1f3e53073": "Enregistrer et continuer",
-  "a08041ce01ad26cd": "Rechercher des modèles",
   "9ad488fdfbc6d6b0": ["Impossible de charger les modèles ", ["name"]],
   "58515932773d9d0e": ["Modèles ", ["name"]],
   "b396d0685d40620a": "Impossible de charger la liste des modèles.",
@@ -20128,7 +20822,6 @@
     " a répondu. Ça fonctionne."
   ],
   "74718b8533319acb": "Suit le modèle de génération de texte",
-  "b2ae5ae37b088f1b": "Aucun modèle ne correspond.",
   "726e44c1a56e4a44": "Arrière-plan",
   "89d6e86f80c8fc6b": "Arrière-plan de la barre d’outils",
   "27fa2e889df0f1ce": "Texte de la barre d’outils",
@@ -20437,14 +21130,14 @@
   "68175de4e6df4d1d": ["Retirer ", ["server"], " ?"],
   "ed16b7112186fcee": "Trouvés dans vos agents",
   "ac0e43322ffe0fa7": "Afficher les serveurs de",
-  "79a8700babd53540": "Déjà dans VibeBoss.",
-  "4d1ac47e59ac5c68": "Utilise SSE, qui n'est pas pris en charge par VibeBoss.",
+  "4d798d868fd2a040": "Déjà dans VibeBoss.",
+  "9669b029081aa4e5": "Utilise SSE, qui n'est pas pris en charge par VibeBoss.",
   "62f675cebd956a18": "Désactivé",
-  "e2ee6e4a9f2bcaaa": "Désactivé dans les paramètres. VibeBoss conserve sa connexion.",
+  "81cd03bdc970edff": "Désactivé dans les paramètres. VibeBoss conserve sa connexion.",
   "0462bb0803bc46c8": "Local",
-  "cc1a9b02fe13c9a9": "S'exécute sur cette machine. VibeBoss conserve sa connexion.",
+  "05136da3b8b4335d": "S'exécute sur cette machine. VibeBoss conserve sa connexion.",
   "4fb23f60717d69d3": "HTTP simple",
-  "507dc2d8e54de112": "HTTP non chiffré vers une autre machine ; VibeBoss n'y enverra pas de connexion. VibeBoss conserve sa connexion.",
+  "5c217153478dee84": "HTTP non chiffré vers une autre machine ; VibeBoss n'y enverra pas de connexion. VibeBoss conserve sa connexion.",
   "eb18941d08cbd941": "Injoignable",
   "56f2dbd498ad43c7": "Impossible de le joindre pour vérifier s’il demande une connexion.",
   "6e26e63dc5feafca": "Utilise des en-têtes",
@@ -20452,7 +21145,7 @@
   "599789f783e8fee1": "Sans connexion",
   "9eac33b5dfe37339": "Aucune connexion requise. Chaque agent le reçoit.",
   "df44fd2648fe2216": "S'exécute sur cette machine ; les agents le lancent eux-mêmes.",
-  "9707bea3eb79cb1a": "HTTP non chiffré vers une autre machine ; VibeBoss n'y enverra pas de connexion.",
+  "db93a2fac53f750a": "HTTP non chiffré vers une autre machine ; VibeBoss n'y enverra pas de connexion.",
   "87f474254f5564fe": "Désactivé dans les paramètres.",
   "d7bf7c4fdd617190": "Vérification de vos serveurs MCP…",
   "0b5843cf39b250c2": "Impossible de vérifier vos serveurs MCP",
@@ -20469,7 +21162,9 @@
   "09699211838572a5": "Connexion requise",
   "4cfc9c05b5b568d7": "Autres serveurs",
   "ce3e67b64d87bb9c": "Déconnexion…",
-  "871c4d2ef9412bb1": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans VibeBoss sans modifier leurs fichiers.",
+  "ad388cd5c252506a": "Les agents ne le reçoivent plus de VibeBoss, et VibeBoss s’y déconnecte.",
+  "fc7da5f67e0d5b87": "Les agents ne le reçoivent plus de VibeBoss.",
+  "62bbaa55303887c3": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans VibeBoss sans modifier leurs fichiers.",
   "7d15dc75ec276b91": "Lecture des configurations de vos agents…",
   "14f96c8b70800339": "Impossible de lire les configurations de vos agents",
   "afa0931235ed3081": "Aucun serveur MCP trouvé",
@@ -20477,9 +21172,9 @@
   "3a47c1420ef44a91": "Tous les agents",
   "e9f4c03a60bb16e0": "Source",
   "1c5d25b5c3efcf91": "Transport SSE",
-  "21e94917129d1ec8": "Ajouté",
+  "49c264b157131415": "Ajouté",
   "3b7f35692d960ae2": "Non pris en charge",
-  "954a6cf2ca4a8afd": "Ajouter",
+  "72eb811b4ee5f4f7": "Ajouter",
   "885c3f0f158e54e3": "Monospace du système",
   "fcb3d30a4941a9ff": "Réinitialiser la police de l’interface à la valeur par défaut",
   "cd06083d34011f56": "Tout ce qui est hors des blocs de code et du terminal.",
@@ -20536,6 +21231,129 @@
   "d0c48c036ea14b08": [["name"], " · Désactivé"],
   "c792e744936dbe1b": "Ajouter une source HTTP",
   "4032a03ee5301037": "La connexion enregistrée et ses identifiants sont supprimés de cet environnement.",
+  "f5fbdebd9d0cfc73": "Left",
+  "74e5d6f67adddcb2": "Right",
+  "bdca3be41e2f2665": "Could not use this file",
+  "381abeaa973bd821": "Choose an image or GIF under 2 MB.",
+  "24b47f96fa6b6270": "Mascot",
+  "df83bde29b7d4e86": "Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.",
+  "ad6f30d35398b007": "Reset splash screen to default",
+  "ecb02f394442a1e2": "Upload",
+  "2ee54e30760ace1e": "Where the mascot sits in the top-left corner of the sidebar.",
+  "73cceb6ecf7a3230": "Reset mascot position to default",
+  "523168b9ab1a6fbb": "Mascot side",
+  "4fc61cbe39ad20fd": "Mascot height",
+  "68052c9f32749a59": ["Check failed: ", ["error"]],
+  "1e17e9b0c8876054": "Check",
+  "6d8c0dc1c2e6ad5c": ["Could not detect the Claude egress · ", ["checkedAt"]],
+  "6f22cc35a6f4187d": [
+    "Claude egress in ",
+    ["region"],
+    ", outside the allowed regions · ",
+    ["ip"],
+    " · ",
+    ["checkedAt"]
+  ],
+  "5dc390642bcb4b11": ["Claude egress in ", ["region"], " · ", ["ip"], " · ", ["checkedAt"]],
+  "814e6130f91cfc23": "Blocking is off",
+  "60314c053d41c67b": "The egress is not checked; messages send as usual",
+  "851798a4c85015c2": "Checking",
+  "d73808f2f1de57c5": "Asking claude.ai where this machine connects from",
+  "11d1bcee559817f3": "Check failed",
+  "3e1bcc9fd9c2e5e5": "Could not reach the server. Try again.",
+  "9a846ab3fcde34c3": "Not checked yet",
+  "a0db96d3519414ee": "Run a check to see where Claude connects from",
+  "a74636a640354e59": "Allowed",
+  "5ffb6f4230f6793a": [
+    "Claude connects from ",
+    ["region"],
+    " ",
+    ["colo"],
+    " · ",
+    ["ip"],
+    " · ",
+    ["checkedAt"]
+  ],
+  "329054a588ad7cab": "Blocked",
+  "a07371290647e613": "Yes",
+  "efb9962711ae64ef": "No",
+  "977162de96dabe4c": "Claude",
+  "d07f4069c5e64ed3": "Messages are not sent when the egress is in mainland China, Hong Kong, Macau, or cannot be detected.",
+  "99c72e10f1cde633": "Block unsafe egress",
+  "d4909d63f60ee27e": "With blocking off, Claude connects from any egress. The risk of the account being banned is yours.",
+  "c438da47ca558c83": "Turn off blocking",
+  "cc200199eecbc49d": "Country codes, comma separated. Leave empty for no limit.",
+  "4d3b66fa44b00969": "e.g. DE",
+  "569eaae331544514": "Allowed regions only",
+  "2362c26a1be95231": "Egress IP",
+  "717f4d1c554b44bd": "Cloudflare",
+  "1260ab62a67564d4": "Claude egress IP details",
+  "937b7f25a549ac5a": "Region",
+  "5972f0e9c46a7acb": "City",
+  "fa3374d1ba9e8b77": "IP type",
+  "d291899136f5db9d": "Data center",
+  "343e009e9a4ff12e": "Residential",
+  "f417c4685bbdaa9d": "ISP",
+  "cbaac28a425be719": "Claude egress IP security",
+  "5bdb146aacebe086": "Proxy",
+  "5c2ef19b4ecd43d7": "Tor",
+  "f3a8566758c893ae": "Risk score",
+  "53cbf04c5ac440b4": "Claude availability",
+  "84c05c0789cc1529": ["Reachable · ", ["ms"], " ms"],
+  "b8f01589b88ec191": ["Unreachable · ", ["error"]],
+  "8459e9cd3bc79617": "DNS leak",
+  "1cd5b28428ae76b1": "Resolves through China",
+  "ecff7f0e12c370b8": "None found",
+  "e5f63780ef2a9f4d": "DNS egress IP",
+  "d24a1fc5120a3502": "Square",
+  "626bb49b99ec3ab9": "Circle",
+  "1fa013ed135407cf": "Menu bar strip",
+  "390409dce8de69e6": "Shows which threads need you, on top of the menu bar.",
+  "18719591e8e064dd": "Show the menu bar strip",
+  "b77ab9d461804141": "En mode réduit, seuls l’avatar et l’icône de lune sont affichés.",
+  "74a834511d35c558": "Do not disturb",
+  "db35e0ba7c0ef153": "Drag on the image to choose the part the strip shows.",
+  "abcc38c37b2536f3": "Reset strip avatar to default",
+  "595dec78344431fc": "Mascot image",
+  "4e296703a1e03399": "Avatar shape",
+  "fdf9487edce3ba55": "Avatar size",
+  "e034eb92fac16149": ["Suit le modèle de génération de texte (", ["model"], ")"],
+  "9be2cb4daa54f7f3": "Memory model not saved",
+  "f53ca35941875e94": "Use a separate memory model",
+  "a5cb60371e386492": "Modèle et niveau de réflexion",
+  "492d23fd0d92f403": "Follow system",
+  "ad7f33f10dc6670f": "Direct",
+  "3bd2c5a8482ce96a": "Custom proxy",
+  "67e3f6bfdb22f98d": "Network egress",
+  "d3934b2e43b4a25f": "Applies to text generators, memory tidying, and agents started afterwards. Follow system uses this machine's proxy when it has one, otherwise connects directly.",
+  "6d694402cab46648": "Reset network egress to default",
+  "1f8dacce2da29237": "Proxy address",
+  "dcd5411efc52c1d6": "Par mots-clés",
+  "d9381d22147f78fa": "Not set up yet.",
+  "c8c488785e75eba7": "Timed out.",
+  "bed0724254165b22": "The service is busy. Try again later.",
+  "874164ba108d67a8": "The API key was rejected.",
+  "bf06f46833c65b2f": "The service gave an answer that could not be read.",
+  "e127d28fe09cbfa7": "Could not reach the service.",
+  "90f2431a57a9cb4f": "Protocol",
+  "44e80c8d960179e7": "Judge model protocol",
+  "bab3015c5f978c87": "Endpoint",
+  "1741d88fbe3a1fe2": "Enter the endpoint",
+  "7264ae31c598a38d": "Enter the model name",
+  "cf89c6df711fce6a": "API Key",
+  "661e9a7ba90b752d": "Cleared when you save",
+  "29246c1dc796d699": "Enter API Key",
+  "7949e3e9b0d3ddc1": "Text generator",
+  "61dc6cf43d68ef00": "Choose a text generator",
+  "186228412d569286": ["Connected · ", ["latency"], " ms"],
+  "b0e8e13b75d37065": "Off",
+  "d81ec5649b565453": "OpenAI compatible",
+  "7625a9e3681d9bf4": "Keep",
+  "6dc8313f92fba2f4": "Clear",
+  "892c7f52eb48add2": "Add an API in Settings",
+  "d6feeda8ce006eb3": "Testing connection…",
+  "5dd09ffd83fc623c": "Save to test the connection.",
+  "5963f420970f8b92": "Not tested",
   "d4d5c3f7ad6081dc": "Auto",
   "48127190ce8060ad": "Appuyer pour basculer, maintenir pour parler",
   "cd68c58680f1bf16": "Maintenir",
@@ -20549,7 +21367,6 @@
   "c40923cf1430cbfe": "Après 10 minutes",
   "4bd1a474bd649f6f": "Après 15 minutes",
   "cbf46839bd191a3b": "Après 1 heure",
-  "b04636a77e7686a9": "Recommandé",
   "2f66d69eba48ff4c": "Plus rapide",
   "f354124cf85736d0": "Plus précis",
   "d6680863aecd5aad": "Bon équilibre entre précision et vitesse pour les langues sélectionnées, d’après les benchmarks de référence de Handy.",
@@ -20559,26 +21376,6 @@
   "a7e74fc6f2e96237": "Affiche les mots dans votre brouillon pendant que vous parlez, avant la fin de l’enregistrement.",
   "0e49a875f4e8853c": "Traduire",
   "e8ec4ed1bb30bb41": "Peut écrire du texte anglais à partir d’une parole dans une autre langue. Activez Traduire en anglais pour l’utiliser.",
-  "d7a188a723ac7d5a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " langue"],
-        "other": [["count"], " langues"]
-      }
-    ]
-  ],
-  "382b5d1725db7488": ["Progression du téléchargement de ", ["name"]],
-  "43585b71a2f6edd2": "Vérification du téléchargement…",
-  "f3df412f1662e110": [["percent"], " % téléchargé"],
-  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
-  "0387aace40c65bee": [
-    "Cesser d’utiliser votre fichier ",
-    ["name"],
-    " ; le fichier reste sur le disque"
-  ],
-  "d810ec7c6078968a": ["Supprimer ", ["name"]],
   "07eef13e9bd59a25": "Ajoutez des mots, séparés par des virgules",
   "79bd76f73cb78738": ["Ajouter un mot ou une expression au ", ["label"]],
   "77c7740b0f77268b": ["Alias de ", ["term"]],
@@ -20614,21 +21411,14 @@
   "41672160686ac197": "Décharger le modèle",
   "df473787d3255703": "Libère la mémoire du modèle dans l’environnement après une période d’inactivité.",
   "8b1eae2b2d097c84": "Impossible de changer le moment où le modèle est déchargé",
-  "4c322a734555389a": "Le plus petit",
   "7093490e3e3d7f13": "Le plus précis",
   "b0666712d61dddd1": "Le plus rapide",
-  "4d8e39af5dac3ee2": "Toutes les langues",
   "49948e775d2c43a0": ["Cet environnement ne peut pas transcrire l’audio : ", ["reason"], "."],
   "5dfc522fe7e3f728": [
     "Les notes et les secondes par tranche de 30 s se basent sur le ",
     ["tier"],
     " de référence de Handy, pas sur votre matériel. Sélectionnez des langues pour obtenir des recommandations équilibrées."
   ],
-  "09239b357ef4f844": ["Filtrer par langue : ", ["languagesLabel"]],
-  "8718916fbebbc891": "Rechercher une langue",
-  "77dce8bc4cb85009": "Parcourir les modèles par langue",
-  "ef01f3dbff322a51": ["Trier et filtrer les modèles : ", ["sort"], ", téléchargés uniquement"],
-  "4b3d0128311d3d2f": ["Trier et filtrer les modèles : ", ["sort"]],
   "23604cafef636979": ["Le plus précis en ", ["language"]],
   "fe315230bfb476ef": "Modèles de transcription",
   "75aebd806f505fd2": "Impossible de télécharger le modèle",
@@ -20636,8 +21426,6 @@
   "d3d4ee48c1a1c271": "Impossible d’annuler le téléchargement",
   "61dcc4eb4e4ea337": "Impossible de supprimer le modèle",
   "fcd0d677469f083a": "Impossible d’utiliser un modèle depuis ce chemin",
-  "f604a0ac7b8d5637": "Chemin d’un fichier ou dossier de modèle déjà présent dans cet environnement",
-  "18cdcfdb859e8bde": "Déjà téléchargé ailleurs ? Collez le chemin du fichier ou du dossier du modèle",
   "798b900ac3d8496c": "En attente de la connexion de l’environnement",
   "87f5a4a50c13781c": "Transcription de test",
   "8315d9aff8b15b04": "Aucune parole reconnue. Réessayez.",
@@ -20655,8 +21443,8 @@
     " ne peut pas transcrire l’audio localement. Choisissez une autre destination."
   ],
   "74f386d545336418": "Où votre parole est convertie en texte.",
-  "2852779774344558": "Environnement choisi (indisponible)",
-  "53e6bb4bce806746": "environnement indisponible",
+  "466fedece1f482ae": "Modèle",
+  "b04d07a7e53f477b": "Le modèle OpenRouter qui transcrit votre dictée.",
   "5e9c9a38a3605adb": "Vérification des langues prises en charge par le modèle…",
   "93fbea9e08d34925": "Automatique utilise la langue de votre Mac. Une langue est téléchargée à sa première utilisation.",
   "366c2e196d62d437": "Le fournisseur détecte automatiquement votre langue.",
@@ -20685,37 +21473,13 @@
   "c0669001abafbec7": "Instructions de nettoyage personnalisées",
   "aee29150e98ad30c": "Formule de correction",
   "a828c1aab4c856c6": "La phrase que vous dites pour corriger une erreur, comme « annule ça ».",
-  "41713934f94f2521": [
-    "Utilise votre fichier dans ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "bff944189ba9c100": "Télécharger",
-  "b3976c9787134fd1": "Sélectionné",
-  "f4c5cba0cd5dbb68": "Utiliser le modèle",
   "38b344bfa7d50343": "Alias",
-  "c893707203cb6aee": "Connectez d’abord un environnement.",
   "adbdddea9a7ee3ec": "Décharger maintenant",
   "a4f43ec3d6dbdef6": "Auto",
-  "dc4980666a27677e": "Toutes les langues",
-  "111dbc8f88feacff": "Aucune langue ne correspond.",
-  "003aa9115365f752": "Trier par",
-  "736406a96ddadcd8": "Téléchargés uniquement",
-  "0b5ab0399461fdbd": "Utiliser l’existant",
   "790951b4fc82052f": "Tester le modèle",
   "a3eda37e8d337ebb": "Dites une phrase. Le nettoyage est ignoré, vous voyez donc exactement ce que le modèle a entendu.",
   "c613b9c5d54f3c91": "Actualiser les microphones",
   "1119a2b45988a069": "Sur ce Mac",
-  "23196cabaa71f1da": "Dans un environnement",
-  "0380a55af2abd035": [
-    "Cloud via ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "625f25278bc683ba": "Environnement choisi (indisponible)",
   "e69e34d4f44d4136": "Intégrées",
   "cddc988a3dec56bf": "Utilise le dernier commit de la branche distante suivie par la branche de base, même si son nom diffère. Sinon, utilise la branche du même nom sur origin. Utilise votre branche locale si cette branche distante n’existe pas.",
@@ -20723,6 +21487,7 @@
   "d013fecdabd3c75f": "Faire partir les nouveaux worktrees du distant par défaut",
   "f679a90b37c71003": "Création",
   "c7dc5fc7033b8b8f": "Branches",
+  "fe6ac6d9b63bca29": "Doubao CLI for your Lark calendar, tasks and docs",
   "91cc78b8513ee55c": [["domains"], " et ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [
@@ -20832,6 +21597,10 @@
   "422484200eafc3e7": "Trop ancienne",
   "f7dd19c838cedc00": "Fenêtre ouverte",
   "501f7cad16bb6365": "Exécutée",
+  "91c0fe1419e4a850": "dans moins d’une minute",
+  "7137f6f0bd5b92f5": ["dans ", ["minutes"], " min"],
+  "6a7f69bef2f46ade": ["dans ", ["hours"], " h"],
+  "1f2255cd761b5a11": ["dans ", ["days"], " j"],
   "78f1a93496fc08c7": "Ce paramètre s’applique à tout l’environnement et ne peut pas être remplacé par un projet.",
   "2cd5344147152fed": "Connectez les checkouts sélectionnés, ou mettez à jour leurs environnements, pour enregistrer un remplacement pour le projet.",
   "7adfab5b775b2fbe": ["Connectez ", ["environment"], " pour enregistrer ce paramètre."],
@@ -20898,6 +21667,14 @@
   "8892e553d5365d77": "Thèmes",
   "3dd10a16cd11acfb": "apparence couleurs palette personnalisée importer",
   "72710f5a2462e0da": "couleurs bordures interface",
+  "6bc32cde321c1bad": "Splash screen",
+  "512e65be5f50d930": "startup loading image gif mascot",
+  "cd9d4ce093cbf197": "Mascot position",
+  "f28be24a590191ba": "sidebar avatar top left corner",
+  "b4a2d8cbe1805c71": "hud notch waiting approval progress usage",
+  "5729caff37bd92d5": "hud notch screen sharing meeting privacy",
+  "94095876af9b5c96": "Strip avatar",
+  "a363bbf308d7495f": "hud notch mascot image crop square circle",
   "b6ed2aab885b4c44": "transparent transparence opaque menus boîtes de dialogue zone de saisie",
   "621bd3cfb98d4ac9": "rouge vert bleu orange ajouts suppressions modifications compteurs palette daltonien",
   "a85e5014889a9732": "large pleine largeur colonne mise en page messages zone de saisie écran",
@@ -20930,12 +21707,24 @@
   "5100b41c18d510a4": "bêta associer une autre machine vps pair agents y travaillent déléguer",
   "250a9fc4b7e8bbda": "bêta workflow exécutions durables automatisation étapes planification webhook dossier",
   "ad9c3407cab83d7a": "workflow historique rétention supprimer anciennes exécutions ignorées webhook history retention skipped runs",
+  "3d5075803802520d": "project memory pitfall memory workflow tidy model agent",
+  "d661942931dd9608": "bêta corrections habitudes préférences retenir injecter catégorie catégories non classées",
+  "eee0aac58f0a6e76": "à propos de moi profil préférences habitudes ranger historique",
+  "41c78e5f7adb11e2": "Mémoire de projet",
+  "567412b8bc567041": "état actuel décisions spécifications tâches archive ranger fichiers",
+  "19db625d50c456d7": "Modèle de mémoire personnelle",
+  "77615c22d37b1ac1": "api modèle générateur de texte ranger mémoire personnelle",
+  "39052de346a21d34": "Ranger chaque jour",
+  "debee3a663e01b1c": "mémoire personnelle planification quotidienne ranger",
+  "1f7022b092da8428": "Confirmer les modifications de mémoire",
+  "55d99e5a1200cbf2": "mémoire personnelle brouillon approuver confirmer",
   "7e4e0b984dd8e00d": "bêta tab autocomplétion prédire prochain message claude codex texte fantôme",
   "68cb5aca87d53d1d": "bêta mcp serveur passerelle gateway connexion oauth jeton claude codex connecteur proxy",
   "6c09c8eca7fa5da8": "Hôtes d’appareils Simlock (alpha)",
   "f64cfb78d6194173": "bêta alpha simlock callstack simulateur émulateur ios android pool bail passerelle",
   "53893f6abff70b43": "bêta rapide worktree extraction clone apfs copie sur écriture cache macos vitesse",
   "7980d0b2268783f3": "envoyer microphone audio dictée destination parole voix stt transcription environnement machine consentement confidentialité cloud OpenAI Grok OpenRouter",
+  "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "micro entrée audio appareil ordre priorité préféré",
   "a2fbf8687257120c": "parole voix clavier raccourci maintenir basculer auto",
   "4313846f0ecda368": "parole voix traduire anglais détection auto",
@@ -20983,6 +21772,10 @@
   "67470327cb21eb7f": "nouveaux worktrees démarrer remote origin dernière branche récupérée locale",
   "00c6864b8b2efc98": "Dossier de départ d’Ajouter un projet",
   "c7b97f0636ba5228": "répertoire de base dossier navigateur chemin home",
+  "00c1a8af90657bb5": "proxy pac clash vpn tun outbound direct system openai api region country",
+  "5e55aa928b3f9183": "custom http proxy url host port",
+  "8f8fe1d9b58e94fe": "claude region country china hong kong ban account guard check ip vpn dns",
+  "f84a2c214aa631b2": "claude region country code allow list",
   "3328b44c964ef58d": "ghq clone destination hôte propriétaire dépôt racine disposition",
   "346ee1f3b271675a": "demander avant fil section épinglée",
   "0c4d2d7a98d21e38": "demander avant fil second clic action en ligne",
@@ -21016,6 +21809,8 @@
   "5adabd515ad931c3": "sources d’utilisation CLIProxyAPI proxy CLI hub quota abonnement limites clé de gestion ajouter supprimer",
   "9064800223f7e641": "Générateurs de texte",
   "4789486105d5b4aa": "modèle api clé d’api openai openrouter anthropic ollama lm studio point de terminaison personnalisé url de base titres de fils messages de commit",
+  "07bef364460f3a61": "Judge model",
+  "c575369754f7f5e9": "pitfall memory systemone drex openai compatible pick select relevance",
   "ba742ef27be1950e": "Intervalle de vérification de l’état",
   "17705d2a5c2f4986": "actualiser disponibilité versions état d’authentification modèles sondes en arrière-plan secondes désactivé",
   "d0a704131bf21945": "outils tools mcp serveur ajouter modifier retirer connexion déconnexion oauth passerelle connecteur jeton révoquer",
@@ -21144,6 +21939,10 @@
   "5d79960ab601b701": "Choisir un raccourci",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
+  "b89d94a7a47876dd": "VibeBoss home",
+  "24ae6c8911c03ca1": "Roles & rules",
+  "632447155a5f4d07": "Skills, MCP & plugins",
+  "fbbb8c3a5baf67b1": "Knowledge",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21173,7 +21972,6 @@
   "363c45212a7c270b": [["count"], " machines sont surchargées"],
   "a5f1381358ff85c4": "Mémoire insuffisante",
   "17cd422cc04c96ad": [["name"], " manque de mémoire"],
-  "73c1c19ec2b2398d": "Espace disque presque plein",
   "ac73cf5a2fe2e009": [["name"], " n’a presque plus d’espace disque"],
   "d931ea4a823c5243": "Machine surchargée",
   "20de429f218cecde": [["name"], " est surchargé"],
@@ -21241,6 +22039,7 @@
   "4e36ecfa529e06a6": "Approbation",
   "853f8ef3cf7eddc8": "Réponse",
   "6a2627f2d443b9d1": "Demande",
+  "e1ac91925ddaaa5f": "To confirm",
   "4e2cda7e59c8b279": "Limité",
   "f2c2d92538d121a6": "Échec",
   "615d2fdc0a93bb24": "Réveillé",
@@ -21474,6 +22273,25 @@
   "3d9a2f6b9c114039": "Fournisseurs",
   "f4baf8deafbb227d": "Ignorés",
   "f938bb483eb3d189": "redémarre en dernier",
+  "40bf829b6cf066c2": "Split by project",
+  "75caf74f220a8d5c": "Pick a project",
+  "8cf42ef95d7d5615": "New section",
+  "064031158ffb297d": "Section name",
+  "2e30dcfbf9b0cb1d": ["Unpin section ", ["name"]],
+  "3fd6c10c6b95f4f1": ["Pin section ", ["name"]],
+  "08e5ba48f93f41bf": "Unpin section",
+  "737c64f18dfa46e2": "Pin section to the top",
+  "fbe840d173ea2015": ["Remove section ", ["name"]],
+  "3a16e63273d7d383": "Projects",
+  "7de6cc7b1fe0d9e6": "Threads",
+  "b27feb7a7c9b35e5": [
+    "Remove ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "; its threads go back to Active"
+  ],
   "c7a96a282279387e": "mettez à jour VibeBoss sur cette machine",
   "4a537961b4c9ed6d": "non connecté",
   "b65827a0bb2842d9": "nécessite une mise à jour manuelle",
@@ -21962,6 +22780,7 @@
   "6753deea17e91bf5": "Utilisation partagée ChatGPT",
   "b3481abb98960bd9": "Totaux",
   "8a86175b5560c0b4": "Répartition",
+  "8257030da7a4ad4e": "Modèle",
   "f144193ca84271f5": "Coût",
   "fc41173bcd7495a4": "Part",
   "b4ae29a86f8a6ade": "Tokens",
@@ -22048,1377 +22867,9 @@
   "31d67745f32ff01e": "7 jours",
   "034099202926ab1d": "30 jours",
   "c641e18bae73f231": "90 jours",
-  "ce090394867122c2": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
-  "b2b0196ed100a298": "Modifications non enregistrées",
-  "e2c568e32501dd8e": "Enregistré et en service",
-  "b02e4541d711fc02": "Le fichier sur le disque ne se charge pas. La dernière version valide continue de s’exécuter.",
-  "9bede76932d0f612": "Enregistré, mais il ne s’exécute pas encore.",
-  "a452844ccad82afd": "Non enregistré. Rien n’a changé sur le serveur.",
-  "aa9de22e6979bf06": "Impossible d’enregistrer",
-  "eb70fb86f07d8766": [["name"], " n’est pas connecté"],
-  "afa988b92bfd930b": "Ses workflows réapparaissent quand il se reconnecte. Choisis un autre environnement pour voir ses exécutions.",
-  "a35e203303a6dbf6": "Impossible de lire les fichiers de workflow",
-  "d06916c7f844b313": [
-    "Supprimer ",
-    ["file"],
-    " ? Les workflows qu’il définit ne pourront plus être démarrés."
-  ],
-  "a2ffa16af33852b3": [
-    ["name"],
-    " n’est pas connecté. Ce que vous écrivez ici est conservé et pourra être enregistré dès son retour."
-  ],
-  "b84ceb271c31d4d2": "Supprimé, mais ce qui s’exécute n’a pas encore suivi.",
-  "26fbf055c91139cc": "Non supprimé. Rien n’a changé sur le serveur.",
-  "975bae8637348e11": "Ces fichiers ne sont pas cohérents entre eux. Ce qui s’exécutait avant continue de s’exécuter.",
-  "f1b07f6969cbae2f": "Nom du fichier",
-  "3a7cb50c01031bdc": "Ne définit aucun workflow",
-  "40fb3e84f3a54aca": [
-    "Ligne ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " :"
-  ],
-  "d94eb9ab3201b641": "Supprimer",
-  "84c900d1ae72adc6": "Enregistrer",
-  "5912d817be03247a": "Le fichier a changé sur le disque pendant votre modification. L’enregistrement remplace ce changement.",
-  "0b1e6f5608826387": "Charger le fichier et abandonner mes modifications",
-  "f47b4c06aeb77c1c": "Chargement des fichiers de workflow…",
-  "c7e4523200298174": [
-    "Chaque fichier de",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "définit des workflows. Toute modification est prise en compte sans redémarrage."
-  ],
-  "0c165251a06f10f1": "Nouveau fichier",
-  "8e97cf734b4463e7": "Créer",
-  "2ec0d5108fd6cebe": "Aucun workflow pour l’instant. Créez le premier fichier ici ou demandez à un agent d’en écrire un dans ce dossier.",
-  "5601350626e8cfe9": "Ne se charge pas",
-  "4ac409f8bf70ce6e": "Autres",
-  "7d6347e616f3d1dd": "Impossible de charger les exécutions de workflow",
-  "e9afc8b777d5ad22": "Cette exécution n’est pas ici",
-  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
-  "c39d3d15fe08b066": "Cette exécution ne le mentionne plus.",
-  "fe37795066feca8e": "Aucune exécution de workflow pour l’instant",
-  "7f9ba1635ae9dda1": "Exécutions de workflow",
-  "7782481f5c90d8ae": "Questions en attente de votre réponse",
-  "929542200fbf35bf": "Filtrer",
-  "6ab17ee6d574224b": "Filtrer les exécutions",
-  "d3f471b112c784d1": "Filtrer les questions",
-  "7a14fd27fb7d2023": "Workflow",
-  "1f234f546c8cb9d5": "Tous les workflows",
-  "1678039af0cea7ea": "Type de question",
-  "543a3951db444a35": "Tous les types",
-  "a38e1ea592180dcf": "Ordre",
-  "ac0aa5d12ede894b": "Chargement des exécutions de workflows",
-  "cbffef669b8d6c8f": "Pas encore exécuté.",
-  "3c5913885f50099a": "Aucune exécution ne correspond au filtre.",
-  "faddd2cd3785f761": "Rien n’attend votre réponse.",
-  "42db5ac20ca78625": "Aucune question ne correspond au filtre.",
-  "9df234c85ea4dd13": "Exécutions",
-  "cf89c8609f7d9be1": "Questions",
-  "ddb4eff81475fcdd": "Fermée ailleurs",
-  "53df0600313b6fc3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " exécution"],
-        "many": [["count"], " exécutions"],
-        "other": [["count"], " exécutions"]
-      }
-    ]
-  ],
-  "6e273cbecdaed47a": [["count"], " en attente de votre réponse"],
-  "eea200a1bede92b3": [["count"], " en attente"],
-  "417e75621733422e": [["count"], " répondues"],
-  "63b544ca065ab8d5": "Masquer les éléments ignorés",
-  "8ee0c7ef7b01eb58": ["Afficher ", ["count"], " ignorés"],
-  "db71c0643c33a4eb": "L'exécution sélectionnée",
-  "1a0156884c000be7": "La question sélectionnée",
-  "e9a2106deb26d981": "Retour à la liste",
-  "60fbd9ca94b40a70": ["Raison pour ", ["title"]],
-  "f12c220132c148da": "Motif (r). Joint à la réponse que vous choisissez.",
-  "df319c2f329d9589": "L'exécution",
-  "e9fa2a9e07bc739a": "Ouvrir sur sa propre page",
-  "43940245d18474c4": "Ouvrir sur le web",
-  "5b2d286c615193ef": "Élément lié",
-  "3b1102df77761fb7": "Rien ici n'attend votre réponse.",
-  "6abe01667275d0ab": "File d'attente vide.",
-  "98c3e3f0f7430d74": [["count"], " répondues dans cette session. "],
-  "032890dd9de2a6a3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " autre attend hors de ce filtre."],
-        "many": [["count"], " autres attendent hors de ce filtre."],
-        "other": [["count"], " autres attendent hors de ce filtre."]
-      }
-    ]
-  ],
-  "ca238566fb4e2e4a": "Raccourcis clavier",
-  "cae5c3205c01d062": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": "Un fichier de workflow présente un problème."
-    },
-    " ",
-    "La dernière version valide continue de s’exécuter."
-  ],
-  "ed8ce6ebc73dc12d": "Ouvrir le fichier",
-  "145e1f7503ba3b2c": [
-    "Cet environnement n’a aucune exécution avec ce lien.",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "Retour aux exécutions"
-    }
-  ],
-  "7934a79b6cf5cf3e": "Retour à la liste",
-  "783e616cb0476c17": [
-    "Un workflow réunit agents, code, planifications et questions qui vous sont posées en une seule exécution qui survit aux redémarrages. Écrivez-en un dans",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "Définitions"
-    },
-    ", ou demandez-le à un agent.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Lire le guide"
-    }
-  ],
-  "4af0894e3bf41cce": "Chargement de l'exécution…",
-  "5d8d278ff828102d": "Tous les workflows",
-  "3b0f1659172107e4": "Tous les types",
-  "33f61ceb98a7f91d": "Plus anciennes d’abord",
-  "fafb84c35e1cd95d": "Plus récentes d’abord",
-  "5609160185fd6322": [
-    "posée",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "c98009be9a273b31": "Ouvrir l’exécution",
-  "92b3fd4692be3196": "Cette question a été fermée ailleurs ; impossible d'y répondre ici. Appuyez sur J pour passer à la suivante.",
-  "4533c2667c3e567d": [
-    "Répondu : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". L'exécution continue sans vous."
-  ],
-  "77073122a060f708": [
-    "Envoi de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "…"
-  ],
-  "04d149d37bd64a45": [
-    "Non répondu : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Rien n'a changé ; réessayez."
-  ],
-  "0dba2de5d251a13e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " nécessite un motif. Saisissez-le, puis appuyez sur"
-  ],
-  "6e6338dff630da85": [
-    "Répondre ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ? Appuyez sur"
-  ],
-  "5dcc608130058a91": "Vous pouvez lire cette question, mais pas y répondre ici.",
-  "5a67b54b4d3b5e88": "Choisissez avec un chiffre puis confirmez avec Entrée, ou cliquez sur un choix.",
-  "2c88228dcf68136f": "Cliquez sur un choix, ou appuyez sur Esc et choisissez avec un chiffre.",
-  "a0853e7a9b995cd3": "Retour à la décision",
-  "1513a15edb785f58": "Retour à l'exécution",
-  "a9daa49a2cea608e": "Retour à la question",
-  "b46c8cabe10d10dc": "Ce qu'a fait l'exécution",
-  "6bc7d41e095831d3": "Tout afficher",
-  "fab2b840662befd1": "retour à la décision",
-  "10adc9b6e0f77f91": "retour à l'exécution",
-  "63b70a451c08e1aa": "retour à la liste",
-  "0bfd940ca0057c26": "défiler",
-  "4150fabf1c2ab1e0": "ses commandes",
-  "80c048a9aa342fd6": "déplacer",
-  "ad54b42fb39e5444": "passer d'une commande à l'autre",
-  "88e1a60a5763ae49": "appuyer",
-  "6ae2c21c8ce9a9be": "choisir une option",
-  "ed21071d64e5b294": "confirmer",
-  "de36e8073b449873": "annuler",
-  "de83551dc1d3e27f": "ouvrir l'élément lié",
-  "0f2d3267c005ee86": "motif",
-  "e5f0a740f34abf81": "ouvrir l'exécution",
-  "b64bad46b0393fcc": "lire l'exécution",
-  "8779da9f65deb1b4": "filtrer",
-  "115c69de3202f664": "Ouvrir",
-  "a7cada74ffde72c4": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "1er essai",
-        "=2": "2e essai",
-        "=3": "3e essai",
-        "other": [["count"], "e essai"]
-      }
-    ]
-  ],
-  "2d6ab186583e49a7": "en attente, le prochain",
-  "3b6b67cac10b6869": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["en attente, ", ["count"], " devant"],
-        "other": ["en attente, ", ["count"], " devant"]
-      }
-    ]
-  ],
-  "c28f63d5f6bd956f": "Impossible de reprendre l’exécution",
-  "9f08e4bc38784043": [
-    "Annuler ",
-    ["title"],
-    " ? Ses agents s’arrêtent et l’exécution ne pourra pas être reprise."
-  ],
-  "74f297a7ce3240b7": "Impossible d’annuler l’exécution",
-  "99703b94c6899d04": "Terminée",
-  "68bbd009a6d1b2d9": "Arrêtée",
-  "e7306bac986e531e": "Ignorée",
-  "381cb077d77f652c": "Annulée",
-  "44d2da5f43eb82da": "Retour à la liste des exécutions",
-  "653d4c0672c71cf7": "Annuler l’exécution",
-  "d7d74ac6a9f96f6a": "Arrêter",
-  "3ef72248aecef948": ["a duré ", ["duration"]],
-  "4de86ef104523c56": [["duration"], " jusqu’ici"],
-  "21e5f768537773a1": "Ce que l’exécution a touché",
-  "16001dc86b606203": "Ce qui s’est passé",
-  "7ac83c5d3de4625e": [["names"], " et ", ["count"], " de plus"],
-  "2b2b26d531b9208f": [["count"], " en parallèle"],
-  "fcec2af28d2309e2": [["count"], " en cours"],
-  "d705a8ecb8581a52": "Vous pose une question",
-  "59242bf7656eda70": "En pause",
-  "8abb35a2b7c99f0a": "Étapes jusqu’ici",
-  "06e22c4e59d9e3e0": "attend ton approbation",
-  "f96ef44f51316f7c": "démarre",
-  "f93922a9de93c2fb": "en cours",
-  "27476552e042a3c1": ["réveil dans ", ["duration"]],
-  "02a653303ed085cc": "réveil imminent",
-  "5b5e1f0f58bc6344": "en cours",
-  "67a9703a0adc15f2": ["Vous avez répondu ", ["choice"]],
-  "a10e5816028d73f9": [["who"], " a répondu ", ["choice"]],
-  "5d909061745095f6": "personne n’a répondu",
-  "db1c267a8ced14b6": ["retirée par ", ["by"]],
-  "8035e62c81c88803": "Étapes rapides",
-  "cd29db2808e23bcb": ["Retirée par ", ["by"], "."],
-  "f6f26af74f5e9ec3": ["Retirée par ", ["by"], " : ", ["reason"]],
-  "61fd58806359dfce": "retirée",
-  "942e2a0941c2d777": "en veille",
-  "3d1a88af11cc773c": "a attendu",
-  "fd9f4d3d3f64f954": "en attente",
-  "eb26df2cde78651e": ["en cours depuis ", ["duration"]],
-  "5cf1711f75abaf49": "Suivre en direct",
-  "2a1ec0dca9cd50a0": "Transcription",
-  "5c79467a48def53e": "ne peut pas continuer tant que sa version du workflow n’est pas de nouveau enregistrée",
-  "44a664599c204f5c": "attend que vous la repreniez",
-  "47618e124a8c9437": ["réessaie d’elle-même dans ", ["duration"]],
-  "394a8e237a31f40e": "va réessayer d’elle-même",
-  "00bca85ab38e38e2": "Raison de la pause",
-  "8c4411e98c9b2ba2": ["En pause à ", ["step"]],
-  "cd3a5d96dda4cc72": "Impossible de répondre à la question",
-  "b309ef79a47395cb": "Pourquoi, en une phrase. Elle accompagne la réponse que vous choisissez.",
-  "004c41aff9c97873": "Exécutions",
-  "2996e0b92cb5a68f": [
-    "Fait partie de ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6cab24f51bed3e5d": [
-    "démarrée",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "8bffb377e2a6a7de": "sa version n’est plus enregistrée",
-  "f92d9132f7b85d1a": "Chargement des étapes…",
-  "6ebc59f64c761a49": "Rien pour l’instant.",
-  "e3ae04e712a854da": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " a répondu",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    "."
-  ],
-  "594d9397399d80fc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " a répondu",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ": ",
-    {
-      "i": 4,
-      "v": "v"
-    }
-  ],
-  "eeabeaa8b868d168": [
-    "Vous avez répondu",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    "."
-  ],
-  "74a3b24efdb1d2f9": [
-    "Vous avez répondu",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " : ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "182751b6ee839a4a": [
-    "répondue",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "1c8fbdd3d75ac3ae": [
-    "Fil sur ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "3d9761e81798fcd8": "Reprendre",
-  "8cebd63fc4c967d5": "Seule l’étape en échec est relancée ; ce qui s’est terminé avant est conservé.",
-  "bc1e0a2a0f1e9552": "Vous attendent",
-  "baafd874834e2074": "Aller à la décision",
-  "5ff658b6115e1070": [
-    "question posée",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    "· l’exécution vous attend"
-  ],
-  "02dfe6c63fd0b8a1": "Ajouter une raison",
-  "19abd94828a3bdbc": "Demander d’abord à l’agent",
-  "15cf3d003cde7ed7": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " nécessite une raison."
-  ],
-  "5b89593fcd070edf": "peut-être bloquée",
-  "16f1a3f1b6ae2035": "Ce fil n’existe plus.",
-  "4963c6955bddfb92": "Chargement du fil…",
-  "11dd359b78813cb2": "Fil d’Ariane des workflows",
-  "6dee991a67aeabcf": "Environnement",
-  "1cc2901cea59419c": "Affichage des workflows",
-  "5a91caa9e89d9378": "Définitions",
-  "97c2f81dfd3f97c7": "Les workflows sont désactivés",
-  "6b3d4937bd201f1a": "Aucun environnement connecté",
-  "1f4cbbe2dbf718ea": "Connectez un environnement pour voir ses exécutions de workflow.",
-  "2d6107cb78382d08": "Workflows",
-  "16f7df687349b399": "Définitions",
-  "bf25ea7a59cfa33d": "Vous attendent",
-  "ff20ebd6cbe36638": "Toutes les exécutions",
-  "f0a212aadfe1257b": "Chargement de l’éditeur…",
-  "2400254d362de84d": "Chargement des exécutions de workflow…",
-  "20f194e003885e95": [
-    "Activez-les pour ce serveur dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Paramètres → Labs"
-    },
-    "."
-  ],
-  "7196a691b6f6f9c1": [
-    "La requête vers l’environnement principal a échoué pendant ",
-    ["operation"],
-    " (HTTP ",
-    ["status"],
-    ")."
-  ],
-  "080ef65b235039f8": "Jeton d’appairage non valide. Vérifiez le jeton et réessayez.",
-  "eeb1387135b7fac1": "Délai dépassé en attendant la session authentifiée après l’amorçage.",
-  "aee0d3fc14ca731a": "Saisissez un jeton d’appairage pour continuer.",
-  "819c3ca502415a0b": "L’environnement local est désactivé.",
-  "79183ccad52902e4": "Saisie du terminal",
-  "44d5235a44eca3e1": "Historique du terminal",
-  "b10c32722fb81062": ["Diapositive ", ["number"]],
-  "d27c0abf15356201": "Ce navigateur ne peut pas afficher les diapositives.",
-  "687612b219717474": "Aperçu limité aux présentations de 1 à 500 diapositives.",
-  "4a1d5f1d22d4ecb4": "Notes de l’orateur",
-  "0e8e6c1fcc13f183": "Cette diapositive n’a pas pu être affichée.",
-  "b8699141a765d996": "Diapositive masquée",
-  "cc8f5047ecbc7757": "Ce classeur n’a aucune feuille visible.",
-  "e89641b1ab544173": "Cette feuille n’a pas pu être ouverte.",
-  "8884cc0b9558c120": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " feuille"],
-        "other": [["count"], " feuilles"]
-      }
-    ]
-  ],
-  "b59e148b58063f63": "Ces cellules n’ont pas pu être affichées. Essayez de faire défiler vers une autre zone.",
-  "47c6aaf52712cbf0": "Ces cellules n’ont pas pu être affichées.",
-  "949398bd7daa657e": "Redimensionnement de l’aperçu...",
-  "77221593aa145243": "Cette ligne ou colonne n’a pas pu être redimensionnée.",
-  "7287d28a4bf28db4": "Sélectionnez moins de 200 000 cellules à copier.",
-  "ba2789c7eafe61e9": "Les cellules sélectionnées n’ont pas pu être copiées.",
-  "8a87fc86137536a5": "Feuilles",
-  "397d7cee615a9376": [["count"], "+ pages"],
-  "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
-  "54be3592ceac7c09": [
-    [
-      "total",
-      "plural",
-      {
-        "one": ["code supprimé, ", ["shown"], " ligne de diff affichée sur ", ["total"]],
-        "other": ["code supprimé, ", ["shown"], " lignes de diff affichées sur ", ["total"]]
-      }
-    ]
-  ],
-  "e76447cde59a33dc": [
-    [
-      "total",
-      "plural",
-      {
-        "one": [["shown"], " ligne de diff affichée sur ", ["total"]],
-        "other": [["shown"], " lignes de diff affichées sur ", ["total"]]
-      }
-    ]
-  ],
-  "096b3d102dab8453": ["Ouvrir ", ["path"], " dans Code"],
-  "c6f1cf8fa65bd731": "Interrogez l’agent sur ces lignes…",
-  "b49050ab2461b353": "Demander à l’agent",
-  "8808ccb28390d7b6": [
-    "Chargement de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "..."
-  ],
-  "c975133c24d68bb3": [
-    "Les lignes ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "-",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " de",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ne sont pas dans le diff chargé."
-  ],
-  "400e883fd0e1a9b6": "Ouvrir dans Code",
-  "67d8d81163c601bc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " note"],
-        "other": [["count"], " notes"]
-      }
-    ]
-  ],
-  "00e01016036ec853": "Notes sur cette étape",
-  "21f01eabc7b5096e": "Visite de revue",
-  "16d94435a8c5fa70": [
-    [
-      "total",
-      "plural",
-      {
-        "one": [["reviewed"], " lu sur ", ["total"]],
-        "other": [["reviewed"], " lus sur ", ["total"]]
-      }
-    ]
-  ],
-  "a4d53f024fc1fa78": ["Étape ", ["number"], ", lue"],
-  "3c1b7cb5b0ae0669": "À regarder de près",
-  "b4c1ea2f33787ddd": "Un compromis à évaluer",
-  "77e43456845c79a6": "Un contrat à vérifier",
-  "3e2bfa1bf4ad5551": "Une décision produit",
-  "639eca5ec1a73f26": "Un risque à juger",
-  "391039d1a7a1a337": "Une décision d’accessibilité",
-  "4b13408f82da728d": "Étape précédente",
-  "8c1c30d4693ca746": "Étape suivante",
-  "e939b82d11ab1f54": "Aussi dans cette étape",
-  "9dcb18a39ba4ef62": "Fichiers de cette étape",
-  "82e38af285845cd4": "Chargement du diff...",
-  "834913554fc51dd1": "Ce fichier n’est pas dans le diff chargé.",
-  "272aeef8deaa6a25": "Demander à un agent : ",
-  "d288c7daac339ced": [
-    "Étape ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " sur ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
-  "8a79c29136eccfc5": "Questions à se poser",
-  "ece7c08d198323df": "Poser une question sur cette étape",
-  "ebca1b949acd0b6f": [
-    "Suivante : ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "dc51df37e4ab575c": "Terminer la revue",
-  "ecf7a70f99c95a3a": [
-    "Le diff n’a pas pu être chargé, des extraits manquent donc : ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b30e4bab74bac872": "Cette modification n’a aucun fichier à parcourir.",
-  "8a7fde7c3ead39fc": "Guide de revue prêt",
-  "6d7f7e9d1c304fbf": "Échec du guide de revue",
-  "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
-  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
-  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
-  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
-  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
-  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
-  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
-  "54466884913fc9fd": "Le refus de la machine a expiré.",
-  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
-  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
-  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
-  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
-  "a91876ba6f77c9da": "Impossible de refuser la machine.",
-  "9d4f6d521e23b390": "Impossible de refuser la machine :",
-  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
-  "f86e7e678621647e": "Impossible d'ajouter la machine",
-  "8b883c038d6b98a6": "Impossible de refuser la machine",
-  "d87189f4efe88d9a": "Réessayez dans un instant.",
-  "cd54512f1e4f9f95": "Machines en attente d'ajout",
-  "d0f0ffdbc8828415": [
-    "Indiqué : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", VibeBoss ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Vu depuis ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Demandé ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "Refuser",
-  "826346d0d6895dd7": "Ajouter la machine",
-  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
-  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
-  "90dc1a10c5f91071": ["Impossible de lister les cibles épinglées : ", ["cause"]],
-  "a76c815f75905b7c": ["Impossible d’épingler ou de désépingler la connexion : ", ["cause"]],
-  "2738331b829934c0": "Impossible d’épingler l’environnement",
-  "97f8c83ea826b655": "Impossible de désépingler l’environnement",
-  "fd9d8d170c75cbb5": "Échec de l’épinglage de l’environnement.",
-  "4836930a469c8a9c": "Échec du désépinglage de l’environnement.",
-  "70cf445fcddd0a13": "Désépingler",
-  "a0264063c718257f": "Épingler",
-  "3f48a92617b7e6ce": "Épinglés",
-  "f505b62311ba6476": "Autres environnements",
-  "36fe056f9e13d36f": ["Désépingler ", ["label"]],
-  "b71568956ab7ff02": ["Épingler ", ["label"]],
-  "34bb5bc6948a02bf": [
-    "Impossible de charger l’activité de la ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "demande de modification",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ]
-  ],
-  "6e3c8364346c2462": ["Espace disque presque plein · ", ["free"], " libres"],
-  "dc7dde9e5aa8c55e": "Les agents échouent une fois le disque plein. Libérez de l’espace ou supprimez les worktrees inutilisés.",
-  "58a95270c996a4c9": ["Espace disque faible · ", ["free"], " libres"],
-  "db135655b9ec1f23": [["percent"], " % utilisé · 1 disque · ", ["name"]],
-  "378baf0052fef265": [
-    ["free"],
-    " libres sur ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " disque"],
-        "other": [["count"], " disques"]
-      }
-    ]
-  ],
-  "0ac46648469c172c": [["used"], " / ", ["total"], " utilisés (", ["percent"], "%)"],
-  "dad537d19fd2b20d": [["free"], " libres sur ", ["total"]],
-  "5e392fe6184a9cfd": [["percent"], " % utilisé"],
-  "41301931ddd142c7": [["used"], " sur ", ["total"], " utilisés, ", ["free"], " libres"],
-  "8c4d63afc3ec27fc": "Espace disque faible",
-  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
-  "15dd6ee655517763": "Impossible de reprendre la lecture.",
-  "f6b33f6c6ccc404d": "Actions sur la sélection",
-  "a64fc1719e73c34e": "Lire à partir d'ici",
-  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
-  "a5f0bcfda41e0b8c": "Reprendre la lecture",
-  "945aec5c9eb93728": "Mettre la lecture en pause",
-  "da71f3e542e592d1": "Préparation de la lecture",
-  "1651b2b4470b3502": "Lecture à voix haute",
-  "ee5965c6551e270b": "Aller au passage en cours",
-  "3156457de567e2e3": "Vitesse de lecture à voix haute",
-  "88e63f144acff25e": "Arrêter la lecture",
-  "912fdb97fe4427d7": "Annuler la génération vocale",
-  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
-  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
-  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
-  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
-  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
-  "3b93e2367d454a12": "Code d’OpenRouter",
-  "efe494823426a7f9": "Se reconnecter",
-  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
-  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
-  "394673f8222519ae": "ou collez une clé d’API",
-  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
-  "bee4ec4cd3cfddf7": "La mise à jour de la clé garde la lecture à voix haute activée.",
-  "d714166664a03cf0": [
-    "Toutes les personnes qui utilisent ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pour la dictée ou la lecture à voix haute sur ",
-    {
-      "c": {
-        "i": 3,
-        "v": "v"
-      },
-      "i": 2,
-      "t": "strong"
-    },
-    " perdront l’accès."
-  ],
-  "6a2aa7285096e11d": [
-    "Les réponses que vous lisez sont envoyées à ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " via ",
-    {
-      "c": {
-        "i": 3,
-        "v": "v"
-      },
-      "i": 2,
-      "t": "strong"
-    },
-    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
-  ],
-  "82c3fa468dc6423c": [
-    "Connectez-vous à ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pour continuer."
-  ],
-  "b0900f4938210634": "Clé API",
-  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
-  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
-  "71c234bec79ffadf": "Synchronisation des mots",
-  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
-  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
-  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
-  "28b12cbfd2d8ff59": ["Télécharger ", ["size"]],
-  "5980af7915ca477f": "Aucun fichier de modèle vocal n’a été trouvé à cet emplacement.",
-  "7cf85962765685ae": "Téléchargé une fois dans l’environnement sélectionné, qui lit les réponses sans que le texte le quitte.",
-  "5022f68899d7f68b": "Rechercher des modèles vocaux",
-  "a895ce2cca36dcc5": "Modèles de lecture à voix haute",
-  "885e0aee8c35a656": "Impossible de charger les modèles vocaux. Vérifiez l’environnement sélectionné et la configuration du fournisseur.",
-  "261386581f512a13": "Fournisseur vocal",
-  "9ed2e7d282523c0e": [
-    ["environment"],
-    " n’a pas de clé d’API ",
-    ["company"],
-    ". Ajoutez-en une avec le bouton de clé."
-  ],
-  "effc8d20d853fff8": [
-    "Cet environnement n’a pas de clé d’API ",
-    ["company"],
-    ". Ajoutez-en une avec le bouton de clé."
-  ],
-  "281d3070965b1ad3": "Lisez les réponses terminées avec le bouton de lecture à côté de Copier. Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné ; un modèle local s’y exécute.",
-  "6245b7bc0bbe2c25": "Fournisseur de lecture à voix haute",
-  "16686b85fec51704": "Voix du système",
-  "dae732e30148d98c": "Désactivé",
-  "d5d3f2346f187a20": "Gérer la clé de lecture à voix haute",
-  "b4ce3aedbbaf7da7": "Modèle",
-  "22ad648f364e866c": ["Le modèle ", ["company"], " qui lit les réponses à voix haute."],
-  "46358e5ef2c56554": "Modèle de lecture à voix haute",
-  "19e2a9ff13a49122": "Voix",
-  "eebf4c72cea52c81": "Une valeur vide utilise la voix par défaut du fournisseur.",
-  "3a00471c7a24c9ca": "Par défaut",
-  "191adbb054026bc0": "Voix de lecture à voix haute",
-  "97f5396b2104de65": "Rechercher des voix",
-  "95392c8b9041ca83": "Voix par défaut",
-  "b971c34c2a6001c1": "Vitesse",
-  "b406fdff78ca6204": "Vitesse de lecture.",
-  "06159fe223ae0433": "Ignorer les blocs de code",
-  "8e581086faee8a75": "Lit le texte et les identifiants en ligne sans lire les blocs de code.",
-  "a7ed9f047a895afc": "Ignorer les blocs de code pendant la lecture",
-  "c4bc14284dfb850e": "Aperçu",
-  "327315889483ee44": "Lit un court extrait avec le fournisseur vocal sélectionné.",
-  "184c28e16922152d": "Voici VibeBoss. La réponse de votre agent est prête à être lue à voix haute.",
-  "95be9183d2878d55": "Arrêter l’aperçu",
-  "92d17671e6a4dff8": "Lire l’aperçu",
-  "3b7e02db063aee0c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "c": [
-        "via ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ],
-      "i": 2,
-      "t": "span"
-    }
-  ],
-  "26aafec418058787": "Sur cet appareil",
-  "6793112a0a873441": "Gérer la clé",
-  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
-  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
-  "466fedece1f482ae": "Modèle",
-  "b04d07a7e53f477b": "Le modèle OpenRouter qui transcrit votre dictée.",
-  "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs",
-  "bdb7c4a9d5519580": [["organization"], " gère les mises à jour de VibeBoss."],
-  "1803f8669316db86": [
-    ["organization"],
-    " gère les mises à jour de VibeBoss. Seules les versions stables peuvent être installées."
-  ],
-  "253fe1ca8d8b6dd5": "Accordez à VibeBoss l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
-  "63f5d751868066a9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Updated personal memory ", ["count"], " time"],
-        "other": ["Updated personal memory ", ["count"], " times"]
-      }
-    ]
-  ],
-  "c5fc91b04cd1f56b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to update personal memory ", ["count"], " time"],
-        "other": ["Tried to update personal memory ", ["count"], " times"]
-      }
-    ]
-  ],
-  "a8b5f5b0f73b8bd6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Updated project memory ", ["count"], " time"],
-        "other": ["Updated project memory ", ["count"], " times"]
-      }
-    ]
-  ],
-  "d33e301f1d5fa0c1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to update project memory ", ["count"], " time"],
-        "other": ["Tried to update project memory ", ["count"], " times"]
-      }
-    ]
-  ],
-  "2b6d7d75cf1ed6bc": [
-    "Ce client nécessite un serveur plus récent. Mettez à jour VibeBoss sur ",
-    ["host"],
-    " pour vous connecter."
-  ],
-  "b68860e067e1b886": [["host"], " utilise une ancienne version de VibeBoss"],
-  "c594e2c8cb5fd94f": ["Le tunnel fonctionne, mais VibeBoss sur ", ["host"], " n’a pas répondu"],
-  "b6420c2ff6bdfb50": ["VibeBoss sur ", ["host"], " a envoyé une réponse inattendue"],
-  "2af736523173e082": ["VibeBoss sur ", ["host"], " n’a pas accepté cet appareil"],
-  "2024bc475e2d04cd": ["VibeBoss sur ", ["host"], " n’a pas répondu"],
-  "acaa50af4437f740": "Connectez cet appareil à Internet. VibeBoss se reconnecte tout seul.",
-  "25db8352c92b58ad": "Patientez un instant. VibeBoss réessaie tout seul.",
-  "11440deac3bbb481": "Si l’attente se prolonge, rechargez ou redémarrez VibeBoss sur cet appareil.",
-  "39536a9d15298e3d": ["Mettez à jour VibeBoss sur ", ["host"], "."],
-  "5396e2db36f85fa0": "Patientez une minute. VibeBoss réessaie tout seul.",
-  "5b5416e450016c1a": "Patientez quelques minutes. VibeBoss réessaie tout seul.",
-  "a0818f1fbe37ee62": ["Vérifiez que ", ["host"], " est allumé et que VibeBoss y est lancé."],
-  "abc08437e42b370f": ["Ouvrez ou redémarrez VibeBoss sur ", ["host"], "."],
-  "e81c36ede1b2e75d": "Redémarrez VibeBoss sur cet appareil.",
-  "677c501ff8856314": ["Vérifiez que VibeBoss est lancé sur ", ["host"], "."],
-  "b7a8fa9d0bac5ccf": ["VibeBoss sur ", ["host"]],
-  "c37570c4c824b9fe": [
-    "Cette adresse exécute désormais une autre installation de VibeBoss (",
-    ["actual"],
-    ", et non ",
-    ["expected"],
-    "). Supprimez cette connexion et ajoutez-la à nouveau."
-  ],
-  "d63eed5ed8db2bd3": ["VibeBoss sur ", ["host"], " était trop occupé pour répondre."],
-  "cfe54a9431ea0892": [
-    "Mettez à jour VibeBoss sur ",
-    ["host"],
-    " manuellement ; il ne peut pas se mettre à jour seul."
-  ],
-  "fce83c3a7bdf4aaa": [["host"], " n’est pas revenu sur une version compatible de VibeBoss."],
-  "ea61a5cbfa5e151b": "Hors ligne depuis un moment, son tunnel T3 Connect a donc été supprimé. Lancez VibeBoss sur cet ordinateur et mettez-le à jour vers la dernière version pour vous reconnecter.",
-  "5ca688a7d6720419": "Le serveur VibeBoss de cet environnement choisit les versions des outils d’appareil pour lui-même et ses hôtes SSH. Mettez à jour ce serveur pour recevoir des versions plus récentes ; mettre à jour uniquement votre navigateur ou l’app mobile ne met pas à jour un serveur distant.",
-  "24ac7bf663de47ed": "Ces fils et tous les fils archivés sont supprimés de VibeBoss. Les sessions du fournisseur sont conservées.",
-  "6e13f44a8133b6fb": "Tous les fils archivés sont supprimés de VibeBoss. Les sessions du fournisseur sont conservées.",
-  "33791679026f6872": "Cette session d’environnement n’est plus valide (invalid_credential). Actualisez la page ou quittez et rouvrez VibeBoss.",
-  "496457fdc9d3a1d8": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. VibeBoss ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",
-  "44a5f0722555b1ee": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Updated project memory",
-        "declined": "Declined to update project memory",
-        "failed": "Failed to update project memory",
-        "inProgress": "Updating project memory",
-        "other": "Updating project memory",
-        "stopped": "Stopped updating project memory"
-      }
-    ]
-  ],
-  "347eeedb3a2dc6a6": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Updated personal memory",
-        "declined": "Declined to update personal memory",
-        "failed": "Failed to update personal memory",
-        "inProgress": "Updating personal memory",
-        "other": "Updating personal memory",
-        "stopped": "Stopped updating personal memory"
-      }
-    ]
-  ],
-  "b570e2e865c8e10d": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Archived a project memory task",
-        "declined": "Declined to archive a project memory task",
-        "failed": "Failed to archive a project memory task",
-        "inProgress": "Archiving a project memory task",
-        "other": "Archiving a project memory task",
-        "stopped": "Stopped archiving a project memory task"
-      }
-    ]
-  ],
-  "97cd8bc06fcde084": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fils VibeBoss créés",
-        "declined": "Refus de créer des fils T3",
-        "failed": "Impossible de créer des fils T3",
-        "inProgress": "Création de fils T3",
-        "other": "Création de fils T3",
-        "stopped": "Arrêt de la création de fils T3"
-      }
-    ]
-  ],
-  "a6f07c882db10285": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fil VibeBoss démarré",
-        "declined": "Refus de démarrer un fil T3",
-        "failed": "Impossible de démarrer un fil T3",
-        "inProgress": "Démarrage d’un fil T3",
-        "other": "Démarrage d’un fil T3",
-        "stopped": "Arrêt du démarrage d’un fil T3"
-      }
-    ]
-  ],
-  "22745b973d488829": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fils VibeBoss listés",
-        "declined": "Refus de lister les fils T3",
-        "failed": "Impossible de lister les fils T3",
-        "inProgress": "Liste des fils T3",
-        "other": "Liste des fils T3",
-        "stopped": "Arrêt de la liste des fils T3"
-      }
-    ]
-  ],
-  "538062d3bf60ec36": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fil VibeBoss lu",
-        "declined": "Refus de lire un fil T3",
-        "failed": "Impossible de lire un fil T3",
-        "inProgress": "Lecture d’un fil T3",
-        "other": "Lecture d’un fil T3",
-        "stopped": "Arrêt de la lecture d’un fil T3"
-      }
-    ]
-  ],
-  "2c5b1f59e8b4c376": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Envoyé vers un fil T3",
-        "declined": "Refus d’envoyer vers un fil T3",
-        "failed": "Impossible d’envoyer vers un fil T3",
-        "inProgress": "Envoi vers un fil T3",
-        "other": "Envoi vers un fil T3",
-        "stopped": "Arrêt de l’envoi vers un fil T3"
-      }
-    ]
-  ],
-  "28eabd66d4f55253": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Fil VibeBoss attendu",
-        "declined": "Refus d’attendre un fil T3",
-        "failed": "Impossible d’attendre un fil T3",
-        "inProgress": "Attente d’un fil T3",
-        "other": "Attente d’un fil T3",
-        "stopped": "Arrêt de l’attente d’un fil T3"
-      }
-    ]
-  ],
-  "70e20a8dff8f391a": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Interruption d’un fil VibeBoss demandée",
-        "declined": "Refus d’interrompre un fil T3",
-        "failed": "Impossible d’interrompre un fil T3",
-        "inProgress": "Interruption d’un fil T3",
-        "other": "Interruption d’un fil T3",
-        "stopped": "Arrêt de l’interruption d’un fil T3"
-      }
-    ]
-  ],
-  "9043c5c0c02138b5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Métadonnées du fil VibeBoss mises à jour",
-        "declined": "Refus de mettre à jour les métadonnées d’un fil T3",
-        "failed": "Impossible de mettre à jour les métadonnées d’un fil T3",
-        "inProgress": "Mise à jour des métadonnées d’un fil T3",
-        "other": "Mise à jour des métadonnées d’un fil T3",
-        "stopped": "Arrêt de la mise à jour des métadonnées d’un fil T3"
-      }
-    ]
-  ],
-  "39ad7168561f3028": [
-    "Ce prompt dépasse ",
-    ["maxLength"],
-    " caractères, VibeBoss ne l’a donc pas ouvert."
-  ],
-  "04db9a013d6eb1aa": "Ce prompt ne contenait que des caractères masqués, il est peut-être malveillant. VibeBoss ne l’a pas ouvert.",
-  "c5d65b141b2e7fc5": "Ce lien désigne une pull request que VibeBoss ne peut pas lire.",
-  "0018bb7dd0cd4580": "Ce lien désigne un dépôt que VibeBoss ne peut pas lire.",
-  "e2dfffc71220a67c": [
-    "Une fois l’enregistrement arrêté, ",
-    ["environment"],
-    " l’envoie à OpenRouter. OpenRouter choisit qui exécute votre modèle. VibeBoss demande une conservation nulle des données ; votre compte OpenRouter peut autoriser une conservation à des fins de sécurité."
-  ],
-  "1a6eb489f0649c0d": "Créer des fils T3",
-  "758cf2cb4855c9e0": "Démarrer un fil T3",
-  "3e7a904f3a705147": "Lister les fils T3",
-  "21b8c1a0a1a8fe9b": "Lire un fil T3",
-  "27c822f1fb3e8807": "Envoyer vers un fil T3",
-  "19183f8fbc810d54": "Attendre un fil T3",
-  "62cf52330ad5dcf8": "Interrompre un fil T3",
-  "8fbf7164f7e50238": "Mettre à jour les métadonnées d’un fil T3",
-  "fedb1ca8c25b0b36": [["agent"], " needs approval"],
-  "58ec52d24131135f": [["agent"], " has a question"],
-  "e2643e6a64d5c54d": [["agent"], " has memory to confirm"],
-  "cb93225910666add": [["agent"], " went wrong"],
-  "a4762685d2a9ea6c": [["name"], " has ", ["percent"], "% left"],
-  "91e6847056d21d67": [["count"], " at work"],
-  "a069b8e067b76254": "Waiting for you",
-  "50dd6593b028813e": "Went wrong",
-  "0c08f5c048766d37": "At work",
-  "153dca26049e2574": "Finished",
-  "dc2dba10a4ff852d": [["percent"], "% left"],
-  "5790e92d47208b33": "To-dos",
-  "280365d7f1f2d966": "Done",
-  "d4942a9d8fe6ba94": "No reminders",
-  "37d310fd58a867f8": "Do now",
-  "4dfd4d0da31e7372": "Quota left",
-  "b3b64259d6648e1d": "Decline",
-  "3ec5fb24a1d31358": "Clear",
-  "290da5e05f921716": "Nothing needs you right now",
-  "33a2fa44aa7abaa6": "Asks: ",
-  "fedbe87d5ce43dcd": "No usage limits reported yet",
-  "67d3354f288d341f": "Save it",
-  "583f1154efa86514": "Skip",
-  "2b0f4435afc8245e": "Save all",
-  "94ca46380b1ff1b9": "Undo",
-  "cf5742939464ce61": "Written",
-  "3b62e133c2a61f4b": "Not saved",
-  "33685b681bbd49c8": [["count"], " to confirm"],
-  "89853efdc2756562": "Handled",
-  "9f155dbf5490646b": "Change rule",
-  "74bf72dc905fcfb6": ["Only ", ["project"]],
-  "355f2bd0227a21b9": "This project only",
-  "5072800bb23ebecb": "Resize column",
-  "7840f46d4319fe02": "Demos are only available when a project is open.",
-  "fe2705a1000b4615": "Demo",
-  "b4a488c1e9b569c1": "Memory preview",
-  "e2633438ba15081e": "Memory",
-  "146ba5e562e2673e": "Memory to confirm",
-  "7108fc8e304a8ef2": ["Start a thread in ", ["project"], " to see its memory"],
-  "2146229c844c526d": "Move to section",
-  "718b6dea0c312d8e": "Open the agent's own record",
-  "d1059cae999a9652": "Record not found",
-  "f04fb971296adb97": "This agent has not saved a record for this thread on the machine.",
-  "b1f5101e4ce5006d": "Là où VibeBoss conserve ses données et ses worktrees",
-  "fd0a7c2b18ce228b": "Not started",
-  "81c69eb620db8852": "Shows after the first reply",
-  "a68d5d74846411f7": "Compact context",
-  "146a12a1772230ad": "Knowledge: loaded",
-  "61a7d5cf7bfce6a0": "Knowledge: not loaded",
-  "8d2232c904b5fe64": "All knowledge",
-  "dc9701291c412055": "All local",
-  "1c177b184d5b774a": "Local",
-  "1bf64d7135a0f331": "Cloud",
-  "e48dbcde8b96383f": "Load knowledge in this conversation",
-  "88516c68e8bb86e0": "Local",
-  "914d0a2b0cfc73e9": "Cloud",
-  "5d3a9db42ba88e3b": "Building",
-  "b078f0aabd84ae0c": "No documents",
-  "09685f130ea3734c": "Project default",
-  "92cf47e777fd26bd": "Set as project default",
-  "7a4990730aa22034": "Manage knowledge",
-  "97930ffb71aafb87": "Cite selection in a new side chat",
-  "bf1eaad21319e24e": "Team",
-  "b167f47ac56531db": "All done",
-  "afd44e12286ab536": "Lead",
-  "c45dcf56aa7e14a9": "Deliverables",
-  "edf393ff951b533a": "Bienvenue dans VibeBoss",
-  "d6400b5f3f3a917d": "À votre demande, les agents vous présentent un court rapport sur VibeBoss et l'envoient à l'équipe VibeBoss si vous l'approuvez.",
-  "faed8e63bdf1c2d4": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans VibeBoss, comme un outil VibeBoss qui échoue.",
-  "e616e3fd9f4ef834": [
-    "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Simlock"
-    },
-    ",",
-    " ",
-    "ajouté dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Appareils"
-    },
-    ". Une version alpha susceptible de changer ou de casser. VibeBoss n’installe jamais Simlock."
-  ],
-  "b51b954619df3afe": ["Reconnectez ", ["label"], " pour modifier ses réglages."],
-  "27fd106989430279": "Memory model",
-  "c4d08add771c3972": "Mémoire",
-  "9f03a34746b1e3a0": [["count"], " entrées"],
-  "29d7f08dd0f32190": [["count"], " efficaces"],
-  "cb971a2860bad711": [["count"], " en réécriture"],
-  "ce2111a42336b5ac": [["count"], " non classées"],
-  "7073bd8395c4b9b2": "Désactivée",
-  "cfda9bd75efbf07a": "Toute la mémoire",
-  "654f98c560103819": [["count"], " caractères"],
-  "d7e1bdec59e6e84e": "Pitfall memory",
-  "c1231b32f9415bee": [["count"], " projets"],
-  "77160d499a814870": [["count"], " fichiers"],
-  "c2a3620e345d59ff": "Personal memory",
-  "68423777b2f652d2": "Mémoire personnelle enregistrée.",
-  "dbfa48a4b6607d70": "Modifications abandonnées",
-  "0bffc8a542762ae0": "Annuler",
-  "59263cb6e44a5933": "Pitfall memory is off. It no longer learns or brings entries in.",
-  "040addccd8a5d0be": "Liste des projets",
-  "5d7f88cff012483f": "No memory yet",
-  "2100f68a1e4a1b65": [["project"], " · fichiers de mémoire"],
-  "cf36210c6ddc50ee": "Modèle de mémoire",
-  "5a32ded6775651c0": "Modèle de sélection",
-  "3976794f233f5f08": "Vue d'ensemble",
-  "9b5c546491ff8a8e": "Personal memory",
-  "e34583f6ac6235c4": "Pitfall memory",
-  "a080582b0b529b95": "Mémoire de projet",
-  "d12ecbddd4e65312": "Ranger",
-  "61e43832e7cb407a": "Apprendre",
-  "d41a35a6dbda40eb": "Choisir",
-  "00513a3b28638818": "View",
-  "e4377dd5d13d8074": "No personal memory yet",
-  "2e4821f5042524a7": "Pitfall memory learning",
-  "550ac8e54c783981": "Diagramme de workflow",
-  "eef79d1e0af2a03f": "Pitfall memory picking",
-  "a533a48f50de8fa3": "Modèle de mémoire personnelle",
-  "f16d8a867b45a0d7": "Tidy every day",
-  "507e620e607df9e4": "Confirmer les modifications de la mémoire personnelle",
-  "a92c77ad9df62eea": "Activer",
-  "fd9762d8a2862cd4": "This project's folder is not reachable from here.",
-  "3b4581952506f323": "Tidy",
-  "4562c87ace13d8aa": "Ouvrir dans le panneau du fil",
-  "3483c269996c5e45": "Memory and workflow",
-  "f5fbdebd9d0cfc73": "Left",
-  "74e5d6f67adddcb2": "Right",
-  "bdca3be41e2f2665": "Could not use this file",
-  "381abeaa973bd821": "Choose an image or GIF under 2 MB.",
-  "24b47f96fa6b6270": "Mascot",
-  "df83bde29b7d4e86": "Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.",
-  "ad6f30d35398b007": "Reset splash screen to default",
-  "ecb02f394442a1e2": "Upload",
-  "2ee54e30760ace1e": "Where the mascot sits in the top-left corner of the sidebar.",
-  "73cceb6ecf7a3230": "Reset mascot position to default",
-  "523168b9ab1a6fbb": "Mascot side",
-  "4fc61cbe39ad20fd": "Mascot height",
-  "d24a1fc5120a3502": "Square",
-  "626bb49b99ec3ab9": "Circle",
-  "1fa013ed135407cf": "Menu bar strip",
-  "390409dce8de69e6": "Shows which threads need you, on top of the menu bar.",
-  "18719591e8e064dd": "Show the menu bar strip",
-  "b77ab9d461804141": "En mode réduit, seuls l’avatar et l’icône de lune sont affichés.",
-  "74a834511d35c558": "Do not disturb",
-  "db35e0ba7c0ef153": "Drag on the image to choose the part the strip shows.",
-  "abcc38c37b2536f3": "Reset strip avatar to default",
-  "595dec78344431fc": "Mascot image",
-  "4e296703a1e03399": "Avatar shape",
-  "fdf9487edce3ba55": "Avatar size",
-  "e034eb92fac16149": ["Suit le modèle de génération de texte (", ["model"], ")"],
-  "9be2cb4daa54f7f3": "Memory model not saved",
-  "f53ca35941875e94": "Use a separate memory model",
-  "a5cb60371e386492": "Modèle et niveau de réflexion",
-  "492d23fd0d92f403": "Follow system",
-  "ad7f33f10dc6670f": "Direct",
-  "3bd2c5a8482ce96a": "Custom proxy",
-  "67e3f6bfdb22f98d": "Network egress",
-  "d3934b2e43b4a25f": "Applies to text generators, memory tidying, and agents started afterwards. Follow system uses this machine's proxy when it has one, otherwise connects directly.",
-  "6d694402cab46648": "Reset network egress to default",
-  "1f8dacce2da29237": "Proxy address",
-  "dcd5411efc52c1d6": "Par mots-clés",
-  "d9381d22147f78fa": "Not set up yet.",
-  "c8c488785e75eba7": "Timed out.",
-  "bed0724254165b22": "The service is busy. Try again later.",
-  "874164ba108d67a8": "The API key was rejected.",
-  "bf06f46833c65b2f": "The service gave an answer that could not be read.",
-  "e127d28fe09cbfa7": "Could not reach the service.",
-  "90f2431a57a9cb4f": "Protocol",
-  "44e80c8d960179e7": "Judge model protocol",
-  "bab3015c5f978c87": "Endpoint",
-  "1741d88fbe3a1fe2": "Enter the endpoint",
-  "7264ae31c598a38d": "Enter the model name",
-  "cf89c6df711fce6a": "API Key",
-  "661e9a7ba90b752d": "Cleared when you save",
-  "29246c1dc796d699": "Enter API Key",
-  "7949e3e9b0d3ddc1": "Text generator",
-  "61dc6cf43d68ef00": "Choose a text generator",
-  "186228412d569286": ["Connected · ", ["latency"], " ms"],
-  "b0e8e13b75d37065": "Off",
-  "d81ec5649b565453": "OpenAI compatible",
-  "7625a9e3681d9bf4": "Keep",
-  "6dc8313f92fba2f4": "Clear",
-  "892c7f52eb48add2": "Add an API in Settings",
-  "d6feeda8ce006eb3": "Testing connection…",
-  "5dd09ffd83fc623c": "Save to test the connection.",
-  "5963f420970f8b92": "Not tested",
-  "fe6ac6d9b63bca29": "Doubao CLI for your Lark calendar, tasks and docs",
-  "6bc32cde321c1bad": "Splash screen",
-  "512e65be5f50d930": "startup loading image gif mascot",
-  "cd9d4ce093cbf197": "Mascot position",
-  "f28be24a590191ba": "sidebar avatar top left corner",
-  "b4a2d8cbe1805c71": "hud notch waiting approval progress usage",
-  "5729caff37bd92d5": "hud notch screen sharing meeting privacy",
-  "94095876af9b5c96": "Strip avatar",
-  "a363bbf308d7495f": "hud notch mascot image crop square circle",
-  "3d5075803802520d": "project memory pitfall memory workflow tidy model agent",
-  "d661942931dd9608": "bêta corrections habitudes préférences retenir injecter catégorie catégories non classées",
-  "eee0aac58f0a6e76": "à propos de moi profil préférences habitudes ranger historique",
-  "41c78e5f7adb11e2": "Mémoire de projet",
-  "567412b8bc567041": "état actuel décisions spécifications tâches archive ranger fichiers",
-  "19db625d50c456d7": "Modèle de mémoire personnelle",
-  "77615c22d37b1ac1": "api modèle générateur de texte ranger mémoire personnelle",
-  "39052de346a21d34": "Ranger chaque jour",
-  "debee3a663e01b1c": "mémoire personnelle planification quotidienne ranger",
-  "1f7022b092da8428": "Confirmer les modifications de mémoire",
-  "55d99e5a1200cbf2": "mémoire personnelle brouillon approuver confirmer",
-  "00c1a8af90657bb5": "proxy pac clash vpn tun outbound direct system openai api region country",
-  "5e55aa928b3f9183": "custom http proxy url host port",
-  "07bef364460f3a61": "Judge model",
-  "c575369754f7f5e9": "pitfall memory systemone drex openai compatible pick select relevance",
-  "b89d94a7a47876dd": "VibeBoss home",
-  "24ae6c8911c03ca1": "Roles & rules",
-  "632447155a5f4d07": "Skills, MCP & plugins",
-  "fbbb8c3a5baf67b1": "Knowledge",
-  "e1ac91925ddaaa5f": "To confirm",
-  "40bf829b6cf066c2": "Split by project",
-  "75caf74f220a8d5c": "Pick a project",
-  "8cf42ef95d7d5615": "New section",
-  "064031158ffb297d": "Section name",
-  "2e30dcfbf9b0cb1d": ["Unpin section ", ["name"]],
-  "3fd6c10c6b95f4f1": ["Pin section ", ["name"]],
-  "08e5ba48f93f41bf": "Unpin section",
-  "737c64f18dfa46e2": "Pin section to the top",
-  "fbe840d173ea2015": ["Remove section ", ["name"]],
-  "3a16e63273d7d383": "Projects",
-  "7de6cc7b1fe0d9e6": "Threads",
-  "b27feb7a7c9b35e5": [
-    "Remove ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "; its threads go back to Active"
-  ],
   "60b330d6c0b5f65c": "Plugins",
   "bca7a735db04f3f6": "All",
-  "6cc19d558660e01b": "Shared",
+  "5dff46a4a19a45cc": "Multiple agents",
   "9e0ee40a17bd32b8": "Only one agent",
   "130c51c400bac1cc": "Versions differ",
   "adbc05bcfc116a65": [["agent"], " · its plugin is off"],
@@ -23429,19 +22880,131 @@
   "eee1673b0dde052b": ["Installed ", ["name"], ". New sessions pick it up."],
   "a960cb92137c7e49": ["Installed ", ["count"], " items. New sessions pick them up."],
   "2db51c8c52e7e00a": "Install the Lark CLI first: npm install -g @larksuite/cli",
-  "fdb8b7bdf4dd0266": ["Manage in ", ["agent"]],
+  "026574c440042919": ", ",
+  "24b088a808116401": ["VibeBoss can only hand ", ["agent"], " MCP servers it starts by command"],
+  "ad3bb93fe8d16895": [
+    ["name"],
+    " still needs ",
+    ["names"],
+    ", so it stays off. Fill them in and it turns on once saved."
+  ],
+  "98c8b2abb07395ba": ["Couldn't save ", ["name"]],
+  "4a6973136ad2cd37": ["Turned on ", ["agents"], "'s own ", ["name"], ". New sessions pick it up."],
+  "adcdf70f95f6d6c6": [
+    "Turned on ",
+    ["agents"],
+    "'s own ",
+    ["name"],
+    "; couldn't turn on ",
+    ["failed"],
+    "'s"
+  ],
+  "79ee59a18b871121": ["Couldn't turn on ", ["agents"], "'s own ", ["name"]],
+  "9b8dc5265785b465": ["Removed ", ["name"], " from unified servers"],
+  "0e906b94244ff917": [
+    "Turned off ",
+    ["agents"],
+    "'s own ",
+    ["name"],
+    ". New sessions pick it up."
+  ],
+  "630d08bf225b6c88": [
+    "Turned off ",
+    ["agents"],
+    "'s own ",
+    ["name"],
+    "; couldn't turn off ",
+    ["failed"],
+    "'s"
+  ],
+  "c2372c6e382c703d": ["Couldn't turn off ", ["agents"], "'s own ", ["name"]],
+  "b55489017a2039e3": [
+    ["name"],
+    " is now unified, and ",
+    ["agents"],
+    "'s own copy is off. New sessions pick it up."
+  ],
+  "8b1b6c08ef3481f0": [["name"], " is now unified. New sessions pick it up."],
+  "307600fcf653c6d7": [
+    "Still couldn't turn off ",
+    ["agents"],
+    "'s own ",
+    ["name"],
+    "; it carries two copies"
+  ],
+  "4a6aa0d92f6f6566": [
+    ["name"],
+    " is now unified and ",
+    ["agents"],
+    "'s own copy is off; couldn't turn off ",
+    ["failed"],
+    "'s, which carries two copies"
+  ],
+  "d685861ba50178df": [
+    ["name"],
+    " is now unified; couldn't turn off ",
+    ["failed"],
+    "'s own copy, which carries two copies"
+  ],
+  "0502f6733de3e947": ["Restore ", ["agents"], "'s own copy"],
+  "0097261e07a763c6": ["Turned on ", ["name"], " for all agents. New sessions pick it up."],
+  "8f0b7a456cf26b7d": [
+    "Turned off ",
+    ["name"],
+    " for all agents; ",
+    ["agents"],
+    "'s own copy is still off"
+  ],
+  "90a37e7aba6636b8": ["Turned off ", ["name"], " for all agents. New sessions pick it up."],
+  "7ec2efb4bbad4deb": [
+    "Removed ",
+    ["name"],
+    " from unified servers; ",
+    ["agents"],
+    "'s own copy is still off"
+  ],
+  "edde7eb705277e49": ["Saved and turned on ", ["name"], ". New sessions pick it up."],
+  "affe342ff0d90aa5": [
+    "Saved ",
+    ["name"],
+    ". New sessions pick it up. Undo won't bring back the old secret."
+  ],
+  "3837b4f9690b3975": ["Saved ", ["name"], ". New sessions pick it up."],
+  "cebf4fe55945625e": "Reading the agents' configs…",
+  "46e6ba01b7e2cb6e": "It uses SSE, which unified servers don't support",
+  "efc180a87c50b30c": "VibeBoss can't read it from these agents' configs",
+  "fdcf26a33767bef3": ["More for ", ["name"]],
+  "5c58c4882c1b3880": [["agent"], " carries two copies; turn this one off"],
+  "0ee6ab0c30b22c1d": "Enter its secrets first; turning it on opens them",
+  "eb2794138e77331f": "On or off for all agents",
+  "dd3c660e64424b6e": [["name"], ", on or off for all agents"],
   "803cf257b5612880": "Shown after a session has used it",
+  "cfd1d47a39c45e2e": ["Only for ", ["agent"]],
+  "fdb8b7bdf4dd0266": ["Manage in ", ["agent"]],
   "3f086609bbb9ad14": [["agent"], " context usage"],
   "54a9e9fc3fe15792": "High",
   "98a805fd20ee782a": ["About ", ["used"], " / ", ["window"], " tokens (", ["share"], ")"],
   "c27f48fd052f5d1b": [["count"], " more unknown"],
+  "0ee3141709ea199c": [", of which unified ", ["tokens"]],
   "9fe82cc5ff72fe82": "Collapse",
   "bbdff8ea6f8c1117": "Top usage",
+  "9cabdce03b746fd3": [["name"], " (unified)"],
   "fe33594cdf0aaa81": ["Install recommended (", ["count"], ")"],
   "6b1da89bf7daab6e": "Update",
   "b848773fd942cc02": "Install",
+  "c48bfced31c267ae": "Already unified",
+  "e0104728149d6f8c": "Make unified",
+  "ee97ac7c55f452f3": "Duplicates unified",
+  "8f7cbe52a146568b": "Unified",
+  "37cc082fa9433421": "Command",
+  "f8d4b21462945ade": "URL",
+  "310ac695dd70db5a": "Secret saved",
   "6f1b661d2c2cb538": "Unknown",
   "683c53375f6f8703": "Sort by usage",
+  "77683881c5bc3e58": "Unified",
+  "2e8f2de54ec24c3f": "Add",
+  "4f0916da14b99564": "Click Add, or choose Make unified from ⋯ on any row below",
+  "4e47a376887ac80e": "Installed by each agent",
   "b831a982dfced3b1": "Nothing here",
   "f40f2672a24f916d": "Versions differ",
   "76f8d13d24b45532": "Not finished",
@@ -23866,8 +23429,8 @@
   "96dbbb3b88ebb77e": "Auto-rewritten",
   "6ff7be0a6a729fed": "Corrections each week",
   "c317fa79a76d4963": "Source",
-  "450ef5559124bc0d": "Added by hand",
   "3c0a8a882eb7adf2": "In your words",
+  "450ef5559124bc0d": "Added by hand",
   "4c9457d7cf887b0a": "Add pitfall memory",
   "3ac8ed47fe50bd34": "Title",
   "c5e59155769870aa": ["Workdays ", ["time"]],
@@ -24198,12 +23761,52 @@
   "d196bbded33998b4": "Mark done",
   "181cef02747ba4ca": "Remind me now",
   "60cc32e87b00b800": "How we know",
+  "115c69de3202f664": "Ouvrir",
   "9896f1cb326bc328": "Why now",
   "6273f808804072c6": "Background",
   "50c2908acb5d76c8": "What you need to do",
   "04b39af83cbb1fe5": "Who is waiting",
   "a14f7668ce49cc1b": "Open in Lark",
   "c19780196a6178f9": "No deadline",
+  "86b7ce1e2ac57452": ["Unified servers already have ", ["name"]],
+  "8538e9fd1c0b9a7e": "Use lowercase letters, digits, - and _, starting with a letter",
+  "d62b91cb7f5d5fd8": "Enter an http:// or https:// URL",
+  "f7179f59f058b011": "Names can't have spaces",
+  "06e52bd837cbfd75": "A name is used twice",
+  "cd2ff8e301855650": ["Fill in ", ["names"], " to make it unified"],
+  "5428d9b8013be296": ["Fill in ", ["names"], ", or remove the row"],
+  "838bbaabc7e42734": [["agent"], " (CLI)"],
+  "4d29ac65a382aef3": [["agent"], " (app)"],
+  "a282f0143283a109": "Add a unified server",
+  "fdd5a3affd949733": "Edit unified server",
+  "7f87b7b1227b4f72": "Make unified",
+  "660aecf0bb79b207": "Take the config from",
+  "4fb32c3cceec955a": [["agent"], "'s config"],
+  "86ec5e6b5a1f964e": "Starts with a lowercase letter, like github",
+  "7656aa36df811d52": "URL",
+  "ab58b09e4c822aee": "Command",
+  "1027ab1bcdc637a0": "Saved, leave empty to keep",
+  "c6e9533ec8e41a7d": "Enter it again",
+  "5151c20fa0c88e4c": "Sensitive: kept in the secret store",
+  "759df7c78deaabd9": "Not sensitive: written in the config",
+  "e3bc215f9d9076eb": "Sensitive",
+  "d7450a2caeca883e": "Remove this row",
+  "ebc91ff0756f0e11": "All agents",
+  "f9067ae135d55b29": [["count"], " / ", ["total"], " agents"],
+  "2618ce5023b94483": ["Also turn off ", ["agents"], "'s own copy"],
+  "a6dc368b309dba34": [["agents"], " can't receive unified servers and keeps its own"],
+  "fa86da93cadfe09d": "Its context cost shows after a session has used it",
+  "334ff4c5cd0ccac1": [
+    "Each agent that receives it carries about ",
+    ["tokens"],
+    " more tokens per turn"
+  ],
+  "e28e0aa6fa87ed4f": "Save and turn on",
+  "bcdf0e5415068132": "From",
+  "752419dfcabfdebf": "Connection",
+  "6b5373ebc0528968": "Start command",
+  "9c2c24c2a47e0c89": "Add a row",
+  "f2d5bbf92851cced": "Sent to",
   "c1e265bef677c477": "Cela a changé ailleurs. La différence est mise à jour ; vérifiez-la et restaurez à nouveau.",
   "c38ffcb1abd8f23b": "Non restauré",
   "2ed5d2449baade99": "Réduire",
@@ -24270,227 +23873,627 @@
   "07ca13cf439ff3c7": ["Back at ", ["time"]],
   "591b2c42390a8b7e": "Back tomorrow",
   "031988470bd05699": "This was updated elsewhere. The latest is loaded; your edits are kept, save again.",
-  "e5ca59583f879bd2": "Les agents accèdent aux serveurs MCP HTTP via VibeBoss, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
-  "0f60f9e2facc7fd7": "HTTP non chiffré vers une autre machine ; VibeBoss n'y enverra pas de connexion.",
-  "231bd27505c05dcd": "Désactivé dans les paramètres. VibeBoss conserve sa connexion.",
-  "248d045456d7e502": ["Ajouter ", ["server"], " à VibeBoss"],
-  "ffbaf397858e8756": "Comment VibeBoss le joint",
-  "ac40e5105ec30caf": ["VibeBoss ne conserve pas ces réglages : ", ["settings"], "."],
-  "1ad003e38b165c68": "Chaque agent le reçoit de VibeBoss. La configuration propre de l’agent reste inchangée.",
-  "cac2b65b2d0f697f": "VibeBoss a déjà un serveur portant ce nom.",
-  "3e247186d01a1b5c": ["Déjà dans VibeBoss. Depuis ", ["agents"], "."],
-  "ba5f986fd46c0a06": [
-    "Utilise SSE, que VibeBoss ne prend pas en charge. Depuis ",
-    ["agents"],
-    "."
+  "ce090394867122c2": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
+  "b2b0196ed100a298": "Modifications non enregistrées",
+  "e2c568e32501dd8e": "Enregistré et en service",
+  "b02e4541d711fc02": "Le fichier sur le disque ne se charge pas. La dernière version valide continue de s’exécuter.",
+  "9bede76932d0f612": "Enregistré, mais il ne s’exécute pas encore.",
+  "a452844ccad82afd": "Non enregistré. Rien n’a changé sur le serveur.",
+  "aa9de22e6979bf06": "Impossible d’enregistrer",
+  "eb70fb86f07d8766": [["name"], " n’est pas connecté"],
+  "afa988b92bfd930b": "Ses workflows réapparaissent quand il se reconnecte. Choisis un autre environnement pour voir ses exécutions.",
+  "a35e203303a6dbf6": "Impossible de lire les fichiers de workflow",
+  "d06916c7f844b313": [
+    "Supprimer ",
+    ["file"],
+    " ? Les workflows qu’il définit ne pourront plus être démarrés."
   ],
-  "ad388cd5c252506a": "Les agents ne le reçoivent plus de VibeBoss, et VibeBoss s’y déconnecte.",
-  "fc7da5f67e0d5b87": "Les agents ne le reçoivent plus de VibeBoss.",
-  "586d31cfcae0b8e1": "Ajouter à VibeBoss",
-  "aaa455773eafb4af": "Connecté. Chaque agent y accède via VibeBoss.",
-  "52fbe02a36438de1": "Utilisez un client enregistré auprès du serveur, pour les serveurs comme ceux de Google qui ne laissent pas VibeBoss en enregistrer un.",
-  "e0a03f9f588b704e": "VibeBoss enregistre lui-même un client quand le serveur se connecte avec OAuth et le permet.",
-  "56c80551813e0278": "Serveurs que vos agents chargent depuis leur propre configuration. Ajoutez-en un à VibeBoss et chaque agent le reçoit, avec une seule connexion conservée par VibeBoss. La configuration propre de l’agent reste inchangée.",
-  "39a534dae77fd560": [["server"], " nécessite une connexion dans VibeBoss"],
-  "5dff46a4a19a45cc": "Multiple agents",
-  "026574c440042919": ", ",
-  "24b088a808116401": ["VibeBoss can only hand ", ["agent"], " MCP servers it starts by command"],
-  "98c8b2abb07395ba": ["Couldn't save ", ["name"]],
-  "0502f6733de3e947": ["Restore ", ["agents"], "'s own copy"],
-  "4a6973136ad2cd37": ["Turned on ", ["agents"], "'s own ", ["name"], ". New sessions pick it up."],
-  "0097261e07a763c6": ["Turned on ", ["name"], " for all agents. New sessions pick it up."],
-  "8f0b7a456cf26b7d": [
-    "Turned off ",
+  "a2ffa16af33852b3": [
     ["name"],
-    " for all agents; ",
-    ["agents"],
-    "'s own copy is still off"
+    " n’est pas connecté. Ce que vous écrivez ici est conservé et pourra être enregistré dès son retour."
   ],
-  "90a37e7aba6636b8": ["Turned off ", ["name"], " for all agents. New sessions pick it up."],
-  "7ec2efb4bbad4deb": [
-    "Removed ",
-    ["name"],
-    " from unified servers; ",
-    ["agents"],
-    "'s own copy is still off"
-  ],
-  "9b8dc5265785b465": ["Removed ", ["name"], " from unified servers"],
-  "3837b4f9690b3975": ["Saved ", ["name"], ". New sessions pick it up."],
-  "b55489017a2039e3": [
-    ["name"],
-    " is now unified, and ",
-    ["agents"],
-    "'s own copy is off. New sessions pick it up."
-  ],
-  "8b1b6c08ef3481f0": [["name"], " is now unified. New sessions pick it up."],
-  "cebf4fe55945625e": "Reading the agents' configs…",
-  "46e6ba01b7e2cb6e": "It uses SSE, which unified servers don't support",
-  "efc180a87c50b30c": "VibeBoss can't read it from these agents' configs",
-  "fdcf26a33767bef3": ["More for ", ["name"]],
-  "5c58c4882c1b3880": [["agent"], " carries two copies; turn this one off"],
-  "eb2794138e77331f": "On or off for all agents",
-  "dd3c660e64424b6e": [["name"], ", on or off for all agents"],
-  "cfd1d47a39c45e2e": ["Only for ", ["agent"]],
-  "0ee3141709ea199c": [", of which unified ", ["tokens"]],
-  "9cabdce03b746fd3": [["name"], " (unified)"],
-  "c48bfced31c267ae": "Already unified",
-  "e0104728149d6f8c": "Make unified",
-  "ee97ac7c55f452f3": "Duplicates unified",
-  "8f7cbe52a146568b": "Unified",
-  "310ac695dd70db5a": "Secret saved",
-  "77683881c5bc3e58": "Unified",
-  "2e8f2de54ec24c3f": "Add",
-  "4f0916da14b99564": "Click Add, or choose Make unified from ⋯ on any row below",
-  "4e47a376887ac80e": "Installed by each agent",
-  "86b7ce1e2ac57452": ["Unified servers already have ", ["name"]],
-  "8538e9fd1c0b9a7e": "Use lowercase letters, digits, - and _, starting with a letter",
-  "d62b91cb7f5d5fd8": "Enter an http:// or https:// URL",
-  "f7179f59f058b011": "Names can't have spaces",
-  "06e52bd837cbfd75": "A name is used twice",
-  "cd2ff8e301855650": ["Fill in ", ["names"], " to make it unified"],
-  "5428d9b8013be296": ["Fill in ", ["names"], ", or remove the row"],
-  "a282f0143283a109": "Add a unified server",
-  "fdd5a3affd949733": "Edit unified server",
-  "7f87b7b1227b4f72": "Make unified",
-  "4fb32c3cceec955a": [["agent"], "'s config"],
-  "86ec5e6b5a1f964e": "Starts with a lowercase letter, like github",
-  "1027ab1bcdc637a0": "Saved, leave empty to keep",
-  "c6e9533ec8e41a7d": "Enter it again",
-  "5151c20fa0c88e4c": "Sensitive: kept in the secret store",
-  "759df7c78deaabd9": "Not sensitive: written in the config",
-  "e3bc215f9d9076eb": "Sensitive",
-  "d7450a2caeca883e": "Remove this row",
-  "ebc91ff0756f0e11": "All agents",
-  "f9067ae135d55b29": [["count"], " / ", ["total"], " agents"],
-  "2618ce5023b94483": ["Also turn off ", ["agents"], "'s own copy"],
-  "a6dc368b309dba34": [["agents"], " can't receive unified servers and keeps its own"],
-  "fa86da93cadfe09d": "Its context cost shows after a session has used it",
-  "334ff4c5cd0ccac1": [
-    "Each agent that receives it carries about ",
-    ["tokens"],
-    " more tokens per turn"
-  ],
-  "bcdf0e5415068132": "From",
-  "752419dfcabfdebf": "Connection",
-  "6b5373ebc0528968": "Start command",
-  "9c2c24c2a47e0c89": "Add a row",
-  "f2d5bbf92851cced": "Sent to",
-  "37cc082fa9433421": "Command",
-  "f8d4b21462945ade": "URL",
-  "7656aa36df811d52": "URL",
-  "ab58b09e4c822aee": "Command",
-  "adcdf70f95f6d6c6": [
-    "Turned on ",
-    ["agents"],
-    "'s own ",
-    ["name"],
-    "; couldn't turn on ",
-    ["failed"],
-    "'s"
-  ],
-  "79ee59a18b871121": ["Couldn't turn on ", ["agents"], "'s own ", ["name"]],
-  "0e906b94244ff917": [
-    "Turned off ",
-    ["agents"],
-    "'s own ",
-    ["name"],
-    ". New sessions pick it up."
-  ],
-  "307600fcf653c6d7": [
-    "Still couldn't turn off ",
-    ["agents"],
-    "'s own ",
-    ["name"],
-    "; it carries two copies"
-  ],
-  "edde7eb705277e49": ["Saved and turned on ", ["name"], ". New sessions pick it up."],
-  "affe342ff0d90aa5": [
-    "Saved ",
-    ["name"],
-    ". New sessions pick it up. Undo won't bring back the old secret."
-  ],
-  "4a6aa0d92f6f6566": [
-    ["name"],
-    " is now unified and ",
-    ["agents"],
-    "'s own copy is off; couldn't turn off ",
-    ["failed"],
-    "'s, which carries two copies"
-  ],
-  "d685861ba50178df": [
-    ["name"],
-    " is now unified; couldn't turn off ",
-    ["failed"],
-    "'s own copy, which carries two copies"
-  ],
-  "e28e0aa6fa87ed4f": "Save and turn on",
-  "0ee6ab0c30b22c1d": "Enter its secrets first; turning it on opens them",
-  "838bbaabc7e42734": [["agent"], " (CLI)"],
-  "4d29ac65a382aef3": [["agent"], " (app)"],
-  "ad3bb93fe8d16895": [
-    ["name"],
-    " still needs ",
-    ["names"],
-    ", so it stays off. Fill them in and it turns on once saved."
-  ],
-  "630d08bf225b6c88": [
-    "Turned off ",
-    ["agents"],
-    "'s own ",
-    ["name"],
-    "; couldn't turn off ",
-    ["failed"],
-    "'s"
-  ],
-  "c2372c6e382c703d": ["Couldn't turn off ", ["agents"], "'s own ", ["name"]],
-  "660aecf0bb79b207": "Take the config from",
-  "9dc64c5c41cda0d1": [
-    "Indiqué : ",
+  "b84ceb271c31d4d2": "Supprimé, mais ce qui s’exécute n’a pas encore suivi.",
+  "26fbf055c91139cc": "Non supprimé. Rien n’a changé sur le serveur.",
+  "975bae8637348e11": "Ces fichiers ne sont pas cohérents entre eux. Ce qui s’exécutait avant continue de s’exécuter.",
+  "f1b07f6969cbae2f": "Nom du fichier",
+  "3a7cb50c01031bdc": "Ne définit aucun workflow",
+  "40fb3e84f3a54aca": [
+    "Ligne ",
     {
       "i": 1,
       "v": "v"
     },
+    " :"
+  ],
+  "d94eb9ab3201b641": "Supprimer",
+  "84c900d1ae72adc6": "Enregistrer",
+  "5912d817be03247a": "Le fichier a changé sur le disque pendant votre modification. L’enregistrement remplace ce changement.",
+  "0b1e6f5608826387": "Charger le fichier et abandonner mes modifications",
+  "f47b4c06aeb77c1c": "Chargement des fichiers de workflow…",
+  "c7e4523200298174": [
+    "Chaque fichier de",
     " ",
     {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "définit des workflows. Toute modification est prise en compte sans redémarrage."
+  ],
+  "0c165251a06f10f1": "Nouveau fichier",
+  "8e97cf734b4463e7": "Créer",
+  "2ec0d5108fd6cebe": "Aucun workflow pour l’instant. Créez le premier fichier ici ou demandez à un agent d’en écrire un dans ce dossier.",
+  "5601350626e8cfe9": "Ne se charge pas",
+  "4ac409f8bf70ce6e": "Autres",
+  "7d6347e616f3d1dd": "Impossible de charger les exécutions de workflow",
+  "e9afc8b777d5ad22": "Cette exécution n’est pas ici",
+  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
+  "c39d3d15fe08b066": "Cette exécution ne le mentionne plus.",
+  "fe37795066feca8e": "Aucune exécution de workflow pour l’instant",
+  "7f9ba1635ae9dda1": "Exécutions de workflow",
+  "7782481f5c90d8ae": "Questions en attente de votre réponse",
+  "929542200fbf35bf": "Filtrer",
+  "6ab17ee6d574224b": "Filtrer les exécutions",
+  "d3f471b112c784d1": "Filtrer les questions",
+  "7a14fd27fb7d2023": "Workflow",
+  "1f234f546c8cb9d5": "Tous les workflows",
+  "1678039af0cea7ea": "Type de question",
+  "543a3951db444a35": "Tous les types",
+  "a38e1ea592180dcf": "Ordre",
+  "ac0aa5d12ede894b": "Chargement des exécutions de workflows",
+  "cbffef669b8d6c8f": "Pas encore exécuté.",
+  "3c5913885f50099a": "Aucune exécution ne correspond au filtre.",
+  "faddd2cd3785f761": "Rien n’attend votre réponse.",
+  "42db5ac20ca78625": "Aucune question ne correspond au filtre.",
+  "9df234c85ea4dd13": "Exécutions",
+  "cf89c8609f7d9be1": "Questions",
+  "ddb4eff81475fcdd": "Fermée ailleurs",
+  "53df0600313b6fc3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " exécution"],
+        "many": [["count"], " exécutions"],
+        "other": [["count"], " exécutions"]
+      }
+    ]
+  ],
+  "6e273cbecdaed47a": [["count"], " en attente de votre réponse"],
+  "eea200a1bede92b3": [["count"], " en attente"],
+  "417e75621733422e": [["count"], " répondues"],
+  "63b544ca065ab8d5": "Masquer les éléments ignorés",
+  "8ee0c7ef7b01eb58": ["Afficher ", ["count"], " ignorés"],
+  "db71c0643c33a4eb": "L'exécution sélectionnée",
+  "1a0156884c000be7": "La question sélectionnée",
+  "e9a2106deb26d981": "Retour à la liste",
+  "60fbd9ca94b40a70": ["Raison pour ", ["title"]],
+  "f12c220132c148da": "Motif (r). Joint à la réponse que vous choisissez.",
+  "df319c2f329d9589": "L'exécution",
+  "e9fa2a9e07bc739a": "Ouvrir sur sa propre page",
+  "43940245d18474c4": "Ouvrir sur le web",
+  "5b2d286c615193ef": "Élément lié",
+  "3b1102df77761fb7": "Rien ici n'attend votre réponse.",
+  "6abe01667275d0ab": "File d'attente vide.",
+  "98c3e3f0f7430d74": [["count"], " répondues dans cette session. "],
+  "032890dd9de2a6a3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " autre attend hors de ce filtre."],
+        "many": [["count"], " autres attendent hors de ce filtre."],
+        "other": [["count"], " autres attendent hors de ce filtre."]
+      }
+    ]
+  ],
+  "ca238566fb4e2e4a": "Raccourcis clavier",
+  "cae5c3205c01d062": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "Un fichier de workflow présente un problème."
+    },
+    " ",
+    "La dernière version valide continue de s’exécuter."
+  ],
+  "ed8ce6ebc73dc12d": "Ouvrir le fichier",
+  "145e1f7503ba3b2c": [
+    "Cet environnement n’a aucune exécution avec ce lien.",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "Retour aux exécutions"
+    }
+  ],
+  "7934a79b6cf5cf3e": "Retour à la liste",
+  "783e616cb0476c17": [
+    "Un workflow réunit agents, code, planifications et questions qui vous sont posées en une seule exécution qui survit aux redémarrages. Écrivez-en un dans",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "Définitions"
+    },
+    ", ou demandez-le à un agent.",
+    " ",
+    {
+      "t": "a",
       "i": 2,
+      "c": "Lire le guide"
+    }
+  ],
+  "4af0894e3bf41cce": "Chargement de l'exécution…",
+  "5d8d278ff828102d": "Tous les workflows",
+  "3b0f1659172107e4": "Tous les types",
+  "33f61ceb98a7f91d": "Plus anciennes d’abord",
+  "fafb84c35e1cd95d": "Plus récentes d’abord",
+  "5609160185fd6322": [
+    "posée",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c98009be9a273b31": "Ouvrir l’exécution",
+  "92b3fd4692be3196": "Cette question a été fermée ailleurs ; impossible d'y répondre ici. Appuyez sur J pour passer à la suivante.",
+  "4533c2667c3e567d": [
+    "Répondu : ",
+    {
+      "i": 1,
       "v": "v"
     },
-    ", VibeBoss ",
+    ". L'exécution continue sans vous."
+  ],
+  "77073122a060f708": [
+    "Envoi de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "04d149d37bd64a45": [
+    "Non répondu : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Rien n'a changé ; réessayez."
+  ],
+  "0dba2de5d251a13e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nécessite un motif. Saisissez-le, puis appuyez sur"
+  ],
+  "6e6338dff630da85": [
+    "Répondre ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ? Appuyez sur"
+  ],
+  "5dcc608130058a91": "Vous pouvez lire cette question, mais pas y répondre ici.",
+  "5a67b54b4d3b5e88": "Choisissez avec un chiffre puis confirmez avec Entrée, ou cliquez sur un choix.",
+  "2c88228dcf68136f": "Cliquez sur un choix, ou appuyez sur Esc et choisissez avec un chiffre.",
+  "a0853e7a9b995cd3": "Retour à la décision",
+  "1513a15edb785f58": "Retour à l'exécution",
+  "a9daa49a2cea608e": "Retour à la question",
+  "b46c8cabe10d10dc": "Ce qu'a fait l'exécution",
+  "6bc7d41e095831d3": "Tout afficher",
+  "fab2b840662befd1": "retour à la décision",
+  "10adc9b6e0f77f91": "retour à l'exécution",
+  "63b70a451c08e1aa": "retour à la liste",
+  "0bfd940ca0057c26": "défiler",
+  "4150fabf1c2ab1e0": "ses commandes",
+  "80c048a9aa342fd6": "déplacer",
+  "ad54b42fb39e5444": "passer d'une commande à l'autre",
+  "88e1a60a5763ae49": "appuyer",
+  "6ae2c21c8ce9a9be": "choisir une option",
+  "ed21071d64e5b294": "confirmer",
+  "de36e8073b449873": "annuler",
+  "de83551dc1d3e27f": "ouvrir l'élément lié",
+  "0f2d3267c005ee86": "motif",
+  "e5f0a740f34abf81": "ouvrir l'exécution",
+  "b64bad46b0393fcc": "lire l'exécution",
+  "8779da9f65deb1b4": "filtrer",
+  "a7cada74ffde72c4": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1er essai",
+        "=2": "2e essai",
+        "=3": "3e essai",
+        "other": [["count"], "e essai"]
+      }
+    ]
+  ],
+  "2d6ab186583e49a7": "en attente, le prochain",
+  "3b6b67cac10b6869": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["en attente, ", ["count"], " devant"],
+        "other": ["en attente, ", ["count"], " devant"]
+      }
+    ]
+  ],
+  "c28f63d5f6bd956f": "Impossible de reprendre l’exécution",
+  "9f08e4bc38784043": [
+    "Annuler ",
+    ["title"],
+    " ? Ses agents s’arrêtent et l’exécution ne pourra pas être reprise."
+  ],
+  "74f297a7ce3240b7": "Impossible d’annuler l’exécution",
+  "99703b94c6899d04": "Terminée",
+  "68bbd009a6d1b2d9": "Arrêtée",
+  "e7306bac986e531e": "Ignorée",
+  "381cb077d77f652c": "Annulée",
+  "44d2da5f43eb82da": "Retour à la liste des exécutions",
+  "653d4c0672c71cf7": "Annuler l’exécution",
+  "d7d74ac6a9f96f6a": "Arrêter",
+  "3ef72248aecef948": ["a duré ", ["duration"]],
+  "4de86ef104523c56": [["duration"], " jusqu’ici"],
+  "21e5f768537773a1": "Ce que l’exécution a touché",
+  "16001dc86b606203": "Ce qui s’est passé",
+  "7ac83c5d3de4625e": [["names"], " et ", ["count"], " de plus"],
+  "2b2b26d531b9208f": [["count"], " en parallèle"],
+  "d705a8ecb8581a52": "Vous pose une question",
+  "59242bf7656eda70": "En pause",
+  "8abb35a2b7c99f0a": "Étapes jusqu’ici",
+  "06e22c4e59d9e3e0": "attend ton approbation",
+  "f96ef44f51316f7c": "démarre",
+  "f93922a9de93c2fb": "en cours",
+  "27476552e042a3c1": ["réveil dans ", ["duration"]],
+  "02a653303ed085cc": "réveil imminent",
+  "5b5e1f0f58bc6344": "en cours",
+  "67a9703a0adc15f2": ["Vous avez répondu ", ["choice"]],
+  "a10e5816028d73f9": [["who"], " a répondu ", ["choice"]],
+  "5d909061745095f6": "personne n’a répondu",
+  "db1c267a8ced14b6": ["retirée par ", ["by"]],
+  "8035e62c81c88803": "Étapes rapides",
+  "cd29db2808e23bcb": ["Retirée par ", ["by"], "."],
+  "f6f26af74f5e9ec3": ["Retirée par ", ["by"], " : ", ["reason"]],
+  "61fd58806359dfce": "retirée",
+  "942e2a0941c2d777": "en veille",
+  "3d1a88af11cc773c": "a attendu",
+  "fd9f4d3d3f64f954": "en attente",
+  "eb26df2cde78651e": ["en cours depuis ", ["duration"]],
+  "5cf1711f75abaf49": "Suivre en direct",
+  "2a1ec0dca9cd50a0": "Transcription",
+  "5c79467a48def53e": "ne peut pas continuer tant que sa version du workflow n’est pas de nouveau enregistrée",
+  "44a664599c204f5c": "attend que vous la repreniez",
+  "47618e124a8c9437": ["réessaie d’elle-même dans ", ["duration"]],
+  "394a8e237a31f40e": "va réessayer d’elle-même",
+  "00bca85ab38e38e2": "Raison de la pause",
+  "8c4411e98c9b2ba2": ["En pause à ", ["step"]],
+  "cd3a5d96dda4cc72": "Impossible de répondre à la question",
+  "b309ef79a47395cb": "Pourquoi, en une phrase. Elle accompagne la réponse que vous choisissez.",
+  "004c41aff9c97873": "Exécutions",
+  "2996e0b92cb5a68f": [
+    "Fait partie de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6cab24f51bed3e5d": [
+    "démarrée",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8bffb377e2a6a7de": "sa version n’est plus enregistrée",
+  "f92d9132f7b85d1a": "Chargement des étapes…",
+  "6ebc59f64c761a49": "Rien pour l’instant.",
+  "e3ae04e712a854da": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " a répondu",
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "594d9397399d80fc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " a répondu",
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ": ",
+    {
+      "i": 4,
+      "v": "v"
+    }
+  ],
+  "eeabeaa8b868d168": [
+    "Vous avez répondu",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "74a3b24efdb1d2f9": [
+    "Vous avez répondu",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " : ",
     {
       "i": 3,
       "v": "v"
     }
   ],
-  "b5eac2496d75655a": "VibeBoss n’a pas pu confirmer cet espace de travail.",
-  "faf2481b486822c8": "App VibeBoss pour iPhone et Android",
-  "c76bf0155bdbdbc6": [
-    "VibeBoss collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
+  "182751b6ee839a4a": [
+    "répondue",
     " ",
     {
-      "t": "a",
       "i": 1,
-      "c": "politique de confidentialité"
-    },
-    "."
+      "v": "v"
+    }
   ],
-  "e8c0ca82b7cc12f7": [
-    "VibeBoss peut lire votre historique de sessions ",
+  "1c8fbdd3d75ac3ae": [
+    "Fil sur ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3d9761e81798fcd8": "Reprendre",
+  "8cebd63fc4c967d5": "Seule l’étape en échec est relancée ; ce qui s’est terminé avant est conservé.",
+  "bc1e0a2a0f1e9552": "Vous attendent",
+  "baafd874834e2074": "Aller à la décision",
+  "5ff658b6115e1070": [
+    "question posée",
+    " ",
     {
       "i": 1,
       "v": "v"
     },
-    " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."
+    " ",
+    "· l’exécution vous attend"
   ],
-  "301df891ad51da28": "Utilisez VibeBoss sur votre téléphone",
-  "826f80ec12c8519f": "Voici VibeBoss. La réponse de votre agent est prête à être lue à voix haute.",
-  "f200e8a0d9704bf0": "Mettez à jour VibeBoss dans cet environnement pour le renommer.",
-  "4d798d868fd2a040": "Déjà dans VibeBoss.",
-  "9669b029081aa4e5": "Utilise SSE, qui n'est pas pris en charge par VibeBoss.",
-  "81cd03bdc970edff": "Désactivé dans les paramètres. VibeBoss conserve sa connexion.",
-  "05136da3b8b4335d": "S'exécute sur cette machine. VibeBoss conserve sa connexion.",
-  "5c217153478dee84": "HTTP non chiffré vers une autre machine ; VibeBoss n'y enverra pas de connexion. VibeBoss conserve sa connexion.",
-  "db93a2fac53f750a": "HTTP non chiffré vers une autre machine ; VibeBoss n'y enverra pas de connexion.",
-  "62bbaa55303887c3": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans VibeBoss sans modifier leurs fichiers.",
-  "49c264b157131415": "Ajouté",
-  "72eb811b4ee5f4f7": "Ajouter"
+  "02dfe6c63fd0b8a1": "Ajouter une raison",
+  "19abd94828a3bdbc": "Demander d’abord à l’agent",
+  "15cf3d003cde7ed7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nécessite une raison."
+  ],
+  "5b89593fcd070edf": "peut-être bloquée",
+  "16f1a3f1b6ae2035": "Ce fil n’existe plus.",
+  "4963c6955bddfb92": "Chargement du fil…",
+  "11dd359b78813cb2": "Fil d’Ariane des workflows",
+  "6dee991a67aeabcf": "Environnement",
+  "1cc2901cea59419c": "Affichage des workflows",
+  "5a91caa9e89d9378": "Définitions",
+  "97c2f81dfd3f97c7": "Les workflows sont désactivés",
+  "6b3d4937bd201f1a": "Aucun environnement connecté",
+  "1f4cbbe2dbf718ea": "Connectez un environnement pour voir ses exécutions de workflow.",
+  "2d6107cb78382d08": "Workflows",
+  "16f7df687349b399": "Définitions",
+  "bf25ea7a59cfa33d": "Vous attendent",
+  "ff20ebd6cbe36638": "Toutes les exécutions",
+  "f0a212aadfe1257b": "Chargement de l’éditeur…",
+  "2400254d362de84d": "Chargement des exécutions de workflow…",
+  "20f194e003885e95": [
+    "Activez-les pour ce serveur dans",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Paramètres → Labs"
+    },
+    "."
+  ],
+  "7196a691b6f6f9c1": [
+    "La requête vers l’environnement principal a échoué pendant ",
+    ["operation"],
+    " (HTTP ",
+    ["status"],
+    ")."
+  ],
+  "080ef65b235039f8": "Jeton d’appairage non valide. Vérifiez le jeton et réessayez.",
+  "eeb1387135b7fac1": "Délai dépassé en attendant la session authentifiée après l’amorçage.",
+  "aee0d3fc14ca731a": "Saisissez un jeton d’appairage pour continuer.",
+  "819c3ca502415a0b": "L’environnement local est désactivé.",
+  "79183ccad52902e4": "Saisie du terminal",
+  "44d5235a44eca3e1": "Historique du terminal",
+  "b10c32722fb81062": ["Diapositive ", ["number"]],
+  "d27c0abf15356201": "Ce navigateur ne peut pas afficher les diapositives.",
+  "687612b219717474": "Aperçu limité aux présentations de 1 à 500 diapositives.",
+  "4a1d5f1d22d4ecb4": "Notes de l’orateur",
+  "0e8e6c1fcc13f183": "Cette diapositive n’a pas pu être affichée.",
+  "b8699141a765d996": "Diapositive masquée",
+  "cc8f5047ecbc7757": "Ce classeur n’a aucune feuille visible.",
+  "e89641b1ab544173": "Cette feuille n’a pas pu être ouverte.",
+  "8884cc0b9558c120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " feuille"],
+        "other": [["count"], " feuilles"]
+      }
+    ]
+  ],
+  "b59e148b58063f63": "Ces cellules n’ont pas pu être affichées. Essayez de faire défiler vers une autre zone.",
+  "47c6aaf52712cbf0": "Ces cellules n’ont pas pu être affichées.",
+  "949398bd7daa657e": "Redimensionnement de l’aperçu...",
+  "77221593aa145243": "Cette ligne ou colonne n’a pas pu être redimensionnée.",
+  "7287d28a4bf28db4": "Sélectionnez moins de 200 000 cellules à copier.",
+  "ba2789c7eafe61e9": "Les cellules sélectionnées n’ont pas pu être copiées.",
+  "8a87fc86137536a5": "Feuilles",
+  "397d7cee615a9376": [["count"], "+ pages"],
+  "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
+  "54be3592ceac7c09": [
+    [
+      "total",
+      "plural",
+      {
+        "one": ["code supprimé, ", ["shown"], " ligne de diff affichée sur ", ["total"]],
+        "other": ["code supprimé, ", ["shown"], " lignes de diff affichées sur ", ["total"]]
+      }
+    ]
+  ],
+  "e76447cde59a33dc": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["shown"], " ligne de diff affichée sur ", ["total"]],
+        "other": [["shown"], " lignes de diff affichées sur ", ["total"]]
+      }
+    ]
+  ],
+  "096b3d102dab8453": ["Ouvrir ", ["path"], " dans Code"],
+  "c6f1cf8fa65bd731": "Interrogez l’agent sur ces lignes…",
+  "b49050ab2461b353": "Demander à l’agent",
+  "8808ccb28390d7b6": [
+    "Chargement de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "..."
+  ],
+  "c975133c24d68bb3": [
+    "Les lignes ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "-",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " de",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ne sont pas dans le diff chargé."
+  ],
+  "400e883fd0e1a9b6": "Ouvrir dans Code",
+  "67d8d81163c601bc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " note"],
+        "other": [["count"], " notes"]
+      }
+    ]
+  ],
+  "00e01016036ec853": "Notes sur cette étape",
+  "21f01eabc7b5096e": "Visite de revue",
+  "16d94435a8c5fa70": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["reviewed"], " lu sur ", ["total"]],
+        "other": [["reviewed"], " lus sur ", ["total"]]
+      }
+    ]
+  ],
+  "a4d53f024fc1fa78": ["Étape ", ["number"], ", lue"],
+  "3c1b7cb5b0ae0669": "À regarder de près",
+  "b4c1ea2f33787ddd": "Un compromis à évaluer",
+  "77e43456845c79a6": "Un contrat à vérifier",
+  "3e2bfa1bf4ad5551": "Une décision produit",
+  "639eca5ec1a73f26": "Un risque à juger",
+  "391039d1a7a1a337": "Une décision d’accessibilité",
+  "4b13408f82da728d": "Étape précédente",
+  "8c1c30d4693ca746": "Étape suivante",
+  "e939b82d11ab1f54": "Aussi dans cette étape",
+  "9dcb18a39ba4ef62": "Fichiers de cette étape",
+  "82e38af285845cd4": "Chargement du diff...",
+  "834913554fc51dd1": "Ce fichier n’est pas dans le diff chargé.",
+  "272aeef8deaa6a25": "Demander à un agent : ",
+  "d288c7daac339ced": [
+    "Étape ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "8a79c29136eccfc5": "Questions à se poser",
+  "ece7c08d198323df": "Poser une question sur cette étape",
+  "ebca1b949acd0b6f": [
+    "Suivante : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "dc51df37e4ab575c": "Terminer la revue",
+  "ecf7a70f99c95a3a": [
+    "Le diff n’a pas pu être chargé, des extraits manquent donc : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b30e4bab74bac872": "Cette modification n’a aucun fichier à parcourir.",
+  "8a7fde7c3ead39fc": "Guide de revue prêt",
+  "6d7f7e9d1c304fbf": "Échec du guide de revue",
+  "3c0251c48f1b09b1": "Ouvrir le guide",
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

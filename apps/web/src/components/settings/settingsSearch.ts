@@ -1082,6 +1082,20 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg`custom http proxy url host port`],
   },
   {
+    id: "claude-egress-guard",
+    title: msg`Block unsafe egress`,
+    to: "/settings/network",
+    scope: "environment",
+    searchTerms: [msg`claude region country china hong kong ban account guard check ip vpn dns`],
+  },
+  {
+    id: "claude-egress-regions",
+    title: msg`Allowed regions only`,
+    to: "/settings/network",
+    scope: "environment",
+    searchTerms: [msg`claude region country code allow list`],
+  },
+  {
     id: "ghq-clone-layout",
     title: msg("Clone into host folders"),
     to: "/settings/threads",

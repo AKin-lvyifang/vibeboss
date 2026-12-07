@@ -107,6 +107,7 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { ClaudeEgressBlockedError } from "../../vibeboss/ClaudeEgress.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -13486,7 +13487,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   const openAttachedPreInitHarness = Effect.fnUntraced(function* (
     name: string,
-    options?: { readonly holdStreamOnClose?: boolean },
+    options?: {
+      readonly holdStreamOnClose?: boolean;
+      readonly egressGuard?: ClaudeAdapterV2.ClaudeAdapterV2Options["egressGuard"];
+    },
   ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -13509,6 +13513,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       idAllocator,
       continuationRequests: { offer: () => Effect.void },
       onSessionInit: (cwd) => Queue.offer(sessionInits, cwd).pipe(Effect.asVoid),
+      ...(options?.egressGuard === undefined ? {} : { egressGuard: options.egressGuard }),
       queryRunner: {
         allocateSessionId: Effect.succeed(`native-${name}`),
         open: (openInput) =>
@@ -13597,6 +13602,30 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       startTurn,
     };
   });
+
+  it.effect("does not start Claude while the egress guard blocks it", () =>
+    Effect.gen(function* () {
+      const detail = "已拦截 Claude：出口 IP 1.2.3.4（CN）在 Claude 不支持的地区。";
+      const harness = yield* openAttachedPreInitHarness("egress-blocked", {
+        egressGuard: Effect.fail(new ClaudeEgressBlockedError({ detail })),
+      });
+      const started = yield* Effect.exit(harness.startTurn(1));
+      assert.deepStrictEqual(harness.openedResumes, []);
+      const failure = Exit.isFailure(started)
+        ? makeProviderFailure({ cause: Cause.squash(started.cause) })
+        : (yield* Queue.take(harness.terminals)).failure;
+      assert.equal(failure?.message, detail);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 
   it.effect(
     "marks an attached turn promptDropped and opens fresh when a new Claude process exits before init",

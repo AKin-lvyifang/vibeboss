@@ -11,6 +11,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Undici from "undici";
 
 import * as ServerSettingsService from "../serverSettings.ts";
+import * as ClaudeEgress from "./ClaudeEgress.ts";
 
 const requireUndici = NodeModule.createRequire(import.meta.url);
 
@@ -126,6 +127,7 @@ export const start = Effect.fn("VibeBossNetworkEgress.start")(function* () {
     if (key === applied) return;
     applyProxy(settings.networkEgressMode, proxy);
     applied = key;
+    ClaudeEgress.invalidateClaudeEgress();
     yield* Effect.logInfo("network egress applied", {
       mode: settings.networkEgressMode,
       proxyHost: proxy === null ? null : proxyHost(proxy),

@@ -32,6 +32,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "vibeboss:judge.test",
       tag: WS_METHODS.vibebossJudgeTest,
     }),
+    claudeEgressCheck: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:claudeEgress.check",
+      tag: WS_METHODS.vibebossClaudeEgressCheck,
+    }),
     rulesStartGuide: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:rules.startGuide",
       tag: WS_METHODS.vibebossRulesStartGuide,

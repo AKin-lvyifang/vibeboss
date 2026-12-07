@@ -70,6 +70,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { claudeAgentCliGuard } from "../../vibeboss/AgentCliGuard.ts";
+import * as VibeBossClaudeEgress from "../../vibeboss/ClaudeEgress.ts";
 import type {
   AskUserQuestionInput,
   WebSearchOutput,
@@ -6538,6 +6539,8 @@ export interface ClaudeAdapterV2Options {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /** VibeBoss: fails when the egress must not reach Claude; runs before the CLI is spawned. */
+  readonly egressGuard?: Effect.Effect<void, VibeBossClaudeEgress.ClaudeEgressBlockedError>;
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -15106,11 +15109,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ),
             ),
           );
+          const guardedOpen = (adapterOptions.egressGuard ?? Effect.void).pipe(
+            Effect.mapError((cause) => queryRunnerError(cause, "egressGuard")),
+            Effect.andThen(openQueryRuntime),
+          );
           // The SDK spawns the CLI when a query opens, so only the open waits for a provider update.
           const { program, querySession } = yield* (
             adapterOptions.installationGate === undefined
-              ? openQueryRuntime
-              : adapterOptions.installationGate.execute(adapterOptions.instanceId, openQueryRuntime)
+              ? guardedOpen
+              : adapterOptions.installationGate.execute(adapterOptions.instanceId, guardedOpen)
           ).pipe(
             Effect.onError(() =>
               closedExistingNativeThreadId === nativeThreadId
@@ -17111,6 +17118,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       queryRunner,
       continuationRequests,
       installationGate,
+      egressGuard: VibeBossClaudeEgress.ensureClaudeEgress,
       ...hooks,
     });
   },

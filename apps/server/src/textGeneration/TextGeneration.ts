@@ -14,6 +14,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
 
+import * as VibeBossClaudeEgress from "../vibeboss/ClaudeEgress.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -165,6 +166,17 @@ export const make = Effect.gen(function* () {
         detail:
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
+    }
+    const finalSelection = selection;
+    if (
+      snapshots.find((provider) => provider.instanceId === finalSelection.instanceId)?.driver ===
+      "claudeAgent"
+    ) {
+      yield* VibeBossClaudeEgress.ensureClaudeEgress.pipe(
+        Effect.mapError(
+          (cause) => new TextGenerationError({ operation, detail: cause.detail, cause }),
+        ),
+      );
     }
     return yield* installationGate.execute(
       selection.instanceId,
