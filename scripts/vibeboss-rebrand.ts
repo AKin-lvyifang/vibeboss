@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalProcess:off - a one-shot rename script; sync Node APIs keep it small.
 // VibeBoss: rewrites upstream "T3 Code" / "T3 <thing>" wording; idempotent, re-run after upstream merges.
-// Web copy is opt-in: changing a GT message also requires migrating its hash in every locale.
+// UI copy is opt-in: changing a GT message also requires migrating its hash in every locale.
 // `--check` changes nothing and fails when any file still needs a rename (the commit hook runs it);
 // `--artifact <app.zip>` also fails when the packaged app's Info.plist (macOS permission prompts) says T3.
 import * as NodeChildProcess from "node:child_process";
@@ -25,6 +25,27 @@ const roots = [
 // string literals are renamed, so comments about upstream and paths in tests stay as they are.
 // The boot error page renders before i18n loads, so its literals are the copy users see.
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
+const mobileBrandTitle = "apps/mobile/src/components/CompactBrandTitle.tsx";
+const mobileCopyFiles = [
+  "apps/mobile/app.config.ts",
+  "apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt",
+  "apps/mobile/modules/t3-native-controls/ios/T3NativeControlsModule.swift",
+  "apps/mobile/src/components/BrandMark.tsx",
+  mobileBrandTitle,
+  "apps/mobile/src/features/cloud/HostRequestsSection.tsx",
+  "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+  "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx",
+  "apps/mobile/src/features/read-aloud/playback.ts",
+  "apps/mobile/src/features/settings/ReadAloudSection.tsx",
+  "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
+  "apps/mobile/src/features/settings/SettingsVoiceRouteScreen.tsx",
+  "apps/mobile/src/features/settings/ThreadSettingsSections.tsx",
+  "apps/mobile/src/features/threads/ThreadFeed.tsx",
+  "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+  "apps/mobile/src/features/threads/useFileChipShare.ts",
+  "apps/mobile/src/state/mediaActions.ts",
+  "apps/mobile/src/state/use-thread-composer-state.ts",
+];
 const webCopyFiles = [
   "apps/web/src/components/cloud/HostRequests.tsx",
   "apps/web/src/components/onboarding/WelcomePage.tsx",
@@ -117,7 +138,13 @@ const walk = (dir: string) => {
   }
 };
 roots.forEach(walk);
-webCopyFiles.forEach((path) => apply(path, (text) => text.replaceAll("T3 Code", "VibeBoss")));
+[...mobileCopyFiles, ...webCopyFiles].forEach((path) =>
+  apply(path, (text) => text.replaceAll("T3 Code", "VibeBoss")),
+);
+// German compounds join the product name to nouns such as "Server" with hyphens.
+apply("apps/mobile/src/i18n/translations/de.json", (text) =>
+  text.replaceAll("T3-Code-", "VibeBoss-"),
+);
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));
 repoLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, repoLinks));
@@ -133,6 +160,11 @@ for (const path of [...removedFiles.filter((file) => existsSync(file)), ...stray
 }
 
 let failed = false;
+// The upstream compact header draws "T3" as a graphic beside "Code", outside the text rules.
+if (/<T3Wordmark\b/.test(readFileSync(mobileBrandTitle, "utf8"))) {
+  console.error(`vibeboss-rebrand: restore the VibeBoss heading in ${mobileBrandTitle}`);
+  failed = true;
+}
 if (check && pending.length > 0) {
   console.error(
     `vibeboss-rebrand: "T3 Code" wording in ${pending.length} files; run \`vp run vibeboss:rebrand\`:\n${pending.join("\n")}`,
