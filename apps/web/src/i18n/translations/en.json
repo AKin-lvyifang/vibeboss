@@ -24092,5 +24092,16 @@
   "db93a2fac53f750a": "Plain HTTP to another machine; VibeBoss won't send it a sign-in.",
   "62bbaa55303887c3": "Servers from your agents' own configs. Adding one copies it to VibeBoss without changing their files.",
   "49c264b157131415": "Added",
-  "72eb811b4ee5f4f7": "Add"
+  "72eb811b4ee5f4f7": "Add",
+  "e3f6b7cc20666e8f": "Complete all",
+  "408f88d8e7d26044": "Complete all",
+  "1808c6be8f37e64c": "Couldn't save that. Try again.",
+  "c0a3a6e7e8bf2ca4": [
+    [
+      "count",
+      "plural",
+      { "one": ["Done: ", ["count"], " to-do"], "other": ["Done: ", ["count"], " to-dos"] }
+    ]
+  ],
+  "5e8c36bd5f061523": "Complete every to-do shown"
 }

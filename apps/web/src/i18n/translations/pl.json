@@ -26017,5 +26017,21 @@
   "db93a2fac53f750a": "Nieszyfrowane HTTP do innego komputera; VibeBoss nie wyśle tam logowania.",
   "62bbaa55303887c3": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do VibeBoss bez zmieniania ich plików.",
   "49c264b157131415": "Dodano",
-  "72eb811b4ee5f4f7": "Dodaj"
+  "72eb811b4ee5f4f7": "Dodaj",
+  "e3f6b7cc20666e8f": "Ukończ wszystkie",
+  "408f88d8e7d26044": "Ukończ wszystkie",
+  "1808c6be8f37e64c": "Nie udało się zapisać. Spróbuj ponownie.",
+  "c0a3a6e7e8bf2ca4": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Ukończono: ", ["count"], " zadania"],
+        "many": ["Ukończono: ", ["count"], " zadań"],
+        "one": ["Ukończono: ", ["count"], " zadanie"],
+        "other": ["Ukończono: ", ["count"], " zadań"]
+      }
+    ]
+  ],
+  "5e8c36bd5f061523": "Ukończ wszystkie widoczne zadania"
 }

@@ -597,6 +597,27 @@ export const getStateSnapshot = Effect.fn("Today.getStateSnapshot")(function* ()
   return yield* fullState(store, view, runtime);
 });
 
+const doneChange = (todo: VibeBossTodayTodo, done: boolean): Partial<VibeBossTodayTodo> =>
+  done
+    ? {
+        done: true,
+        doneAt: nowIso(),
+        statusEditedAt: nowIso(),
+        doneBy: undefined,
+        doneProof: undefined,
+        shelvedAt: undefined,
+        snoozedUntil: undefined,
+        snoozeMode: undefined,
+      }
+    : {
+        done: false,
+        doneAt: undefined,
+        doneBy: undefined,
+        doneProof: undefined,
+        statusEditedAt: nowIso(),
+        ...(todo.doneBy === "auto" ? { autoDoneOff: true } : {}),
+      };
+
 export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayUpdateInput) {
   yield* Effect.gen(function* () {
     const store = yield* readStore();
@@ -622,27 +643,7 @@ export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayU
       ...(patch.people === undefined
         ? {}
         : { people: [...new Set(patch.people.map((name) => name.trim()).filter(Boolean))] }),
-      ...(patch.done === undefined
-        ? {}
-        : patch.done
-          ? {
-              done: true,
-              doneAt: nowIso(),
-              statusEditedAt: nowIso(),
-              doneBy: undefined,
-              doneProof: undefined,
-              shelvedAt: undefined,
-              snoozedUntil: undefined,
-              snoozeMode: undefined,
-            }
-          : {
-              done: false,
-              doneAt: undefined,
-              doneBy: undefined,
-              doneProof: undefined,
-              statusEditedAt: nowIso(),
-              ...(todo.doneBy === "auto" ? { autoDoneOff: true } : {}),
-            }),
+      ...(patch.done === undefined ? {} : doneChange(todo, patch.done)),
     };
     const learnsProject = project !== undefined && project !== todo.project && todo.chat !== "";
     const correction: Correction | null =
@@ -668,8 +669,40 @@ export const update = Effect.fn("Today.update")(function* (input: VibeBossTodayU
             ),
     });
   }).pipe(storeLock.withPermits(1));
-  return yield* getState();
+  // The saved store is the answer. The full read also asks Reminders and the agent's sign-in,
+  // which made every tick of a checkbox wait on them.
+  return yield* getStateSnapshot();
 });
+
+/**
+ * Marks many to-dos done, or not done again, in one save. A reminder the Mac refuses to change
+ * is left as it was.
+ */
+export const setDone = Effect.fn("Today.setDone")(function* (
+  ids: ReadonlyArray<string>,
+  done: boolean,
+) {
+  const wanted = new Set(ids);
+  const store = yield* readStore();
+  const changed = new Set<string>();
+  for (const todo of store.todos) {
+    if (!wanted.has(todo.id) || todo.done === done) continue;
+    const reminderId = todo.reminderId;
+    if (reminderId !== undefined) {
+      const result = yield* Effect.promise(() => MacCalendar.completeReminder(reminderId, done));
+      if (result.status !== "ok") continue;
+    }
+    changed.add(todo.id);
+  }
+  if (changed.size === 0) return { storeVersion: store.storeVersion };
+  yield* writeStore({
+    ...store,
+    todos: store.todos.map((todo) =>
+      changed.has(todo.id) ? { ...todo, ...doneChange(todo, done) } : todo,
+    ),
+  });
+  return { storeVersion: store.storeVersion + 1 };
+}, storeLock.withPermits(1));
 
 /** Saves the goals text; `by` is "user" or the agent's conversation title. */
 export const saveGoals = Effect.fn("Today.saveGoals")(function* (goals: string, by: string) {

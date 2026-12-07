@@ -399,6 +399,7 @@ export function buildHudSnapshot(input: HudSnapshotInput): VibeBossHudSnapshot {
     labels: {
       todos: resolve(msg`To-dos`),
       todoDone: resolve(msg({ context: "button, marks a to-do done" })`Done`),
+      todoDoneAll: resolve(msg`Complete all`),
       noTodos: resolve(msg`No reminders`),
       todoNow: resolve(msg`Do now`),
       threads: resolve(msg`Threads`),

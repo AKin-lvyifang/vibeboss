@@ -24394,5 +24394,19 @@
   "db93a2fac53f750a": "HTTP sem criptografia para outra máquina; o VibeBoss não envia login para ele.",
   "62bbaa55303887c3": "Servidores das configurações dos seus agentes. Adicionar um copia para o VibeBoss sem alterar os arquivos deles.",
   "49c264b157131415": "Adicionado",
-  "72eb811b4ee5f4f7": "Adicionar"
+  "72eb811b4ee5f4f7": "Adicionar",
+  "e3f6b7cc20666e8f": "Concluir tudo",
+  "408f88d8e7d26044": "Concluir tudo",
+  "1808c6be8f37e64c": "Não foi possível salvar. Tente novamente.",
+  "c0a3a6e7e8bf2ca4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Concluído: ", ["count"], " tarefa"],
+        "other": ["Concluído: ", ["count"], " tarefas"]
+      }
+    ]
+  ],
+  "5e8c36bd5f061523": "Concluir todas as tarefas exibidas"
 }

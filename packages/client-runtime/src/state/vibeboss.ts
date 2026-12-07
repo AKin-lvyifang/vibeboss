@@ -245,6 +245,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:today-unsnooze",
       tag: WS_METHODS.vibebossTodayUnsnooze,
     }),
+    setTodayDone: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:today-setDone",
+      tag: WS_METHODS.vibebossTodaySetDone,
+    }),
     today: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:today",
       tag: WS_METHODS.vibebossTodayGetState,

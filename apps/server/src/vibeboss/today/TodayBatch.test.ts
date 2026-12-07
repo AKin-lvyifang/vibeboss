@@ -429,6 +429,40 @@ it.effect("saves edits and extraction results while an unreadable archive stays 
   }).pipe(Effect.provide(layers)),
 );
 
+it.effect("completes many to-dos in one save, skipping a reminder the Mac refuses", () =>
+  Effect.gen(function* () {
+    using _mac = vi.spyOn(Mac, "reminders").mockResolvedValue({ status: "unavailable" });
+    using _auth = vi.spyOn(Agent, "signedIn").mockResolvedValue(true);
+    using _complete = vi.spyOn(Mac, "completeReminder").mockResolvedValue({ status: "denied" });
+    using cli = vi.spyOn(Agent, "run").mockResolvedValue(offline);
+    cli
+      .mockImplementationOnce((_args, options) => fetchSnapshot(options.cwd!, options.input!, 2))
+      .mockResolvedValueOnce(output('[{"messageId":"M1","title":"当前待办"}]'));
+    yield* Today.extract();
+    const paths = yield* Today.files;
+    const store = yield* Today.readStore();
+    const first = store.todos[0]!;
+    const todos = [first, { ...first, id: "b" }, { ...first, id: "r", reminderId: "R1" }];
+    yield* Today.writeText(paths.store, JSON.stringify({ ...store, todos }));
+
+    const saved = yield* Today.setDone([first.id, "b", "r", "gone"], true);
+    const after = yield* Today.readStore();
+    assert.strictEqual(saved.storeVersion, after.storeVersion);
+    assert.strictEqual(after.storeVersion, store.storeVersion + 1);
+    assert.deepStrictEqual(
+      after.todos.map((todo) => [todo.id, todo.done]),
+      [
+        [first.id, true],
+        ["b", true],
+        ["r", false],
+      ],
+    );
+
+    yield* Today.setDone([first.id, "b"], false);
+    assert.isFalse((yield* Today.readStore()).todos.some((todo) => todo.done));
+  }).pipe(Effect.provide(layers)),
+);
+
 it.effect.each([
   "bad position type",
   "missing snapshot",

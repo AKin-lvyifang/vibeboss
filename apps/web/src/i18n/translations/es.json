@@ -24377,5 +24377,16 @@
   "db93a2fac53f750a": "HTTP sin cifrar a otra máquina; VibeBoss no le enviará un inicio de sesión.",
   "62bbaa55303887c3": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a VibeBoss sin cambiar sus archivos.",
   "49c264b157131415": "Añadido",
-  "72eb811b4ee5f4f7": "Añadir"
+  "72eb811b4ee5f4f7": "Añadir",
+  "e3f6b7cc20666e8f": "Completar todo",
+  "408f88d8e7d26044": "Completar todo",
+  "1808c6be8f37e64c": "No se pudo guardar. Inténtalo de nuevo.",
+  "c0a3a6e7e8bf2ca4": [
+    [
+      "count",
+      "plural",
+      { "one": ["Hecho: ", ["count"], " tarea"], "other": ["Hecho: ", ["count"], " tareas"] }
+    ]
+  ],
+  "5e8c36bd5f061523": "Completar todas las tareas mostradas"
 }

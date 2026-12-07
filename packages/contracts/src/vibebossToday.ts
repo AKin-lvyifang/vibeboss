@@ -267,6 +267,17 @@ export const VibeBossTodayUpdateInput = Schema.Struct({
 });
 export type VibeBossTodayUpdateInput = typeof VibeBossTodayUpdateInput.Type;
 
+/** Many to-dos marked done, or not done again, in one save. */
+export const VibeBossTodaySetDoneInput = Schema.Struct({
+  ids: Schema.Array(Schema.String),
+  done: Schema.Boolean,
+});
+export type VibeBossTodaySetDoneInput = typeof VibeBossTodaySetDoneInput.Type;
+
+/** The store version that holds the change, so a client knows when its own view has caught up. */
+export const VibeBossTodaySetDoneResult = Schema.Struct({ storeVersion: Schema.Int });
+export type VibeBossTodaySetDoneResult = typeof VibeBossTodaySetDoneResult.Type;
+
 export const VibeBossTodaySaveGoalsInput = Schema.Struct({ goals: Schema.String });
 export type VibeBossTodaySaveGoalsInput = typeof VibeBossTodaySaveGoalsInput.Type;
 
