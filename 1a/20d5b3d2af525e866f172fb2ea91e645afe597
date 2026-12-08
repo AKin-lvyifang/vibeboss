@@ -1,0 +1,26 @@
+apps/server/src/vibeboss/VibeBossBuiltins.ts
+  s_b1b1d0454d3e20::t_a8b812772ffb5f 214-216
+  s_b1b1d0454d3e20::t_6273362b532f5d 150
+  s_b1b1d0454d3e20::t_69375b3b7aea35 257
+apps/server/src/vibeboss/VibeBossCapabilities.ts
+  s_b1b1d0454d3e20::t_a8b812772ffb5f 453-456
+apps/server/src/vibeboss/VibeBossBuiltins.test.ts
+  s_b1b1d0454d3e20::t_5b55f2d12dea17 11-12
+  s_b1b1d0454d3e20::t_a8b812772ffb5f 142-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "1a20d5b3d2af525e866f172fb2ea91e645afe597",
+  "prompts": {},
+  "sessions": {
+    "s_b1b1d0454d3e20": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253c5-b7fe-7043-83f4-4e1ab117bb0c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "姜佳池 <temptrip@lpt034014.cn1.global.ctrip.com>"
+    }
+  }
+}
