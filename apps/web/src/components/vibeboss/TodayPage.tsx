@@ -579,11 +579,11 @@ function TodayBody(props: {
           ) : null}
           {pinned.length > 0 ? (
             <section className="overflow-hidden rounded-lg border border-warning/35 bg-warning/7">
-              <h2 className="flex items-center gap-2 px-3 pt-2.5 pb-1 font-medium text-sm">
+              <div className="flex items-center gap-2 px-3 pt-2.5 pb-1 font-medium text-sm">
                 <BellRingIcon className="size-4 text-warning" />
-                <span className="flex-1">
+                <h2 className="flex-1">
                   <T>Do now</T>
-                </span>
+                </h2>
                 <Button
                   size="sm"
                   variant="ghost-muted"
@@ -592,7 +592,7 @@ function TodayBody(props: {
                   <ListChecksIcon />
                   <T>Complete all</T>
                 </Button>
-              </h2>
+              </div>
               {pinned.map(({ todo, attention }) => {
                 const [first, ...rest] = attention.reasons.map((reason) =>
                   reasonShort(reason, now, resolve),
