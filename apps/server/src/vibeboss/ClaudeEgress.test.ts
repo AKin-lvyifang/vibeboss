@@ -9,9 +9,7 @@ import {
   type Fetcher,
   judgeClaudeEgress,
   makeClaudeEgressGuard,
-  parseProxyCheck,
   parseTrace,
-  runClaudeEgressCheck,
 } from "./ClaudeEgress.ts";
 
 const trace = (loc: string, ip = "8.209.74.122") =>
@@ -22,7 +20,7 @@ const settings = (patch: Partial<ServerSettings> = {}): ServerSettings => ({
   ...patch,
 });
 
-/** Answers claude.ai's trace with the current `loc`, and counts the probes. */
+/** Answers api.anthropic.com's trace with the current `loc`, and counts the probes. */
 const fakeClaude = (initial: string) => {
   const state = { loc: initial, probes: 0 };
   const fetcher: Fetcher = (url) =>
@@ -31,7 +29,7 @@ const fakeClaude = (initial: string) => {
       return { status: 200, text: trace(state.loc) };
     }).pipe(
       Effect.filterOrFail(
-        () => url.includes("claude.ai"),
+        () => url.includes("api.anthropic.com"),
         () => "unexpected url",
       ),
     );
@@ -45,20 +43,6 @@ describe("parseTrace", () => {
 
   it("needs an ip", () => {
     expect(parseTrace("loc=DE\ncolo=FRA")).toBeNull();
-  });
-});
-
-describe("parseProxyCheck", () => {
-  it("reads the vpn flag proxycheck returns for ?vpn=3", () => {
-    expect(
-      parseProxyCheck(
-        {
-          status: "ok",
-          "8.209.74.122": { provider: "Alibaba", risk: 66, proxy: "no", vpn: "yes" },
-        },
-        "8.209.74.122",
-      ),
-    ).toEqual({ vpn: true, proxy: false, tor: false, risk: 66, type: null, provider: "Alibaba" });
   });
 });
 
@@ -168,77 +152,6 @@ describe("makeClaudeEgressGuard", () => {
       yield* guard.ensure;
       yield* guard.ensure;
       expect(state.probes).toBe(0);
-    }),
-  );
-});
-
-describe("runClaudeEgressCheck", () => {
-  it.effect("reports every item and keeps one failure to its own card", () =>
-    Effect.gen(function* () {
-      const fetcher: Fetcher = (url) => {
-        if (url.startsWith("https://claude.ai/cdn-cgi/trace")) {
-          return Effect.succeed({ status: 200, text: trace("DE") });
-        }
-        if (url.startsWith("https://www.cloudflare.com/")) {
-          return Effect.succeed({ status: 200, text: trace("SG", "47.236.1.1") });
-        }
-        if (url.startsWith("http://ip-api.com/json/8.209.74.122")) {
-          return Effect.succeed({
-            status: 200,
-            text: JSON.stringify({
-              status: "success",
-              country: "Germany",
-              countryCode: "DE",
-              regionName: "Hesse",
-              city: "Frankfurt am Main",
-              isp: "Alibaba.com LLC",
-              as: "AS45102 Alibaba (US) Technology Co., Ltd.",
-              mobile: false,
-              proxy: false,
-              hosting: true,
-            }),
-          });
-        }
-        if (url.startsWith("https://proxycheck.io/")) return Effect.fail("超时 timeout");
-        if (url.includes(".edns.ip-api.com/") && !/^http:\/\/[0-9a-f]{32}\.edns/u.test(url)) {
-          return Effect.succeed({ status: 404, text: "" });
-        }
-        if (url.includes(".edns.ip-api.com/")) {
-          return Effect.succeed({
-            status: 200,
-            text: JSON.stringify({ dns: { ip: "180.153.91.53", geo: "China - China Telecom" } }),
-          });
-        }
-        if (url === "https://api.anthropic.com/") return Effect.fail("ECONNRESET");
-        return Effect.succeed({ status: 403, text: "" });
-      };
-      const result = yield* runClaudeEgressCheck(settings(), fetcher);
-      expect(result.claude).toEqual({
-        status: "ok",
-        data: { ip: "8.209.74.122", loc: "DE", colo: "FRA" },
-      });
-      expect(result.cloudflare).toMatchObject({ status: "ok", data: { loc: "SG" } });
-      expect(result.ipInfo).toMatchObject({
-        status: "ok",
-        data: { kind: "hosting", city: "Frankfurt am Main" },
-      });
-      expect(result.ipSecurity).toEqual({ status: "failed", error: "超时 timeout" });
-      expect(result.dnsLeak).toMatchObject({ status: "ok", data: { inChina: true } });
-      expect(result.availability.map((host) => [host.host, host.reachable, host.status])).toEqual([
-        ["claude.ai", true, 403],
-        ["anthropic.com", true, 403],
-        ["api.anthropic.com", false, null],
-      ]);
-      expect(result.verdict).toMatchObject({ allowed: true, reason: "allowed" });
-    }),
-  );
-
-  it.effect("fails the IP cards when claude.ai cannot be reached", () =>
-    Effect.gen(function* () {
-      const result = yield* runClaudeEgressCheck(settings(), () => Effect.fail("ENOTFOUND"));
-      expect(result.claude).toEqual({ status: "failed", error: "ENOTFOUND" });
-      expect(result.ipInfo.status).toBe("failed");
-      expect(result.verdict.reason).toBe("unreachable");
     }),
   );
 });

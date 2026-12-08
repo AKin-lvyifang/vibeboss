@@ -1,45 +1,72 @@
-import type { ClaudeEgressCheckResult, ClaudeEgressVerdict } from "@t3tools/contracts";
+import type {
+  ClaudeEgressCheckResult,
+  ClaudeEgressVerdict,
+  EgressRouteCheck,
+} from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
 import {
+  CheckIcon,
+  CircleAlertIcon,
+  CircleXIcon,
+  GlobeIcon,
+  LaptopIcon,
   RefreshCwIcon,
+  ServerIcon,
   ShieldCheckIcon,
   ShieldIcon,
   ShieldOffIcon,
   ShieldXIcon,
+  SplitIcon,
   TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
+import { AnthropicIcon, AntigravityIcon, OpenAI } from "../Icons";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 
-type Tone = "ok" | "warn" | "bad";
-type Item<A> =
-  | { readonly status: "ok"; readonly data: A }
-  | { readonly status: "failed"; readonly error: string };
-interface Row {
-  readonly label: string;
-  readonly value: ReactNode;
-  readonly tone?: Tone;
+const UNSUPPORTED_REGIONS = new Set(["CN", "HK", "MO"]);
+
+type HopState = "ok" | "bad" | "fail" | "gone" | "unknown";
+interface Hop {
+  readonly key: string;
+  readonly icon: ReactNode;
+  readonly title: string;
+  readonly detail: string;
+  readonly state: HopState;
+  readonly dns: boolean;
+  readonly mono?: boolean;
+  /** Full text behind a shortened detail, shown on hover. */
+  readonly full?: string;
+  readonly tone?: "exit" | "service";
 }
 
-const TONE_DOT: Record<Tone, string> = {
-  ok: "bg-success",
-  warn: "bg-warning",
-  bad: "bg-destructive",
+const GRID_COLS: Record<number, string> = {
+  3: "@3xl:grid-cols-3",
+  4: "@3xl:grid-cols-4",
+  5: "@3xl:grid-cols-5",
+  6: "@3xl:grid-cols-6",
 };
+
+const SERVICE_META = {
+  anthropic: { name: "Anthropic", Icon: AnthropicIcon },
+  openai: { name: "OpenAI", Icon: OpenAI },
+  antigravity: { name: "Antigravity", Icon: AntigravityIcon },
+} as const;
 
 function useRegionName() {
   const locale = useLocale();
@@ -53,88 +80,153 @@ function useRegionName() {
   };
 }
 
-function Rows({ rows }: { readonly rows: ReadonlyArray<Row> }) {
-  return (
-    <div className="divide-y">
-      {rows.map((row) => (
-        <div key={row.label} className="flex min-h-8 items-center justify-between gap-3 text-sm">
-          <span className="shrink-0 text-muted-foreground">{row.label}</span>
-          <span className="flex min-w-0 items-center gap-1.5 tabular-nums">
-            {row.tone ? (
-              <span className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[row.tone])} />
-            ) : null}
-            <span className="truncate">{row.value}</span>
-          </span>
-        </div>
-      ))}
-    </div>
-  );
+let englishRegions: Map<string, string> | null = null;
+function englishRegionCode(name: string): string | null {
+  if (englishRegions === null) {
+    englishRegions = new Map();
+    try {
+      const names = new Intl.DisplayNames(["en"], { type: "region" });
+      for (let a = 65; a <= 90; a++) {
+        for (let b = 65; b <= 90; b++) {
+          const code = String.fromCharCode(a, b);
+          const english = names.of(code);
+          if (english && english !== code) englishRegions.set(english.toLowerCase(), code);
+        }
+      }
+    } catch {
+      // Without Intl region names the English text is shown as is.
+    }
+  }
+  return englishRegions.get(name.toLowerCase()) ?? null;
 }
 
-function Card({
-  title,
-  loading,
-  children,
-}: {
-  readonly title: string;
-  readonly loading: boolean;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="min-w-0 rounded-lg border bg-card px-3.5 py-3">
-      <h3 className="mb-1.5 font-medium text-sm">{title}</h3>
-      {loading ? (
-        <div className="flex flex-col gap-2.5 py-1.5">
-          <Skeleton className="h-3.5 w-2/3" />
-          <Skeleton className="h-3.5 w-1/2" />
-          <Skeleton className="h-3.5 w-2/3" />
-        </div>
-      ) : (
-        children
+/** Where the lookup for this route happens: this machine, the local proxy, or the last proxy. */
+const dnsHopIndex = (route: EgressRouteCheck): number =>
+  route.proxies.length === 0 ? 0 : route.pacDirect ? 1 : route.proxies.length;
+
+/** A proxy host's first label keeps the line short; the full address is in the tooltip. */
+function shortAddress(address: string): string {
+  const match = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/u.exec(address);
+  if (!match) return address;
+  const host = match[1]!;
+  const port = match[2];
+  const isIp = /^[\d.]+$/u.test(host) || host.startsWith("[");
+  const name = isIp ? host : (host.split(".")[0] ?? host);
+  return port && !(name !== host && (port === "80" || port === "443")) ? `${name}:${port}` : name;
+}
+
+function HopCell({ hop, last, rail }: { hop: Hop | null; last: boolean; rail: HopState }) {
+  const railLine = last ? null : (
+    <span
+      className={cn(
+        "hidden h-px min-w-2 flex-1 @3xl:block",
+        rail === "gone" || rail === "fail" ? "border-t border-dashed" : "bg-muted-foreground/30",
+        rail === "fail" ? "border-destructive/60" : "border-muted-foreground/40",
       )}
+    />
+  );
+  if (hop === null) {
+    return (
+      <div className="hidden min-w-0 @3xl:block" aria-hidden>
+        <div className="flex h-6 items-center">{railLine}</div>
+      </div>
+    );
+  }
+  const detail = (
+    <div
+      className={cn(
+        "truncate pe-3 text-xs tabular-nums text-muted-foreground",
+        hop.state === "fail" && "text-destructive",
+      )}
+    >
+      {hop.detail}
+    </div>
+  );
+  return (
+    <div className={cn("flex min-w-0 gap-3 @3xl:block", hop.state === "gone" && "opacity-50")}>
+      <div className="flex h-6 shrink-0 items-center gap-2 @3xl:pe-2">
+        <span
+          className={cn(
+            "flex size-6 shrink-0 items-center justify-center rounded-full border [&_svg]:size-3.5",
+            hop.state === "ok" && "text-muted-foreground",
+            hop.state === "ok" && hop.tone === "exit" && "border-primary/50 text-primary",
+            hop.state === "ok" && hop.tone === "service" && "border-success/50 text-success",
+            hop.state === "bad" && "border-destructive/50 text-destructive",
+            hop.state === "fail" && "border-destructive/50 text-destructive",
+            hop.state === "unknown" && "border-warning/50 text-warning",
+            hop.state === "gone" && "border-dashed text-muted-foreground",
+          )}
+        >
+          {hop.state === "fail" ? <XIcon /> : hop.icon}
+        </span>
+        {railLine}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-1.5 pe-3 @3xl:mt-2">
+          <span
+            className={cn(
+              "truncate text-sm font-medium",
+              hop.mono && "font-mono font-semibold tabular-nums",
+              (hop.state === "bad" || hop.state === "fail") && "text-destructive",
+              hop.state === "unknown" && "text-warning",
+            )}
+          >
+            {hop.title}
+          </span>
+          {hop.dns ? (
+            <span className="shrink-0 rounded bg-muted px-1 text-xs font-medium text-muted-foreground">
+              DNS
+            </span>
+          ) : null}
+        </div>
+        {hop.full ? (
+          <Tooltip>
+            <TooltipTrigger render={detail} />
+            <TooltipPopup side="bottom">{hop.full}</TooltipPopup>
+          </Tooltip>
+        ) : (
+          detail
+        )}
+      </div>
     </div>
   );
 }
 
-function ItemBody<A>({
-  item,
-  children,
-}: {
-  readonly item: Item<A>;
-  readonly children: (data: A) => ReactNode;
-}) {
-  const gt = useGT();
-  if (item.status === "ok") return children(item.data);
-  const error = item.error;
+function SkeletonCard({ name, icon, hops }: { name: string; icon: ReactNode; hops: number }) {
   return (
-    <p className="flex items-start gap-1.5 py-1.5 text-destructive text-sm">
-      <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-destructive" />
-      {gt`Check failed: ${{ error }}`}
-    </p>
-  );
-}
-
-function IpBlock({
-  label,
-  item,
-}: {
-  readonly label: string;
-  readonly item: ClaudeEgressCheckResult["claude"];
-}) {
-  const regionName = useRegionName();
-  return (
-    <div className="py-1.5 not-first:border-t">
-      <span className="text-muted-foreground text-xs">{label}</span>
-      <ItemBody item={item}>
-        {(trace) => (
-          <>
-            <div className="font-semibold text-xl tabular-nums">{trace.ip}</div>
-            <div className="text-muted-foreground text-xs">
-              {[regionName(trace.loc), trace.colo].filter(Boolean).join(" · ")}
+    <div className="rounded-lg border bg-card px-4 py-3">
+      <div className="mb-3 flex items-center gap-2">
+        {icon}
+        <span className="text-sm font-medium">{name}</span>
+        <span className="ms-auto">
+          <Spinner size="sm" />
+        </span>
+      </div>
+      <div className={cn("grid grid-cols-1 gap-y-3", GRID_COLS[hops + 1])}>
+        {Array.from({ length: hops }, (_, index) => {
+          const last = index === hops - 1;
+          return (
+            <div
+              key={index}
+              className={cn("flex min-w-0 gap-3 @3xl:block", last && "@3xl:col-span-2")}
+            >
+              <div className="flex h-6 shrink-0 items-center gap-2 @3xl:pe-2">
+                <span className="block size-6 shrink-0 rounded-full border border-dashed" />
+                {last ? null : (
+                  <span className="hidden h-px flex-1 bg-muted-foreground/20 @3xl:block" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1 pe-3 @3xl:mt-2">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="mt-1 h-4 w-1/2" />
+              </div>
             </div>
-          </>
-        )}
-      </ItemBody>
+          );
+        })}
+      </div>
+      <div className="mt-3 border-t pt-2.5">
+        <Skeleton className="h-4 w-1/3" />
+      </div>
     </div>
   );
 }
@@ -142,6 +234,14 @@ function IpBlock({
 export function ClaudeEgressSettings() {
   const gt = useGT();
   const regionName = useRegionName();
+  /** ip-api answers "Germany - Cloudflare, Inc."; show the country in the UI language. */
+  const dnsGeo = (geo: string) => {
+    const [country = "", ...operator] = geo.split(" - ");
+    const code = englishRegionCode(country.trim());
+    return [code ? regionName(code) : country.trim(), operator.join(" - ").trim()]
+      .filter(Boolean)
+      .join(" · ");
+  };
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -163,25 +263,27 @@ export function ClaudeEgressSettings() {
     if (next._tag === "Success") setResult(next.value);
   };
 
+  const checkOnOpen = useEffectEvent((target: string | null) => {
+    if (target !== null) void check();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the page measures this machine's network once.
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- shows the check as running until its answer arrives.
+    checkOnOpen(environmentId);
+  }, [environmentId]);
+
   const checkedAt = result ? formatDateTimeTimestamp(result.checkedAt, timestampFormat) : "";
   const verdict: ClaudeEgressVerdict | null = result?.verdict ?? null;
+  const blocked = guardOn && verdict !== null && !verdict.allowed;
 
-  const checkButton = (
-    <Button size="sm" variant="outline" disabled={busy} onClick={check}>
-      <RefreshCwIcon aria-hidden />
-      {gt({ context: "run the Claude egress check" })`Check`}
-    </Button>
-  );
-
-  const blockedLine = (blocked: ClaudeEgressVerdict) => {
-    const ip = blocked.ip ?? "";
-    const region = regionName(blocked.region ?? "");
-    if (blocked.reason === "unreachable")
-      return gt`Could not detect the Claude egress · ${{ checkedAt }}`;
-    if (blocked.reason === "not_in_allowed_regions") {
-      return gt`Claude egress in ${{ region }}, outside the allowed regions · ${{ ip }} · ${{ checkedAt }}`;
+  const blockedLine = (verdictBlocked: ClaudeEgressVerdict) => {
+    const ip = verdictBlocked.ip ?? "";
+    const region = regionName(verdictBlocked.region ?? "");
+    if (verdictBlocked.reason === "unreachable") return gt`Could not detect the Claude egress`;
+    if (verdictBlocked.reason === "not_in_allowed_regions") {
+      return gt`Claude egress in ${{ region }}, outside the allowed regions · ${{ ip }}`;
     }
-    return gt`Claude egress in ${{ region }} · ${{ ip }} · ${{ checkedAt }}`;
+    return gt`Claude egress in ${{ region }} · ${{ ip }}`;
   };
 
   const strip = (() => {
@@ -198,7 +300,7 @@ export function ClaudeEgressSettings() {
         tone: "muted",
         icon: <Spinner size="md" />,
         title: gt`Checking`,
-        detail: gt`Asking claude.ai where this machine connects from`,
+        detail: gt`Asking Anthropic where this machine connects from`,
       } as const;
     }
     if (failed) {
@@ -218,15 +320,13 @@ export function ClaudeEgressSettings() {
       } as const;
     }
     if (verdict.allowed) {
-      const trace = result?.claude.status === "ok" ? result.claude.data : null;
       const region = regionName(verdict.region ?? "");
-      const colo = trace?.colo ?? "";
       const ip = verdict.ip ?? "";
       return {
         tone: "ok",
         icon: <ShieldCheckIcon className="size-4 text-success" />,
         title: gt({ context: "Claude egress verdict" })`Allowed`,
-        detail: gt`Claude connects from ${{ region }} ${{ colo }} · ${{ ip }} · ${{ checkedAt }}`,
+        detail: gt`Claude connects from ${{ region }} · ${{ ip }}`,
       } as const;
     }
     return {
@@ -237,9 +337,207 @@ export function ClaudeEgressSettings() {
     } as const;
   })();
 
-  const yesNo = (value: boolean, risky: boolean): Tone => (value === risky ? "warn" : "ok");
-  const yes = gt({ context: "egress check answer" })`Yes`;
-  const no = gt({ context: "egress check answer" })`No`;
+  const modeLabel =
+    settings.networkEgressMode === "direct"
+      ? gt({ context: "network egress option: no proxy" })`Direct`
+      : settings.networkEgressMode === "proxy"
+        ? gt({ context: "network egress option" })`Custom proxy`
+        : gt({ context: "network egress option" })`Follow system`;
+
+  const failureText = (error: string | null) => {
+    const code = /Proxy response \((\d+)\)/u.exec(error ?? "")?.[1];
+    if (code) return gt`Returned ${{ code }}`;
+    if (error?.includes("ECONNREFUSED")) return gt`Can't connect`;
+    if (error?.includes("timeout")) return gt`Timed out`;
+    return gt({ context: "egress route hop" })`Failed`;
+  };
+
+  const buildHops = (route: EgressRouteCheck): Array<Hop> => {
+    const failedAt = route.reach.failedAt;
+    const brokeAtProxy = typeof failedAt === "number";
+    const dnsAt = dnsHopIndex(route);
+    const hops: Array<Hop> = [
+      {
+        key: "local",
+        icon: <LaptopIcon />,
+        title: gt`This computer`,
+        detail:
+          route.proxies.length === 0
+            ? gt({ context: "network egress option: no proxy" })`Direct`
+            : modeLabel,
+        state: "ok",
+        dns: dnsAt === 0,
+      },
+    ];
+    route.proxies.forEach((proxy, index) => {
+      const state: HopState =
+        brokeAtProxy && index === failedAt
+          ? "fail"
+          : brokeAtProxy && index > failedAt
+            ? "gone"
+            : "ok";
+      hops.push({
+        key: `proxy-${index}`,
+        icon: proxy.local ? <SplitIcon /> : <ServerIcon />,
+        title: proxy.local ? gt`Local proxy` : gt`Remote proxy`,
+        detail: state === "fail" ? failureText(route.reach.error) : shortAddress(proxy.address),
+        ...(state !== "fail" && shortAddress(proxy.address) !== proxy.address
+          ? { full: proxy.address }
+          : {}),
+        state,
+        dns: dnsAt === index + 1,
+      });
+    });
+    const exit = route.exit;
+    hops.push(
+      brokeAtProxy
+        ? {
+            key: "exit",
+            icon: <GlobeIcon />,
+            title: gt({ context: "egress route hop" })`Egress`,
+            detail: gt`Not reached`,
+            state: "gone",
+            dns: false,
+          }
+        : exit.status === "ok"
+          ? {
+              key: "exit",
+              icon: <GlobeIcon />,
+              title: exit.data.ip,
+              detail: [regionName(exit.data.loc), exit.data.colo].filter(Boolean).join(" · "),
+              state: UNSUPPORTED_REGIONS.has(exit.data.loc) ? "bad" : "ok",
+              dns: false,
+              mono: true,
+              tone: "exit",
+            }
+          : {
+              key: "exit",
+              icon: <CircleAlertIcon />,
+              title: gt`Egress IP unknown`,
+              detail:
+                exit.status === "skipped"
+                  ? gt`Echo leaves by another route`
+                  : route.service === "antigravity"
+                    ? gt`Echo failed`
+                    : gt`Can't confirm`,
+              state: "unknown",
+              dns: false,
+            },
+    );
+    const serviceBlocked = route.service === "anthropic" && blocked && route.reach.ok;
+    hops.push({
+      key: "service",
+      icon: serviceBlocked ? <ShieldXIcon /> : <CheckIcon />,
+      title: route.host,
+      detail: serviceBlocked
+        ? gt({ context: "Claude egress verdict" })`Blocked`
+        : route.reach.ok
+          ? `${route.reach.elapsedMs} ms`
+          : brokeAtProxy
+            ? gt`Not reached`
+            : failureText(route.reach.error),
+      state: serviceBlocked ? "bad" : route.reach.ok ? "ok" : brokeAtProxy ? "gone" : "fail",
+      dns: false,
+      tone: "service",
+    });
+    return hops;
+  };
+
+  const dnsLine = (route: EgressRouteCheck): { text: string; bad: boolean } => {
+    if (typeof route.reach.failedAt === "number") return { text: gt`Not resolved`, bad: false };
+    const echo =
+      route.dns.status === "ok"
+        ? [dnsGeo(route.dns.data.geo), route.dns.data.ip].filter(Boolean).join(" · ")
+        : route.dns.status === "skipped"
+          ? gt`Can't tell: the echo would leave by another route`
+          : route.dns.error.startsWith("HTTP 4")
+            ? gt`Can't tell: the proxy refused the echo`
+            : gt`Can't tell: the echo failed`;
+    const bad = route.dns.status === "ok" && /^China\b/u.test(route.dns.data.geo);
+    if (route.localDns.length === 0) return { text: echo, bad };
+    const servers = route.localDns.join(", ");
+    return { text: gt`This computer's DNS ${{ servers }} · ${{ echo }}`, bad };
+  };
+
+  const routes = result?.routes ?? [];
+  const built = routes.map((route) => ({ route, hops: buildHops(route) }));
+  // Every card shares one set of columns; shorter routes pad before the egress.
+  const columns = Math.max(3, ...built.map(({ hops }) => hops.length));
+  const gridCols = GRID_COLS[columns + 1] ?? "@3xl:grid-cols-6";
+  const skeletonHops = result ? columns : 5;
+
+  const routeCard = ({ route, hops }: (typeof built)[number]) => {
+    const meta = SERVICE_META[route.service];
+    const padded: Array<Hop | null> = [
+      ...hops.slice(0, -2),
+      ...Array.from({ length: columns - hops.length }, () => null),
+      ...hops.slice(-2),
+    ];
+    const serviceBlocked = route.service === "anthropic" && blocked;
+    const dns = dnsLine(route);
+    return (
+      <div key={route.service} className="rounded-lg border bg-card px-4 py-3">
+        <div className="mb-3 flex items-center gap-2">
+          <meta.Icon className="size-4" />
+          <span className="text-sm font-medium">{meta.name}</span>
+          <span
+            className={cn(
+              "ms-auto flex items-center gap-1 text-xs font-medium [&_svg]:size-3.5",
+              serviceBlocked || !route.reach.ok ? "text-destructive" : "text-success",
+            )}
+          >
+            {serviceBlocked ? (
+              <>
+                <ShieldXIcon />
+                {gt({ context: "Claude egress verdict" })`Blocked`}
+              </>
+            ) : route.reach.ok ? (
+              <>
+                <CheckIcon />
+                {gt({ context: "egress route status" })`Connected`}
+              </>
+            ) : (
+              <>
+                <CircleXIcon />
+                {gt({ context: "egress route status" })`Unreachable`}
+              </>
+            )}
+          </span>
+        </div>
+        <div className={cn("grid grid-cols-1 gap-y-3 sm:gap-x-0", gridCols)}>
+          {padded.map((hop, index) => {
+            const last = index === padded.length - 1;
+            const next = padded.slice(index + 1).find((candidate) => candidate !== null);
+            const rail: HopState =
+              hop?.state === "fail" || next?.state === "gone"
+                ? "gone"
+                : next?.state === "fail"
+                  ? "fail"
+                  : "ok";
+            return (
+              <div key={hop?.key ?? `pad-${index}`} className={cn(last && "@3xl:col-span-2")}>
+                <HopCell hop={hop} last={last} rail={rail} />
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex min-w-0 items-center gap-2 border-t pt-2.5 text-xs">
+          <span className="shrink-0 rounded bg-muted px-1 font-medium text-muted-foreground">
+            DNS
+          </span>
+          {dns.bad ? <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" /> : null}
+          <span
+            className={cn(
+              "truncate tabular-nums",
+              dns.bad ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {dns.text}
+          </span>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <>
@@ -309,134 +607,54 @@ export function ClaudeEgressSettings() {
             />
           }
         />
-      </SettingsSection>
-
-      <div className="flex flex-col gap-3">
         <div
           className={cn(
-            "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card py-2.5 ps-3.5 pe-2.5",
-            strip.tone === "bad" && "border-destructive/40",
+            "flex items-center gap-3 px-3 py-3 sm:px-4",
+            strip.tone === "bad" && "bg-destructive/5",
           )}
         >
           {strip.icon}
           <div className="min-w-0 flex-1">
-            <div className="font-medium text-sm">{strip.title}</div>
-            <div className="text-muted-foreground text-xs tabular-nums">{strip.detail}</div>
+            <div className="text-sm font-medium">{strip.title}</div>
+            <div className="truncate text-xs tabular-nums text-muted-foreground">
+              {strip.detail}
+            </div>
           </div>
-          {checkButton}
         </div>
+      </SettingsSection>
 
-        {result || busy ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Card title={gt`Egress IP`} loading={busy || result === null}>
-              {result ? (
-                <>
-                  <IpBlock label="Claude" item={result.claude} />
-                  <IpBlock label={gt`Cloudflare`} item={result.cloudflare} />
-                </>
-              ) : null}
-            </Card>
-            <Card title={gt`Claude egress IP details`} loading={busy || result === null}>
-              {result ? (
-                <ItemBody item={result.ipInfo}>
-                  {(info) => (
-                    <Rows
-                      rows={[
-                        { label: gt`Region`, value: regionName(info.countryCode) || info.country },
-                        { label: gt`City`, value: info.city },
-                        {
-                          label: gt`IP type`,
-                          value:
-                            info.kind === "hosting"
-                              ? gt`Data center`
-                              : info.kind === "mobile"
-                                ? gt`Mobile`
-                                : gt`Residential`,
-                        },
-                        { label: "ASN", value: info.asn.split(" ")[0] ?? "" },
-                        { label: gt`ISP`, value: info.isp },
-                      ]}
-                    />
-                  )}
-                </ItemBody>
-              ) : null}
-            </Card>
-            <Card title={gt`Claude egress IP security`} loading={busy || result === null}>
-              {result ? (
-                <ItemBody item={result.ipSecurity}>
-                  {(security) => (
-                    <Rows
-                      rows={[
-                        {
-                          label: "VPN",
-                          value: security.vpn ? yes : no,
-                          tone: yesNo(security.vpn, true),
-                        },
-                        {
-                          label: gt`Proxy`,
-                          value: security.proxy ? yes : no,
-                          tone: yesNo(security.proxy, true),
-                        },
-                        {
-                          label: gt`Tor`,
-                          value: security.tor ? yes : no,
-                          tone: security.tor ? "bad" : "ok",
-                        },
-                        {
-                          label: gt`Risk score`,
-                          value: security.risk === null ? "-" : `${security.risk} / 100`,
-                          ...(security.risk === null
-                            ? {}
-                            : {
-                                tone:
-                                  security.risk >= 67 ? "bad" : security.risk >= 34 ? "warn" : "ok",
-                              }),
-                        },
-                      ]}
-                    />
-                  )}
-                </ItemBody>
-              ) : null}
-            </Card>
-            <Card title={gt`Claude availability`} loading={busy || result === null}>
-              {result ? (
-                <Rows
-                  rows={result.availability.map((host) => {
-                    const ms = host.elapsedMs;
-                    const error = host.error ?? "";
-                    return {
-                      label: host.host,
-                      value: host.reachable
-                        ? gt`Reachable · ${{ ms }} ms`
-                        : gt`Unreachable · ${{ error }}`,
-                      tone: host.reachable ? "ok" : "bad",
-                    };
-                  })}
-                />
-              ) : null}
-            </Card>
-            <Card title={gt`DNS leak`} loading={busy || result === null}>
-              {result ? (
-                <ItemBody item={result.dnsLeak}>
-                  {(dns) => (
-                    <Rows
-                      rows={[
-                        {
-                          label: gt`Status`,
-                          value: dns.inChina ? gt`Resolves through China` : gt`None found`,
-                          tone: dns.inChina ? "warn" : "ok",
-                        },
-                        { label: gt`DNS egress IP`, value: dns.ip },
-                        { label: gt`Location`, value: dns.geo },
-                      ]}
-                    />
-                  )}
-                </ItemBody>
-              ) : null}
-            </Card>
+      <SettingsSection
+        id="egress-route-section"
+        title={gt`Route check`}
+        variant="plain"
+        headerAction={
+          <div className="flex items-center gap-3">
+            {checkedAt && !busy ? (
+              <span className="text-xs tabular-nums text-muted-foreground">{checkedAt}</span>
+            ) : null}
+            <Button size="sm" variant="outline" disabled={busy} onClick={check}>
+              <RefreshCwIcon aria-hidden />
+              {gt({ context: "run the Claude egress check" })`Check`}
+            </Button>
           </div>
-        ) : null}
-      </div>
+        }
+      >
+        <div className="@container flex flex-col gap-3">
+          {busy || (result === null && !failed)
+            ? (["anthropic", "openai", "antigravity"] as const).map((service) => {
+                const meta = SERVICE_META[service];
+                return (
+                  <SkeletonCard
+                    key={service}
+                    name={meta.name}
+                    icon={<meta.Icon className="size-4" />}
+                    hops={skeletonHops}
+                  />
+                );
+              })
+            : built.map(routeCard)}
+        </div>
+      </SettingsSection>
     </>
   );
 }
