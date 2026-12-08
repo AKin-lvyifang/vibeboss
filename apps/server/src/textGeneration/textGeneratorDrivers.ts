@@ -8,6 +8,8 @@ import {
   type HttpClientResponse,
 } from "effect/http";
 
+import { makeGoogleTextGeneratorDriver } from "../vibeboss/GoogleTextGenerator.ts";
+
 /** Where a text generator is reached, with its key already read from wherever settings keep it. */
 export interface TextGeneratorConnection {
   readonly baseUrl: string;
@@ -66,7 +68,7 @@ const describeStatus = (label: string, status: number, message: string | undefin
   return `${label} ${reason}${detail ? `: ${detail}` : "."}`;
 };
 
-const endpoint = (connection: TextGeneratorConnection, path: string) => {
+export const endpoint = (connection: TextGeneratorConnection, path: string) => {
   const url = new URL(connection.baseUrl);
   // The settings schema accepts a trailing empty "?" or "#"; drop them so the path lands in the pathname.
   url.search = "";
@@ -76,7 +78,7 @@ const endpoint = (connection: TextGeneratorConnection, path: string) => {
 };
 
 /** Sends a request and decodes a 2xx JSON body; anything else becomes a readable error. */
-const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema.Top>(
+export const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema.Top>(
   label: string,
   request: HttpClientRequest.HttpClientRequest,
   schema: S,
@@ -114,7 +116,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
   );
 });
 
-const withTimeout =
+export const withTimeout =
   (label: string, duration: typeof GENERATE_TIMEOUT | typeof LIST_MODELS_TIMEOUT) =>
   <A, R>(effect: Effect.Effect<A, TextGeneratorRequestError, R>) =>
     effect.pipe(
@@ -127,10 +129,10 @@ const withTimeout =
       }),
     );
 
-const sortModels = (models: Iterable<TextGeneratorModel>) =>
+export const sortModels = (models: Iterable<TextGeneratorModel>) =>
   [...models].sort((left, right) => left.id.localeCompare(right.id));
 
-const readModel = (entry: { readonly id: string; readonly name?: string | undefined }) => {
+export const readModel = (entry: { readonly id: string; readonly name?: string | undefined }) => {
   const id = entry.id.trim();
   return id ? { id, name: entry.name?.trim() || id } : undefined;
 };
@@ -263,158 +265,19 @@ const anthropic: TextGeneratorDriver = {
   ),
 };
 
-/**
- * Google's Gemini API (generativelanguage host) or Agent Platform (aiplatform host, express or
- * /projects/{project}/locations/{region}). Both take the key in `x-goog-api-key`.
- */
-export const isGoogleAgentPlatformUrl = (baseUrl: string) => {
-  try {
-    return new URL(baseUrl).hostname.endsWith("aiplatform.googleapis.com");
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Agent Platform cannot list Google's models with an API key (its model list takes OAuth only),
- * so its picker offers these text models. Update the list when Google ships a new family.
- */
-export const GOOGLE_AGENT_PLATFORM_MODELS: ReadonlyArray<TextGeneratorModel> = [
-  { id: "gemini-4-carbon", name: "Gemini 4 Carbon" },
-  { id: "gemini-4-neon", name: "Gemini 4 Neon" },
-  { id: "gemini-4-argon", name: "Gemini 4 Argon" },
-  { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" },
-  { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite" },
-  { id: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro Preview" },
-];
-
-const GoogleGenerateResponse = Schema.Struct({
-  candidates: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        finishReason: Schema.optional(Schema.String),
-        content: Schema.optional(
-          Schema.Struct({
-            parts: Schema.optional(
-              Schema.Array(
-                Schema.Struct({
-                  text: Schema.optional(Schema.String),
-                  thought: Schema.optional(Schema.Boolean),
-                }),
-              ),
-            ),
-          }),
-        ),
-      }),
-    ),
-  ),
-  promptFeedback: Schema.optional(Schema.Struct({ blockReason: Schema.optional(Schema.String) })),
+// VibeBoss: the Google driver lives in vibeboss/GoogleTextGenerator.ts; it gets this file's helpers
+// passed in so the two files don't import each other.
+const google = makeGoogleTextGeneratorDriver({
+  endpoint,
+  sendJson,
+  withTimeout,
+  readModel,
+  sortModels,
+  requestError: (detail) => new TextGeneratorRequestError({ detail }),
+  generateTimeout: GENERATE_TIMEOUT,
+  listModelsTimeout: LIST_MODELS_TIMEOUT,
+  maxModelPages: MAX_MODEL_PAGES,
 });
-const GoogleModelPage = Schema.Struct({
-  models: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        name: Schema.String,
-        displayName: Schema.optional(Schema.String),
-        supportedGenerationMethods: Schema.optional(Schema.Array(Schema.String)),
-      }),
-    ),
-  ),
-  nextPageToken: Schema.optional(Schema.String),
-});
-
-const googleRequest = (request: HttpClientRequest.HttpClientRequest, apiKey: string) =>
-  apiKey ? HttpClientRequest.setHeader(request, "x-goog-api-key", apiKey) : request;
-
-/** The model's resource path under the base URL, which differs between the two APIs. */
-export const googleModelPath = (baseUrl: string, model: string) => {
-  const id = encodeURIComponent(model.trim().replace(/^(publishers\/google\/)?models\//, ""));
-  return isGoogleAgentPlatformUrl(baseUrl) ? `/publishers/google/models/${id}` : `/models/${id}`;
-};
-
-const generateWithGoogle: TextGeneratorDriver["generate"] = (connection, model, prompt) => {
-  const { label } = connection;
-  const request = googleRequest(
-    HttpClientRequest.post(
-      endpoint(connection, `${googleModelPath(connection.baseUrl, model)}:generateContent`),
-    ).pipe(
-      HttpClientRequest.bodyJsonUnsafe({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-      }),
-    ),
-    connection.apiKey,
-  );
-  return sendJson(label, request, GoogleGenerateResponse).pipe(
-    Effect.flatMap((response) => {
-      const candidate = response.candidates?.[0];
-      if (candidate?.finishReason === "MAX_TOKENS") {
-        return Effect.fail(
-          new TextGeneratorRequestError({ detail: `${label} reached its output limit.` }),
-        );
-      }
-      const text = (candidate?.content?.parts ?? [])
-        .flatMap((part) => (part.text && part.thought !== true ? [part.text] : []))
-        .join("")
-        .trim();
-      if (text) return Effect.succeed(text);
-      const blocked = response.promptFeedback?.blockReason ?? candidate?.finishReason;
-      return Effect.fail(
-        new TextGeneratorRequestError({
-          detail: blocked
-            ? `${label} returned no text (${blocked}).`
-            : `${label} returned no text.`,
-        }),
-      );
-    }),
-    withTimeout(label, GENERATE_TIMEOUT),
-  );
-};
-
-const google: TextGeneratorDriver = {
-  kind: "google",
-  generate: generateWithGoogle,
-  listModels: Effect.fn("TextGenerator.google.listModels")(
-    function* (connection) {
-      if (isGoogleAgentPlatformUrl(connection.baseUrl)) {
-        // Nothing to list with a key, so Connect proves the key, project and region with one
-        // tiny prompt instead; the result is cached like any model list.
-        yield* generateWithGoogle(
-          connection,
-          GOOGLE_AGENT_PLATFORM_MODELS[0]!.id,
-          "Reply with OK.",
-        );
-        return GOOGLE_AGENT_PLATFORM_MODELS;
-      }
-      const { label } = connection;
-      const models = new Map<string, TextGeneratorModel>();
-      let pageToken: string | undefined;
-      for (let page = 0; page < MAX_MODEL_PAGES; page++) {
-        let request = HttpClientRequest.get(endpoint(connection, "/models")).pipe(
-          HttpClientRequest.setUrlParam("pageSize", "1000"),
-        );
-        if (pageToken) request = HttpClientRequest.setUrlParam(request, "pageToken", pageToken);
-        const result = yield* sendJson(
-          label,
-          googleRequest(request, connection.apiKey),
-          GoogleModelPage,
-        );
-        for (const entry of result.models ?? []) {
-          // Embedding, TTS and other models cannot answer a text prompt.
-          if (!entry.supportedGenerationMethods?.includes("generateContent")) continue;
-          const model = readModel({
-            id: entry.name.replace(/^models\//, ""),
-            name: entry.displayName,
-          });
-          if (model) models.set(model.id, model);
-        }
-        if (!result.nextPageToken || result.nextPageToken === pageToken) break;
-        pageToken = result.nextPageToken;
-      }
-      return sortModels(models.values());
-    },
-    (effect, connection) => effect.pipe(withTimeout(connection.label, LIST_MODELS_TIMEOUT)),
-  ),
-};
 
 export const TEXT_GENERATOR_DRIVERS: Readonly<Record<TextGeneratorKind, TextGeneratorDriver>> = {
   openaiCompatible: openAICompatible,

@@ -5,10 +5,10 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { expect, vi } from "vite-plus/test";
 
 import {
-  GOOGLE_AGENT_PLATFORM_MODELS,
   TEXT_GENERATOR_DRIVERS,
   type TextGeneratorConnection,
-} from "./textGeneratorDrivers.ts";
+} from "../textGeneration/textGeneratorDrivers.ts";
+import { GOOGLE_AGENT_PLATFORM_MODELS, isGoogleTextModel } from "./GoogleTextGenerator.ts";
 
 const google = TEXT_GENERATOR_DRIVERS.google;
 const connection = (baseUrl: string): TextGeneratorConnection => ({
@@ -169,3 +169,18 @@ it.effect("checks an Agent Platform key with one prompt, since it cannot list mo
     expect(failure.detail).toMatch(/rejected the API key: Permission/);
   }),
 );
+
+it("keeps only models that answer with text", () => {
+  for (const id of ["gemini-4-carbon", "gemini-3.5-flash-lite", "gemma-4-27b-it"]) {
+    expect(isGoogleTextModel(id)).toBe(true);
+  }
+  for (const id of [
+    "gemini-3.5-flash-preview-tts",
+    "gemini-3.5-flash-image",
+    "gemini-3.5-flash-native-audio-preview",
+    "gemini-embedding-001",
+    "imagen-4.0-generate-001",
+  ]) {
+    expect(isGoogleTextModel(id)).toBe(false);
+  }
+});

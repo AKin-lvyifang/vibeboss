@@ -21,8 +21,8 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SECRET_REDACTED } from "../settingsSecrets.ts";
+import { isGoogleAgentPlatformUrl } from "../vibeboss/GoogleTextGenerator.ts";
 import {
-  isGoogleAgentPlatformUrl,
   TEXT_GENERATOR_DRIVERS,
   type TextGeneratorConnection,
   TextGeneratorRequestError,

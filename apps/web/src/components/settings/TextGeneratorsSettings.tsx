@@ -18,10 +18,6 @@ import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import {
   checkTextGeneratorConfig,
-  DEFAULT_GOOGLE_ACCESS,
-  type GoogleAccess,
-  googleBaseUrl,
-  parseGoogleBaseUrl,
   rereadTextGeneratorModels,
   nextTextGeneratorId,
   refreshTextGeneratorModels,
@@ -62,9 +58,15 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
+import { VibeBossGoogleTextGeneratorFields } from "./VibeBossGoogleTextGeneratorFields";
+import {
+  DEFAULT_GOOGLE_ACCESS,
+  type GoogleAccess,
+  googleBaseUrl,
+  parseGoogleBaseUrl,
+} from "../../vibebossGoogleTextGenerator";
 import { useSearchableSetting } from "./settingsSearch";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow, SettingsSection } from "./settingsLayout";
 
@@ -440,56 +442,10 @@ function TextGeneratorWizard({
                   </div>
                 ) : null}
                 {kind === "google" ? (
-                  <div className="grid gap-4">
-                    <div className="grid gap-1.5">
-                      <span className="text-sm font-medium">
-                        <T>API</T>
-                      </span>
-                      <ToggleGroup
-                        value={[googleAccess.api]}
-                        onValueChange={(value) => {
-                          const api = value[0];
-                          if (api === "gemini" || api === "agentPlatform")
-                            updateGoogleAccess({ api });
-                        }}
-                        aria-label={gt`Google API`}
-                      >
-                        <Toggle value="gemini">Gemini API</Toggle>
-                        <Toggle value="agentPlatform">Agent Platform</Toggle>
-                      </ToggleGroup>
-                    </div>
-                    {googleAccess.api === "agentPlatform" ? (
-                      <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-2">
-                        <div className="grid gap-1.5">
-                          <Label htmlFor="text-generator-google-project">
-                            <T>Project ID (optional)</T>
-                          </Label>
-                          <Input
-                            id="text-generator-google-project"
-                            placeholder={gt`Leave empty for an express key`}
-                            value={googleAccess.project}
-                            onChange={(event) =>
-                              updateGoogleAccess({ project: event.target.value })
-                            }
-                            spellCheck={false}
-                          />
-                        </div>
-                        <div className="grid gap-1.5">
-                          <Label htmlFor="text-generator-google-region">
-                            <T>Region</T>
-                          </Label>
-                          <Input
-                            id="text-generator-google-region"
-                            placeholder="global"
-                            value={googleAccess.region}
-                            onChange={(event) => updateGoogleAccess({ region: event.target.value })}
-                            disabled={googleAccess.project.trim() === ""}
-                            spellCheck={false}
-                          />
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
+                  <VibeBossGoogleTextGeneratorFields
+                    access={googleAccess}
+                    onChange={updateGoogleAccess}
+                  />
                 ) : null}
                 {showBaseUrl ? (
                   <div className="grid gap-1.5">
