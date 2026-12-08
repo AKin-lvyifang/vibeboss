@@ -1,0 +1,23 @@
+apps/server/src/vibeboss/TasteRecall.ts
+  s_b1b1d0454d3e20::t_3a0bf4c94c58af 25-34
+  s_b1b1d0454d3e20::t_252c52a3958dd3 40
+  s_b1b1d0454d3e20::t_c7a9c1408b5b30 83
+apps/server/src/vibeboss/TasteMemory.test.ts
+  s_b1b1d0454d3e20::t_55328ea6ddade9 9,143-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "da331b94bb015d6715ddcb2dfa61328265a9fc22",
+  "prompts": {},
+  "sessions": {
+    "s_b1b1d0454d3e20": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253c5-b7fe-7043-83f4-4e1ab117bb0c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "姜佳池 <temptrip@lpt034014.cn1.global.ctrip.com>"
+    }
+  }
+}
