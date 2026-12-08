@@ -83,6 +83,21 @@ describe("system readers", () => {
     expect(decide("http://abc.edns.ip-api.com/json")).toEqual({ kind: "direct" });
   });
 
+  it("gives a downloaded PAC no way out to Node", () => {
+    const escapes = [
+      "isPlainHostName.constructor('return process')()",
+      "this.constructor.constructor('return process')()",
+      "Function('return process')()",
+      "eval('process')",
+    ];
+    for (const attempt of escapes) {
+      const decide = makePacResolver(
+        `function FindProxyForURL(url, host) { try { var p = ${attempt}; return p && p.pid ? "PROXY leaked:1" : "DIRECT"; } catch (e) { return "DIRECT"; } }`,
+      );
+      expect(decide("https://api.anthropic.com/")).toEqual({ kind: "direct" });
+    }
+  });
+
   it("reads the PAC URL, resolvers and the agents' proxy", () => {
     expect(
       parseScutilPac(

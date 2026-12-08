@@ -112,45 +112,62 @@ const sameDecision = (a: PacDecision, b: PacDecision): boolean =>
   a.kind === b.kind &&
   (a.kind === "direct" || a.address === (b as { address: string }).address);
 
-function shExpMatch(value: string, pattern: string): boolean {
-  const source = pattern
-    .replace(/[.+^${}()|[\]\\]/gu, "\\$&")
-    .replace(/\*/gu, ".*")
-    .replace(/\?/gu, ".");
-  return new RegExp(`^${source}$`, "iu").test(value);
+/**
+ * The PAC helper functions, written as script so they are created inside the sandbox. Handing the
+ * PAC any function or object from the server would let it climb to Node through `.constructor`.
+ */
+const PAC_HELPERS = String.raw`
+function isPlainHostName(host) { return String(host).indexOf(".") === -1; }
+function dnsDomainIs(host, domain) {
+  host = String(host).toLowerCase(); domain = String(domain).toLowerCase();
+  return host.length >= domain.length && host.slice(host.length - domain.length) === domain;
 }
+function localHostOrDomainIs(host, full) {
+  host = String(host); full = String(full);
+  return host === full || (host.indexOf(".") === -1 && full.indexOf(host + ".") === 0);
+}
+function dnsDomainLevels(host) { return String(host).split(".").length - 1; }
+function shExpMatch(value, pattern) {
+  var source = String(pattern)
+    .replace(/[.+^\${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  return new RegExp("^" + source + "$", "i").test(String(value));
+}
+// Never resolve here: a lookup would leave through this machine's DNS, the very leak checked.
+function isResolvable() { return false; }
+function dnsResolve() { return null; }
+function isInNet() { return false; }
+function myIpAddress() { return "127.0.0.1"; }
+function weekdayRange() { return true; }
+function dateRange() { return true; }
+function timeRange() { return true; }
+function alert() {}
+`;
+
+const PAC_TIMEOUT_MS = 1000;
 
 /**
  * Evaluates the user's own system PAC for the URL that will really be fetched (a PAC may route
  * http and https differently). Returns null for any URL it cannot decide.
+ *
+ * The PAC is downloaded, so it is treated as untrusted: its sandbox has no prototype, no
+ * server-side functions, no eval, and only strings go in and only a string is read back.
  */
 export function makePacResolver(script: string): (url: string) => PacDecision {
-  const context = NodeVM.createContext({
-    isPlainHostName: (host: string) => !String(host).includes("."),
-    dnsDomainIs: (host: string, domain: string) =>
-      String(host).toLowerCase().endsWith(String(domain).toLowerCase()),
-    localHostOrDomainIs: (host: string, full: string) =>
-      host === full || (!String(host).includes(".") && String(full).startsWith(`${host}.`)),
-    dnsDomainLevels: (host: string) => String(host).split(".").length - 1,
-    shExpMatch: (value: string, pattern: string) => shExpMatch(String(value), String(pattern)),
-    // Never resolve here: a lookup would leave through this machine's DNS, the very leak checked.
-    isResolvable: () => false,
-    dnsResolve: () => null,
-    isInNet: () => false,
-    myIpAddress: () => "127.0.0.1",
-    weekdayRange: () => true,
-    dateRange: () => true,
-    timeRange: () => true,
-    alert: () => undefined,
+  const context = NodeVM.createContext(Object.create(null), {
+    codeGeneration: { strings: false, wasm: false },
   });
-  NodeVM.runInContext(script, context, { timeout: 1000 });
+  NodeVM.runInContext(`${PAC_HELPERS}\n${script}`, context, { timeout: PAC_TIMEOUT_MS });
   return (url) => {
     try {
-      context.__url = url;
-      context.__host = new URL(url).hostname;
-      return parsePacResult(
-        NodeVM.runInContext("FindProxyForURL(__url, __host)", context, { timeout: 1000 }),
+      const host = new URL(url).hostname;
+      const result: unknown = NodeVM.runInContext(
+        `(function () { var r = FindProxyForURL(${JSON.stringify(url)}, ${JSON.stringify(host)}); return typeof r === "string" ? r : null; })()`,
+        context,
+        { timeout: PAC_TIMEOUT_MS },
       );
+      return parsePacResult(result);
     } catch {
       return null;
     }
