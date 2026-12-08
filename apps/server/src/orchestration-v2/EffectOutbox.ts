@@ -232,6 +232,7 @@ export interface EffectOutboxV2Shape {
   readonly get: (
     effectId: string,
   ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
+  readonly isCancelled: (effectId: string) => Effect.Effect<boolean, EffectOutboxError>;
   readonly hasUnsettledCheckpointCapture: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, EffectOutboxError>;
@@ -487,6 +488,19 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             return row === undefined ? Effect.succeedNone : rowToEffect(row).pipe(Effect.asSome);
           }),
           Effect.mapError((cause) => new EffectOutboxError({ operation: "get", effectId, cause })),
+        ),
+      isCancelled: (effectId) =>
+        sql`
+          SELECT 1
+          FROM orchestration_v2_effect_outbox
+          WHERE effect_id = ${effectId} AND status = 'cancelled'
+          LIMIT 1
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.map((rows) => rows.length > 0),
+          Effect.mapError(
+            (cause) => new EffectOutboxError({ operation: "is-cancelled", effectId, cause }),
+          ),
         ),
       hasUnsettledCheckpointCapture: Effect.fn("EffectOutbox.hasUnsettledCheckpointCapture")(
         (threadId) =>

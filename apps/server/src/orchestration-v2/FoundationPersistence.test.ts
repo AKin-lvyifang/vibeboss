@@ -2107,6 +2107,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const commandId = CommandId.make("command:foundation-cancel-running-effect");
       const threadId = ThreadId.make("thread:foundation-cancel-running-effect");
       const effectId = "effect:foundation-cancel-running-effect";
+      assert.isFalse(yield* outbox.isCancelled(effectId));
       const started = yield* Deferred.make<void>();
       const interrupted = yield* Deferred.make<void>();
       yield* outbox.enqueue([
@@ -2156,6 +2157,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         yield* Deferred.await(interrupted);
       }).pipe(Effect.provide(layerWorker));
 
+      assert.isTrue(yield* outbox.isCancelled(effectId));
       const cancelled = yield* outbox.get(effectId);
       assert.isTrue(Option.isSome(cancelled));
       if (Option.isSome(cancelled)) assert.equal(cancelled.value.status, "cancelled");
@@ -2185,13 +2187,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const executionCount = yield* Ref.make(0);
       const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
         claimNext: () => Effect.succeedSome(claimedEffect),
-        get: () =>
-          Effect.succeedSome({
-            ...claimedEffect,
-            status: "cancelled" as const,
-            leaseOwner: null,
-            completedAt: now,
-          }),
+        isCancelled: () => Effect.succeed(true),
         clearCancellation: () => Effect.void,
         awaitCancellation: () => Effect.never,
       });
