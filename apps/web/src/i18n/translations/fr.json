@@ -24506,5 +24506,10 @@
       { "one": ["Terminé : ", ["count"], " tâche"], "other": ["Terminé : ", ["count"], " tâches"] }
     ]
   ],
-  "5e8c36bd5f061523": "Terminer toutes les tâches affichées"
+  "5e8c36bd5f061523": "Terminer toutes les tâches affichées",
+  "fe310022edfae57d": "API Google",
+  "155de39d708f9ff6": "Laissez vide pour une clé express",
+  "a73163391bad8640": "API",
+  "b26b8fb969a37db1": "ID du projet (facultatif)",
+  "b56c8c003c79841d": "Région"
 }

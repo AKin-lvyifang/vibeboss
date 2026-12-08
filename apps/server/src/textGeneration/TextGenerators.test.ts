@@ -188,3 +188,27 @@ it.effect("checks unsaved settings, keeping the saved key behind a redaction mar
     expect(seen).toHaveLength(requestsBefore);
   }),
 );
+
+it.effect("names an unlabeled Google generator by its service in errors", () =>
+  Effect.gen(function* () {
+    const upstream = vi.fn<typeof fetch>(async () =>
+      Response.json({ error: { message: "API key not valid." } }, { status: 400 }),
+    );
+    const generators = yield* TextGenerators.TextGenerators.pipe(
+      Effect.provide(layer({ apiKey: "k" })),
+    );
+    const check = (baseUrl: string) =>
+      generators
+        .listModels({
+          id: ProviderInstanceId.make("google"),
+          config: { kind: "google", baseUrl, apiKey: "k", enabled: true },
+        })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream), Effect.flip);
+    expect((yield* check("https://aiplatform.googleapis.com/v1")).detail).toMatch(
+      /^Google Agent Platform /,
+    );
+    expect((yield* check("https://generativelanguage.googleapis.com/v1beta")).detail).toMatch(
+      /^Google /,
+    );
+  }),
+);

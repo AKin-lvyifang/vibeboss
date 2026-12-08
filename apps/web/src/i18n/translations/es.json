@@ -24395,5 +24395,10 @@
       { "one": ["Hecho: ", ["count"], " tarea"], "other": ["Hecho: ", ["count"], " tareas"] }
     ]
   ],
-  "5e8c36bd5f061523": "Completar todas las tareas mostradas"
+  "5e8c36bd5f061523": "Completar todas las tareas mostradas",
+  "fe310022edfae57d": "API de Google",
+  "155de39d708f9ff6": "Déjalo vacío para una clave exprés",
+  "a73163391bad8640": "API",
+  "b26b8fb969a37db1": "ID del proyecto (opcional)",
+  "b56c8c003c79841d": "Región"
 }
