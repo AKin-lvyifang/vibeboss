@@ -6,7 +6,7 @@ import * as Console from "effect/Console";
 import * as EffectConfig from "effect/Config";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import { atomic } from "./RulesVersions.ts";
-import { assert, expect, it } from "@effect/vitest";
+import { assert, expect, it, vi } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -139,6 +139,34 @@ const recallFixture = Effect.gen(function* () {
   };
   return { entry, state, thread: ThreadId.make("recall"), run: RunId.make("run") };
 });
+
+it.effect("reuses entry words until the entries are refreshed or recall is disabled", () =>
+  Effect.gen(function* () {
+    const { state, entry } = yield* recallFixture;
+    const root = "test-recall-word-cache";
+    Recall.activate(root, state);
+    yield* Effect.addFinalizer(() => Effect.sync(() => Recall.deactivate(root)));
+    using segment = vi.spyOn(Intl.Segmenter.prototype, "segment");
+    const score = (query: string) => Recall.rank(state.entries, query)[0]!.score;
+    expect(score(entry.recallWhen)).toBeGreaterThan(0);
+    expect(score(entry.recallWhen)).toBeGreaterThan(0);
+    expect(
+      segment.mock.calls.filter(([text]) => text === [entry.title, entry.recallWhen].join(" ")),
+    ).toHaveLength(1);
+    yield* Store.change(state.db, {
+      id: entry.id,
+      expectedVersion: entry.version,
+      fields: { ...fields, title: "kernel", recallWhen: "kernel" },
+    });
+    yield* Recall.refresh(root);
+    expect(score(entry.recallWhen)).toBe(0);
+    expect(score("kernel")).toBeGreaterThan(0);
+    Recall.deactivate(root);
+    expect(Recall.active(root)).toBeUndefined();
+    expect(score("kernel")).toBeGreaterThan(0);
+    expect(segment.mock.calls.filter(([text]) => text === "kernel kernel")).toHaveLength(2);
+  }).pipe(Effect.scoped, Effect.provide(services)),
+);
 
 it.effect("matches distinct whole words from the preference in the turn recall window", () =>
   Effect.gen(function* () {
