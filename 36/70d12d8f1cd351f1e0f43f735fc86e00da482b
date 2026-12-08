@@ -1,0 +1,27 @@
+README.md
+  s_0df00974c5fe3b::t_7004300199ef51 20
+apps/desktop/package.json
+  s_0df00974c5fe3b::t_245ef4113ebf9d 3
+apps/server/package.json
+  s_0df00974c5fe3b::t_22659af6ffe276 3
+apps/web/package.json
+  s_0df00974c5fe3b::t_b5a983cfdedaf5 3
+packages/contracts/package.json
+  s_0df00974c5fe3b::t_e43bf63e64276f 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "3670d12d8f1cd351f1e0f43f735fc86e00da482b",
+  "prompts": {},
+  "sessions": {
+    "s_0df00974c5fe3b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "db8ffeeb-daf7-44d0-9f41-3ee5f789d8c4",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "姜佳池 <temptrip@lpt034014.cn1.global.ctrip.com>"
+    }
+  }
+}
