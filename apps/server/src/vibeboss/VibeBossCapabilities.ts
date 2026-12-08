@@ -9,6 +9,7 @@ import {
   VibeBossError,
   type VibeBossSetCapabilityInput,
 } from "@t3tools/contracts";
+import * as Cache from "effect/Cache";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -220,6 +221,10 @@ export const listDirNames = Effect.fn("VibeBossCapabilities.listDirNames")(funct
   return dirs;
 });
 
+export const cachedDirectoryNames = Cache.make({ lookup: listDirNames, capacity: Infinity }).pipe(
+  Effect.map((cache) => (dir: string) => Cache.get(cache, dir)),
+);
+
 interface SkillFile {
   readonly name: string;
   readonly text: string | null;
@@ -227,11 +232,12 @@ interface SkillFile {
 
 const listSkills = Effect.fn("VibeBossCapabilities.listSkills")(function* (
   dirs: ReadonlyArray<string>,
+  directoryNames: typeof listDirNames,
 ) {
   const path = yield* Path.Path;
   const skills: Array<SkillFile> = [];
   for (const dir of dirs) {
-    for (const name of yield* listDirNames(dir)) {
+    for (const name of yield* directoryNames(dir)) {
       if (skills.some((skill) => skill.name === name)) continue;
       const text = yield* readText(path.join(dir, name, "SKILL.md"));
       skills.push({ name, text: Option.getOrNull(text) });
@@ -358,12 +364,13 @@ const cachedMcpTokens = (counts: Json, kind: VibeBossAgentKind, name: string) =>
 const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* (
   h: Homes,
   counts: Json,
+  directoryNames: typeof listDirNames,
 ) {
   const path = yield* Path.Path;
   const settings = yield* readJson(h.claudeSettings);
   const overrides = isRecord(settings.skillOverrides) ? settings.skillOverrides : {};
   const entries: Array<Entry> = [];
-  for (const skill of yield* listSkills(h.skillDirs.claude)) {
+  for (const skill of yield* listSkills(h.skillDirs.claude, directoryNames)) {
     const on = overrides[skill.name] !== "off";
     entries.push(entry("skills", skill.name, "claude", on, skillTokens(skill), true, skill.text));
   }
@@ -384,7 +391,7 @@ const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* 
     const skills =
       plugin.installPath === null
         ? null
-        : yield* listSkills([path.join(plugin.installPath, "skills")]);
+        : yield* listSkills([path.join(plugin.installPath, "skills")], directoryNames);
     const tokens = skills === null ? null : skills.reduce((sum, s) => sum + skillTokens(s), 0);
     const on = enabledPlugins[plugin.key] !== false;
     entries.push(entry("plugins", pluginShortName(plugin.key), "claude", on, tokens, true));
@@ -395,11 +402,12 @@ const claudeEntries = Effect.fn("VibeBossCapabilities.claudeEntries")(function* 
 const codexEntries = Effect.fn("VibeBossCapabilities.codexEntries")(function* (
   h: Homes,
   counts: Json,
+  directoryNames: typeof listDirNames,
 ) {
   const config = Option.getOrElse(yield* readText(h.codexConfig), () => "");
   const disabled = codexDisabledSkills(config);
   const entries: Array<Entry> = [];
-  for (const skill of yield* listSkills(h.skillDirs.codex)) {
+  for (const skill of yield* listSkills(h.skillDirs.codex, directoryNames)) {
     const on = !disabled.has(skill.name);
     entries.push(entry("skills", skill.name, "codex", on, skillTokens(skill), true, skill.text));
   }
@@ -442,10 +450,13 @@ const agyMcpTokens = Effect.fn("VibeBossCapabilities.agyMcpTokens")(
   Effect.orElseSucceed(() => null),
 );
 
-const agyEntries = Effect.fn("VibeBossCapabilities.agyEntries")(function* (h: Homes) {
+const agyEntries = Effect.fn("VibeBossCapabilities.agyEntries")(function* (
+  h: Homes,
+  directoryNames: typeof listDirNames,
+) {
   const path = yield* Path.Path;
   const entries: Array<Entry> = [];
-  for (const skill of yield* listSkills(h.skillDirs.agy)) {
+  for (const skill of yield* listSkills(h.skillDirs.agy, directoryNames)) {
     entries.push(entry("skills", skill.name, "agy", true, skillTokens(skill), false, skill.text));
   }
   const mcp = yield* readJson(h.agyMcp);
@@ -460,7 +471,7 @@ const agyEntries = Effect.fn("VibeBossCapabilities.agyEntries")(function* (h: Ho
     const tokens = hasCache ? yield* agyMcpTokens(root, name, server) : null;
     entries.push(entry("mcpServers", name, "agy", on, tokens, true));
   }
-  for (const name of yield* listDirNames(path.join(h.gemini, "config", "plugins"))) {
+  for (const name of yield* directoryNames(path.join(h.gemini, "config", "plugins"))) {
     entries.push(entry("plugins", name, "agy", true, null, false));
   }
   return entries;
@@ -503,10 +514,11 @@ export function mergeEntries(entries: ReadonlyArray<Entry>): VibeBossCapabilitie
 export const listCapabilities = Effect.fn("VibeBossCapabilities.list")(function* () {
   const h = yield* homes;
   const counts = yield* readJson(h.mcpTools);
+  const directoryNames = yield* cachedDirectoryNames;
   return mergeEntries([
-    ...(yield* claudeEntries(h, counts)),
-    ...(yield* codexEntries(h, counts)),
-    ...(yield* agyEntries(h)),
+    ...(yield* claudeEntries(h, counts, directoryNames)),
+    ...(yield* codexEntries(h, counts, directoryNames)),
+    ...(yield* agyEntries(h, directoryNames)),
   ]);
 });
 
