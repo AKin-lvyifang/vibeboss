@@ -1,0 +1,25 @@
+apps/server/src/orchestration-v2/EffectWorker.test.ts
+  s_b1b1d0454d3e20::t_fa69f8d961a9ce 324,404,409,466
+apps/server/src/orchestration-v2/EffectOutbox.ts
+  s_b1b1d0454d3e20::t_fa69f8d961a9ce 235,492-503
+apps/server/src/orchestration-v2/EffectWorker.ts
+  s_b1b1d0454d3e20::t_fa69f8d961a9ce 971,992,1030
+apps/server/src/orchestration-v2/FoundationPersistence.test.ts
+  s_b1b1d0454d3e20::t_fa69f8d961a9ce 2110,2160,2190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "a8447e25e8de2032b3c6dd7fbb135fa014557143",
+  "prompts": {},
+  "sessions": {
+    "s_b1b1d0454d3e20": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253c5-b7fe-7043-83f4-4e1ab117bb0c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "姜佳池 <temptrip@lpt034014.cn1.global.ctrip.com>"
+    }
+  }
+}
