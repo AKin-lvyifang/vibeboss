@@ -60,6 +60,13 @@ import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
+import { VibeBossGoogleTextGeneratorFields } from "./VibeBossGoogleTextGeneratorFields";
+import {
+  DEFAULT_GOOGLE_ACCESS,
+  type GoogleAccess,
+  googleBaseUrl,
+  parseGoogleBaseUrl,
+} from "../../vibebossGoogleTextGenerator";
 import { useSearchableSetting } from "./settingsSearch";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow, SettingsSection } from "./settingsLayout";
 
@@ -285,6 +292,9 @@ function TextGeneratorWizard({
   const [preset, setPreset] = useState(TEXT_GENERATOR_PRESETS[0]!);
   const [baseUrl, setBaseUrl] = useState(existing?.baseUrl ?? preset.baseUrl);
   const [label, setLabel] = useState(existing?.label ?? "");
+  const [googleAccess, setGoogleAccess] = useState<GoogleAccess>(
+    existing?.kind === "google" ? parseGoogleBaseUrl(existing.baseUrl) : DEFAULT_GOOGLE_ACCESS,
+  );
   const secretSources = useSecretSources(environmentId);
   const [keyDraft, setKeyDraft] = useState<string | SecretReference>(
     isSecretReference(existing?.apiKey) ? existing.apiKey : "",
@@ -305,7 +315,8 @@ function TextGeneratorWizard({
   const config = decodeTextGenerator({
     kind,
     ...(label.trim() ? { label: label.trim() } : {}),
-    baseUrl: baseUrl.trim(),
+    // Google's URL is built from its choices below, so it has no URL field.
+    baseUrl: kind === "google" ? googleBaseUrl(googleAccess) : baseUrl.trim(),
     apiKey,
     enabled: existing?.enabled ?? true,
   });
@@ -314,7 +325,17 @@ function TextGeneratorWizard({
   const showBaseUrl =
     existing === null
       ? preset.id === "custom"
-      : !["openai", "anthropic", "openrouter"].includes(textGeneratorBrand(existing));
+      : !["openai", "anthropic", "openrouter", "google"].includes(textGeneratorBrand(existing));
+  const updateGoogleAccess = (change: Partial<GoogleAccess>) => {
+    setGoogleAccess((current) => ({ ...current, ...change }));
+    setCheckError(null);
+  };
+  const pickPreset = (candidate: TextGeneratorPreset) => {
+    setPreset(candidate);
+    setBaseUrl(candidate.baseUrl);
+    setCheckError(null);
+  };
+  const customPreset = TEXT_GENERATOR_PRESETS.find((candidate) => candidate.id === "custom")!;
   const canConnect = keyValid && Option.isSome(config) && (!keyRequired || apiKey !== "");
   const name = Option.isSome(config)
     ? textGeneratorDisplayName(config.value, messages)
@@ -373,49 +394,58 @@ function TextGeneratorWizard({
             >
               <fieldset disabled={checking} className="contents">
                 {existing === null ? (
-                  <div className="grid gap-1.5">
-                    <span className="text-sm font-medium">
-                      <T>Service</T>
-                    </span>
-                    <div
-                      role="radiogroup"
-                      aria-label={gt`Service`}
-                      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-                    >
-                      {TEXT_GENERATOR_PRESETS.map((candidate) => {
-                        const selected = candidate.id === preset.id;
-                        return (
-                          <button
-                            key={candidate.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            className={
-                              selected
-                                ? "flex flex-col items-center gap-2 rounded-lg border border-primary bg-primary/5 px-2 py-3 text-sm font-medium text-foreground ring-1 ring-primary ring-inset outline-none focus-visible:ring-2 focus-visible:ring-inset"
-                                : "flex flex-col items-center gap-2 rounded-lg border bg-background px-2 py-3 text-sm text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                            }
-                            onClick={() => {
-                              setPreset(candidate);
-                              setBaseUrl(candidate.baseUrl);
-                              setCheckError(null);
-                            }}
-                          >
-                            {candidate.id === "custom" ? (
-                              <ServerIcon className="size-5" aria-hidden />
-                            ) : (
+                  <div role="radiogroup" aria-label={gt`Service`} className="grid gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium">
+                        <T>Service</T>
+                      </span>
+                      <Button
+                        type="button"
+                        size="compact"
+                        variant={preset.id === "custom" ? "secondary" : "ghost"}
+                        role="radio"
+                        aria-checked={preset.id === "custom"}
+                        onClick={() => pickPreset(customPreset)}
+                      >
+                        <ServerIcon aria-hidden />
+                        <T>Custom</T>
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {TEXT_GENERATOR_PRESETS.filter((candidate) => candidate.id !== "custom").map(
+                        (candidate) => {
+                          const selected = candidate.id === preset.id;
+                          return (
+                            <button
+                              key={candidate.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              className={
+                                selected
+                                  ? "flex flex-col items-center gap-2 rounded-lg border border-primary bg-primary/5 px-2 py-3 text-sm font-medium text-foreground ring-1 ring-primary ring-inset outline-none focus-visible:ring-2 focus-visible:ring-inset"
+                                  : "flex flex-col items-center gap-2 rounded-lg border bg-background px-2 py-3 text-sm text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                              }
+                              onClick={() => pickPreset(candidate)}
+                            >
                               <ProviderInstanceIcon
                                 driverKind={textGeneratorBrand(candidate)}
                                 displayName={candidate.label}
                                 badgeContent="none"
                               />
-                            )}
-                            {candidate.id === "custom" ? gt`Custom` : candidate.label}
-                          </button>
-                        );
-                      })}
+                              {candidate.label}
+                            </button>
+                          );
+                        },
+                      )}
                     </div>
                   </div>
+                ) : null}
+                {kind === "google" ? (
+                  <VibeBossGoogleTextGeneratorFields
+                    access={googleAccess}
+                    onChange={updateGoogleAccess}
+                  />
                 ) : null}
                 {showBaseUrl ? (
                   <div className="grid gap-1.5">

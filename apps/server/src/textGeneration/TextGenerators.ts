@@ -21,6 +21,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SECRET_REDACTED } from "../settingsSecrets.ts";
+import { isGoogleAgentPlatformUrl } from "../vibeboss/GoogleTextGenerator.ts";
 import {
   TEXT_GENERATOR_DRIVERS,
   type TextGeneratorConnection,
@@ -46,9 +47,12 @@ interface CachedModels {
   readonly models: ReadonlyArray<TextGeneratorModel>;
 }
 
-/** The generator's name for messages: its label, else the host it reaches. */
+/** The generator's name for messages: its label, else the service or host it reaches. */
 const generatorLabel = (config: TextGeneratorConfig) => {
   if (config.label) return config.label;
+  if (config.kind === "google") {
+    return isGoogleAgentPlatformUrl(config.baseUrl) ? "Google Agent Platform" : "Google";
+  }
   try {
     return new URL(config.baseUrl).host;
   } catch {
