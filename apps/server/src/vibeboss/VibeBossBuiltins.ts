@@ -21,6 +21,7 @@ import {
   homes,
   type Homes,
   listDirNames,
+  cachedDirectoryNames,
   readJson,
   readJsonStrict,
   readText,
@@ -146,10 +147,11 @@ const skillState = Effect.fn("VibeBossBuiltins.skillState")(function* (
   kind: VibeBossAgentKind,
   name: string,
   version: string | null,
+  directoryNames: typeof listDirNames,
 ) {
   const path = yield* Path.Path;
   for (const dir of h.skillDirs[kind]) {
-    if (!(yield* listDirNames(dir)).includes(name)) continue;
+    if (!(yield* directoryNames(dir)).includes(name)) continue;
     const marker = yield* readMarker(path.join(dir, name));
     if (marker === null) return "own" as const;
     return version !== null && marker.version !== version
@@ -180,6 +182,7 @@ const larkMcpState = Effect.fn("VibeBossBuiltins.larkMcpState")(function* (
 export const listBuiltins = Effect.fn("VibeBossBuiltins.list")(function* () {
   const h = yield* homes;
   const lark = yield* larkSkillIndex;
+  const directoryNames = yield* cachedDirectoryNames;
   const items: Array<VibeBossBuiltin> = [];
   const installs = (
     state: (
@@ -197,7 +200,7 @@ export const listBuiltins = Effect.fn("VibeBossBuiltins.list")(function* () {
       description: descriptionOf(files["SKILL.md"]),
       recommended: true,
       needs: "none",
-      installs: yield* installs((kind) => skillState(h, kind, id, version)),
+      installs: yield* installs((kind) => skillState(h, kind, id, version, directoryNames)),
     });
   }
   for (const id of LARK_SKILLS) {
@@ -208,7 +211,9 @@ export const listBuiltins = Effect.fn("VibeBossBuiltins.list")(function* () {
       description: skill?.description ?? "",
       recommended: true,
       needs: "lark-cli",
-      installs: yield* installs((kind) => skillState(h, kind, id, skill?.version ?? null)),
+      installs: yield* installs((kind) =>
+        skillState(h, kind, id, skill?.version ?? null, directoryNames),
+      ),
     });
   }
   items.push({
@@ -249,7 +254,7 @@ const installSkill = Effect.fn("VibeBossBuiltins.installSkill")(function* (
   const path = yield* Path.Path;
   const bundled = BUNDLED[id];
   const version = bundled ? bundleVersion(bundled) : (lark?.get(id)?.version ?? null);
-  const state = yield* skillState(h, kind, id, version);
+  const state = yield* skillState(h, kind, id, version, listDirNames);
   if (state === "own" || state === "installed") return;
   const files = bundled
     ? Object.entries(bundled)

@@ -8,6 +8,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import { listCapabilities } from "./VibeBossCapabilities.ts";
 
 import * as ServerConfig from "../config.ts";
 import builtinSkillFiles from "./builtinSkills.json" with { type: "json" };
@@ -125,4 +127,57 @@ it.effect("adds the Lark MCP server with the user's address and skips one alread
       mcpServers: { feishu: { url: "x" } },
     });
   }),
+);
+
+it.effect("scans each skills directory once per list, including shared plugin paths", () =>
+  inHome(
+    {
+      "source/SKILL.md": "linked skill",
+      ".claude/skills/plain-file": "ignore",
+      ".claude/plugins/installed_plugins.json": "{}",
+    },
+    Effect.gen(function* () {
+      const home = NodeOS.homedir();
+      const claude = NodePath.join(home, ".claude");
+      NodeFS.symlinkSync(
+        NodePath.join(home, "source"),
+        NodePath.join(claude, "skills/write-a-prd"),
+        "junction",
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(claude, "plugins/installed_plugins.json"),
+        JSON.stringify({ plugins: { plugin: [{ installPath: claude }] } }),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const reads: string[] = [];
+      const stats: string[] = [];
+      const counted = FileSystem.make({
+        ...fs,
+        readDirectory: (dir, options) => {
+          reads.push(dir);
+          return fs.readDirectory(dir, options);
+        },
+        stat: (path) => {
+          stats.push(path);
+          return fs.stat(path);
+        },
+      });
+      const builtins = yield* listBuiltins().pipe(
+        Effect.provideService(FileSystem.FileSystem, counted),
+      );
+      const builtinReads = reads.splice(0);
+      const builtinStats = stats.splice(0);
+      const capabilities = yield* listCapabilities().pipe(
+        Effect.provideService(FileSystem.FileSystem, counted),
+      );
+      assert.equal(stateOf(builtins, "write-a-prd", "claude"), "own");
+      assert.deepEqual(
+        capabilities.skills.map((skill) => skill.name),
+        ["write-a-prd"],
+      );
+      for (const paths of [builtinReads, builtinStats, reads, stats]) {
+        assert.lengthOf(paths, new Set(paths).size);
+      }
+    }),
+  ),
 );
