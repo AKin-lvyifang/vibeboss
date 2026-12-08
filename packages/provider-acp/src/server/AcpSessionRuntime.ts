@@ -2398,7 +2398,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     const selected =
       mcpCapabilities?.acp === true && acpServers.length > 0
         ? acpServers
-        : mcpCapabilities?.http === true && httpServers.length > 0
+        : (mcpCapabilities?.http === true || options.acceptsUnadvertisedHttpMcp === true) &&
+            httpServers.length > 0
           ? httpServers
           : (activationOptions?.mcpServers ?? options.mcpServers ?? []);
     // Stdio is the only transport every agent must accept; an agent that
