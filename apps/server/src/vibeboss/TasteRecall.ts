@@ -22,12 +22,22 @@ function tokens(text: string, limit = text.length) {
   }
   return words;
 }
+const wordsByEntry = new WeakMap<TasteEntry, ReadonlySet<string>>();
+
+function entryWords(entry: TasteEntry) {
+  const cached = wordsByEntry.get(entry);
+  if (cached) return cached;
+  const words = tokens([entry.title, entry.recallWhen].join(" "));
+  wordsByEntry.set(entry, words);
+  return words;
+}
+
 export function rank(entries: ReadonlyArray<TasteEntry>, text: string, limit = text.length) {
   const query = tokens(text, limit);
   return entries
     .filter(Store.isClassified)
     .map((entry) => {
-      const words = tokens([entry.title, entry.recallWhen].join(" "));
+      const words = entryWords(entry);
       let hits = 0;
       for (const word of words) if (query.has(word)) hits++;
       return {
@@ -70,6 +80,7 @@ export function stopCycle(root: string) {
 }
 export function deactivate(root: string) {
   stopCycle(root);
+  for (const entry of active(root)?.entries ?? []) wordsByEntry.delete(entry);
   states.delete(root);
 }
 export const refresh = Effect.fn("TasteRecall.refresh")(function* (root: string) {
