@@ -850,15 +850,6 @@ export const layerWithOptions = (
       const executor = yield* OrchestrationEffectExecutorV2;
       const workerId = options.workerId ?? `orchestration-v2:${process.pid}`;
       const maxAttempts = Math.max(1, options.maxAttempts ?? 5);
-      const wasCancelled = (effectId: string) =>
-        outbox.get(effectId).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => false,
-              onSome: (effect) => effect.status === "cancelled",
-            }),
-          ),
-        );
       const requeueClaim = (
         effect: EffectOutbox.OrchestrationEffectV2,
         cause: Cause.Cause<unknown>,
@@ -977,7 +968,7 @@ export const layerWithOptions = (
               Duration.millis(Math.max(0, claimedAt - eligibleAt)),
             );
             // Recheck durable cancellation after registering the Deferred; cancellation may have committed after claim.
-            if (yield* wasCancelled(effect.id)) {
+            if (yield* outbox.isCancelled(effect.id)) {
               yield* outbox.clearCancellation(effect.id);
               return true;
             }
@@ -998,7 +989,7 @@ export const layerWithOptions = (
             return yield* Effect.gen(function* () {
               const completed = yield* outbox.succeed({ effectId: effect.id, workerId });
               if (!completed) {
-                if (yield* wasCancelled(effect.id)) return true;
+                if (yield* outbox.isCancelled(effect.id)) return true;
                 return yield* new OrchestrationEffectWorkerError({
                   operation: "complete",
                   effectId: effect.id,
@@ -1036,7 +1027,7 @@ export const layerWithOptions = (
                   })
                   .pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
           if (!updated) {
-            if (yield* wasCancelled(effect.id)) return true;
+            if (yield* outbox.isCancelled(effect.id)) return true;
             return yield* new OrchestrationEffectWorkerError({
               operation: "reschedule",
               effectId: effect.id,

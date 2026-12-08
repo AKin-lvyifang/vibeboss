@@ -23,7 +23,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
@@ -322,7 +321,7 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
     const firstLockTimeout = yield* Deferred.make<void>();
     const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
       claimNext: () => Effect.succeedSome(claimedEffect),
-      get: () => Effect.succeedSome(claimedEffect),
+      isCancelled: () => Effect.succeed(false),
       awaitCancellation: () => Effect.never,
       clearCancellation: () => Effect.void,
       retry: () =>
@@ -402,12 +401,12 @@ it.effect("arms cancellation before the durable pre-execution check", () =>
         cancellationArmed = true;
         return Deferred.await(signal);
       },
-      get: () =>
+      isCancelled: () =>
         Effect.gen(function* () {
           if (cancellationArmed) {
             yield* Deferred.succeed(signal, undefined);
           }
-          return Option.some(claimedEffect);
+          return false;
         }),
       clearCancellation: () => Effect.void,
       succeed: () => Ref.update(settlementCount, (count) => count + 1).pipe(Effect.as(true)),
@@ -464,7 +463,7 @@ it.effect("terminalizes a process-bound claim when success settlement fails", ()
     const executionCount = yield* Ref.make(0);
     const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
       claimNext: () => Effect.succeedSome(claimedEffect),
-      get: () => Effect.succeedSome(claimedEffect),
+      isCancelled: () => Effect.succeed(false),
       awaitCancellation: () => Effect.never,
       clearCancellation: () => Effect.void,
       succeed: () =>
