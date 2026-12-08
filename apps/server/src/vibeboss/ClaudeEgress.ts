@@ -1,12 +1,10 @@
-// VibeBoss: Claude only starts once claude.ai places this machine's egress in a region Claude
+// VibeBoss: Claude only starts once api.anthropic.com places this machine's egress in a region Claude
 // serves. Requests use fetch, so they leave through the egress NetworkEgress.ts installed.
+import * as NodeModule from "node:module";
+
 import {
   CLAUDE_EGRESS_BLOCKED_PREFIX,
   type ClaudeEgressCheckResult,
-  type ClaudeEgressDnsLeak,
-  type ClaudeEgressIpInfo,
-  type ClaudeEgressIpSecurity,
-  type ClaudeEgressTrace,
   type ClaudeEgressVerdict,
 } from "@t3tools/contracts";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -14,36 +12,30 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient } from "effect/http";
+import type * as Undici from "undici";
 
 import * as ServerSettingsService from "../serverSettings.ts";
+import {
+  ANTHROPIC_TRACE_URL,
+  checkRoutes,
+  egressProxy,
+  type Fetcher,
+  probeTrace,
+  readSystemNetwork,
+  type TraceProbe,
+} from "./EgressRoute.ts";
+
+export { type Fetcher, parseTrace, type TraceProbe } from "./EgressRoute.ts";
+
+const requireUndici = NodeModule.createRequire(import.meta.url);
 
 /** Claude does not serve mainland China, Hong Kong or Macau. */
 const UNSUPPORTED_REGIONS: ReadonlySet<string> = new Set(["CN", "HK", "MO"]);
-const CLAUDE_TRACE_URL = "https://claude.ai/cdn-cgi/trace";
-const CLOUDFLARE_TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace";
 const GUARD_PROBE_TIMEOUT = Duration.seconds(5);
-const CHECK_TIMEOUT = Duration.seconds(8);
 const PASS_CACHE_MS = 60_000;
-const AVAILABILITY_HOSTS = ["claude.ai", "anthropic.com", "api.anthropic.com"] as const;
-
-export type TraceProbe =
-  | { readonly ok: true; readonly trace: ClaudeEgressTrace }
-  | { readonly ok: false; readonly error: string };
-
-export function parseTrace(text: string): ClaudeEgressTrace | null {
-  const fields = new Map<string, string>();
-  for (const line of text.split(/\r?\n/u)) {
-    const at = line.indexOf("=");
-    if (at > 0) fields.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
-  }
-  const ip = fields.get("ip");
-  if (!ip) return null;
-  return { ip, loc: (fields.get("loc") ?? "").toUpperCase(), colo: fields.get("colo") ?? "" };
-}
 
 function parseAllowedRegions(value: string): ReadonlyArray<string> {
   return value
@@ -72,7 +64,7 @@ export function judgeClaudeEgress(input: {
   }
   const probe = input.probe;
   if (!probe.ok || probe.trace.loc === "") {
-    const why = probe.ok ? "claude.ai 没有返回地区" : probe.error;
+    const why = probe.ok ? "api.anthropic.com 没有返回地区" : probe.error;
     return {
       allowed: false,
       reason: "unreachable",
@@ -120,61 +112,56 @@ export class ClaudeEgressBlockedError extends Schema.TaggedError<ClaudeEgressBlo
   }
 }
 
-export interface HttpAnswer {
-  readonly status: number;
-  readonly text: string;
-}
-/** Fails with a readable reason on network failure or timeout; any HTTP status succeeds. */
-export type Fetcher = (
-  url: string,
-  timeout: Duration.Duration,
-) => Effect.Effect<HttpAnswer, string>;
-
+/** Keeps codes and messages down the cause chain; a proxy address in them locates the break. */
 function errorText(cause: unknown): string {
   const parts: Array<string> = [];
   let current: unknown = cause;
-  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth++) {
+  for (let depth = 0; depth < 5 && typeof current === "object" && current !== null; depth++) {
     const fields = current as Record<string, unknown>;
     if (fields._tag === "TimeoutError") return "超时 timeout";
-    if (typeof fields.code === "string") parts.push(fields.code);
-    else if (typeof fields.message === "string" && fields.message !== "" && parts.length === 0) {
-      parts.push(fields.message);
+    for (const value of [fields.code, fields.message]) {
+      if (typeof value === "string" && value !== "" && value !== "fetch failed") parts.push(value);
     }
     current = fields.cause;
   }
-  return parts.join(" / ") || String(cause);
+  return [...new Set(parts)].join(" / ") || String(cause);
 }
 
+const viaAgents = new Map<string, Undici.Dispatcher>();
+const viaAgent = (via: string): Undici.Dispatcher => {
+  const existing = viaAgents.get(via);
+  if (existing) return existing;
+  const undici = requireUndici("undici") as typeof Undici;
+  const agent = new undici.ProxyAgent({
+    uri: via,
+    allowH2: false,
+    clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
+  });
+  viaAgents.set(via, agent);
+  return agent;
+};
+
 const httpFetcher: Fetcher = Effect.fn("VibeBossClaudeEgress.fetch")(
-  function* (url: string, _timeout: Duration.Duration) {
+  function* (url: string, _timeout: Duration.Duration, _via?: string) {
     const http = yield* HttpClient.HttpClient;
     const response = yield* http.get(url, { headers: { "user-agent": "VibeBoss" } });
     return { status: response.status, text: yield* response.text };
   },
-  (effect, _url, timeout) =>
+  (effect, _url, timeout, via) =>
     effect.pipe(
       Effect.timeout(timeout),
       Effect.mapError(errorText),
       // A redirect is an answer too; following one could leave the egress being judged.
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      Effect.provideService(
+        FetchHttpClient.RequestInit,
+        via === undefined
+          ? { redirect: "manual" }
+          : ({ redirect: "manual", dispatcher: viaAgent(via) } as unknown as RequestInit),
+      ),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(FetchHttpClient.layer),
     ),
 );
-
-const probeTrace = (
-  fetcher: Fetcher,
-  url: string,
-  timeout: Duration.Duration,
-): Effect.Effect<TraceProbe> =>
-  fetcher(url, timeout).pipe(
-    Effect.map((answer): TraceProbe => {
-      if (answer.status !== 200) return { ok: false, error: `HTTP ${answer.status}` };
-      const trace = parseTrace(answer.text);
-      return trace === null ? { ok: false, error: "trace 里没有 ip" } : { ok: true, trace };
-    }),
-    Effect.catch((error) => Effect.succeed<TraceProbe>({ ok: false, error })),
-  );
 
 interface GuardConfig {
   readonly enabled: boolean;
@@ -205,7 +192,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     const current = config;
     if (current === null || !current.enabled) return;
     if ((yield* Clock.currentTimeMillis) < passUntil) return;
-    const probe = yield* probeTrace(fetcher, CLAUDE_TRACE_URL, GUARD_PROBE_TIMEOUT);
+    const probe = yield* probeTrace(fetcher, ANTHROPIC_TRACE_URL, GUARD_PROBE_TIMEOUT);
     const verdict = judgeClaudeEgress({ ...current, probe });
     if (!verdict.allowed) {
       invalidate();
@@ -260,157 +247,30 @@ export const start = Effect.fn("VibeBossClaudeEgress.start")(function* () {
   );
 });
 
-// Check: every item runs in parallel and fails on its own.
-
-type Item<A> =
-  | { readonly status: "ok"; readonly data: A }
-  | { readonly status: "failed"; readonly error: string };
-
-const item = <A>(effect: Effect.Effect<A, string>): Effect.Effect<Item<A>> =>
-  effect.pipe(
-    Effect.match({
-      onSuccess: (data): Item<A> => ({ status: "ok", data }),
-      onFailure: (error): Item<A> => ({ status: "failed", error }),
-    }),
-  );
-
-const fromProbe = (probe: TraceProbe): Item<ClaudeEgressTrace> =>
-  probe.ok ? { status: "ok", data: probe.trace } : { status: "failed", error: probe.error };
-
-const parseWith = <A>(parse: () => A): Effect.Effect<A, string> =>
-  Effect.try({ try: parse, catch: errorText });
-
-const getJson = (fetcher: Fetcher, url: string) =>
-  fetcher(url, CHECK_TIMEOUT).pipe(
-    Effect.flatMap((answer) =>
-      answer.status === 200
-        ? parseWith((): Record<string, unknown> => {
-            const parsed: unknown = JSON.parse(answer.text);
-            if (typeof parsed !== "object" || parsed === null) {
-              throw new Error("返回的不是 JSON 对象");
-            }
-            return parsed as Record<string, unknown>;
-          })
-        : Effect.fail(`HTTP ${answer.status}`),
-    ),
-  );
-
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
-
-function parseIpApi(body: Record<string, unknown>): ClaudeEgressIpInfo {
-  if (body.status !== "success") throw new Error(str(body.message) || "ip-api 查询失败");
-  return {
-    country: str(body.country),
-    countryCode: str(body.countryCode),
-    region: str(body.regionName),
-    city: str(body.city),
-    isp: str(body.isp),
-    asn: str(body.as),
-    kind: body.hosting === true ? "hosting" : body.mobile === true ? "mobile" : "residential",
-    proxy: body.proxy === true,
-  };
-}
-
-export function parseProxyCheck(body: Record<string, unknown>, ip: string): ClaudeEgressIpSecurity {
-  const entry = body[ip];
-  if (typeof entry !== "object" || entry === null) {
-    throw new Error(str(body.message) || "proxycheck 没有返回这个 IP");
-  }
-  const fields = entry as Record<string, unknown>;
-  const type = str(fields.type) || null;
-  const risk = fields.risk === undefined ? Number.NaN : Number(fields.risk);
-  return {
-    // `vpn` comes with ?vpn=3; older answers only name it in `type`.
-    vpn: fields.vpn === "yes" || type?.toUpperCase() === "VPN",
-    proxy: fields.proxy === "yes",
-    tor: type?.toUpperCase() === "TOR",
-    risk: Number.isFinite(risk) ? risk : null,
-    type,
-    provider: str(fields.provider) || null,
-  };
-}
-
-function parseDnsLeak(body: Record<string, unknown>): ClaudeEgressDnsLeak {
-  const dns = body.dns;
-  if (typeof dns !== "object" || dns === null) throw new Error("没有返回 DNS 信息");
-  const { ip, geo } = dns as Record<string, unknown>;
-  if (typeof ip !== "string" || ip === "") throw new Error("没有返回 DNS 出口 IP");
-  const geoText = str(geo);
-  return { ip, geo: geoText, inChina: /^(China|中国)\b/iu.test(geoText) };
-}
-
-const reach = Effect.fn("VibeBossClaudeEgress.reach")(function* (fetcher: Fetcher, host: string) {
-  const startedAt = yield* Clock.currentTimeMillis;
-  const answer = yield* Effect.result(fetcher(`https://${host}/`, CHECK_TIMEOUT));
-  const elapsedMs = (yield* Clock.currentTimeMillis) - startedAt;
-  return answer._tag === "Success"
-    ? { host, reachable: true, status: answer.success.status, elapsedMs, error: null }
-    : { host, reachable: false, status: null, elapsedMs, error: answer.failure };
-});
-
-const randomHex = Effect.forEach(Array.from({ length: 32 }), () =>
-  Random.nextIntBetween(0, 16, { halfOpen: true }),
-).pipe(Effect.map((digits) => digits.map((digit) => digit.toString(16)).join("")));
-
 export const runClaudeEgressCheck = Effect.fn("VibeBossClaudeEgress.runCheck")(function* (
   settings: ServerSettings,
   fetcher: Fetcher = httpFetcher,
 ) {
-  const claudeProbe = yield* Effect.cached(probeTrace(fetcher, CLAUDE_TRACE_URL, CHECK_TIMEOUT));
-  const claudeIp = claudeProbe.pipe(
-    Effect.flatMap((probe) =>
-      probe.ok
-        ? Effect.succeed(probe.trace.ip)
-        : Effect.fail(`没有拿到 Claude 出口 IP：${probe.error}`),
-    ),
-  );
-  const dnsHost = yield* randomHex;
-  const results = yield* Effect.all(
-    {
-      cloudflare: probeTrace(fetcher, CLOUDFLARE_TRACE_URL, CHECK_TIMEOUT).pipe(
-        Effect.map(fromProbe),
-      ),
-      claude: claudeProbe,
-      ipInfo: item(
-        claudeIp.pipe(
-          Effect.flatMap((ip) =>
-            getJson(
-              fetcher,
-              `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,country,countryCode,regionName,city,isp,as,mobile,proxy,hosting`,
-            ),
-          ),
-          Effect.flatMap((body) => parseWith(() => parseIpApi(body))),
-        ),
-      ),
-      ipSecurity: item(
-        claudeIp.pipe(
-          Effect.flatMap((ip) =>
-            getJson(
-              fetcher,
-              `https://proxycheck.io/v2/${encodeURIComponent(ip)}?vpn=3&risk=2&asn=1`,
-            ).pipe(Effect.flatMap((body) => parseWith(() => parseProxyCheck(body, ip)))),
-          ),
-        ),
-      ),
-      availability: Effect.forEach(AVAILABILITY_HOSTS, (host) => reach(fetcher, host), {
-        concurrency: "unbounded",
-      }),
-      dnsLeak: item(
-        getJson(fetcher, `http://${dnsHost}.edns.ip-api.com/json`).pipe(
-          Effect.flatMap((body) => parseWith(() => parseDnsLeak(body))),
-        ),
-      ),
-    },
-    { concurrency: "unbounded" },
-  );
+  const routes = yield* checkRoutes({
+    fetcher,
+    proxy: egressProxy(process.env),
+    system: yield* readSystemNetwork(),
+  });
+  const anthropic = routes.find((route) => route.service === "anthropic");
+  const probe: TraceProbe =
+    anthropic?.exit.status === "ok"
+      ? { ok: true, trace: anthropic.exit.data }
+      : {
+          ok: false,
+          error: anthropic?.exit.status === "failed" ? anthropic.exit.error : "没有探测",
+        };
   const result: ClaudeEgressCheckResult = {
-    ...results,
     checkedAt: DateTime.formatIso(yield* DateTime.now),
-    claude: fromProbe(results.claude),
+    routes,
     verdict: judgeClaudeEgress({
       enabled: settings.claudeEgressGuardEnabled,
       allowedRegions: settings.claudeEgressAllowedRegions,
-      probe: results.claude,
+      probe,
     }),
     guardEnabled: settings.claudeEgressGuardEnabled,
   };

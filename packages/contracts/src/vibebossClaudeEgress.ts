@@ -22,7 +22,7 @@ export const ClaudeEgressVerdictReason = Schema.Literals([
   "unsupported_region",
   /** The user listed allowed regions and the egress is not one of them. */
   "not_in_allowed_regions",
-  /** claude.ai's trace could not be read, or it named no region. */
+  /** api.anthropic.com's trace could not be read, or it named no region. */
   "unreachable",
 ]);
 export type ClaudeEgressVerdictReason = typeof ClaudeEgressVerdictReason.Type;
@@ -37,71 +37,66 @@ export const ClaudeEgressVerdict = Schema.Struct({
 });
 export type ClaudeEgressVerdict = typeof ClaudeEgressVerdict.Type;
 
-/** A check item either has data or says why it failed; one failure never hides the others. */
+/** A check item has data, says why it failed, or says why it was not run. */
 const CheckItem = <S extends Schema.Top>(data: S) =>
   Schema.Union([
     Schema.Struct({ status: Schema.Literal("ok"), data }),
     Schema.Struct({ status: Schema.Literal("failed"), error: Schema.String }),
+    Schema.Struct({
+      status: Schema.Literal("skipped"),
+      /** The echo request would leave by another route than the service, so it proves nothing. */
+      reason: Schema.Literal("route_differs"),
+    }),
   ]);
 
-export const ClaudeEgressIpInfo = Schema.Struct({
-  country: Schema.String,
-  countryCode: Schema.String,
-  region: Schema.String,
-  city: Schema.String,
-  isp: Schema.String,
-  /** ASN and owner as ip-api reports it, e.g. "AS45102 Alibaba (US) Technology Co., Ltd.". */
-  asn: Schema.String,
-  /** hosting wins over mobile; neither means a residential line. */
-  kind: Schema.Literals(["hosting", "mobile", "residential"]),
-  proxy: Schema.Boolean,
-});
-export type ClaudeEgressIpInfo = typeof ClaudeEgressIpInfo.Type;
+export const EgressService = Schema.Literals(["anthropic", "openai", "antigravity"]);
+export type EgressService = typeof EgressService.Type;
 
-export const ClaudeEgressIpSecurity = Schema.Struct({
-  vpn: Schema.Boolean,
-  proxy: Schema.Boolean,
-  tor: Schema.Boolean,
-  /** proxycheck.io risk score 0–100, null when it gave none. */
-  risk: Schema.NullOr(Schema.Number),
-  /** proxycheck.io's raw type, e.g. "VPN", "TOR", "Business". */
-  type: Schema.NullOr(Schema.String),
-  provider: Schema.NullOr(Schema.String),
+/** One proxy the service's requests pass through, in order. */
+export const EgressProxyHop = Schema.Struct({
+  /** host:port, without credentials. */
+  address: Schema.String,
+  /** Listens on this machine (127.0.0.1, localhost, ::1). */
+  local: Schema.Boolean,
+  /** Picked by the system PAC for this host, behind the local proxy. */
+  viaPac: Schema.Boolean,
 });
-export type ClaudeEgressIpSecurity = typeof ClaudeEgressIpSecurity.Type;
+export type EgressProxyHop = typeof EgressProxyHop.Type;
 
-export const ClaudeEgressHostReach = Schema.Struct({
-  host: Schema.String,
-  /** Any HTTP answer counts, including claude.ai's 403 to scripts. */
-  reachable: Schema.Boolean,
-  status: Schema.NullOr(Schema.Number),
-  elapsedMs: Schema.Number,
-  error: Schema.NullOr(Schema.String),
-});
-export type ClaudeEgressHostReach = typeof ClaudeEgressHostReach.Type;
-
-export const ClaudeEgressDnsLeak = Schema.Struct({
-  /** The resolver that looked up the probe name. */
+export const EgressDnsEcho = Schema.Struct({
+  /** The resolver that looked up the echo name. */
   ip: Schema.String,
   /** ip-api's "Country - Operator" text for that resolver. */
   geo: Schema.String,
-  /** Shown as a warning only; it never blocks Claude. */
-  inChina: Schema.Boolean,
 });
-export type ClaudeEgressDnsLeak = typeof ClaudeEgressDnsLeak.Type;
+export type EgressDnsEcho = typeof EgressDnsEcho.Type;
+
+export const EgressRouteCheck = Schema.Struct({
+  service: EgressService,
+  /** The host the service's agent actually connects to. */
+  host: Schema.String,
+  proxies: Schema.Array(EgressProxyHop),
+  /** The local proxy forwards this host directly (system PAC said DIRECT). */
+  pacDirect: Schema.Boolean,
+  reach: Schema.Struct({
+    ok: Schema.Boolean,
+    status: Schema.NullOr(Schema.Number),
+    elapsedMs: Schema.Number,
+    /** Index into proxies where the request broke, or "service" past them. */
+    failedAt: Schema.NullOr(Schema.Union([Schema.Number, Schema.Literal("service")])),
+    error: Schema.NullOr(Schema.String),
+  }),
+  exit: CheckItem(ClaudeEgressTrace),
+  dns: CheckItem(EgressDnsEcho),
+  /** This machine's resolvers; shown when the lookup happens here. */
+  localDns: Schema.Array(Schema.String),
+});
+export type EgressRouteCheck = typeof EgressRouteCheck.Type;
 
 export const ClaudeEgressCheckResult = Schema.Struct({
   checkedAt: Schema.String,
-  /** What www.cloudflare.com saw; it can differ from Claude's when a PAC splits by domain. */
-  cloudflare: CheckItem(ClaudeEgressTrace),
-  /** What claude.ai saw; the guard judges this one. */
-  claude: CheckItem(ClaudeEgressTrace),
-  ipInfo: CheckItem(ClaudeEgressIpInfo),
-  ipSecurity: CheckItem(ClaudeEgressIpSecurity),
-  /** claude.ai, anthropic.com and api.anthropic.com, in that order. */
-  availability: Schema.Array(ClaudeEgressHostReach),
-  dnsLeak: CheckItem(ClaudeEgressDnsLeak),
-  /** The guard's own judgement of this check's claude.ai trace. */
+  routes: Schema.Array(EgressRouteCheck),
+  /** The guard's own judgement of the Anthropic route's exit. */
   verdict: ClaudeEgressVerdict,
   guardEnabled: Schema.Boolean,
 });
