@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { createPackageWithOptions, extractFile } from "@electron/asar";
+import { createPackageWithOptions, extractFile, listPackage } from "@electron/asar";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -593,6 +593,41 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.isFalse(excludes("universal", file), file);
     }
   });
+
+  it.effect(
+    "omits install-time patches from both archives and retains the installed dependency",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-stage-patches-" });
+          const stage = path.join(root, "stage");
+          const files = [
+            "patches/node-pty.patch",
+            "node_modules/node-pty/lib/index.js",
+            "node_modules/node-pty/helper.dll",
+            "node_modules/example/patches/runtime.js",
+            "apps/server/dist/client/assets/iphone-duo.glb",
+          ];
+          for (const file of files) {
+            const target = path.join(stage, file);
+            yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+            yield* fs.writeFileString(target, file);
+            assert.equal(
+              DESKTOP_FILE_EXCLUSIONS.some((glob) => NodePath.matchesGlob(file, glob.slice(1))),
+              file.startsWith("patches/"),
+            );
+          }
+          const archive = path.join(root, "server.asar");
+          yield* packWindowsServerAsar({ sourceDir: stage, asarPath: archive, arch: "x64" });
+          assert.notInclude(listPackage(archive, { isPack: false }), path.sep + "patches");
+          for (const file of files.slice(1)) {
+            assert.equal(extractFile(archive, path.normalize(file)).toString(), file);
+          }
+        }),
+      ),
+  );
 
   it.effect("unpacks target Windows natives while excluding the other architecture", () =>
     Effect.scoped(
