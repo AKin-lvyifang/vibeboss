@@ -120,8 +120,11 @@ function shExpMatch(value: string, pattern: string): boolean {
   return new RegExp(`^${source}$`, "iu").test(value);
 }
 
-/** Evaluates the user's own system PAC. Returns null for any host it cannot decide. */
-export function makePacResolver(script: string): (host: string) => PacDecision {
+/**
+ * Evaluates the user's own system PAC for the URL that will really be fetched (a PAC may route
+ * http and https differently). Returns null for any URL it cannot decide.
+ */
+export function makePacResolver(script: string): (url: string) => PacDecision {
   const context = NodeVM.createContext({
     isPlainHostName: (host: string) => !String(host).includes("."),
     dnsDomainIs: (host: string, domain: string) =>
@@ -141,13 +144,12 @@ export function makePacResolver(script: string): (host: string) => PacDecision {
     alert: () => undefined,
   });
   NodeVM.runInContext(script, context, { timeout: 1000 });
-  return (host) => {
+  return (url) => {
     try {
-      context.__host = host;
+      context.__url = url;
+      context.__host = new URL(url).hostname;
       return parsePacResult(
-        NodeVM.runInContext("FindProxyForURL('https://' + __host + '/', __host)", context, {
-          timeout: 1000,
-        }),
+        NodeVM.runInContext("FindProxyForURL(__url, __host)", context, { timeout: 1000 }),
       );
     } catch {
       return null;
@@ -255,7 +257,8 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
   const checkOne = Effect.fn("VibeBossEgressRoute.checkOne")(function* (
     target: (typeof SERVICES)[number],
   ) {
-    const decision = pac?.(target.host) ?? null;
+    const reachUrl = target.service === "antigravity" ? `https://${target.host}/` : target.trace;
+    const decision = pac?.(`https://${target.host}/`) ?? null;
     const proxies: Array<EgressProxyHop> = proxy
       ? [{ address: proxy.address, local: proxy.local, viaPac: false }]
       : [];
@@ -264,22 +267,21 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
     }
     // An echo only speaks for this route when it leaves the same way the service does.
     // A PAC that is in use but could not be read or decided is unknown, not "the same route".
-    const echoRoute = (host: string): { via?: string } | "differs" => {
+    const echoRoute = (url: string): { via?: string } | "differs" => {
       if (!pacInUse) return {};
       if (pac === null || decision === null) return "differs";
-      if (sameDecision(pac(host), decision)) return {};
+      if (sameDecision(pac(url), decision)) return {};
       return decision.kind === "proxy"
         ? { via: `${decision.secure ? "https" : "http"}://${decision.address}` }
         : "differs";
     };
-    const reachUrl = target.service === "antigravity" ? `https://${target.host}/` : target.trace;
     const dnsProbe = Effect.fn("VibeBossEgressRoute.dnsProbe")(function* () {
-      const echoHost = `${yield* randomHex}.edns.ip-api.com`;
-      const route = echoRoute(echoHost);
+      const echoUrl = `http://${yield* randomHex}.edns.ip-api.com/json`;
+      const route = echoRoute(echoUrl);
       if (route === "differs") {
         return { status: "skipped", reason: "route_differs" } as const;
       }
-      return yield* fetcher(`http://${echoHost}/json`, CHECK_TIMEOUT, route.via).pipe(
+      return yield* fetcher(echoUrl, CHECK_TIMEOUT, route.via).pipe(
         Effect.flatMap((answer) =>
           Effect.try({
             try: () => parseDnsEcho(answer),
@@ -328,7 +330,7 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
           probe.ok ? { status: "ok", data: probe.trace } : { status: "failed", error: probe.error },
         );
       }
-      const route = echoRoute(new URL(target.trace).hostname);
+      const route = echoRoute(target.trace);
       if (route === "differs")
         return Effect.succeed({ status: "skipped", reason: "route_differs" });
       return probeTrace(fetcher, target.trace, CHECK_TIMEOUT, route.via).pipe(

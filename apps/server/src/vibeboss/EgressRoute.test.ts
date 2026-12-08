@@ -63,12 +63,24 @@ const SYSTEM = { pacUrl: "http://pac.corp/proxy.pac", dnsServers: ["10.0.0.3"] }
 describe("system readers", () => {
   it("decides hosts with the system PAC without resolving them", () => {
     const decide = makePacResolver(PAC);
-    expect(decide("api.anthropic.com")).toEqual({
+    expect(decide("https://api.anthropic.com/")).toEqual({
       kind: "proxy",
       address: "ai-proxy.corp:80",
       secure: false,
     });
-    expect(decide("abc.edns.ip-api.com")).toEqual({ kind: "direct" });
+    expect(decide("http://abc.edns.ip-api.com/json")).toEqual({ kind: "direct" });
+  });
+
+  it("decides by the URL really fetched, so http and https can differ", () => {
+    const decide = makePacResolver(
+      'function FindProxyForURL(url, host) { return url.indexOf("https:") === 0 ? "PROXY up.corp:80" : "DIRECT"; }',
+    );
+    expect(decide("https://abc.edns.ip-api.com/json")).toEqual({
+      kind: "proxy",
+      address: "up.corp:80",
+      secure: false,
+    });
+    expect(decide("http://abc.edns.ip-api.com/json")).toEqual({ kind: "direct" });
   });
 
   it("reads the PAC URL, resolvers and the agents' proxy", () => {
