@@ -24109,5 +24109,10 @@
       { "one": ["Done: ", ["count"], " to-do"], "other": ["Done: ", ["count"], " to-dos"] }
     ]
   ],
-  "5e8c36bd5f061523": "Complete every to-do shown"
+  "5e8c36bd5f061523": "Complete every to-do shown",
+  "fe310022edfae57d": "Google API",
+  "155de39d708f9ff6": "Leave empty for an express key",
+  "a73163391bad8640": "API",
+  "b26b8fb969a37db1": "Project ID (optional)",
+  "b56c8c003c79841d": "Region"
 }

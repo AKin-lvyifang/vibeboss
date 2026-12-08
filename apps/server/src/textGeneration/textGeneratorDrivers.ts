@@ -8,6 +8,8 @@ import {
   type HttpClientResponse,
 } from "effect/http";
 
+import { makeGoogleTextGeneratorDriver } from "../vibeboss/GoogleTextGenerator.ts";
+
 /** Where a text generator is reached, with its key already read from wherever settings keep it. */
 export interface TextGeneratorConnection {
   readonly baseUrl: string;
@@ -66,7 +68,7 @@ const describeStatus = (label: string, status: number, message: string | undefin
   return `${label} ${reason}${detail ? `: ${detail}` : "."}`;
 };
 
-const endpoint = (connection: TextGeneratorConnection, path: string) => {
+export const endpoint = (connection: TextGeneratorConnection, path: string) => {
   const url = new URL(connection.baseUrl);
   // The settings schema accepts a trailing empty "?" or "#"; drop them so the path lands in the pathname.
   url.search = "";
@@ -76,7 +78,7 @@ const endpoint = (connection: TextGeneratorConnection, path: string) => {
 };
 
 /** Sends a request and decodes a 2xx JSON body; anything else becomes a readable error. */
-const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema.Top>(
+export const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema.Top>(
   label: string,
   request: HttpClientRequest.HttpClientRequest,
   schema: S,
@@ -114,7 +116,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
   );
 });
 
-const withTimeout =
+export const withTimeout =
   (label: string, duration: typeof GENERATE_TIMEOUT | typeof LIST_MODELS_TIMEOUT) =>
   <A, R>(effect: Effect.Effect<A, TextGeneratorRequestError, R>) =>
     effect.pipe(
@@ -127,10 +129,10 @@ const withTimeout =
       }),
     );
 
-const sortModels = (models: Iterable<TextGeneratorModel>) =>
+export const sortModels = (models: Iterable<TextGeneratorModel>) =>
   [...models].sort((left, right) => left.id.localeCompare(right.id));
 
-const readModel = (entry: { readonly id: string; readonly name?: string | undefined }) => {
+export const readModel = (entry: { readonly id: string; readonly name?: string | undefined }) => {
   const id = entry.id.trim();
   return id ? { id, name: entry.name?.trim() || id } : undefined;
 };
@@ -263,7 +265,22 @@ const anthropic: TextGeneratorDriver = {
   ),
 };
 
+// VibeBoss: the Google driver lives in vibeboss/GoogleTextGenerator.ts; it gets this file's helpers
+// passed in so the two files don't import each other.
+const google = makeGoogleTextGeneratorDriver({
+  endpoint,
+  sendJson,
+  withTimeout,
+  readModel,
+  sortModels,
+  requestError: (detail) => new TextGeneratorRequestError({ detail }),
+  generateTimeout: GENERATE_TIMEOUT,
+  listModelsTimeout: LIST_MODELS_TIMEOUT,
+  maxModelPages: MAX_MODEL_PAGES,
+});
+
 export const TEXT_GENERATOR_DRIVERS: Readonly<Record<TextGeneratorKind, TextGeneratorDriver>> = {
   openaiCompatible: openAICompatible,
   anthropic,
+  google,
 };

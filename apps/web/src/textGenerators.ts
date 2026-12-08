@@ -28,9 +28,10 @@ import { m, type MessageResolver } from "./i18n/messages";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { formatEnvironmentQueryError } from "./state/query";
 import { serverEnvironment } from "./state/server";
+import { GOOGLE_GEMINI_API_URL, parseGoogleBaseUrl } from "./vibebossGoogleTextGenerator";
 
 export interface TextGeneratorPreset {
-  readonly id: "openai" | "openrouter" | "anthropic" | "custom";
+  readonly id: "openai" | "openrouter" | "anthropic" | "google" | "custom";
   readonly label: string;
   readonly kind: TextGeneratorKind;
   /** Empty for a custom server, whose URL the user enters. */
@@ -51,6 +52,7 @@ export const TEXT_GENERATOR_PRESETS: ReadonlyArray<TextGeneratorPreset> = [
     kind: "anthropic",
     baseUrl: "https://api.anthropic.com/v1",
   },
+  { id: "google", label: "Google", kind: "google", baseUrl: GOOGLE_GEMINI_API_URL },
   {
     id: "custom",
     label: msg("Custom (OpenAI-compatible)"),
@@ -64,6 +66,11 @@ export function textGeneratorDisplayName(
   resolve: MessageResolver = m,
 ): string {
   if (config.label) return config.label;
+  if (config.kind === "google") {
+    return parseGoogleBaseUrl(config.baseUrl).api === "agentPlatform"
+      ? "Google Agent Platform"
+      : "Google";
+  }
   const preset = TEXT_GENERATOR_PRESETS.find(
     (candidate) => candidate.baseUrl === config.baseUrl && candidate.kind === config.kind,
   );
@@ -81,6 +88,7 @@ export function textGeneratorDisplayName(
  */
 export function textGeneratorBrand(config: Pick<TextGeneratorConfig, "kind" | "baseUrl">) {
   if (config.kind === "anthropic") return ProviderDriverKind.make("anthropic");
+  if (config.kind === "google") return ProviderDriverKind.make("google");
   let url: URL | null = null;
   try {
     url = new URL(config.baseUrl);

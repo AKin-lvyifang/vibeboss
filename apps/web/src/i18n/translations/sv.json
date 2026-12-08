@@ -24248,5 +24248,10 @@
       { "one": ["Klart: ", ["count"], " uppgift"], "other": ["Klart: ", ["count"], " uppgifter"] }
     ]
   ],
-  "5e8c36bd5f061523": "Slutför alla uppgifter som visas"
+  "5e8c36bd5f061523": "Slutför alla uppgifter som visas",
+  "fe310022edfae57d": "Google API",
+  "155de39d708f9ff6": "Lämna tomt för en express-nyckel",
+  "a73163391bad8640": "API",
+  "b26b8fb969a37db1": "Projekt-ID (valfritt)",
+  "b56c8c003c79841d": "Region"
 }
