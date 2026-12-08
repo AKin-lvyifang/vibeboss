@@ -3697,6 +3697,8 @@ export const layerWsRpc = (
           withVibeBossServices(VibeBossToday.snooze(input.id, input.snooze)),
         [WS_METHODS.vibebossTodayUnsnooze]: (input) =>
           withVibeBossServices(VibeBossToday.unsnooze(input.id)),
+        [WS_METHODS.vibebossTodaySetDone]: (input) =>
+          withVibeBossServices(VibeBossToday.setDone(input.ids, input.done)),
         [WS_METHODS.vibebossTodayGetState]: () =>
           withVibeBossServices(
             VibeBossToday.touch().pipe(Effect.andThen(VibeBossToday.getState())),

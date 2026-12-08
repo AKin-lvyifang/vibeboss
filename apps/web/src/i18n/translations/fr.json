@@ -24495,5 +24495,16 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "e3f6b7cc20666e8f": "Tout terminer",
+  "408f88d8e7d26044": "Tout terminer",
+  "1808c6be8f37e64c": "Impossible d'enregistrer. Réessayez.",
+  "c0a3a6e7e8bf2ca4": [
+    [
+      "count",
+      "plural",
+      { "one": ["Terminé : ", ["count"], " tâche"], "other": ["Terminé : ", ["count"], " tâches"] }
+    ]
+  ],
+  "5e8c36bd5f061523": "Terminer toutes les tâches affichées"
 }

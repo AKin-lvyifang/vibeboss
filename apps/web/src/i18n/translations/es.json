@@ -24384,5 +24384,16 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "e3f6b7cc20666e8f": "Completar todo",
+  "408f88d8e7d26044": "Completar todo",
+  "1808c6be8f37e64c": "No se pudo guardar. Inténtalo de nuevo.",
+  "c0a3a6e7e8bf2ca4": [
+    [
+      "count",
+      "plural",
+      { "one": ["Hecho: ", ["count"], " tarea"], "other": ["Hecho: ", ["count"], " tareas"] }
+    ]
+  ],
+  "5e8c36bd5f061523": "Completar todas las tareas mostradas"
 }

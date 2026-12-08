@@ -9,10 +9,16 @@ import { TodayPage } from "./TodayPage";
 
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" })),
+  useAtomCommand: (command: unknown) =>
+    vi.fn(async () =>
+      command === "setTodayDone"
+        ? { _tag: "Success", value: { storeVersion: 2 } }
+        : { _tag: "Success" },
+    ),
 }));
 vi.mock("../../state/vibeboss", () => ({
   vibeBossEnvironment: {
+    setTodayDone: "setTodayDone",
     today: () => today,
     todayInsights: () => null,
     todayMeetings: () => meetings,

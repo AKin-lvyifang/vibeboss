@@ -291,6 +291,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossTodayRestoreShelved]: "server",
   [WS_METHODS.vibebossTodaySnooze]: "server",
   [WS_METHODS.vibebossTodayUnsnooze]: "server",
+  [WS_METHODS.vibebossTodaySetDone]: "server",
   [WS_METHODS.vibebossTodayGetState]: "server",
   [WS_METHODS.vibebossTodayUpdate]: "server",
   [WS_METHODS.vibebossTodaySaveGoals]: "server",

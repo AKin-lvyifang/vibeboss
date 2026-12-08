@@ -123,6 +123,7 @@ export const VibeBossHudSnapshot = Schema.Struct({
   labels: Schema.Struct({
     todos: Schema.optional(HudText),
     todoDone: Schema.optional(HudText),
+    todoDoneAll: Schema.optional(HudText),
     noTodos: Schema.optional(HudText),
     /** The right ear while a reminder peeks: "现在该做". */
     todoNow: Schema.optional(HudText),
@@ -178,6 +179,12 @@ export const VibeBossHudAction = Schema.Union([
     type: Schema.Literal("memory-accept-all"),
   }),
   Schema.Struct({ ...todoActionFields, type: Schema.Literals(["todo-done", "todo-open"]) }),
+  /** Every to-do the panel lists, done in one go. */
+  Schema.Struct({
+    ...threadActionFields,
+    environmentId: HudText,
+    type: Schema.Literal("todo-done-all"),
+  }),
   Schema.Struct({
     ...todoActionFields,
     type: Schema.Literal("todo-snooze"),

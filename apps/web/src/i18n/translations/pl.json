@@ -26024,5 +26024,21 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "e3f6b7cc20666e8f": "Ukończ wszystkie",
+  "408f88d8e7d26044": "Ukończ wszystkie",
+  "1808c6be8f37e64c": "Nie udało się zapisać. Spróbuj ponownie.",
+  "c0a3a6e7e8bf2ca4": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Ukończono: ", ["count"], " zadania"],
+        "many": ["Ukończono: ", ["count"], " zadań"],
+        "one": ["Ukończono: ", ["count"], " zadanie"],
+        "other": ["Ukończono: ", ["count"], " zadań"]
+      }
+    ]
+  ],
+  "5e8c36bd5f061523": "Ukończ wszystkie widoczne zadania"
 }

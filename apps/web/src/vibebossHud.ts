@@ -355,13 +355,30 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
     return environmentId && threadId ? hudThreadKey({ environmentId, id: threadId }) : null;
   };
 
+  // Rows the user just answered leave the panel at once; the next list read confirms them.
+  let answeredTodos: ReadonlySet<string> = new Set();
+  let todoWrites = 0;
+
   const todoList = () => {
     const view = registry.get(todayAttentionAtom);
-    return view === null ? null : { environmentId: view.environmentId, items: view.attentionTodos };
+    return view === null
+      ? null
+      : {
+          environmentId: view.environmentId,
+          items: view.attentionTodos.filter((todo) => !answeredTodos.has(todo.todoId)),
+        };
+  };
+
+  const onTodoListRead = () => {
+    if (todoWrites === 0 && answeredTodos.size > 0) answeredTodos = new Set();
+    schedule();
   };
 
   const onTodoAction = async (
-    action: Extract<VibeBossHudAction, { type: "todo-done" | "todo-open" | "todo-snooze" }>,
+    action: Extract<
+      VibeBossHudAction,
+      { type: "todo-done" | "todo-done-all" | "todo-open" | "todo-snooze" }
+    >,
   ) => {
     const view = registry.get(todayAttentionAtom);
     // Only the environment the list came from; a stale row from another one is ignored.
@@ -371,17 +388,31 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       openTodayTodo(router, action.todoId);
       return;
     }
+    const ids =
+      action.type === "todo-done-all"
+        ? (todoList()?.items.map((todo) => todo.todoId) ?? [])
+        : [action.todoId];
+    if (ids.length === 0) return;
+    answeredTodos = new Set([...answeredTodos, ...ids]);
+    todoWrites += 1;
+    schedule();
     const result =
       action.type === "todo-snooze"
         ? await runAtomCommand(registry, vibeBossEnvironment.snoozeTodayTodo, {
             environmentId,
             input: { id: action.todoId, snooze: action.snooze },
           })
-        : await runAtomCommand(registry, vibeBossEnvironment.updateToday, {
+        : await runAtomCommand(registry, vibeBossEnvironment.setTodayDone, {
             environmentId,
-            input: { id: action.todoId, patch: { done: true } },
+            input: { ids, done: true },
           });
-    if (result._tag === "Success") refreshTodayLists(registry, environmentId);
+    todoWrites -= 1;
+    if (result._tag === "Success") {
+      refreshTodayLists(registry, environmentId);
+      return;
+    }
+    answeredTodos = new Set([...answeredTodos].filter((id) => !ids.includes(id)));
+    schedule();
   };
 
   const build = (): VibeBossHudSnapshot => {
@@ -504,6 +535,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
     }
     if (
       action.type === "todo-done" ||
+      action.type === "todo-done-all" ||
       action.type === "todo-open" ||
       action.type === "todo-snooze"
     ) {
@@ -561,7 +593,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
   };
 
   registry.subscribe(hudThreadsAtom, schedule);
-  registry.subscribe(todayAttentionAtom, schedule);
+  registry.subscribe(todayAttentionAtom, onTodoListRead);
   registry.subscribe(todayNoticeAtom, schedule);
   useMemoryProposalStore.subscribe(schedule);
   useMemoryProposalPreviews.subscribe(schedule);

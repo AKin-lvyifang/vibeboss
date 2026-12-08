@@ -380,7 +380,21 @@ function todoRow(todo: HudTodo, snapshot: VibeBossHudSnapshot) {
 
 function todosPanel(snapshot: VibeBossHudSnapshot) {
   const fragment = document.createDocumentFragment();
-  for (const todo of snapshot.todos ?? []) fragment.append(todoRow(todo, snapshot));
+  const todos = snapshot.todos ?? [];
+  const environmentId = todos[0]?.environmentId;
+  if (todos.length > 1 && environmentId !== undefined && snapshot.labels.todoDoneAll) {
+    fragment.append(
+      h(
+        "div",
+        "group",
+        snapshot.labels.todoNow ?? "",
+        button(snapshot.labels.todoDoneAll, "pill", () =>
+          act({ type: "todo-done-all", environmentId }),
+        ),
+      ),
+    );
+  }
+  for (const todo of todos) fragment.append(todoRow(todo, snapshot));
   if (!fragment.hasChildNodes()) {
     fragment.append(h("div", "empty", snapshot.labels.noTodos ?? ""));
   }

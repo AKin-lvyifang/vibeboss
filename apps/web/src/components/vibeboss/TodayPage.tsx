@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { todayStamp } from "./todayTime";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   BellRingIcon,
   ChevronLeftIcon,
@@ -106,6 +106,16 @@ const makeTodayViewFamily = () =>
       );
     }).pipe(Atom.withLabel("vibeboss-today-view")),
   );
+/**
+ * A tick shown before the server answers. It stands until the page has read the store version
+ * that holds it, so the row neither waits for the save nor jumps back while the list reloads.
+ */
+interface DoneOverride {
+  readonly done: boolean;
+  readonly at: string;
+  readonly until: number;
+}
+const BULK_UNDO_MS = 10_000;
 const SHELVED_FOLD_ID = "today-shelved";
 const DONE_FOLD_ID = "today-done";
 // The tab panes carry min-w-0 down to their scroll areas: without it a flex child keeps its
@@ -360,6 +370,8 @@ function TodayBody(props: {
   const weekdays = useWeekdays();
   const { environmentId, state, refresh } = props;
   const update = useAtomCommand(vibeBossEnvironment.updateToday);
+  const setDone = useAtomCommand(vibeBossEnvironment.setTodayDone);
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, DoneOverride>>(new Map());
   const extract = useAtomCommand(vibeBossEnvironment.extractToday);
   const undoAuto = useAtomCommand(vibeBossEnvironment.undoTodayAutoDone);
   const restore = useAtomCommand(vibeBossEnvironment.restoreTodayShelved);
@@ -381,9 +393,16 @@ function TodayBody(props: {
     }),
   );
   const archived = archive.data?.todos ?? [];
-  const todos = [...state.todos, ...archived];
+  const shownVersion = state.storeVersion ?? 0;
+  const liveTodos = state.todos.map((todo) => {
+    const override = overrides.get(todo.id);
+    return override === undefined || shownVersion >= override.until || todo.done === override.done
+      ? todo
+      : { ...todo, done: override.done, doneAt: override.done ? override.at : undefined };
+  });
+  const todos = [...liveTodos, ...archived];
   // "Do now" is about the present, so it only sits on top of this week.
-  const pinned = week === 0 ? pinnedTodos(props.attention, state.todos) : [];
+  const pinned = week === 0 ? pinnedTodos(props.attention, liveTodos) : [];
   const pinnedIds = new Set(pinned.map((entry) => entry.todo.id));
   const view = weekView(
     todos.filter((todo) => !pinnedIds.has(todo.id)),
@@ -402,14 +421,50 @@ function TodayBody(props: {
     refresh();
   };
 
-  const toggleDone = async (todo: VibeBossTodayTodo) => {
+  const markDone = async (targets: ReadonlyArray<VibeBossTodayTodo>, done: boolean) => {
+    const ids = targets.map((todo) => todo.id);
+    const at = new Date().toISOString();
+    setOverrides((previous) => {
+      const next = new Map(previous);
+      for (const id of ids) next.set(id, { done, at, until: Infinity });
+      return next;
+    });
+    const result = await setDone({ environmentId, input: { ids, done } });
+    const until = result._tag === "Success" ? result.value.storeVersion : 0;
+    setOverrides((previous) => {
+      const next = new Map(previous);
+      // A later click on the same row owns its entry now.
+      for (const id of ids) if (next.get(id)?.at === at) next.set(id, { done, at, until });
+      return next;
+    });
+    refresh();
+    if (result._tag !== "Success") {
+      toastManager.add({ type: "error", title: gt`Couldn't save that. Try again.` });
+    }
+  };
+
+  const toggleDone = (todo: VibeBossTodayTodo) => {
     const done = !todo.done;
-    await patch(todo, { done });
+    void markDone([todo], done);
     if (!done) return;
     toastManager.add({
       type: "success",
+      data: { hideProgressBar: true },
       title: gt`Done: ${{ title: todo.title }}`,
-      actionProps: { children: gt`Undo`, onClick: () => void patch(todo, { done: false }) },
+      actionProps: { children: gt`Undo`, onClick: () => void markDone([todo], false) },
+    });
+  };
+
+  const completeAll = (targets: ReadonlyArray<VibeBossTodayTodo>) => {
+    const count = targets.length;
+    if (count === 0) return;
+    void markDone(targets, true);
+    toastManager.add({
+      type: "success",
+      data: { hideProgressBar: true },
+      timeout: BULK_UNDO_MS,
+      title: gt`${plural({ count }, { one: part`Done: ${{ count }} to-do`, other: part`Done: ${{ count }} to-dos` })}`,
+      actionProps: { children: gt`Undo`, onClick: () => void markDone(targets, false) },
     });
   };
 
@@ -424,6 +479,7 @@ function TodayBody(props: {
     if (result._tag !== "Success") return;
     toastManager.add({
       type: "success",
+      data: { hideProgressBar: true },
       title:
         mode === "later"
           ? gt`Remind later: ${{ title: todo.title }}`
@@ -488,12 +544,17 @@ function TodayBody(props: {
       weekdays={weekdays}
       readOnly={readOnly(todo)}
       onSelect={() => select(todo)}
-      onToggleDone={() => void toggleDone(todo)}
+      onToggleDone={() => toggleDone(todo)}
       onToggleFlag={() => void patch(todo, { tier: todo.tier === "hi" ? "mid" : "hi" })}
       onUndoAuto={() => void runUndoAuto(todo)}
       onRestore={() => void runRestore(todo)}
     />
   );
+
+  const openShown = [
+    ...pinned.map((entry) => entry.todo),
+    ...view.groups.flatMap((group) => group.todos),
+  ].filter((todo) => !todo.done && !readOnly(todo));
 
   const selectedAttention = pinned.find((entry) => entry.todo.id === selectedId)?.attention;
 
@@ -518,10 +579,20 @@ function TodayBody(props: {
           ) : null}
           {pinned.length > 0 ? (
             <section className="overflow-hidden rounded-lg border border-warning/35 bg-warning/7">
-              <h2 className="flex items-center gap-2 px-3 pt-2.5 pb-1 font-medium text-sm">
+              <div className="flex items-center gap-2 px-3 pt-2.5 pb-1 font-medium text-sm">
                 <BellRingIcon className="size-4 text-warning" />
-                <T>Do now</T>
-              </h2>
+                <h2 className="flex-1">
+                  <T>Do now</T>
+                </h2>
+                <Button
+                  size="sm"
+                  variant="ghost-muted"
+                  onClick={() => completeAll(pinned.map((entry) => entry.todo))}
+                >
+                  <ListChecksIcon />
+                  <T>Complete all</T>
+                </Button>
+              </div>
               {pinned.map(({ todo, attention }) => {
                 const [first, ...rest] = attention.reasons.map((reason) =>
                   reasonShort(reason, now, resolve),
@@ -538,7 +609,7 @@ function TodayBody(props: {
                       type="button"
                       aria-label={gt`Mark done`}
                       className="mt-0.5 size-4.5 shrink-0 rounded-full border-2 border-warning/55 hover:border-foreground"
-                      onClick={() => void toggleDone(todo)}
+                      onClick={() => toggleDone(todo)}
                     />
                     <button
                       type="button"
@@ -592,6 +663,17 @@ function TodayBody(props: {
             >
               <ChevronRightIcon />
             </Button>
+            {openShown.length > 1 ? (
+              <Button
+                size="sm"
+                variant="ghost-muted"
+                aria-label={gt`Complete every to-do shown`}
+                onClick={() => completeAll(openShown)}
+              >
+                <ListChecksIcon />
+                <T>Complete all</T>
+              </Button>
+            ) : null}
             {/* Takes the rest of the row; drops to its own line when under 18rem is left. */}
             <div className="flex min-w-72 flex-1 basis-0 justify-end">
               <ExtractStatus
@@ -717,7 +799,7 @@ function TodayBody(props: {
           attention={selectedAttention ?? null}
           onPatch={(next) => void patch(selected, next)}
           actions={{
-            onToggleDone: () => void toggleDone(selected),
+            onToggleDone: () => toggleDone(selected),
             onUndoAuto: () => void runUndoAuto(selected),
             onRestore: () => void runRestore(selected),
             onSnooze: (mode) => void runSnooze(selected, mode),

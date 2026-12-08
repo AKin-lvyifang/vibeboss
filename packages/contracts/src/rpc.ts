@@ -81,6 +81,8 @@ import {
   VibeBossTodayNotification,
   VibeBossTodayClaimNotificationInput,
   VibeBossTodayTodoId,
+  VibeBossTodaySetDoneInput,
+  VibeBossTodaySetDoneResult,
   VibeBossTodaySnoozeInput,
   VibeBossTodayArchive,
   VibeBossTodayArchiveInput,
@@ -687,6 +689,7 @@ export const WS_METHODS = {
   vibebossTodayRestoreShelved: "vibeboss.today.restoreShelved",
   vibebossTodaySnooze: "vibeboss.today.snooze",
   vibebossTodayUnsnooze: "vibeboss.today.unsnooze",
+  vibebossTodaySetDone: "vibeboss.today.setDone",
   vibebossTodayGetState: "vibeboss.today.getState",
   vibebossTodayUpdate: "vibeboss.today.update",
   vibebossTodaySaveGoals: "vibeboss.today.saveGoals",
@@ -2402,6 +2405,11 @@ const WsVibeBossTodayUnsnoozeRpc = Rpc.make(WS_METHODS.vibebossTodayUnsnooze, {
   success: Schema.Struct({}),
   error: todayError,
 });
+const WsVibeBossTodaySetDoneRpc = Rpc.make(WS_METHODS.vibebossTodaySetDone, {
+  payload: VibeBossTodaySetDoneInput,
+  success: VibeBossTodaySetDoneResult,
+  error: todayError,
+});
 const WsVibeBossTodayGetStateRpc = Rpc.make(WS_METHODS.vibebossTodayGetState, {
   payload: Schema.Struct({}),
   success: VibeBossTodayState,
@@ -3515,6 +3523,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossTodayRestoreShelvedRpc,
   WsVibeBossTodaySnoozeRpc,
   WsVibeBossTodayUnsnoozeRpc,
+  WsVibeBossTodaySetDoneRpc,
   WsVibeBossTodayGetStateRpc,
   WsVibeBossTodayUpdateRpc,
   WsVibeBossTodaySaveGoalsRpc,

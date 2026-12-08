@@ -43,6 +43,8 @@ export type ThreadToastData = {
   tooltipStyle?: boolean;
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
+  /** No countdown bar: after an instant action it reads as the action still being in progress. */
+  hideProgressBar?: boolean;
   hideCopyButton?: boolean;
   additionalActions?: ReadonlyArray<{
     id: string;
@@ -632,6 +634,7 @@ function Toasts({ position }: { position: ToastPosition }) {
 
           return (
             <Toast.Root
+              {...(toast.data?.hideProgressBar ? { progressBar: false } : {})}
               className={cn(
                 "dropdown-glass absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25",
                 "data-[position*=right]:right-0 data-[position*=right]:left-auto",
