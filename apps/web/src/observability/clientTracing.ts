@@ -3,12 +3,15 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Scope from "effect/Scope";
 import { HttpClient } from "effect/http";
-import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
+import { OtlpExporter, OtlpSerialization } from "effect/observability";
 
 import { settleAsyncResult, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
-import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
+import { isLoopbackHostname, resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { releaseChannelOf, releaseResourceAttributes } from "@t3tools/shared/releaseResource";
+import { browserTraceUploadAtom } from "../state/browserTraceUpload";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { makeBrowserTraceExporter } from "./browserTraceExporter";
 import * as ClientTracer from "./clientTracer";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import { isElectron } from "../env";
@@ -62,7 +65,9 @@ const CLIENT_TRACING_RESOURCE = {
 } as const;
 
 const layerDelegateRuntime = Layer.mergeAll(
-  PrimaryEnvironmentHttpLayer.layer,
+  PrimaryEnvironmentHttpLayer.layerForCurrentOrigin((input, init) =>
+    fetch(input, { ...init, redirect: "error" }),
+  ),
   OtlpExporter.layerFlusher,
   OtlpSerialization.layerJson,
   Layer.succeed(HttpClient.TracerDisabledWhen, () => true),
@@ -83,6 +88,8 @@ export function configureClientTracing(): Promise<void> {
 
 async function applyClientTracingConfig(): Promise<void> {
   const otlpTracesUrl = resolvePrimaryEnvironmentHttpUrl("/api/observability/v1/traces");
+  // Remote clients connect to their host for chat, but traces stay on the client machine.
+  if (!isLoopbackHostname(new URL(otlpTracesUrl).hostname)) return;
   const exportIntervalMs = DEFAULT_EXPORT_INTERVAL_MS;
   const nextConfigKey = `${otlpTracesUrl}|${exportIntervalMs}`;
 
@@ -107,9 +114,11 @@ async function applyClientTracingConfig(): Promise<void> {
   const delegateResult = await settleAsyncResult(() =>
     runtime.runPromiseExit(
       Scope.provide(scope)(
-        OtlpTracer.make({
+        makeBrowserTraceExporter({
           url: otlpTracesUrl,
-          exportInterval: `${exportIntervalMs} millis`,
+          exportIntervalMs,
+          subscribe: (update) =>
+            appAtomRegistry.subscribe(browserTraceUploadAtom, update, { immediate: true }),
           resource: CLIENT_TRACING_RESOURCE,
         }),
       ),

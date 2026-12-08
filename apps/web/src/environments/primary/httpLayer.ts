@@ -36,10 +36,10 @@ function withPrimaryBearerToken(client: HttpClient.HttpClient): HttpClient.HttpC
   );
 }
 
-export function layerForCurrentOrigin() {
+export function layerForCurrentOrigin(fetchFn?: typeof globalThis.fetch) {
   return Layer.unwrap(
     Effect.sync(() => {
-      const layerBase = layerRemoteHttpClient(globalThis.fetch);
+      const layerBase = layerRemoteHttpClient(fetchFn ?? globalThis.fetch);
       if (isSameOriginBrowserPrimary()) {
         return Layer.merge(
           layerBase,

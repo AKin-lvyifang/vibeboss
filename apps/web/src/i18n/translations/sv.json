@@ -10422,7 +10422,6 @@
   "88e63f144acff25e": "Sluta läsa upp",
   "912fdb97fe4427d7": "Avbryt talgenereringen",
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
-  "41a63028636d3638": "Uppdatera den här miljöns VibeBoss-server för att bläddra bland pull requests.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
   "c9036646186708d6": "Uppdatera VibeBoss-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
@@ -24248,5 +24247,10 @@
       { "one": ["Klart: ", ["count"], " uppgift"], "other": ["Klart: ", ["count"], " uppgifter"] }
     ]
   ],
-  "5e8c36bd5f061523": "Slutför alla uppgifter som visas"
+  "5e8c36bd5f061523": "Slutför alla uppgifter som visas",
+  "00599d4c3d46849e": "Sök i filen",
+  "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
+  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
+  "b08de7c5c056fd19": "Uppdatera den här miljöns VibeBoss-server för att bläddra bland pull requests.",
+  "819ff639dcfb9d69": "Uppdatera VibeBoss-servern i den här miljön för att bläddra bland ärenden."
 }

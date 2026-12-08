@@ -12605,7 +12605,6 @@
   "0492d000917ad57f": "Tu prompt contiene \"ultrathink\" en el texto. Quítalo para cambiar esta opción.",
   "cd31d4062208981f": "Todos los proveedores",
   "fd0e3dabf28f6c06": "Ajustes del hilo",
-  "172840d0f1bef435": "Cerrar ajustes del hilo",
   "686ff5c5493e3e5b": "Filtros de modelos",
   "056a7d2d40da10d3": "Solo favoritos",
   "c1899370994a56c8": "Proveedor",
@@ -13978,5 +13977,16 @@
   "826f80ec12c8519f": "Esto es VibeBoss. La respuesta de tu agente está lista para leerse en voz alta.",
   "3e73a25ea39c2ecc": "Los agentes también informan por su cuenta de los problemas que encuentran en VibeBoss.",
   "2a6e04740f5de49e": "Enviado por VibeBoss",
-  "cb0d801bfdd9be9e": "VibeBoss, Hilos"
+  "cb0d801bfdd9be9e": "VibeBoss, Hilos",
+  "de533f3b7a625f7b": "Modelo no disponible",
+  "a7a253c5faa4cd0d": "Configura este proveedor en la web o el escritorio, o selecciona otro modelo.",
+  "92482884b20a2264": "Cancelar ajustes del hilo",
+  "6981a79a41fb2188": "Guardar",
+  "58ca2fa0558f5710": "Hecho",
+  "56ef974c72b05473": "Hacer foto",
+  "b3e9819921187846": "No se pudo abrir la cámara.",
+  "ee904ce2d9eb12e8": "No se pudo cargar esta imagen.",
+  "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno.",
+  "45b1aa568fd0906b": "Permite que VibeBoss añada fotos en Ajustes."
 }

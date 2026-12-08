@@ -10300,7 +10300,6 @@
   "88e63f144acff25e": "Stop reading",
   "912fdb97fe4427d7": "Cancel speech generation",
   "6f0e108a57a89d78": "Pull requests unavailable",
-  "41a63028636d3638": "Update this environment's VibeBoss server to browse pull requests.",
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
   "c9036646186708d6": "Update this environment's VibeBoss server to browse issues.",
   "d11234c744676a1e": ["Show ", ["label"]],
@@ -24109,5 +24108,10 @@
       { "one": ["Done: ", ["count"], " to-do"], "other": ["Done: ", ["count"], " to-dos"] }
     ]
   ],
-  "5e8c36bd5f061523": "Complete every to-do shown"
+  "5e8c36bd5f061523": "Complete every to-do shown",
+  "00599d4c3d46849e": "Find in file",
+  "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "b08de7c5c056fd19": "Update this environment's VibeBoss server to browse pull requests.",
+  "819ff639dcfb9d69": "Update this environment's VibeBoss server to browse issues."
 }

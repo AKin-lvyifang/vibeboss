@@ -27,6 +27,9 @@ const roots = [
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
 const mobileBrandTitle = "apps/mobile/src/components/CompactBrandTitle.tsx";
 const mobileCopyFiles = [
+  "apps/mobile-nitro/Modules/T3UIKit/ios/ImageViewer.swift",
+  "apps/mobile-nitro/ios/ReactNitro/Info.plist",
+  "apps/mobile-nitro/src/ui/uikit.ts",
   "apps/mobile/app.config.ts",
   "apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt",
   "apps/mobile/modules/t3-native-controls/ios/T3NativeControlsModule.swift",
@@ -47,6 +50,7 @@ const mobileCopyFiles = [
   "apps/mobile/src/state/use-thread-composer-state.ts",
 ];
 const webCopyFiles = [
+  "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
   "apps/web/src/components/cloud/HostRequests.tsx",
   "apps/web/src/components/onboarding/WelcomePage.tsx",
   "apps/web/src/components/onboarding/FirstRunGate.tsx",

@@ -10498,7 +10498,6 @@
   "88e63f144acff25e": "Parar leitura",
   "912fdb97fe4427d7": "Cancelar geração de voz",
   "6f0e108a57a89d78": "Pull requests indisponíveis",
-  "41a63028636d3638": "Atualize o servidor do VibeBoss deste ambiente para navegar pelos pull requests.",
   "9d4dd7d1d3c2c1bf": "Issues indisponíveis",
   "c9036646186708d6": "Atualize o servidor do VibeBoss deste ambiente para navegar pelas issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
@@ -24415,5 +24414,10 @@
       }
     ]
   ],
-  "5e8c36bd5f061523": "Concluir todas as tarefas exibidas"
+  "5e8c36bd5f061523": "Concluir todas as tarefas exibidas",
+  "00599d4c3d46849e": "Localizar no arquivo",
+  "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
+  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente.",
+  "b08de7c5c056fd19": "Atualize o servidor do VibeBoss deste ambiente para navegar pelos pull requests.",
+  "819ff639dcfb9d69": "Atualize o servidor do VibeBoss deste ambiente para navegar pelas issues."
 }

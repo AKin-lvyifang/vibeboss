@@ -12656,7 +12656,6 @@
   "0492d000917ad57f": "Votre prompt contient « ultrathink ». Retirez-le pour modifier cette option.",
   "cd31d4062208981f": "Tous les fournisseurs",
   "fd0e3dabf28f6c06": "Paramètres du fil",
-  "172840d0f1bef435": "Fermer les paramètres du fil",
   "686ff5c5493e3e5b": "Filtres de modèles",
   "056a7d2d40da10d3": "Favoris uniquement",
   "c1899370994a56c8": "Fournisseur",
@@ -14027,5 +14026,16 @@
   "826f80ec12c8519f": "Voici VibeBoss. La réponse de votre agent est prête à être lue à voix haute.",
   "3e73a25ea39c2ecc": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans VibeBoss.",
   "2a6e04740f5de49e": "Envoyé par VibeBoss",
-  "cb0d801bfdd9be9e": "VibeBoss, Conversations"
+  "cb0d801bfdd9be9e": "VibeBoss, Conversations",
+  "de533f3b7a625f7b": "Modèle indisponible",
+  "a7a253c5faa4cd0d": "Configurez ce fournisseur sur le web ou le bureau, ou sélectionnez un autre modèle.",
+  "92482884b20a2264": "Annuler les paramètres du fil",
+  "6981a79a41fb2188": "Enregistrer",
+  "58ca2fa0558f5710": "Terminé",
+  "56ef974c72b05473": "Prendre une photo",
+  "b3e9819921187846": "Impossible d’ouvrir l’appareil photo.",
+  "ee904ce2d9eb12e8": "Impossible de charger cette image.",
+  "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "45b1aa568fd0906b": "Autorisez VibeBoss à ajouter des photos dans Réglages."
 }

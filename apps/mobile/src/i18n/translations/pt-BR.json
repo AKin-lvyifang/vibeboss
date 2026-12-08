@@ -12600,7 +12600,6 @@
   "0492d000917ad57f": "Seu prompt contém \"ultrathink\" no texto. Remova para mudar esta opção.",
   "cd31d4062208981f": "Todos os provedores",
   "fd0e3dabf28f6c06": "Configurações da thread",
-  "172840d0f1bef435": "Fechar configurações da thread",
   "686ff5c5493e3e5b": "Filtros de modelos",
   "056a7d2d40da10d3": "Somente favoritos",
   "c1899370994a56c8": "Provedor",
@@ -13970,5 +13969,16 @@
   "826f80ec12c8519f": "Este é o VibeBoss. A resposta do seu agente está pronta para ser lida em voz alta.",
   "3e73a25ea39c2ecc": "Os agentes também relatam por conta própria os problemas que encontram no VibeBoss.",
   "2a6e04740f5de49e": "Enviado pelo VibeBoss",
-  "cb0d801bfdd9be9e": "VibeBoss, Threads"
+  "cb0d801bfdd9be9e": "VibeBoss, Threads",
+  "de533f3b7a625f7b": "Modelo indisponível",
+  "a7a253c5faa4cd0d": "Configure este provedor pela web ou pelo desktop, ou selecione outro modelo.",
+  "92482884b20a2264": "Cancelar configurações da thread",
+  "6981a79a41fb2188": "Salvar",
+  "58ca2fa0558f5710": "Concluído",
+  "56ef974c72b05473": "Tirar foto",
+  "b3e9819921187846": "Não foi possível abrir a câmera.",
+  "ee904ce2d9eb12e8": "Não foi possível carregar esta imagem.",
+  "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
+  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente.",
+  "45b1aa568fd0906b": "Permita que o VibeBoss adicione fotos nos Ajustes."
 }

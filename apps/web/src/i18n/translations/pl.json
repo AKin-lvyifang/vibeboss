@@ -11444,7 +11444,6 @@
   "88e63f144acff25e": "Zatrzymaj czytanie",
   "912fdb97fe4427d7": "Anuluj generowanie mowy",
   "6f0e108a57a89d78": "Pull requesty niedostępne",
-  "41a63028636d3638": "Zaktualizuj serwer VibeBoss tego środowiska, aby przeglądać pull requesty.",
   "9d4dd7d1d3c2c1bf": "Zgłoszenia niedostępne",
   "c9036646186708d6": "Zaktualizuj serwer VibeBoss tego środowiska, aby przeglądać zgłoszenia.",
   "d11234c744676a1e": ["Pokaż ", ["label"]],
@@ -26040,5 +26039,10 @@
       }
     ]
   ],
-  "5e8c36bd5f061523": "Ukończ wszystkie widoczne zadania"
+  "5e8c36bd5f061523": "Ukończ wszystkie widoczne zadania",
+  "00599d4c3d46849e": "Znajdź w pliku",
+  "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
+  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "b08de7c5c056fd19": "Zaktualizuj serwer VibeBoss tego środowiska, aby przeglądać pull requesty.",
+  "819ff639dcfb9d69": "Zaktualizuj serwer VibeBoss tego środowiska, aby przeglądać zgłoszenia."
 }
