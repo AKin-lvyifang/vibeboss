@@ -78,6 +78,7 @@ const decodeSuccess = Schema.decodeUnknownEffect(
   Schema.Struct({
     imageGeneration: ImageGenerationSuccess,
     preview: Schema.optionalKey(Schema.Uint8ArrayFromBase64),
+    previewMimeType: Schema.optionalKey(Schema.String),
   }),
 );
 
@@ -142,7 +143,7 @@ export const generateImageRegistration = <E, R>(
         }),
         onSuccess: ({ encodedResult }) =>
           decodeSuccess(encodedResult).pipe(
-            Effect.map(({ imageGeneration, preview }) => {
+            Effect.map(({ imageGeneration, preview, previewMimeType }) => {
               const structuredContent = { imageGeneration };
               return new McpSchema.CallToolResult({
                 isError: false,
@@ -157,7 +158,13 @@ export const generateImageRegistration = <E, R>(
                   },
                   ...(preview === undefined
                     ? []
-                    : [{ type: "image" as const, data: preview, mimeType: "image/jpeg" }]),
+                    : [
+                        {
+                          type: "image" as const,
+                          data: preview,
+                          mimeType: previewMimeType ?? "image/png",
+                        },
+                      ]),
                 ],
               });
             }),

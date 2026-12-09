@@ -18,7 +18,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient } from "effect/http";
-import sharp from "sharp";
 import { expect, vi } from "vite-plus/test";
 
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
@@ -65,11 +64,13 @@ const testLayer = ImageGeneration.layer.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 
+// A 1x1 PNG.
 const testImage = () =>
-  Effect.promise(() =>
-    sharp({ create: { width: 24, height: 16, channels: 3, background: "#3366ff" } })
-      .png()
-      .toBuffer(),
+  Effect.succeed(
+    NodeBuffer.Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
   );
 
 it.effect(
@@ -113,8 +114,8 @@ it.effect(
       expect(result.imageGeneration).toMatchObject({
         status: "succeeded",
         model: "gemini-test-image",
-        width: 24,
-        height: 16,
+        width: 1,
+        height: 1,
         prompt: "A blue circle",
       });
       expect(result.imageGeneration.attachment.id).toMatch(/^test-generated-image-thread-/);
@@ -127,7 +128,8 @@ it.effect(
       expect(
         NodeBuffer.Buffer.from(yield* fileSystem.readFile(result.imageGeneration.savedPath)),
       ).toEqual(png);
-      expect(result.preview?.subarray(0, 3)).toEqual(NodeBuffer.Buffer.from([0xff, 0xd8, 0xff]));
+      expect(NodeBuffer.Buffer.from(result.preview ?? [])).toEqual(png);
+      expect(result.previewMimeType).toBe("image/png");
       expect(upstream).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(testLayer)),
 );

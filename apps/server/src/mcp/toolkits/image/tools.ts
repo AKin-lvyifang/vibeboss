@@ -24,6 +24,7 @@ export const GenerateImageTool = Tool.make(GENERATE_IMAGE_TOOL_NAME, {
   success: Schema.Struct({
     imageGeneration: ImageGenerationSuccess,
     preview: Schema.optionalKey(Schema.Uint8ArrayFromBase64),
+    previewMimeType: Schema.optionalKey(Schema.String),
   }),
   failure: Schema.Union([ImageGenerationError, OrchestratorMcpFailure]),
   dependencies: [

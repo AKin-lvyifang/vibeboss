@@ -1,5 +1,4 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeModule from "node:module";
 import {
   ChatAttachmentId,
   ImageGenerationError,
@@ -67,6 +66,7 @@ export class ImageGeneration extends Context.Service<
       {
         readonly imageGeneration: ImageGenerationSuccess;
         readonly preview?: Uint8Array;
+        readonly previewMimeType?: GeneratedImage["mimeType"];
       },
       ImageGenerationError
     >;
@@ -103,23 +103,9 @@ function readSaved(settings: Pick<ServerSettings, "imageGenerators">, id: ImageG
   return Object.hasOwn(settings.imageGenerators, id) ? settings.imageGenerators[id] : undefined;
 }
 
-// The single-executable server resolves file-backed native packages through require.
-const requireSharp = NodeModule.createRequire(import.meta.url);
-
+// No native image library ships in the desktop bundle, so only small originals go inline.
 const makePreview = (image: GeneratedImage) =>
-  Effect.tryPromise({
-    try: async () => {
-      const sharp = requireSharp("sharp") as typeof import("sharp").default;
-      const preview = await sharp(image.bytes, { limitInputPixels: 64 * 1024 * 1024 })
-        .autoOrient()
-        .resize({ width: 512, height: 512, fit: "inside", withoutEnlargement: true })
-        .flatten({ background: "#ffffff" })
-        .jpeg({ quality: 72 })
-        .toBuffer();
-      return preview.byteLength <= MAX_INLINE_PREVIEW_BYTES ? preview : undefined;
-    },
-    catch: () => failure("storage_failed"),
-  }).pipe(Effect.orElseSucceed(() => undefined));
+  image.bytes.byteLength <= MAX_INLINE_PREVIEW_BYTES ? image.bytes : undefined;
 
 const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettingsService;
@@ -240,7 +226,7 @@ const make = Effect.gen(function* () {
         prompt: input.prompt,
         ...(input.aspectRatio === undefined ? {} : { aspectRatio: input.aspectRatio }),
       });
-      const preview = yield* makePreview(image);
+      const preview = makePreview(image);
       const { attachment, savedPath } = yield* save(image, input.threadId);
       return {
         imageGeneration: {
@@ -254,7 +240,7 @@ const make = Effect.gen(function* () {
           generatorLabel,
           elapsedMs: Math.max(0, (yield* Clock.currentTimeMillis) - startedAt),
         },
-        ...(preview === undefined ? {} : { preview }),
+        ...(preview === undefined ? {} : { preview, previewMimeType: image.mimeType }),
       };
     }).pipe(
       Effect.catch((error) =>
