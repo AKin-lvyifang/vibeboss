@@ -2958,7 +2958,6 @@ function OpenCommandPaletteDialog(props: {
     !isBrowsePending &&
     browseAccessError === null &&
     query.trim().length > 0 &&
-    !hasHighlightedBrowseItem &&
     (hasTrailingPathSeparator(query) ? !browseResult : exactBrowseEntry === null);
   const useMetaForMod = isMacPlatform(navigator.platform);
   const submitModifierLabel = useMetaForMod ? "\u2318" : "Ctrl";
@@ -3599,7 +3598,7 @@ function OpenCommandPaletteDialog(props: {
               ? { emptyStateMessage: gt`Choose a destination path and press Enter to clone.` }
               : relativePathNeedsActiveProject
                 ? { emptyStateMessage: gt`Relative paths require an active project.` }
-                : willCreateProjectPath
+                : willCreateProjectPath && !hasHighlightedBrowseItem
                   ? {
                       emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
                     }
