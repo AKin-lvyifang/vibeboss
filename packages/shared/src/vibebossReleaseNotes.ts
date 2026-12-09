@@ -61,10 +61,14 @@ const plainHeading = (text: string) => text.replace(/\*\*/g, "").trim();
 const stripVersion = (title: string) => title.replace(VERSION_PREFIX, "").trim();
 
 function tidyItem(item: string): string {
-  return item
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    item
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/\s+/g, " ")
+      // Chinese needs no space after full-width punctuation, even across a bold boundary (`。** 设置`).
+      .replace(/([\u3000-\u303f\uff01-\uff0f\uff1a-\uff20])(\*\*)? /g, "$1$2")
+      .trim()
+  );
 }
 
 function sectionItems(lines: ReadonlyArray<string>, itemsHeading: RegExp): string[] {

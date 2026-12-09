@@ -22,7 +22,7 @@ describe("parseVibeBossReleaseNotes", () => {
     );
     expect(notes?.zh?.items).toHaveLength(3);
     expect(notes?.en?.items).toHaveLength(3);
-    expect(notes?.zh?.items[0]).toMatch(/^\*\*新建项目按 Enter 就能创建。\*\* 以前鼠标/);
+    expect(notes?.zh?.items[0]).toMatch(/^\*\*新建项目按 Enter 就能创建。\*\*以前鼠标/);
     expect(notes?.en?.items[2]).toBe(
       '**Add TRAE CLI and WorkBuddy.** Search for "TRAE" or "WorkBuddy" in Settings → Agent providers → Add. Install the matching command-line tool first.',
     );
@@ -41,6 +41,17 @@ describe("parseVibeBossReleaseNotes", () => {
       /^\*\*The egress IP and DNS are measured on that actual route\.\*\* The earlier check could count requests that did not travel this route and wrongly report "DNS resolves through China"\./,
     );
     expect(JSON.stringify(notes)).not.toMatch(/<|下载与升级|Download and upgrade/);
+  });
+
+  it("drops the space after Chinese full-width punctuation but keeps English spacing", () => {
+    const notes = parseVibeBossReleaseNotes(V0_1_57_FEED_HTML);
+    expect(notes?.zh?.items[0]).toMatch(
+      /^\*\*网络出口检测改成按线路看。\*\*设置 → 网络 里，OpenAI、Anthropic/,
+    );
+    expect(notes?.zh?.items[2]).toContain("Google，可选 Gemini API，或 Agent Platform");
+    expect(notes?.en?.items[0]).toMatch(
+      /^\*\*Network egress is now checked per route\.\*\* In Settings/,
+    );
   });
 
   it("falls back to the other language and rejects bodies in another format", () => {
