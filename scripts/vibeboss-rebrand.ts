@@ -25,6 +25,8 @@ const roots = [
 // string literals are renamed, so comments about upstream and paths in tests stay as they are.
 // The boot error page renders before i18n loads, so its literals are the copy users see.
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
+// The picker and its translated legal notice name the upstream company in its own terms.
+const desktopFrontendPage = "apps/desktop/src/window/DesktopFrontendPages.ts";
 const mobileBrandTitle = "apps/mobile/src/components/CompactBrandTitle.tsx";
 const mobileCopyFiles = [
   "apps/mobile-nitro/Modules/T3UIKit/ios/ImageViewer.swift",
@@ -138,7 +140,13 @@ const walk = (dir: string) => {
     if (name === "node_modules" || name === "dist" || name === "triage") continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path);
-    else if (extensions.test(name)) apply(path, rename);
+    else if (extensions.test(name)) {
+      if (path === desktopFrontendPage || dir === "apps/desktop/src/i18n/translations") {
+        apply(path, (text) => text.split("T3 Tools").map(rename).join("T3 Tools"));
+      } else {
+        apply(path, rename);
+      }
+    }
   }
 };
 roots.forEach(walk);

@@ -74,6 +74,23 @@ describe("chat canvas model", () => {
     expect(model.detailsCardMode).toBe("inline");
   });
 
+  it("gives a closed card the presentation it opens in beside a dragged preview", () => {
+    const canvas = measurements(1100, 300);
+    const resolve = (detailsCardInlineOpen: boolean, fullContentHeight = 400) =>
+      resolveChatCanvasModel({
+        measurements: canvas,
+        detailsCardMeasurement: { threadRef, width: canvas.detailsCardWidth, fullContentHeight },
+        threadRef,
+        preview: { ...preview, position: { x: 760, y: 150 } },
+        detailsCardInlineOpen,
+      });
+    const closed = resolve(false);
+    expect(resolve(true).detailsCardMode).toBe("popover");
+    expect(closed.detailsCardMode).toBe("popover");
+    // A closed card still leaves the chat lane and the preview where they were.
+    expect(closed.layout).toEqual(resolve(false, 0).layout);
+  });
+
   it("keeps state identity when a measurement repeats", () => {
     const store = createChatCanvasStore();
     store.getState().setMeasurements(measurements(1400), false);
