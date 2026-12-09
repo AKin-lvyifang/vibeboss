@@ -413,6 +413,12 @@ const requiredScopesForRpcCall = (
     ];
   }
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
+  if (
+    method === WS_METHODS.serverListImageGeneratorModels ||
+    method === WS_METHODS.serverTestImageGenerator
+  ) {
+    return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
   // These send the credential they are given to a URL the caller names, as a saved setting would.
   if (
     (method === WS_METHODS.deviceSimlockIdentity ||

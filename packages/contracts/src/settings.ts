@@ -26,6 +26,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import { ImageGeneratorConfig, ImageGeneratorId } from "./imageGeneration.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
@@ -1732,6 +1733,12 @@ export const ServerSettings = Schema.Struct({
   textGenerators: Schema.Record(ProviderInstanceId, TextGeneratorConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  imageGenerators: Schema.Record(ImageGeneratorId, ImageGeneratorConfig).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  defaultImageGenerator: Schema.NullOr(ImageGeneratorId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   secretProviders: Schema.Record(SecretProviderId, SecretProviderConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2386,6 +2393,10 @@ export const ServerSettingsPatch = Schema.Struct({
   textGenerators: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, Schema.NullOr(TextGeneratorConfig)),
   ),
+  imageGenerators: Schema.optionalKey(
+    Schema.Record(ImageGeneratorId, Schema.NullOr(ImageGeneratorConfig)),
+  ),
+  defaultImageGenerator: Schema.optionalKey(Schema.NullOr(ImageGeneratorId)),
   secretProviders: Schema.optionalKey(
     Schema.Record(SecretProviderId, Schema.NullOr(SecretProviderConfigWrite)),
   ),
@@ -2440,6 +2451,8 @@ export function requiredScopesForServerSettingsPatch(
       key === "usageLimitSources" ||
       key === "judgeModel" ||
       key === "textGenerators" ||
+      key === "imageGenerators" ||
+      key === "defaultImageGenerator" ||
       key === "secretProviders" ||
       // A server is a command VibeBoss runs for every agent, like a provider binary.
       key === "mcpServers"
