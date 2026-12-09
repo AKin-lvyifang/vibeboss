@@ -1,0 +1,19 @@
+apps/web/src/components/CommandPalette.tsx
+  s_731a5b8c16e147::t_7be5f0227939fd 3561
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "d229e3cb8631c1f401b7fd4e2a4228ff3c9879df",
+  "prompts": {},
+  "sessions": {
+    "s_731a5b8c16e147": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a259ef-3ad2-7f62-90be-7ea84798bc15",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
