@@ -45,6 +45,8 @@ export interface UpdatesHarnessOptions {
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
   /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
   readonly wslBackend?: boolean;
+  /** Runs before each file write, e.g. to make one path's write slow. */
+  readonly beforeWriteFile?: (path: string) => Effect.Effect<void>;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -280,13 +282,17 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
     makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>
-      Effect.sync(() => {
-        if (isInstallRecord(path)) installRecords.set(path, data);
-        else {
-          if (path.endsWith("/desktop-update-restart")) updateRestartMarkers.add(path);
-          updateMarkerContents.set(path, data);
-        }
-      }),
+      (options.beforeWriteFile?.(path) ?? Effect.void).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (isInstallRecord(path)) installRecords.set(path, data);
+            else {
+              if (path.endsWith("/desktop-update-restart")) updateRestartMarkers.add(path);
+              updateMarkerContents.set(path, data);
+            }
+          }),
+        ),
+      ),
     rename: (from, to) =>
       Effect.sync(() => {
         const contents = updateMarkerContents.get(from);

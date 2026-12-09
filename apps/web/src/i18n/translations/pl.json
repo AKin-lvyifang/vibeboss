@@ -26167,5 +26167,18 @@
   "db0c3657f698e3f4": "Agent Tencent do pracy biurowej i kodu",
   "47d6ff1f1ce9259b": "Utwórz projekt",
   "e0c59823c4c86a97": "Otwórz",
-  "06c2cd92e15a8979": ["Utwórz projekt (", ["shortcut"], ")"]
+  "06c2cd92e15a8979": ["Utwórz projekt (", ["shortcut"], ")"],
+  "9aa983c6fcb375ac": ["Updated to ", ["version"]],
+  "025b6c29fa4cb716": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " earlier update"],
+        "other": [["count"], " earlier updates"]
+      }
+    ]
+  ],
+  "ee89c974c7576132": "View all release notes",
+  "a28dff6e4d10f8e1": "Got it"
 }

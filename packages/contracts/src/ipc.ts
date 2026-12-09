@@ -18,6 +18,7 @@ import type { EditorId } from "./editor.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
 
 import type { VibeBossHudAction, VibeBossHudSnapshot } from "./vibebossHud.ts";
+import { VibeBossLocalizedReleaseNote, type VibeBossWhatsNew } from "./vibebossWhatsNew.ts";
 import type {
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
@@ -313,6 +314,8 @@ export interface DesktopUpdateReleaseNote {
   /** Generated summaries only, for example "275 changes from 22 contributors". */
   stats?: string;
   footer?: string;
+  /** VibeBoss: bilingual releases split by language, so the UI shows only its own. */
+  localized?: VibeBossLocalizedReleaseNote;
 }
 
 export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
@@ -323,6 +326,7 @@ export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
   intro: Schema.optionalKey(Schema.String),
   stats: Schema.optionalKey(Schema.String),
   footer: Schema.optionalKey(Schema.String),
+  localized: Schema.optionalKey(VibeBossLocalizedReleaseNote),
 });
 
 export const DesktopUpdateStateSchema = Schema.Struct({
@@ -1144,6 +1148,9 @@ export interface DesktopBridge {
   /** macOS only: what the menu-bar HUD shows. Other platforms ignore it. */
   setVibeBossHud?: (snapshot: VibeBossHudSnapshot) => Promise<void>;
   onVibeBossHudAction?: (listener: (action: VibeBossHudAction) => void) => () => void;
+  /** The release notes to show once after an upgrade, or null when there is nothing to show. */
+  getVibeBossWhatsNew?: () => Promise<VibeBossWhatsNew | null>;
+  markVibeBossWhatsNewSeen?: (version: string) => Promise<void>;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /**

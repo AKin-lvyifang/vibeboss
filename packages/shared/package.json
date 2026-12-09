@@ -744,6 +744,10 @@
       "types": "./src/vibebossRelease.ts",
       "import": "./src/vibebossRelease.ts"
     },
+    "./vibebossReleaseNotes": {
+      "types": "./src/vibebossReleaseNotes.ts",
+      "import": "./src/vibebossReleaseNotes.ts"
+    },
     "./hostRequest": {
       "types": "./src/hostRequest.ts",
       "import": "./src/hostRequest.ts"
