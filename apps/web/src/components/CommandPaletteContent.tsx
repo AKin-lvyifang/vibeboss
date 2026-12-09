@@ -40,6 +40,7 @@ type CommandPaletteContentProps = Omit<ComponentProps<typeof Command>, "children
   readonly children: ReactNode;
   readonly escapeLabel?: ReactNode;
   readonly footerActionLabel?: ReactNode;
+  readonly footerSubmit?: ReactNode;
   readonly footerTrailing?: ReactNode;
   readonly inputAccessory?: ReactNode;
   readonly inputProps: ComponentProps<typeof CommandInput>;
@@ -53,6 +54,7 @@ export function CommandPaletteContent({
   children,
   escapeLabel,
   footerActionLabel,
+  footerSubmit,
   footerTrailing,
   inputAccessory,
   inputProps,
@@ -89,7 +91,13 @@ export function CommandPaletteContent({
           {children}
         </CommandPanel>
         <CommandFooter className="max-sm:flex-col max-sm:items-start">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div
+            className={
+              footerSubmit
+                ? "flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap"
+                : "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5"
+            }
+          >
             <KbdGroup>
               <Kbd>
                 <ArrowUpIcon />
@@ -120,7 +128,14 @@ export function CommandPaletteContent({
               <span>{escapeLabel ?? <T>Close</T>}</span>
             </KbdGroup>
           </div>
-          {footerTrailing}
+          {footerSubmit ? (
+            <div className="flex shrink-0 items-center gap-2 max-sm:self-end">
+              {footerTrailing}
+              {footerSubmit}
+            </div>
+          ) : (
+            footerTrailing
+          )}
         </CommandFooter>
       </Command>
     </div>

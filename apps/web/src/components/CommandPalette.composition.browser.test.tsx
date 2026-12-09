@@ -240,3 +240,15 @@ it.each([
     expect.objectContaining({ environmentId, projectId: opened?.input.projectId }),
   );
 });
+
+it("creates the new project on Enter while the pointer rests on an option row", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette());
+  await page.getByText("New project", { exact: true }).click();
+  await page.getByRole("combobox").fill("demo");
+  await page.getByText("Add existing project", { exact: true }).hover();
+  await expect.element(page.getByRole("button", { name: "Create project (Enter)" })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  expect(scopes.createNewProject).toHaveBeenCalledTimes(1);
+});
