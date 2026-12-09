@@ -400,13 +400,17 @@ function ImageGeneratorWizard({
   // A saved literal key arrives redacted; sending the marker back keeps it.
   const storedKey =
     existing?.kind === kind && typeof existing.apiKey === "string" ? existing.apiKey : "";
-  const connectionFor = (
-    next: { readonly kind?: ImageGeneratorKind; readonly keySource?: string } = {},
-  ): ImageGeneratorConnection | null => {
+  type ConnectionEdit = {
+    readonly kind?: ImageGeneratorKind;
+    readonly keySource?: string;
+    readonly key?: string | SecretReference;
+  };
+  const connectionFor = (next: ConnectionEdit = {}): ImageGeneratorConnection | null => {
     const forKind = next.kind ?? kind;
     const forSource = next.keySource ?? keySource;
     if (forSource !== NEW_KEY) return { kind: forKind, keyFrom: forSource as ProviderInstanceId };
-    const apiKey = typeof keyDraft === "string" ? keyDraft.trim() || storedKey : keyDraft;
+    const forKey = next.key ?? keyDraft;
+    const apiKey = typeof forKey === "string" ? forKey.trim() || storedKey : forKey;
     const url =
       forKind === "openaiCompatible"
         ? baseUrl.trim()
@@ -423,8 +427,7 @@ function ImageGeneratorWizard({
         ? { kind: existing.kind, keyFrom: existing.keyFrom }
         : { kind: existing.kind, baseUrl: existing.baseUrl, apiKey: existing.apiKey },
   );
-  const commit = (next: { readonly kind?: ImageGeneratorKind; readonly keySource?: string } = {}) =>
-    setCommitted(connectionFor(next));
+  const commit = (next: ConnectionEdit = {}) => setCommitted(connectionFor(next));
   const modelsResult = useImageGeneratorModels(environmentId, draftId(kind), committed);
   const modelOptions = AsyncResult.isSuccess(modelsResult) ? modelsResult.value : [];
   const modelsError = Option.getOrUndefined(AsyncResult.error(modelsResult));
@@ -624,7 +627,12 @@ function ImageGeneratorWizard({
                       setTest(null);
                     }}
                     onBlur={() => commit()}
-                    onSecretChange={(secret) => setKeyDraft(secret ?? "")}
+                    onSecretChange={(secret) => {
+                      // SecretSourceInput does not call onBlur for references, so commit here.
+                      setKeyDraft(secret ?? "");
+                      setTest(null);
+                      commit({ key: secret ?? "" });
+                    }}
                     onValidityChange={setKeyValid}
                     autoFocus={existing === null}
                   />
