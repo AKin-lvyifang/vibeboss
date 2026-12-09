@@ -11259,11 +11259,12 @@
   "b29e8a539f3e812e": [["seconds"], " s"],
   "2bf54d619b02857b": "Could not copy image",
   "5d9ec13a4496fad2": "Could not save image",
+  "a2574f8f3909bcee": "Download",
   "ed7b93deabc986b1": "View image",
   "3c6e7b02cb4c62de": "Prompt",
   "8257030da7a4ad4e": "Model",
   "a8be41b9de3db0b0": "Size",
-  "45fadeb3f2729fc2": "Time",
+  "f449da18e22b01e7": "Generation time",
   "3af2ade82accd529": "Location",
   "7bd0b4e85c75c8ae": "Copy image",
   "bff944189ba9c100": "Download",
@@ -16970,6 +16971,7 @@
     "ago"
   ],
   "42765186ac32bfb7": "Open logs folder",
+  "45fadeb3f2729fc2": "Time",
   "536fa3ca6eb2c9cb": "Level",
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Message",
@@ -17370,13 +17372,13 @@
     },
     "?"
   ],
-  "cd27dbf9d027d7df": [
-    "Agents stop using it, and any API key it stored on ",
+  "80e9b684bf521255": [
+    "Agents stop using it. If it stored its own API key on ",
     {
       "i": 1,
       "v": "v"
     },
-    " is deleted. Images it already made stay in their threads."
+    ", that key is deleted too. Images it already made stay in their threads."
   ],
   "c732b08a5fa8c3d7": "Base URL",
   "b0900f4938210634": "API key",

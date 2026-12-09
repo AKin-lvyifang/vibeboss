@@ -280,11 +280,18 @@ export function imageGenerationFromToolItem(item: {
     Predicate.isObject(item.output) && item.output.result !== undefined
       ? item.output.result
       : item.output;
-  const result = readResult(value, budget);
+  const result = readResult(unwrapErrorText(value), budget);
   const generation = budget.exceeded
     ? undefined
     : Option.getOrUndefined(decodeImageGeneration(result.data?.imageGeneration));
   return result.failed && generation?.status === "succeeded" ? undefined : generation;
+}
+
+// Claude Code reports a failed MCP call as `content: "Error: <tool text>"`, dropping isError.
+function unwrapErrorText(value: unknown): unknown {
+  if (!Predicate.isObject(value) || typeof value.content !== "string") return value;
+  const text = value.content;
+  return text.startsWith("Error: ") ? { isError: true, content: text.slice(7) } : value;
 }
 
 export function compactImageGenerationOutput(imageGeneration: ImageGenerationResult) {

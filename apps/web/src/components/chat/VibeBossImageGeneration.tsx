@@ -24,7 +24,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { type TimelineRow, TimelineRowCtx } from "./timelineRowContext";
 
-export function useGeneratedImageUrl(
+function useGeneratedImageUrl(
   environmentId: EnvironmentId,
   attachment: ChatImageAttachment,
 ): string | null {
@@ -51,7 +51,7 @@ export interface GeneratedImageDetails {
 }
 
 /** The full image with what made it: prompt, model, and where the file lives. */
-export function GeneratedImageDialog({
+function GeneratedImageDialog({
   environmentId,
   image,
   onClose,
@@ -62,35 +62,9 @@ export function GeneratedImageDialog({
 }) {
   const gt = useGT();
   const src = useGeneratedImageUrl(environmentId, image.attachment);
-  const source: MediaActionSource = {
-    kind: "image",
-    name: image.attachment.name,
-    src,
-    asset: {
-      environmentId,
-      resource: {
-        _tag: "attachment",
-        attachmentId: image.attachment.id,
-        fileName: image.attachment.name,
-        mimeType: image.attachment.mimeType,
-      },
-    },
-  };
-  const media = useMediaActions(source);
+  const files = useGeneratedImageFiles(environmentId, image, src);
+  const media = files.media;
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const fileMenu = useFileContextMenu(environmentId);
-  const revealLabel = fileMenu.capabilities.revealLabel;
-  const runAction = async (action: () => Promise<void>, failure: string) => {
-    try {
-      await action();
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: failure,
-        description: error instanceof Error ? error.message : undefined,
-      });
-    }
-  };
   const model = image.generatorLabel ? `${image.model} · ${image.generatorLabel}` : image.model;
   return (
     <Dialog
@@ -109,7 +83,7 @@ export function GeneratedImageDialog({
               <img
                 src={src}
                 alt={image.prompt ?? image.attachment.name}
-                className="max-h-[60vh] w-full rounded-lg border object-contain"
+                className="max-h-[50vh] w-full rounded-lg border object-contain"
               />
             ) : (
               <div className="grid aspect-video w-full place-items-center rounded-lg border bg-muted">
@@ -136,7 +110,7 @@ export function GeneratedImageDialog({
                 {image.width}×{image.height}
               </dd>
               <dt className="text-muted-foreground">
-                <T>Time</T>
+                <T>Generation time</T>
               </dt>
               <dd className="tabular-nums">
                 {gt`${{ seconds: formatElapsed(image.elapsedMs) }} s`}
@@ -166,29 +140,18 @@ export function GeneratedImageDialog({
               <Button
                 variant="outline"
                 disabled={!media.canReadMedia}
-                onClick={() => void runAction(media.copyImage, gt`Could not copy image`)}
+                onClick={() => void files.run(media.copyImage, gt`Could not copy image`)}
               >
                 <CopyIcon />
                 <T>Copy image</T>
               </Button>
-              {revealLabel !== undefined && image.savedPath ? (
-                <Button
-                  onClick={() =>
-                    void fileMenu.activate("reveal-in-folder", {
-                      environmentId,
-                      filePath: image.savedPath ?? "",
-                      workspaceRoot: undefined,
-                    })
-                  }
-                >
+              {files.revealLabel !== undefined ? (
+                <Button onClick={files.reveal}>
                   <FolderOpenIcon />
-                  {revealLabel}
+                  {files.revealLabel}
                 </Button>
               ) : (
-                <Button
-                  disabled={!media.canReadMedia}
-                  onClick={() => void runAction(media.save, gt`Could not save image`)}
-                >
+                <Button disabled={!media.canReadMedia} onClick={files.save}>
                   <DownloadIcon />
                   <T>Download</T>
                 </Button>
@@ -198,6 +161,94 @@ export function GeneratedImageDialog({
         </DialogPanel>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/**
+ * Where the file can be opened: the host's file manager when this client runs on it, otherwise a
+ * download through the asset URL, which also works over a remote connection.
+ */
+function useGeneratedImageFiles(
+  environmentId: EnvironmentId,
+  image: GeneratedImageDetails,
+  src: string | null,
+) {
+  const gt = useGT();
+  const source: MediaActionSource = {
+    kind: "image",
+    name: image.attachment.name,
+    src,
+    asset: {
+      environmentId,
+      resource: {
+        _tag: "attachment",
+        attachmentId: image.attachment.id,
+        fileName: image.attachment.name,
+        mimeType: image.attachment.mimeType,
+      },
+    },
+  };
+  const media = useMediaActions(source);
+  const fileMenu = useFileContextMenu(environmentId);
+  const run = async (action: () => Promise<void>, failure: string) => {
+    try {
+      await action();
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: failure,
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+  };
+  const savedPath = image.savedPath;
+  return {
+    media,
+    run,
+    revealLabel: savedPath === undefined ? undefined : fileMenu.capabilities.revealLabel,
+    reveal: () => {
+      if (savedPath === undefined) return;
+      void fileMenu.activate("reveal-in-folder", {
+        environmentId,
+        filePath: savedPath,
+        workspaceRoot: undefined,
+      });
+    },
+    save: () => void run(media.save, gt`Could not save image`),
+  };
+}
+
+function GeneratedImageFileButton({
+  environmentId,
+  image,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly image: GeneratedImageDetails;
+}) {
+  const gt = useGT();
+  const src = useGeneratedImageUrl(environmentId, image.attachment);
+  const files = useGeneratedImageFiles(environmentId, image, src);
+  return files.revealLabel !== undefined ? (
+    <Button
+      size="icon-xs"
+      variant="ghost-muted"
+      aria-label={files.revealLabel}
+      title={files.revealLabel}
+      onClick={files.reveal}
+    >
+      <FolderOpenIcon />
+    </Button>
+  ) : (
+    <Button
+      size="icon-xs"
+      variant="ghost-muted"
+      aria-label={gt`Download`}
+      title={gt`Download`}
+      disabled={!files.media.canReadMedia}
+      onClick={files.save}
+    >
+      <DownloadIcon />
+    </Button>
   );
 }
 
@@ -248,7 +299,7 @@ export function GeneratedImageButton({
 }
 
 /** The chat's card for one `generate_image` call: running, the image, or why it failed. */
-export function ImageGenerationCard({
+function ImageGenerationCard({
   environmentId,
   state,
 }: {
@@ -261,7 +312,7 @@ export function ImageGenerationCard({
   const model = state.status === "pending" ? undefined : state.model;
   const elapsedMs = state.status === "pending" ? undefined : state.elapsedMs;
   return (
-    <div className="max-w-md overflow-hidden rounded-lg border bg-card">
+    <div className="w-fit min-w-72 max-w-md overflow-hidden rounded-lg border bg-card">
       <div
         className={
           state.status === "failed"
@@ -285,6 +336,9 @@ export function ImageGenerationCard({
             {gt`${{ seconds: formatElapsed(elapsedMs) }} s`}
           </span>
         ) : null}
+        {state.status === "succeeded" ? (
+          <GeneratedImageFileButton environmentId={environmentId} image={state} />
+        ) : null}
       </div>
       <div className="px-3 pb-3">
         {state.status === "pending" ? (
@@ -295,7 +349,7 @@ export function ImageGenerationCard({
           <GeneratedImageButton
             environmentId={environmentId}
             image={state}
-            className="h-auto max-h-80 w-full rounded-lg border object-contain"
+            className="h-auto max-h-80 w-auto max-w-full rounded-lg border object-contain"
           />
         ) : (
           <div className="grid gap-2 text-sm">

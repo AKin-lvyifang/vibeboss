@@ -325,8 +325,8 @@ export function ImageGeneratorsSettings({
             </AlertDialogTitle>
             <AlertDialogDescription>
               <T>
-                Agents stop using it, and any API key it stored on <Var>{environmentLabel}</Var> is
-                deleted. Images it already made stay in their threads.
+                Agents stop using it. If it stored its own API key on <Var>{environmentLabel}</Var>,
+                that key is deleted too. Images it already made stay in their threads.
               </T>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -432,13 +432,19 @@ function ImageGeneratorWizard({
   // A built-in service lists exactly what it serves, so it starts on its first model.
   const effectiveModel =
     model.trim() === "" && kind !== "openaiCompatible" ? (modelOptions[0]?.id ?? "") : model;
+  // An unnamed generator keeps the service's model name, so rows read "Nano Banana", not an id.
+  const modelLabel = modelOptions.find((entry) => entry.id === effectiveModel.trim())?.name;
   const config =
     connection === null
       ? Option.none()
       : decodeImageGenerator({
           ...connection,
           model: effectiveModel.trim(),
-          ...(label.trim() ? { label: label.trim() } : {}),
+          ...(label.trim()
+            ? { label: label.trim() }
+            : modelLabel !== undefined && modelLabel !== effectiveModel.trim()
+              ? { label: modelLabel }
+              : {}),
           enabled: existing?.enabled ?? true,
         });
   const canSave = keyValid && Option.isSome(config);
@@ -452,6 +458,10 @@ function ImageGeneratorWizard({
     setTest(null);
     setStep(1);
     commit({ keySource: nextSource });
+    // Next unmounts with step one; without this, focus lands on the step list.
+    requestAnimationFrame(() =>
+      document.getElementById(formId)?.querySelector<HTMLElement>("[role=radio], input")?.focus(),
+    );
   };
 
   const runTest = async () => {

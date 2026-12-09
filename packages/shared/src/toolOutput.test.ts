@@ -4,6 +4,7 @@ import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
   compactT3McpToolOutput,
+  imageGenerationFromToolItem,
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
   sentMessageFromToolItem,
@@ -98,6 +99,18 @@ describe("compactDynamicToolOutput", () => {
     expect(compactDynamicToolOutput({ threadId: "known", body: "x".repeat(1_000_000) })).toEqual({
       threadId: "known",
     });
+  });
+});
+
+describe("imageGenerationFromToolItem", () => {
+  it("reads a failure Claude Code reports as error text", () => {
+    const imageGeneration = { status: "failed", code: "rate_limited", model: "test-model" };
+    expect(
+      imageGenerationFromToolItem({
+        toolName: "mcp__t3-code__generate_image",
+        output: { content: `Error: ${JSON.stringify({ imageGeneration, message: "Slow down." })}` },
+      }),
+    ).toEqual(imageGeneration);
   });
 });
 

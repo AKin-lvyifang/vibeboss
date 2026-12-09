@@ -1426,6 +1426,8 @@ function deriveTurnFolds(input: {
       if (timelineEntryFailedItem(entry) !== null) continue;
       if (entry.kind === "work" && entry.entry.itemType === "notification") continue;
       if (entry.kind === "work" && entry.entry.questionAnswer !== undefined) continue;
+      // VibeBoss: a generated image is the turn's result, so its card stays out of the fold.
+      if (entry.kind === "work" && workEntriesGeneratedImages([entry.entry]).length > 0) continue;
       hiddenEntryIds.add(entry.id);
     }
     if (hiddenEntryIds.size === 0) {
@@ -2397,6 +2399,10 @@ export function deriveMessagesTimelineRows(
               expandedWorkGroupRow(groupId, timelineEntry.createdAt, visibleGroupedEntries),
             );
           }
+        } else if (
+          workEntriesGeneratedImages(visibleGroupedEntries).length === visibleGroupedEntries.length
+        ) {
+          // VibeBoss: the image cards below already say what these calls did.
         } else if (
           visibleGroupedEntries.length === 1 &&
           workLogEntryIsToolLike(visibleGroupedEntries[0]!)
