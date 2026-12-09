@@ -1,6 +1,7 @@
 import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@t3tools/contracts";
 
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { parseVibeBossReleaseNotes } from "@t3tools/shared/vibebossReleaseNotes";
 
 interface ElectronReleaseNoteInfo {
   readonly version: string;
@@ -209,11 +210,13 @@ export function normalizeDesktopUpdateReleaseNotes(
     const note = extractReleaseNoteItems(entry.note);
     if (note.totalItems === 0 && !note.stats) return [];
     const releasedAt = resolveReleasedAt(entry.version, fallbackVersion, releaseDate);
+    const localized = parseVibeBossReleaseNotes(entry.note);
     return [
       {
         version: entry.version,
         ...note,
         ...(releasedAt ? { releasedAt } : {}),
+        ...(localized ? { localized } : {}),
       },
     ];
   });

@@ -1,5 +1,6 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { pickVibeBossReleaseNoteSection } from "@t3tools/shared/vibebossReleaseNotes";
+import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 
 import {
@@ -11,6 +12,7 @@ import {
 import type { MessageResolver } from "../../i18n/messages";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { openDesktopUpdateReleaseNotes } from "../desktopUpdate.toast";
+import { ReleaseNoteItemText } from "../vibeboss/VibeBossWhatsNewDialog";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
 
@@ -68,6 +70,7 @@ export function SidebarUpdateReleaseNotes({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const version = getDesktopUpdateDownloadedVersion(state);
   const releasedAt = state.releaseNotes.find(
     (releaseNote) => releaseNote.version === version,
@@ -86,7 +89,9 @@ export function SidebarUpdateReleaseNotes({
       <div className="min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1 pt-3 pb-1">
         {state.releaseNotes.map((releaseNote, index) => {
           const releaseUrl = getDesktopUpdateReleaseUrl(releaseNote.version);
-          const omittedItemCount = Math.max(0, releaseNote.totalItems - releaseNote.items.length);
+          const omittedItemCount = releaseNote.localized
+            ? 0
+            : Math.max(0, releaseNote.totalItems - releaseNote.items.length);
           const linkLabel =
             releaseNote.stats ??
             (omittedItemCount === 0
@@ -121,7 +126,17 @@ export function SidebarUpdateReleaseNotes({
                   )}
                 </h3>
               )}
-              {releaseNote.intro ? (
+              {releaseNote.localized ? (
+                <ul className="space-y-1.5 pl-4 text-xs leading-5 text-popover-foreground/90">
+                  {keyReleaseNoteItems(
+                    pickVibeBossReleaseNoteSection(releaseNote.localized, locale)?.items ?? [],
+                  ).map(({ item, key }) => (
+                    <li className="list-disc break-words" key={key}>
+                      <ReleaseNoteItemText text={item} />
+                    </li>
+                  ))}
+                </ul>
+              ) : releaseNote.intro ? (
                 <p className="break-words text-xs leading-5 text-popover-foreground">
                   {releaseNote.intro}
                 </p>

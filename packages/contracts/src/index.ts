@@ -68,6 +68,7 @@ export * from "./vibebossKnowledge.ts";
 export * from "./vibebossMemory.ts";
 export * from "./vibebossToday.ts";
 export * from "./vibebossHud.ts";
+export * from "./vibebossWhatsNew.ts";
 export * from "./vibebossClaudeEgress.ts";
 export * from "./vibebossMemoryProposal.ts";
 export { memoryProposalExamples } from "./vibebossMemoryProposal.examples.ts";

@@ -130,6 +130,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
+  getVibeBossWhatsNew: () => ipcRenderer.invoke(IpcChannels.VIBEBOSS_WHATS_NEW_GET_CHANNEL),
+  markVibeBossWhatsNewSeen: (version) =>
+    ipcRenderer.invoke(IpcChannels.VIBEBOSS_WHATS_NEW_SEEN_CHANNEL, version),
   setVibeBossHud: (snapshot) =>
     ipcRenderer.invoke(IpcChannels.VIBEBOSS_HUD_SNAPSHOT_CHANNEL, snapshot),
   onVibeBossHudAction: (listener) => {

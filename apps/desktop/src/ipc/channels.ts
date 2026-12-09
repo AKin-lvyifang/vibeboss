@@ -142,6 +142,8 @@ export const PORT_FORWARD_SHARES_LOOPBACK_CHANNEL = "desktop:port-forward-shares
 
 export const MAC_PERMISSION_HELPER_CHANNEL = "desktop:mac-permission-helper";
 
+export const VIBEBOSS_WHATS_NEW_GET_CHANNEL = "desktop:vibeboss-whats-new-get";
+export const VIBEBOSS_WHATS_NEW_SEEN_CHANNEL = "desktop:vibeboss-whats-new-seen";
 export const VIBEBOSS_HUD_SNAPSHOT_CHANNEL = "desktop:vibeboss-hud-snapshot";
 export const VIBEBOSS_HUD_ACTION_CHANNEL = "desktop:vibeboss-hud-action";
 /** Only the HUD window itself talks on this one. */

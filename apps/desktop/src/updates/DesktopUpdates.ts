@@ -45,6 +45,7 @@ import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
+import { rememberDownloadedVibeBossReleaseNotes } from "../vibeboss/VibeBossWhatsNew.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
@@ -1336,6 +1337,15 @@ export const make = Effect.gen(function* () {
             return;
           }
           yield* Ref.set(downloadedFileRef, Option.fromNullishOr(info.downloadedFile));
+          yield* rememberDownloadedVibeBossReleaseNotes({
+            fileSystem,
+            path: environment.path,
+            stateDir: environment.stateDir,
+            version: info.version,
+            body:
+              policy.feedUrl !== undefined ? info.releaseNotes : releaseNotesOfOfferedVersion(info),
+            releasedAt: info.releaseDate,
+          });
           yield* setState(reduceDesktopUpdateStateOnDownloadComplete(state, info.version));
           yield* logUpdaterInfo("update downloaded", { version: info.version });
         }),
