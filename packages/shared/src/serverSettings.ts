@@ -421,6 +421,8 @@ export function applyServerSettingsPatch(
     // Merged per entry below; its `null` removals must not reach deepMerge.
     usageLimitSources: usageLimitSourcesPatch,
     textGenerators: textGeneratorsPatch,
+    imageGenerators: imageGeneratorsPatch,
+    defaultImageGenerator: defaultImageGeneratorPatch,
     secretProviders: secretProvidersPatch,
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
@@ -433,6 +435,14 @@ export function applyServerSettingsPatch(
     projectScriptOverrides: _legacyScripts,
     ...patchForMerge
   } = patch;
+  const imageGenerators =
+    imageGeneratorsPatch === undefined
+      ? current.imageGenerators
+      : mergeSettingsEntries(current.imageGenerators, imageGeneratorsPatch);
+  const defaultImageGenerator =
+    defaultImageGeneratorPatch === undefined
+      ? current.defaultImageGenerator
+      : defaultImageGeneratorPatch;
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
   const backgroundActivityPatch =
     backgroundActivityProfile !== undefined
@@ -645,6 +655,11 @@ export function applyServerSettingsPatch(
     ...(textGeneratorsPatch !== undefined
       ? { textGenerators: mergeSettingsEntries(current.textGenerators, textGeneratorsPatch) }
       : {}),
+    imageGenerators,
+    defaultImageGenerator:
+      defaultImageGenerator !== null && Object.hasOwn(imageGenerators, defaultImageGenerator)
+        ? defaultImageGenerator
+        : null,
     ...(secretProvidersPatch !== undefined
       ? { secretProviders: mergeSettingsEntries(current.secretProviders, secretProvidersPatch) }
       : {}),

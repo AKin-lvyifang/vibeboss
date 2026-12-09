@@ -1,8 +1,12 @@
 import {
+  GENERATE_IMAGE_TOOL_NAME,
+  ImageGenerationResult,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import {
   HTML_RENDER_TOOL_NAME,
@@ -52,6 +56,7 @@ interface CompactToolOutput {
   scheduledTaskId?: string;
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
+  imageGeneration?: ImageGenerationResult;
   [MCP_APP_OUTPUT_KEY]?: McpAppReference;
   thread?: { threadId: string; title?: string; link?: string };
   threads?: Array<{ threadId?: string; status?: "rolled_back" }>;
@@ -151,7 +156,12 @@ export function compactDynamicToolOutput(
   value: unknown,
   toolName?: string | null,
 ): CompactToolOutput | undefined {
-  const readsThread = resolveT3McpToolId(toolName) === "t3_thread_read";
+  const resolvedTool = resolveT3McpToolId(toolName);
+  if (resolvedTool === GENERATE_IMAGE_TOOL_NAME) {
+    const image = imageGenerationFromToolItem({ toolName, output: value });
+    if (image !== undefined) return compactImageGenerationOutput(image);
+  }
+  const readsThread = resolvedTool === "t3_thread_read";
   const budget: ResultReadBudget = {
     // Thread-read pages can exceed the generic envelope budget before JSON escaping.
     remainingBytes: readsThread ? 128 * 1024 : MAX_PARSED_BYTES,
@@ -258,6 +268,39 @@ export function compactDynamicToolOutput(
   return Object.keys(output).length === 0 ? undefined : output;
 }
 
+const decodeImageGeneration = Schema.decodeUnknownOption(ImageGenerationResult);
+
+export function imageGenerationFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): ImageGenerationResult | undefined {
+  if (resolveT3McpToolId(item.toolName) !== GENERATE_IMAGE_TOOL_NAME) return undefined;
+  const budget = { remainingBytes: 48 * 1024, remainingNodes: MAX_ENVELOPE_NODES, exceeded: false };
+  const value =
+    Predicate.isObject(item.output) && item.output.result !== undefined
+      ? item.output.result
+      : item.output;
+  const result = readResult(unwrapErrorText(value), budget);
+  const generation = budget.exceeded
+    ? undefined
+    : Option.getOrUndefined(decodeImageGeneration(result.data?.imageGeneration));
+  return result.failed && generation?.status === "succeeded" ? undefined : generation;
+}
+
+// Claude Code reports a failed MCP call as `content: "Error: <tool text>"`, dropping isError.
+function unwrapErrorText(value: unknown): unknown {
+  if (!Predicate.isObject(value) || typeof value.content !== "string") return value;
+  const text = value.content;
+  return text.startsWith("Error: ") ? { isError: true, content: text.slice(7) } : value;
+}
+
+export function compactImageGenerationOutput(imageGeneration: ImageGenerationResult) {
+  return {
+    imageGeneration,
+    ...(imageGeneration.status === "failed" ? { isError: true as const } : {}),
+  };
+}
+
 // OpenCode 2 Code Mode reports a script's nested VibeBoss tool calls as one item with the script's result.
 const OPENCODE_CODE_MODE_TOOL_NAME = "execute";
 
@@ -315,6 +358,10 @@ export function compactT3McpToolOutput(
 ): Record<string, unknown> | undefined {
   const resolved = resolveT3McpToolId(toolName);
   if (resolved === null) return undefined;
+  if (resolved === GENERATE_IMAGE_TOOL_NAME) {
+    const generation = imageGenerationFromToolItem({ toolName: resolved, output: value });
+    return generation === undefined ? undefined : compactImageGenerationOutput(generation);
+  }
   // ACP providers can replace a result with a one-line summary. Keep what the confirmation card
   // needs in the stored turn item's detail, without copying the complete rules or member roster.
   if (

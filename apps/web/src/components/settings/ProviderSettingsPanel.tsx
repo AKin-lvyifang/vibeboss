@@ -105,6 +105,7 @@ import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
+import { ImageGeneratorsSettings } from "./ImageGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
@@ -1174,6 +1175,15 @@ export function EnvironmentProviderSettings({
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           providers={serverProviders}
+          readOnly={readOnly}
+        />
+      ) : null}
+
+      {managedPolicy?.limits?.providers?.allowedDrivers === undefined ? (
+        <ImageGeneratorsSettings
+          key={`image-generators:${environmentId}`}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
           readOnly={readOnly}
         />
       ) : null}

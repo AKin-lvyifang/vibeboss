@@ -142,6 +142,13 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import {
+  ImageGenerationError,
+  ListImageGeneratorModelsInput,
+  ListImageGeneratorModelsResult,
+  TestImageGeneratorInput,
+  TestImageGeneratorResult,
+} from "./imageGeneration.ts";
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -830,6 +837,8 @@ export const WS_METHODS = {
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
+  serverListImageGeneratorModels: "server.listImageGeneratorModels",
+  serverTestImageGenerator: "server.testImageGenerator",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1450,6 +1459,18 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
   payload: ListTextGeneratorModelsInput,
   success: ListTextGeneratorModelsResult,
   error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
+});
+
+const WsServerListImageGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListImageGeneratorModels, {
+  payload: ListImageGeneratorModelsInput,
+  success: ListImageGeneratorModelsResult,
+  error: Schema.Union([ImageGenerationError, EnvironmentAuthorizationError]),
+});
+
+const WsServerTestImageGeneratorRpc = Rpc.make(WS_METHODS.serverTestImageGenerator, {
+  payload: TestImageGeneratorInput,
+  success: TestImageGeneratorResult,
+  error: Schema.Union([ImageGenerationError, EnvironmentAuthorizationError]),
 });
 
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
@@ -3356,6 +3377,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
+  WsServerListImageGeneratorModelsRpc,
+  WsServerTestImageGeneratorRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,

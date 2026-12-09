@@ -38,6 +38,16 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import { resolveDefaultImageGenerator } from "@t3tools/shared/imageGenerators";
+import { ImageGeneration } from "../vibeboss/ImageGeneration.ts";
+import { ImageToolkit } from "./toolkits/image/tools.ts";
+import * as ImageHandlers from "./toolkits/image/handlers.ts";
+import {
+  currentImageToolVisibility,
+  generateImageRegistration,
+  imageToolVisible,
+  watchImageToolAvailability,
+} from "./toolkits/image/registration.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -350,12 +360,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
+      imageGenerationAvailable: resolveDefaultImageGenerator(settings) !== undefined,
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
+      imageGenerationAvailable: false,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -434,7 +446,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { linkedEnvironments, agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const { linkedEnvironments, agentFeedback, workflows, threadGroups, imageGenerationAvailable } =
+      yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
@@ -455,6 +468,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
+      imageGenerationAvailable,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1090,6 +1104,32 @@ const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(funct
   );
 });
 
+const registerGenerateImage = Effect.fn("McpHttpServer.registerGenerateImage")(function* () {
+  const server = yield* McpServer.McpServer;
+  const generation = yield* ImageGeneration;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const toolkit = yield* decodeAsAdvertised(ImageToolkit);
+  yield* server.addTool(
+    generateImageRegistration((payload) =>
+      Effect.withFiber((fiber) =>
+        toolkit
+          .handle("generate_image", payload)
+          .pipe(
+            Stream.unwrap,
+            Stream.run(Sink.last()),
+            Effect.flatMap(Effect.fromOption),
+            Effect.provideService(ImageGeneration, generation),
+            Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+            Effect.provideService(
+              McpInvocationContext.McpInvocationContext,
+              Context.getUnsafe(fiber.context, McpInvocationContext.McpInvocationContext),
+            ),
+          ),
+      ),
+    ),
+  );
+});
+
 /**
  * Tools that hand work to another thread's agent: they create it, message it,
  * steer it, or move context into it. Their events name the receiving agent too.
@@ -1561,6 +1601,11 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
   );
 
+export const layerImageToolkit = imageToolRegistration(
+  registerGenerateImage(),
+  ImageHandlers.layer,
+);
+
 export const layerHtmlToolkit = Layer.mergeAll(
   toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
@@ -1719,6 +1764,7 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
+  layerImageToolkit,
   layerMessageToolkit,
 );
 
@@ -1752,7 +1798,8 @@ const layerToolExposure = Layer.effect(
           name: tool.name,
           description: tool.description ?? "",
           inputSchema: tool.inputSchema,
-          isEnabled: () => isToolRegistrationEnabled(annotations),
+          isEnabled: () =>
+            currentImageToolVisibility(tool.name) && isToolRegistrationEnabled(annotations),
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
@@ -1900,7 +1947,9 @@ const layerDeferredListing = McpServer.visibility(
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-      const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
+      const invocation = Option.getOrUndefined(scope);
+      if (!imageToolVisible(target, invocation)) return false;
+      const providerSessionId = invocation?.thread?.providerSessionId;
       if (
         providerSessionId !== undefined &&
         headers[MCP_DIRECT_TOOLS_HEADER]?.trim() === "1" &&
@@ -1987,7 +2036,16 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
-    Layer.provide(ToolFailures.layer),
-  ),
+  Layer.mergeAll(
+    layerTools,
+    layerToolSearch,
+    layerMilestoneEvents,
+    Layer.effectDiscard(
+      Effect.flatMap(McpServer.McpServer, (server) =>
+        watchImageToolAvailability(() =>
+          server.notifications["notifications/tools/list_changed"]({}),
+        ),
+      ),
+    ),
+  ).pipe(Layer.provide(ToolFailures.layer)),
 );

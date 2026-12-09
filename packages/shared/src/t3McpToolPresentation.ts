@@ -100,12 +100,12 @@ export interface T3McpToolDefinition {
   readonly displayName: string;
   readonly labels: readonly [action: string, running: string, completed: string, detail: string];
   readonly icon: "t3-code" | "browser" | "device" | "pull-request";
-  readonly summaryAction: T3McpToolSummaryAction;
+  readonly summaryAction: T3McpToolSummaryAction | null;
 }
 
 function tool(
   labels: T3McpToolDefinition["labels"],
-  summaryAction: T3McpToolSummaryAction,
+  summaryAction: T3McpToolDefinition["summaryAction"],
   icon: T3McpToolDefinition["icon"] = "t3-code",
   displayName = `${labels[0]} ${labels[3]}`,
 ): T3McpToolDefinition {
@@ -503,6 +503,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_thread_send_attachments: tool(["Send", "Sending", "Sent", "attachments"], "attachment-send"),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
+  generate_image: tool(["Generate", "Generating", "Generated", "an image"], null),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
 };
 
@@ -532,6 +533,10 @@ function resolveT3McpToolName(value: string): string | null {
 function parseT3McpToolName(value: string): string | null {
   const label = normalizeT3McpToolLabel(value);
   if (Object.hasOwn(T3_MCP_TOOLS, label)) return label;
+  // ChengXiaoBang ACP drops the server name and appends the prompt to this tool's display title.
+  if (label === "mcp__generate_image" || label.startsWith("mcp__generate_image ")) {
+    return "generate_image";
+  }
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;

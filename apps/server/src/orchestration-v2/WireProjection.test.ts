@@ -1,4 +1,5 @@
 import {
+  ChatAttachmentId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -146,6 +147,41 @@ describe("orchestration V2 wire projection", () => {
     const item = { ...base, output: { ok: true } } satisfies OrchestrationV2TurnItem;
     expect(projectTurnItemForWire(item)).toEqual({ ...base, outputOmitted: true });
     expect(item.output).toEqual({ ok: true });
+  });
+
+  it("keeps generated-image references in timeline and detail without carrying preview bytes", () => {
+    const imageGeneration = {
+      status: "succeeded",
+      attachment: {
+        type: "image",
+        id: ChatAttachmentId.make("fixture-attachment"),
+        name: "fixture.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 4096,
+      },
+      width: 24,
+      height: 16,
+      model: "fixture-image",
+      elapsedMs: 20,
+      prompt: "A fixture circle",
+      generatorLabel: "Fixture",
+      savedPath: "/fixture/image.jpg",
+    } as const;
+    const item = {
+      ...base,
+      toolName: "t3-code-direct.generate_image",
+      output: {
+        structuredContent: { imageGeneration },
+        content: [{ type: "image", mimeType: "image/jpeg", data: "ZW5jb2RlZC1maXh0dXJl" }],
+      },
+    } satisfies OrchestrationV2TurnItem;
+
+    expect(projectTurnItemForWire(item)).toMatchObject({ output: { imageGeneration } });
+    expect(projectTurnItemForWire(item, { compactItemBodies: true })).toMatchObject({
+      output: { imageGeneration },
+    });
+    expect(projectTurnItemForDetail(item)).toMatchObject({ output: { imageGeneration } });
+    expect(projectTurnItemForDetail(item)).not.toHaveProperty("output.content");
   });
 
   it("uses encoded JSON bytes for strings near the dynamic-value limit", () => {

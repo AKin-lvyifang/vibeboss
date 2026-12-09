@@ -1,3 +1,8 @@
+import {
+  type GeneratedImageEntry,
+  generatedImageKey,
+  workEntriesGeneratedImages,
+} from "../../vibebossGeneratedImages";
 import type { RulesGuideTool } from "@t3tools/client-runtime/rules-guide";
 import * as DateTime from "effect/DateTime";
 import { msg, plural, part } from "gt-react";
@@ -639,6 +644,13 @@ type MessagesTimelineRowContent =
       images: ReadonlyArray<ViewedImage>;
     }
   | {
+      /** VibeBoss: images `generate_image` made in the tool group above, kept visible while it is collapsed. */
+      kind: "generated-images";
+      id: string;
+      createdAt: string;
+      images: ReadonlyArray<GeneratedImageEntry>;
+    }
+  | {
       kind: "turn-fold";
       deferredWorkItemIds?: ReadonlyArray<string>;
       id: string;
@@ -771,11 +783,24 @@ function viewedImagesRows(
   groupId: string,
   createdAt: string,
   groupedEntries: ReadonlyArray<WorkLogEntry>,
-): Array<Extract<MessagesTimelineRow, { kind: "viewed-images" }>> {
+): Array<Extract<MessagesTimelineRow, { kind: "viewed-images" | "generated-images" }>> {
   const images = workEntriesViewedImages(groupedEntries);
-  return images.length === 0
-    ? []
-    : [{ kind: "viewed-images", id: `${groupId}:viewed-images`, createdAt, images }];
+  const generated = workEntriesGeneratedImages(groupedEntries);
+  return [
+    ...(generated.length === 0
+      ? []
+      : [
+          {
+            kind: "generated-images" as const,
+            id: `${groupId}:generated-images`,
+            createdAt,
+            images: generated,
+          },
+        ]),
+    ...(images.length === 0
+      ? []
+      : [{ kind: "viewed-images" as const, id: `${groupId}:viewed-images`, createdAt, images }]),
+  ];
 }
 
 export function resolveAssistantMessageCopyState({
@@ -1401,6 +1426,8 @@ function deriveTurnFolds(input: {
       if (timelineEntryFailedItem(entry) !== null) continue;
       if (entry.kind === "work" && entry.entry.itemType === "notification") continue;
       if (entry.kind === "work" && entry.entry.questionAnswer !== undefined) continue;
+      // VibeBoss: a generated image is the turn's result, so its card stays out of the fold.
+      if (entry.kind === "work" && workEntriesGeneratedImages([entry.entry]).length > 0) continue;
       hiddenEntryIds.add(entry.id);
     }
     if (hiddenEntryIds.size === 0) {
@@ -2373,6 +2400,10 @@ export function deriveMessagesTimelineRows(
             );
           }
         } else if (
+          workEntriesGeneratedImages(visibleGroupedEntries).length === visibleGroupedEntries.length
+        ) {
+          // VibeBoss: the image cards below already say what these calls did.
+        } else if (
           visibleGroupedEntries.length === 1 &&
           workLogEntryIsToolLike(visibleGroupedEntries[0]!)
         ) {
@@ -3121,6 +3152,19 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.images.every(
           (image, index) =>
             image.path === bv.images[index]?.path && image.pending === bv.images[index]?.pending,
+        )
+      );
+    }
+
+    case "generated-images": {
+      const bg = b as typeof a;
+      return (
+        a.createdAt === bg.createdAt &&
+        a.images.length === bg.images.length &&
+        a.images.every(
+          (image, index) =>
+            bg.images[index] !== undefined &&
+            generatedImageKey(image) === generatedImageKey(bg.images[index]),
         )
       );
     }

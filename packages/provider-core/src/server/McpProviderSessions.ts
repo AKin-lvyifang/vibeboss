@@ -110,6 +110,7 @@ export class McpProviderSessions extends Context.Service<
       toolName: string,
       input: unknown,
       reported?: Record<string, unknown>,
+      accepts?: (output: Record<string, unknown>) => boolean,
     ) => Effect.Effect<Record<string, unknown> | undefined>;
     readonly clearToolResults: (threadId: ThreadId) => Effect.Effect<void>;
     // The provider's client hands an adapter a server name and the message. This is how the
@@ -407,12 +408,13 @@ const make = Effect.gen(function* () {
       },
     ),
     takeToolResult: Effect.fn("McpProviderSessions.takeToolResult")(
-      function (threadId, toolName, input, reported) {
+      function (threadId, toolName, input, reported, accepts) {
         const canonicalTool = resolveT3McpToolId(toolName) ?? toolName;
         return Ref.modify(toolResultState, (state) => {
           const kept = state.entries.get(threadId) ?? [];
           const index = matchingToolResultIndex(kept, canonicalTool, input, reported);
-          if (index === -1) {
+          const match = kept[index];
+          if (match === undefined || (accepts !== undefined && !accepts(match.output))) {
             return [undefined, state];
           }
           const rest = kept.filter((_, keptIndex) => keptIndex !== index);
@@ -422,7 +424,7 @@ const make = Effect.gen(function* () {
           } else {
             entries.set(threadId, rest);
           }
-          return [kept[index]!.output, { ...state, entries }];
+          return [match.output, { ...state, entries }];
         });
       },
     ),

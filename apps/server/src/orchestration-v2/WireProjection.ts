@@ -23,6 +23,8 @@ import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp"
 import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
+  compactImageGenerationOutput,
+  imageGenerationFromToolItem,
   omitToolOutputImageData,
   toolOutputImages,
 } from "@t3tools/shared/toolOutput";
@@ -595,12 +597,17 @@ export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): Orchest
         input: truncateDetail(item.input, MAX_ON_DEMAND_BYTES) ?? "",
         output: truncateDetail(item.output, MAX_ON_DEMAND_BYTES),
       };
-    case "dynamic_tool":
+    case "dynamic_tool": {
+      const generation = imageGenerationFromToolItem(item);
       return {
         ...item,
         input: boundDynamicValue(item.input),
-        output: boundToolOutput(item.output),
+        output:
+          generation === undefined
+            ? boundToolOutput(item.output)
+            : compactImageGenerationOutput(generation),
       };
+    }
     case "reasoning": {
       if (item.textOmitted === undefined) return item;
       const { textOmitted: _textOmitted, ...detail } = item;

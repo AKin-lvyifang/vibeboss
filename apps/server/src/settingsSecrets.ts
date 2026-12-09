@@ -10,6 +10,8 @@ import {
   type SettingsSecretValue,
   SimlockDeviceHostConfig,
   TextGeneratorConfig,
+  DirectImageGeneratorConnection,
+  type ImageGeneratorId,
   VibeBossSystemOne,
   UsageLimitSourceConfig,
   type UsageLimitSourceId,
@@ -43,6 +45,7 @@ const providerSecretFields = new Map([
 ]);
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
+const imageGeneratorSecretFields = secretSettingsFields(DirectImageGeneratorConnection);
 const judgeSecretFields = secretSettingsFields(VibeBossSystemOne);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
@@ -220,6 +223,19 @@ function mapSecretFieldGroups(
     ]),
   ) as ServerSettings["textGenerators"];
 
+  const imageGenerators = Object.fromEntries(
+    Object.entries(settings.imageGenerators).map(([id, generator]) => [
+      id,
+      generator.keyFrom !== undefined
+        ? generator
+        : mapFields(
+            generator,
+            imageGeneratorSecretFields,
+            (field) => `image-generator-${encode(id)}-${encode(field)}`,
+          ),
+    ]),
+  ) as ServerSettings["imageGenerators"];
+
   const easDeviceHosts = settings.easDeviceHosts.map(
     (host) =>
       mapFields(
@@ -262,6 +278,7 @@ function mapSecretFieldGroups(
     sourceControlHosts,
     usageLimitSources,
     textGenerators,
+    imageGenerators,
     easDeviceHosts,
     simlockDeviceHosts,
   };
@@ -338,6 +355,17 @@ export function withoutRedirectedSecrets(
       ? { ...entry, [secret]: "" }
       : entry;
   };
+  const rebindImageGenerator = <
+    T extends { readonly kind: string; readonly apiKey: SettingsSecretValue },
+  >(
+    generator: T,
+    previous: ServerSettings["imageGenerators"][ImageGeneratorId] | undefined,
+  ): T =>
+    previous !== undefined &&
+    previous.kind !== generator.kind &&
+    kept(generator.apiKey, previous.apiKey)
+      ? { ...generator, apiKey: "" }
+      : rebound(generator, previous, "apiKey", "baseUrl");
   const simlockHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
   return {
     ...next,
@@ -383,6 +411,14 @@ export function withoutRedirectedSecrets(
         rebound(generator, current.textGenerators[id as ProviderInstanceId], "apiKey", "baseUrl"),
       ]),
     ) as ServerSettings["textGenerators"],
+    imageGenerators: Object.fromEntries(
+      Object.entries(next.imageGenerators).map(([id, generator]) => [
+        id,
+        generator.keyFrom === undefined
+          ? rebindImageGenerator(generator, current.imageGenerators[id as ImageGeneratorId])
+          : generator,
+      ]),
+    ) as ServerSettings["imageGenerators"],
     simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
       rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),
     ),
