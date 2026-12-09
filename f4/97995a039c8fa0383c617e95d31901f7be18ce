@@ -1,0 +1,122 @@
+apps/desktop/src/i18n/translations/pt-BR.json
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 3-4,44-48,118-121,191-194,204,206-217
+  s_be5d7e5b8f364d::t_246583d9addfa8 2,205
+apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 2-4,347,390-392,678,2430,4344-4514,4699-4705,6016-6017,6065,6237-6266,6291-6297,6308-6312,6332-6337,6392-6394,6443,6451-6600,7246-7306
+apps/mobile/src/i18n/translations/zh.json
+  s_be5d7e5b8f364d::t_c79f41f4164b0c 2387
+apps/web/src/hooks/useThreadActionMenu.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 1-6,115,154,160,215-220,247-252
+apps/web/src/components/RightPanelTabs.tsx
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 192-193,204-205,236,264,391-392,403,483-495,707-708,773,781,817-831,1117,1179-1189,1200,1269,1271,1480-1491,1857,2024,2034
+apps/web/src/components/chat/canvasStore.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 164-181,187-188
+packages/provider-pi/src/server/mcpExtensionSource.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 2-5,10-11,34-35,669
+packages/provider-pi/src/server/mcpExtensionSource.test.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 88,96-109
+apps/desktop/src/vibeboss.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 1
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 87-90,744-745,749,764,771,775-791,794,823-840,842-849,6959-6961,6963-6966,6995-7009,7018-7025,8246-8339,9605-9609
+packages/provider-muse/src/server/adapter.test.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 398-399,421
+apps/web/src/components/chat/threadDetailsItems.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 12,55-58,79-82
+apps/mobile/src/i18n/translations/pt-BR.json
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 2480,11921-11922,12010-12012,13391-13392,13410-13411,13413,13415-13466,13469-13476,14056-14057,14059-14073
+  s_be5d7e5b8f364d::t_246583d9addfa8 13412,13414,13467,14058
+  s_be5d7e5b8f364d::t_6bea1188044886 13468
+packages/source-control-github/src/server/GitHubCredentials.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 44-45,49-85,247-285,317-325,330
+apps/web/src/components/chat/canvasStore.test.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 77-93
+scripts/vibeboss-rebrand.ts
+  s_be5d7e5b8f364d::t_ba243926bce520 143-149
+  s_be5d7e5b8f364d::t_6bea1188044886 28-29
+packages/client-runtime/src/connection/onboarding.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 3-7,46,52-53,55-62,77-82,103-110,254-372,475-477,565-570
+apps/server/src/cloud/bootService.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 902
+packages/client-runtime/src/connection/onboarding.test.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 16,25-26,33,36-38,40,45,678-922
+apps/server/src/mcp/toolkits/orchestrator/tools.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 340
+apps/web/src/components/Sidebar.tsx
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 41,53-54,80,94,177,210,216-221,234-235,320-331,423-457,479-480,743-749,789-791,797,803-804,871-878,1064,1074,1089-1091,1216-1217,1528,1558-1595,2118-2131,2135-2137,2176-2181,2293-2296,2298,2311-2324,2329-2332,2349,2357-2362,2367-2369,2377,2409,2411-2419,2456-2465,2480,2536-2537,2541,2543,2546,2562,2564-2605,2608-2611,2619-2661,2683,2690-2697,2704,2770,2773-2774,2791-2803,2863-2904,2956,2960-2966,3047-3059,3071,3273-3275,3285,3315-3316,3383-3387,3389-3394,3433-3436,3856-3864,3882-3885,3897-3906,3908,3919-3928,3930,3958-3960,4014-4015,4104,4107-4188,4195-4196,4409
+apps/web/src/components/chat/threadDetailsItems.test.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 7-8,13-29,38-39,42-55
+apps/server/src/provider/Drivers/AntigravityDriver.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 752
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 75,616,664-678,687,765
+apps/server/src/cloud/bootService.test.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 1189
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 28-31,246,2712-2714,2716-2724,2743-2744,2849-2850,2916,4253-4259,6783-6784,14766-14813,14983-14984,14991-14992,15212,17081-17088
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 2926-2943
+apps/web/src/components/ChatView.tsx
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 60-69,264,337,339,413,456,712,1012-1029,2016,2352-2404,2448-2450,2817,2852,2918-2921,2935,3182-3214,3373-3374,3858-3859,4730,4740-4741
+apps/web/src/i18n/translations/pt-BR.json
+  s_be5d7e5b8f364d::t_6bea1188044886 19089
+  s_be5d7e5b8f364d::t_246583d9addfa8 19033,19035,19088,24505
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 8014-8015,8115-8121,8767-8769,9068-9069,9258,9540-9541,10390-10391,17720-17722,19031-19032,19034,19036-19087,19090-19097,21985-21995,24503-24504,24506-24540
+apps/server/src/orchestration-v2/ThreadStop.test.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 8,42-50,60-63,65,78,1986,1988-1989,2000,2088-2097,2144-2160,2194,2210-2273,2279,2283-2284,2288-2294,2324-2327,2332
+apps/server/src/git/GitManager.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 235-242,3935-3973,4943
+apps/server/src/cloud/serviceLauncherClient.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 282
+packages/client-runtime/src/preview/serverBrowserStream.test.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 3-4,184-214
+packages/client-runtime/src/connection/diagnosis.test.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 1,9-13,103-250
+apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 18,108-111,292-293,303-306,316-320
+apps/desktop/src/app/DesktopCustomFrontend.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 161
+packages/provider-acp-registry/src/server/devinAcp.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 4,59-63
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 116-187
+apps/server/src/peer/handoff/ThreadHandoff.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 148
+packages/provider-core/src/server/orchestrationInstructions.test.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 4,13-42,44-51,53-61,63,69,72,82-87,93-113
+packages/client-runtime/src/state/threadList.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 18,152,261-268,273-275,279-286,377,384-385,404-407
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 276-278
+apps/web/src/components/threadActionMenu.logic.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 1,10,25,43-45,112-114,117-119,159,195-240,249-263,315-316
+apps/desktop/src/window/DesktopFrontendPages.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 80
+apps/server/src/provider/agentContextBudget.json
+  s_be5d7e5b8f364d::t_ba243926bce520 4
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 23-24,49-51,183-184,210-217,364
+apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 21,24,38-39,58-59,65,84,99,106,190-191,193-194,198,208,213-214,222,266
+apps/server/src/cli/doctor.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 64
+apps/web/src/components/Sidebar.drag.test.ts
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 42-48,108-165,671-719,729-732,736-754
+apps/server/src/peer/handoff/HandoffGit.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 2,16,57-60,63-82,166-167,177-178,196-199,443,449,481,485-516,750-755,773,779-780,794,797,800-912,914,1011-1013,1078-1086,1088-1101,1103-1137,1143,1145-1168,1236-1251,1259-1279,1282-1306,1308-1323,1325-1365,1371-1404,1406-1448,1450-1490,1502-1503,1855-1856,1914-1916,1961-1966,1982,2001,2030-2045,2154-2155,2157-2174,2178-2181,2183-2208,2257-2266,2317,2335
+apps/server/src/provider/acp/AntigravityProtocol.ts
+  s_be5d7e5b8f364d::t_323e26f1b0fea9 24,30-31,590-613,641,643-647,812-918,923,926-928,930-934,998-1009,1011,1015
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "f497995a039c8fa0383c617e95d31901f7be18ce",
+  "prompts": {},
+  "sessions": {
+    "s_be5d7e5b8f364d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25968-a905-7342-b6d0-c940851a5f59",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
