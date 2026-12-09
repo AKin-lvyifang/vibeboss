@@ -1320,6 +1320,18 @@ const SETTINGS_SEARCH_ITEMS = [
     textGeneratorsOnly: true,
   },
   {
+    id: "image-generators",
+    title: msg("Image generators"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg(
+        "image generation generate images picture api key google gemini nano banana openai gpt image custom endpoint default model",
+      ),
+    ],
+    providerSettingsOnly: true,
+    textGeneratorsOnly: true,
+  },
+  {
     id: "judge-model",
     title: msg("Judge model"),
     to: "/settings/memory",
