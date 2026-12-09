@@ -1,0 +1,35 @@
+apps/web/src/components/chat/SideThreadPane.tsx
+  s_be5d7e5b8f364d::t_ca9a59605a1f2d 292
+  s_be5d7e5b8f364d::t_86a8a9fcd9a6a4 39-43,197-198
+apps/web/src/components/chat/threadSubagentsPanel.logic.ts
+  s_be5d7e5b8f364d::t_86a8a9fcd9a6a4 2-5,92-95,119-125
+  s_be5d7e5b8f364d::t_ca9a59605a1f2d 96-102,110
+apps/web/vite/desktopFrontend.ts
+  s_be5d7e5b8f364d::t_ca9a59605a1f2d 72
+apps/server/src/orchestration-v2/ThreadStop.test.ts
+  s_be5d7e5b8f364d::t_86a8a9fcd9a6a4 2315-2320
+apps/web/src/components/chat/ThreadSubagentsPanel.tsx
+  s_be5d7e5b8f364d::t_86a8a9fcd9a6a4 450-453,833-838,841-847
+  s_be5d7e5b8f364d::t_ca9a59605a1f2d 86,116,449,520,787,831-832,966
+scripts/vibeboss-rebrand.ts
+  s_be5d7e5b8f364d::t_ca9a59605a1f2d 55
+apps/web/src/components/ChatView.logic.test.ts
+  s_be5d7e5b8f364d::t_afbe67cea47313 22-23,25,1050-1052,1072-1073,1078-1084,1098
+  s_be5d7e5b8f364d::t_86a8a9fcd9a6a4 26-29,1053-1071,1074-1077,1085-1097,1099-1102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "d560ccf1f221c9388c68014ae9a38cbbb2e816db",
+  "prompts": {},
+  "sessions": {
+    "s_be5d7e5b8f364d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25968-a905-7342-b6d0-c940851a5f59",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
