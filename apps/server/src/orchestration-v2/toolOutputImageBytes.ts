@@ -4,6 +4,8 @@ import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   readToolOutputImage,
   toolOutputImageBlocks,
+  imageGenerationFromToolItem,
+  compactImageGenerationOutput,
 } from "@t3tools/shared/toolOutput";
 
 const IMAGE_MIME_KEYS = ["mimeType", "mime_type", "media_type", "type"] as const;
@@ -110,6 +112,9 @@ export function stripUnservedToolOutputImageBytes(
   if (item.type !== "dynamic_tool" || typeof item.output !== "object" || item.output === null) {
     return item;
   }
+  const generation = imageGenerationFromToolItem(item);
+  if (generation !== undefined)
+    return { ...item, output: compactImageGenerationOutput(generation) };
   const served = viewedImagePreviewPath(item.viewedImagePath) === undefined ? undefined : [];
   const output = strip(item.output, undefined, { output: item.output, served }, 0);
   return output === item.output ? item : { ...item, output };

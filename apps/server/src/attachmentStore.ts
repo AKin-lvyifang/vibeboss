@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import type { ChatAttachment } from "@t3tools/contracts";
 import {
   htmlRenderFromToolItem,
+  imageGenerationFromToolItem,
   mcpAppFromToolItem,
   previewRecordingIdFromToolItem,
 } from "@t3tools/shared/toolOutput";
@@ -136,7 +137,9 @@ export function threadHtmlRenderAttachmentIds(
   const segment = toSafeThreadAttachmentSegment(threadId);
   if (segment === null) return [];
   return Array.from(items).flatMap((item) => {
+    const generation = imageGenerationFromToolItem(item);
     const attachmentId =
+      (generation?.status === "succeeded" ? generation.attachment.id : undefined) ??
       htmlRenderFromToolItem(item)?.attachmentId ??
       mcpAppFromToolItem(item)?.attachmentId ??
       previewRecordingIdFromToolItem(item);

@@ -42,6 +42,7 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import { parseGrepOutput } from "@t3tools/shared/grepOutput";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { GENERATE_IMAGE_TOOL_NAME } from "@t3tools/contracts";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import { modelSelectionsEqual, trimMessageText } from "@t3tools/shared/model";
 import { looksLikeInterimNarration } from "@t3tools/shared/orchestrationV2Timeline";
@@ -49,6 +50,7 @@ import { type SelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRun
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import {
   compactDynamicToolOutput,
+  imageGenerationFromToolItem,
   compactT3McpToolOutput,
   htmlRenderFromToolItem,
   mcpToolResultOutput,
@@ -6615,12 +6617,39 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const resolvedT3Tool = resolveT3McpToolId(toolName);
             const isHtmlRender = resolvedT3Tool === HTML_RENDER_TOOL_NAME;
             const isError =
-              compactDynamicToolOutput(output)?.isError === true ||
-              compactDynamicToolOutput(rawOutputRecord?.result)?.isError === true;
+              compactDynamicToolOutput(output, resolvedT3Tool)?.isError === true ||
+              compactDynamicToolOutput(rawOutputRecord?.result, resolvedT3Tool)?.isError === true;
             const callInputKey =
               resolvedT3Tool !== null && !isHtmlRender
                 ? `${toolCall.toolCallId}\0${resolvedT3Tool}\0${McpProviderSessions.hashToolInput(input)}`
                 : undefined;
+            if (
+              resolvedT3Tool === GENERATE_IMAGE_TOOL_NAME &&
+              callInputKey !== undefined &&
+              (status === "failed" || (status === "completed" && isError)) &&
+              imageGenerationFromToolItem({ toolName, output }) === undefined
+            ) {
+              const claimed = context.claimedToolResults.get(callInputKey);
+              if (imageGenerationFromToolItem({ toolName, output: claimed })?.status === "failed") {
+                output = claimed;
+              } else if (!context.attemptedInputRecoveryKeys.has(callInputKey)) {
+                context.attemptedInputRecoveryKeys.add(callInputKey);
+                const recovered = yield* mcpSessions.takeToolResult(
+                  context.input.threadId,
+                  resolvedT3Tool,
+                  input,
+                  undefined,
+                  (candidate) =>
+                    imageGenerationFromToolItem({ toolName, output: candidate })?.status ===
+                    "failed",
+                );
+                if (recovered !== undefined) {
+                  context.drainedToolResultKeys.add(callInputKey);
+                  context.claimedToolResults.set(callInputKey, recovered);
+                  output = recovered;
+                }
+              }
+            }
             if (
               status === "completed" &&
               resolvedT3Tool !== null &&

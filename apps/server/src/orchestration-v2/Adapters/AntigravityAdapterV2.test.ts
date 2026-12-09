@@ -23,6 +23,7 @@ import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
+  imageGenerationFromToolItem,
   previewRecordingIdFromToolItem,
   sentMessageFromToolItem,
   toolOutputImages,
@@ -1806,6 +1807,47 @@ describe("AntigravityAdapterV2 html_render pages", () => {
                     );
                     yield* updateTool("recording-stop", "completed");
 
+                    const generatedInput = { prompt: "A fixture square" };
+                    yield* startTool("image-ok", "generate_image", generatedInput);
+                    yield* mcpSessions.recordToolResult(
+                      threadId,
+                      "generate_image",
+                      generatedInput,
+                      {
+                        imageGeneration: {
+                          status: "succeeded",
+                          model: "fixture-image",
+                          generatorLabel: "Fixture",
+                          attachment: {
+                            type: "image",
+                            id: "fixture-generated-image",
+                            name: "fixture.png",
+                            mimeType: "image/png",
+                            sizeBytes: 24,
+                          },
+                          savedPath: "/fixture/generated-image.png",
+                          width: 4,
+                          height: 4,
+                          elapsedMs: 12,
+                          prompt: generatedInput.prompt,
+                        },
+                      },
+                    );
+                    yield* updateTool("image-ok", "completed", "Image created");
+                    yield* updateTool("image-ok", "completed", "Image summary replay");
+                    const blockedInput = { prompt: "A blocked fixture" };
+                    yield* startTool("image-blocked", "generate_image", blockedInput);
+                    yield* mcpSessions.recordToolResult(threadId, "generate_image", blockedInput, {
+                      isError: true,
+                      imageGeneration: {
+                        status: "failed",
+                        code: "content_blocked",
+                        model: "fixture-image",
+                      },
+                    });
+                    yield* updateTool("image-blocked", "failed", "Image rejected");
+                    yield* updateTool("image-blocked", "failed", "Error summary replay");
+
                     // The agent offloads a screenshot and completes the call with no result.
                     yield* startTool("snapshot", "preview_snapshot", { includeImage: true });
                     yield* mcpSessions.recordToolResult(
@@ -1941,6 +1983,16 @@ describe("AntigravityAdapterV2 html_render pages", () => {
           previewRecordingIdFromToolItem(tool("recording-stop")!),
           `${threadId}-rec-1`,
         );
+        const generated = imageGenerationFromToolItem(tool("image-ok")!);
+        assert.strictEqual(
+          generated?.status === "succeeded" ? generated.attachment.id : undefined,
+          "fixture-generated-image",
+        );
+        assert.deepEqual(imageGenerationFromToolItem(tool("image-blocked")!), {
+          status: "failed",
+          code: "content_blocked",
+          model: "fixture-image",
+        });
         assert.deepEqual(toolOutputImages(tool("snapshot")?.output), [
           { mimeType: "image/png", data: "AAAA" },
         ]);
