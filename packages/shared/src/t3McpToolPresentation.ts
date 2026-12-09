@@ -533,6 +533,10 @@ function resolveT3McpToolName(value: string): string | null {
 function parseT3McpToolName(value: string): string | null {
   const label = normalizeT3McpToolLabel(value);
   if (Object.hasOwn(T3_MCP_TOOLS, label)) return label;
+  // ChengXiaoBang ACP drops the server name and appends the prompt to this tool's display title.
+  if (label === "mcp__generate_image" || label.startsWith("mcp__generate_image ")) {
+    return "generate_image";
+  }
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;

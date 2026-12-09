@@ -103,6 +103,16 @@ describe("compactDynamicToolOutput", () => {
 });
 
 describe("imageGenerationFromToolItem", () => {
+  it("reads an ACP image result when the provider appends the prompt to the tool name", () => {
+    const imageGeneration = { status: "failed", code: "credential_rejected" };
+    expect(
+      imageGenerationFromToolItem({
+        toolName: "mcp__generate_image Draw a square.",
+        output: JSON.stringify({ imageGeneration }),
+      }),
+    ).toEqual(imageGeneration);
+  });
+
   it("reads a failure Claude Code reports as error text", () => {
     const imageGeneration = { status: "failed", code: "rate_limited", model: "test-model" };
     expect(
