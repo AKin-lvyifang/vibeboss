@@ -24527,5 +24527,7 @@
   "5343a6d5a58c9fee": "Abre primero los subagentes activos y las pull requests vinculadas. Si no hay, abre Cambios cuando se editan al menos 3 archivos o 50 líneas.",
   "03f05e395eb0ecad": "proactivo abrir automáticamente subagentes agentes diff pull request pr panel derecho agente finalización",
   "b08de7c5c056fd19": "Actualiza el servidor de VibeBoss de este entorno para explorar pull requests.",
-  "819ff639dcfb9d69": "Actualiza el servidor de VibeBoss de este entorno para explorar issues."
+  "819ff639dcfb9d69": "Actualiza el servidor de VibeBoss de este entorno para explorar issues.",
+  "1810e0c9b8cd6880": "Agente de programación en terminal de TRAE",
+  "db0c3657f698e3f4": "Agente de Tencent para oficina y código"
 }

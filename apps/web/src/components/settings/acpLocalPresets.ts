@@ -2,7 +2,7 @@ import { type ProviderInstanceConfig, ProviderInstanceId } from "@t3tools/contra
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
-import { DoubaoIcon, type Icon } from "../Icons";
+import { DoubaoIcon, type Icon, TraeIcon, WorkBuddyIcon } from "../Icons";
 
 /** Local ACP agents VibeBoss lists beside the ACP Registry; they launch an installed CLI. */
 export interface AcpLocalPreset {
@@ -30,6 +30,32 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     // A getter: Icons can still be loading when this module runs (lib/utils reaches it in a cycle).
     get Icon() {
       return DoubaoIcon;
+    },
+  },
+  {
+    id: "trae",
+    name: "TRAE CLI",
+    aliases: ["Trae", "traecli"],
+    description: () => m(msg`TRAE's terminal coding agent`),
+    website: "https://docs.trae.cn/cli_acp",
+    // Where the official install script puts it.
+    commandPath: "~/.local/bin/traecli",
+    commandArgs: ["acp", "serve"],
+    get Icon() {
+      return TraeIcon;
+    },
+  },
+  {
+    id: "workbuddy",
+    name: "WorkBuddy",
+    aliases: ["CodeBuddy", "codebuddy", "腾讯"],
+    description: () => m(msg`Tencent's agent for office work and code`),
+    website: "https://www.workbuddy.ai/docs/cli/acp",
+    // npm, Homebrew and the native installer each put it somewhere else; rely on PATH.
+    commandPath: "codebuddy",
+    commandArgs: ["--acp"],
+    get Icon() {
+      return WorkBuddyIcon;
     },
   },
 ];

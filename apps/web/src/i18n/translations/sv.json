@@ -24372,5 +24372,7 @@
   "5343a6d5a58c9fee": "Öppna aktiva subagenter och länkade pull requests först. Annars öppnas Ändringar för redigeringar av minst 3 filer eller 50 rader.",
   "03f05e395eb0ecad": "proaktiv öppna automatiskt subagenter agenter diff pull request pr högerpanel agent slutförd",
   "b08de7c5c056fd19": "Uppdatera den här miljöns VibeBoss-server för att bläddra bland pull requests.",
-  "819ff639dcfb9d69": "Uppdatera VibeBoss-servern i den här miljön för att bläddra bland ärenden."
+  "819ff639dcfb9d69": "Uppdatera VibeBoss-servern i den här miljön för att bläddra bland ärenden.",
+  "1810e0c9b8cd6880": "TRAE:s kodagent för terminalen",
+  "db0c3657f698e3f4": "Tencents agent för kontorsarbete och kod"
 }

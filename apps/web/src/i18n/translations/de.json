@@ -24604,5 +24604,7 @@
   "5343a6d5a58c9fee": "Aktive Subagenten und verknüpfte Pull Requests zuerst öffnen. Andernfalls „Änderungen“ bei Bearbeitungen an mindestens 3 Dateien oder 50 Zeilen öffnen.",
   "03f05e395eb0ecad": "proaktiv automatisch öffnen subagenten agenten diff pull request pr rechter bereich agent abschluss",
   "b08de7c5c056fd19": "Aktualisiere den T3-Code-Server dieser Umgebung, um Pull Requests zu durchsuchen.",
-  "819ff639dcfb9d69": "Aktualisiere den T3-Code-Server dieser Umgebung, um Issues zu durchsuchen."
+  "819ff639dcfb9d69": "Aktualisiere den T3-Code-Server dieser Umgebung, um Issues zu durchsuchen.",
+  "1810e0c9b8cd6880": "Terminal-Coding-Agent von TRAE",
+  "db0c3657f698e3f4": "Tencents Agent für Büroarbeit und Code"
 }

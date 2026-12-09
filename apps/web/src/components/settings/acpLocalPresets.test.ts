@@ -17,6 +17,11 @@ describe("acpLocalPresets", () => {
     expect(acpLocalPresetForCommand(undefined)).toBeUndefined();
   });
 
+  it("recognizes TRAE and WorkBuddy by their CLI names", () => {
+    expect(acpLocalPresetForCommand("/Users/me/.local/bin/traecli")?.id).toBe("trae");
+    expect(acpLocalPresetForCommand("/opt/homebrew/bin/codebuddy")?.id).toBe("workbuddy");
+  });
+
   it("round-trips the icon key", () => {
     const key = acpLocalPresetIconKey("~/bin/doubao");
     expect(acpLocalPresetForIconKey(key)?.id).toBe("doubao");

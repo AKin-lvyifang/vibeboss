@@ -24233,5 +24233,7 @@
   "5343a6d5a58c9fee": "Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
   "03f05e395eb0ecad": "proactive automatically open subagents agents diff pull request pr right panel agent completion",
   "b08de7c5c056fd19": "Update this environment's VibeBoss server to browse pull requests.",
-  "819ff639dcfb9d69": "Update this environment's VibeBoss server to browse issues."
+  "819ff639dcfb9d69": "Update this environment's VibeBoss server to browse issues.",
+  "1810e0c9b8cd6880": "TRAE's terminal coding agent",
+  "db0c3657f698e3f4": "Tencent's agent for office work and code"
 }
