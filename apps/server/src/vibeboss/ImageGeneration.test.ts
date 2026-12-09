@@ -219,6 +219,22 @@ it.effect("reports insufficient balance without retrying or forwarding the provi
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("reports Gemini's 400 invalid-key answer as a rejected credential", () =>
+  Effect.gen(function* () {
+    const generation = yield* ImageGeneration.ImageGeneration;
+    const upstream = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        { error: { code: 400, message: "API key not valid. Please pass a valid API key." } },
+        { status: 400 },
+      ),
+    );
+    const error = yield* generation
+      .generate({ threadId, prompt: "Test" })
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream), Effect.flip);
+    expect(error).toMatchObject({ code: "credential_rejected" });
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it("applies whole-entry settings patches and derives the same default from redacted settings", () => {
   const settings = decodeSettings(initialSettings);
   const redacted = ServerSettingsService.redactServerSettingsForClient(settings, {

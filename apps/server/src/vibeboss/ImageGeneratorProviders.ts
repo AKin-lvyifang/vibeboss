@@ -121,7 +121,13 @@ function classifyProviderError(status: number, body: unknown): ImageGenerationEr
     /prepayment credits are depleted|billing hard limit/i.test(message)
   )
     return failure("insufficient_balance");
-  if (status === 401 || status === 403) return failure("credential_rejected");
+  // Gemini answers a bad key with 400 INVALID_ARGUMENT, not 401.
+  if (
+    status === 401 ||
+    status === 403 ||
+    (status === 400 && /API key not valid|API_KEY_INVALID|API key expired/i.test(message))
+  )
+    return failure("credential_rejected");
   if (status === 429) return failure("rate_limited");
   if (status === 408 || status === 504) return failure("timed_out");
   if (
