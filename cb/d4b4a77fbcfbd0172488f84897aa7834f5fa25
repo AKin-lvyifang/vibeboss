@@ -1,0 +1,62 @@
+apps/web/src/components/CommandPaletteResults.tsx
+  s_841c68c3849c56::t_0643b6a6f2b9c4 119-120,144,174,269
+  s_841c68c3849c56::t_b184ff2b05c38d 282
+apps/web/src/i18n/translations/ko.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 23337-23338
+apps/web/src/i18n/translations/pt-BR.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 24540-24541
+apps/web/src/i18n/translations/fr.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 24635-24636
+apps/web/src/components/CommandPaletteContent.tsx
+  s_841c68c3849c56::t_b184ff2b05c38d 43,57,94-96,98-100,131-138
+  s_841c68c3849c56::t_077c2ad0d0d283 97
+apps/web/src/i18n/translations/en.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 24234-24235
+apps/web/src/i18n/translations/sv.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 24373-24374
+apps/web/src/i18n/translations/zh.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 22883-22884
+apps/web/src/i18n/translations/es.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 24528-24529
+apps/web/src/i18n/translations/pl.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 26165-26166
+apps/web/src/i18n/translations/ru.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 26002-26003
+apps/web/src/components/ui/command.tsx
+  s_841c68c3849c56::t_b186895276a8f3 20,243-244,248,250,258-259,309-333,342
+apps/web/src/components/CommandPalette.tsx
+  s_841c68c3849c56::t_bc0a15930d1990 3410-3411
+  s_841c68c3849c56::t_c79f0069af4d53 3472
+apps/web/src/i18n/translations/ja.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 23503-23504
+apps/web/src/components/CommandPalette.composition.browser.test.tsx
+  s_841c68c3849c56::t_d762a45f376c05 243-249,252-254
+  s_841c68c3849c56::t_894e2ffd63ddee 250
+  s_841c68c3849c56::t_bc0a15930d1990 251
+apps/web/src/i18n/translations/de.json
+  s_cae371f4e61d9b::t_f67335a8e942bb 24605-24606
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "cbd4b4a77fbcfbd0172488f84897aa7834f5fa25",
+  "prompts": {},
+  "sessions": {
+    "s_841c68c3849c56": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d5fa1520-51c5-496b-9255-c97d95a34fb8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    },
+    "s_cae371f4e61d9b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a4752111-41c2-4c2f-ab93-94330450d6c6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
