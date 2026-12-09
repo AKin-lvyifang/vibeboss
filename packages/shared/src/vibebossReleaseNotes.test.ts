@@ -54,6 +54,14 @@ describe("parseVibeBossReleaseNotes", () => {
     );
   });
 
+  it("leaves Chinese punctuation in English items alone", () => {
+    const notes = parseVibeBossReleaseNotes(
+      "# 0.1.1 · 标题\n## 中文\n### 更新内容\n- 支持「程小帮」。 很好\n## English\n**0.1.1 · Title**\n### What's new\n- Added 「程小帮」 support.",
+    );
+    expect(notes?.zh?.items).toEqual(["支持「程小帮」。很好"]);
+    expect(notes?.en?.items).toEqual(["Added 「程小帮」 support."]);
+  });
+
   it("falls back to the other language and rejects bodies in another format", () => {
     const zhOnly = parseVibeBossReleaseNotes("# 0.1.1 · 标题\n\n## 中文\n\n### 更新内容\n\n- 一条");
     expect(zhOnly && pickVibeBossReleaseNoteSection(zhOnly, "en")?.items).toEqual(["一条"]);

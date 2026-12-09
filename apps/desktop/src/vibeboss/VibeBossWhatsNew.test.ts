@@ -1,6 +1,8 @@
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 import { describe, expect } from "vite-plus/test";
 
@@ -8,6 +10,7 @@ import {
   countSkippedReleases,
   decideVibeBossWhatsNew,
   makeVibeBossWhatsNew,
+  writeFileAtomically,
   type VibeBossFetched,
   type VibeBossWhatsNewSources,
 } from "./VibeBossWhatsNew.ts";
@@ -157,6 +160,44 @@ describe("makeVibeBossWhatsNew", () => {
       yield* whatsNew.markSeen("0.1.60");
       expect(yield* whatsNew.get).toBeNull();
       expect(calls.seen).toEqual(["0.1.60"]);
+    }),
+  );
+});
+
+describe("writeFileAtomically", () => {
+  it.effect("gives every write its own temporary file and removes it when the rename fails", () =>
+    Effect.gen(function* () {
+      const written: string[] = [];
+      const removed: string[] = [];
+      let failRename = false;
+      const fileSystem = FileSystem.makeNoop({
+        writeFileString: (path) => Effect.sync(() => void written.push(path)),
+        rename: (from) =>
+          failRename
+            ? Effect.fail(
+                PlatformError.systemError({
+                  module: "FileSystem",
+                  method: "rename",
+                  _tag: "PermissionDenied",
+                  pathOrDescriptor: from,
+                }),
+              )
+            : Effect.void,
+        remove: (path) => Effect.sync(() => void removed.push(path)),
+      });
+
+      yield* Effect.all(
+        [
+          writeFileAtomically(fileSystem, "/state/seen.json", "a"),
+          writeFileAtomically(fileSystem, "/state/seen.json", "b"),
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(new Set(written).size).toBe(2);
+
+      failRename = true;
+      yield* writeFileAtomically(fileSystem, "/state/seen.json", "c").pipe(Effect.ignore);
+      expect(removed).toEqual([written.at(-1)]);
     }),
   );
 });

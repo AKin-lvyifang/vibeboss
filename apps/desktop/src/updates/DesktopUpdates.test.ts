@@ -395,6 +395,42 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect("installs while the release notes cache is still being written", () => {
+    let installs = 0;
+    const harness = makeHarness({
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.5" })),
+      downloadUpdate: Effect.sync(() =>
+        harness.emit("update-downloaded", {
+          version: "1.2.5",
+          releaseNotes: "<h1>1.2.5 · Notes</h1>",
+          downloadedFile: "/cache/1.2.5.zip",
+        }),
+      ),
+      quitAndInstall: Effect.sync(() => {
+        installs += 1;
+      }),
+      // The notes cache never finishes writing; the install must not wait for it.
+      beforeWriteFile: (path) =>
+        path.includes("vibeboss-downloaded-release-notes") ? Effect.never : Effect.void,
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("poll");
+        yield* updates.download;
+        yield* flushCallbacks;
+        harness.deletedFiles.add("/cache/1.2.5.zip");
+
+        const result = yield* updates.installPrepared("1.2.5");
+        assert.isTrue(result.accepted);
+        assert.equal(harness.downloadCount(), 2);
+        assert.equal(installs, 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("restores download state and permits retry after interruption", () =>
     Effect.gen(function* () {
       const actionStarted = yield* Deferred.make<void>();

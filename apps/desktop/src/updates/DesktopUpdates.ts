@@ -1337,16 +1337,20 @@ export const make = Effect.gen(function* () {
             return;
           }
           yield* Ref.set(downloadedFileRef, Option.fromNullishOr(info.downloadedFile));
-          yield* rememberDownloadedVibeBossReleaseNotes({
-            fileSystem,
-            path: environment.path,
-            stateDir: environment.stateDir,
-            version: info.version,
-            body:
-              policy.feedUrl !== undefined ? info.releaseNotes : releaseNotesOfOfferedVersion(info),
-            releasedAt: info.releaseDate,
-          });
           yield* setState(reduceDesktopUpdateStateOnDownloadComplete(state, info.version));
+          yield* Effect.forkDetach(
+            rememberDownloadedVibeBossReleaseNotes({
+              fileSystem,
+              path: environment.path,
+              stateDir: environment.stateDir,
+              version: info.version,
+              body:
+                policy.feedUrl !== undefined
+                  ? info.releaseNotes
+                  : releaseNotesOfOfferedVersion(info),
+              releasedAt: info.releaseDate,
+            }),
+          );
           yield* logUpdaterInfo("update downloaded", { version: info.version });
         }),
       ),

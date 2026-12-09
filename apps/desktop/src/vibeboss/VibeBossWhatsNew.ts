@@ -188,14 +188,27 @@ export const makeVibeBossWhatsNew = Effect.fn("desktop.vibeboss.makeWhatsNew")(f
   };
 });
 
-const writeFileAtomically = (fileSystem: FileSystem.FileSystem, filePath: string, text: string) => {
-  const temporary = `${filePath}.${process.pid}.tmp`;
-  return fileSystem
-    .writeFileString(temporary, text)
-    .pipe(Effect.andThen(fileSystem.rename(temporary, filePath)), Effect.ignore);
-};
+let temporaryFileSequence = 0;
 
-/** Called when an update finishes downloading, so the next launch has notes without the network. */
+/** Each write gets its own temporary file, so overlapping writes can never interleave in one. */
+export const writeFileAtomically = (
+  fileSystem: FileSystem.FileSystem,
+  filePath: string,
+  text: string,
+) =>
+  Effect.suspend(() => {
+    temporaryFileSequence += 1;
+    const temporary = `${filePath}.${process.pid}-${temporaryFileSequence}.tmp`;
+    return fileSystem.writeFileString(temporary, text).pipe(
+      Effect.andThen(fileSystem.rename(temporary, filePath)),
+      Effect.tapError(() => fileSystem.remove(temporary, { force: true }).pipe(Effect.ignore)),
+    );
+  });
+
+/**
+ * Called when an update finishes downloading, so the next launch has notes without the network.
+ * Callers fork it: the install flow waits on the downloaded state, never on this file.
+ */
 export const rememberDownloadedVibeBossReleaseNotes = (input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
@@ -218,7 +231,9 @@ export const rememberDownloadedVibeBossReleaseNotes = (input: {
             text,
           ),
         ),
-        Effect.ignore,
+        Effect.catch((error) =>
+          Effect.logWarning("Could not cache the downloaded release notes.", error),
+        ),
       );
 
 const fetchGitHub = <A, E>(url: string, decode: (raw: unknown) => Effect.Effect<A, E>) =>
@@ -281,7 +296,9 @@ export const installVibeBossWhatsNew = Effect.fn("desktop.vibeboss.installWhatsN
     writeSeen: (version) =>
       encodeSeenRecord({ lastSeenVersion: version }).pipe(
         Effect.flatMap((text) => writeFileAtomically(fileSystem, seenPath, text)),
-        Effect.ignore,
+        Effect.catch((error) =>
+          Effect.logWarning("Could not record the last release notes seen.", error),
+        ),
       ),
   });
 

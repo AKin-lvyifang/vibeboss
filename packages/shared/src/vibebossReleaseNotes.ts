@@ -61,17 +61,22 @@ const plainHeading = (text: string) => text.replace(/\*\*/g, "").trim();
 const stripVersion = (title: string) => title.replace(VERSION_PREFIX, "").trim();
 
 function tidyItem(item: string): string {
-  return (
-    item
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-      .replace(/\s+/g, " ")
-      // Chinese needs no space after full-width punctuation, even across a bold boundary (`。** 设置`).
-      .replace(/([\u3000-\u303f\uff01-\uff0f\uff1a-\uff20])(\*\*)? /g, "$1$2")
-      .trim()
-  );
+  return item
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function sectionItems(lines: ReadonlyArray<string>, itemsHeading: RegExp): string[] {
+// Chinese needs no space after full-width punctuation, even across a bold boundary (`。** 设置`).
+// English keeps its spacing: `Added 「程小帮」 support.` stays as written.
+const dropSpaceAfterChinesePunctuation = (item: string) =>
+  item.replace(/([\u3000-\u303f\uff01-\uff0f\uff1a-\uff20])(\*\*)? /g, "$1$2");
+
+function sectionItems(
+  lines: ReadonlyArray<string>,
+  itemsHeading: RegExp,
+  tidy: (item: string) => string = tidyItem,
+): string[] {
   const items: string[] = [];
   let inside = false;
   for (const line of lines) {
@@ -89,7 +94,7 @@ function sectionItems(lines: ReadonlyArray<string>, itemsHeading: RegExp): strin
       items[items.length - 1] += ` ${line}`;
     }
   }
-  return items.map(tidyItem).filter((item) => item !== "");
+  return items.map(tidy).filter((item) => item !== "");
 }
 
 /** Splits a VibeBoss release body by language. Returns null when it is not in that format. */
@@ -127,7 +132,9 @@ export function parseVibeBossReleaseNotes(
 
   const result: { zh?: VibeBossReleaseNoteSection; en?: VibeBossReleaseNoteSection } = {};
   if (parts.zh) {
-    const items = sectionItems(parts.zh, ZH_ITEMS_HEADING);
+    const items = sectionItems(parts.zh, ZH_ITEMS_HEADING, (item) =>
+      dropSpaceAfterChinesePunctuation(tidyItem(item)),
+    );
     if (items.length > 0) result.zh = { title: zhTitle, items };
   }
   if (parts.en) {
