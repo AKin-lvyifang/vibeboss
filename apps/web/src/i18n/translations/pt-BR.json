@@ -6862,8 +6862,6 @@
   "8d2f1c8737f1706f": "Inicie o backend do WSL correspondente e escolha a pasta novamente.",
   "8d74df14454ea6d5": "Escolha uma pasta no ambiente em que o repositório foi clonado.",
   "19c0dd65fb15f5dc": "Criando",
-  "50438f6f8c6a1bfd": "Criar",
-  "034129c5fe38c1ab": ["Criar (", ["shortcut"], ")"],
   "b3c32a92bdd14224": [["action"], " (Enter)"],
   "3d7f0127e2fee356": "Salvando…",
   "3de978c3bdd21ee5": "Clonando",
@@ -24539,5 +24537,10 @@
   "5343a6d5a58c9fee": "Abre primeiro os subagentes ativos e os pull requests vinculados. Caso contrário, abre Alterações para edições em pelo menos 3 arquivos ou 50 linhas.",
   "03f05e395eb0ecad": "proativo abrir automaticamente subagentes agentes diff pull request pr painel direito agente conclusão",
   "b08de7c5c056fd19": "Atualize o servidor do VibeBoss deste ambiente para navegar pelos pull requests.",
-  "819ff639dcfb9d69": "Atualize o servidor do VibeBoss deste ambiente para navegar pelas issues."
+  "819ff639dcfb9d69": "Atualize o servidor do VibeBoss deste ambiente para navegar pelas issues.",
+  "1810e0c9b8cd6880": "Agente de programação no terminal da TRAE",
+  "db0c3657f698e3f4": "Agente da Tencent para escritório e código",
+  "47d6ff1f1ce9259b": "Criar projeto",
+  "e0c59823c4c86a97": "Abrir",
+  "06c2cd92e15a8979": ["Criar projeto (", ["shortcut"], ")"]
 }

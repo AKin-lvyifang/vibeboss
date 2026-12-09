@@ -10,8 +10,7 @@ import { T, useGT } from "gt-react";
 
 import { sourceControlIcon } from "~/sourceControlPresentation";
 import { ITEM_ICON_CLASS } from "./CommandPalette.logic";
-import { Button } from "./ui/button";
-import { Kbd, KbdGroup } from "./ui/kbd";
+import { CommandFooterSubmit } from "./ui/command";
 import { PickerRowContent } from "./ui/picker-row-content";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -33,7 +32,7 @@ export function sourceControlHostIcon(
   return <Icon className={className} />;
 }
 
-/** The input's trailing submit button for the add-project, clone, and new-project flows. */
+/** The footer's primary button for the add-project, clone, and new-project flows. */
 export function CommandPaletteSubmitButton(props: {
   readonly id: string;
   readonly label: ReactNode;
@@ -46,11 +45,9 @@ export function CommandPaletteSubmitButton(props: {
   return (
     <SharedTooltipTrigger
       render={
-        <Button
+        <CommandFooterSubmit
           id={props.id}
-          variant="outline"
-          size="xs"
-          className="absolute inset-e-2.5 top-1/2 -translate-y-1/2"
+          shortcutLabel={props.shortcutLabel}
           aria-label={props.ariaLabel}
           disabled={props.disabled}
           onMouseDown={(event) => {
@@ -61,10 +58,7 @@ export function CommandPaletteSubmitButton(props: {
       }
       label={props.tooltip}
     >
-      <span>{props.label}</span>
-      <KbdGroup className="pointer-events-none -me-0.5">
-        <Kbd>{props.shortcutLabel}</Kbd>
-      </KbdGroup>
+      {props.label}
     </SharedTooltipTrigger>
   );
 }

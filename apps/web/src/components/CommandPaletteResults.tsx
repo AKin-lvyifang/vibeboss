@@ -116,6 +116,8 @@ function commandPaletteRowsAreEqual(previous: CommandPaletteRow, next: CommandPa
 interface CommandPaletteVirtualizedResultsProps extends Omit<CommandPaletteResultsProps, "groups"> {
   rows: ReadonlyArray<CommandPaletteRow>;
   listRef: RefObject<LegendListRef | null>;
+  /** Hover only tints rows; the highlight follows the keyboard. */
+  hoverTint?: boolean;
 }
 
 /** Pass flat items with virtualized to Command, scroll highlights via listRef, and handle Enter for
@@ -139,6 +141,7 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
   const rowInputs = {
     highlightedItemValue: props.highlightedItemValue,
     keybindings: props.keybindings,
+    hoverTint: props.hoverTint,
   };
 
   if (props.rows.length === 0) {
@@ -168,6 +171,7 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
               item={row.item}
               keybindings={props.keybindings}
               isActive={props.highlightedItemValue === row.item.value}
+              hoverTint={props.hoverTint ?? false}
               onExecuteItem={onExecuteItem}
             />
           )
@@ -262,6 +266,7 @@ function CommandPaletteResultRow(props: {
   index?: number;
   item: CommandPaletteActionItem | CommandPaletteSubmenuItem;
   isActive: boolean;
+  hoverTint?: boolean;
   keybindings: ResolvedKeybindingsConfig;
   onExecuteItem: (item: CommandPaletteActionItem | CommandPaletteSubmenuItem) => void;
 }) {
@@ -274,6 +279,7 @@ function CommandPaletteResultRow(props: {
       {...(props.index === undefined ? {} : { index: props.index })}
       value={props.item.value}
       active={props.isActive}
+      hoverTint={props.hoverTint ?? false}
       {...(props.item.kind === "action" && props.item.checked !== undefined
         ? { "aria-checked": props.item.checked }
         : {})}

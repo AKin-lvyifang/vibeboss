@@ -6903,8 +6903,6 @@
   "8d2f1c8737f1706f": "Démarrez le backend WSL correspondant, puis choisissez à nouveau le dossier.",
   "8d74df14454ea6d5": "Choisissez un dossier dans l’environnement où le dépôt est cloné.",
   "19c0dd65fb15f5dc": "Création",
-  "50438f6f8c6a1bfd": "Créer",
-  "034129c5fe38c1ab": ["Créer (", ["shortcut"], ")"],
   "b3c32a92bdd14224": [["action"], " (Enter)"],
   "3d7f0127e2fee356": "Enregistrement…",
   "3de978c3bdd21ee5": "Clonage",
@@ -24634,5 +24632,10 @@
   "5343a6d5a58c9fee": "Ouvre d’abord les sous-agents actifs et les pull requests associées. Sinon, ouvre Modifications pour des changements touchant au moins 3 fichiers ou 50 lignes.",
   "03f05e395eb0ecad": "proactif ouvrir automatiquement sous-agents agents diff pull request pr panneau de droite agent fin",
   "b08de7c5c056fd19": "Mettez à jour le serveur VibeBoss de cet environnement pour parcourir les pull requests.",
-  "819ff639dcfb9d69": "Mettez à jour le serveur VibeBoss de cet environnement pour parcourir les tickets."
+  "819ff639dcfb9d69": "Mettez à jour le serveur VibeBoss de cet environnement pour parcourir les tickets.",
+  "1810e0c9b8cd6880": "Agent de code en terminal de TRAE",
+  "db0c3657f698e3f4": "Agent de Tencent pour le bureau et le code",
+  "47d6ff1f1ce9259b": "Créer le projet",
+  "e0c59823c4c86a97": "Ouvrir",
+  "06c2cd92e15a8979": ["Créer le projet (", ["shortcut"], ")"]
 }

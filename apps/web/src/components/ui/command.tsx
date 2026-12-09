@@ -17,6 +17,7 @@ import {
 } from "~/components/ui/autocomplete";
 import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from "~/components/ui/dialog-styles";
 import { Button } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
 import { closeOpenPopups } from "~/components/ui/open-popups";
 import { usePortalContainer } from "./portal-container";
 
@@ -239,11 +240,14 @@ function CommandCollection({ ...props }: React.ComponentProps<typeof Autocomplet
 }
 
 // Pass active to override primitive hover/keyboard highlights when the palette tracks its own row.
+// hoverTint gives a pointer-hovered row a fainter tint than the active row, for lists whose
+// hover does not move the highlight.
 function CommandItem({
   className,
   active,
+  hoverTint,
   ...props
-}: React.ComponentProps<typeof AutocompleteItem> & { active?: boolean }) {
+}: React.ComponentProps<typeof AutocompleteItem> & { active?: boolean; hoverTint?: boolean }) {
   return (
     <AutocompleteItem
       className={cn(
@@ -251,6 +255,8 @@ function CommandItem({
         active !== undefined &&
           "cursor-pointer hover:bg-transparent hover:text-inherit data-highlighted:bg-transparent data-highlighted:text-inherit data-selected:bg-transparent data-selected:text-inherit [&[data-highlighted][data-selected]]:bg-transparent [&[data-highlighted][data-selected]]:text-inherit",
         active && "bg-accent! text-accent-foreground!",
+        hoverTint && "hover:bg-accent/50",
+        hoverTint && active && "font-medium",
         className,
       )}
       data-active={active || undefined}
@@ -300,6 +306,31 @@ function CommandFooterAction({
   );
 }
 
+/** The footer's primary action, with the key that triggers it. */
+function CommandFooterSubmit({
+  className,
+  children,
+  shortcutLabel,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "size" | "variant"> & {
+  readonly shortcutLabel: string;
+}) {
+  return (
+    <Button
+      {...props}
+      variant="default"
+      size="sm"
+      className={cn(
+        "shrink-0 pe-1 disabled:opacity-40 [&_[data-slot=kbd]]:bg-primary-foreground/20! [&_[data-slot=kbd]]:text-primary-foreground!",
+        className,
+      )}
+    >
+      {children}
+      <Kbd>{shortcutLabel}</Kbd>
+    </Button>
+  );
+}
+
 export {
   Command,
   CommandCollection,
@@ -308,6 +339,7 @@ export {
   CommandDialogTrigger,
   CommandFooter,
   CommandFooterAction,
+  CommandFooterSubmit,
   CommandGroup,
   CommandGroupLabel,
   CommandInput,

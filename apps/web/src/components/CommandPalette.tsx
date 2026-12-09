@@ -213,7 +213,6 @@ import {
 import {
   resolveCommandPaletteProject,
   ADDON_ICON_CLASS,
-  browseInputEndPaddingClass,
   buildBrowseGroups,
   buildRootGroups,
   buildLinkedThreadActionItems,
@@ -2923,6 +2922,9 @@ function OpenCommandPaletteDialog(props: {
   const resultRows = buildCommandPaletteRows(displayedGroups);
   const autoHighlightsFirstRow =
     !isBrowsing && !isRemoteProjectCloneFlow && newProjectFlow === null;
+  // These pages open where the pointer already is, so a hovered row must not take Enter from the
+  // footer's primary action; only the keyboard highlights a row.
+  const hasFooterSubmit = !autoHighlightsFirstRow;
 
   const inputPlaceholder =
     workspaceFolder !== null
@@ -2956,7 +2958,6 @@ function OpenCommandPaletteDialog(props: {
     !isBrowsePending &&
     browseAccessError === null &&
     query.trim().length > 0 &&
-    !hasHighlightedBrowseItem &&
     (hasTrailingPathSeparator(query) ? !browseResult : exactBrowseEntry === null);
   const useMetaForMod = isMacPlatform(navigator.platform);
   const submitModifierLabel = useMetaForMod ? "\u2318" : "Ctrl";
@@ -3399,14 +3400,14 @@ function OpenCommandPaletteDialog(props: {
         : workspaceFolder !== null
           ? gt`This connection cannot change threads.`
           : gt`This connection cannot add projects.`;
-  const inputAccessory =
+  const footerSubmit =
     newProjectFlow !== null ? (
       <CommandPaletteSubmitButton
         id={submitButtonId}
-        label={isCreatingNewProject ? gt`Creating` : gt`Create`}
+        label={isCreatingNewProject ? gt`Creating` : gt`Create project`}
         shortcutLabel={createShortcutLabel}
-        ariaLabel={gt`Create (${{ shortcut: createShortcutLabel }})`}
-        tooltip={gt`Create (${{ shortcut: createShortcutLabel }})`}
+        ariaLabel={gt`Create project (${{ shortcut: createShortcutLabel }})`}
+        tooltip={gt`Create project (${{ shortcut: createShortcutLabel }})`}
         disabled={!canSubmitNewProject}
         onSubmit={() => {
           void submitNewProject();
@@ -3460,15 +3461,15 @@ function OpenCommandPaletteDialog(props: {
   const footerActionLabel =
     newProjectFlow !== null
       ? highlightedItemValue === null
-        ? gt`Create`
+        ? undefined
         : highlightedItemValue === newProjectPublishToggleValue
           ? gt`Toggle`
           : gt`Select`
-      : addProjectCloneFlow?.step === "repository"
-        ? (remoteProjectButtonLabel ?? gt`Continue`)
-        : !canSubmitBrowsePath || hasHighlightedBrowseItem
-          ? gt`Select`
-          : undefined;
+      : hasHighlightedBrowseItem
+        ? highlightedItemValue === "browse:up"
+          ? gt`Parent folder`
+          : gt({ context: "verb, opens the highlighted folder" })`Open`
+        : undefined;
 
   const footerTrailing = canOpenProjectFromFileManager ? (
     <CommandFooterAction
@@ -3492,23 +3493,13 @@ function OpenCommandPaletteDialog(props: {
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
       aria-label={gt`Command palette`}
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
+      highlightItemOnHover={!hasFooterSubmit}
       footerActionLabel={footerActionLabel}
+      footerSubmit={footerSubmit}
       footerTrailing={footerTrailing}
-      inputAccessory={inputAccessory}
       inputProps={{
-        className:
-          hasHighlightedNewProjectItem || workspaceFolder !== null
-            ? "*:data-[slot=autocomplete-input]:pe-38!"
-            : addProjectCloneFlow?.step === "repository" || newProjectFlow !== null
-              ? "*:data-[slot=autocomplete-input]:pe-32!"
-              : isBrowsing
-                ? browseInputEndPaddingClass({
-                    willCreateProjectPath,
-                    hasHighlightedBrowseItem,
-                  })
-                : undefined,
         placeholder: inputPlaceholder,
-        "aria-describedby": inputAccessory ? submitButtonId : undefined,
+        "aria-describedby": footerSubmit ? submitButtonId : undefined,
         ...(isSubmenu
           ? {
               startAddon: (
@@ -3552,7 +3543,8 @@ function OpenCommandPaletteDialog(props: {
       }}
       onValueChange={(nextQuery, { event }) => handleQueryChange(nextQuery, event.target)}
       pendingSelectionRef={remountSelectionRef}
-      showBackHint={isSubmenu}
+      // Two footer buttons leave no room for it; the input's back arrow does the same.
+      showBackHint={isSubmenu && !(footerSubmit && canOpenProjectFromFileManager)}
       value={query}
     >
       {newProjectPathPreview !== null ? (
@@ -3591,6 +3583,7 @@ function OpenCommandPaletteDialog(props: {
           rows={resultRows.rows}
           listRef={resultListRef}
           highlightedItemValue={highlightedItemValue}
+          hoverTint={hasFooterSubmit}
           isActionsOnly={isActionsOnly}
           keybindings={keybindings}
           onExecuteItem={executeItem}
@@ -3605,7 +3598,7 @@ function OpenCommandPaletteDialog(props: {
               ? { emptyStateMessage: gt`Choose a destination path and press Enter to clone.` }
               : relativePathNeedsActiveProject
                 ? { emptyStateMessage: gt`Relative paths require an active project.` }
-                : willCreateProjectPath
+                : willCreateProjectPath && !hasHighlightedBrowseItem
                   ? {
                       emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
                     }
