@@ -19,8 +19,14 @@ import {
 import {
   deriveProactiveSubagentsKey,
   reconcileProjectedSubagent,
+  resolvePanelSubagentStopTarget,
+  resolvePanelWorkflowRows,
 } from "./chat/threadSubagentsPanel.logic";
-import { NodeId } from "@t3tools/contracts";
+import { NodeId, type OrchestrationV2Subagent } from "@t3tools/contracts";
+import {
+  deriveWorkflowGroups,
+  projectedSubagentsToRuntime,
+} from "@t3tools/client-runtime/state/subagentRuntime";
 import * as DateTime from "effect/DateTime";
 import { resolveThreadErrorBanner } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
@@ -1039,6 +1045,61 @@ describe("resolveProactiveSubagentsOfferRevision", () => {
       }),
     ).toBe(2);
   });
+});
+
+it("keeps subagents visible without workflow phases or a workflow stop when workflows are off", () => {
+  const driver = ProviderDriverKind.make("claudeAgent");
+  const agent: OrchestrationV2Subagent = {
+    id: NodeId.make("coordinator"),
+    threadId,
+    parentNodeId: NodeId.make("root"),
+    runId: RunId.make("run-1"),
+    origin: "provider_native",
+    createdBy: "agent",
+    driver,
+    providerInstanceId: ProviderInstanceId.make("claude"),
+    providerThreadId: null,
+    childThreadId: null,
+    nativeTaskRef: { driver, nativeId: "task-1", strength: "strong" },
+    prompt: "Review",
+    title: null,
+    model: null,
+    status: "running",
+    result: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: DateTime.makeUnsafe(now),
+    workflow: {
+      phases: [{ index: 0, title: "Checks" }],
+      agents: [
+        { index: 0, phaseIndex: 0, label: "Auditor", state: "running" },
+        { index: 1, label: "Writer", state: "queued" },
+      ],
+    },
+  };
+  const group = deriveWorkflowGroups(projectedSubagentsToRuntime([agent]))[0]!;
+  const off = resolvePanelWorkflowRows(group, false);
+  expect(off.group).toBeNull();
+  expect(off.ungroupedMembers.map((member) => member.title)).toEqual(["Auditor", "Writer"]);
+  expect(resolvePanelWorkflowRows(group, true).group).toBe(group);
+  const target = {
+    childThreadId: null,
+    childThread: null,
+    active: true,
+    canOperate: true,
+    canOperateWorkflow: true,
+  };
+  expect(
+    resolvePanelSubagentStopTarget({ ...target, subagent: agent, workflowsEnabled: false }),
+  ).toBeNull();
+  expect(
+    resolvePanelSubagentStopTarget({ ...target, subagent: agent, workflowsEnabled: true })?.kind,
+  ).toBe("workflow");
+  const { workflow: _workflow, ...ordinaryAgent } = agent;
+  expect(
+    resolvePanelSubagentStopTarget({ ...target, subagent: ordinaryAgent, workflowsEnabled: false })
+      ?.kind,
+  ).toBe("subagent");
 });
 
 describe("deriveProactiveSubagentsKey", () => {

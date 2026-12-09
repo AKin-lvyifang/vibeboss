@@ -52,6 +52,7 @@ const mobileCopyFiles = [
   "apps/mobile/src/state/use-thread-composer-state.ts",
 ];
 const webCopyFiles = [
+  "apps/web/vite/desktopFrontend.ts",
   "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
   "apps/web/src/components/cloud/HostRequests.tsx",
   "apps/web/src/components/onboarding/WelcomePage.tsx",

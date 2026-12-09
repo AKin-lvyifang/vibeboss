@@ -2309,6 +2309,19 @@ it.effect.each([
         );
 
         // The first run's provider never confirms the stop; the follow-up's turn ends normally.
+        // The provider pump and the outbox worker run independently. Start the idle window
+        // after this follow-up's completion has reached its projection.
+        const completed = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === followUp.runId &&
+              event.payload.status === "completed",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped({ startImmediately: true }),
+        );
         yield* Queue.offer(eventQueues.get(providerSessionId)!, {
           type: "turn.terminal",
           driver,
@@ -2320,6 +2333,7 @@ it.effect.each([
           threadDisposition: "reusable",
         });
         yield* worker.drain();
+        yield* Fiber.join(completed);
         yield* TestClock.adjust("31 minutes");
         assert.equal(
           (yield* orchestrator.getThreadProjection(threadId)).runs[1]?.status,

@@ -36,7 +36,11 @@ import {
   type ThreadSurface,
   useRightPanelStore,
 } from "../../rightPanelStore";
-import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
+import {
+  useQuietThreadProjection,
+  useQuietThreadShell,
+  useServerConfigs,
+} from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScope } from "../../state/session";
@@ -190,6 +194,8 @@ export default function SideThreadPane(props: {
   const kind = sideThreadKindOf(threadMeta) ?? "subagent";
   const isSideChat = kind === "side-chat";
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
+  const workflowsEnabled =
+    useServerConfigs().get(parentRef.environmentId)?.settings.workflowsEnabled === true;
   const canOperateWorkflow = useAtomValue(
     orchestrationEnvironment.stopWorkflow.permissionAtom(parentRef.environmentId),
   );
@@ -283,6 +289,7 @@ export default function SideThreadPane(props: {
         active: subagentRunning,
         canOperate,
         canOperateWorkflow,
+        workflowsEnabled,
       });
 
   const stopSubagent = async () => {

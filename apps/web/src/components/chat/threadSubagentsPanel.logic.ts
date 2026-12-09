@@ -1,5 +1,8 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
-import type { RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
+import type {
+  RuntimeSubagent,
+  SubagentWorkflowGroup,
+} from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   isSubagentShellActive,
   resolveOverviewSubagentStopTarget,
@@ -86,6 +89,17 @@ export function reconcileProjectedSubagent<
   };
 }
 
+export function resolvePanelWorkflowRows(
+  group: SubagentWorkflowGroup | null,
+  workflowsEnabled: boolean,
+) {
+  if (group === null || workflowsEnabled) return { group, ungroupedMembers: [] };
+  return {
+    group: null,
+    ungroupedMembers: [...group.phases.flatMap((phase) => phase.members), ...group.unphasedMembers],
+  };
+}
+
 export function resolvePanelSubagentStopTarget(input: {
   readonly subagent: OrchestrationV2Subagent | null | undefined;
   readonly childThreadId: ThreadId | null;
@@ -93,6 +107,7 @@ export function resolvePanelSubagentStopTarget(input: {
   readonly active: boolean;
   readonly canOperate: boolean;
   readonly canOperateWorkflow: boolean;
+  readonly workflowsEnabled: boolean;
 }): PanelSubagentStopTarget | null {
   const target = resolveOverviewSubagentStopTarget({
     subagent: input.subagent ?? null,
@@ -101,7 +116,13 @@ export function resolvePanelSubagentStopTarget(input: {
     active: input.active,
   });
   if (target === null) return null;
-  return (target.kind === "workflow" ? input.canOperateWorkflow : input.canOperate) ? target : null;
+  return (
+    target.kind === "workflow"
+      ? input.workflowsEnabled && input.canOperateWorkflow
+      : input.canOperate
+  )
+    ? target
+    : null;
 }
 
 /** Whether any direct, nested, remote, or directly prompted child subagent is actively running. */

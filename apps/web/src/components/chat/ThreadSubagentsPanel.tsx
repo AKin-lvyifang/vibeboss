@@ -83,6 +83,7 @@ import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadR
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 import {
   resolvePanelSubagentStopTarget,
+  resolvePanelWorkflowRows,
   toSubagentElapsedInput,
   type PanelSubagentStopTarget,
 } from "./threadSubagentsPanel.logic";
@@ -112,6 +113,7 @@ interface PanelCtxValue {
   readonly stoppingId: string | null;
   readonly canOperate: boolean;
   readonly canOperateWorkflow: boolean;
+  readonly workflowsEnabled: boolean;
   readonly openInPanel: (threadId: ThreadId) => void;
   readonly openInMain: (threadId: ThreadId) => void;
   readonly stopTarget: (stopKey: string, target: PanelSubagentStopTarget) => void;
@@ -444,7 +446,11 @@ function SubagentRowItem(props: {
   const m = useMessages();
   const trigger = useSideThreadTrigger();
   const { row } = props;
-  const { subagent, rawSubagent, childShell, childThreadId, workflowGroup, status, active } = row;
+  const { subagent, rawSubagent, childShell, childThreadId, status, active } = row;
+  const { group: workflowGroup, ungroupedMembers } = resolvePanelWorkflowRows(
+    row.workflowGroup,
+    ctx.workflowsEnabled,
+  );
   const depth = props.depthOverride ?? row.depth;
   const [workflowExpanded, setWorkflowExpanded] = useState(
     workflowGroup !== null && row.subtreeActive,
@@ -511,6 +517,7 @@ function SubagentRowItem(props: {
     active,
     canOperate: ctx.canOperate,
     canOperateWorkflow: ctx.canOperateWorkflow,
+    workflowsEnabled: ctx.workflowsEnabled,
   });
   const stopKey =
     stopTarget?.kind === "workflow"
@@ -777,6 +784,7 @@ function SubagentRowItem(props: {
         }
       />
 
+      {ungroupedMembers.length > 0 ? renderWorkflowMembers(ungroupedMembers) : null}
       {workflowGroup !== null && workflowExpanded && providerInstanceId ? (
         <div className="flex flex-col">
           {phases.map((phase) => {
@@ -820,11 +828,23 @@ function SubagentRowItem(props: {
 
 export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const configs = useServerConfigs();
-  if (configs.get(threadRef.environmentId) === undefined) return null;
-  return <EnabledThreadSubagentsPanel threadRef={threadRef} />;
+  const config = configs.get(threadRef.environmentId);
+  if (config === undefined) return null;
+  return (
+    <EnabledThreadSubagentsPanel
+      threadRef={threadRef}
+      workflowsEnabled={config.settings.workflowsEnabled === true}
+    />
+  );
 }
 
-function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+function EnabledThreadSubagentsPanel({
+  threadRef,
+  workflowsEnabled,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly workflowsEnabled: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
@@ -943,6 +963,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           stoppingId,
           canOperate,
           canOperateWorkflow,
+          workflowsEnabled,
           openInPanel: (targetThreadId) => {
             useRightPanelStore.getState().openThread(threadRef, targetThreadId);
             focusOpenedPanelThread(threadRef, targetThreadId);
