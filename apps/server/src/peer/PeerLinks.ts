@@ -276,7 +276,13 @@ const make = Effect.gen(function* () {
 
   const clientFor = (origin: string) =>
     HttpApiClient.make(PeerHttpApi, { baseUrl: origin }).pipe(
-      Effect.provideService(HttpClient.HttpClient, peerHttpClient),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.transformResponse(
+          peerHttpClient,
+          Effect.provideService(PeerHttpClient.PinnedOrigin, new URL(origin).origin),
+        ),
+      ),
     );
 
   /** The environment answering at `origin`, or why nothing there answers as VibeBoss. */

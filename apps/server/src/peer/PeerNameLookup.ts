@@ -8,6 +8,7 @@ import * as NodeURL from "node:url";
 import * as Context from "effect/Context";
 import type * as Undici from "undici";
 
+import { fetchWithDispatcher } from "../vibeboss/UndiciFetch.ts";
 import { makePeerDispatcher } from "../vibeboss/PeerEgress.ts";
 import { loadUndici, makeHttp1Dispatcher } from "../outboundHttp.ts";
 import type { PeerNameLookupReply, PeerNameLookupRequest } from "./peerNameLookupWorker.ts";
@@ -233,10 +234,5 @@ export const makeFetch = (
     lookup,
     proxy ? makeHttp1Dispatcher(undici, { connect: { lookup } }, proxy) : undefined,
   );
-  const fetch = ((input, init) =>
-    undici.fetch(
-      input as Undici.RequestInfo,
-      { ...init, dispatcher } as Undici.RequestInit,
-    )) as typeof globalThis.fetch;
-  return { fetch, close };
+  return { fetch: fetchWithDispatcher(dispatcher), close };
 };

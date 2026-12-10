@@ -5,7 +5,8 @@ import {
   type EgressRoute,
 } from "@t3tools/shared/VibeBossEgress";
 // Check each provider through the route used by its process before sending a model request.
-import * as NodeModule from "node:module";
+import { loadUndici } from "../outboundHttp.ts";
+import { fetchWithDispatcher } from "./UndiciFetch.ts";
 
 import {
   CLAUDE_EGRESS_BLOCKED_PREFIX,
@@ -36,8 +37,6 @@ import {
 } from "./EgressRoute.ts";
 
 export { type Fetcher, parseTrace, type TraceProbe } from "./EgressRoute.ts";
-
-const requireUndici = NodeModule.createRequire(import.meta.url);
 
 /** Claude does not serve mainland China, Hong Kong or Macau. */
 const UNSUPPORTED_REGIONS: ReadonlySet<string> = new Set(["CN", "HK", "MO"]);
@@ -145,7 +144,7 @@ const viaAgents = new Map<string, Undici.Dispatcher>();
 const viaAgent = (via: string): Undici.Dispatcher => {
   const existing = viaAgents.get(via);
   if (existing) return existing;
-  const undici = requireUndici("undici") as typeof Undici;
+  const undici = loadUndici();
   const agent =
     via === "direct"
       ? new undici.Agent({ allowH2: false })
@@ -171,11 +170,9 @@ const httpFetcher: Fetcher = Effect.fn("VibeBossClaudeEgress.fetch")(
       Effect.timeout(timeout),
       Effect.mapError(errorText),
       // A redirect is an answer too; following one could leave the egress being judged.
-      Effect.provideService(
-        FetchHttpClient.RequestInit,
-        via === undefined
-          ? { redirect: "manual" }
-          : ({ redirect: "manual", dispatcher: viaAgent(via) } as unknown as RequestInit),
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      Effect.updateService(FetchHttpClient.Fetch, (fetch) =>
+        via === undefined ? fetch : fetchWithDispatcher(viaAgent(via)),
       ),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(FetchHttpClient.layer),

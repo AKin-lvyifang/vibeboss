@@ -127,11 +127,27 @@ it.live("reads private history directly and public history through the configure
   Effect.scoped(
     Effect.gen(function* () {
       const calls: string[] = [];
+      const credentials: (string | undefined)[] = [];
+      let privateUrl: string;
+      const publicUrl = "http://public-peer.invalid";
+      let hops = 0;
       const listener = (label: string) =>
         Effect.acquireRelease(
           Effect.promise(async () => {
             const server = NodeHttp.createServer((req, res) => {
               calls.push(label + " " + req.url);
+              credentials.push(req.headers.authorization);
+              const path = new URL(req.url!, "http://fixture.invalid").pathname;
+              if (hops > 0) {
+                hops--;
+                const location = path.includes("/history")
+                  ? "/relative"
+                  : label === "peer"
+                    ? publicUrl + "/public"
+                    : privateUrl + "/private";
+                res.writeHead(307, { location }).end();
+                return;
+              }
               res.setHeader("content-type", "application/json");
               res.end(
                 JSON.stringify({
@@ -158,8 +174,7 @@ it.live("reads private history directly and public history through the configure
         httpsProxy: proxyUrl,
         noProxy: "localhost,127.0.0.1,::1",
       });
-      const privateUrl = "http://[::ffff:7f00:1]:" + peer.port;
-      const publicUrl = "http://public-peer.invalid";
+      privateUrl = "http://[::ffff:7f00:1]:" + peer.port;
       const link = {
         environmentId: box.environmentId,
         label: box.label,
@@ -197,6 +212,28 @@ it.live("reads private history directly and public history through the configure
         expect.stringContaining("peer " + PEER_LINK_THREAD_HISTORY_ROUTE + "?"),
         expect.stringContaining("proxy " + publicUrl + PEER_LINK_THREAD_HISTORY_ROUTE + "?"),
       ]);
+      url = privateUrl;
+      const history = () => relay.historyPage({ ...input, cursor: "cursor-1" });
+      hops = 5;
+      expect((yield* history()).nextCursor).toBe("peer");
+      expect(calls.slice(-5)).toEqual([
+        "peer /relative",
+        "proxy " + publicUrl + "/public",
+        "peer /private",
+        "proxy " + publicUrl + "/public",
+        "peer /private",
+      ]);
+      expect(credentials.slice(-5)).toEqual([
+        "Bearer fixture",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      const before = calls.length;
+      hops = 6;
+      expect((yield* history().pipe(Effect.flip)).reason).toBe("unreachable");
+      expect(calls.length - before).toBe(6);
     }),
   ),
 );
