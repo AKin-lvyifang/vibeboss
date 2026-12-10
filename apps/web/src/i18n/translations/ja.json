@@ -20486,6 +20486,7 @@
   "afb75e93e3d0dd2a": "Applies to VibeBoss requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
   "6d694402cab46648": "Reset network egress to default",
   "1f8dacce2da29237": "Proxy address",
+  "bbcc94ad5e0147e7": "Enter a valid proxy address. Your current connection is still in use.",
   "dcd5411efc52c1d6": "キーワードで照合",
   "d9381d22147f78fa": "Not set up yet.",
   "c8c488785e75eba7": "Timed out.",

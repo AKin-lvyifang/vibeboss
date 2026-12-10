@@ -3,6 +3,7 @@ import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { TestClock } from "effect/testing";
+import { prepareRoute } from "./NetworkEgress.ts";
 import { describe } from "vite-plus/test";
 
 import {
@@ -84,6 +85,43 @@ describe("judgeClaudeEgress", () => {
 });
 
 describe("makeClaudeEgressGuard", () => {
+  it.effect("judges the actual Codex origin and blocks opaque Google routes before probing", () =>
+    Effect.gen(function* () {
+      const visited: string[] = [];
+      const guard = makeClaudeEgressGuard((url) => {
+        visited.push(url);
+        return Effect.succeed({
+          status: 200,
+          text: trace(url.includes("custom.invalid") ? "CN" : "DE"),
+        });
+      });
+      yield* guard.configure(
+        settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+      );
+      for (const proxy of [
+        "http://127.0.0.2:8118",
+        "http://[::ffff:127.0.0.2]:8118",
+        "http://localhost.:8118",
+      ]) {
+        const { route } = yield* Effect.promise(() =>
+          prepareRoute({ source: "custom", http: proxy, https: proxy, pac: null }, proxy),
+        );
+        expect(
+          yield* Effect.isFailure(
+            guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", route),
+          ),
+        ).toBe(true);
+        expect(
+          yield* Effect.isFailure(guard.ensureService("openai", "https://custom.invalid", route)),
+        ).toBe(true);
+      }
+      yield* guard.ensureService("openai", "https://permitted.invalid");
+      expect(visited).toEqual([
+        ...Array(3).fill("https://custom.invalid/cdn-cgi/trace"),
+        "https://permitted.invalid/cdn-cgi/trace",
+      ]);
+    }),
+  );
   it.effect("fails with the reason when the egress is in China", () =>
     Effect.gen(function* () {
       const { fetcher } = fakeClaude("CN");

@@ -325,6 +325,39 @@ describe("PAC listener on loopback", () => {
     }
   });
 
+  it("stops on a SOCKS5 refusal and only advances when the upstream cannot be reached", async () => {
+    let hits = 0;
+    const target = NodeHttp.createServer((_req, res) => {
+      hits++;
+      res.end("local");
+    });
+    const deny = NodeNet.createServer((socket) => {
+      socket.once("data", () => {
+        socket.write(Buffer.from([5, 0]));
+        socket.once("data", () => socket.end(Buffer.from([5, 2, 0, 1, 0, 0, 0, 0, 0, 0])));
+      });
+    });
+    const url = "http://127.0.0.1:" + (await listen(target));
+    const port = await listen(deny);
+    const pac = await startPacForwarder(
+      'function FindProxyForURL(){return "SOCKS5 127.0.0.1:' + port + '; DIRECT";}',
+    );
+    try {
+      expect(await request(pac.url, url)).toEqual({
+        status: 502,
+        text: "Upstream rejected CONNECT",
+      });
+      expect(hits).toBe(0);
+      await new Promise<void>((done) => deny.close(() => done()));
+      expect(await request(pac.url, url)).toEqual({ status: 200, text: "local" });
+      expect(hits).toBe(1);
+    } finally {
+      pac.release();
+      if (deny.listening) deny.close();
+      target.close();
+    }
+  });
+
   it("sends the destination hostname to a SOCKS5 upstream", async () => {
     let host = "";
     const remote = NodeNet.createServer((socket) => {

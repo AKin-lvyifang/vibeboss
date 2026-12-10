@@ -1,3 +1,4 @@
+import { checkedProxy } from "@t3tools/shared/VibeBossProxyAddress";
 import { currentEgress } from "@t3tools/shared/VibeBossEgress";
 import { applyEgressSettings } from "./vibeboss/EgressSettingsListener.ts";
 import {
@@ -1561,6 +1562,16 @@ const make = Effect.gen(function* () {
             providerInstanceId: vettedProviders.instanceId,
             providerLabel: vettedProviders.label,
             managedBy: managedPolicy?.organization,
+          });
+        }
+        if (
+          (patch.networkEgressMode !== undefined || patch.networkEgressProxyUrl !== undefined) &&
+          vettedProviders.settings.networkEgressMode === "proxy"
+        ) {
+          yield* Effect.try({
+            try: () => checkedProxy(vettedProviders.settings.networkEgressProxyUrl.trim()),
+            catch: (cause) =>
+              new ServerSettingsError({ settingsPath, operation: "apply-network-egress", cause }),
           });
         }
         // After vetting, which can keep stored variables a policy hides from clients.

@@ -9064,7 +9064,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ensureThread: (threadInput) =>
             rejectIfRetired.pipe(
               Effect.andThen(ensureInitialized),
-              Effect.andThen(checkCodexClientEgress(client, threadInput.runtimePolicy.cwd, egress)),
+              Effect.andThen(
+                checkCodexClientEgress(
+                  client,
+                  threadInput.runtimePolicy.cwd,
+                  egress,
+                  environment.OPENAI_BASE_URL,
+                ),
+              ),
               Effect.andThen(
                 Effect.all([
                   mcpSessions.read(threadInput.threadId),
@@ -9157,7 +9164,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               goalUpdatesHeld.add(nativeThreadId);
               const response = yield* ensureInitialized.pipe(
                 Effect.andThen(
-                  checkCodexClientEgress(client, threadInput.runtimePolicy?.cwd, egress),
+                  checkCodexClientEgress(
+                    client,
+                    threadInput.runtimePolicy?.cwd,
+                    egress,
+                    environment.OPENAI_BASE_URL,
+                  ),
                 ),
                 Effect.andThen(appThreadId == null ? resume : reportingResume(appThreadId, resume)),
                 withAppServerDeadline("thread/resume"),

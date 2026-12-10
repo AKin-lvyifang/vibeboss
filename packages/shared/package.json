@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./VibeBossProxyAddress": "./src/vibeboss/ProxyAddress.ts",
     "./VibeBossEgress": "./src/vibeboss/Egress.ts",
     "./imageGenerators": "./src/imageGenerators.ts",
     "./read-aloud": "./src/readAloud.ts",

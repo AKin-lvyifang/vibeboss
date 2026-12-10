@@ -99,14 +99,26 @@ const CodexCyberAccessConfig = Schema.Struct({
 const decodeCodexCyberAccessConfig = Schema.decodeUnknownOption(CodexCyberAccessConfig);
 
 // Null is Codex's auth-dependent OpenAI default; undefined is a route that cannot be read.
-export function codexRouteBaseUrl(config: unknown): string | null | undefined {
+export function codexRouteBaseUrl(
+  config: unknown,
+  environmentBaseUrl?: string,
+): string | null | undefined {
   const decoded = decodeCodexRoutingConfig(config);
   if (Option.isNone(decoded)) return undefined;
   const routing = decoded.value;
   const providerId = routing.model_provider ?? "openai";
-  if (providerId === "openai") return routing.openai_base_url || null;
+  if (providerId === "openai") {
+    const configured = routing.openai_base_url || null;
+    // config/read alone cannot establish which origin wins a conflicting CLI environment override.
+    if (
+      environmentBaseUrl?.trim() &&
+      (!configured || URL.parse(configured)?.origin !== URL.parse(environmentBaseUrl)?.origin)
+    )
+      return undefined;
+    return configured;
+  }
   const provider = routing.model_providers?.[providerId];
-  return provider ? (provider.base_url ?? null) : undefined;
+  return provider?.base_url || undefined;
 }
 
 function routesToNativeOpenai(config: unknown): boolean {

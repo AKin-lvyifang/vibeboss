@@ -1,4 +1,9 @@
-import { currentEgress, leaseEgress, type EgressRoute } from "@t3tools/shared/VibeBossEgress";
+import {
+  currentEgress,
+  leaseEgress,
+  loopbackBypass,
+  type EgressRoute,
+} from "@t3tools/shared/VibeBossEgress";
 // Check each provider through the route used by its process before sending a model request.
 import * as NodeModule from "node:module";
 
@@ -144,8 +149,10 @@ const viaAgent = (via: string): Undici.Dispatcher => {
   const agent =
     via === "direct"
       ? new undici.Agent({ allowH2: false })
-      : new undici.ProxyAgent({
-          uri: via,
+      : new undici.EnvHttpProxyAgent({
+          httpProxy: via,
+          httpsProxy: via,
+          noProxy: loopbackBypass,
           allowH2: false,
           clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
         });
@@ -209,18 +216,26 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     if (!current?.enabled) return;
     const key = [service, target, route?.version, current.key].join("\n");
     if ((passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis)) return;
+    const origin = URL.parse(target);
+    if (!origin || !["http:", "https:"].includes(origin.protocol))
+      return yield* new ClaudeEgressBlockedError({
+        detail: judgeClaudeEgress({
+          ...current,
+          service,
+          probe: { ok: false, error: "无法确认服务地址 / Unknown service address" },
+        }).message,
+      });
     const echo =
       service === "antigravity"
         ? "https://www.cloudflare.com/cdn-cgi/trace"
         : service === "openai"
-          ? target === "https://chatgpt.com"
-            ? "https://chatgpt.com/cdn-cgi/trace"
-            : "https://api.openai.com/cdn-cgi/trace"
+          ? origin.origin + "/cdn-cgi/trace"
           : ANTHROPIC_TRACE_URL;
-    const same = target && (new URL(echo).origin === target || route?.sameRoute(target, echo));
-    const via = route?.https ?? (route ? "direct" : undefined);
-    const pac =
-      !same && target && route?.pacScript ? makePacResolver(route.pacScript)(target) : null;
+    const same = new URL(echo).origin === origin.origin || route?.sameRoute(target, echo);
+    const via = route
+      ? ((origin.protocol === "http:" ? route.http : route.https) ?? "direct")
+      : undefined;
+    const pac = !same && route?.pacScript ? makePacResolver(route.pacScript)(target) : null;
     const echoVia = remotePacProxy(pac);
     const probe =
       (!same && !echoVia) || route?.error

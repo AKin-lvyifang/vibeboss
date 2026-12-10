@@ -4,6 +4,7 @@ import type * as NodeNet from "node:net";
 
 import { expect, it } from "@effect/vitest";
 
+import { loadUndici } from "../outboundHttp.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
 
 const LOOPBACK = [{ address: "127.0.0.1", family: 4 }];
@@ -180,5 +181,47 @@ it("leaves a name to the proxy when the request goes through one", async () => {
   } finally {
     await peers.close();
     await new Promise((resolve) => proxy.close(resolve));
+  }
+});
+
+it("uses the current route for each request of a long-lived peer client", async () => {
+  const undici = loadUndici();
+  const original = undici.getGlobalDispatcher();
+  const direct = new undici.Agent();
+  const proxy = NodeHttp.createServer((req, res) => res.end("proxy " + req.url));
+  const local = NodeHttp.createServer((_req, res) => res.end("local"));
+  const listen = async (server: NodeHttp.Server) => {
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    return (server.address() as NodeNet.AddressInfo).port;
+  };
+  const proxyUrl = "http://127.0.0.1:" + (await listen(proxy));
+  const localPort = await listen(local);
+  const routed = new undici.EnvHttpProxyAgent({
+    httpProxy: proxyUrl,
+    httpsProxy: proxyUrl,
+    noProxy: "localhost,127.0.0.1,::1",
+  });
+  undici.setGlobalDispatcher(direct);
+  const names: string[] = [];
+  const peer = PeerNameLookup.makeFetch((host, _opts, done) => {
+    names.push(host);
+    done(notFound(), "");
+  });
+  const tailnet = "http://peer.test.ts.net:3773/";
+  try {
+    await expect(peer.fetch(tailnet)).rejects.toThrow();
+    undici.setGlobalDispatcher(routed);
+    for (const address of [tailnet, "http://192.168.1.1/", "http://100.64.0.1/"])
+      expect(await (await peer.fetch(address)).text()).toBe("proxy " + address);
+    expect(await (await peer.fetch("http://127.0.0.1:" + localPort)).text()).toBe("local");
+    expect(names).toEqual(["peer.test.ts.net"]);
+    undici.setGlobalDispatcher(direct);
+    await expect(peer.fetch(tailnet)).rejects.toThrow();
+    expect(names).toHaveLength(2);
+  } finally {
+    undici.setGlobalDispatcher(original);
+    await Promise.all([peer.close(), direct.destroy(), routed.destroy()]);
+    proxy.close();
+    local.close();
   }
 });

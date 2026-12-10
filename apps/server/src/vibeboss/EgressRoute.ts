@@ -1,3 +1,4 @@
+import { isLocalLoopbackHost, normalizeHostname } from "@t3tools/shared/hostClassification";
 import type { EgressRoute } from "@t3tools/shared/VibeBossEgress";
 // VibeBoss: works out the route each agent's requests take (proxy, the system PAC's upstream,
 // exit, resolver) from this machine's own settings, and only echoes the exit and resolver over
@@ -126,19 +127,21 @@ function parsePacResult(result: unknown): PacDecision {
     : null;
 }
 
-/** Only two real decisions can match; an undecided host never proves anything. */
+export function isLoopbackProxy(host: string) {
+  const literal = host.includes(":") && !host.startsWith("[") ? "[" + host + "]" : host;
+  const name = normalizeHostname(URL.parse("http://" + literal)?.hostname ?? host);
+  // URL normalizes IPv4-mapped IPv6 literals to their hexadecimal form.
+  return (
+    isLocalLoopbackHost(name) || name.endsWith(".localhost") || /^::ffff:7f[0-9a-f]{2}:/u.test(name)
+  );
+}
+
 export function remotePacProxy(decision: PacDecision): string | undefined {
   if (decision?.kind !== "proxy") return undefined;
   const raw =
     (decision.socks ? "socks5" : decision.secure ? "https" : "http") + "://" + decision.address;
   const url = URL.parse(raw);
-  if (
-    !url ||
-    LOOPBACK.has(url.hostname) ||
-    url.hostname.startsWith("127.") ||
-    url.hostname.endsWith(".localhost")
-  )
-    return undefined;
+  if (!url || isLoopbackProxy(url.hostname)) return undefined;
   return raw;
 }
 
@@ -259,15 +262,13 @@ export const readSystemNetwork = Effect.fn("VibeBossEgressRoute.readSystemNetwor
   return { pacUrl: parseScutilPac(proxy), dnsServers: parseScutilDns(dns) } satisfies SystemNetwork;
 });
 
-const LOOPBACK: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
 /** The proxy agents inherit, as NetworkEgress.ts set it. */
 export function egressProxy(env: NodeJS.ProcessEnv): { address: string; local: boolean } | null {
   const raw = env.HTTPS_PROXY ?? env.https_proxy ?? env.HTTP_PROXY ?? env.http_proxy;
   if (!raw?.trim()) return null;
   try {
     const url = new URL(raw.trim());
-    return { address: url.host, local: LOOPBACK.has(url.hostname.toLowerCase()) };
+    return { address: url.host, local: isLoopbackProxy(url.hostname) };
   } catch {
     return null;
   }
@@ -322,9 +323,17 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
     // An echo only speaks for this route when it leaves the same way the service does.
     // A PAC that is in use but could not be read or decided is unknown, not "the same route".
     const echoRoute = (url: string): { via?: string } | "differs" => {
-      if (!pac) return (inputs.route?.sameRoute(reachUrl, url) ?? !proxy?.local) ? {} : "differs";
+      if (!pac)
+        return (inputs.route?.sameRoute(reachUrl, url) ??
+          (proxy === null || new URL(reachUrl).origin === new URL(url).origin))
+          ? {}
+          : "differs";
       if (decision === null) return "differs";
-      if (sameDecision(pac(url), decision)) return {};
+      if (
+        sameDecision(pac(url), decision) &&
+        (decision.kind === "direct" || remotePacProxy(decision))
+      )
+        return {};
       const via = remotePacProxy(decision);
       return via ? { via } : "differs";
     };

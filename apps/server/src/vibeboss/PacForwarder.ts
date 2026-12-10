@@ -104,13 +104,20 @@ async function connectTo(candidate: Candidate, target: URL, tunnel: boolean) {
   if (candidate.kind === "direct")
     return { socket: await dial(dest.host, dest.port), absolute: false };
   if (candidate.kind === "socks5") {
-    const { socket } = await SocksClient.createConnection({
-      command: "connect",
-      proxy: { host: candidate.host, port: candidate.port, type: 5 },
-      destination: dest,
-      timeout: TIMEOUT,
-    });
-    return { socket, absolute: false };
+    const upstream = await dial(candidate.host, candidate.port);
+    try {
+      const { socket } = await SocksClient.createConnection({
+        existing_socket: upstream,
+        command: "connect",
+        proxy: { host: candidate.host, port: candidate.port, type: 5 },
+        destination: dest,
+        timeout: TIMEOUT,
+      });
+      return { socket, absolute: false };
+    } catch {
+      upstream.destroy();
+      throw proxyRefusal;
+    }
   }
   if (tunnel) return { socket: await connectUpstream(candidate, target), absolute: false };
   return {

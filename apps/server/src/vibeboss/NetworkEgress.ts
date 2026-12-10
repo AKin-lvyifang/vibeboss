@@ -1,3 +1,4 @@
+import { checkedProxy } from "@t3tools/shared/VibeBossProxyAddress";
 // VibeBoss: one setting decides where this server's own requests (text generators, memory tidy)
 // and the agents it starts go out. "system" keeps whatever the machine already uses.
 import * as NodeModule from "node:module";
@@ -17,7 +18,7 @@ import {
   type EgressRoute,
 } from "@t3tools/shared/VibeBossEgress";
 import { DesktopTelemetryReceiver } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
-import { parseScutilPac } from "./EgressRoute.ts";
+import { isLoopbackProxy, parseScutilPac } from "./EgressRoute.ts";
 import { installEgressListener } from "./EgressSettingsListener.ts";
 import { startPacForwarder } from "./PacForwarder.ts";
 import { readSystemPac } from "./SystemPac.ts";
@@ -65,27 +66,6 @@ function systemProxy(env: NodeJS.ProcessEnv, scheme: "http" | "https") {
       .find(Boolean) ?? null
   );
 }
-function checkedProxy(raw: string | null) {
-  if (!raw) throw new Error("请填写代理地址 / Enter a proxy address");
-  const url = URL.parse(raw);
-  if (
-    !url ||
-    !["http:", "https:", "socks5:", "socks:"].includes(url.protocol) ||
-    !url.hostname ||
-    url.pathname.replace("/", "") ||
-    url.search ||
-    url.hash
-  )
-    throw new Error("代理地址无效 / Invalid proxy address");
-  try {
-    decodeURIComponent(url.username);
-    decodeURIComponent(url.password);
-  } catch {
-    throw new Error("代理地址无效 / Invalid proxy credentials");
-  }
-  return raw;
-}
-
 export async function selectEgress(
   settings: Pick<ServerSettings, "networkEgressMode" | "networkEgressProxyUrl">,
   env: NodeJS.ProcessEnv,
@@ -148,17 +128,20 @@ export async function prepareRoute(
         try {
           const a = pac.decide(first),
             b = pac.decide(second);
-          return a.length === 1 && b.length === 1 && JSON.stringify(a) === JSON.stringify(b);
+          const hop = a[0];
+          return (
+            a.length === 1 &&
+            b.length === 1 &&
+            hop !== undefined &&
+            (hop.kind === "direct" || !isLoopbackProxy(hop.host)) &&
+            JSON.stringify(a) === JSON.stringify(b)
+          );
         } catch {
           return false;
         }
       }
-      if (!https) return true;
-      const address = (url: string) => (new URL(url).protocol === "http:" ? http : https);
-      return (
-        address(first) === address(second) &&
-        !["127.0.0.1", "localhost", "[::1]"].includes(new URL(https).hostname)
-      );
+      // A fixed proxy can apply its own per-host routing, including a local PAC.
+      return http === null && https === null;
     },
   };
   return { route, release: pac?.release };

@@ -227,11 +227,14 @@ export const makeFetch = (
   proxy?: Undici.EnvHttpProxyAgent.Options,
 ) => {
   const undici = loadUndici();
-  const dispatcher = makeHttp1Dispatcher(undici, { connect: { lookup } }, proxy);
-  const fetch = ((input, init) =>
-    undici.fetch(
-      input as Undici.RequestInfo,
-      { ...init, dispatcher } as Undici.RequestInit,
-    )) as typeof globalThis.fetch;
-  return { fetch, close: () => dispatcher.destroy() };
+  const owned = proxy
+    ? makeHttp1Dispatcher(undici, { connect: { lookup } }, proxy)
+    : new undici.Agent({ allowH2: false, connect: { lookup } });
+  const fetch = ((input, init) => {
+    const current = undici.getGlobalDispatcher();
+    // Only the plain direct agent uses peer DNS. Proxy dispatchers own DNS and NO_PROXY.
+    const dispatcher = proxy || current.constructor === undici.Agent ? owned : current;
+    return undici.fetch(input as Undici.RequestInfo, { ...init, dispatcher } as Undici.RequestInit);
+  }) as typeof globalThis.fetch;
+  return { fetch, close: () => owned.destroy() };
 };
