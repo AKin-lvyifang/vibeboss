@@ -92,6 +92,13 @@ const CompatibleModelList = Schema.Struct({
   data: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) })),
 });
 
+const OpenAiModelList = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({ id: Schema.String, created: Schema.optionalKey(Schema.Number) }),
+  ),
+});
+
+const decodeOpenAiList = Schema.decodeUnknownEffect(OpenAiModelList);
 const decodeProviderError = Schema.decodeUnknownOption(ProviderError);
 const decodeGeminiResult = Schema.decodeUnknownOption(GeminiResult);
 const decodeImagesResult = Schema.decodeUnknownOption(ImagesResult);
@@ -288,17 +295,38 @@ export const generateProviderImage = Effect.fn("ImageGeneratorProviders.generate
   return yield* failure("no_image");
 });
 
-const officialOpenAiModels = [
-  { id: "gpt-image-2", name: "GPT Image 2" },
-  { id: "gpt-image-1.5", name: "GPT Image 1.5" },
-  { id: "gpt-image-1-mini", name: "GPT Image 1 Mini" },
-];
+const openAiImageModelName = (id: string) =>
+  id
+    .split("-")
+    .map((part) =>
+      part === "gpt"
+        ? "GPT"
+        : part === "chatgpt"
+          ? "ChatGPT"
+          : part.charAt(0).toUpperCase() + part.slice(1),
+    )
+    .join(" ");
 
 export const listProviderImageModels = Effect.fn("ImageGeneratorProviders.listModels")(function* (
   connection: Connection,
 ): Effect.fn.Return<ListImageGeneratorModelsResult, ImageGenerationError, HttpClient.HttpClient> {
-  if (connection.kind === "openai") return { models: officialOpenAiModels };
   const url = endpoint(connection, "/models");
+  if (connection.kind === "openai") {
+    const body = yield* requestJson(
+      authorize(connection, HttpClientRequest.get(url)),
+      MAX_MODEL_LIST_BYTES,
+    );
+    const list = yield* decodeOpenAiList(body).pipe(
+      Effect.mapError(() => failure("upstream_unavailable")),
+    );
+    return {
+      // Dated snapshots duplicate their alias; newest models first.
+      models: list.data
+        .filter(({ id }) => /^(?:chat)?gpt-image-/.test(id) && !/-\d{4}-\d{2}-\d{2}$/.test(id))
+        .toSorted((a, b) => (b.created ?? 0) - (a.created ?? 0) || b.id.localeCompare(a.id))
+        .map(({ id }) => ({ id, name: openAiImageModelName(id) })),
+    };
+  }
   if (connection.kind === "openaiCompatible") {
     const body = yield* requestJson(
       authorize(connection, HttpClientRequest.get(url)),
