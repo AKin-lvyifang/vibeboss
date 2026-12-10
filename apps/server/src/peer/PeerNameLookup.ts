@@ -8,6 +8,7 @@ import * as NodeURL from "node:url";
 import * as Context from "effect/Context";
 import type * as Undici from "undici";
 
+import { makePeerDispatcher } from "../vibeboss/PeerEgress.ts";
 import { loadUndici, makeHttp1Dispatcher } from "../outboundHttp.ts";
 import type { PeerNameLookupReply, PeerNameLookupRequest } from "./peerNameLookupWorker.ts";
 
@@ -227,14 +228,15 @@ export const makeFetch = (
   proxy?: Undici.EnvHttpProxyAgent.Options,
 ) => {
   const undici = loadUndici();
-  const owned = proxy
-    ? makeHttp1Dispatcher(undici, { connect: { lookup } }, proxy)
-    : new undici.Agent({ allowH2: false, connect: { lookup } });
-  const fetch = ((input, init) => {
-    const current = undici.getGlobalDispatcher();
-    // Only the plain direct agent uses peer DNS. Proxy dispatchers own DNS and NO_PROXY.
-    const dispatcher = proxy || current.constructor === undici.Agent ? owned : current;
-    return undici.fetch(input as Undici.RequestInfo, { ...init, dispatcher } as Undici.RequestInit);
-  }) as typeof globalThis.fetch;
-  return { fetch, close: () => owned.destroy() };
+  const { dispatcher, close } = makePeerDispatcher(
+    undici,
+    lookup,
+    proxy ? makeHttp1Dispatcher(undici, { connect: { lookup } }, proxy) : undefined,
+  );
+  const fetch = ((input, init) =>
+    undici.fetch(
+      input as Undici.RequestInfo,
+      { ...init, dispatcher } as Undici.RequestInit,
+    )) as typeof globalThis.fetch;
+  return { fetch, close };
 };

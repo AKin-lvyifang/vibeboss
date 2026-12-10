@@ -1,65 +1,31 @@
-// @effect-diagnostics nodeBuiltinImport:off - A loopback proxy records the headers delivered to the upstream.
-import * as NodeHttp from "node:http";
-import type * as NodeNet from "node:net";
-import { expect, it, vi } from "vite-plus/test";
+// @effect-diagnostics nodeBuiltinImport:off -- Native verification runs Electron with an isolated disk profile.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeProcess from "node:process";
+import * as NodeURL from "node:url";
+import * as NodeUtil from "node:util";
+import { it } from "vite-plus/test";
 
-const sessions = vi.hoisted(() => ({ desktop: vi.fn(), updater: vi.fn() }));
-vi.mock("electron", () => ({
-  session: {
-    defaultSession: { setProxy: sessions.desktop },
-    fromPartition: (name: string) => {
-      expect(name).toBe("electron-updater");
-      return { setProxy: sessions.updater };
-    },
-  },
-}));
-import { applyDesktopEgress, pendingDesktopEgress } from "./NetworkEgress.ts";
-
-it("keeps credentials out of Chromium rules and authenticates HTTP and CONNECT at the configured upstream", async () => {
-  const expected = "Basic " + Buffer.from("fixture:p@ss").toString("base64");
-  const upstream = NodeHttp.createServer((req, res) => {
-    res.writeHead(req.headers["proxy-authorization"] === expected ? 200 : 407);
-    res.end();
-  });
-  upstream.on("connect", (req, socket) => {
-    socket.end(
-      req.headers["proxy-authorization"] === expected
-        ? "HTTP/1.1 200 OK\r\n\r\n"
-        : "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n",
-    );
-  });
-  await new Promise<void>((done) => upstream.listen(0, "127.0.0.1", done));
-  const proxy =
-    "http://fixture:p%40ss@127.0.0.1:" + (upstream.address() as NodeNet.AddressInfo).port;
-  try {
-    await applyDesktopEgress({ http: proxy, https: proxy });
-    const config = sessions.desktop.mock.lastCall?.[0];
-    expect(sessions.updater.mock.lastCall).toEqual([config]);
-    expect(config.proxyRules).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/u);
-    for (const method of ["GET", "CONNECT"]) {
-      const status = await new Promise<number | undefined>((resolve, reject) => {
-        const req = NodeHttp.request(
-          config.proxyRules,
-          {
-            method,
-            path: method === "GET" ? "http://127.0.0.2:1/test" : "127.0.0.2:1",
-            agent: false,
-          },
-          (res) => {
-            res.resume();
-            resolve(res.statusCode);
-          },
-        );
-        req.on("connect", (res, socket) => {
-          socket.destroy();
-          resolve(res.statusCode);
-        });
-        req.on("error", reject).end();
+// Chromium needs a display server on Linux even when no BrowserWindow is created.
+it.skipIf(NodeProcess.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)(
+  "authenticates both native Electron partitions and refuses ordinary loopback clients",
+  async () => {
+    const profile = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "vb-proxy-auth-"));
+    try {
+      const electron = NodeModule.createRequire(import.meta.url)("electron") as string;
+      const fixture = NodeURL.fileURLToPath(
+        new URL("./fixtures/desktopProxyAuth.cjs", import.meta.url),
+      );
+      const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = process.env;
+      await NodeUtil.promisify(NodeChildProcess.execFile)(electron, [fixture, profile], {
+        env,
+        timeout: 15000,
       });
-      expect(status).toBe(200);
+    } finally {
+      await NodeFSP.rm(profile, { recursive: true, force: true });
     }
-  } finally {
-    await applyDesktopEgress(pendingDesktopEgress);
-    upstream.close();
-  }
-});
+  },
+);
