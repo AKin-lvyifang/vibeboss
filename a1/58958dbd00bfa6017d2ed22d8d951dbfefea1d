@@ -1,0 +1,23 @@
+apps/web/src/components/Sidebar.browser.test.tsx
+  s_fc066d077cc59c::t_84dfe75958a4da 451-452,459,1345-1347
+apps/web/src/shortcuts/chatRouteCommands.test.ts
+  s_fc066d077cc59c::t_84dfe75958a4da 80-83
+apps/web/src/components/chat/chatCanvasLayout.test.ts
+  s_fc066d077cc59c::t_84dfe75958a4da 178-179,183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "a158958dbd00bfa6017d2ed22d8d951dbfefea1d",
+  "prompts": {},
+  "sessions": {
+    "s_fc066d077cc59c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e8f-7661-77b0-b0cf-c4baed1f48e8",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
