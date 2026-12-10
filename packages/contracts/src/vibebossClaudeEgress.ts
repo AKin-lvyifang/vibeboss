@@ -98,6 +98,9 @@ export const ClaudeEgressCheckResult = Schema.Struct({
   routes: Schema.Array(EgressRouteCheck),
   /** The guard's own judgement of the Anthropic route's exit. */
   verdict: ClaudeEgressVerdict,
+  verdicts: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ service: EgressService, verdict: ClaudeEgressVerdict })),
+  ),
   guardEnabled: Schema.Boolean,
 });
 export type ClaudeEgressCheckResult = typeof ClaudeEgressCheckResult.Type;

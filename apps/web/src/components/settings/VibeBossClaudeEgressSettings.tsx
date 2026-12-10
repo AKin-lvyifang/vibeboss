@@ -1,8 +1,4 @@
-import type {
-  ClaudeEgressCheckResult,
-  ClaudeEgressVerdict,
-  EgressRouteCheck,
-} from "@t3tools/contracts";
+import type { ClaudeEgressCheckResult, EgressRouteCheck } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
 import {
   CheckIcon,
@@ -273,18 +269,12 @@ export function ClaudeEgressSettings() {
   }, [environmentId]);
 
   const checkedAt = result ? formatDateTimeTimestamp(result.checkedAt, timestampFormat) : "";
-  const verdict: ClaudeEgressVerdict | null = result?.verdict ?? null;
-  const blocked = guardOn && verdict !== null && !verdict.allowed;
-
-  const blockedLine = (verdictBlocked: ClaudeEgressVerdict) => {
-    const ip = verdictBlocked.ip ?? "";
-    const region = regionName(verdictBlocked.region ?? "");
-    if (verdictBlocked.reason === "unreachable") return gt`Could not detect the Claude egress`;
-    if (verdictBlocked.reason === "not_in_allowed_regions") {
-      return gt`Claude egress in ${{ region }}, outside the allowed regions · ${{ ip }}`;
-    }
-    return gt`Claude egress in ${{ region }} · ${{ ip }}`;
-  };
+  const firstBlocked = result?.verdicts?.find((item) => !item.verdict.allowed);
+  const verdict = firstBlocked?.verdict ?? result?.verdict ?? null;
+  const isBlocked = (route: EgressRouteCheck) =>
+    guardOn &&
+    (result?.verdicts?.find((item) => item.service === route.service)?.verdict.allowed === false ||
+      (!result?.verdicts && route.service === "anthropic" && verdict?.allowed === false));
 
   const strip = (() => {
     if (!guardOn) {
@@ -300,7 +290,7 @@ export function ClaudeEgressSettings() {
         tone: "muted",
         icon: <Spinner size="md" />,
         title: gt`Checking`,
-        detail: gt`Asking Anthropic where this machine connects from`,
+        detail: gt`Checking the three provider routes`,
       } as const;
     }
     if (failed) {
@@ -316,24 +306,26 @@ export function ClaudeEgressSettings() {
         tone: "muted",
         icon: <ShieldIcon className="size-4 text-muted-foreground" />,
         title: gt`Not checked yet`,
-        detail: gt`Run a check to see where Claude connects from`,
+        detail: gt`Run a check to see each provider’s egress`,
       } as const;
     }
     if (verdict.allowed) {
-      const region = regionName(verdict.region ?? "");
-      const ip = verdict.ip ?? "";
       return {
         tone: "ok",
         icon: <ShieldCheckIcon className="size-4 text-success" />,
         title: gt({ context: "Claude egress verdict" })`Allowed`,
-        detail: gt`Claude connects from ${{ region }} · ${{ ip }}`,
+        detail: gt`The checked routes meet your region rules`,
       } as const;
     }
     return {
       tone: "bad",
       icon: <ShieldXIcon className="size-4 text-destructive" />,
       title: gt({ context: "Claude egress verdict" })`Blocked`,
-      detail: blockedLine(verdict),
+      detail: firstBlocked
+        ? SERVICE_META[firstBlocked.service].name +
+          " · " +
+          (verdict.region ? regionName(verdict.region) : gt`Egress unknown`)
+        : verdict.message,
     } as const;
   })();
 
@@ -424,7 +416,7 @@ export function ClaudeEgressSettings() {
               dns: false,
             },
     );
-    const serviceBlocked = route.service === "anthropic" && blocked && route.reach.ok;
+    const serviceBlocked = isBlocked(route) && route.reach.ok;
     hops.push({
       key: "service",
       icon: serviceBlocked ? <ShieldXIcon /> : <CheckIcon />,
@@ -473,7 +465,7 @@ export function ClaudeEgressSettings() {
       ...Array.from({ length: columns - hops.length }, () => null),
       ...hops.slice(-2),
     ];
-    const serviceBlocked = route.service === "anthropic" && blocked;
+    const serviceBlocked = isBlocked(route);
     const dns = dnsLine(route);
     return (
       <div key={route.service} className="rounded-lg border bg-card px-4 py-3">
@@ -541,12 +533,12 @@ export function ClaudeEgressSettings() {
 
   return (
     <>
-      <SettingsSection id="claude-egress-section" title={gt`Claude`}>
+      <SettingsSection id="claude-egress-section" title={gt`Provider egress guard`}>
         <SettingsRow
           serverScoped
           settingKeys={["claudeEgressGuardEnabled"]}
           {...searchableSetting("claude-egress-guard")}
-          description={gt`Messages are not sent when the egress is in mainland China, Hong Kong, Macau, or cannot be detected.`}
+          description={gt`Claude, Codex, and Antigravity are blocked when the egress is in mainland China, Hong Kong, Macau, or cannot be verified.`}
           control={
             <Switch
               checked={guardOn}
@@ -565,7 +557,7 @@ export function ClaudeEgressSettings() {
             title={
               <span className="flex items-start gap-2">
                 <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-                {gt`With blocking off, Claude connects from any egress. The risk of the account being banned is yours.`}
+                {gt`With blocking off, Claude, Codex, and Antigravity can connect from any region.`}
               </span>
             }
             control={

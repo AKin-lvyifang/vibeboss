@@ -225,6 +225,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect(
+    "preserves the original egress guard and regions when opening and saving an older settings file",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ claudeEgressGuardEnabled: false, claudeEgressAllowedRegions: "DE,US" }),
+        );
+        const restored = yield* service.getSettings;
+        assert.isFalse(restored.claudeEgressGuardEnabled);
+        assert.equal(restored.claudeEgressAllowedRegions, "DE,US");
+        yield* service.updateSettings({ networkEgressMode: "system" });
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.isFalse(saved.claudeEgressGuardEnabled);
+        assert.equal(saved.claudeEgressAllowedRegions, "DE,US");
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

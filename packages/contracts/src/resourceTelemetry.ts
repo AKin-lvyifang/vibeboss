@@ -539,6 +539,12 @@ export const DesktopTelemetryRevealItemInFolder = Schema.Struct({
 });
 
 export const DesktopTelemetryControlMessage = Schema.Union([
+  Schema.Struct({
+    version: Schema.Literal(1),
+    type: Schema.Literal("networkEgress"),
+    http: Schema.NullOr(Schema.String),
+    https: Schema.NullOr(Schema.String),
+  }),
   DesktopTelemetryServerReady,
   DesktopTelemetryRevealItemInFolder,
   DesktopTelemetrySetDiagnosticsDemand,

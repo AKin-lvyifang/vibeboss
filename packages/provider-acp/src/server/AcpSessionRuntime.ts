@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -1532,6 +1533,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
             cause: new Error("Contained ACP command was not found on PATH"),
           });
         });
+  const egress = yield* leaseEgress;
   const agentScope = yield* AgentScope;
   const scopedLaunch =
     linuxCgroupLease !== undefined || spawnCommand.shell
@@ -1541,7 +1543,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           args: spawnCommand.args,
           name: "acp",
           threadId: yield* AgentScopeThreadId,
-          env: commandLookupEnv,
+          env: agentEnvironment(commandLookupEnv, egress),
         });
   const scopedSpawnCommand =
     scopedLaunch === undefined ? spawnCommand : { ...scopedLaunch, shell: false };
@@ -1569,8 +1571,19 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     .spawn(
       ChildProcess.make(containedSpawnCommand.command, containedSpawnCommand.args, {
         ...(options.spawn.cwd ? { cwd: options.spawn.cwd } : {}),
-        ...(spawnEnvironment ? { env: spawnEnvironment } : {}),
-        extendEnv: spawnExtendsEnv(options.spawn),
+        ...(egress
+          ? {
+              env: agentEnvironment(
+                spawnExtendsEnv(options.spawn)
+                  ? { ...process.env, ...spawnEnvironment }
+                  : (spawnEnvironment ?? {}),
+                egress,
+              ),
+            }
+          : spawnEnvironment
+            ? { env: spawnEnvironment }
+            : {}),
+        extendEnv: egress ? false : spawnExtendsEnv(options.spawn),
         // Windows `detached` gives the child its own console, which breaks stdio pipes through
         // `.cmd` shims; taskkill /T cleans up the tree there without it.
         ...(options.ownDetachedProcessGroup === undefined

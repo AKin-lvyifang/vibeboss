@@ -209,6 +209,12 @@ const startLocalBackend = Effect.gen(function* () {
   yield* logBootstrapInfo("bootstrap start");
 
   const settings = yield* desktopSettings.get;
+  if (settings.localEnvironmentEnabled && process.versions.electron) {
+    yield* Effect.promise(async () => {
+      const network = await import("../vibeboss/NetworkEgress.ts");
+      await network.applyDesktopEgress(network.pendingDesktopEgress);
+    });
+  }
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
   const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
   yield* electronProtocol.registerDesktopProtocol({

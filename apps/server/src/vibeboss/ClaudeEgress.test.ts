@@ -155,3 +155,96 @@ describe("makeClaudeEgressGuard", () => {
     }),
   );
 });
+
+describe("provider egress guard", () => {
+  it.effect(
+    "applies the same regional rules to all three providers and rejects a gateway error from Google",
+    () =>
+      Effect.gen(function* () {
+        let region = "CN";
+        let googleStatus = 404;
+        const guard = makeClaudeEgressGuard((url) =>
+          Effect.succeed({
+            status: url.includes("googleapis.com") ? googleStatus : 200,
+            text: trace(region),
+          }),
+        );
+        const route = {
+          source: "manual" as const,
+          version: "test",
+          http: "http://localhost:8118",
+          https: "http://localhost:8118",
+          sameRoute: () => true,
+        };
+        const targets = [
+          ["anthropic", "https://api.anthropic.com"],
+          ["openai", "https://api.openai.com"],
+          ["antigravity", "https://cloudcode-pa.googleapis.com"],
+        ] as const;
+        yield* guard.configure(settings({ claudeEgressAllowedRegions: "DE" }));
+        for (region of ["CN", "HK", "MO", "US"]) {
+          for (const [service, target] of targets) {
+            expect(
+              Exit.isFailure(yield* Effect.exit(guard.ensureService(service, target, route))),
+            ).toBe(true);
+          }
+        }
+        region = "DE";
+        googleStatus = 502;
+        expect(
+          Exit.isFailure(
+            yield* Effect.exit(guard.ensureService("antigravity", targets[2][1], route)),
+          ),
+        ).toBe(true);
+        yield* guard.configure(settings({ claudeEgressGuardEnabled: false }));
+        for (const [service, target] of targets) yield* guard.ensureService(service, target, route);
+      }),
+  );
+  it.effect("isolates passes by provider and route and requires a matching Google echo", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const guard = makeClaudeEgressGuard((url) => {
+        calls.push(url);
+        return Effect.succeed({
+          status: 200,
+          text: trace(url.includes("chatgpt.com") ? "HK" : "DE"),
+        });
+      });
+      const route = {
+        source: "manual" as const,
+        version: "a",
+        http: "http://localhost:8118",
+        https: "http://localhost:8118",
+        sameRoute: () => true,
+      };
+      yield* guard.configure(settings());
+      yield* guard.ensureService("anthropic", "https://api.anthropic.com", route);
+      expect(
+        Exit.isFailure(
+          yield* Effect.exit(guard.ensureService("openai", "https://chatgpt.com", route)),
+        ),
+      ).toBe(true);
+      yield* guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", route);
+      expect(calls.slice(-2)).toEqual([
+        "https://cloudcode-pa.googleapis.com",
+        "https://www.cloudflare.com/cdn-cgi/trace",
+      ]);
+      expect(
+        Exit.isFailure(
+          yield* Effect.exit(
+            guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+              ...route,
+              version: "b",
+              sameRoute: () => false,
+            }),
+          ),
+        ),
+      ).toBe(true);
+      yield* guard.configure(
+        settings({ claudeEgressGuardEnabled: false, claudeEgressAllowedRegions: "US" }),
+      );
+      yield* guard.ensureService("openai", "https://custom.test", route);
+      expect(calls).toHaveLength(4);
+    }),
+  );
+});

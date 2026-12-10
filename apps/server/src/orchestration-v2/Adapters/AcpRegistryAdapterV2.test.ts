@@ -1,3 +1,4 @@
+import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -1608,7 +1609,7 @@ describe("AcpRegistryAdapterV2", () => {
                   spawn: {
                     command: process.execPath,
                     args: [mockAgentPath],
-                    env: { T3_ACP_SESSION_LIFECYCLE: "1" },
+                    env: { T3_ACP_SESSION_LIFECYCLE: "1", HTTPS_PROXY: "http://127.0.0.1:1111" },
                   },
                 }),
             }),
@@ -1634,10 +1635,20 @@ describe("AcpRegistryAdapterV2", () => {
         (environment) => environment?.T3_ACP_SESSION_LIFECYCLE === "1",
       );
       assert.isDefined(agentEnvironment, "the agent itself must have been spawned");
+      assert.equal(agentEnvironment?.HTTPS_PROXY, "http://127.0.0.1:2222");
       assert.equal(agentEnvironment?.T3CODE_THREAD_ID, "thread-acp-registry-thread-env");
       assert.equal(agentEnvironment?.T3_ACP_MCP_ENDPOINT, endpoint);
       assert.equal(agentEnvironment?.T3_ACP_MCP_AUTHORIZATION, "Bearer thread-env-token");
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(
+      Effect.provideService(PinnedEgress, {
+        version: "test",
+        source: "custom",
+        http: "http://127.0.0.1:2222",
+        https: "http://127.0.0.1:2222",
+        sameRoute: () => true,
+      }),
+      Effect.provide(layerTest),
+    ),
   );
 
   it.effect.each(["before", "after"] as const)(

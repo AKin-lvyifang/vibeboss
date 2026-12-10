@@ -131,6 +131,7 @@ export interface IdAllocatorV2Allocate {
 
 export interface IdAllocatorV2Derive {
   readonly providerSession: (input: {
+    readonly egressVersion?: string | undefined;
     readonly providerInstanceId: ProviderInstanceId;
   }) => ProviderSessionId;
   readonly delegatedTaskNode: (input: { readonly commandId: CommandId }) => NodeId;
@@ -286,7 +287,13 @@ export const isDelegatedTaskThread = (threadId: ThreadId): boolean =>
 export const derive: IdAllocatorV2Derive = {
   providerSession: (input) =>
     ProviderSessionId.make(
-      joinId("provider-session", "provider-instance", input.providerInstanceId, "shared"),
+      joinId(
+        "provider-session",
+        "provider-instance",
+        input.providerInstanceId,
+        "shared",
+        ...(input.egressVersion ? [input.egressVersion] : []),
+      ),
     ),
   delegatedTaskNode: (input) => NodeId.make(joinId("node", "delegated-task", input.commandId)),
   delegatedTaskThread: (input) =>

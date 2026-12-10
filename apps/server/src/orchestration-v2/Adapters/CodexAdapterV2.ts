@@ -1,3 +1,6 @@
+import { checkCodexClientEgress } from "../../vibeboss/CodexEgress.ts";
+import { guardEnabled, ensureServiceEgress } from "../../vibeboss/ClaudeEgress.ts";
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -2131,6 +2134,7 @@ export const layerAppServerClientFactory: Layer.Layer<
           command: binaryPath,
           args,
           env: environment,
+          extendEnv: false,
           threadId: input.threadId,
         }).pipe(Effect.provideService(AgentScope, agentScope));
         // Finalizers run in reverse order: reap detached work after terminating the app-server.
@@ -2185,7 +2189,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   { instanceId, environment, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
   hooks: Pick<
     CodexAdapterV2Options,
-    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models"
+    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models" | "egressTarget"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2246,6 +2250,7 @@ export interface CodexAdapterV2Options {
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
   /** The provider's published models, read per turn for catalog defaults. */
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
+  readonly egressTarget?: Effect.Effect<string>;
   readonly resolveRuntime?: Effect.Effect<CodexEffectiveRuntime, ProviderSetupError, Scope.Scope>;
   readonly compatibility?: (
     version: string,
@@ -2335,7 +2340,23 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ),
               );
         const settings = resolvedRuntime?.config ?? adapterOptions.settings;
-        const environment = resolvedRuntime?.environment ?? adapterOptions.environment;
+        const egress = yield* leaseEgress;
+        const environment = agentEnvironment(
+          resolvedRuntime?.environment ?? adapterOptions.environment,
+          egress,
+        );
+        if (adapterOptions.egressTarget && guardEnabled()) {
+          yield* ensureServiceEgress("openai", yield* adapterOptions.egressTarget, egress).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: CODEX_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+            ),
+          );
+        }
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
@@ -9043,6 +9064,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ensureThread: (threadInput) =>
             rejectIfRetired.pipe(
               Effect.andThen(ensureInitialized),
+              Effect.andThen(checkCodexClientEgress(client, threadInput.runtimePolicy.cwd, egress)),
               Effect.andThen(
                 Effect.all([
                   mcpSessions.read(threadInput.threadId),
@@ -9134,6 +9156,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               rootProviderThreads.set(nativeThreadId, threadInput.providerThread);
               goalUpdatesHeld.add(nativeThreadId);
               const response = yield* ensureInitialized.pipe(
+                Effect.andThen(
+                  checkCodexClientEgress(client, threadInput.runtimePolicy?.cwd, egress),
+                ),
                 Effect.andThen(appThreadId == null ? resume : reportingResume(appThreadId, resume)),
                 withAppServerDeadline("thread/resume"),
                 Effect.flatMap(decodeCodexResumeMetadata),

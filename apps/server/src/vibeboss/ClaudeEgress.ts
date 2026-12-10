@@ -1,9 +1,10 @@
-// VibeBoss: Claude only starts once api.anthropic.com places this machine's egress in a region Claude
-// serves. Requests use fetch, so they leave through the egress NetworkEgress.ts installed.
+import { currentEgress, leaseEgress, type EgressRoute } from "@t3tools/shared/VibeBossEgress";
+// Check each provider through the route used by its process before sending a model request.
 import * as NodeModule from "node:module";
 
 import {
   CLAUDE_EGRESS_BLOCKED_PREFIX,
+  type EgressService,
   type ClaudeEgressCheckResult,
   type ClaudeEgressVerdict,
 } from "@t3tools/contracts";
@@ -13,17 +14,18 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import type * as Undici from "undici";
 
-import * as ServerSettingsService from "../serverSettings.ts";
 import {
   ANTHROPIC_TRACE_URL,
   checkRoutes,
   egressProxy,
+  googleReachable,
   type Fetcher,
   probeTrace,
+  makePacResolver,
+  remotePacProxy,
   readSystemNetwork,
   type TraceProbe,
 } from "./EgressRoute.ts";
@@ -48,29 +50,36 @@ const SETTINGS_HINT_ZH = "去「设置 → 网络出口」检测出口后再试�
 const SETTINGS_HINT_EN = "Open Settings → Network egress to check the egress, then retry.";
 
 export function judgeClaudeEgress(input: {
+  readonly service?: EgressService;
   readonly enabled: boolean;
   readonly allowedRegions: string;
   readonly probe: TraceProbe;
 }): ClaudeEgressVerdict {
+  const name =
+    input.service === "openai"
+      ? "Codex"
+      : input.service === "antigravity"
+        ? "Antigravity"
+        : "Claude";
+  const prefix = name === "Claude" ? CLAUDE_EGRESS_BLOCKED_PREFIX : `已拦截 ${name}：`;
   if (!input.enabled) {
     return {
       allowed: true,
       reason: "disabled",
       ip: null,
       region: null,
-      message:
-        "Claude 出口门禁已关闭，不检测出口直接放行。\nThe Claude egress guard is off; Claude starts without an egress check.",
+      message: `${name} 出口门禁已关闭，不检测出口直接放行。\nThe ${name} egress guard is off; ${name} starts without an egress check.`,
     };
   }
   const probe = input.probe;
-  if (!probe.ok || probe.trace.loc === "") {
-    const why = probe.ok ? "api.anthropic.com 没有返回地区" : probe.error;
+  if (!probe.ok || !/^[A-Z]{2}$/u.test(probe.trace.loc)) {
+    const why = probe.ok ? `${name} 没有返回地区` : probe.error;
     return {
       allowed: false,
       reason: "unreachable",
       ip: probe.ok ? probe.trace.ip : null,
       region: null,
-      message: `${CLAUDE_EGRESS_BLOCKED_PREFIX}探测不到 Claude 出口（${why}），无法确认出口地区。${SETTINGS_HINT_ZH}\nBlocked Claude: could not read the Claude egress (${why}), so its region is unknown. ${SETTINGS_HINT_EN}`,
+      message: `${prefix}探测不到 ${name} 出口（${why}），无法确认出口地区。${SETTINGS_HINT_ZH}\nBlocked ${name}: could not read the ${name} egress (${why}), so its region is unknown. ${SETTINGS_HINT_EN}`,
     };
   }
   const { ip, loc } = probe.trace;
@@ -80,7 +89,7 @@ export function judgeClaudeEgress(input: {
       reason: "unsupported_region",
       ip,
       region: loc,
-      message: `${CLAUDE_EGRESS_BLOCKED_PREFIX}出口 IP ${ip}（${loc}）在 Claude 不支持的地区，继续使用有封号风险。${SETTINGS_HINT_ZH}\nBlocked Claude: egress IP ${ip} (${loc}) is in a region Claude does not serve, which puts the account at risk. ${SETTINGS_HINT_EN}`,
+      message: `${prefix}出口 IP ${ip}（${loc}）属于已拦截的地区。${SETTINGS_HINT_ZH}\nBlocked ${name}: egress IP ${ip} (${loc}) is in a blocked region. ${SETTINGS_HINT_EN}`,
     };
   }
   const allowed = parseAllowedRegions(input.allowedRegions);
@@ -91,7 +100,7 @@ export function judgeClaudeEgress(input: {
       reason: "not_in_allowed_regions",
       ip,
       region: loc,
-      message: `${CLAUDE_EGRESS_BLOCKED_PREFIX}出口 IP ${ip}（${loc}）不在允许的地区（${list}）里。${SETTINGS_HINT_ZH}\nBlocked Claude: egress IP ${ip} (${loc}) is not in the allowed regions (${list}). ${SETTINGS_HINT_EN}`,
+      message: `${prefix}出口 IP ${ip}（${loc}）不在允许的地区（${list}）里。${SETTINGS_HINT_ZH}\nBlocked ${name}: egress IP ${ip} (${loc}) is not in the allowed regions (${list}). ${SETTINGS_HINT_EN}`,
     };
   }
   return {
@@ -99,7 +108,7 @@ export function judgeClaudeEgress(input: {
     reason: "allowed",
     ip,
     region: loc,
-    message: `Claude 出口 IP ${ip}（${loc}），放行。\nClaude egress IP ${ip} (${loc}) is allowed.`,
+    message: `${name} 出口 IP ${ip}（${loc}），放行。\n${name} egress IP ${ip} (${loc}) is allowed.`,
   };
 }
 
@@ -132,11 +141,14 @@ const viaAgent = (via: string): Undici.Dispatcher => {
   const existing = viaAgents.get(via);
   if (existing) return existing;
   const undici = requireUndici("undici") as typeof Undici;
-  const agent = new undici.ProxyAgent({
-    uri: via,
-    allowH2: false,
-    clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
-  });
+  const agent =
+    via === "direct"
+      ? new undici.Agent({ allowH2: false })
+      : new undici.ProxyAgent({
+          uri: via,
+          allowH2: false,
+          clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
+        });
   viaAgents.set(via, agent);
   return agent;
 };
@@ -184,28 +196,53 @@ const guardConfig = (settings: ServerSettings): GuardConfig => ({
 export function makeClaudeEgressGuard(fetcher: Fetcher) {
   // Null until settings load; the server applies them before any Claude turn can start.
   let config: GuardConfig | null = null;
-  let passUntil = 0;
-  const invalidate = () => {
-    passUntil = 0;
-  };
-  const ensure: Effect.Effect<void, ClaudeEgressBlockedError> = Effect.gen(function* () {
+  const passed = new Map<string, number>();
+  const invalidate = () => passed.clear();
+  const ensureService: (
+    service: EgressService,
+    target: string,
+    route?: EgressRoute,
+  ) => Effect.Effect<void, ClaudeEgressBlockedError> = Effect.fn(
+    "VibeBossEgressGuard.ensureService",
+  )(function* (service: EgressService, target: string, route?: EgressRoute) {
     const current = config;
-    if (current === null || !current.enabled) return;
-    if ((yield* Clock.currentTimeMillis) < passUntil) return;
-    const probe = yield* probeTrace(fetcher, ANTHROPIC_TRACE_URL, GUARD_PROBE_TIMEOUT);
-    const verdict = judgeClaudeEgress({ ...current, probe });
-    if (!verdict.allowed) {
-      invalidate();
-      yield* Effect.logWarning("claude egress blocked", {
-        reason: verdict.reason,
-        ip: verdict.ip,
-        region: verdict.region,
-      });
-      return yield* new ClaudeEgressBlockedError({ detail: verdict.message });
-    }
-    // Settings may have changed while the probe ran; only cache a pass for the same ones.
-    if (config === current) passUntil = (yield* Clock.currentTimeMillis) + PASS_CACHE_MS;
+    if (!current?.enabled) return;
+    const key = [service, target, route?.version, current.key].join("\n");
+    if ((passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis)) return;
+    const echo =
+      service === "antigravity"
+        ? "https://www.cloudflare.com/cdn-cgi/trace"
+        : service === "openai"
+          ? target === "https://chatgpt.com"
+            ? "https://chatgpt.com/cdn-cgi/trace"
+            : "https://api.openai.com/cdn-cgi/trace"
+          : ANTHROPIC_TRACE_URL;
+    const same = target && (new URL(echo).origin === target || route?.sameRoute(target, echo));
+    const via = route?.https ?? (route ? "direct" : undefined);
+    const pac =
+      !same && target && route?.pacScript ? makePacResolver(route.pacScript)(target) : null;
+    const echoVia = remotePacProxy(pac);
+    const probe =
+      (!same && !echoVia) || route?.error
+        ? { ok: false as const, error: route?.error ?? "无法确认同一出口 / Route unknown" }
+        : yield* service === "antigravity"
+            ? fetcher(target, GUARD_PROBE_TIMEOUT, via).pipe(
+                Effect.flatMap((answer) =>
+                  googleReachable(answer.status)
+                    ? probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via)
+                    : Effect.fail("Google HTTP " + answer.status),
+                ),
+                Effect.catch((error) => Effect.succeed<TraceProbe>({ ok: false, error })),
+              )
+            : probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via);
+    if (config?.key !== current.key) return yield* ensureService(service, target, route);
+    const verdict = judgeClaudeEgress({ ...current, service, probe });
+    if (!verdict.allowed) return yield* new ClaudeEgressBlockedError({ detail: verdict.message });
+    passed.set(key, (yield* Clock.currentTimeMillis) + PASS_CACHE_MS);
   });
+  const ensure = Effect.suspend(() =>
+    ensureService("anthropic", "https://api.anthropic.com", currentEgress()),
+  );
   return {
     configure: (settings: ServerSettings) =>
       Effect.sync(() => {
@@ -214,13 +251,8 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
         config = next;
       }),
     invalidate,
-    /** Takes a verdict the check judged; only a pass from an enabled guard is cached. */
-    remember: Effect.fn("VibeBossClaudeEgress.remember")(function* (verdict: ClaudeEgressVerdict) {
-      if (verdict.reason === "allowed") {
-        passUntil = (yield* Clock.currentTimeMillis) + PASS_CACHE_MS;
-      } else invalidate();
-    }),
-    /** Fails with the reason when Claude must not start. */
+    enabled: () => config?.enabled === true,
+    ensureService,
     ensure,
   };
 }
@@ -228,33 +260,38 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
 const guard = makeClaudeEgressGuard(httpFetcher);
 
 /** Run before anything starts Claude; fails with ClaudeEgressBlockedError when it must not. */
+export const guardEnabled = guard.enabled;
+export const ensureServiceEgress = guard.ensureService;
+export const configureEgressGuard = guard.configure;
 export const ensureClaudeEgress: Effect.Effect<void, ClaudeEgressBlockedError> = guard.ensure;
 
 /** The egress itself changed, so a cached pass no longer says anything. */
-export const invalidateClaudeEgress = (): void => guard.invalidate();
+export const invalidateClaudeEgress = (): void => {
+  guard.invalidate();
+  for (const agent of viaAgents.values()) void agent.close().catch(() => undefined);
+  viaAgents.clear();
+};
 
-export const start = Effect.fn("VibeBossClaudeEgress.start")(function* () {
-  const settingsService = yield* ServerSettingsService.ServerSettingsService;
-  const changes = yield* settingsService.subscribeChanges;
-  yield* guard.configure(yield* settingsService.getSettings);
-  yield* Effect.forkScoped(
-    changes.pipe(
-      Stream.runForEach(guard.configure),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("claude egress settings update failed", { cause }),
-      ),
-    ),
-  );
-});
-
-export const runClaudeEgressCheck = Effect.fn("VibeBossClaudeEgress.runCheck")(function* (
+export const check = Effect.fn("VibeBossClaudeEgress.runCheck")(function* (
   settings: ServerSettings,
   fetcher: Fetcher = httpFetcher,
 ) {
+  const route = yield* leaseEgress;
   const routes = yield* checkRoutes({
-    fetcher,
-    proxy: egressProxy(process.env),
+    fetcher: (url, timeout, via) =>
+      route?.error
+        ? Effect.fail(route.error)
+        : fetcher(
+            url,
+            timeout,
+            via ??
+              (route
+                ? ((new URL(url).protocol === "http:" ? route.http : route.https) ?? "direct")
+                : undefined),
+          ),
+    proxy: egressProxy(route ? { HTTPS_PROXY: route.https ?? undefined } : process.env),
     system: yield* readSystemNetwork(),
+    route,
   });
   const anthropic = routes.find((route) => route.service === "anthropic");
   const probe: TraceProbe =
@@ -265,6 +302,24 @@ export const runClaudeEgressCheck = Effect.fn("VibeBossClaudeEgress.runCheck")(f
           error: anthropic?.exit.status === "failed" ? anthropic.exit.error : "没有探测",
         };
   const result: ClaudeEgressCheckResult = {
+    verdicts: routes.map((route) => ({
+      service: route.service,
+      verdict: judgeClaudeEgress({
+        enabled: settings.claudeEgressGuardEnabled,
+        allowedRegions: settings.claudeEgressAllowedRegions,
+        service: route.service,
+        probe:
+          route.exit.status === "ok"
+            ? { ok: true, trace: route.exit.data }
+            : {
+                ok: false,
+                error:
+                  route.exit.status === "failed"
+                    ? route.exit.error
+                    : "无法确认同一出口 / Route unknown",
+              },
+      }),
+    })),
     checkedAt: DateTime.formatIso(yield* DateTime.now),
     routes,
     verdict: judgeClaudeEgress({
@@ -275,11 +330,4 @@ export const runClaudeEgressCheck = Effect.fn("VibeBossClaudeEgress.runCheck")(f
     guardEnabled: settings.claudeEgressGuardEnabled,
   };
   return result;
-});
-
-/** Runs the check and lets its verdict refresh the guard, so a pass is not probed again. */
-export const check = Effect.fn("VibeBossClaudeEgress.check")(function* (settings: ServerSettings) {
-  const result = yield* runClaudeEgressCheck(settings);
-  yield* guard.remember(result.verdict);
-  return result;
-});
+}, Effect.scoped);

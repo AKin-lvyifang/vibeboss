@@ -1,29 +1,36 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseScutilProxy, resolveEgressProxy } from "./NetworkEgress.ts";
+import { parseScutilProxy, selectEgress } from "./NetworkEgress.ts";
 
-describe("resolveEgressProxy", () => {
-  it("follows the proxy the machine exports", () => {
-    expect(resolveEgressProxy("system", "", { https_proxy: "http://127.0.0.1:8118" })).toBe(
-      "http://127.0.0.1:8118",
-    );
-  });
-
-  it("leaves the proxy unset when the machine exports none", () => {
-    expect(resolveEgressProxy("system", "", {})).toBeNull();
-  });
-
-  it("ignores the machine's proxy when set to direct", () => {
-    expect(resolveEgressProxy("direct", "", { HTTPS_PROXY: "http://127.0.0.1:8118" })).toBeNull();
-  });
-
-  it("uses the entered proxy, or none while it is empty", () => {
+describe("network egress modes", () => {
+  it("uses direct only when selected or when system discovery found no proxy", async () => {
+    const readSystem = async () => "";
+    const inherited = { HTTPS_PROXY: "http://127.0.0.1:8118" };
     expect(
-      resolveEgressProxy("proxy", " http://10.0.0.2:3128 ", {
-        HTTPS_PROXY: "http://127.0.0.1:8118",
-      }),
-    ).toBe("http://10.0.0.2:3128");
-    expect(resolveEgressProxy("proxy", "", {})).toBeNull();
+      await selectEgress(
+        { networkEgressMode: "system", networkEgressProxyUrl: "" },
+        {},
+        readSystem,
+      ),
+    ).toMatchObject({ source: "direct", https: null });
+    expect(
+      await selectEgress(
+        { networkEgressMode: "direct", networkEgressProxyUrl: "" },
+        inherited,
+        readSystem,
+      ),
+    ).toMatchObject({ source: "direct", https: null });
+    expect(
+      await selectEgress(
+        { networkEgressMode: "proxy", networkEgressProxyUrl: " http://127.0.0.1:18763 " },
+        inherited,
+        readSystem,
+      ),
+    ).toMatchObject({
+      source: "custom",
+      http: "http://127.0.0.1:18763",
+      https: "http://127.0.0.1:18763",
+    });
   });
 });
 

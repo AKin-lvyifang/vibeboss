@@ -1,3 +1,5 @@
+import { currentEgress } from "@t3tools/shared/VibeBossEgress";
+import { applyEgressSettings } from "./vibeboss/EgressSettingsListener.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type McpServerName,
@@ -968,7 +970,10 @@ const make = Effect.gen(function* () {
 
   const emitChange = (settings: ServerSettings) => {
     if (!settings.tasteMemoryEnabled) stopTasteMemoryCycle(stateDir);
-    return PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid);
+    return applyEgressSettings(
+      settings,
+      PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid),
+    );
   };
 
   const readConfigExists = fs.exists(settingsPath).pipe(
@@ -1587,6 +1592,17 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
         yield* emitChange(resolved);
+        const egressError = currentEgress()?.error;
+        if (
+          egressError &&
+          (patch.networkEgressMode !== undefined || patch.networkEgressProxyUrl !== undefined)
+        ) {
+          return yield* new ServerSettingsError({
+            settingsPath,
+            operation: "apply-network-egress",
+            cause: egressError,
+          });
+        }
         return resolved;
       }),
     );

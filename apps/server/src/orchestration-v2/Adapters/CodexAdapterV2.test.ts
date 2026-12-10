@@ -1,3 +1,4 @@
+import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import {
   makeProviderTextDeltaCoalescer,
@@ -1097,14 +1098,16 @@ describe("CodexAdapterV2 session initialize", () => {
         beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
       );
       let initializeRequests = 0;
+      let launchEnv: NodeJS.ProcessEnv | undefined;
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},
         ...(compatibility === undefined ? {} : { compatibility }),
         clientFactory: {
-          open: (openInput) =>
-            Layer.build(CodexReplay.layerReplayWithDriver(driver)).pipe(
+          open: (openInput) => {
+            launchEnv = openInput.environment;
+            return Layer.build(CodexReplay.layerReplayWithDriver(driver)).pipe(
               Effect.flatMap((context) =>
                 Effect.service(CodexClient.CodexAppServerClient).pipe(Effect.provide(context)),
               ),
@@ -1126,7 +1129,8 @@ describe("CodexAdapterV2 session initialize", () => {
                     cause,
                   }),
               ),
-            ),
+            );
+          },
         },
         digest: yield* Digest.Digest,
         fileSystem: yield* FileSystem.FileSystem,
@@ -1149,6 +1153,7 @@ describe("CodexAdapterV2 session initialize", () => {
             runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
           }),
         initializeRequests: () => initializeRequests,
+        launchEnv,
         runtime,
         events: runtime.events,
       };
@@ -1156,6 +1161,44 @@ describe("CodexAdapterV2 session initialize", () => {
 
   const replayPreamble = (nativeThreadId: string) =>
     codexReplayPreamble({ nativeThreadId, nativeTurnId: "unused", prompt: "unused" });
+
+  it.effect(
+    "opens a new shared app-server with the new proxy and keeps the first launch intact",
+    () =>
+      Effect.gen(function* () {
+        const ids = yield* IdAllocator.IdAllocatorV2;
+        const instance = { providerInstanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID };
+        const transcript = makeCodexReplayTranscript({ scenario: "proxy-switch", entries: [] });
+        const sessions = [];
+        for (const port of ["8118", "18763"]) {
+          const proxy = "http://127.0.0.1:" + port;
+          const id = ids.derive.providerSession({ ...instance, egressVersion: port });
+          const session = yield* openReplaySession(transcript).pipe(
+            Effect.provideService(PinnedEgress, {
+              source: "custom",
+              http: proxy,
+              https: proxy,
+              version: port,
+              sameRoute: () => true,
+            }),
+          );
+          sessions.push({ id, env: session.launchEnv });
+        }
+        assert.notEqual(sessions[0]!.id, sessions[1]!.id);
+        assert.equal(sessions[0]!.env?.HTTPS_PROXY, "http://127.0.0.1:8118");
+        assert.equal(sessions[1]!.env?.HTTPS_PROXY, "http://127.0.0.1:18763");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
     Effect.gen(function* () {

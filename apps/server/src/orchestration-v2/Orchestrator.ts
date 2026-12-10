@@ -1,3 +1,4 @@
+import { currentEgress } from "@t3tools/shared/VibeBossEgress";
 import { projectionEvent as memoryProposalEvent } from "../vibeboss/VibeBossProposalProjection.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -1955,6 +1956,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? Effect.succeed(
               idAllocator.derive.providerSession({
                 providerInstanceId: input.providerInstanceId,
+                ...(input.adapter.driver === "codex"
+                  ? { egressVersion: currentEgress()?.version }
+                  : {}),
               }),
             )
           : idAllocator.allocate.providerSession({

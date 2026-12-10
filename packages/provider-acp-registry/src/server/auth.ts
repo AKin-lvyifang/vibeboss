@@ -1,3 +1,4 @@
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import {
   ProviderSetupError,
   type ProviderAuthMethod,
@@ -245,7 +246,10 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         cwd: options.cwd,
         cols: 80,
         rows: 24,
-        env: { ...options.environment, ...resolved.spawn.env, ...method.env },
+        env: agentEnvironment(
+          { ...options.environment, ...resolved.spawn.env, ...method.env },
+          yield* leaseEgress,
+        ),
       })
       .pipe(
         Effect.mapError((cause) =>

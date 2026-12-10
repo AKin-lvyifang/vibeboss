@@ -14,6 +14,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
 
+import { leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import * as VibeBossClaudeEgress from "../vibeboss/ClaudeEgress.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -168,21 +169,35 @@ export const make = Effect.gen(function* () {
       });
     }
     const finalSelection = selection;
-    if (
-      snapshots.find((provider) => provider.instanceId === finalSelection.instanceId)?.driver ===
-      "claudeAgent"
-    ) {
-      yield* VibeBossClaudeEgress.ensureClaudeEgress.pipe(
-        Effect.mapError(
-          (cause) => new TextGenerationError({ operation, detail: cause.detail, cause }),
-        ),
-      );
-    }
-    return yield* installationGate.execute(
-      selection.instanceId,
-      resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection)),
-      ),
+    const provider = snapshots.find((item) => item.instanceId === finalSelection.instanceId);
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const route = yield* leaseEgress;
+        const service =
+          provider?.driver === "claudeAgent"
+            ? "anthropic"
+            : provider?.driver === "antigravity"
+              ? "antigravity"
+              : undefined;
+        if (service) {
+          const target =
+            service === "anthropic"
+              ? "https://api.anthropic.com"
+              : "https://cloudcode-pa.googleapis.com";
+          yield* VibeBossClaudeEgress.ensureServiceEgress(service, target, route).pipe(
+            Effect.mapError(
+              (cause) => new TextGenerationError({ operation, detail: cause.detail, cause }),
+            ),
+          );
+        }
+        return yield* installationGate.execute(
+          selection.instanceId,
+          resolveInstance(registry, operation, selection.instanceId).pipe(
+            Effect.flatMap((service) => invoke(service, selection)),
+            Effect.provideService(PinnedEgress, route),
+          ),
+        );
+      }),
     );
   });
   return TextGeneration.of({

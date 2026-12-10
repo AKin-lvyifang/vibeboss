@@ -1,3 +1,4 @@
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -1913,6 +1914,7 @@ export const layerQueryRunner: Layer.Layer<
         endsOnFailedRequest = claudeHistoryEndsOnFailedRequest(history);
         resumeSessionAt = claudeResumeSessionAt(history) ?? resumeSessionAt;
       }
+      const egress = yield* leaseEgress;
       const queryOptions = {
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
@@ -1943,7 +1945,7 @@ export const layerQueryRunner: Layer.Layer<
               args: [],
               name: "claude",
               threadId: input.threadId,
-              env: queryOptions.env,
+              env: agentEnvironment(queryOptions.env, egress),
             });
       const options =
         launch === undefined || launch.args.length === 0
@@ -1967,6 +1969,11 @@ export const layerQueryRunner: Layer.Layer<
         stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
       };
       let descendants: ReturnType<typeof trackDescendants> | undefined;
+      yield* VibeBossClaudeEgress.ensureServiceEgress(
+        "anthropic",
+        "https://api.anthropic.com",
+        egress,
+      ).pipe(Effect.mapError((cause) => queryRunnerError(cause, "egressGuard")));
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
@@ -2009,7 +2016,22 @@ export const layerQueryRunner: Layer.Layer<
       let processExited = false;
       let processExit: Promise<void> | undefined;
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
-        const child = spawnProcess(spawnOptions);
+        const child = spawnProcess({
+          ...spawnOptions,
+          env: agentEnvironment(spawnOptions.env ?? {}, egress),
+        });
+        const release = egress?.retain?.();
+        if (release) {
+          let held = true;
+          const releaseOnce = () => {
+            if (held) {
+              held = false;
+              release();
+            }
+          };
+          child.once("exit", releaseOnce);
+          child.once("error", releaseOnce);
+        }
         spawnedProcess = child;
         // A spawn that fails emits only "error".
         const releaseAgent = portDiscovery.trackAgent();
@@ -2425,6 +2447,7 @@ export const layerQueryRunner: Layer.Layer<
               return yield* openQuery({ ...input, options: { ...options, sessionId } });
             }),
           ),
+          Effect.scoped,
         );
       }),
       forkSession: Effect.fn("ClaudeAgentSdkQueryRunner.forkSession")(function* (

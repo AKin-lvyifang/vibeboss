@@ -1,3 +1,4 @@
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import {
   ProviderSetupError,
   type ProviderAuthRespondInput,
@@ -113,15 +114,16 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
   });
   yield* Effect.addFinalizer(() => stop);
 
-  const run = (args: ReadonlyArray<string>, id: string) =>
-    pty
+  const run = Effect.fn("TerminalAuth.spawn")(function* (args: ReadonlyArray<string>, id: string) {
+    const route = yield* leaseEgress;
+    return yield* pty
       .spawn({
         shell: input.binaryPath,
         args: [...args],
         cwd: input.cwd,
         cols: 100,
         rows: 24,
-        env: { ...input.env, TERM: "xterm-256color" },
+        env: agentEnvironment({ ...input.env, TERM: "xterm-256color" }, route),
       })
       .pipe(
         Effect.mapError(() =>
@@ -129,6 +131,8 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
         ),
         Effect.tap((process) =>
           Effect.sync(() => {
+            const release = route?.retain?.();
+            if (release) process.onExit(release);
             running = process;
             process.onData((data) =>
               update(id, (flow) => {
@@ -139,6 +143,7 @@ export const makeTerminalAuth = Effect.fn("makeTerminalAuth")(function* (input: 
           }),
         ),
       );
+  }, Effect.scoped);
 
   const flowPrefix = input.agent.toLowerCase();
   const start = Effect.fn("TerminalAuth.start")(function* (

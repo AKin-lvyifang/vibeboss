@@ -1,0 +1,76 @@
+// @effect-diagnostics nodeBuiltinImport:off - PAC bootstrap needs a pinned intranet DNS lookup before the global dispatcher is ready.
+import * as NodeDns from "node:dns";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
+import * as NodeNet from "node:net";
+
+const MAX_SIZE = 1024 * 1024;
+
+function localAddress(ip: string) {
+  if (NodeNet.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    return (
+      a === 127 ||
+      a === 10 ||
+      (a === 172 && b! >= 16 && b! <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 169 && b === 254)
+    );
+  }
+  return ip === "::1" || /^(?:f[cd]|fe[89ab])/iu.test(ip);
+}
+
+/** Bootstrap from the configured file or intranet endpoint, without entering our own listener. */
+export async function readSystemPac(raw: string): Promise<string> {
+  const url = new URL(raw);
+  if (url.protocol === "file:") {
+    const stat = await NodeFSP.stat(url);
+    if (!stat.isFile() || stat.size > MAX_SIZE) throw new Error("Invalid PAC file");
+    return NodeFSP.readFile(url, "utf8");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+    throw new Error("Unsupported PAC URL");
+  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  if (NodeNet.isIP(host) && !localAddress(host))
+    throw new Error("PAC bootstrap needs an intranet endpoint");
+  const client = url.protocol === "https:" ? NodeHttps : NodeHttp;
+  return new Promise((resolve, reject) => {
+    const req = client.get(
+      url,
+      {
+        agent: false,
+        signal: AbortSignal.timeout(5000),
+        lookup(name, options, done) {
+          NodeDns.lookup(name, { family: options.family ?? 0, all: true }, (error, records) => {
+            const addresses = records?.filter((record) => localAddress(record.address));
+            const address = addresses?.[0];
+            if (error || !address) {
+              done(error ?? new Error("PAC bootstrap needs an intranet endpoint"), "", 0);
+              return;
+            }
+            if (options.all) done(null, addresses);
+            else done(null, address.address, address.family);
+          });
+        },
+      },
+      (response) => {
+        if (response.statusCode !== 200) {
+          response.destroy();
+          reject(new Error("System PAC unavailable"));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on("error", reject);
+        response.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_SIZE) response.destroy(new Error("PAC file too large"));
+          else chunks.push(chunk);
+        });
+        response.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      },
+    );
+    req.on("error", reject);
+  });
+}
