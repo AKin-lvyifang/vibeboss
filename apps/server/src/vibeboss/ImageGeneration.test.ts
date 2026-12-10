@@ -182,6 +182,38 @@ it.effect("keeps a saved credential for its own draft endpoint and rejects redir
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("lists OpenAI image models live, newest first and without dated snapshots", () =>
+  Effect.gen(function* () {
+    const generation = yield* ImageGeneration.ImageGeneration;
+    const upstream = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        data: [
+          { id: "gpt-image-2", created: 1 },
+          { id: "gpt-5.5", created: 3 },
+          { id: "gpt-image-2.6-flare", created: 2 },
+          { id: "gpt-image-2.5-flare-2026-09-08", created: 2 },
+        ],
+      }),
+    );
+    const config = {
+      kind: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "fake-openai-key",
+      model: "gpt-image-2",
+      enabled: true,
+    } as const;
+    expect(
+      (yield* generation
+        .listModels({ id: fallbackId, config })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream))).models,
+    ).toEqual([
+      { id: "gpt-image-2.6-flare", name: "GPT Image 2.6 Flare" },
+      { id: "gpt-image-2", name: "GPT Image 2" },
+    ]);
+    expect(String(upstream.mock.calls[0]?.[0])).toBe("https://api.openai.com/v1/models");
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("lists Gemini image models across pages, including Nano Banana aliases", () =>
   Effect.gen(function* () {
     const generation = yield* ImageGeneration.ImageGeneration;
