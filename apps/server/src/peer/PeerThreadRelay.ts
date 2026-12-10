@@ -27,6 +27,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as PeerHttpClient from "../vibeboss/PeerHttpClient.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -122,7 +123,7 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
 
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
-  const httpClient = yield* HttpClient.HttpClient;
+  const httpClient = yield* PeerHttpClient.PeerHttpClient;
 
   /**
    * Asks the linked environment for `route` of the thread. The response stays open until the
@@ -275,4 +276,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(PeerThreadRelay, make);
+export const layer = Layer.effect(PeerThreadRelay, make).pipe(Layer.provide(PeerHttpClient.layer));

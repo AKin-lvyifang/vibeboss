@@ -1,3 +1,4 @@
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
@@ -874,7 +875,10 @@ export const AntigravityDriver: ProviderDriver<
               }),
           ),
         );
-      const { spawn } = yield* prepareSpawn(cwd, processEnvironment);
+      const { spawn } = yield* prepareSpawn(
+        cwd,
+        agentEnvironment(processEnvironment, yield* leaseEgress),
+      );
       const failed = (detail: string, cause?: unknown) =>
         new ProviderSetupError({ instanceId, operation: "start", detail, cause });
       // Without a display it prints the link only, instead of opening a browser on this machine.

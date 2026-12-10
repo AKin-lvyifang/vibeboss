@@ -1,3 +1,5 @@
+import { isLocalLoopbackHost, normalizeHostname } from "@t3tools/shared/hostClassification";
+import type { EgressRoute } from "@t3tools/shared/VibeBossEgress";
 // VibeBoss: works out the route each agent's requests take (proxy, the system PAC's upstream,
 // exit, resolver) from this machine's own settings, and only echoes the exit and resolver over
 // that same route. Nothing here leaves outside the egress NetworkEgress.ts installed.
@@ -37,7 +39,6 @@ export type TraceProbe =
   | { readonly ok: false; readonly error: string };
 
 const CHECK_TIMEOUT = Duration.seconds(8);
-const PAC_TIMEOUT = Duration.seconds(5);
 
 const SERVICES: ReadonlyArray<{
   readonly service: EgressService;
@@ -57,6 +58,11 @@ const SERVICES: ReadonlyArray<{
     trace: "https://www.cloudflare.com/cdn-cgi/trace",
   },
 ];
+
+/** The unauthenticated Google root normally answers 404. Gateway errors cannot prove reachability. */
+export function googleReachable(status: number): boolean {
+  return status >= 200 && status < 500 && status !== 407;
+}
 
 export const ANTHROPIC_TRACE_URL = "https://api.anthropic.com/cdn-cgi/trace";
 
@@ -92,25 +98,62 @@ export const probeTrace = (
 
 export type PacDecision =
   | { readonly kind: "direct" }
-  | { readonly kind: "proxy"; readonly address: string; readonly secure: boolean }
+  | {
+      readonly kind: "proxy";
+      readonly address: string;
+      readonly secure: boolean;
+      readonly socks?: true;
+    }
   | null;
 
-export function parsePacResult(result: unknown): PacDecision {
+function parsePacResult(result: unknown): PacDecision {
   if (typeof result !== "string") return null;
-  const first = result.split(";")[0]?.trim() ?? "";
+  const choices = result
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (choices.length !== 1) return null;
+  const first = choices[0]!;
   if (/^DIRECT$/iu.test(first)) return { kind: "direct" };
-  const match = /^(PROXY|HTTP|HTTPS)\s+(\S+)$/iu.exec(first);
+  const match = /^(PROXY|HTTP|HTTPS|SOCKS5)\s+((?:\[[\da-f:]+\]|[\w.-]+):(\d+))$/iu.exec(first);
+  if (!match || Number(match[3]) < 1 || Number(match[3]) > 65535) return null;
   return match?.[2]
-    ? { kind: "proxy", address: match[2], secure: match[1]!.toUpperCase() === "HTTPS" }
+    ? {
+        kind: "proxy",
+        address: match[2],
+        secure: match[1]!.toUpperCase() === "HTTPS",
+        ...(match[1]!.toUpperCase() === "SOCKS5" ? { socks: true as const } : {}),
+      }
     : null;
 }
 
-/** Only two real decisions can match; an undecided host never proves anything. */
+export function isLoopbackProxy(host: string) {
+  const literal = host.includes(":") && !host.startsWith("[") ? "[" + host + "]" : host;
+  const name = normalizeHostname(URL.parse("http://" + literal)?.hostname ?? host);
+  // URL normalizes IPv4-mapped IPv6 literals to their hexadecimal form.
+  return (
+    isLocalLoopbackHost(name) || name.endsWith(".localhost") || /^::ffff:7f[0-9a-f]{2}:/u.test(name)
+  );
+}
+
+export function remotePacProxy(decision: PacDecision): string | undefined {
+  if (decision?.kind !== "proxy") return undefined;
+  const raw =
+    (decision.socks ? "socks5" : decision.secure ? "https" : "http") + "://" + decision.address;
+  const url = URL.parse(raw);
+  if (!url || isLoopbackProxy(url.hostname)) return undefined;
+  return raw;
+}
+
 const sameDecision = (a: PacDecision, b: PacDecision): boolean =>
   a !== null &&
   b !== null &&
   a.kind === b.kind &&
-  (a.kind === "direct" || a.address === (b as { address: string }).address);
+  (a.kind === "direct" ||
+    (b.kind === "proxy" &&
+      a.address === b.address &&
+      a.secure === b.secure &&
+      a.socks === b.socks));
 
 /**
  * The PAC helper functions, written as script so they are created inside the sandbox. Handing the
@@ -135,13 +178,11 @@ function shExpMatch(value, pattern) {
   return new RegExp("^" + source + "$", "i").test(String(value));
 }
 // Never resolve here: a lookup would leave through this machine's DNS, the very leak checked.
-function isResolvable() { return false; }
-function dnsResolve() { return null; }
-function isInNet() { return false; }
-function myIpAddress() { return "127.0.0.1"; }
-function weekdayRange() { return true; }
-function dateRange() { return true; }
-function timeRange() { return true; }
+let unsupportedPacCall = false;
+function unsupportedHelper() { unsupportedPacCall = true; throw new Error("Unsupported PAC helper"); }
+var isResolvable = unsupportedHelper, dnsResolve = unsupportedHelper, isInNet = unsupportedHelper,
+    myIpAddress = unsupportedHelper, weekdayRange = unsupportedHelper,
+    dateRange = unsupportedHelper, timeRange = unsupportedHelper;
 function alert() {}
 `;
 
@@ -154,24 +195,37 @@ const PAC_TIMEOUT_MS = 1000;
  * The PAC is downloaded, so it is treated as untrusted: its sandbox has no prototype, no
  * server-side functions, no eval, and only strings go in and only a string is read back.
  */
-export function makePacResolver(script: string): (url: string) => PacDecision {
+export function compilePac(script: string): (url: string) => string | null {
   const context = NodeVM.createContext(Object.create(null), {
     codeGeneration: { strings: false, wasm: false },
+    microtaskMode: "afterEvaluate",
   });
-  NodeVM.runInContext(`${PAC_HELPERS}\n${script}`, context, { timeout: PAC_TIMEOUT_MS });
+  NodeVM.runInContext(
+    `${PAC_HELPERS}\n${script}\nif (typeof FindProxyForURL !== "function") throw new Error("Missing FindProxyForURL");`,
+    context,
+    { timeout: PAC_TIMEOUT_MS },
+  );
   return (url) => {
     try {
-      const host = new URL(url).hostname;
+      const parsed = new URL(url);
+      // A CONNECT tunnel exposes only the HTTPS authority to the local PAC listener.
+      const pacUrl = parsed.protocol === "https:" ? parsed.origin + "/" : parsed.href;
+      const host = parsed.hostname;
       const result: unknown = NodeVM.runInContext(
-        `(function () { var r = FindProxyForURL(${JSON.stringify(url)}, ${JSON.stringify(host)}); return typeof r === "string" ? r : null; })()`,
+        `(function () { unsupportedPacCall = false; var r = FindProxyForURL(${JSON.stringify(pacUrl)}, ${JSON.stringify(host)}); return !unsupportedPacCall && typeof r === "string" ? r : null; })()`,
         context,
         { timeout: PAC_TIMEOUT_MS },
       );
-      return parsePacResult(result);
+      return typeof result === "string" ? result : null;
     } catch {
       return null;
     }
   };
+}
+
+export function makePacResolver(script: string): (url: string) => PacDecision {
+  const evaluate = compilePac(script);
+  return (url) => parsePacResult(evaluate(url));
 }
 
 // This machine
@@ -208,25 +262,20 @@ export const readSystemNetwork = Effect.fn("VibeBossEgressRoute.readSystemNetwor
   return { pacUrl: parseScutilPac(proxy), dnsServers: parseScutilDns(dns) } satisfies SystemNetwork;
 });
 
-const LOOPBACK: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
 /** The proxy agents inherit, as NetworkEgress.ts set it. */
 export function egressProxy(env: NodeJS.ProcessEnv): { address: string; local: boolean } | null {
   const raw = env.HTTPS_PROXY ?? env.https_proxy ?? env.HTTP_PROXY ?? env.http_proxy;
   if (!raw?.trim()) return null;
   try {
     const url = new URL(raw.trim());
-    return { address: url.host, local: LOOPBACK.has(url.hostname.toLowerCase()) };
+    return { address: url.host, local: isLoopbackProxy(url.hostname) };
   } catch {
     return null;
   }
 }
 
 /** Index of the proxy the request broke at, or "service" when it got past them all. */
-export function locateFailure(
-  error: string,
-  proxies: ReadonlyArray<EgressProxyHop>,
-): number | "service" {
+function locateFailure(error: string, proxies: ReadonlyArray<EgressProxyHop>): number | "service" {
   if (proxies.length === 0) return "service";
   if (/Proxy response \(\d+\)/u.test(error)) return proxies.length - 1;
   const index = proxies.findIndex((proxy) => error.includes(proxy.address));
@@ -251,25 +300,14 @@ export interface RouteInputs {
   readonly fetcher: Fetcher;
   readonly proxy: { readonly address: string; readonly local: boolean } | null;
   readonly system: SystemNetwork;
+  readonly route?: EgressRoute | undefined;
 }
 
 export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function* (
   inputs: RouteInputs,
 ) {
   const { fetcher, proxy, system } = inputs;
-  // The local proxy is assumed to follow the system PAC; a remote proxy or no proxy ignores it.
-  const pacInUse = proxy?.local === true && system.pacUrl !== null;
-  const pac =
-    pacInUse && system.pacUrl
-      ? yield* fetcher(system.pacUrl, PAC_TIMEOUT).pipe(
-          Effect.flatMap((answer) =>
-            answer.status === 200
-              ? Effect.try({ try: () => makePacResolver(answer.text), catch: String })
-              : Effect.fail(`HTTP ${answer.status}`),
-          ),
-          Effect.orElseSucceed(() => null),
-        )
-      : null;
+  const pac = inputs.route?.pacScript ? makePacResolver(inputs.route.pacScript) : null;
 
   const checkOne = Effect.fn("VibeBossEgressRoute.checkOne")(function* (
     target: (typeof SERVICES)[number],
@@ -285,12 +323,19 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
     // An echo only speaks for this route when it leaves the same way the service does.
     // A PAC that is in use but could not be read or decided is unknown, not "the same route".
     const echoRoute = (url: string): { via?: string } | "differs" => {
-      if (!pacInUse) return {};
-      if (pac === null || decision === null) return "differs";
-      if (sameDecision(pac(url), decision)) return {};
-      return decision.kind === "proxy"
-        ? { via: `${decision.secure ? "https" : "http"}://${decision.address}` }
-        : "differs";
+      if (!pac)
+        return (inputs.route?.sameRoute(reachUrl, url) ??
+          (proxy === null || new URL(reachUrl).origin === new URL(url).origin))
+          ? {}
+          : "differs";
+      if (decision === null) return "differs";
+      if (
+        sameDecision(pac(url), decision) &&
+        (decision.kind === "direct" || remotePacProxy(decision))
+      )
+        return {};
+      const via = remotePacProxy(decision);
+      return via ? { via } : "differs";
     };
     const dnsProbe = Effect.fn("VibeBossEgressRoute.dnsProbe")(function* () {
       const echoUrl = `http://${yield* randomHex}.edns.ip-api.com/json`;
@@ -347,6 +392,10 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
           probe.ok ? { status: "ok", data: probe.trace } : { status: "failed", error: probe.error },
         );
       }
+      if (!reach.ok)
+        return Effect.succeed({ status: "failed", error: reach.error ?? "Google unreachable" });
+      if (reach.status === null || !googleReachable(reach.status))
+        return Effect.succeed({ status: "failed", error: "Google HTTP " + reach.status });
       const route = echoRoute(target.trace);
       if (route === "differs")
         return Effect.succeed({ status: "skipped", reason: "route_differs" });

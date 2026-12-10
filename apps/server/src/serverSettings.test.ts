@@ -1,3 +1,6 @@
+import * as DesktopTelemetryReceiver from "./resourceTelemetry/DesktopTelemetryReceiver.ts";
+import * as NetworkEgress from "./vibeboss/NetworkEgress.ts";
+import { currentEgress } from "@t3tools/shared/VibeBossEgress";
 import * as TasteRecall from "./vibeboss/TasteRecall.ts";
 import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -224,6 +227,59 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepEqual(migrated.providerModelPreferences, {});
       }),
     ).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect(
+    "preserves the original egress guard and regions when opening and saving an older settings file",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ claudeEgressGuardEnabled: false, claudeEgressAllowedRegions: "DE,US" }),
+        );
+        const restored = yield* service.getSettings;
+        assert.isFalse(restored.claudeEgressGuardEnabled);
+        assert.equal(restored.claudeEgressAllowedRegions, "DE,US");
+        yield* service.updateSettings({ networkEgressMode: "system" });
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.isFalse(saved.claudeEgressGuardEnabled);
+        assert.equal(saved.claudeEgressAllowedRegions, "DE,US");
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("rejects invalid custom proxy updates before replacing the saved or live route", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* service.start;
+      yield* service.updateSettings({ networkEgressMode: "system" });
+      yield* NetworkEgress.start();
+      for (const mode of ["system", "proxy"] as const) {
+        if (mode === "proxy")
+          yield* service.updateSettings({
+            networkEgressMode: mode,
+            networkEgressProxyUrl: "http://127.0.0.1:8118",
+          });
+        const saved = yield* fs.readFileString(config.settingsPath);
+        const before = currentEgress();
+        for (const address of ["", "ftp://invalid", "http://bad%xx@localhost"]) {
+          const error = yield* Effect.flip(
+            service.updateSettings({ networkEgressMode: "proxy", networkEgressProxyUrl: address }),
+          );
+          assert.equal(error.operation, "apply-network-egress");
+          assert.equal(currentEgress(), before);
+          assert.equal((yield* service.getSettings).networkEgressMode, mode);
+          assert.equal(yield* fs.readFileString(config.settingsPath), saved);
+        }
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(layerServerSettings(), DesktopTelemetryReceiver.layerTest({}))),
+    ),
   );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {

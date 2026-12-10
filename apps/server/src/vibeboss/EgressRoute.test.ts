@@ -58,6 +58,14 @@ const fakeFetcher = (fail: (url: string, via?: string) => string | null = () => 
 };
 
 const LOCAL = { address: "127.0.0.1:8118", local: true };
+const pacRoute = (pacScript: string) => ({
+  source: "pac" as const,
+  http: "http://127.0.0.1:8118",
+  https: "http://127.0.0.1:8118",
+  version: "test",
+  pacScript,
+  sameRoute: () => false,
+});
 const SYSTEM = { pacUrl: "http://pac.corp/proxy.pac", dnsServers: ["10.0.0.3"] };
 
 describe("system readers", () => {
@@ -123,7 +131,12 @@ describe("checkRoutes", () => {
   it.effect("follows the system PAC behind a local proxy and echoes over the same route", () =>
     Effect.gen(function* () {
       const { calls, fetcher } = fakeFetcher();
-      const routes = yield* checkRoutes({ fetcher, proxy: LOCAL, system: SYSTEM });
+      const routes = yield* checkRoutes({
+        fetcher,
+        proxy: LOCAL,
+        route: pacRoute(PAC),
+        system: SYSTEM,
+      });
       const [anthropic, , antigravity] = routes;
 
       expect(anthropic?.proxies).toEqual([
@@ -173,7 +186,12 @@ describe("checkRoutes", () => {
       const down = fakeFetcher((url) =>
         url.endsWith("proxy.pac") ? null : "ECONNREFUSED / connect ECONNREFUSED 127.0.0.1:8118",
       );
-      const [refused] = yield* checkRoutes({ fetcher: down.fetcher, proxy: LOCAL, system: SYSTEM });
+      const [refused] = yield* checkRoutes({
+        fetcher: down.fetcher,
+        proxy: LOCAL,
+        route: pacRoute(PAC),
+        system: SYSTEM,
+      });
       expect(refused?.reach).toMatchObject({ ok: false, failedAt: 0 });
 
       const rejected = fakeFetcher((url, via) =>
@@ -186,6 +204,7 @@ describe("checkRoutes", () => {
       const [anthropic, openai] = yield* checkRoutes({
         fetcher: rejected.fetcher,
         proxy: LOCAL,
+        route: pacRoute(PAC),
         system: SYSTEM,
       });
       expect(anthropic?.reach).toMatchObject({ ok: false, failedAt: 1 });
@@ -205,6 +224,7 @@ describe("checkRoutes", () => {
             ? Effect.succeed({ status: 200, text: directOnly })
             : fetcher(url, timeout, via),
         proxy: LOCAL,
+        route: pacRoute(directOnly),
         system: SYSTEM,
       });
       expect(routes[0]?.pacDirect).toBe(true);

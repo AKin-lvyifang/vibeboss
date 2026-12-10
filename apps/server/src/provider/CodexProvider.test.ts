@@ -14,6 +14,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   applyPreferredCodexDefaultModel,
   codexCustomEndpoint,
+  codexRouteBaseUrl,
   codexRoutesSpendNativeQuota,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
@@ -294,6 +295,13 @@ it("reports native quota only for an OpenAI login on a native route", () => {
     ["openai base url", chatgpt, true, { openai_base_url: "https://chatgpt.com/x" }, true],
     ["openai proxy url", chatgpt, true, { openai_base_url: "https://proxy.example.com" }, false],
     ["custom provider", chatgpt, true, hub, false],
+    [
+      "custom provider without a known endpoint",
+      chatgpt,
+      true,
+      { model_provider: "hub", model_providers: { hub: {} } },
+      false,
+    ],
     ["unknown provider id", chatgpt, true, { model_provider: "missing" }, false],
     ["unreadable config", chatgpt, true, null, false],
     ["login not required", chatgpt, false, {}, false],
@@ -306,6 +314,14 @@ it("reports native quota only for an OpenAI login on a native route", () => {
       name,
     );
   }
+  assert.isUndefined(codexRouteBaseUrl({}, "https://proxy.test"));
+  assert.isUndefined(
+    codexRouteBaseUrl({ openai_base_url: "https://first.test" }, "https://second.test"),
+  );
+  assert.equal(
+    codexRouteBaseUrl({ openai_base_url: "https://same.test/v1" }, "https://same.test"),
+    "https://same.test/v1",
+  );
   // The custom endpoint is what a usage-limit hub is matched against.
   assert.strictEqual(codexCustomEndpoint(hub), "https://hub.example.com");
   assert.strictEqual(

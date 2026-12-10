@@ -265,7 +265,7 @@ import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
 import * as TasteWorker from "./vibeboss/TasteWorker.ts";
 import * as VibeBossMemoryTidyWorker from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
-import * as VibeBossClaudeEgress from "./vibeboss/ClaudeEgress.ts";
+
 import * as VibeBossNetworkEgress from "./vibeboss/NetworkEgress.ts";
 import * as VibeBossTodayWorker from "./vibeboss/today/TodayWorker.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
@@ -731,9 +731,10 @@ const layerMemoryTidyWorker = Layer.effectDiscard(VibeBossMemoryTidyWorker.start
 // VibeBoss: tidies personal memory once a day when there are new conversations.
 const layerPersonalMemoryWorker = Layer.effectDiscard(VibeBossPersonalMemoryWorker.start());
 // VibeBoss: applies the network egress setting to fetch and to agents started afterwards.
-const layerNetworkEgress = Layer.effectDiscard(VibeBossNetworkEgress.start());
-// VibeBoss: keeps the Claude egress guard on the current settings.
-const layerClaudeEgress = Layer.effectDiscard(VibeBossClaudeEgress.start());
+const layerNetworkEgress = Layer.effectDiscard(VibeBossNetworkEgress.start()).pipe(
+  Layer.provide(layerDesktopTelemetryReceiver),
+);
+
 // VibeBoss: pulls the day's to-dos from Lark once its time has passed.
 const layerTodayWorker = Layer.effectDiscard(VibeBossTodayWorker.start());
 
@@ -799,8 +800,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(TasteWorker.start()),
   layerMemoryTidyWorker,
   layerPersonalMemoryWorker,
-  layerNetworkEgress,
-  layerClaudeEgress,
   layerTodayWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
@@ -938,6 +937,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+  Layer.provide(layerNetworkEgress.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

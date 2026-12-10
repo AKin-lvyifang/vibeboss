@@ -1,3 +1,4 @@
+import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 // @effect-diagnostics nodeBuiltinImport:off -- the fake CLI and its leftover child are real processes.
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import * as NodeChildProcess from "node:child_process";
@@ -342,6 +343,35 @@ const openFakeCli = (cli: string) =>
   });
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI process", () => {
+  it.effect("starts each CLI with its current proxy, including an explicit direct setting", () =>
+    Effect.gen(function* () {
+      for (const proxy of ["http://127.0.0.1:8118", "http://127.0.0.1:18763", null]) {
+        const cli = fakeClaudeCli(
+          'dir=$(dirname "$0")\nprintf "%s" "$HTTPS_PROXY" > "$dir/proxy"\ncat > /dev/null',
+        );
+        const dir = NodePath.dirname(cli);
+        const fifo = NodePath.join(dir, "proxy");
+        NodeChildProcess.execFileSync("mkfifo", [fifo]);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+        );
+        const read = NodeFS.promises.readFile(fifo, "utf8");
+        const session = yield* openFakeCli(cli).pipe(
+          Effect.provide(realQueryRunner),
+          Effect.provideService(PinnedEgress, {
+            source: proxy ? "custom" : "direct",
+            version: proxy ?? "direct",
+            https: proxy,
+            http: proxy,
+            sameRoute: () => true,
+          }),
+        );
+        assert.equal(yield* Effect.promise(() => read), proxy ?? "");
+        yield* session.close;
+      }
+    }),
+  );
+
   // The leftover child holds a FIFO open; its death produces EOF without polling.
   it.effect("stops what the CLI left running when the session closes", () =>
     Effect.gen(function* () {

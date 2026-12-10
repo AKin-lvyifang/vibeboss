@@ -1,3 +1,4 @@
+import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 // @effect-diagnostics nodeBuiltinImport:off - Tests run the native status fixture on a loopback HTTP server.
 import * as NodeHttp from "node:http";
 import * as NodeSqlite from "node:sqlite";
@@ -193,6 +194,13 @@ describe("AntigravityAdapterV2 compaction", () => {
         );
         const logs = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-compact-" });
         const requestLog = path.join(logs, "requests.ndjson");
+        const proxy = compact ? "http://127.0.0.1:18763" : "http://127.0.0.1:8118";
+        const observed = path.join(logs, "proxy.txt");
+        const preload = path.join(logs, "record-proxy.cjs");
+        yield* fileSystem.writeFileString(
+          preload,
+          `require("node:fs").writeFileSync(${JSON.stringify(observed)}, process.env.HTTPS_PROXY ?? "");`,
+        );
         const instanceId = ProviderInstanceId.make("antigravity-compaction-test");
         const goalSupport = yield* Ref.make(false);
         const startupMilestone = yield* Deferred.make<void>();
@@ -210,9 +218,10 @@ describe("AntigravityAdapterV2 compaction", () => {
               childProcessSpawner,
               spawn: {
                 command: process.execPath,
-                args: [mockAgentPath],
+                args: ["--require", preload, mockAgentPath],
                 cwd: input.cwd,
                 env: {
+                  HTTPS_PROXY: "http://127.0.0.1:1111",
                   T3_ACP_ANTIGRAVITY: "1",
                   T3_ACP_AVAILABLE_COMMANDS: compact ? "compact" : "",
                   T3_ACP_REQUEST_LOG_PATH: requestLog,
@@ -259,10 +268,20 @@ describe("AntigravityAdapterV2 compaction", () => {
             modelSelection,
             runtimePolicy,
           })
-          .pipe(Effect.forkScoped);
+          .pipe(
+            Effect.provideService(PinnedEgress, {
+              version: proxy,
+              source: "custom",
+              http: proxy,
+              https: proxy,
+              sameRoute: () => true,
+            }),
+            Effect.forkScoped,
+          );
         yield* Deferred.await(startupMilestone);
         yield* Deferred.succeed(consumeStartupCommands, undefined);
         const session = yield* Fiber.join(opening);
+        assert.equal(yield* fileSystem.readFileString(observed), proxy);
         assert.deepEqual(yield* Ref.get(workspaceCommands), {
           names: compact ? ["compact"] : ["plan", "logout"],
           cwd: process.cwd(),

@@ -1,3 +1,4 @@
+import { agentEnvironment } from "@t3tools/shared/VibeBossEgress";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   type ClaudeSettings,
@@ -625,7 +626,8 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
     env: claudeEnvironment,
   });
   const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-    env: claudeEnvironment,
+    env: agentEnvironment(claudeEnvironment),
+    extendEnv: false,
     shell: spawnCommand.shell,
     ...(cwd ? { cwd } : {}),
   });

@@ -4,6 +4,9 @@ import type * as NodeNet from "node:net";
 
 import { expect, it } from "@effect/vitest";
 
+import type * as Undici from "undici";
+import { isPrivatePeer, makePeerDispatcher } from "../vibeboss/PeerEgress.ts";
+import { loadUndici } from "../outboundHttp.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
 
 const LOOPBACK = [{ address: "127.0.0.1", family: 4 }];
@@ -180,5 +183,130 @@ it("leaves a name to the proxy when the request goes through one", async () => {
   } finally {
     await peers.close();
     await new Promise((resolve) => proxy.close(resolve));
+  }
+});
+
+it("uses the current route for each request of a long-lived peer client", async () => {
+  const undici = loadUndici();
+  const original = undici.getGlobalDispatcher();
+  const direct = new undici.Agent();
+  const proxy = NodeHttp.createServer((req, res) => res.end("proxy " + req.url));
+  const local = NodeHttp.createServer((req, res) => {
+    if (req.url === "/redirect") res.writeHead(302, { location: "http://public.example/final" });
+    res.end("private");
+  });
+  const listen = async (server: NodeHttp.Server) => {
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    return (server.address() as NodeNet.AddressInfo).port;
+  };
+  const proxyUrl = "http://127.0.0.1:" + (await listen(proxy));
+  const localPort = await listen(local);
+  const routed = new undici.EnvHttpProxyAgent({
+    httpProxy: proxyUrl,
+    httpsProxy: proxyUrl,
+    noProxy: "localhost,127.0.0.1,::1",
+  });
+  undici.setGlobalDispatcher(direct);
+  const names: string[] = [];
+  const peer = PeerNameLookup.makeFetch((host, opts, done) => {
+    names.push(host);
+    const address = host === "public-result.ts.net" ? "203.0.113.1" : "127.0.0.1";
+    if (opts.all) done(null, [{ address, family: 4 }]);
+    else done(null, address, 4);
+  });
+  const publicUrl = "http://public.example:" + localPort + "/";
+  const tailnet = "http://work.tail.ts.net:" + localPort;
+  try {
+    expect(await (await peer.fetch(publicUrl)).text()).toBe("private");
+    undici.setGlobalDispatcher(routed);
+    expect(await (await peer.fetch(publicUrl)).text()).toBe("proxy " + publicUrl);
+    expect(await (await peer.fetch(tailnet)).text()).toBe("private");
+    expect(await (await peer.fetch(tailnet + "/redirect")).text()).toBe(
+      "proxy http://public.example/final",
+    );
+    expect(await (await peer.fetch("http://127.0.0.1:" + localPort)).text()).toBe("private");
+    await expect(peer.fetch("http://public-result.ts.net:" + localPort)).rejects.toThrow();
+    expect(names.filter((name) => name === "public.example")).toHaveLength(1);
+    undici.setGlobalDispatcher(direct);
+    expect(await (await peer.fetch(publicUrl)).text()).toBe("private");
+  } finally {
+    undici.setGlobalDispatcher(original);
+    await Promise.all([peer.close(), direct.destroy(), routed.destroy()]);
+    proxy.close();
+    local.close();
+  }
+});
+
+it("limits peer-only direct routing to the specified networks and host suffixes", () => {
+  for (const host of [
+    "LOCALHOST.",
+    "127.0.0.2",
+    "[::1]",
+    "10.255.0.1",
+    "172.16.0.0",
+    "172.31.255.255",
+    "192.168.10.2",
+    "169.254.1.1",
+    "100.64.0.0",
+    "100.127.255.255",
+    "[fc11::1]",
+    "[fd12::2]",
+    "[febf::1]",
+    "[::ffff:c0a8:101]",
+    "a.b.ts.net.",
+  ])
+    expect(isPrivatePeer(host), host).toBe(true);
+  for (const host of [
+    "172.15.255.255",
+    "172.32.0.1",
+    "100.63.255.255",
+    "100.128.0.0",
+    "[fec0::1]",
+    "[2001:db8::1]",
+    "198.18.0.1",
+    "machine.local",
+    "device",
+    "ts.net",
+    "device.ts.net.example",
+    "203.0.113.1",
+  ])
+    expect(isPrivatePeer(host), host).toBe(false);
+});
+
+it("dispatches literal LAN and Tailscale IPs directly while the public origin uses the proxy", async () => {
+  const undici = loadUndici();
+  const lan = new undici.MockAgent();
+  const proxy = new undici.MockAgent();
+  lan.disableNetConnect();
+  proxy.disableNetConnect();
+  // Substitute the direct socket transport so these fixture IPs cannot reach the real LAN.
+  class DirectFixture extends undici.Agent {
+    override dispatch(
+      options: Undici.Dispatcher.DispatchOptions,
+      handler: Undici.Dispatcher.DispatchHandler,
+    ) {
+      return lan.dispatch(options, handler);
+    }
+  }
+  const peers = makePeerDispatcher(
+    { ...undici, Agent: DirectFixture, getGlobalDispatcher: () => proxy },
+    () => {
+      throw notFound();
+    },
+  );
+  try {
+    for (const host of ["192.168.10.2", "100.65.0.9", "[fd12::2]", "public.example"]) {
+      const url = "http://" + host;
+      const isPublic = host === "public.example";
+      (isPublic ? proxy : lan)
+        .get(url)
+        .intercept({ path: "/" })
+        .reply(200, isPublic ? "proxy" : "private");
+      expect(await (await undici.fetch(url, { dispatcher: peers.dispatcher })).text()).toBe(
+        isPublic ? "proxy" : "private",
+      );
+    }
+  } finally {
+    await Promise.all([peers.close(), lan.close(), proxy.close()]);
   }
 });

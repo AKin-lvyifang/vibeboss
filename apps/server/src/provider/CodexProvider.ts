@@ -1,3 +1,4 @@
+import { agentEnvironment, leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { pipe } from "effect/Function";
 import * as DateTime from "effect/DateTime";
@@ -20,6 +21,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as CodexErrors from "effect-codex-app-server/errors";
+
+import { codexRouteBaseUrl } from "../vibeboss/CodexRoute.ts";
 
 import type {
   CodexSettings,
@@ -73,18 +76,6 @@ type CodexRateLimitsProbe =
     }
   | { readonly failure: string };
 
-const CodexRoutingConfig = Schema.Struct({
-  model_provider: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  openai_base_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  model_providers: Schema.optionalKey(
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({ base_url: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
-    ),
-  ),
-});
-const decodeCodexRoutingConfig = Schema.decodeUnknownOption(CodexRoutingConfig);
-
 const CodexCyberAccessConfig = Schema.Struct({
   daybreak: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   features: Schema.optionalKey(
@@ -97,16 +88,7 @@ const CodexCyberAccessConfig = Schema.Struct({
 });
 const decodeCodexCyberAccessConfig = Schema.decodeUnknownOption(CodexCyberAccessConfig);
 
-// Null is Codex's auth-dependent OpenAI default; undefined is a route that cannot be read.
-function codexRouteBaseUrl(config: unknown): string | null | undefined {
-  const decoded = decodeCodexRoutingConfig(config);
-  if (Option.isNone(decoded)) return undefined;
-  const routing = decoded.value;
-  const providerId = routing.model_provider ?? "openai";
-  if (providerId === "openai") return routing.openai_base_url || null;
-  const provider = routing.model_providers?.[providerId];
-  return provider ? (provider.base_url ?? null) : undefined;
-}
+export { codexRouteBaseUrl };
 
 function routesToNativeOpenai(config: unknown): boolean {
   const baseUrl = codexRouteBaseUrl(config);
@@ -634,7 +616,10 @@ const codexProcessEnvironment = Effect.fn("codexProcessEnvironment")(function* (
     ? expandHomePath(input.homePath, yield* HostProcess.HomeDirectory)
     : undefined;
   return {
-    ...codexAppServerEnvironment(input.environment),
+    ...agentEnvironment(
+      codexAppServerEnvironment({ ...process.env, ...input.environment }),
+      yield* PinnedEgress,
+    ),
     ...(resolvedHomePath ? { CODEX_HOME: resolvedHomePath } : {}),
   };
 });
@@ -647,18 +632,21 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
   readonly environment?: NodeJS.ProcessEnv | undefined;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const environment = yield* codexProcessEnvironment(input);
+  const route = yield* leaseEgress;
+  const environment = yield* codexProcessEnvironment(input).pipe(
+    Effect.provideService(PinnedEgress, route),
+  );
   const spawnCommand = yield* resolveSpawnCommand(
     input.binaryPath,
     yield* resolveCodexAppServerArgs(input),
-    { env: environment, extendEnv: true },
+    { env: environment, extendEnv: false },
   );
   const child = yield* spawner
     .spawn(
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         cwd: input.cwd,
         env: environment,
-        extendEnv: true,
+        extendEnv: false,
         forceKillAfter: CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER,
         shell: spawnCommand.shell,
       }),
@@ -840,14 +828,14 @@ const probeCodexCliVersion = Effect.fn("probeCodexCliVersion")(
     const environment = yield* codexProcessEnvironment(input);
     const spawnCommand = yield* resolveSpawnCommand(input.binaryPath, ["--version"], {
       env: environment,
-      extendEnv: true,
+      extendEnv: false,
     });
     const result = yield* spawnAndCollect(
       input.binaryPath,
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         cwd: input.cwd,
         env: environment,
-        extendEnv: true,
+        extendEnv: false,
         forceKillAfter: CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER,
         shell: spawnCommand.shell,
       }),
@@ -930,7 +918,10 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
       binaryPath: input.binaryPath,
       ...(input.homePath !== undefined ? { homePath: input.homePath } : {}),
       ...(input.launchArgs !== undefined ? { launchArgs: input.launchArgs } : {}),
-      environment: providerProbeEnvironment(input.environment ?? process.env),
+      environment: agentEnvironment(
+        providerProbeEnvironment(input.environment ?? process.env),
+        yield* PinnedEgress,
+      ),
     };
     // Retire helpers for a previous binary, home, credentials, or launch options.
     const stale = Array.from(yield* RcMap.keys(helpers)).filter(

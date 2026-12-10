@@ -1,3 +1,4 @@
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -24,7 +25,11 @@ import {
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
-import { codexAppServerEnvironment } from "../provider/CodexProvider.ts";
+import { checkCodexGenerationEgress } from "../vibeboss/CodexEgress.ts";
+import {
+  codexAppServerEnvironment,
+  type makeCodexAppServerHelper,
+} from "../provider/CodexProvider.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -101,6 +106,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     import("@t3tools/contracts").ProviderSetupError,
     Scope.Scope
   >,
+  helper?: Effect.Success<ReturnType<typeof makeCodexAppServerHelper>>,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -226,6 +232,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const child = yield* commandSpawner.spawn(
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
           env: input.env,
+          extendEnv: false,
           cwd: input.cwd,
           shell: spawnCommand.shell,
           forceKillAfter: "1 second",
@@ -285,7 +292,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           )
         : undefined;
       const effectiveConfig = resolved?.config ?? codexConfig;
-      const effectiveEnvironment = resolved?.environment ?? resolvedEnvironment;
+      const route = yield* leaseEgress;
+      const effectiveEnvironment = agentEnvironment(
+        resolved?.environment ?? resolvedEnvironment,
+        route,
+      );
       const snapshot = yield* getSnapshot;
       const models = snapshot.models;
       const requestedModel = modelSelection.model;
@@ -327,6 +338,24 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             }
           : {}),
       };
+      yield* checkCodexGenerationEgress(
+        {
+          binaryPath: binary,
+          homePath: effectiveConfig.homePath,
+          launchArgs,
+          environment: env,
+          cwd,
+        },
+        route,
+        resolved !== undefined,
+        helper,
+      ).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, commandSpawner),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(
+          (cause) => new TextGenerationError({ operation, detail: cause.detail, cause }),
+        ),
+      );
       const enabledMcpServers = yield* listEnabledMcpServers({
         operation,
         binary,
@@ -376,6 +405,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         env,
+        extendEnv: false,
         cwd,
         shell: spawnCommand.shell,
         stdin: {

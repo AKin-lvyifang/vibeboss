@@ -1678,7 +1678,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("system" as const)),
   ),
   networkEgressProxyUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  // VibeBoss: checks claude.ai's view of the egress before Claude starts; see ClaudeEgress.ts.
+  // The original persisted keys now control the region guard for all three providers.
   claudeEgressGuardEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Comma-separated country codes; empty allows any region Claude serves. */
   claudeEgressAllowedRegions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -2136,6 +2136,7 @@ export const resolveIdleCompaction = (
 };
 
 export const ServerSettingsOperation = Schema.Literals([
+  "apply-network-egress",
   "normalize",
   "check-exists",
   "create-provider-instance",
@@ -2174,6 +2175,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   },
 ) {
   override get message(): string {
+    if (this.operation === "apply-network-egress" && typeof this.cause === "string")
+      return this.cause;
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
     }

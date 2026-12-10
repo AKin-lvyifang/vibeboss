@@ -1,4 +1,5 @@
 import {
+  PRIMARY_LOCAL_ENVIRONMENT_ID,
   DesktopHostTelemetryMessage,
   type DesktopHostTelemetrySnapshot,
   type DesktopTelemetryControlMessage,
@@ -356,6 +357,14 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
         return Queue.offer(updateCancellationQueue, message).pipe(Effect.asVoid);
       case "revealItemInFolder":
         return shell.showItemInFolder(message.path);
+      case "networkEgress":
+        return sourceId === PRIMARY_LOCAL_ENVIRONMENT_ID
+          ? Effect.tryPromise({
+              try: async () =>
+                (await import("../vibeboss/NetworkEgress.ts")).applyDesktopEgress(message),
+              catch: () => "Could not apply desktop network egress",
+            }).pipe(Effect.ignore({ log: true }))
+          : Effect.void;
       case "serverReady":
         return Effect.void;
     }

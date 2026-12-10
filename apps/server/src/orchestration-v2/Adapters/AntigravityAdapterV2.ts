@@ -1,3 +1,5 @@
+import { leaseEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { ensureServiceEgress } from "../../vibeboss/ClaudeEgress.ts";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   ProviderDriverKind,
@@ -183,6 +185,12 @@ export function makeAntigravityAcpAdapterFlavor(
             );
       let profileMcpChecked = false;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
+      const route = yield* leaseEgress;
+      yield* ensureServiceEgress("antigravity", "https://cloudcode-pa.googleapis.com", route).pipe(
+        Effect.mapError(
+          (cause) => new EffectAcpErrors.AcpTransportError({ detail: cause.detail, cause }),
+        ),
+      );
       const runtime = yield* options
         .withProcess(
           Scope.close(scope, Exit.void),
@@ -193,7 +201,10 @@ export function makeAntigravityAcpAdapterFlavor(
             sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
           }),
         )
-        .pipe(Effect.provideService(Scope.Scope, scope));
+        .pipe(
+          Effect.provideService(Scope.Scope, scope),
+          Effect.provideService(PinnedEgress, route),
+        );
       // Repair keeps state across updates, so each runtime must have one session-update handler.
       const reads = makeAntigravityReadRepair();
       const plans = makeAntigravityUpdateStepsPlans();

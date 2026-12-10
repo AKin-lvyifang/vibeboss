@@ -3,6 +3,8 @@ import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { TestClock } from "effect/testing";
+import { codexEgressTarget } from "./CodexRoute.ts";
+import { prepareRoute } from "./NetworkEgress.ts";
 import { describe } from "vite-plus/test";
 
 import {
@@ -84,6 +86,43 @@ describe("judgeClaudeEgress", () => {
 });
 
 describe("makeClaudeEgressGuard", () => {
+  it.effect("judges the actual Codex origin and blocks opaque Google routes before probing", () =>
+    Effect.gen(function* () {
+      const visited: string[] = [];
+      const guard = makeClaudeEgressGuard((url) => {
+        visited.push(url);
+        return Effect.succeed({
+          status: 200,
+          text: trace(url.includes("custom.invalid") ? "CN" : "DE"),
+        });
+      });
+      yield* guard.configure(
+        settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+      );
+      for (const proxy of [
+        "http://127.0.0.2:8118",
+        "http://[::ffff:127.0.0.2]:8118",
+        "http://localhost.:8118",
+      ]) {
+        const { route } = yield* Effect.promise(() =>
+          prepareRoute({ source: "custom", http: proxy, https: proxy, pac: null }, proxy),
+        );
+        expect(
+          yield* Effect.isFailure(
+            guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", route),
+          ),
+        ).toBe(true);
+        expect(
+          yield* Effect.isFailure(guard.ensureService("openai", "https://custom.invalid", route)),
+        ).toBe(true);
+      }
+      yield* guard.ensureService("openai", "https://permitted.invalid");
+      expect(visited).toEqual([
+        ...Array(3).fill("https://custom.invalid/cdn-cgi/trace"),
+        "https://permitted.invalid/cdn-cgi/trace",
+      ]);
+    }),
+  );
   it.effect("fails with the reason when the egress is in China", () =>
     Effect.gen(function* () {
       const { fetcher } = fakeClaude("CN");
@@ -152,6 +191,163 @@ describe("makeClaudeEgressGuard", () => {
       yield* guard.ensure;
       yield* guard.ensure;
       expect(state.probes).toBe(0);
+    }),
+  );
+});
+
+describe("provider egress guard", () => {
+  it.effect(
+    "compares the full HTTP model and echo URLs through PAC for each custom Codex route",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pac = `function FindProxyForURL(url) {
+        return /cdn-cgi|allowed.*api-version=1/.test(url) ? "PROXY echo.invalid:80" : "PROXY model.invalid:80";
+      }`;
+          const { route } = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              prepareRoute({ source: "pac", http: null, https: null, pac }, "path-test"),
+            ),
+            (prepared) => Effect.sync(() => prepared.release?.()),
+          );
+          const calls: string[] = [];
+          const guard = makeClaudeEgressGuard((url) => {
+            calls.push(url);
+            return Effect.succeed({ status: 200, text: trace("DE") });
+          });
+          yield* guard.configure(
+            settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+          );
+          const target = (base: string) =>
+            codexEgressTarget(
+              {
+                model_provider: "custom",
+                model_providers: {
+                  custom: { base_url: base, query_params: { "api-version": "1" } },
+                },
+              },
+              undefined,
+              true,
+            );
+          const host = "http://custom-codex.invalid";
+          const allowed = target(host + "/allowed/v1/");
+          const denied = target(host + "/denied/v1");
+          expect(
+            codexEgressTarget({ openai_base_url: host + "/v1" }, host + "/other", true),
+          ).toBeUndefined();
+          expect(
+            codexEgressTarget(
+              {
+                model_provider: "custom",
+                model_providers: {
+                  custom: { base_url: host, query_params: { first: "1", second: "2" } },
+                },
+              },
+              undefined,
+              true,
+            ),
+          ).toBeUndefined();
+          expect(allowed).toBe(host + "/allowed/v1/responses?api-version=1");
+          expect(denied).toBe(host + "/denied/v1/responses?api-version=1");
+          yield* guard.ensureService("openai", allowed!, route);
+          expect(yield* Effect.isFailure(guard.ensureService("openai", denied!, route))).toBe(true);
+          expect(yield* Effect.isFailure(guard.ensureService("openai", host, route))).toBe(true);
+          const secure = target("https://custom-codex.invalid/denied/v1");
+          expect(secure).toBe("https://custom-codex.invalid");
+          yield* guard.ensureService("openai", secure!, route);
+          expect(calls).toEqual([host + "/cdn-cgi/trace", secure + "/cdn-cgi/trace"]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "applies the same regional rules to all three providers and rejects a gateway error from Google",
+    () =>
+      Effect.gen(function* () {
+        let region = "CN";
+        let googleStatus = 404;
+        const guard = makeClaudeEgressGuard((url) =>
+          Effect.succeed({
+            status: url.includes("googleapis.com") ? googleStatus : 200,
+            text: trace(region),
+          }),
+        );
+        const route = {
+          source: "manual" as const,
+          version: "test",
+          http: "http://localhost:8118",
+          https: "http://localhost:8118",
+          sameRoute: () => true,
+        };
+        const targets = [
+          ["anthropic", "https://api.anthropic.com"],
+          ["openai", "https://api.openai.com"],
+          ["antigravity", "https://cloudcode-pa.googleapis.com"],
+        ] as const;
+        yield* guard.configure(settings({ claudeEgressAllowedRegions: "DE" }));
+        for (region of ["CN", "HK", "MO", "US"]) {
+          for (const [service, target] of targets) {
+            expect(
+              Exit.isFailure(yield* Effect.exit(guard.ensureService(service, target, route))),
+            ).toBe(true);
+          }
+        }
+        region = "DE";
+        googleStatus = 502;
+        expect(
+          Exit.isFailure(
+            yield* Effect.exit(guard.ensureService("antigravity", targets[2][1], route)),
+          ),
+        ).toBe(true);
+        yield* guard.configure(settings({ claudeEgressGuardEnabled: false }));
+        for (const [service, target] of targets) yield* guard.ensureService(service, target, route);
+      }),
+  );
+  it.effect("isolates passes by provider and route and requires a matching Google echo", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const guard = makeClaudeEgressGuard((url) => {
+        calls.push(url);
+        return Effect.succeed({
+          status: 200,
+          text: trace(url.includes("chatgpt.com") ? "HK" : "DE"),
+        });
+      });
+      const route = {
+        source: "manual" as const,
+        version: "a",
+        http: "http://localhost:8118",
+        https: "http://localhost:8118",
+        sameRoute: () => true,
+      };
+      yield* guard.configure(settings());
+      yield* guard.ensureService("anthropic", "https://api.anthropic.com", route);
+      expect(
+        Exit.isFailure(
+          yield* Effect.exit(guard.ensureService("openai", "https://chatgpt.com", route)),
+        ),
+      ).toBe(true);
+      yield* guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", route);
+      expect(calls.slice(-2)).toEqual([
+        "https://cloudcode-pa.googleapis.com",
+        "https://www.cloudflare.com/cdn-cgi/trace",
+      ]);
+      expect(
+        Exit.isFailure(
+          yield* Effect.exit(
+            guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+              ...route,
+              version: "b",
+              sameRoute: () => false,
+            }),
+          ),
+        ),
+      ).toBe(true);
+      yield* guard.configure(
+        settings({ claudeEgressGuardEnabled: false, claudeEgressAllowedRegions: "US" }),
+      );
+      yield* guard.ensureService("openai", "https://custom.test", route);
+      expect(calls).toHaveLength(4);
     }),
   );
 });

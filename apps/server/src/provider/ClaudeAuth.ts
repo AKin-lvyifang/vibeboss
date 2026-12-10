@@ -1,3 +1,4 @@
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import { makeTerminalSignIn, terminalSignInMethod } from "../vibeboss/TerminalAuth.ts";
 import {
   type ProviderAuthMethod,
@@ -104,7 +105,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     const command = yield* resolveSpawnCommand(options.binaryPath, args, { env });
     return yield* spawner.spawn(
       ChildProcess.make(command.command, command.args, {
-        env,
+        env: agentEnvironment(env, yield* leaseEgress),
         extendEnv: false,
         shell: command.shell,
         cwd,
