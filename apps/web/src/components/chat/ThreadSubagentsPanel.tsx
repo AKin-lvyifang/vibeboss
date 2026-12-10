@@ -577,6 +577,7 @@ function SubagentRowItem(props: {
                   providerInstanceId ? (
                     <ThreadHoverCardPopup side="left">
                       <SubagentTooltipContent
+                        environmentId={ctx.threadRef.environmentId}
                         title={member.title}
                         model={member.model}
                         providerInstanceId={providerInstanceId}
@@ -683,6 +684,7 @@ function SubagentRowItem(props: {
           subagent && providerInstanceId ? (
             <ThreadHoverCardPopup side="left">
               <SubagentTooltipContent
+                environmentId={ctx.threadRef.environmentId}
                 title={title}
                 model={subagent.model ?? null}
                 providerInstanceId={providerInstanceId}

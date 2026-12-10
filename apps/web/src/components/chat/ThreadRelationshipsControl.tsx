@@ -941,6 +941,7 @@ export function ThreadRelationshipsPanel(props: {
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
     const relationshipTooltip = agent ? (
       <LineageSubagentTooltip
+        environmentId={props.environmentId}
         childRef={scopeThreadRef(props.environmentId, threadId)}
         title={threadTitle}
         model={agent.model}
@@ -1019,6 +1020,7 @@ export function ThreadRelationshipsPanel(props: {
       return (
         <ThreadLineageWorkflowRow
           key={threadId}
+          environmentId={props.environmentId}
           group={workflowGroup}
           providerInstanceId={agent.providerInstanceId}
           provider={provider}
