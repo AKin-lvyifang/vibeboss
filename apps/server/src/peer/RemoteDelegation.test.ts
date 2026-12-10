@@ -35,7 +35,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Tracer from "effect/Tracer";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { WrapFetch } from "../vibeboss/PeerHttpClient.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -1061,32 +1061,31 @@ const taskResult = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, ta
       ),
     );
 
-const captureThreadReads = (
-  nativeFetch: typeof globalThis.fetch,
-  dropRead?: (input: OrchestratorMcpThreadReadInput) => boolean,
-) => {
+const captureThreadReads = (dropRead?: (input: OrchestratorMcpThreadReadInput) => boolean) => {
   const reads: Array<OrchestratorMcpThreadReadInput> = [];
-  const fetch: typeof globalThis.fetch = (input, init) => {
-    const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : null;
-    if (body?.startsWith("{")) {
-      const rpc: {
-        method?: string;
-        params?: { name?: string; arguments?: OrchestratorMcpThreadReadInput };
-      } = JSON.parse(body);
-      if (
-        rpc.method === "tools/call" &&
-        rpc.params?.name === "t3_thread_read" &&
-        rpc.params.arguments !== undefined
-      ) {
-        reads.push(rpc.params.arguments);
-        if (dropRead?.(rpc.params.arguments)) {
-          return Promise.resolve(new Response(null, { status: 503 }));
+  const wrapFetch =
+    (next: typeof globalThis.fetch): typeof globalThis.fetch =>
+    (input, init) => {
+      const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : null;
+      if (body?.startsWith("{")) {
+        const rpc: {
+          method?: string;
+          params?: { name?: string; arguments?: OrchestratorMcpThreadReadInput };
+        } = JSON.parse(body);
+        if (
+          rpc.method === "tools/call" &&
+          rpc.params?.name === "t3_thread_read" &&
+          rpc.params.arguments !== undefined
+        ) {
+          reads.push(rpc.params.arguments);
+          if (dropRead?.(rpc.params.arguments)) {
+            return Promise.resolve(new Response(null, { status: 503 }));
+          }
         }
       }
-    }
-    return nativeFetch(input, init);
-  };
-  return { reads, fetch };
+      return next(input, init);
+    };
+  return { reads, wrapFetch };
 };
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
@@ -1754,7 +1753,7 @@ it.effect.each(["tail-error", "middle-error", "reply-fallback", "cancel-refill"]
   "reads a failed task through full activity pages (%s)",
   (scenario) =>
     Effect.gen(function* () {
-      const { reads, fetch } = captureThreadReads(yield* FetchHttpClient.Fetch);
+      const { reads, wrapFetch } = captureThreadReads();
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const thread = yield* makeBoxThread;
@@ -1828,10 +1827,7 @@ it.effect.each(["tail-error", "middle-error", "reply-fallback", "cancel-refill"]
           expect(refills[0]).toMatchObject({ itemId: "selected", textOffset: middle ? 1 : 20_000 });
           if (scenario !== "cancel-refill") expect(refills).toHaveLength(middle ? 3 : 2);
         }),
-      ).pipe(
-        Effect.provide(NodeHttpServer.layerTest),
-        Effect.provideService(FetchHttpClient.Fetch, fetch),
-      );
+      ).pipe(Effect.provide(NodeHttpServer.layerTest), Effect.provideService(WrapFetch, wrapFetch));
     }),
 );
 
@@ -1848,7 +1844,7 @@ it.effect.each([
   "interrupted",
 ] as const)("reads a successful task with an aligned tail probe (%s)", (scenario) =>
   Effect.gen(function* () {
-    const { reads, fetch } = captureThreadReads(yield* FetchHttpClient.Fetch);
+    const { reads, wrapFetch } = captureThreadReads();
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const thread = yield* makeBoxThread;
@@ -1964,10 +1960,7 @@ it.effect.each([
         if (scenario === "long")
           expect(refills.map((read) => read.textOffset)).toEqual([20_000, 40_000, 60_000, 80_000]);
       }),
-    ).pipe(
-      Effect.provide(NodeHttpServer.layerTest),
-      Effect.provideService(FetchHttpClient.Fetch, fetch),
-    );
+    ).pipe(Effect.provide(NodeHttpServer.layerTest), Effect.provideService(WrapFetch, wrapFetch));
   }),
 );
 
@@ -2388,8 +2381,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       let statusUnavailable = false;
-      const { fetch } = captureThreadReads(
-        yield* FetchHttpClient.Fetch,
+      const { wrapFetch } = captureThreadReads(
         (input) => statusUnavailable && input.limit === 1 && input.runLimit === 50,
       );
       yield* Effect.scoped(
@@ -2422,7 +2414,7 @@ it.effect(
           const after = yield* a.orchestrator.getThreadProjection(remoteThreadId);
           expect(after.runs.find((run) => run.id === localRun?.id)?.queueHeld ?? false).toBe(false);
         }),
-      ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      ).pipe(Effect.provideService(WrapFetch, wrapFetch));
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 

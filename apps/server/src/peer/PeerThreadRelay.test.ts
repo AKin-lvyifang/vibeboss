@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The relay regression serves a real loopback HTTP proxy.
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
+import { loadUndici } from "../outboundHttp.ts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
   EnvironmentId,
@@ -117,6 +121,84 @@ const makeLaptop = Effect.gen(function* () {
 
 const encodeStreamItem = Schema.encodeSync(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadStreamItem)),
+);
+
+it.live("reads private history directly and public history through the configured proxy", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const listener = (label: string) =>
+        Effect.acquireRelease(
+          Effect.promise(async () => {
+            const server = NodeHttp.createServer((req, res) => {
+              calls.push(label + " " + req.url);
+              res.setHeader("content-type", "application/json");
+              res.end(
+                JSON.stringify({
+                  snapshotSequence: 7,
+                  items: [],
+                  hasMoreHistory: false,
+                  nextCursor: label,
+                }),
+              );
+            });
+            await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+            return { server, port: (server.address() as NodeNet.AddressInfo).port };
+          }),
+          ({ server }) =>
+            Effect.promise(() => new Promise<void>((done) => server.close(() => done()))),
+        );
+      const peer = yield* listener("peer");
+      const proxy = yield* listener("proxy");
+      const proxyUrl = "http://127.0.0.1:" + proxy.port;
+      const undici = loadUndici();
+      const original = undici.getGlobalDispatcher();
+      const dispatcher = new undici.EnvHttpProxyAgent({
+        httpProxy: proxyUrl,
+        httpsProxy: proxyUrl,
+        noProxy: "localhost,127.0.0.1,::1",
+      });
+      const privateUrl = "http://[::ffff:7f00:1]:" + peer.port;
+      const publicUrl = "http://public-peer.invalid";
+      const link = {
+        environmentId: box.environmentId,
+        label: box.label,
+        urls: [privateUrl, publicUrl],
+        access: "auto" as const,
+        linkedAt: DateTime.makeUnsafe(0),
+        expiresAt: DateTime.makeUnsafe(86400000),
+        lastReachedAt: null,
+        lastError: null,
+      };
+      let url = privateUrl;
+      const links = Layer.mock(PeerLinks.PeerLinks)({
+        enabled: Effect.succeed(true),
+        get: () => Effect.succeedSome(link),
+        resolve: () =>
+          Effect.succeed({ url, token: "fixture", link, capabilities: box.capabilities }),
+        recordOutcome: () => Effect.void,
+      });
+      yield* Effect.acquireRelease(
+        Effect.sync(() => undici.setGlobalDispatcher(dispatcher)),
+        () =>
+          Effect.promise(async () => {
+            undici.setGlobalDispatcher(original);
+            await dispatcher.destroy();
+          }),
+      );
+      const clients = yield* Layer.build(
+        PeerThreadRelay.layer.pipe(Layer.provide(links), Layer.provide(FetchHttpClient.layer)),
+      );
+      const relay = Context.get(clients, PeerThreadRelay.PeerThreadRelay);
+      expect((yield* relay.historyPage({ ...input, cursor: "cursor-1" })).nextCursor).toBe("peer");
+      url = publicUrl;
+      expect((yield* relay.historyPage({ ...input, cursor: "cursor-1" })).nextCursor).toBe("proxy");
+      expect(calls).toEqual([
+        expect.stringContaining("peer " + PEER_LINK_THREAD_HISTORY_ROUTE + "?"),
+        expect.stringContaining("proxy " + publicUrl + PEER_LINK_THREAD_HISTORY_ROUTE + "?"),
+      ]);
+    }),
+  ),
 );
 
 it.effect("relays a linked thread's snapshot and live items, and stops when the client does", () =>

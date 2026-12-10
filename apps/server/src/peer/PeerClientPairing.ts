@@ -21,6 +21,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
+import * as PeerHttpClient from "../vibeboss/PeerHttpClient.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -159,7 +160,7 @@ export const layerIssuer = Layer.effect(PeerClientPairingIssuer, makeIssuer);
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
-  const httpClient = yield* HttpClient.HttpClient;
+  const httpClient = yield* PeerHttpClient.PeerHttpClient;
 
   /** What this environment's Connections calls the client that asked. */
   const clientLabelOf = (sessionId: AuthSessionId) =>
@@ -261,4 +262,6 @@ const make = Effect.gen(function* () {
   return PeerClientPairing.of({ request, requestForLink });
 });
 
-export const layer = Layer.effect(PeerClientPairing, make);
+export const layer = Layer.effect(PeerClientPairing, make).pipe(
+  Layer.provide(PeerHttpClient.layer),
+);

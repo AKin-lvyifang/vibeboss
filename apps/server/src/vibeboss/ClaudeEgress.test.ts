@@ -3,6 +3,7 @@ import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { TestClock } from "effect/testing";
+import { codexEgressTarget } from "./CodexRoute.ts";
 import { prepareRoute } from "./NetworkEgress.ts";
 import { describe } from "vite-plus/test";
 
@@ -195,6 +196,70 @@ describe("makeClaudeEgressGuard", () => {
 });
 
 describe("provider egress guard", () => {
+  it.effect(
+    "compares the full HTTP model and echo URLs through PAC for each custom Codex route",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pac = `function FindProxyForURL(url) {
+        return /cdn-cgi|allowed.*api-version=1/.test(url) ? "PROXY echo.invalid:80" : "PROXY model.invalid:80";
+      }`;
+          const { route } = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              prepareRoute({ source: "pac", http: null, https: null, pac }, "path-test"),
+            ),
+            (prepared) => Effect.sync(() => prepared.release?.()),
+          );
+          const calls: string[] = [];
+          const guard = makeClaudeEgressGuard((url) => {
+            calls.push(url);
+            return Effect.succeed({ status: 200, text: trace("DE") });
+          });
+          yield* guard.configure(
+            settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+          );
+          const target = (base: string) =>
+            codexEgressTarget(
+              {
+                model_provider: "custom",
+                model_providers: {
+                  custom: { base_url: base, query_params: { "api-version": "1" } },
+                },
+              },
+              undefined,
+              true,
+            );
+          const host = "http://custom-codex.invalid";
+          const allowed = target(host + "/allowed/v1/");
+          const denied = target(host + "/denied/v1");
+          expect(
+            codexEgressTarget({ openai_base_url: host + "/v1" }, host + "/other", true),
+          ).toBeUndefined();
+          expect(
+            codexEgressTarget(
+              {
+                model_provider: "custom",
+                model_providers: {
+                  custom: { base_url: host, query_params: { first: "1", second: "2" } },
+                },
+              },
+              undefined,
+              true,
+            ),
+          ).toBeUndefined();
+          expect(allowed).toBe(host + "/allowed/v1/responses?api-version=1");
+          expect(denied).toBe(host + "/denied/v1/responses?api-version=1");
+          yield* guard.ensureService("openai", allowed!, route);
+          expect(yield* Effect.isFailure(guard.ensureService("openai", denied!, route))).toBe(true);
+          expect(yield* Effect.isFailure(guard.ensureService("openai", host, route))).toBe(true);
+          const secure = target("https://custom-codex.invalid/denied/v1");
+          expect(secure).toBe("https://custom-codex.invalid");
+          yield* guard.ensureService("openai", secure!, route);
+          expect(calls).toEqual([host + "/cdn-cgi/trace", secure + "/cdn-cgi/trace"]);
+        }),
+      ),
+  );
+
   it.effect(
     "applies the same regional rules to all three providers and rejects a gateway error from Google",
     () =>

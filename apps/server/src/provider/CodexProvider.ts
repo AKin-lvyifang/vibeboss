@@ -22,6 +22,8 @@ import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as CodexErrors from "effect-codex-app-server/errors";
 
+import { codexRouteBaseUrl } from "../vibeboss/CodexRoute.ts";
+
 import type {
   CodexSettings,
   CustomModelSetting,
@@ -74,18 +76,6 @@ type CodexRateLimitsProbe =
     }
   | { readonly failure: string };
 
-const CodexRoutingConfig = Schema.Struct({
-  model_provider: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  openai_base_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  model_providers: Schema.optionalKey(
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({ base_url: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
-    ),
-  ),
-});
-const decodeCodexRoutingConfig = Schema.decodeUnknownOption(CodexRoutingConfig);
-
 const CodexCyberAccessConfig = Schema.Struct({
   daybreak: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   features: Schema.optionalKey(
@@ -98,28 +88,7 @@ const CodexCyberAccessConfig = Schema.Struct({
 });
 const decodeCodexCyberAccessConfig = Schema.decodeUnknownOption(CodexCyberAccessConfig);
 
-// Null is Codex's auth-dependent OpenAI default; undefined is a route that cannot be read.
-export function codexRouteBaseUrl(
-  config: unknown,
-  environmentBaseUrl?: string,
-): string | null | undefined {
-  const decoded = decodeCodexRoutingConfig(config);
-  if (Option.isNone(decoded)) return undefined;
-  const routing = decoded.value;
-  const providerId = routing.model_provider ?? "openai";
-  if (providerId === "openai") {
-    const configured = routing.openai_base_url || null;
-    // config/read alone cannot establish which origin wins a conflicting CLI environment override.
-    if (
-      environmentBaseUrl?.trim() &&
-      (!configured || URL.parse(configured)?.origin !== URL.parse(environmentBaseUrl)?.origin)
-    )
-      return undefined;
-    return configured;
-  }
-  const provider = routing.model_providers?.[providerId];
-  return provider?.base_url || undefined;
-}
+export { codexRouteBaseUrl };
 
 function routesToNativeOpenai(config: unknown): boolean {
   const baseUrl = codexRouteBaseUrl(config);

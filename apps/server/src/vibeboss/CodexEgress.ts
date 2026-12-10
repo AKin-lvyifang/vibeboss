@@ -2,10 +2,10 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import * as Effect from "effect/Effect";
 import type { EgressRoute } from "@t3tools/shared/VibeBossEgress";
 import {
-  codexRouteBaseUrl,
   withCodexAppServerClient,
   type makeCodexAppServerHelper,
 } from "../provider/CodexProvider.ts";
+import { codexEgressTarget } from "./CodexRoute.ts";
 import { ensureServiceEgress, guardEnabled } from "./ClaudeEgress.ts";
 
 /** Ask the local app-server for the configuration that applies to this checkout before sending a model request. */
@@ -14,17 +14,14 @@ const readTarget = Effect.fn("VibeBossEgress.readCodexTarget")(
     client: CodexClient.CodexAppServerClient["Service"],
     cwd: string | null | undefined,
     environmentBaseUrl: string | undefined,
+    httpPac: boolean,
   ) {
     const config = yield* client.request("config/read", {
       ...(cwd ? { cwd } : {}),
       includeLayers: false,
     });
-    const base = codexRouteBaseUrl(config.config, environmentBaseUrl);
-    if (typeof base === "string") {
-      const url = URL.parse(base);
-      return url && (url.protocol === "https:" || url.protocol === "http:") ? url.origin : "";
-    }
-    if (base === undefined) return "";
+    const target = codexEgressTarget(config.config, environmentBaseUrl, httpPac);
+    if (target !== null) return target ?? "";
     const { account } = yield* client.request("account/read", {});
     return account?.type === "chatgpt"
       ? "https://chatgpt.com"
@@ -43,7 +40,11 @@ export const checkCodexClientEgress = Effect.fn("VibeBossEgress.checkCodexClient
   environmentBaseUrl: string | undefined,
 ) {
   if (guardEnabled())
-    yield* ensureServiceEgress("openai", yield* readTarget(client, cwd, environmentBaseUrl), route);
+    yield* ensureServiceEgress(
+      "openai",
+      yield* readTarget(client, cwd, environmentBaseUrl, !!route?.pacScript),
+      route,
+    );
 });
 
 export const checkCodexGenerationEgress = Effect.fn("VibeBossEgress.checkCodexGeneration")(
@@ -55,7 +56,7 @@ export const checkCodexGenerationEgress = Effect.fn("VibeBossEgress.checkCodexGe
   ) {
     if (!guardEnabled()) return;
     const read = (client: CodexClient.CodexAppServerClient["Service"]) =>
-      readTarget(client, input.cwd, input.environment?.OPENAI_BASE_URL);
+      readTarget(client, input.cwd, input.environment?.OPENAI_BASE_URL, !!route?.pacScript);
     const target = managed
       ? "https://api.openai.com"
       : yield* (

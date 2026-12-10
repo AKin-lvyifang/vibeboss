@@ -231,11 +231,15 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
         : service === "openai"
           ? origin.origin + "/cdn-cgi/trace"
           : ANTHROPIC_TRACE_URL;
-    const same = new URL(echo).origin === origin.origin || route?.sameRoute(target, echo);
+    const httpPac = service === "openai" && origin.protocol === "http:" && !!route?.pacScript;
+    const same = httpPac
+      ? origin.pathname !== "/" && route.sameRoute(target, echo)
+      : new URL(echo).origin === origin.origin || route?.sameRoute(target, echo);
     const via = route
       ? ((origin.protocol === "http:" ? route.http : route.https) ?? "direct")
       : undefined;
-    const pac = !same && route?.pacScript ? makePacResolver(route.pacScript)(target) : null;
+    const pac =
+      !httpPac && !same && route?.pacScript ? makePacResolver(route.pacScript)(target) : null;
     const echoVia = remotePacProxy(pac);
     const probe =
       (!same && !echoVia) || route?.error

@@ -30,6 +30,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { WrapFetch } from "../../vibeboss/PeerHttpClient.ts";
 import { FetchHttpClient } from "effect/http";
 
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../../assets/AttachmentUpload.ts";
@@ -1178,23 +1179,24 @@ it.live("a refused retry of a move whose import reply was lost releases the sour
 
 it.live("a stalled upload does not block another thread's accepted move", () =>
   Effect.gen(function* () {
-    const nativeFetch = yield* FetchHttpClient.Fetch;
     const uploadStarted = Promise.withResolvers<void>();
     let stalled = false;
-    const fetch: typeof nativeFetch = (input, init) => {
-      if (
-        !stalled &&
-        new URL(String(input)).pathname.startsWith(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`)
-      ) {
-        stalled = true;
-        uploadStarted.resolve();
-        return new Promise((_, reject) => {
-          const signal = init?.signal;
-          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
-        });
-      }
-      return nativeFetch(input, init);
-    };
+    const wrapFetch =
+      (next: typeof globalThis.fetch): typeof globalThis.fetch =>
+      (input, init) => {
+        if (
+          !stalled &&
+          new URL(String(input)).pathname.startsWith(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`)
+        ) {
+          stalled = true;
+          uploadStarted.resolve();
+          return new Promise((_, reject) => {
+            const signal = init?.signal;
+            signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        }
+        return next(input, init);
+      };
     yield* Effect.scoped(
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -1277,7 +1279,7 @@ it.live("a stalled upload does not block another thread's accepted move", () =>
         const { thread } = yield* a.orchestrator.getThreadProjection(second);
         expect(thread.handoff?.state).toBe("departed");
       }),
-    ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+    ).pipe(Effect.provideService(WrapFetch, wrapFetch));
   }).pipe(Effect.provide(layerTestHost)),
 );
 

@@ -123,7 +123,9 @@ export async function prepareRoute(
     version,
     ...(pac ? { retain: pac.retain, pacScript: selected.pac! } : {}),
     sameRoute: (first, second) => {
-      if (new URL(first).origin === new URL(second).origin) return true;
+      const target = new URL(first);
+      const sameOrigin = target.origin === new URL(second).origin;
+      if (sameOrigin && (!pac || target.protocol === "https:")) return true;
       if (pac) {
         try {
           const a = pac.decide(first),
@@ -133,7 +135,7 @@ export async function prepareRoute(
             a.length === 1 &&
             b.length === 1 &&
             hop !== undefined &&
-            (hop.kind === "direct" || !isLoopbackProxy(hop.host)) &&
+            (sameOrigin || hop.kind === "direct" || !isLoopbackProxy(hop.host)) &&
             JSON.stringify(a) === JSON.stringify(b)
           );
         } catch {
