@@ -175,11 +175,12 @@ describe("workspace card beside chat", () => {
   });
   it("keeps chat inside its lane beside a resized preview on the left", () => {
     const player = { ...preview, width: 240, position: { x: 12, y: 200 } };
-    expect(withCard(1228, player).chat).toEqual({
+    // The canvas must fit the 320px VibeBoss details card beside the preview and chat.
+    expect(withCard(1268, player).chat).toEqual({
       left: 264,
       width: 640,
       insetStart: 216,
-      insetEnd: 276,
+      insetEnd: 316,
     });
   });
 });
