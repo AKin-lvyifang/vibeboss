@@ -251,6 +251,7 @@ function SubagentAvatar({
   driver,
   displayName,
   iconUrl,
+  acpRegistryAgentId,
   accentColor,
   showBadge,
   anyInstanceBadge,
@@ -260,6 +261,7 @@ function SubagentAvatar({
   driver?: ProviderDriverKind | undefined;
   displayName?: string | undefined;
   iconUrl?: string | undefined;
+  acpRegistryAgentId?: string | undefined;
   accentColor?: string | undefined;
   showBadge: boolean;
   anyInstanceBadge: boolean;
@@ -279,6 +281,7 @@ function SubagentAvatar({
           driverKind={driver}
           displayName={displayName ?? driver}
           accentColor={accentColor}
+          acpRegistryAgentId={acpRegistryAgentId}
           acpRegistryIconUrl={iconUrl}
           showBadge={showBadge}
           size="compact"
@@ -349,7 +352,14 @@ export function EnvironmentSubagentAvatar({
   const iconUrl = useAtomValue(
     providersAtom,
     (providers) =>
-      providers?.find((provider) => provider.instanceId === providerInstanceId)?.iconUrl,
+      entries(providers).find((entry) => entry.instanceId === providerInstanceId)
+        ?.acpRegistryIconUrl,
+  );
+  const acpRegistryAgentId = useAtomValue(
+    providersAtom,
+    (providers) =>
+      entries(providers).find((entry) => entry.instanceId === providerInstanceId)
+        ?.acpRegistryAgentId,
   );
   return (
     <SubagentAvatar
@@ -357,6 +367,7 @@ export function EnvironmentSubagentAvatar({
       driver={providerDriver ?? (remote === undefined ? driver : undefined)}
       displayName={displayName}
       iconUrl={iconUrl}
+      acpRegistryAgentId={acpRegistryAgentId}
       accentColor={accentColor}
       showBadge={showBadge}
       anyInstanceBadge={anyInstanceBadge}
@@ -641,6 +652,7 @@ function SubagentTimelineTooltip(
   );
   return (
     <SubagentTooltipContent
+      environmentId={props.remote?.environmentId ?? environmentId}
       title={formatSubagentDisplayTitle(child?.title ?? props.title)}
       model={props.model}
       providerInstanceId={props.providerInstanceId}

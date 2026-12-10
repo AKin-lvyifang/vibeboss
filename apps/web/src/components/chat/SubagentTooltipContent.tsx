@@ -2,6 +2,7 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItemStatus,
   OrchestrationProjectShell,
+  EnvironmentId,
   ServerProvider,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -28,10 +29,13 @@ import {
 import { ThreadHoverCard } from "../ThreadHoverCard";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { useProviderInstancePresentation } from "./ProviderStartingIcon";
 import { cn } from "~/lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../providerInstances";
 
 export function SubagentTooltipContent(props: {
+  /** Where `providers` come from, for the icon set under agent providers. */
+  environmentId: EnvironmentId | null;
   title: string;
   model: string | null;
   providerInstanceId: ProviderInstanceId;
@@ -122,6 +126,10 @@ export function SubagentTooltipContent(props: {
   const entries = deriveProviderInstanceEntries(props.providers ?? []);
   const entry = entries.find((candidate) => candidate.instanceId === props.provider?.instanceId);
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, entries);
+  const presentation = useProviderInstancePresentation(
+    props.environmentId,
+    props.provider?.instanceId,
+  );
   const working = ["running", "in_progress", "pending", "waiting"].includes(props.status);
   const failed = ["failed", "error"].includes(props.status);
   const StatusIcon = working
@@ -139,7 +147,8 @@ export function SubagentTooltipContent(props: {
             driverKind={driver}
             displayName={entry?.displayName ?? props.provider?.displayName ?? driver}
             accentColor={entry?.accentColor}
-            acpRegistryIconUrl={props.provider?.iconUrl}
+            acpRegistryAgentId={presentation?.acpRegistryAgentId}
+            acpRegistryIconUrl={presentation?.acpRegistryIconUrl ?? props.provider?.iconUrl}
             showBadge={showInstanceBadge && entry?.accentColor !== undefined}
             badgeContent="none"
             badgeClassName="h-2 min-w-2 px-0"

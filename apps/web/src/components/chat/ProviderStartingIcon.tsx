@@ -45,15 +45,23 @@ const providerStartingPresentationAtom = Atom.family((key: string) =>
   }).pipe(Atom.withLabel("provider-starting-presentation")),
 );
 
+/** An instance's name and icon as set under agent providers, including a local ACP agent's own icon. */
+export function useProviderInstancePresentation(
+  environmentId: EnvironmentId | null,
+  instanceId: ProviderInstanceId | null | undefined,
+): ProviderStartingPresentation | null {
+  return useAtomValue(
+    providerStartingPresentationAtom(`${environmentId ?? ""}\u0000${instanceId ?? ""}`),
+  );
+}
+
 /** The logo of the provider a run is waiting on, shown in place of the thinking icon. */
 export function ProviderStartingIcon(props: {
   readonly environmentId: EnvironmentId | null;
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
 }) {
-  const presentation = useAtomValue(
-    providerStartingPresentationAtom(`${props.environmentId ?? ""}\u0000${props.instanceId}`),
-  );
+  const presentation = useProviderInstancePresentation(props.environmentId, props.instanceId);
   return (
     <ProviderInstanceIcon
       driverKind={props.driver}

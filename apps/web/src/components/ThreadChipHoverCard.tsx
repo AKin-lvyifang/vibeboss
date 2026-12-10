@@ -7,6 +7,7 @@ import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePull
 import type { useProject } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
+import { useProviderInstancePresentation } from "./chat/ProviderStartingIcon";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadHoverCard } from "./ThreadHoverCard";
@@ -35,6 +36,7 @@ export function ThreadChipHoverCard(props: {
       ? (providers.get(shell.environmentId)?.find((entry) => entry.instanceId === instanceId) ??
         null)
       : null;
+  const presentation = useProviderInstancePresentation(shell?.environmentId ?? null, instanceId);
   const model = shell
     ? provider?.models.find((entry) => entry.slug === shell.modelSelection.model)
     : undefined;
@@ -73,7 +75,8 @@ export function ThreadChipHoverCard(props: {
           <ProviderInstanceIcon
             driverKind={provider.driver}
             displayName={resolveProviderInstanceDisplayName(provider)}
-            acpRegistryIconUrl={provider.iconUrl}
+            acpRegistryAgentId={presentation?.acpRegistryAgentId}
+            acpRegistryIconUrl={presentation?.acpRegistryIconUrl ?? provider.iconUrl}
             iconClassName="size-3 shrink-0 opacity-60"
           />
           <div className="min-w-0 truncate text-foreground/75">{modelLabel}</div>
