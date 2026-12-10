@@ -137,6 +137,28 @@ describe("Antigravity usage limits", () => {
       }).pipe(Effect.scoped),
     );
 
+    it.effect("keeps a personal instance without a token out of the user's Keychain", () =>
+      Effect.gen(function* () {
+        if (yield* HostProcess.isWindows) return;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const invoked = path.join(home, "agy-invoked");
+        // The shared Keychain may be signed into another account. Never start the quota CLI here.
+        const limits = yield* probeWith({
+          signedIn: false,
+          environment: { HOME: home },
+          script: `touch ${shellQuote(invoked)}`,
+        });
+        expect(yield* fs.exists(invoked)).toBe(false);
+        expect(limits.windows).toEqual([]);
+        expect(limits.unavailable).toMatchObject({
+          reason: "unsupported",
+          message: "Sign in with Google to see Antigravity limits.",
+        });
+      }).pipe(Effect.scoped),
+    );
+
     it.effect("groups Gemini 5-hour and weekly ahead of Claude and GPT windows", () =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;

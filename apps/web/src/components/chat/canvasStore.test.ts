@@ -76,10 +76,13 @@ describe("chat canvas model", () => {
 
   it("gives a closed card the presentation it opens in beside a dragged preview", () => {
     const canvas = measurements(1100, 300);
-    const resolve = (detailsCardInlineOpen: boolean, fullContentHeight = 400) =>
+    const resolve = (detailsCardInlineOpen: boolean, fullContentHeight: number | null = 400) =>
       resolveChatCanvasModel({
         measurements: canvas,
-        detailsCardMeasurement: { threadRef, width: canvas.detailsCardWidth, fullContentHeight },
+        detailsCardMeasurement:
+          fullContentHeight === null
+            ? null
+            : { threadRef, width: canvas.detailsCardWidth, fullContentHeight },
         threadRef,
         preview: { ...preview, position: { x: 760, y: 150 } },
         detailsCardInlineOpen,
@@ -87,6 +90,8 @@ describe("chat canvas model", () => {
     const closed = resolve(false);
     expect(resolve(true).detailsCardMode).toBe("popover");
     expect(closed.detailsCardMode).toBe("popover");
+    // A card that has never measured is assumed to fill its column until it does.
+    expect(resolve(false, null).detailsCardMode).toBe("popover");
     // A closed card still leaves the chat lane and the preview where they were.
     expect(closed.layout).toEqual(resolve(false, 0).layout);
   });
