@@ -26301,15 +26301,5 @@
   "9eda62107551fc6d": "All projects",
   "66d8bd2ecfaefe93": "Time range for read threads",
   "02691f5fe14ee0e7": ["Next thread waiting on you, ", ["count"], " waiting"],
-  "90f8899e6c1c42cc": "Next waiting",
-  "71e9874cec387d81": [
-    "Handled “",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "”"
-  ],
-  "3f62ec7f4c37986d": "Back to previous",
-  "426be7c67bdc08c8": "Jump to next after sending"
+  "90f8899e6c1c42cc": "Next waiting"
 }

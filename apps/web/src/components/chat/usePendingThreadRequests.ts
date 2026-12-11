@@ -71,8 +71,6 @@ import { toastManager } from "../ui/toast";
 
 import type { ChatComposerHandle } from "./ChatComposer";
 import { returnPreparingComposerImagesFromThread } from "./preparingComposerImages";
-import { advanceAfterThreadHandled } from "../../vibebossAttention";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
 const NO_PENDING_REQUESTS = { approvals: [], userInputs: [] } as const;
@@ -396,10 +394,6 @@ export function usePendingThreadRequests(input: {
       );
     }
     setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
-    // VibeBoss split view: once the last approval is answered, "Jump to next after sending" moves on.
-    if (result._tag === "Success" && pendingApprovals.length <= 1) {
-      advanceAfterThreadHandled(scopeThreadRef(environmentId, activeThreadId));
-    }
     return result;
   };
   const onRespondToApprovalStable = useStableCallback(onRespondToApproval);
@@ -506,9 +500,6 @@ export function usePendingThreadRequests(input: {
           activeThreadId,
           thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
         );
-      }
-      if (result._tag === "Success" && pendingUserInputs.length <= 1) {
-        advanceAfterThreadHandled(scopeThreadRef(environmentId, activeThreadId));
       }
       return result;
     };

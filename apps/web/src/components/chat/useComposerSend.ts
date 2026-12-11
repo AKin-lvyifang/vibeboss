@@ -177,7 +177,6 @@ import type { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
-import { advanceAfterThreadHandled } from "../../vibebossAttention";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
 
@@ -1759,10 +1758,7 @@ export function useComposerSend(input: ComposerSendInput) {
           }
         } else if (currentRouteThreadKeyRef.current === routeThreadKey) {
           if (submissionIntent === "background") handleNewThreadInActiveProject();
-          else if (advanceToNextThread) advanceToNextThread();
-          // VibeBoss split view: "Jump to next after sending" opens the next waiting thread.
-          else if (!isLocalDraftThread)
-            advanceAfterThreadHandled(scopeThreadRef(environmentId, threadIdForSend));
+          else advanceToNextThread?.();
         }
         void recordPromptSent(environmentId);
       }

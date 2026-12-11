@@ -290,6 +290,7 @@ import {
   useProjectSections,
   useSplitByProject,
   useSplitColumnElement,
+  useAllProjectsDefaultOnce,
   useSplitThreadTab,
   useThreadSections,
 } from "../vibebossSplitView";
@@ -4424,6 +4425,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ) : null}
     </SidebarGroup>
   );
+  useAllProjectsDefaultOnce({
+    splitByProject,
+    scopeKeys: persistedProjectScopeKeys,
+    showAllProjects: () => setProjectScopeKeys([]),
+  });
   const toggleSplitByProject = () => {
     const next = !splitByProject;
     setSplitByProject(next);

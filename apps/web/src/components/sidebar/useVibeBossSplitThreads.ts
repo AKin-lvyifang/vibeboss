@@ -143,21 +143,15 @@ export function useVibeBossSplitThreads(input: SplitThreadsInput) {
       ref: scopeThreadRef(thread.environmentId, thread.id),
       title: thread.title,
     }));
-  const titleByKey = new Map(input.threads.map((thread) => [splitThreadKey(thread), thread.title]));
   const router = useRouter();
   const openThread = (ref: ScopedThreadRef) =>
     void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the waiting threads to the chat header and composer, which live outside the sidebar
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the waiting threads to the chat header, which lives outside the sidebar
   useEffect(() => {
     publishAttentionQueue(enabled, queue);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the chat header and composer navigate through the sidebar's router
-  useEffect(() =>
-    registerAttentionNavigator({
-      open: openThread,
-      titleOf: (key) => titleByKey.get(key) ?? null,
-    }),
-  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the chat header navigate through the sidebar's router
+  useEffect(() => registerAttentionNavigator(openThread));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the published queue when the sidebar unmounts
   useEffect(() => () => publishAttentionQueue(false, []), []);
 
