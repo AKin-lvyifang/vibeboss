@@ -164,20 +164,50 @@ export interface ArrangedSplitThreads {
 }
 
 /**
- * Whether an Active order still lists attention, then unread, then read. The All tab sorts by
- * class, so a drop that breaks this would write an order the list cannot show.
+ * Whether a drop in the All tab may write Active order keys. Each moved thread's class comes from
+ * the thread itself; the rows around it are read where the list shows them. The drop may write
+ * only when the moved threads share a class and land inside that class's run of rows, so the
+ * written order is one the class-sorted list can show.
  */
-export function splitOrderKeepsClasses(
-  order: readonly string[],
-  rankOf: (key: string) => number,
-): boolean {
-  let previous = Number.NEGATIVE_INFINITY;
-  for (const key of order) {
-    const rank = rankOf(key);
-    if (rank < previous) return false;
-    previous = rank;
-  }
-  return true;
+export function splitDropMayWriteOrder(input: {
+  /** The Active order the drop would write. */
+  readonly order: readonly string[];
+  /** The dragged threads, each with its own class rank (splitClassRank). */
+  readonly moved: ReadonlyArray<{ readonly key: string; readonly rank: number }>;
+  /** Where the list shows each other row, or undefined for a row it does not sort by class. */
+  readonly rowRankOf: (key: string) => number | undefined;
+}): boolean {
+  const rank = input.moved[0]?.rank;
+  if (rank === undefined || input.moved.some((thread) => thread.rank !== rank)) return false;
+  const movedKeys = new Set(input.moved.map((thread) => thread.key));
+  const positions = input.order.flatMap((key, index) => (movedKeys.has(key) ? [index] : []));
+  if (positions.length === 0) return false;
+  const first = Math.min(...positions);
+  const last = Math.max(...positions);
+  return input.order.every((key, index) => {
+    if (movedKeys.has(key)) return true;
+    const rowRank = input.rowRankOf(key);
+    if (rowRank === undefined) return true;
+    return index < first ? rowRank <= rank : index > last ? rowRank >= rank : rowRank === rank;
+  });
+}
+
+/**
+ * A drop to Active that may not write order keys keeps its other effects (unpin, un-settle,
+ * wake, leaving or joining a thread group) and lands in its class's default place. With no
+ * other effect it is no drop at all.
+ */
+export function gateSplitActiveDrop<
+  P extends {
+    readonly assignments: ReadonlyArray<unknown>;
+    readonly unpin: boolean;
+    readonly unsettle: boolean;
+    readonly unsnooze: boolean;
+  },
+>(plan: P, input: { readonly mayWriteOrder: boolean; readonly changesGroup: boolean }): P | null {
+  if (input.mayWriteOrder) return plan;
+  if (!plan.unpin && !plan.unsettle && !plan.unsnooze && !input.changesGroup) return null;
+  return { ...plan, assignments: [] };
 }
 
 /**

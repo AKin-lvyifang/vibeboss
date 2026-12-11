@@ -165,7 +165,9 @@ export function useVibeBossSplitThreads(input: SplitThreadsInput) {
     arranged,
     countsByProject,
     totalCounts,
-    /** Class rank of a thread in the All tab, for checking where a drop may land. */
-    rankOf: (key: string) => arranged?.rankByKey.get(key) ?? splitClassRank(placeOf(key)),
+    /** A thread's own class rank, from its own state wherever it is listed (Pinned, Snoozed, Settled, a group). */
+    ownRank: (thread: EnvironmentThreadShell) => splitClassRank(classOf(thread)),
+    /** Where the All tab shows an Active row; undefined for rows it does not sort by class. */
+    rowRankOf: (key: string) => arranged?.rankByKey.get(key),
   };
 }

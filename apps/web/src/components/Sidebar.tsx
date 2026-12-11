@@ -284,7 +284,7 @@ import {
   SplitTabEmpty,
 } from "./sidebar/VibeBossSplitView";
 import { useVibeBossSplitThreads } from "./sidebar/useVibeBossSplitThreads";
-import { splitOrderKeepsClasses } from "./sidebar/vibebossSplitThreads.logic";
+import { gateSplitActiveDrop, splitDropMayWriteOrder } from "./sidebar/vibebossSplitThreads.logic";
 import {
   type CustomSection,
   useCollapsedSections,
@@ -1506,6 +1506,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const splitArranged = splitThreads.arranged;
   const splitTabFiltering = splitArranged !== null && splitThreads.tab !== "all";
+  const splitSortsActiveByClass = splitArranged !== null && splitThreads.tab === "all";
   const pinnedThreads = splitArranged?.pinned ?? listedPinnedThreads;
   const activeThreads = splitArranged?.active ?? listedActiveThreads;
   const workingThreads = splitArranged?.working ?? listedWorkingThreads;
@@ -2545,13 +2546,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const planDrop = (activeKey: string, overId: string) => {
     const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
     if (target === null) return null;
-    // VibeBoss split view: the All tab sorts by class, so a drop across classes writes nothing.
-    if (
-      target.section === "active" &&
-      splitArranged !== null &&
-      !splitOrderKeepsClasses(target.activeOrder, splitThreads.rankOf)
-    )
-      return null;
     const outline = groupOutlines.get(activeKey);
     if (outline) {
       const pinned = target.section === "pinned";
@@ -2568,21 +2562,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
       const thread = members[0];
       if (!assignments || !thread) return null;
+      const activePlan = {
+        kind: "move-active",
+        order,
+        assignments,
+        unpin: false,
+        unsettle: false,
+        unsnooze: false,
+      } as const;
+      // VibeBoss split view: the All tab sorts Active by class; see splitDropMayWriteOrder.
+      const gatedActivePlan =
+        pinned || !splitSortsActiveByClass
+          ? activePlan
+          : gateSplitActiveDrop(activePlan, {
+              mayWriteOrder: splitDropMayWriteOrder({
+                order,
+                moved: members.map((member) => ({
+                  key: threadShellKey(member),
+                  rank: splitThreads.ownRank(member),
+                })),
+                rowRankOf: splitThreads.rowRankOf,
+              }),
+              changesGroup: false,
+            });
+      if (gatedActivePlan === null) return null;
       return {
         target,
         thread,
         source: outline.section,
         group: undefined,
-        plan: pinned
-          ? ({ kind: "reorder-pinned", order, assignments } as const)
-          : ({
-              kind: "move-active",
-              order,
-              assignments,
-              unpin: false,
-              unsettle: false,
-              unsnooze: false,
-            } as const),
+        plan: pinned ? ({ kind: "reorder-pinned", order, assignments } as const) : gatedActivePlan,
       };
     }
     const thread = threadByKey.get(activeKey);
@@ -2634,6 +2643,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         order.some((key, index) => key !== current[index])
       )
         return null;
+    }
+    if (splitSortsActiveByClass && plan.kind === "move-active") {
+      // VibeBoss split view: a drop outside the thread's own class keeps its other effects only.
+      const gated = gateSplitActiveDrop(plan, {
+        mayWriteOrder: splitDropMayWriteOrder({
+          order: plan.order,
+          moved: [{ key: activeKey, rank: splitThreads.ownRank(thread) }],
+          rowRankOf: splitThreads.rowRankOf,
+        }),
+        changesGroup: group !== undefined,
+      });
+      if (gated === null) return null;
+      return { target, thread, source, group, plan: gated };
     }
     return { target, thread, source, group, plan };
   };
