@@ -382,29 +382,31 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
             error: reachAnswer.failure,
           };
 
-    const exitProbe = (): Effect.Effect<EgressRouteCheck["exit"]> => {
+    const exitProbe = Effect.fnUntraced(function* (): Effect.fn.Return<EgressRouteCheck["exit"]> {
       if (target.service !== "antigravity") {
         if (reachAnswer._tag === "Failure") {
-          return Effect.succeed({ status: "failed", error: reachAnswer.failure });
+          return { status: "failed", error: reachAnswer.failure };
         }
         const probe = traceFrom(reachAnswer.success);
-        return Effect.succeed(
-          probe.ok ? { status: "ok", data: probe.trace } : { status: "failed", error: probe.error },
-        );
+        return probe.ok
+          ? { status: "ok", data: probe.trace }
+          : { status: "failed", error: probe.error };
       }
-      if (!reach.ok)
-        return Effect.succeed({ status: "failed", error: reach.error ?? "Google unreachable" });
+      if (!reach.ok) return { status: "failed", error: reach.error ?? "Google unreachable" };
       if (reach.status === null || !googleReachable(reach.status))
-        return Effect.succeed({ status: "failed", error: "Google HTTP " + reach.status });
+        return { status: "failed", error: "Google HTTP " + reach.status };
       const route = echoRoute(target.trace);
-      if (route === "differs")
-        return Effect.succeed({ status: "skipped", reason: "route_differs" });
-      return probeTrace(fetcher, target.trace, CHECK_TIMEOUT, route.via).pipe(
-        Effect.map((probe) =>
-          probe.ok ? { status: "ok", data: probe.trace } : { status: "failed", error: probe.error },
-        ),
-      );
-    };
+      const readProxy = inputs.route?.readAntigravityEchoProxy;
+      const via =
+        route === "differs"
+          ? readProxy && (yield* Effect.promise(() => readProxy(reachUrl)))
+          : route.via;
+      if (route === "differs" && !via) return { status: "skipped", reason: "route_differs" };
+      const probe = yield* probeTrace(fetcher, target.trace, CHECK_TIMEOUT, via);
+      return probe.ok
+        ? { status: "ok", data: probe.trace }
+        : { status: "failed", error: probe.error };
+    });
 
     const exit = yield* exitProbe();
     const resolvesHere = proxies.length === 0 || (pac !== null && decision?.kind === "direct");

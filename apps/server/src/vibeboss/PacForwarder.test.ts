@@ -22,6 +22,8 @@ import { applyEgressSettings } from "./EgressSettingsListener.ts";
 import { readSystemPac } from "./SystemPac.ts";
 import { prepareRoute, selectEgress, start } from "./NetworkEgress.ts";
 import { agentEnvironment, currentEgress } from "@t3tools/shared/VibeBossEgress";
+import { makeClaudeEgressGuard } from "./ClaudeEgress.ts";
+import { checkRoutes, parseScutilPac, type Fetcher } from "./EgressRoute.ts";
 
 // The backend captures inherited variables at module load. Only this test worker is configured.
 vi.hoisted(() => {
@@ -58,10 +60,11 @@ describe("system egress selection", () => {
   const unreachable = async (): Promise<never> => {
     throw new Error("lower priority source accessed");
   };
-  it("uses inherited 8118 without ever inspecting PAC, even when PAC lookup would fail", async () => {
+  it("selects inherited and manual local proxies without waiting for PAC discovery", async () => {
+    const readSystem = vi.fn(unreachable);
     for (const env of [{ https_proxy: proxy }, { ALL_PROXY: proxy }]) {
-      const result = await selectEgress(system, env, unreachable, unreachable);
-      expect(result).toEqual({ source: "environment", http: proxy, https: proxy, pac: null });
+      const result = await selectEgress(system, env, readSystem, unreachable);
+      expect(result).toMatchObject({ source: "environment", http: proxy, https: proxy, pac: null });
       let starts = 0;
       const ready = await prepareRoute(result, "test", async () => {
         starts++;
@@ -69,7 +72,9 @@ describe("system egress selection", () => {
       });
       expect(ready.route.https).toBe(proxy);
       expect(starts).toBe(0);
+      expect(ready.route.readAntigravityEchoProxy).toBeTypeOf("function");
     }
+    expect(readSystem).not.toHaveBeenCalled();
     const manual = await selectEgress(
       system,
       {},
@@ -78,7 +83,137 @@ describe("system egress selection", () => {
       unreachable,
     );
     expect(manual).toMatchObject({ source: "manual", https: proxy, pac: null });
+    expect(manual.readAntigravityEchoProxy).toBeTypeOf("function");
+    const remote = await selectEgress(
+      { networkEgressMode: "proxy", networkEgressProxyUrl: "http://remote.invalid:8080" },
+      {},
+      readSystem,
+    );
+    expect(remote.readAntigravityEchoProxy).toBeUndefined();
+    expect(readSystem).not.toHaveBeenCalled();
   });
+
+  it.effect(
+    "judges Google's exit through its measured upstream and refreshes it before using a cached pass",
+    () =>
+      Effect.gen(function* () {
+        const google = "https://cloudcode-pa.googleapis.com/";
+        const echo = "https://www.cloudflare.com/cdn-cgi/trace";
+        const pacUrl = "http://pac.invalid/rules.pac";
+        let rule = '"PROXY de.invalid:80"';
+        let status = 200;
+        let systemProxy = "ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : " + pacUrl;
+        const local = NodeHttp.createServer((request, response) => {
+          if (request.url !== pacUrl) return response.writeHead(404).end();
+          response.writeHead(status).end(`function FindProxyForURL(url) {
+        return url === "${google}" ? ${rule} : "PROXY other.invalid:80";
+      }`);
+        });
+        const port = yield* Effect.acquireRelease(
+          Effect.promise(() => listen(local)),
+          () => Effect.promise(() => new Promise<void>((done) => local.close(() => done()))),
+        );
+        const localProxy = "http://127.0.0.1:" + port;
+        const selected = yield* Effect.promise(() =>
+          selectEgress(
+            { networkEgressMode: "proxy", networkEgressProxyUrl: localProxy },
+            {},
+            async () => systemProxy,
+          ),
+        );
+        const { route } = yield* Effect.promise(() => prepareRoute(selected, "local", unreachable));
+        expect(route.pacScript).toBeUndefined();
+        expect(route.https).toBe(localProxy);
+        const calls: Array<[string, string | undefined]> = [];
+        let localRegion = "HK";
+        const fetcher: Fetcher = (url, _timeout, via) => {
+          calls.push([url, via]);
+          const region =
+            via === localProxy
+              ? localRegion
+              : new URL(via ?? localProxy).hostname.split(".")[0]!.toUpperCase();
+          return Effect.succeed({
+            status: url === google ? 404 : 200,
+            text: "ip=192.0.2.1\nloc=" + region,
+          });
+        };
+        const guard = makeClaudeEgressGuard(fetcher);
+        yield* guard.configure({
+          ...DEFAULT_SERVER_SETTINGS,
+          claudeEgressGuardEnabled: true,
+          claudeEgressAllowedRegions: "",
+        });
+        const blocked = () => Effect.isFailure(guard.ensureService("antigravity", google, route));
+        expect(yield* blocked()).toBe(false);
+        expect(yield* blocked()).toBe(false);
+        expect(calls.splice(0)).toEqual([
+          [google, localProxy],
+          [echo, "http://de.invalid:80"],
+        ]);
+
+        const checkPage = () =>
+          checkRoutes({
+            fetcher,
+            proxy: { address: new URL(localProxy).host, local: true },
+            system: { pacUrl: parseScutilPac(systemProxy), dnsServers: [] },
+            route,
+          });
+        const routes = yield* checkPage();
+        expect(routes[2]?.exit).toMatchObject({ status: "ok", data: { loc: "DE" } });
+        expect(routes[2]?.dns).toMatchObject({ status: "skipped" });
+        expect(calls.filter(([, via]) => via !== undefined)).toEqual([
+          [echo, "http://de.invalid:80"],
+        ]);
+        calls.length = 0;
+
+        for (const region of ["hk", "cn"]) {
+          rule = JSON.stringify("PROXY " + region + ".invalid:80");
+          expect(yield* blocked()).toBe(true);
+          expect(calls.splice(0)).toEqual([
+            [google, localProxy],
+            [echo, "http://" + region + ".invalid:80"],
+          ]);
+        }
+        for (rule of [
+          '"DIRECT"',
+          '"PROXY de.invalid:80; DIRECT"',
+          '"PROXY [::1]:80"',
+          'dnsResolve("example.invalid")',
+        ]) {
+          expect(yield* blocked()).toBe(true);
+        }
+        rule = '"PROXY de.invalid:80"';
+        status = 503;
+        expect(yield* blocked()).toBe(true);
+        expect(calls).toEqual([]);
+
+        const unavailable = yield* checkPage();
+        expect(unavailable[2]?.exit).toEqual({ status: "skipped", reason: "route_differs" });
+        expect(calls.some(([url]) => url === echo)).toBe(false);
+        calls.length = 0;
+        for (systemProxy of [
+          "",
+          "<dictionary> {\nProxyAutoConfigEnable : 1\n}",
+          "<dictionary> {\nProxyAutoDiscoveryEnable : 1\n}",
+        ]) {
+          expect(yield* blocked()).toBe(true);
+        }
+        expect(calls).toEqual([]);
+
+        systemProxy = "<dictionary> {\nProxyAutoConfigEnable : 0\n}";
+        for (localRegion of ["HK", "CN", "DE"]) {
+          expect(yield* blocked()).toBe(localRegion !== "DE");
+          expect(calls.splice(0)).toEqual([
+            [google, localProxy],
+            [echo, localProxy],
+          ]);
+        }
+        const withoutPac = yield* checkPage();
+        expect(withoutPac[2]?.exit).toMatchObject({ status: "ok", data: { loc: "DE" } });
+        expect(withoutPac[2]?.dns.status).toBe("skipped");
+        expect(calls.filter(([, via]) => via !== undefined)).toEqual([[echo, localProxy]]);
+      }).pipe(Effect.scoped),
+  );
   it("reads a PAC-only system via its intranet bootstrap and forwards by the returned script", async () => {
     const script = 'function FindProxyForURL(){return "DIRECT";}';
     const target = NodeHttp.createServer((req, res) =>

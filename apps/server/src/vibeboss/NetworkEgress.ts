@@ -18,10 +18,10 @@ import {
   type EgressRoute,
 } from "@t3tools/shared/VibeBossEgress";
 import { DesktopTelemetryReceiver } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
-import { isLoopbackProxy, parseScutilPac } from "./EgressRoute.ts";
+import { isLoopbackProxy, makePacResolver, parseScutilPac, remotePacProxy } from "./EgressRoute.ts";
 import { installEgressListener } from "./EgressSettingsListener.ts";
 import { startPacForwarder } from "./PacForwarder.ts";
-import { readSystemPac } from "./SystemPac.ts";
+import { readProxiedPac, readSystemPac } from "./SystemPac.ts";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Undici from "undici";
@@ -66,6 +66,26 @@ function systemProxy(env: NodeJS.ProcessEnv, scheme: "http" | "https") {
       .find(Boolean) ?? null
   );
 }
+const systemPacEnabled = (system: string) =>
+  /\bProxyAuto(?:Config|Discovery)Enable\s*:\s*1\b/u.test(system);
+
+function localEchoProxy(proxy: string, readSystem: () => Promise<string>) {
+  return async (target: string) => {
+    try {
+      const system = await readSystem();
+      const url = parseScutilPac(system);
+      if (!url) {
+        // An empty result on an unsupported platform cannot establish that PAC is disabled.
+        return system.includes("<dictionary>") && !systemPacEnabled(system) ? proxy : undefined;
+      }
+      const script = await readProxiedPac(url, proxy);
+      return remotePacProxy(makePacResolver(script)(target));
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 export async function selectEgress(
   settings: Pick<ServerSettings, "networkEgressMode" | "networkEgressProxyUrl">,
   env: NodeJS.ProcessEnv,
@@ -100,12 +120,19 @@ export async function selectEgress(
         if (pacUrl) {
           source = "pac";
           pac = await readPac(pacUrl);
-        } else if (/\bProxyAuto(?:Config|Discovery)Enable\s*:\s*1\b/u.test(system))
-          throw new Error("System PAC URL unavailable");
+        } else if (systemPacEnabled(system)) throw new Error("System PAC URL unavailable");
       }
     }
   }
-  return { source, http, https, pac };
+  return {
+    source,
+    http,
+    https,
+    pac,
+    ...(https && isLoopbackProxy(new URL(https).hostname)
+      ? { readAntigravityEchoProxy: localEchoProxy(https, readSystem) }
+      : {}),
+  };
 }
 
 export async function prepareRoute(
@@ -121,6 +148,9 @@ export async function prepareRoute(
     http,
     https,
     version,
+    ...(selected.readAntigravityEchoProxy
+      ? { readAntigravityEchoProxy: selected.readAntigravityEchoProxy }
+      : {}),
     ...(pac ? { retain: pac.retain, pacScript: selected.pac! } : {}),
     sameRoute: (first, second) => {
       const target = new URL(first);

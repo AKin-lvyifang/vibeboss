@@ -211,7 +211,12 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
   )(function* (service: EgressService, target: string, route?: EgressRoute) {
     const current = config;
     if (!current?.enabled) return;
-    const key = [service, target, route?.version, current.key].join("\n");
+    const readProxy = route?.readAntigravityEchoProxy;
+    const measuredProxy =
+      service === "antigravity" && readProxy
+        ? yield* Effect.promise(() => readProxy(target))
+        : undefined;
+    const key = [service, target, route?.version, measuredProxy, current.key].join("\n");
     if ((passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis)) return;
     const origin = URL.parse(target);
     if (!origin || !["http:", "https:"].includes(origin.protocol))
@@ -237,7 +242,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
       : undefined;
     const pac =
       !httpPac && !same && route?.pacScript ? makePacResolver(route.pacScript)(target) : null;
-    const echoVia = remotePacProxy(pac);
+    const echoVia = remotePacProxy(pac) ?? measuredProxy;
     const probe =
       (!same && !echoVia) || route?.error
         ? { ok: false as const, error: route?.error ?? "无法确认同一出口 / Route unknown" }
