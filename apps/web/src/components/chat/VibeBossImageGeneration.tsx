@@ -259,12 +259,14 @@ export function GeneratedImageButton({
   image,
   className,
   fadeIn = false,
+  onSettled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly image: GeneratedImageDetails;
   readonly className: string;
-  /** Fade the image in once it has loaded; its width and height already hold the final size. */
+  /** Fade the image in once it has loaded or failed to load. */
   readonly fadeIn?: boolean;
+  readonly onSettled?: () => void;
 }) {
   const gt = useGT();
   const src = useGeneratedImageUrl(environmentId, image.attachment);
@@ -289,7 +291,22 @@ export function GeneratedImageButton({
                 ? `${className} transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`
                 : className
             }
-            onLoad={fadeIn ? () => setLoaded(true) : undefined}
+            onLoad={
+              fadeIn
+                ? () => {
+                    setLoaded(true);
+                    onSettled?.();
+                  }
+                : undefined
+            }
+            onError={
+              fadeIn
+                ? () => {
+                    setLoaded(true);
+                    onSettled?.();
+                  }
+                : undefined
+            }
           />
         ) : (
           <span className={`grid place-items-center bg-muted ${className}`}>
@@ -319,8 +336,11 @@ function ImageGenerationCard({
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
-  // A card that was waiting fades its image in; one loaded from history shows it at once.
+  // A card that was waiting keeps the dot field until its image settles, then fades the image in;
+  // one loaded from history shows it at once.
   const [waited] = useState(state.status === "pending");
+  const [imageSettled, setImageSettled] = useState(false);
+  const holdingDots = state.status === "succeeded" && waited && !imageSettled;
   const model = state.status === "pending" ? undefined : state.model;
   const elapsedMs = state.status === "pending" ? undefined : state.elapsedMs;
   return (
@@ -352,16 +372,28 @@ function ImageGenerationCard({
           <GeneratedImageFileButton environmentId={environmentId} image={state} />
         ) : null}
       </div>
-      <div className="px-3 pb-3">
-        {state.status === "pending" ? (
-          <ImagePendingDots environmentId={environmentId} startedAtMs={state.startedAtMs} />
-        ) : state.status === "succeeded" ? (
-          <GeneratedImageButton
+      <div className="relative px-3 pb-3">
+        {state.status === "pending" || holdingDots ? (
+          <ImagePendingDots
             environmentId={environmentId}
-            image={state}
-            className="h-auto max-h-80 w-auto max-w-full rounded-lg border object-contain"
-            fadeIn={waited}
+            startedAtMs={state.status === "pending" ? state.startedAtMs : undefined}
+            still={holdingDots}
           />
+        ) : null}
+        {state.status === "pending" ? null : state.status === "succeeded" ? (
+          <div
+            className={
+              holdingDots ? "pointer-events-none invisible absolute inset-x-3 top-0" : undefined
+            }
+          >
+            <GeneratedImageButton
+              environmentId={environmentId}
+              image={state}
+              className="h-auto max-h-80 w-auto max-w-full rounded-lg border object-contain"
+              fadeIn={waited}
+              onSettled={() => setImageSettled(true)}
+            />
+          </div>
         ) : (
           <div className="grid gap-2 text-sm">
             <p role="alert" className="flex items-start gap-1.5 text-destructive">

@@ -67,6 +67,7 @@ function startDrawing(draw: Draw): () => void {
 const tickListeners = new Set<() => void>();
 let tickTimer: ReturnType<typeof setInterval> | undefined;
 let tickNow = Date.now();
+let idleReadPending = false;
 
 const tickStore = {
   subscribe(listener: () => void) {
@@ -83,7 +84,17 @@ const tickStore = {
       if (tickListeners.size === 0) clearInterval(tickTimer);
     };
   },
-  getSnapshot: () => (tickListeners.size === 0 ? Date.now() : tickNow),
+  // Unsubscribed reads stay stable within one render pass, as useSyncExternalStore requires.
+  getSnapshot: () => {
+    if (tickListeners.size === 0 && !idleReadPending) {
+      tickNow = Date.now();
+      idleReadPending = true;
+      queueMicrotask(() => {
+        idleReadPending = false;
+      });
+    }
+    return tickNow;
+  },
 };
 const idleSubscribe = () => () => {};
 
@@ -144,9 +155,12 @@ function paint(
 export function ImagePendingDots({
   environmentId,
   startedAtMs,
+  still = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly startedAtMs: number | undefined;
+  /** Hold the current frame, e.g. once the result is in and only the image is loading. */
+  readonly still?: boolean;
 }) {
   const gt = useGT();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -156,7 +170,7 @@ export function ImagePendingDots({
   const reduce = useShouldReduceMotion() ?? false;
   const appearance = useRenderedAppearance();
   const showLabel = startedAtMs !== undefined;
-  const playing = inView && pageVisible && !reduce;
+  const playing = inView && pageVisible && !reduce && !still;
 
   const now = useSyncExternalStore(
     showLabel && inView && pageVisible ? tickStore.subscribe : idleSubscribe,
