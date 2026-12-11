@@ -336,13 +336,14 @@ function ImageGenerationCard({
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
-  // A card that was waiting keeps the dot field until its image settles, then fades the image in;
-  // one loaded from history shows it at once.
+  // A card that was waiting keeps its whole pending look until the image settles, so the card
+  // changes size once; one loaded from history shows the image at once.
   const [waited] = useState(state.status === "pending");
   const [imageSettled, setImageSettled] = useState(false);
   const holdingDots = state.status === "succeeded" && waited && !imageSettled;
-  const model = state.status === "pending" ? undefined : state.model;
-  const elapsedMs = state.status === "pending" ? undefined : state.elapsedMs;
+  const showsPending = state.status === "pending" || holdingDots;
+  const model = state.status === "pending" || holdingDots ? undefined : state.model;
+  const elapsedMs = state.status === "pending" || holdingDots ? undefined : state.elapsedMs;
   return (
     <div className="w-fit min-w-72 max-w-md overflow-hidden rounded-lg border bg-card">
       <div
@@ -358,7 +359,7 @@ function ImageGenerationCard({
         </span>
         {model ? <span className="min-w-0 truncate">{model}</span> : null}
         <span className="flex-1" />
-        {state.status === "pending" ? (
+        {showsPending ? (
           <span className="inline-flex items-center gap-1.5 text-xs">
             <Spinner tone="muted" />
             <T>Generating</T>
@@ -368,12 +369,12 @@ function ImageGenerationCard({
             {gt`${{ seconds: formatElapsed(elapsedMs) }} s`}
           </span>
         ) : null}
-        {state.status === "succeeded" ? (
+        {state.status === "succeeded" && !holdingDots ? (
           <GeneratedImageFileButton environmentId={environmentId} image={state} />
         ) : null}
       </div>
       <div className="relative px-3 pb-3">
-        {state.status === "pending" || holdingDots ? (
+        {showsPending ? (
           <ImagePendingDots
             environmentId={environmentId}
             startedAtMs={state.status === "pending" ? state.startedAtMs : undefined}
