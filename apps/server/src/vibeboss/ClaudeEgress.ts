@@ -219,6 +219,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
       service === "antigravity" && readProxy
         ? yield* Effect.promise(() => readProxy(target))
         : undefined;
+    const now = yield* Clock.currentTimeMillis;
     let cache = serviceCaches.get(service);
     if (!cache || cache.proxy !== measuredProxy) {
       // In-flight probes keep their old map, even if a later PAC change returns to this proxy.
@@ -227,7 +228,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     }
     const { passed } = cache;
     const key = [target, route?.version, current.key].join("\n");
-    if ((passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis)) return;
+    if ((passed.get(key) ?? 0) > now) return;
     const origin = URL.parse(target);
     if (!origin || !["http:", "https:"].includes(origin.protocol))
       return yield* new ClaudeEgressBlockedError({
@@ -266,10 +267,18 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
                 Effect.catch((error) => Effect.succeed<TraceProbe>({ ok: false, error })),
               )
             : probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via);
+    const checkedAt = yield* Clock.currentTimeMillis;
     if (config?.key !== current.key) return yield* ensureService(service, target, route);
-    const verdict = judgeClaudeEgress({ ...current, service, probe });
+    const verdict = judgeClaudeEgress({
+      ...current,
+      service,
+      probe:
+        serviceCaches.get(service) === cache
+          ? probe
+          : { ok: false, error: "探测期间出口已切换 / Egress changed during the check" },
+    });
     if (!verdict.allowed) return yield* new ClaudeEgressBlockedError({ detail: verdict.message });
-    passed.set(key, (yield* Clock.currentTimeMillis) + PASS_CACHE_MS);
+    passed.set(key, checkedAt + PASS_CACHE_MS);
   });
   const ensure = Effect.suspend(() =>
     ensureService("anthropic", "https://api.anthropic.com", currentEgress()),

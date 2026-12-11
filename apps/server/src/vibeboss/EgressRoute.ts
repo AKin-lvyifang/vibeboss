@@ -233,30 +233,43 @@ export function makePacResolver(script: string): (url: string) => PacDecision {
 export function parseScutilPac(output: string) {
   const lines = output.trim().split(/\r?\n/u);
   const hasRoot = lines[0]?.trim() === "<dictionary> {";
-  const rootDepth = hasRoot ? 1 : 0;
-  const fields = new Map<string, string>();
-  let depth = 0;
-  for (const raw of lines) {
+  const root = new Map<string, string>();
+  const scopes = [root];
+  const interfaces = new Set<typeof root>();
+  const stack = [{ name: "", fields: root }];
+  for (const raw of hasRoot ? lines.slice(1) : lines) {
     const line = raw.trim();
-    if (line.endsWith("<dictionary> {") || line.endsWith("<array> {")) {
-      depth++;
+    const group = /^(.+?)\s*:\s*<(dictionary|array)>\s*\{$/u.exec(line);
+    if (group) {
+      const fields = new Map<string, string>();
+      if (stack.length === 2 && stack[1]?.name === "__SCOPED__" && group[2] === "dictionary")
+        interfaces.add(fields);
+      scopes.push(fields);
+      stack.push({ name: group[1]!, fields });
     } else if (line === "}") {
-      if (--depth < rootDepth) break;
-    } else if (depth === rootDepth) {
+      stack.pop();
+      if (!stack.length) break;
+    } else {
       const field =
         /^(ProxyAutoConfigEnable|ProxyAutoDiscoveryEnable|ProxyAutoConfigURLString)\s*:\s*(\S+)$/u.exec(
           line,
         );
-      if (field) fields.set(field[1]!, field[2]!);
+      if (field) stack.at(-1)!.fields.set(field[1]!, field[2]!);
     }
   }
-  const configured = fields.get("ProxyAutoConfigEnable") === "1";
-  const enabled = configured || fields.get("ProxyAutoDiscoveryEnable") === "1";
-  return {
-    url: configured ? (fields.get("ProxyAutoConfigURLString") ?? null) : null,
-    enabled,
-    confirmedDisabled: hasRoot && !enabled,
-  };
+
+  const active = scopes.filter((fields) => fields.get("ProxyAutoConfigEnable") === "1");
+  const discovery = scopes.some((fields) => fields.get("ProxyAutoDiscoveryEnable") === "1");
+  const enabled = discovery || active.length > 0;
+  let url: string | null = null;
+  if (!discovery && active.every((fields) => fields.has("ProxyAutoConfigURLString"))) {
+    if (active.includes(root)) url = root.get("ProxyAutoConfigURLString")!;
+    else if (active.every((fields) => interfaces.has(fields))) {
+      const urls = new Set(active.map((fields) => fields.get("ProxyAutoConfigURLString")!));
+      if (urls.size === 1) url = [...urls][0]!;
+    }
+  }
+  return { url, enabled, confirmedDisabled: hasRoot && !stack.length && !enabled };
 }
 
 export function parseScutilDns(output: string): ReadonlyArray<string> {

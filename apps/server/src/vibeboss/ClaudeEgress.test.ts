@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import { TestClock } from "effect/testing";
 import { codexEgressTarget } from "./CodexRoute.ts";
@@ -86,6 +88,40 @@ describe("judgeClaudeEgress", () => {
 });
 
 describe("makeClaudeEgressGuard", () => {
+  it.effect("rejects an in-flight pass after another check observes a different upstream", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const first = "http://first.invalid:80";
+      let upstream = first;
+      const guard = makeClaudeEgressGuard((url, _timeout, via) =>
+        Effect.gen(function* () {
+          if (url.includes("googleapis.com")) return { status: 404, text: "" };
+          if (via === first) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(finish);
+          }
+          return { status: 200, text: trace(via === first ? "DE" : "HK") };
+        }),
+      );
+      yield* guard.configure(settings({ claudeEgressGuardEnabled: true }));
+      const local = "http://localhost:8118";
+      const probe = guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+        version: "same-local-proxy",
+        source: "custom",
+        http: local,
+        https: local,
+        readAntigravityEchoProxy: async () => upstream,
+        sameRoute: () => false,
+      });
+      const pending = yield* Effect.forkChild(Effect.isFailure(probe));
+      yield* Deferred.await(started);
+      upstream = "http://second.invalid:80";
+      expect(yield* Effect.isFailure(probe)).toBe(true);
+      yield* Deferred.succeed(finish, undefined);
+      expect(yield* Fiber.join(pending)).toBe(true);
+    }),
+  );
   it.effect("judges the actual Codex origin and blocks opaque Google routes before probing", () =>
     Effect.gen(function* () {
       const visited: string[] = [];

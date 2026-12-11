@@ -109,11 +109,16 @@ export async function selectEgress(
         );
         https = checkedProxy(manual);
       } else {
-        const systemPac = parseScutilPac(system);
-        if (systemPac.url) {
+        // Preserve the installed system route's discovery order. The measurement requires
+        // stronger evidence that a specific PAC applies to the local proxy.
+        const field = (name: string) => system.match(new RegExp(`\\b${name}\\s*:\\s*(\\S+)`))?.[1];
+        const pacUrl =
+          field("ProxyAutoConfigEnable") === "1" ? field("ProxyAutoConfigURLString") : undefined;
+        if (pacUrl) {
           source = "pac";
-          pac = await readPac(systemPac.url);
-        } else if (systemPac.enabled) throw new Error("System PAC URL unavailable");
+          pac = await readPac(pacUrl);
+        } else if (/\bProxyAuto(?:Config|Discovery)Enable\s*:\s*1\b/u.test(system))
+          throw new Error("System PAC URL unavailable");
       }
     }
   }

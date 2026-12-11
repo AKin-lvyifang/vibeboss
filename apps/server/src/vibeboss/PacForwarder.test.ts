@@ -199,6 +199,36 @@ describe("system egress selection", () => {
         }`;
         expect(yield* blocked()).toBe(true);
         expect(calls).toEqual([]);
+        const scopedSettings = (fields: string) => `<dictionary> {
+          __SCOPED__ : <dictionary> {
+            en0 : <dictionary> {
+              ${fields}
+            }
+          }
+        }`;
+        localRegion = "DE";
+        firstUpstreamRegion = "HK";
+        systemProxy = scopedSettings(
+          "ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : " + pacUrl,
+        );
+        expect(yield* blocked()).toBe(true);
+        expect(calls.splice(0)).toEqual([
+          [google, localProxy],
+          [echo, "http://de.invalid:80"],
+        ]);
+        const scoped = yield* checkPage();
+        expect(scoped[2]?.exit).toMatchObject({ status: "ok", data: { loc: "HK" } });
+        calls.length = 0;
+        for (const fields of ["ProxyAutoDiscoveryEnable : 1", "ProxyAutoConfigEnable : 1"]) {
+          systemProxy = scopedSettings(fields);
+          expect(yield* blocked()).toBe(true);
+          expect(calls).toEqual([]);
+          expect((yield* checkPage())[2]?.exit).toEqual({
+            status: "skipped",
+            reason: "route_differs",
+          });
+          calls.length = 0;
+        }
         systemProxy = "ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : " + pacUrl;
         status = 503;
         expect(yield* blocked()).toBe(true);
@@ -231,7 +261,7 @@ describe("system egress selection", () => {
         expect(calls.filter(([, via]) => via !== undefined)).toEqual([[echo, localProxy]]);
       }).pipe(Effect.scoped),
   );
-  it("reads a PAC-only system via its intranet bootstrap and forwards by the returned script", async () => {
+  it("starts the system forwarder with a scoped-only PAC and blocks discovery without a URL", async () => {
     const script = 'function FindProxyForURL(){return "DIRECT";}';
     const target = NodeHttp.createServer((req, res) =>
       res.end(req.url === "/proxy.pac" ? script : "ok"),
@@ -241,10 +271,14 @@ describe("system egress selection", () => {
       const selected = await selectEgress(
         system,
         {},
-        async () =>
-          "ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : http://localhost:" +
-          port +
-          "/proxy.pac",
+        async () => `<dictionary> {
+          __SCOPED__ : <dictionary> {
+            en0 : <dictionary> {
+              ProxyAutoConfigEnable : 1
+              ProxyAutoConfigURLString : http://localhost:${port}/proxy.pac
+            }
+          }
+        }`,
       );
       const ready = await prepareRoute(selected, "pac-only");
       try {
@@ -258,6 +292,19 @@ describe("system egress selection", () => {
         ready.release?.();
       }
       await expect(readSystemPac("http://192.0.2.1/pac")).rejects.toThrow("intranet");
+      await expect(
+        selectEgress(
+          system,
+          {},
+          async () => `<dictionary> {
+        __SCOPED__ : <dictionary> {
+          en0 : <dictionary> {
+            ProxyAutoDiscoveryEnable : 1
+          }
+        }
+      }`,
+        ),
+      ).rejects.toThrow("System PAC URL unavailable");
     } finally {
       target.close();
     }

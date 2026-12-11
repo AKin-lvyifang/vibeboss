@@ -147,9 +147,33 @@ describe("system readers", () => {
     }`;
     expect(parseScutilPac(scopedOnly)).toEqual({
       url: null,
-      enabled: false,
-      confirmedDisabled: true,
+      enabled: true,
+      confirmedDisabled: false,
     });
+  });
+
+  it("prefers the global PAC only when every enabled scope has a known configuration", () => {
+    const rootUrl = "http://root.invalid/pac";
+    const root = `ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : ${rootUrl}`;
+    const system = (global: string, en1: string) => `<dictionary> {
+      ${global}
+      __SCOPED__ : <dictionary> {
+        en0 : <dictionary> {
+          ProxyAutoConfigEnable : 1
+          ProxyAutoConfigURLString : http://first.invalid/pac
+        }
+        en1 : <dictionary> {
+          ${en1}
+        }
+      }
+    }`;
+    const second =
+      "ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : http://second.invalid/pac";
+    expect(parseScutilPac(system(root, second)).url).toBe(rootUrl);
+    const unknown = { enabled: true, url: null, confirmedDisabled: false };
+    expect(parseScutilPac(system("", second))).toEqual(unknown);
+    expect(parseScutilPac(system(root, "ProxyAutoConfigEnable : 1"))).toEqual(unknown);
+    expect(parseScutilPac(system(root, "ProxyAutoDiscoveryEnable : 1"))).toEqual(unknown);
   });
 });
 
