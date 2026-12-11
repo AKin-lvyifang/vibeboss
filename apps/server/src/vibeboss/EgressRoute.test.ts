@@ -110,9 +110,9 @@ describe("system readers", () => {
     expect(
       parseScutilPac(
         "<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://pac.corp/proxy.pac\n}",
-      ),
+      ).url,
     ).toBe("http://pac.corp/proxy.pac");
-    expect(parseScutilPac("ProxyAutoConfigEnable : 0")).toBeNull();
+    expect(parseScutilPac("ProxyAutoConfigEnable : 0").url).toBeNull();
     expect(
       parseScutilDns(
         "nameserver[0] : 10.0.0.3\nnameserver[1] : 10.0.0.2\nnameserver[0] : 10.0.0.3",
@@ -124,6 +124,32 @@ describe("system readers", () => {
       local: false,
     });
     expect(egressProxy({})).toBeNull();
+  });
+
+  it("does not borrow a PAC address from a scoped network interface", () => {
+    const system = `<dictionary> {
+      ProxyAutoConfigEnable : 1
+      __SCOPED__ : <dictionary> {
+        en0 : <dictionary> {
+          ProxyAutoConfigEnable : 0
+          ProxyAutoConfigURLString : http://old.invalid/proxy.pac
+        }
+      }
+    }`;
+    expect(parseScutilPac(system)).toEqual({ url: null, enabled: true, confirmedDisabled: false });
+    const scopedOnly = `<dictionary> {
+      __SCOPED__ : <dictionary> {
+        en0 : <dictionary> {
+          ProxyAutoDiscoveryEnable : 1
+        }
+      }
+      ProxyAutoConfigEnable : 0
+    }`;
+    expect(parseScutilPac(scopedOnly)).toEqual({
+      url: null,
+      enabled: false,
+      confirmedDisabled: true,
+    });
   });
 });
 

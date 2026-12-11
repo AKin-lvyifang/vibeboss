@@ -126,12 +126,15 @@ describe("system egress selection", () => {
         expect(route.https).toBe(localProxy);
         const calls: Array<[string, string | undefined]> = [];
         let localRegion = "HK";
+        let firstUpstreamRegion = "DE";
         const fetcher: Fetcher = (url, _timeout, via) => {
           calls.push([url, via]);
           const region =
             via === localProxy
               ? localRegion
-              : new URL(via ?? localProxy).hostname.split(".")[0]!.toUpperCase();
+              : via === "http://de.invalid:80"
+                ? firstUpstreamRegion
+                : new URL(via ?? localProxy).hostname.split(".")[0]!.toUpperCase();
           return Effect.succeed({
             status: url === google ? 404 : 200,
             text: "ip=192.0.2.1\nloc=" + region,
@@ -155,7 +158,7 @@ describe("system egress selection", () => {
           checkRoutes({
             fetcher,
             proxy: { address: new URL(localProxy).host, local: true },
-            system: { pacUrl: parseScutilPac(systemProxy), dnsServers: [] },
+            system: { pacUrl: parseScutilPac(systemProxy).url, dnsServers: [] },
             route,
           });
         const routes = yield* checkPage();
@@ -166,7 +169,8 @@ describe("system egress selection", () => {
         ]);
         calls.length = 0;
 
-        for (const region of ["hk", "cn"]) {
+        firstUpstreamRegion = "HK";
+        for (const region of ["hk", "de", "cn"]) {
           rule = JSON.stringify("PROXY " + region + ".invalid:80");
           expect(yield* blocked()).toBe(true);
           expect(calls.splice(0)).toEqual([
@@ -183,6 +187,19 @@ describe("system egress selection", () => {
           expect(yield* blocked()).toBe(true);
         }
         rule = '"PROXY de.invalid:80"';
+        firstUpstreamRegion = "DE";
+        systemProxy = `<dictionary> {
+          ProxyAutoConfigEnable : 1
+          __SCOPED__ : <dictionary> {
+            en0 : <dictionary> {
+              ProxyAutoConfigEnable : 0
+              ProxyAutoConfigURLString : ${pacUrl}
+            }
+          }
+        }`;
+        expect(yield* blocked()).toBe(true);
+        expect(calls).toEqual([]);
+        systemProxy = "ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : " + pacUrl;
         status = 503;
         expect(yield* blocked()).toBe(true);
         expect(calls).toEqual([]);

@@ -66,19 +66,12 @@ function systemProxy(env: NodeJS.ProcessEnv, scheme: "http" | "https") {
       .find(Boolean) ?? null
   );
 }
-const systemPacEnabled = (system: string) =>
-  /\bProxyAuto(?:Config|Discovery)Enable\s*:\s*1\b/u.test(system);
-
 function localEchoProxy(proxy: string, readSystem: () => Promise<string>) {
   return async (target: string) => {
     try {
-      const system = await readSystem();
-      const url = parseScutilPac(system);
-      if (!url) {
-        // An empty result on an unsupported platform cannot establish that PAC is disabled.
-        return system.includes("<dictionary>") && !systemPacEnabled(system) ? proxy : undefined;
-      }
-      const script = await readProxiedPac(url, proxy);
+      const pac = parseScutilPac(await readSystem());
+      if (!pac.url) return pac.confirmedDisabled ? proxy : undefined;
+      const script = await readProxiedPac(pac.url, proxy);
       return remotePacProxy(makePacResolver(script)(target));
     } catch {
       return undefined;
@@ -116,11 +109,11 @@ export async function selectEgress(
         );
         https = checkedProxy(manual);
       } else {
-        const pacUrl = parseScutilPac(system);
-        if (pacUrl) {
+        const systemPac = parseScutilPac(system);
+        if (systemPac.url) {
           source = "pac";
-          pac = await readPac(pacUrl);
-        } else if (systemPacEnabled(system)) throw new Error("System PAC URL unavailable");
+          pac = await readPac(systemPac.url);
+        } else if (systemPac.enabled) throw new Error("System PAC URL unavailable");
       }
     }
   }

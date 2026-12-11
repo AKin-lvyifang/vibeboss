@@ -230,11 +230,33 @@ export function makePacResolver(script: string): (url: string) => PacDecision {
 
 // This machine
 
-export function parseScutilPac(output: string): string | null {
-  const field = (name: string) => output.match(new RegExp(`\\b${name}\\s*:\\s*(\\S+)`))?.[1];
-  return field("ProxyAutoConfigEnable") === "1"
-    ? (field("ProxyAutoConfigURLString") ?? null)
-    : null;
+export function parseScutilPac(output: string) {
+  const lines = output.trim().split(/\r?\n/u);
+  const hasRoot = lines[0]?.trim() === "<dictionary> {";
+  const rootDepth = hasRoot ? 1 : 0;
+  const fields = new Map<string, string>();
+  let depth = 0;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line.endsWith("<dictionary> {") || line.endsWith("<array> {")) {
+      depth++;
+    } else if (line === "}") {
+      if (--depth < rootDepth) break;
+    } else if (depth === rootDepth) {
+      const field =
+        /^(ProxyAutoConfigEnable|ProxyAutoDiscoveryEnable|ProxyAutoConfigURLString)\s*:\s*(\S+)$/u.exec(
+          line,
+        );
+      if (field) fields.set(field[1]!, field[2]!);
+    }
+  }
+  const configured = fields.get("ProxyAutoConfigEnable") === "1";
+  const enabled = configured || fields.get("ProxyAutoDiscoveryEnable") === "1";
+  return {
+    url: configured ? (fields.get("ProxyAutoConfigURLString") ?? null) : null,
+    enabled,
+    confirmedDisabled: hasRoot && !enabled,
+  };
 }
 
 export function parseScutilDns(output: string): ReadonlyArray<string> {
@@ -259,7 +281,10 @@ export const readSystemNetwork = Effect.fn("VibeBossEgressRoute.readSystemNetwor
   const [proxy, dns] = yield* Effect.all([scutil("--proxy"), scutil("--dns")], {
     concurrency: "unbounded",
   });
-  return { pacUrl: parseScutilPac(proxy), dnsServers: parseScutilDns(dns) } satisfies SystemNetwork;
+  return {
+    pacUrl: parseScutilPac(proxy).url,
+    dnsServers: parseScutilDns(dns),
+  } satisfies SystemNetwork;
 });
 
 /** The proxy agents inherit, as NetworkEgress.ts set it. */

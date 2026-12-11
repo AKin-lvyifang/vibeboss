@@ -200,8 +200,11 @@ const guardConfig = (settings: ServerSettings): GuardConfig => ({
 export function makeClaudeEgressGuard(fetcher: Fetcher) {
   // Null until settings load; the server applies them before any Claude turn can start.
   let config: GuardConfig | null = null;
-  const passed = new Map<string, number>();
-  const invalidate = () => passed.clear();
+  const serviceCaches = new Map<
+    EgressService,
+    { proxy: string | undefined; passed: Map<string, number> }
+  >();
+  const invalidate = () => serviceCaches.clear();
   const ensureService: (
     service: EgressService,
     target: string,
@@ -216,7 +219,14 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
       service === "antigravity" && readProxy
         ? yield* Effect.promise(() => readProxy(target))
         : undefined;
-    const key = [service, target, route?.version, measuredProxy, current.key].join("\n");
+    let cache = serviceCaches.get(service);
+    if (!cache || cache.proxy !== measuredProxy) {
+      // In-flight probes keep their old map, even if a later PAC change returns to this proxy.
+      cache = { proxy: measuredProxy, passed: new Map() };
+      serviceCaches.set(service, cache);
+    }
+    const { passed } = cache;
+    const key = [target, route?.version, current.key].join("\n");
     if ((passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis)) return;
     const origin = URL.parse(target);
     if (!origin || !["http:", "https:"].includes(origin.protocol))
