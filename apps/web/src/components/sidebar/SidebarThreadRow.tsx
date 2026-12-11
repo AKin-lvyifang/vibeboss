@@ -87,6 +87,7 @@ import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { classifySplitThread } from "./vibebossSplitThreads.logic";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
@@ -760,6 +761,8 @@ type SidebarThreadRowProps = {
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
+  /** VibeBoss split view: a thread waiting on the user, or unread, shows a dot instead of its status. */
+  splitDots?: boolean | undefined;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -1554,9 +1557,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
+  const splitClass = props.splitDots ? classifySplitThread({ ...thread, lastVisitedAt }) : null;
+  const splitDot =
+    splitClass?.category === "attention" || (splitClass?.category === "unread" && !isWoke)
+      ? splitClass.dotClass
+      : null;
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
+  ) : splitDot !== null ? (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        role="img"
+        aria-label={
+          splitClass?.category === "attention"
+            ? gt({ context: "thread status: waits on the user" })`Needs you`
+            : gt({ context: "thread status: finished, not opened yet" })`Unread`
+        }
+        className={cn("size-1.5 shrink-0 rounded-full", splitDot)}
+      />
+      {activityTime}
+    </span>
   ) : topStatus ? (
     isWokeStatus ? (
       <SharedTooltipTrigger

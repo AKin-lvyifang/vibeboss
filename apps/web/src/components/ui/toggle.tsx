@@ -24,6 +24,8 @@ const toggleVariants = cva(
       variant: {
         default: "border-transparent",
         pill: "border-transparent rounded-full px-3 font-normal text-muted-foreground data-pressed:text-foreground",
+        // VibeBoss: a tab row; only the chosen tab takes a background.
+        tab: "border-transparent font-normal text-muted-foreground hover:text-foreground data-pressed:bg-accent data-pressed:font-medium data-pressed:text-foreground",
         ghost:
           "border-transparent text-foreground shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none data-pressed:bg-(--contrast-accent) data-pressed:text-accent-foreground disabled:opacity-100 disabled:text-muted-foreground disabled:[&_svg]:opacity-100",
         outline:
