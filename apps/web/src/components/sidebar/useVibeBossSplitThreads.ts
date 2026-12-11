@@ -20,7 +20,6 @@ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import {
   arrangeSplitThreads,
   classifySplitThread,
-  splitClassRank,
   countSplitCategories,
   splitRangeCutoffMs,
   splitThreadKey,
@@ -165,24 +164,5 @@ export function useVibeBossSplitThreads(input: SplitThreadsInput) {
     arranged,
     countsByProject,
     totalCounts,
-    /** A thread's own class rank, from its own state wherever it is listed (Pinned, Snoozed, Settled, a group). */
-    ownRank: (thread: EnvironmentThreadShell) => splitClassRank(classOf(thread)),
-    /** The Active rows the All tab would show for a stored order, through the list's own arrangement. */
-    showActive: (stored: readonly EnvironmentThreadShell[]) => {
-      const storedKeys = new Set(stored.map(splitThreadKey));
-      return arrangeSplitThreads({
-        tab: "all",
-        cutoffMs: splitRangeCutoffMs(range, Date.parse(nowIso)),
-        routeThreadKey: input.routeThreadKey,
-        pinned: input.pinned.filter((thread) => !storedKeys.has(splitThreadKey(thread))),
-        active: stored,
-        working: input.working.filter((thread) => !storedKeys.has(splitThreadKey(thread))),
-        visibleWorking: input.visibleWorking.filter(
-          (thread) => !storedKeys.has(splitThreadKey(thread)),
-        ),
-        placeOf,
-        categoryOf,
-      }).active.map(splitThreadKey);
-    },
   };
 }

@@ -7,6 +7,7 @@ import {
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 
 import { isLatestRunSettled } from "../../session-logic";
+import type { planSidebarThreadDrop } from "../Sidebar.logic";
 import { showsMemoryToConfirm } from "../vibeboss/threadMemoryStatus";
 
 /** VibeBoss split view: what a thread asks of the user. One rule feeds tabs, counts and the next-thread jump. */
@@ -130,11 +131,6 @@ const BUCKET: Record<SplitCategory | "read", number> = {
   running: 2,
 };
 
-/** A thread's class rank in the All tab; a thread group takes its members' lowest. */
-export function splitClassRank(place: SplitCategory | null): number {
-  return BUCKET[place ?? "read"];
-}
-
 export interface ArrangeSplitThreadsInput {
   readonly tab: SplitThreadTab;
   readonly cutoffMs: number | null;
@@ -160,89 +156,34 @@ export interface ArrangedSplitThreads {
   readonly tabCounts: Record<SplitThreadTab, number>;
 }
 
-/** A drop as the All tab reads it: the dragged thread goes right before or after an anchor row. */
-export interface SplitAnchoredOrder {
-  /** The Active order to store: today's stored order with only the dragged thread moved. */
-  readonly order: readonly string[];
-  readonly anchor: string;
-  readonly side: "before" | "after";
-}
+type SidebarDropPlan = ReturnType<typeof planSidebarThreadDrop>;
 
 /**
- * The All tab's rows are not the stored order, so a drop means "put D next to T" and moves D in
- * the stored order only. It writes only when D and T share a class and a container (no group, same
- * custom section); `verify` renders the result with the list's own arrangement and has the last word.
+ * The split view orders its list by state, so a drop there changes state only: settle, snooze's
+ * wake, un-settle, pin, unpin, or a thread group. It writes no order key, and a drop that would
+ * only reorder is no drop. Pin takes the top of Pinned, as the context menu does.
  */
-export function planSplitAnchoredOrder(input: {
-  /** The shown Active rows with the dragged thread where the drop puts it. */
-  readonly shownOrder: readonly string[];
-  readonly dragged: string;
-  /** The stored Active order today; the dragged thread may be missing (Pinned, Snoozed, Settled). */
-  readonly storedOrder: readonly string[];
-  /** Each thread's own class rank, from its own state. */
-  readonly rankOf: (key: string) => number;
-  /** Each thread's group once the drop's other effects apply; null for none. */
-  readonly groupOf: (key: string) => string | null;
-  /** The dragged thread's group before the drop. */
-  readonly draggedGroupBefore: string | null;
-  readonly sectionOf: (key: string) => string | null;
-  readonly verify: (anchored: SplitAnchoredOrder) => boolean;
-}): SplitAnchoredOrder | null {
-  const { dragged } = input;
-  const at = input.shownOrder.indexOf(dragged);
-  if (at === -1) return null;
-  // A group lists at its first member's key, so moving into, out of or next to one shifts more than D.
-  if (input.draggedGroupBefore !== null || input.groupOf(dragged) !== null) return null;
-  const candidates = [
-    { anchor: input.shownOrder[at + 1], side: "before" as const },
-    { anchor: input.shownOrder[at - 1], side: "after" as const },
-  ];
-  const rest = input.storedOrder.filter((key) => key !== dragged);
-  for (const { anchor, side } of candidates) {
-    if (anchor === undefined) continue;
-    if (input.rankOf(anchor) !== input.rankOf(dragged)) continue;
-    if (input.groupOf(anchor) !== null) continue;
-    if (input.sectionOf(anchor) !== input.sectionOf(dragged)) continue;
-    const anchorAt = rest.indexOf(anchor);
-    if (anchorAt === -1) continue;
-    const insertAt = side === "before" ? anchorAt : anchorAt + 1;
-    const anchored = {
-      order: [...rest.slice(0, insertAt), dragged, ...rest.slice(insertAt)],
-      anchor,
-      side,
-    };
-    if (input.verify(anchored)) return anchored;
-  }
-  return null;
-}
-
-/** Whether the shown rows put `dragged` right on the given side of `anchor`. */
-export function splitShowsNextTo(
-  shown: readonly string[],
-  dragged: string,
-  anchor: string,
-  side: "before" | "after",
-): boolean {
-  const anchorAt = shown.indexOf(anchor);
-  return anchorAt !== -1 && shown[side === "before" ? anchorAt - 1 : anchorAt + 1] === dragged;
-}
-
-/**
- * A drop to Active that may not write order keys keeps its other effects (unpin, un-settle,
- * wake, leaving or joining a thread group) and lands in its class's default place. With no
- * other effect it is no drop at all.
- */
-export function gateSplitActiveDrop<
-  P extends {
-    readonly assignments: ReadonlyArray<unknown>;
-    readonly unpin: boolean;
-    readonly unsettle: boolean;
-    readonly unsnooze: boolean;
+export function splitStateOnlyDrop(
+  plan: SidebarDropPlan,
+  input: {
+    readonly changesGroup: boolean;
+    /** A keyless pin here would carry the thread's group along; the full list refuses it too. */
+    readonly pinNeedsKey: boolean;
   },
->(plan: P, input: { readonly mayWriteOrder: boolean; readonly changesGroup: boolean }): P | null {
-  if (input.mayWriteOrder) return plan;
-  if (!plan.unpin && !plan.unsettle && !plan.unsnooze && !input.changesGroup) return null;
-  return { ...plan, assignments: [] };
+): SidebarDropPlan | null {
+  switch (plan.kind) {
+    case "none":
+    case "settle":
+      return plan;
+    case "reorder-pinned":
+      return null;
+    case "pin":
+      return input.pinNeedsKey ? null : { ...plan, orderKey: undefined, extraAssignments: [] };
+    case "move-active":
+      return plan.unpin || plan.unsettle || plan.unsnooze || input.changesGroup
+        ? { ...plan, assignments: [] }
+        : null;
+  }
 }
 
 /**
