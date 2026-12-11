@@ -2632,8 +2632,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (splitArranged !== null) {
       // VibeBoss split view: the list is ordered by state, so a drop changes state only.
       const statePlan = splitStateOnlyDrop(plan, {
+        dragged: activeKey,
         changesGroup: group !== undefined,
-        pinNeedsKey: listed === "pinned" || target.group !== null,
       });
       return statePlan === null ? null : { target, thread, source, group, plan: statePlan };
     }

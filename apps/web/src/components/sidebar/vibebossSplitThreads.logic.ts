@@ -159,26 +159,28 @@ export interface ArrangedSplitThreads {
 type SidebarDropPlan = ReturnType<typeof planSidebarThreadDrop>;
 
 /**
- * The split view orders its list by state, so a drop there changes state only: settle, snooze's
- * wake, un-settle, pin, unpin, or a thread group. It writes no order key, and a drop that would
- * only reorder is no drop. Pin takes the top of Pinned, as the context menu does.
+ * The split view orders its list by state, so a drop there changes state only: settle, wake,
+ * un-settle, pin, unpin, or a thread group. It writes no Active order and no other thread's key;
+ * the dragged thread may take its own pin key, or the top of Pinned when that would move others.
+ * A drop that would only reorder is no drop.
  */
 export function splitStateOnlyDrop(
   plan: SidebarDropPlan,
-  input: {
-    readonly changesGroup: boolean;
-    /** A keyless pin here would carry the thread's group along; the full list refuses it too. */
-    readonly pinNeedsKey: boolean;
-  },
+  input: { readonly dragged: string; readonly changesGroup: boolean },
 ): SidebarDropPlan | null {
+  const ownOnly = (assignments: ReadonlyArray<{ readonly id: string }>) =>
+    assignments.every((assignment) => assignment.id === input.dragged);
   switch (plan.kind) {
     case "none":
     case "settle":
       return plan;
-    case "reorder-pinned":
-      return null;
     case "pin":
-      return input.pinNeedsKey ? null : { ...plan, orderKey: undefined, extraAssignments: [] };
+      return ownOnly(plan.extraAssignments)
+        ? plan
+        : { ...plan, orderKey: undefined, extraAssignments: [] };
+    case "reorder-pinned":
+      if (!input.changesGroup) return null;
+      return ownOnly(plan.assignments) ? plan : { ...plan, assignments: [] };
     case "move-active":
       return plan.unpin || plan.unsettle || plan.unsnooze || input.changesGroup
         ? { ...plan, assignments: [] }
