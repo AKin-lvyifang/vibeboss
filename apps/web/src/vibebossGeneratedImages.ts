@@ -5,8 +5,12 @@ import {
 } from "@t3tools/contracts";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { imageGenerationFromToolItem } from "@t3tools/shared/toolOutput";
+import * as DateTime from "effect/DateTime";
 
-export type GeneratedImageState = { readonly status: "pending" } | ImageGenerationResult;
+/** `startedAtMs` is when the tool call began on the host's clock, so the wait counts from the call. */
+export type GeneratedImageState =
+  | { readonly status: "pending"; readonly startedAtMs?: number }
+  | ImageGenerationResult;
 
 export interface GeneratedImageEntry {
   readonly id: string;
@@ -27,7 +31,13 @@ export function workEntriesGeneratedImages(
     if (item?.type !== "dynamic_tool") continue;
     if (resolveT3McpToolId(item.toolName) !== GENERATE_IMAGE_TOOL_NAME) continue;
     if (entry.toolLifecycleStatus === "inProgress") {
-      images.push({ id: entry.id, state: { status: "pending" } });
+      images.push({
+        id: entry.id,
+        state:
+          item.startedAt === null
+            ? { status: "pending" }
+            : { status: "pending", startedAtMs: DateTime.toEpochMillis(item.startedAt) },
+      });
       continue;
     }
     const result = imageGenerationFromToolItem(item);
@@ -39,6 +49,10 @@ export function workEntriesGeneratedImages(
 export function generatedImageKey(entry: GeneratedImageEntry): string {
   const { state } = entry;
   return `${entry.id}:${state.status}:${
-    state.status === "succeeded" ? state.attachment.id : state.status === "failed" ? state.code : ""
+    state.status === "succeeded"
+      ? state.attachment.id
+      : state.status === "failed"
+        ? state.code
+        : (state.startedAtMs ?? "")
   }`;
 }

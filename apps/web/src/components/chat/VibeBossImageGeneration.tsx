@@ -21,6 +21,7 @@ import { useMediaActions, type MediaActionSource } from "../media/MediaActions";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
+import { ImagePendingDots } from "./VibeBossImagePendingDots";
 import { toastManager } from "../ui/toast";
 import { type TimelineRow, TimelineRowCtx } from "./timelineRowContext";
 
@@ -257,14 +258,20 @@ export function GeneratedImageButton({
   environmentId,
   image,
   className,
+  fadeIn = false,
+  onSettled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly image: GeneratedImageDetails;
   readonly className: string;
+  /** Fade the image in once it has loaded or failed to load. */
+  readonly fadeIn?: boolean;
+  readonly onSettled?: () => void;
 }) {
   const gt = useGT();
   const src = useGeneratedImageUrl(environmentId, image.attachment);
   const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   return (
     <>
       <button
@@ -279,7 +286,27 @@ export function GeneratedImageButton({
             alt={image.prompt ?? image.attachment.name}
             width={image.width}
             height={image.height}
-            className={className}
+            className={
+              fadeIn
+                ? `${className} transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`
+                : className
+            }
+            onLoad={
+              fadeIn
+                ? () => {
+                    setLoaded(true);
+                    onSettled?.();
+                  }
+                : undefined
+            }
+            onError={
+              fadeIn
+                ? () => {
+                    setLoaded(true);
+                    onSettled?.();
+                  }
+                : undefined
+            }
           />
         ) : (
           <span className={`grid place-items-center bg-muted ${className}`}>
@@ -309,8 +336,14 @@ function ImageGenerationCard({
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
-  const model = state.status === "pending" ? undefined : state.model;
-  const elapsedMs = state.status === "pending" ? undefined : state.elapsedMs;
+  // A card that was waiting keeps its whole pending look until the image settles, so the card
+  // changes size once; one loaded from history shows the image at once.
+  const [waited] = useState(state.status === "pending");
+  const [imageSettled, setImageSettled] = useState(false);
+  const holdingDots = state.status === "succeeded" && waited && !imageSettled;
+  const showsPending = state.status === "pending" || holdingDots;
+  const model = state.status === "pending" || holdingDots ? undefined : state.model;
+  const elapsedMs = state.status === "pending" || holdingDots ? undefined : state.elapsedMs;
   return (
     <div className="w-fit min-w-72 max-w-md overflow-hidden rounded-lg border bg-card">
       <div
@@ -326,7 +359,7 @@ function ImageGenerationCard({
         </span>
         {model ? <span className="min-w-0 truncate">{model}</span> : null}
         <span className="flex-1" />
-        {state.status === "pending" ? (
+        {showsPending ? (
           <span className="inline-flex items-center gap-1.5 text-xs">
             <Spinner tone="muted" />
             <T>Generating</T>
@@ -336,21 +369,32 @@ function ImageGenerationCard({
             {gt`${{ seconds: formatElapsed(elapsedMs) }} s`}
           </span>
         ) : null}
-        {state.status === "succeeded" ? (
+        {state.status === "succeeded" && !holdingDots ? (
           <GeneratedImageFileButton environmentId={environmentId} image={state} />
         ) : null}
       </div>
-      <div className="px-3 pb-3">
-        {state.status === "pending" ? (
-          <div className="grid aspect-video w-full place-items-center rounded-lg bg-muted text-muted-foreground">
-            <ImageIcon className="size-5" aria-hidden />
-          </div>
-        ) : state.status === "succeeded" ? (
-          <GeneratedImageButton
+      <div className="relative px-3 pb-3">
+        {showsPending ? (
+          <ImagePendingDots
             environmentId={environmentId}
-            image={state}
-            className="h-auto max-h-80 w-auto max-w-full rounded-lg border object-contain"
+            startedAtMs={state.status === "pending" ? state.startedAtMs : undefined}
+            still={holdingDots}
           />
+        ) : null}
+        {state.status === "pending" ? null : state.status === "succeeded" ? (
+          <div
+            className={
+              holdingDots ? "pointer-events-none invisible absolute inset-x-3 top-0" : undefined
+            }
+          >
+            <GeneratedImageButton
+              environmentId={environmentId}
+              image={state}
+              className="h-auto max-h-80 w-auto max-w-full rounded-lg border object-contain"
+              fadeIn={waited}
+              onSettled={() => setImageSettled(true)}
+            />
+          </div>
         ) : (
           <div className="grid gap-2 text-sm">
             <p role="alert" className="flex items-start gap-1.5 text-destructive">
