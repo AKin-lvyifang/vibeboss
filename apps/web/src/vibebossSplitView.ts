@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { useLocalStorage } from "./hooks/useLocalStorage";
 
@@ -8,6 +8,9 @@ const SECTIONS_KEY = "vibeboss:project-sections";
 const ASSIGNMENTS_KEY = "vibeboss:thread-sections";
 const COLLAPSED_KEY = "vibeboss:collapsed-sections";
 const COLUMN_WIDTH_KEY = "vibeboss:split-column-width";
+const THREAD_TAB_KEY = "vibeboss:split-thread-tab";
+const TIME_RANGE_KEY = "vibeboss:split-time-range";
+const ALL_PROJECTS_DEFAULT_KEY = "vibeboss:split-all-projects-default-applied";
 
 const CustomSection = Schema.Struct({
   id: Schema.String,
@@ -28,6 +31,38 @@ const NO_COLLAPSED: typeof CollapsedSections.Type = {};
 
 export function useSplitByProject() {
   return useLocalStorage(SPLIT_KEY, false, Schema.Boolean);
+}
+
+const SplitThreadTab = Schema.Literals(["all", "attention", "unread", "running"]);
+const SplitTimeRange = Schema.Literals(["today", "3d", "7d", "all"]);
+
+/** The second column's tab: All, or one class of thread. */
+export function useSplitThreadTab() {
+  return useLocalStorage(THREAD_TAB_KEY, "all", SplitThreadTab);
+}
+
+/** How far back the All tab lists read threads. */
+export function useSplitTimeRange() {
+  return useLocalStorage(TIME_RANGE_KEY, "3d", SplitTimeRange);
+}
+
+/**
+ * Users who had the split view open on one project before All projects existed land on All
+ * projects once; after that their own choice sticks.
+ */
+export function useAllProjectsDefaultOnce(input: {
+  splitByProject: boolean;
+  scopeKeys: readonly string[];
+  showAllProjects: () => void;
+}) {
+  const [applied, setApplied] = useLocalStorage(ALL_PROJECTS_DEFAULT_KEY, false, Schema.Boolean);
+  const { splitByProject, scopeKeys, showAllProjects } = input;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-time move of a stored scope to All projects, recorded in localStorage
+  useEffect(() => {
+    if (applied) return;
+    setApplied(true);
+    if (splitByProject && scopeKeys.length > 0) showAllProjects();
+  }, [applied, setApplied, splitByProject, scopeKeys, showAllProjects]);
 }
 
 export function useProjectSections() {

@@ -1198,6 +1198,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 /* Grain texture for chrome surfaces that float above the body (see the
    --surface-grain note). Layered over the element's background-color, so it
    composes with bg-* utilities. */
+/* VibeBoss: a row that scrolls sideways when narrow, without a scrollbar track. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @utility surface-grain {
   background-image: var(--surface-grain);
   background-repeat: repeat;
