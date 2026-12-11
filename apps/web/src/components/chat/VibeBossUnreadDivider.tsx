@@ -12,6 +12,7 @@ import {
   type MessagesTimelineRowsInput,
 } from "./MessagesTimeline.logic";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { readTimelinePosition, rememberTimelinePosition } from "./timelineScrollAnchoring";
 import type { TimelineViewport } from "./timelineViewport";
 import { measuredEndOffset, settleListScroll } from "./useTimelinePositionRestore";
 import {
@@ -41,6 +42,12 @@ export function useVibeBossUnreadSnapshot(
     resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
   );
   setSnapshot(next);
+  // With a divider the divider decides where the thread opens, so the old reading
+  // position must not be restored. Runs before the follow state and the list read it.
+  const remembered = readTimelinePosition(threadKey);
+  if (next.since !== null && remembered !== undefined && !remembered.atEnd) {
+    rememberTimelinePosition(threadKey, { ...remembered, atEnd: true }, true);
+  }
   return next;
 }
 
@@ -75,7 +82,6 @@ export function useVibeBossUnreadDivider(input: {
   readonly positioningBusy: boolean;
   readonly listRef: RefObject<LegendListRef | null>;
   readonly viewportRef: RefObject<TimelineViewport | null>;
-  readonly contentInsetEnd: number;
 }): string | null {
   const { snapshot, rowsInput, rows } = input;
   const active =
@@ -113,7 +119,7 @@ export function useVibeBossUnreadDivider(input: {
       : resolveUnreadDividerRowId({ rows, timelineEntries: rowsInput.timelineEntries, target });
 
   const visitKey = current === null ? null : current.snapshot;
-  const { listRef, viewportRef, contentInsetEnd, positioningBusy } = input;
+  const { listRef, viewportRef, positioningBusy } = input;
   const rowIdRef = useRef<string | null>(null);
   const positionedVisitRef = useRef<UnreadDividerSnapshot | null>(null);
   const cancelPositioningRef = useRef<(() => void) | null>(null);
@@ -131,9 +137,8 @@ export function useVibeBossUnreadDivider(input: {
       list,
       viewport,
       readRowId: () => rowIdRef.current,
-      contentInsetEnd,
     });
-  }, [contentInsetEnd, listRef, positioningBusy, rowId, viewportRef, visitKey]);
+  }, [listRef, positioningBusy, rowId, viewportRef, visitKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops a divider scroll still settling when the timeline unmounts
   useLayoutEffect(() => () => cancelPositioningRef.current?.(), []);
 
@@ -143,21 +148,19 @@ export function useVibeBossUnreadDivider(input: {
 const WATCH_MS = 800;
 
 /**
- * Leaves the view alone when the divider already shows, as when the new
- * content fits on screen. Otherwise lets go of live follow and puts the
- * divider a quarter of the way down, with older content above it.
+ * When the divider would show with the list at its end (the new content fits),
+ * keeps the end. Otherwise lets go of live follow and puts the divider a quarter
+ * of the way down, with older content above it.
  */
 function positionAtUnreadDivider({
   list,
   viewport,
   readRowId,
-  contentInsetEnd,
 }: {
   readonly list: LegendListRef;
   readonly viewport: TimelineViewport;
   /** Rows can still change while the thread finishes loading, moving the divider. */
   readonly readRowId: () => string | null;
-  readonly contentInsetEnd: number;
 }): () => void {
   let cancelled = false;
   let releaseHold: (() => void) | null = null;
@@ -184,10 +187,28 @@ function positionAtUnreadDivider({
     if (index === undefined) return watching ? next() : stop();
     const element: HTMLElement | undefined = state.elementAtIndex(index);
     const scrollNode = viewport.scrollNode;
-    const bounds = scrollNode.getBoundingClientRect();
-    const top = element?.getBoundingClientRect().top;
-    if (top !== undefined && top >= bounds.top && top < bounds.bottom - contentInsetEnd) {
-      return watching ? next() : stop();
+    // Where the divider sits in the content, so "fits" is judged as if scrolled to the end,
+    // whatever the current scroll position is.
+    const dividerTop =
+      element === undefined
+        ? state.positionAtIndex(index)
+        : scrollNode.scrollTop +
+          element.getBoundingClientRect().top -
+          scrollNode.getBoundingClientRect().top;
+    const endOffset = measuredEndOffset(scrollNode);
+    if (dividerTop !== undefined && dividerTop >= endOffset - 1) {
+      if (watching) return next();
+      // Fits: the list opens at its end; make sure it is there.
+      if (scrollNode.scrollTop < endOffset - 1) {
+        unsubscribe?.();
+        releaseHold = viewport.holdProgrammaticScroll();
+        unsubscribe = viewport.subscribe(stop);
+        void settleListScroll(list, measuredEndOffset, () => cancelled).then(() => {
+          if (!cancelled) stop();
+        });
+        return;
+      }
+      return stop();
     }
     // Our own navigation would cancel us; listen again once it is sent.
     unsubscribe?.();

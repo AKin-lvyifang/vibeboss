@@ -879,7 +879,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     positioningBusy: syncing || restoringThreadPosition || citationRequest !== null || findActive,
     listRef,
     viewportRef,
-    contentInsetEnd: contentInsetEndAdjustment,
   });
   const restoreReady = restoringThreadPosition && rows.length > 0;
   // Z: syncs LegendList's scroll position with which thread it shows. The list

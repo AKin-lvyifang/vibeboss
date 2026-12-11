@@ -157,4 +157,16 @@ describe("unreadDividerDismissedBySend", () => {
       ),
     ).toBe(true);
   });
+
+  it("keeps the divider when a message arrives from MCP, a schedule or another thread", () => {
+    const delivered = message("ask-3", "user", RunId.make("run-3"), 40);
+    for (const source of [
+      { creationSource: "mcp" as const },
+      { scheduledTaskId: "task" as never },
+      { senderThreadId: "other" as never },
+    ]) {
+      const entry = { ...delivered, message: { ...delivered.message, ...source } };
+      expect(unreadDividerDismissedBySend([...timelineEntries, entry], at(31))).toBe(false);
+    }
+  });
 });

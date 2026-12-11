@@ -184,7 +184,7 @@ export function resolveUnreadDividerRowId(input: {
   return rows[index]?.id ?? null;
 }
 
-/** The user sent a message after opening; scans back from the newest entry. */
+/** The user typed a message here after opening; scans back from the newest entry. */
 export function unreadDividerDismissedBySend(
   timelineEntries: ReadonlyArray<TimelineEntry>,
   sentAfter: string,
@@ -195,7 +195,7 @@ export function unreadDividerDismissedBySend(
     const entry = timelineEntries[index]!;
     const createdAtMs = Date.parse(entry.createdAt);
     if (createdAtMs <= sentAfterMs) return false;
-    if (entry.kind === "message" && entry.message.role === "user") return true;
+    if (entryIsTypedByUser(entry)) return true;
   }
   return false;
 }
