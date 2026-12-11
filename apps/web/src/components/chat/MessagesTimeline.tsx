@@ -119,6 +119,8 @@ import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { useVibeBossUnreadDivider, VibeBossUnreadDividerRow } from "./VibeBossUnreadDivider";
+import type { UnreadDividerSnapshot } from "./vibebossUnreadDivider.logic";
 
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
@@ -369,6 +371,8 @@ interface MessagesTimelineProps {
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
   findNavigationId?: number;
+  /** VibeBoss: the open's snapshot for the "New" divider; see useVibeBossUnreadSnapshot. */
+  vibebossUnreadSnapshot?: UnreadDividerSnapshot | null;
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
@@ -474,6 +478,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   emptyPlaceholderInset,
   topFadeEnabled = false,
   historyControls,
+  vibebossUnreadSnapshot,
 }: MessagesTimelineProps) {
   const windowsHost =
     useAtomValue(serverEnvironment.configValueAtom(activeThreadEnvironmentId))?.environment.platform
@@ -857,6 +862,24 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listOpenedOn = nextOpening.mounted ? nextOpening.identity : null;
   const viewportRef = useRef<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const unreadDividerRowId = useVibeBossUnreadDivider({
+    snapshot: vibebossUnreadSnapshot,
+    listIdentityKey,
+    rowsInput: {
+      timelineEntries,
+      latestRun,
+      isWorking,
+      runlessWorkActive,
+      runningRunId,
+      toolCallVisibility,
+      revealedMessageId,
+      pendingApprovalRequestIds,
+    },
+    rows,
+    positioningBusy: syncing || restoringThreadPosition || citationRequest !== null || findActive,
+    listRef,
+    viewportRef,
+  });
   const restoreReady = restoringThreadPosition && rows.length > 0;
   // Z: syncs LegendList's scroll position with which thread it shows. The list
   // is not keyed per thread and reports no "new data" event, and the restore
@@ -1643,6 +1666,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
+      {unreadDividerRowId === item.id ? <VibeBossUnreadDividerRow /> : null}
       <div
         className="messages-timeline-row-frame"
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -1668,6 +1692,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
+    unreadDividerRowId,
   };
   const timelineListFooter = (
     <TimelineListFooter

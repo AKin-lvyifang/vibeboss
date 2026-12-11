@@ -7,7 +7,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 export function TimelineSystemDivider(props: {
   readonly label: string;
   readonly detail?: ReactNode | null;
-  readonly tone?: "neutral" | "danger";
+  readonly tone?: "neutral" | "danger" | "unread";
   readonly icon?: LucideIcon;
   readonly showDetailSeparator?: boolean;
   readonly wrapDetail?: boolean;
@@ -15,6 +15,11 @@ export function TimelineSystemDivider(props: {
   readonly onAction?: () => void;
 }) {
   const Icon = props.icon;
+  // VibeBoss: the unread divider draws its line in its own text color, like the unread dot.
+  const lineClassName = cn(
+    "h-px flex-1",
+    props.tone === "unread" ? "bg-current opacity-45 dark:opacity-60" : "bg-border/70",
+  );
   const content = (
     <>
       <span
@@ -47,9 +52,11 @@ export function TimelineSystemDivider(props: {
       className={cn(
         "flex min-w-0 items-center gap-2 py-2 text-2xs text-muted-foreground",
         props.tone === "danger" && "text-destructive",
+        props.tone === "unread" && "text-info-foreground",
       )}
+      role={props.tone === "unread" ? "separator" : undefined}
     >
-      <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
+      <span aria-hidden="true" className={lineClassName} />
       {props.onAction ? (
         <SharedTooltipTrigger
           render={
@@ -77,7 +84,7 @@ export function TimelineSystemDivider(props: {
           {content}
         </span>
       )}
-      <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
+      <span aria-hidden="true" className={lineClassName} />
     </div>
   );
 }

@@ -1744,7 +1744,8 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
   return running;
 }
 
-function timelineRowEntries(
+// VibeBoss: exported for the unread divider, which places itself among the same entries.
+export function timelineRowEntries(
   input: Pick<
     MessagesTimelineRowsInput,
     | "timelineEntries"
