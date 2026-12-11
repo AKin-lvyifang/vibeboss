@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import type * as Undici from "undici";
 
@@ -200,44 +201,28 @@ const guardConfig = (settings: ServerSettings): GuardConfig => ({
 export function makeClaudeEgressGuard(fetcher: Fetcher) {
   // Null until settings load; the server applies them before any Claude turn can start.
   let config: GuardConfig | null = null;
-  const serviceCaches = new Map<
-    EgressService,
-    { proxy: string | undefined; passed: Map<string, number> }
-  >();
-  const invalidate = () => serviceCaches.clear();
-  const ensureService: (
+  const makeState = () => ({
+    gate: Semaphore.makeUnsafe(1),
+    arrivals: 0,
+    proxy: undefined as string | undefined,
+    passed: new Map<string, number>(),
+  });
+  const states = { anthropic: makeState(), openai: makeState(), antigravity: makeState() };
+  let revision = 0;
+  const invalidate = () => {
+    revision++;
+    for (const state of Object.values(states)) state.passed.clear();
+  };
+
+  const probeService = Effect.fnUntraced(function* (
     service: EgressService,
     target: string,
-    route?: EgressRoute,
-  ) => Effect.Effect<void, ClaudeEgressBlockedError> = Effect.fn(
-    "VibeBossEgressGuard.ensureService",
-  )(function* (service: EgressService, target: string, route?: EgressRoute) {
-    const current = config;
-    if (!current?.enabled) return;
-    const readProxy = route?.readAntigravityEchoProxy;
-    const measuredProxy =
-      service === "antigravity" && readProxy
-        ? yield* Effect.promise(() => readProxy(target))
-        : undefined;
-    const now = yield* Clock.currentTimeMillis;
-    let cache = serviceCaches.get(service);
-    if (!cache || cache.proxy !== measuredProxy) {
-      // In-flight probes keep their old map, even if a later PAC change returns to this proxy.
-      cache = { proxy: measuredProxy, passed: new Map() };
-      serviceCaches.set(service, cache);
-    }
-    const { passed } = cache;
-    const key = [target, route?.version, current.key].join("\n");
-    if ((passed.get(key) ?? 0) > now) return;
+    route: EgressRoute | undefined,
+    measuredProxy: string | undefined,
+  ): Effect.fn.Return<TraceProbe> {
     const origin = URL.parse(target);
     if (!origin || !["http:", "https:"].includes(origin.protocol))
-      return yield* new ClaudeEgressBlockedError({
-        detail: judgeClaudeEgress({
-          ...current,
-          service,
-          probe: { ok: false, error: "无法确认服务地址 / Unknown service address" },
-        }).message,
-      });
+      return { ok: false, error: "无法确认服务地址 / Unknown service address" };
     const echo =
       service === "antigravity"
         ? "https://www.cloudflare.com/cdn-cgi/trace"
@@ -254,31 +239,72 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     const pac =
       !httpPac && !same && route?.pacScript ? makePacResolver(route.pacScript)(target) : null;
     const echoVia = remotePacProxy(pac) ?? measuredProxy;
-    const probe =
-      (!same && !echoVia) || route?.error
-        ? { ok: false as const, error: route?.error ?? "无法确认同一出口 / Route unknown" }
-        : yield* service === "antigravity"
-            ? fetcher(target, GUARD_PROBE_TIMEOUT, via).pipe(
-                Effect.flatMap((answer) =>
-                  googleReachable(answer.status)
-                    ? probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via)
-                    : Effect.fail("Google HTTP " + answer.status),
-                ),
-                Effect.catch((error) => Effect.succeed<TraceProbe>({ ok: false, error })),
-              )
-            : probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via);
-    const checkedAt = yield* Clock.currentTimeMillis;
-    if (config?.key !== current.key) return yield* ensureService(service, target, route);
-    const verdict = judgeClaudeEgress({
-      ...current,
-      service,
-      probe:
-        serviceCaches.get(service) === cache
-          ? probe
-          : { ok: false, error: "探测期间出口已切换 / Egress changed during the check" },
-    });
-    if (!verdict.allowed) return yield* new ClaudeEgressBlockedError({ detail: verdict.message });
-    passed.set(key, checkedAt + PASS_CACHE_MS);
+    return (!same && !echoVia) || route?.error
+      ? { ok: false as const, error: route?.error ?? "无法确认同一出口 / Route unknown" }
+      : yield* service === "antigravity"
+          ? fetcher(target, GUARD_PROBE_TIMEOUT, via).pipe(
+              Effect.flatMap((answer) =>
+                googleReachable(answer.status)
+                  ? probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via)
+                  : Effect.fail("Google HTTP " + answer.status),
+              ),
+              Effect.catch((error) => Effect.succeed<TraceProbe>({ ok: false, error })),
+            )
+          : probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via);
+  });
+
+  const ensureService = Effect.fn("VibeBossEgressGuard.ensureService")(function* (
+    service: EgressService,
+    target: string,
+    route?: EgressRoute,
+  ) {
+    if (!config?.enabled) return;
+    const state = states[service];
+    const readProxy = service === "antigravity" ? route?.readAntigravityEchoProxy : undefined;
+    const key = [target, route?.version].join("\n");
+    const now = yield* Clock.currentTimeMillis;
+    if (!readProxy && state.proxy === undefined && (state.passed.get(key) ?? 0) > now) return;
+
+    state.arrivals++;
+    yield* state.gate.withPermit(
+      Effect.gen(function* () {
+        for (let current = config; current?.enabled; current = config) {
+          const startedAtRevision = revision;
+          const arrivals = state.arrivals;
+          const proxy = readProxy ? yield* Effect.promise(() => readProxy(target)) : undefined;
+          if (state.proxy !== proxy) {
+            state.passed.clear();
+            state.proxy = proxy;
+          }
+          const cached = (state.passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis);
+          let probe = cached ? undefined : yield* probeService(service, target, route, proxy);
+
+          // A queued caller cannot read PAC until this check releases its permit. If it
+          // arrived during a potential pass, confirm that the original observation is still current.
+          if (readProxy && state.arrivals !== arrivals && (!probe || probe.ok)) {
+            const confirming = state.arrivals;
+            const latest = yield* Effect.promise(() => readProxy(target));
+            if (latest !== proxy || state.arrivals !== confirming) {
+              state.passed.clear();
+              probe = {
+                ok: false,
+                error: "探测期间无法确认出口 / Egress unconfirmed during check",
+              };
+            }
+          }
+          const checkedAt = yield* Clock.currentTimeMillis;
+          if (config?.key !== current.key) continue;
+          if (revision !== startedAtRevision)
+            probe = { ok: false, error: "探测期间出口已切换 / Egress changed during the check" };
+          if (!probe) return;
+          const verdict = judgeClaudeEgress({ ...current, service, probe });
+          if (!verdict.allowed)
+            return yield* new ClaudeEgressBlockedError({ detail: verdict.message });
+          state.passed.set(key, checkedAt + PASS_CACHE_MS);
+          return;
+        }
+      }),
+    );
   });
   const ensure = Effect.suspend(() =>
     ensureService("anthropic", "https://api.anthropic.com", currentEgress()),

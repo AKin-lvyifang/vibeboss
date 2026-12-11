@@ -88,39 +88,85 @@ describe("judgeClaudeEgress", () => {
 });
 
 describe("makeClaudeEgressGuard", () => {
-  it.effect("rejects an in-flight pass after another check observes a different upstream", () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const finish = yield* Deferred.make<void>();
-      const first = "http://first.invalid:80";
-      let upstream = first;
-      const guard = makeClaudeEgressGuard((url, _timeout, via) =>
-        Effect.gen(function* () {
-          if (url.includes("googleapis.com")) return { status: 404, text: "" };
-          if (via === first) {
-            yield* Deferred.succeed(started, undefined);
-            yield* Deferred.await(finish);
-          }
-          return { status: 200, text: trace(via === first ? "DE" : "HK") };
-        }),
-      );
-      yield* guard.configure(settings({ claudeEgressGuardEnabled: true }));
-      const local = "http://localhost:8118";
-      const probe = guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
-        version: "same-local-proxy",
-        source: "custom",
-        http: local,
-        https: local,
-        readAntigravityEchoProxy: async () => upstream,
-        sameRoute: () => false,
-      });
-      const pending = yield* Effect.forkChild(Effect.isFailure(probe));
-      yield* Deferred.await(started);
-      upstream = "http://second.invalid:80";
-      expect(yield* Effect.isFailure(probe)).toBe(true);
-      yield* Deferred.succeed(finish, undefined);
-      expect(yield* Fiber.join(pending)).toBe(true);
-    }),
+  it.effect.each([true, false])(
+    "revalidates a queued PAC check with an upstream change of %s",
+    (changed) =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<void>();
+        const first = "http://first.invalid:80";
+        let upstream = first;
+        const guard = makeClaudeEgressGuard((url, _timeout, via) =>
+          Effect.gen(function* () {
+            if (url.includes("googleapis.com")) return { status: 404, text: "" };
+            if (via === first) {
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(finish);
+            }
+            return { status: 200, text: trace(via === first ? "DE" : "HK") };
+          }),
+        );
+        yield* guard.configure(settings({ claudeEgressGuardEnabled: true }));
+        const local = "http://localhost:8118";
+        const probe = guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+          version: "same-local-proxy",
+          source: "custom",
+          http: local,
+          https: local,
+          readAntigravityEchoProxy: async () => upstream,
+          sameRoute: () => false,
+        });
+        const pending = yield* Effect.forkChild(Effect.isFailure(probe));
+        yield* Deferred.await(started);
+        if (changed) upstream = "http://second.invalid:80";
+        const later = yield* Effect.forkChild(Effect.isFailure(probe), { startImmediately: true });
+        yield* Deferred.succeed(finish, undefined);
+        expect(yield* Fiber.join(pending)).toBe(changed);
+        expect(yield* Fiber.join(later)).toBe(changed);
+      }),
+  );
+  it.effect(
+    "serializes a delayed PAC read before a queued check can observe the newer upstream",
+    () =>
+      Effect.gen(function* () {
+        const started = Promise.withResolvers<void>();
+        const finish = Promise.withResolvers<string>();
+        const first = "http://first.invalid:80";
+        const second = "http://second.invalid:80";
+        let reads = 0;
+        const local = "http://localhost:8118";
+        const guard = makeClaudeEgressGuard((url, _timeout, via) =>
+          Effect.succeed(
+            url.includes("googleapis.com")
+              ? { status: 404, text: "" }
+              : { status: 200, text: trace(via === first ? "DE" : "HK") },
+          ),
+        );
+        yield* guard.configure(
+          settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+        );
+        const probe = Effect.isFailure(
+          guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+            version: "local",
+            source: "custom",
+            http: local,
+            https: local,
+            sameRoute: () => false,
+            readAntigravityEchoProxy: async () => {
+              if (++reads !== 1) return second;
+              started.resolve();
+              return finish.promise;
+            },
+          }),
+        );
+        const older = yield* Effect.forkChild(probe);
+        yield* Effect.promise(() => started.promise);
+        const newer = yield* Effect.forkChild(probe, { startImmediately: true });
+        expect(reads).toBe(1);
+        finish.resolve(first);
+        expect(yield* Fiber.join(older)).toBe(true);
+        expect(yield* Fiber.join(newer)).toBe(true);
+      }),
   );
   it.effect("judges the actual Codex origin and blocks opaque Google routes before probing", () =>
     Effect.gen(function* () {
@@ -157,6 +203,34 @@ describe("makeClaudeEgressGuard", () => {
         ...Array(3).fill("https://custom.invalid/cdn-cgi/trace"),
         "https://permitted.invalid/cdn-cgi/trace",
       ]);
+    }),
+  );
+  it.effect("returns a fixed-route cache hit while a miss for the same provider is probing", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      let probes = 0;
+      const guard = makeClaudeEgressGuard((url) =>
+        Effect.gen(function* () {
+          probes++;
+          if (url.startsWith("https://pending.invalid/")) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(finish);
+          }
+          return { status: 200, text: trace("DE") };
+        }),
+      );
+      yield* guard.configure(settings({ claudeEgressGuardEnabled: true }));
+      const cached = guard.ensureService("openai", "https://cached.invalid");
+      yield* cached;
+      const pending = yield* Effect.forkChild(
+        guard.ensureService("openai", "https://pending.invalid"),
+      );
+      yield* Deferred.await(started);
+      yield* cached;
+      expect(probes).toBe(2);
+      yield* Deferred.succeed(finish, undefined);
+      yield* Fiber.join(pending);
     }),
   );
   it.effect("fails with the reason when the egress is in China", () =>
