@@ -142,7 +142,9 @@ export function remotePacProxy(decision: PacDecision): string | undefined {
     (decision.socks ? "socks5" : decision.secure ? "https" : "http") + "://" + decision.address;
   const url = URL.parse(raw);
   if (!url || isLoopbackProxy(url.hostname)) return undefined;
-  return raw;
+  // Normalized so one upstream spelled two ways (case, leading zeros) compares equal.
+  const port = url.port || { "http:": "80", "https:": "443" }[url.protocol] || "1080";
+  return url.protocol + "//" + url.hostname.toLowerCase() + ":" + port;
 }
 
 const sameDecision = (a: PacDecision, b: PacDecision): boolean =>

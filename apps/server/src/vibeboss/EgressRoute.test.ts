@@ -9,6 +9,7 @@ import {
   makePacResolver,
   parseScutilDns,
   parseScutilPac,
+  remotePacProxy,
 } from "./EgressRoute.ts";
 
 const PAC = `
@@ -77,6 +78,8 @@ describe("system readers", () => {
       secure: false,
     });
     expect(decide("http://abc.edns.ip-api.com/json")).toEqual({ kind: "direct" });
+    const upstream = (address: string) => remotePacProxy({ kind: "proxy", address, secure: false });
+    expect(upstream("DE.INVALID:080")).toBe(upstream("de.invalid"));
   });
 
   it("decides by the URL really fetched, so http and https can differ", () => {
