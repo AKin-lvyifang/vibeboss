@@ -450,6 +450,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
+import { useVibeBossUnreadSnapshot } from "./chat/VibeBossUnreadDivider";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
@@ -651,6 +652,8 @@ export default function ChatView(props: ChatViewProps) {
         : null,
   );
   const serverThreadShell = useQuietThreadShell(routeThreadRef);
+  // VibeBoss: read before the visit tracker below moves the watermark.
+  const vibebossUnreadSnapshot = useVibeBossUnreadSnapshot(routeThreadKey, serverThreadShell);
   const routeThreadDetailRef = resolveThreadDetailRef(routeThreadRef, {
     shellExists: serverThreadShell !== null,
     waitForShell: draftThread !== null,
@@ -4187,6 +4190,7 @@ export default function ChatView(props: ChatViewProps) {
                   {...(threadHistoryControls === undefined
                     ? {}
                     : { historyControls: threadHistoryControls })}
+                  vibebossUnreadSnapshot={vibebossUnreadSnapshot}
                 />
               </WorkspaceMutationIdContext>
 
