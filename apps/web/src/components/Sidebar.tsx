@@ -284,7 +284,11 @@ import {
   SplitTabEmpty,
 } from "./sidebar/VibeBossSplitView";
 import { useVibeBossSplitThreads } from "./sidebar/useVibeBossSplitThreads";
-import { gateSplitActiveDrop, splitDropMayWriteOrder } from "./sidebar/vibebossSplitThreads.logic";
+import {
+  gateSplitActiveDrop,
+  planSplitAnchoredOrder,
+  splitShowsNextTo,
+} from "./sidebar/vibebossSplitThreads.logic";
 import {
   type CustomSection,
   useCollapsedSections,
@@ -2570,28 +2574,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         unsettle: false,
         unsnooze: false,
       } as const;
-      // VibeBoss split view: the All tab sorts Active by class; see splitDropMayWriteOrder.
-      const gatedActivePlan =
-        pinned || !splitSortsActiveByClass
-          ? activePlan
-          : gateSplitActiveDrop(activePlan, {
-              mayWriteOrder: splitDropMayWriteOrder({
-                order,
-                moved: members.map((member) => ({
-                  key: threadShellKey(member),
-                  rank: splitThreads.ownRank(member),
-                })),
-                rowRankOf: splitThreads.rowRankOf,
-              }),
-              changesGroup: false,
-            });
-      if (gatedActivePlan === null) return null;
+      // VibeBoss split view: the All tab writes no Active order for a group (see planSplitAnchoredOrder),
+      // and moving a group within Active does nothing else.
+      if (!pinned && splitSortsActiveByClass) return null;
       return {
         target,
         thread,
         source: outline.section,
         group: undefined,
-        plan: pinned ? ({ kind: "reorder-pinned", order, assignments } as const) : gatedActivePlan,
+        plan: pinned ? ({ kind: "reorder-pinned", order, assignments } as const) : activePlan,
       };
     }
     const thread = threadByKey.get(activeKey);
@@ -2645,15 +2636,59 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return null;
     }
     if (splitSortsActiveByClass && plan.kind === "move-active") {
-      // VibeBoss split view: a drop outside the thread's own class keeps its other effects only.
-      const gated = gateSplitActiveDrop(plan, {
-        mayWriteOrder: splitDropMayWriteOrder({
-          order: plan.order,
-          moved: [{ key: activeKey, rank: splitThreads.ownRank(thread) }],
-          rowRankOf: splitThreads.rowRankOf,
-        }),
-        changesGroup: group !== undefined,
+      // VibeBoss split view: the All tab shows Active by class, not in stored order. The drop is
+      // planned as "next to the row it lands beside" in the stored order; see planSplitAnchoredOrder.
+      const ownRank = (key: string) => {
+        const candidate = key === activeKey ? thread : threadByKey.get(key);
+        return candidate === undefined ? -1 : splitThreads.ownRank(candidate);
+      };
+      const draggedGroupAfter =
+        group === undefined ? (thread.group?.id ?? null) : (group.to?.id ?? null);
+      const anchored = planSplitAnchoredOrder({
+        shownOrder: plan.order,
+        dragged: activeKey,
+        storedOrder: listedActiveKeys,
+        rankOf: ownRank,
+        groupOf: (key) =>
+          key === activeKey ? draggedGroupAfter : (threadByKey.get(key)?.group?.id ?? null),
+        draggedGroupBefore: thread.group?.id ?? null,
+        sectionOf: sectionOfThread,
+        verify: ({ order, anchor, side }) => {
+          const stored = order.flatMap((key) => {
+            const candidate = key === activeKey ? thread : threadByKey.get(key);
+            return candidate === undefined ? [] : [candidate];
+          });
+          const section = sectionOfThread(activeKey);
+          const shown = splitThreads
+            .showActive(stored)
+            .filter((key) => sectionOfThread(key) === section);
+          return splitShowsNextTo(shown, activeKey, anchor, side);
+        },
       });
+      const anchoredPlan =
+        anchored === null
+          ? null
+          : planSidebarThreadDrop({
+              activeKey,
+              activeSection: source,
+              activePinned: thread.pinnedAt != null,
+              activeSettled: thread.settledOverride === "settled",
+              supportsSettlement: serverConfigs.has(thread.environmentId),
+              target: {
+                section: "active",
+                pinnedOrder: target.pinnedOrder,
+                activeOrder: anchored.order,
+              },
+              pinnedOrder: pinnedKeys,
+              pinnedKeysById,
+              reorderableKeys,
+              activeOrder: listedActiveKeys,
+              activeKeysById,
+            });
+      const gated =
+        anchoredPlan?.kind === "move-active"
+          ? anchoredPlan
+          : gateSplitActiveDrop(plan, { mayWriteOrder: false, changesGroup: group !== undefined });
       if (gated === null) return null;
       return { target, thread, source, group, plan: gated };
     }

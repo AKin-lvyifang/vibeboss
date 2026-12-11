@@ -28,7 +28,6 @@ const VIOLET_DOT = "bg-violet-500 dark:bg-violet-300/90";
 const GUEST_DOT = "bg-guest";
 const UNREAD_DOT = "bg-primary";
 
-const NO_RANKS: ReadonlyMap<string, number> = new Map();
 const NONE: SplitThreadClass = { category: null, dotClass: null };
 const RUNNING: SplitThreadClass = { category: "running", dotClass: null };
 const attention = (dotClass: string): SplitThreadClass => ({ category: "attention", dotClass });
@@ -159,37 +158,73 @@ export interface ArrangedSplitThreads {
   /** Read threads the time filter hides from the All tab. */
   readonly olderCount: number;
   readonly tabCounts: Record<SplitThreadTab, number>;
-  /** All tab: each active row's class rank (attention, unread, read), shared by its thread group. */
-  readonly rankByKey: ReadonlyMap<string, number>;
+}
+
+/** A drop as the All tab reads it: the dragged thread goes right before or after an anchor row. */
+export interface SplitAnchoredOrder {
+  /** The Active order to store: today's stored order with only the dragged thread moved. */
+  readonly order: readonly string[];
+  readonly anchor: string;
+  readonly side: "before" | "after";
 }
 
 /**
- * Whether a drop in the All tab may write Active order keys. Each moved thread's class comes from
- * the thread itself; the rows around it are read where the list shows them. The drop may write
- * only when the moved threads share a class and land inside that class's run of rows, so the
- * written order is one the class-sorted list can show.
+ * The All tab's rows are not the stored order, so a drop means "put D next to T" and moves D in
+ * the stored order only. It writes only when D and T share a class and a container (no group, same
+ * custom section); `verify` renders the result with the list's own arrangement and has the last word.
  */
-export function splitDropMayWriteOrder(input: {
-  /** The Active order the drop would write. */
-  readonly order: readonly string[];
-  /** The dragged threads, each with its own class rank (splitClassRank). */
-  readonly moved: ReadonlyArray<{ readonly key: string; readonly rank: number }>;
-  /** Where the list shows each other row, or undefined for a row it does not sort by class. */
-  readonly rowRankOf: (key: string) => number | undefined;
-}): boolean {
-  const rank = input.moved[0]?.rank;
-  if (rank === undefined || input.moved.some((thread) => thread.rank !== rank)) return false;
-  const movedKeys = new Set(input.moved.map((thread) => thread.key));
-  const positions = input.order.flatMap((key, index) => (movedKeys.has(key) ? [index] : []));
-  if (positions.length === 0) return false;
-  const first = Math.min(...positions);
-  const last = Math.max(...positions);
-  return input.order.every((key, index) => {
-    if (movedKeys.has(key)) return true;
-    const rowRank = input.rowRankOf(key);
-    if (rowRank === undefined) return true;
-    return index < first ? rowRank <= rank : index > last ? rowRank >= rank : rowRank === rank;
-  });
+export function planSplitAnchoredOrder(input: {
+  /** The shown Active rows with the dragged thread where the drop puts it. */
+  readonly shownOrder: readonly string[];
+  readonly dragged: string;
+  /** The stored Active order today; the dragged thread may be missing (Pinned, Snoozed, Settled). */
+  readonly storedOrder: readonly string[];
+  /** Each thread's own class rank, from its own state. */
+  readonly rankOf: (key: string) => number;
+  /** Each thread's group once the drop's other effects apply; null for none. */
+  readonly groupOf: (key: string) => string | null;
+  /** The dragged thread's group before the drop. */
+  readonly draggedGroupBefore: string | null;
+  readonly sectionOf: (key: string) => string | null;
+  readonly verify: (anchored: SplitAnchoredOrder) => boolean;
+}): SplitAnchoredOrder | null {
+  const { dragged } = input;
+  const at = input.shownOrder.indexOf(dragged);
+  if (at === -1) return null;
+  // A group lists at its first member's key, so moving into, out of or next to one shifts more than D.
+  if (input.draggedGroupBefore !== null || input.groupOf(dragged) !== null) return null;
+  const candidates = [
+    { anchor: input.shownOrder[at + 1], side: "before" as const },
+    { anchor: input.shownOrder[at - 1], side: "after" as const },
+  ];
+  const rest = input.storedOrder.filter((key) => key !== dragged);
+  for (const { anchor, side } of candidates) {
+    if (anchor === undefined) continue;
+    if (input.rankOf(anchor) !== input.rankOf(dragged)) continue;
+    if (input.groupOf(anchor) !== null) continue;
+    if (input.sectionOf(anchor) !== input.sectionOf(dragged)) continue;
+    const anchorAt = rest.indexOf(anchor);
+    if (anchorAt === -1) continue;
+    const insertAt = side === "before" ? anchorAt : anchorAt + 1;
+    const anchored = {
+      order: [...rest.slice(0, insertAt), dragged, ...rest.slice(insertAt)],
+      anchor,
+      side,
+    };
+    if (input.verify(anchored)) return anchored;
+  }
+  return null;
+}
+
+/** Whether the shown rows put `dragged` right on the given side of `anchor`. */
+export function splitShowsNextTo(
+  shown: readonly string[],
+  dragged: string,
+  anchor: string,
+  side: "before" | "after",
+): boolean {
+  const anchorAt = shown.indexOf(anchor);
+  return anchorAt !== -1 && shown[side === "before" ? anchorAt - 1 : anchorAt + 1] === dragged;
 }
 
 /**
@@ -239,7 +274,6 @@ export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSp
       visibleWorking: [],
       olderCount: 0,
       tabCounts: { all, ...counts },
-      rankByKey: NO_RANKS,
     };
   }
 
@@ -255,13 +289,8 @@ export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSp
   const bucketOf = (unit: readonly EnvironmentThreadShell[]) =>
     Math.min(...unit.map((thread) => BUCKET[placeOf(keyOf(thread)) ?? "read"]));
   let olderCount = 0;
-  const rankByKey = new Map<string, number>();
   const shown = units
-    .map((unit, index) => {
-      const bucket = bucketOf(unit);
-      for (const thread of unit) rankByKey.set(keyOf(thread), bucket);
-      return { unit, index, bucket };
-    })
+    .map((unit, index) => ({ unit, index, bucket: bucketOf(unit) }))
     .toSorted((a, b) => a.bucket - b.bucket || a.index - b.index)
     .filter(({ unit }) => {
       if (input.cutoffMs === null || unit.length > 1) return true;
@@ -282,7 +311,6 @@ export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSp
     working: input.working.filter((thread) => !held(thread)),
     visibleWorking: input.visibleWorking.filter((thread) => !held(thread)),
     olderCount,
-    rankByKey,
     tabCounts: {
       all: counts.attention + counts.unread + counts.running + readShown,
       ...counts,
