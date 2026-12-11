@@ -11,6 +11,8 @@ export interface EgressRoute {
   readonly https: string | null;
   readonly error?: string;
   readonly pacScript?: string;
+  /** Measurement only: the local proxy without PAC, or Google's single remote PAC upstream. */
+  readonly readAntigravityEchoProxy?: (target: string) => Promise<string | undefined>;
   /** True when different target hosts are known to share a public route. */
   readonly sameRoute: (first: string, second: string) => boolean;
   readonly retain?: () => () => void;

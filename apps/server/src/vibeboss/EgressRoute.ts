@@ -142,7 +142,9 @@ export function remotePacProxy(decision: PacDecision): string | undefined {
     (decision.socks ? "socks5" : decision.secure ? "https" : "http") + "://" + decision.address;
   const url = URL.parse(raw);
   if (!url || isLoopbackProxy(url.hostname)) return undefined;
-  return raw;
+  // Normalized so one upstream spelled two ways (case, leading zeros) compares equal.
+  const port = url.port || { "http:": "80", "https:": "443" }[url.protocol] || "1080";
+  return url.protocol + "//" + url.hostname.toLowerCase() + ":" + port;
 }
 
 const sameDecision = (a: PacDecision, b: PacDecision): boolean =>
@@ -230,11 +232,46 @@ export function makePacResolver(script: string): (url: string) => PacDecision {
 
 // This machine
 
-export function parseScutilPac(output: string): string | null {
-  const field = (name: string) => output.match(new RegExp(`\\b${name}\\s*:\\s*(\\S+)`))?.[1];
-  return field("ProxyAutoConfigEnable") === "1"
-    ? (field("ProxyAutoConfigURLString") ?? null)
-    : null;
+export function parseScutilPac(output: string) {
+  const lines = output.trim().split(/\r?\n/u);
+  const hasRoot = lines[0]?.trim() === "<dictionary> {";
+  const root = new Map<string, string>();
+  const scopes = [root];
+  const interfaces = new Set<typeof root>();
+  const stack = [{ name: "", fields: root }];
+  for (const raw of hasRoot ? lines.slice(1) : lines) {
+    const line = raw.trim();
+    const group = /^(.+?)\s*:\s*<(dictionary|array)>\s*\{$/u.exec(line);
+    if (group) {
+      const fields = new Map<string, string>();
+      if (stack.length === 2 && stack[1]?.name === "__SCOPED__" && group[2] === "dictionary")
+        interfaces.add(fields);
+      scopes.push(fields);
+      stack.push({ name: group[1]!, fields });
+    } else if (line === "}") {
+      stack.pop();
+      if (!stack.length) break;
+    } else {
+      const field =
+        /^(ProxyAutoConfigEnable|ProxyAutoDiscoveryEnable|ProxyAutoConfigURLString)\s*:\s*(\S+)$/u.exec(
+          line,
+        );
+      if (field) stack.at(-1)!.fields.set(field[1]!, field[2]!);
+    }
+  }
+
+  const active = scopes.filter((fields) => fields.get("ProxyAutoConfigEnable") === "1");
+  const discovery = scopes.some((fields) => fields.get("ProxyAutoDiscoveryEnable") === "1");
+  const enabled = discovery || active.length > 0;
+  let url: string | null = null;
+  if (!discovery && active.every((fields) => fields.has("ProxyAutoConfigURLString"))) {
+    if (active.includes(root)) url = root.get("ProxyAutoConfigURLString")!;
+    else if (active.every((fields) => interfaces.has(fields))) {
+      const urls = new Set(active.map((fields) => fields.get("ProxyAutoConfigURLString")!));
+      if (urls.size === 1) url = [...urls][0]!;
+    }
+  }
+  return { url, enabled, confirmedDisabled: hasRoot && !stack.length && !enabled };
 }
 
 export function parseScutilDns(output: string): ReadonlyArray<string> {
@@ -259,7 +296,10 @@ export const readSystemNetwork = Effect.fn("VibeBossEgressRoute.readSystemNetwor
   const [proxy, dns] = yield* Effect.all([scutil("--proxy"), scutil("--dns")], {
     concurrency: "unbounded",
   });
-  return { pacUrl: parseScutilPac(proxy), dnsServers: parseScutilDns(dns) } satisfies SystemNetwork;
+  return {
+    pacUrl: parseScutilPac(proxy).url,
+    dnsServers: parseScutilDns(dns),
+  } satisfies SystemNetwork;
 });
 
 /** The proxy agents inherit, as NetworkEgress.ts set it. */
@@ -382,29 +422,31 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
             error: reachAnswer.failure,
           };
 
-    const exitProbe = (): Effect.Effect<EgressRouteCheck["exit"]> => {
+    const exitProbe = Effect.fnUntraced(function* (): Effect.fn.Return<EgressRouteCheck["exit"]> {
       if (target.service !== "antigravity") {
         if (reachAnswer._tag === "Failure") {
-          return Effect.succeed({ status: "failed", error: reachAnswer.failure });
+          return { status: "failed", error: reachAnswer.failure };
         }
         const probe = traceFrom(reachAnswer.success);
-        return Effect.succeed(
-          probe.ok ? { status: "ok", data: probe.trace } : { status: "failed", error: probe.error },
-        );
+        return probe.ok
+          ? { status: "ok", data: probe.trace }
+          : { status: "failed", error: probe.error };
       }
-      if (!reach.ok)
-        return Effect.succeed({ status: "failed", error: reach.error ?? "Google unreachable" });
+      if (!reach.ok) return { status: "failed", error: reach.error ?? "Google unreachable" };
       if (reach.status === null || !googleReachable(reach.status))
-        return Effect.succeed({ status: "failed", error: "Google HTTP " + reach.status });
+        return { status: "failed", error: "Google HTTP " + reach.status };
       const route = echoRoute(target.trace);
-      if (route === "differs")
-        return Effect.succeed({ status: "skipped", reason: "route_differs" });
-      return probeTrace(fetcher, target.trace, CHECK_TIMEOUT, route.via).pipe(
-        Effect.map((probe) =>
-          probe.ok ? { status: "ok", data: probe.trace } : { status: "failed", error: probe.error },
-        ),
-      );
-    };
+      const readProxy = inputs.route?.readAntigravityEchoProxy;
+      const via =
+        route === "differs"
+          ? readProxy && (yield* Effect.promise(() => readProxy(reachUrl)))
+          : route.via;
+      if (route === "differs" && !via) return { status: "skipped", reason: "route_differs" };
+      const probe = yield* probeTrace(fetcher, target.trace, CHECK_TIMEOUT, via);
+      return probe.ok
+        ? { status: "ok", data: probe.trace }
+        : { status: "failed", error: probe.error };
+    });
 
     const exit = yield* exitProbe();
     const resolvesHere = proxies.length === 0 || (pac !== null && decision?.kind === "direct");

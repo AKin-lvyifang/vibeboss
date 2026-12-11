@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import { TestClock } from "effect/testing";
 import { codexEgressTarget } from "./CodexRoute.ts";
@@ -86,6 +88,138 @@ describe("judgeClaudeEgress", () => {
 });
 
 describe("makeClaudeEgressGuard", () => {
+  it.effect("allows three concurrent sends on the same PAC upstream with one region probe", () =>
+    Effect.gen(function* () {
+      const traceStarted = yield* Deferred.make<void>();
+      const finishTrace = yield* Deferred.make<void>();
+      const confirming = Promise.withResolvers<void>();
+      const finishRead = Promise.withResolvers<void>();
+      let reads = 0;
+      let traces = 0;
+      const guard = makeClaudeEgressGuard((url) =>
+        Effect.gen(function* () {
+          if (url.includes("googleapis.com")) return { status: 404, text: "" };
+          traces++;
+          yield* Deferred.succeed(traceStarted, undefined);
+          yield* Deferred.await(finishTrace);
+          return { status: 200, text: trace("DE") };
+        }),
+      );
+      yield* guard.configure(
+        settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+      );
+      const local = "http://localhost:8118";
+      const send = guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+        version: "local",
+        source: "custom",
+        http: local,
+        https: local,
+        sameRoute: () => false,
+        readAntigravityEchoProxy: async () => {
+          if (++reads === 2) {
+            confirming.resolve();
+            await finishRead.promise;
+          }
+          return "http://first.invalid:80";
+        },
+      });
+      const first = yield* Effect.forkChild(send);
+      yield* Deferred.await(traceStarted);
+      const second = yield* Effect.forkChild(send, { startImmediately: true });
+      yield* Deferred.succeed(finishTrace, undefined);
+      yield* Effect.promise(() => confirming.promise);
+      const third = yield* Effect.forkChild(send, { startImmediately: true });
+      finishRead.resolve();
+      for (const fiber of [first, second, third]) yield* Fiber.join(fiber);
+      expect(traces).toBe(1);
+      expect(reads).toBe(4);
+    }),
+  );
+
+  it.effect.each(["http://hk.invalid:80", undefined])(
+    "discards a lone region probe when its confirmation reads %s",
+    (after) =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<void>();
+        const first = "http://de.invalid:80";
+        let upstream: string | undefined = first;
+        let traces = 0;
+        const guard = makeClaudeEgressGuard((url, _timeout, via) =>
+          Effect.gen(function* () {
+            if (url.includes("googleapis.com")) return { status: 404, text: "" };
+            expect(via).toBe(first);
+            traces++;
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(finish);
+            return { status: 200, text: trace("DE") };
+          }),
+        );
+        yield* guard.configure(
+          settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+        );
+        const local = "http://localhost:8118";
+        const send = guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+          version: "local",
+          source: "custom",
+          http: local,
+          https: local,
+          sameRoute: () => false,
+          readAntigravityEchoProxy: async () => upstream,
+        });
+        const pending = yield* Effect.forkChild(Effect.flip(send));
+        yield* Deferred.await(started);
+        upstream = after;
+        yield* Deferred.succeed(finish, undefined);
+        expect((yield* Fiber.join(pending)).detail).toContain("探测期间无法确认出口");
+        upstream = first;
+        yield* send;
+        expect(traces).toBe(2);
+      }),
+  );
+  it.effect(
+    "serializes a delayed PAC read before a queued check can observe the newer upstream",
+    () =>
+      Effect.gen(function* () {
+        const started = Promise.withResolvers<void>();
+        const finish = Promise.withResolvers<string>();
+        const first = "http://first.invalid:80";
+        const second = "http://second.invalid:80";
+        let reads = 0;
+        const local = "http://localhost:8118";
+        const guard = makeClaudeEgressGuard((url, _timeout, via) =>
+          Effect.succeed(
+            url.includes("googleapis.com")
+              ? { status: 404, text: "" }
+              : { status: 200, text: trace(via === first ? "DE" : "HK") },
+          ),
+        );
+        yield* guard.configure(
+          settings({ claudeEgressGuardEnabled: true, claudeEgressAllowedRegions: "DE" }),
+        );
+        const probe = Effect.isFailure(
+          guard.ensureService("antigravity", "https://cloudcode-pa.googleapis.com", {
+            version: "local",
+            source: "custom",
+            http: local,
+            https: local,
+            sameRoute: () => false,
+            readAntigravityEchoProxy: async () => {
+              if (++reads !== 1) return second;
+              started.resolve();
+              return finish.promise;
+            },
+          }),
+        );
+        const older = yield* Effect.forkChild(probe);
+        yield* Effect.promise(() => started.promise);
+        const newer = yield* Effect.forkChild(probe, { startImmediately: true });
+        expect(reads).toBe(1);
+        finish.resolve(first);
+        expect(yield* Fiber.join(older)).toBe(true);
+        expect(yield* Fiber.join(newer)).toBe(true);
+      }),
+  );
   it.effect("judges the actual Codex origin and blocks opaque Google routes before probing", () =>
     Effect.gen(function* () {
       const visited: string[] = [];
@@ -121,6 +255,34 @@ describe("makeClaudeEgressGuard", () => {
         ...Array(3).fill("https://custom.invalid/cdn-cgi/trace"),
         "https://permitted.invalid/cdn-cgi/trace",
       ]);
+    }),
+  );
+  it.effect("returns a fixed-route cache hit while a miss for the same provider is probing", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      let probes = 0;
+      const guard = makeClaudeEgressGuard((url) =>
+        Effect.gen(function* () {
+          probes++;
+          if (url.startsWith("https://pending.invalid/")) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(finish);
+          }
+          return { status: 200, text: trace("DE") };
+        }),
+      );
+      yield* guard.configure(settings({ claudeEgressGuardEnabled: true }));
+      const cached = guard.ensureService("openai", "https://cached.invalid");
+      yield* cached;
+      const pending = yield* Effect.forkChild(
+        guard.ensureService("openai", "https://pending.invalid"),
+      );
+      yield* Deferred.await(started);
+      yield* cached;
+      expect(probes).toBe(2);
+      yield* Deferred.succeed(finish, undefined);
+      yield* Fiber.join(pending);
     }),
   );
   it.effect("fails with the reason when the egress is in China", () =>

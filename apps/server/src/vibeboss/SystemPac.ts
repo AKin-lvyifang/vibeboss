@@ -4,8 +4,40 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
+import { loadUndici } from "../outboundHttp.ts";
 
 const MAX_SIZE = 1024 * 1024;
+
+/** Read the measurement PAC through the selected proxy, including when its hostname uses synthetic DNS. */
+export async function readProxiedPac(raw: string, proxy: string): Promise<string> {
+  const url = new URL(raw);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+    throw new Error("Unsupported PAC URL");
+  const undici = loadUndici();
+  const dispatcher = new undici.ProxyAgent({
+    uri: proxy,
+    allowH2: false,
+    clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
+  });
+  try {
+    const response = await undici.fetch(url, {
+      dispatcher,
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status !== 200 || !response.body) throw new Error("System PAC unavailable");
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > MAX_SIZE) throw new Error("PAC file too large");
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } finally {
+    await dispatcher.destroy();
+  }
+}
 
 function localAddress(ip: string) {
   if (NodeNet.isIPv4(ip)) {

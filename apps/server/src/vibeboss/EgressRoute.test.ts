@@ -9,6 +9,7 @@ import {
   makePacResolver,
   parseScutilDns,
   parseScutilPac,
+  remotePacProxy,
 } from "./EgressRoute.ts";
 
 const PAC = `
@@ -77,6 +78,8 @@ describe("system readers", () => {
       secure: false,
     });
     expect(decide("http://abc.edns.ip-api.com/json")).toEqual({ kind: "direct" });
+    const upstream = (address: string) => remotePacProxy({ kind: "proxy", address, secure: false });
+    expect(upstream("DE.INVALID:080")).toBe(upstream("de.invalid"));
   });
 
   it("decides by the URL really fetched, so http and https can differ", () => {
@@ -110,9 +113,9 @@ describe("system readers", () => {
     expect(
       parseScutilPac(
         "<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://pac.corp/proxy.pac\n}",
-      ),
+      ).url,
     ).toBe("http://pac.corp/proxy.pac");
-    expect(parseScutilPac("ProxyAutoConfigEnable : 0")).toBeNull();
+    expect(parseScutilPac("ProxyAutoConfigEnable : 0").url).toBeNull();
     expect(
       parseScutilDns(
         "nameserver[0] : 10.0.0.3\nnameserver[1] : 10.0.0.2\nnameserver[0] : 10.0.0.3",
@@ -124,6 +127,56 @@ describe("system readers", () => {
       local: false,
     });
     expect(egressProxy({})).toBeNull();
+  });
+
+  it("does not borrow a PAC address from a scoped network interface", () => {
+    const system = `<dictionary> {
+      ProxyAutoConfigEnable : 1
+      __SCOPED__ : <dictionary> {
+        en0 : <dictionary> {
+          ProxyAutoConfigEnable : 0
+          ProxyAutoConfigURLString : http://old.invalid/proxy.pac
+        }
+      }
+    }`;
+    expect(parseScutilPac(system)).toEqual({ url: null, enabled: true, confirmedDisabled: false });
+    const scopedOnly = `<dictionary> {
+      __SCOPED__ : <dictionary> {
+        en0 : <dictionary> {
+          ProxyAutoDiscoveryEnable : 1
+        }
+      }
+      ProxyAutoConfigEnable : 0
+    }`;
+    expect(parseScutilPac(scopedOnly)).toEqual({
+      url: null,
+      enabled: true,
+      confirmedDisabled: false,
+    });
+  });
+
+  it("prefers the global PAC only when every enabled scope has a known configuration", () => {
+    const rootUrl = "http://root.invalid/pac";
+    const root = `ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : ${rootUrl}`;
+    const system = (global: string, en1: string) => `<dictionary> {
+      ${global}
+      __SCOPED__ : <dictionary> {
+        en0 : <dictionary> {
+          ProxyAutoConfigEnable : 1
+          ProxyAutoConfigURLString : http://first.invalid/pac
+        }
+        en1 : <dictionary> {
+          ${en1}
+        }
+      }
+    }`;
+    const second =
+      "ProxyAutoConfigEnable : 1\nProxyAutoConfigURLString : http://second.invalid/pac";
+    expect(parseScutilPac(system(root, second)).url).toBe(rootUrl);
+    const unknown = { enabled: true, url: null, confirmedDisabled: false };
+    expect(parseScutilPac(system("", second))).toEqual(unknown);
+    expect(parseScutilPac(system(root, "ProxyAutoConfigEnable : 1"))).toEqual(unknown);
+    expect(parseScutilPac(system(root, "ProxyAutoDiscoveryEnable : 1"))).toEqual(unknown);
   });
 });
 

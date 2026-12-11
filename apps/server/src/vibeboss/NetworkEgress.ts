@@ -18,10 +18,10 @@ import {
   type EgressRoute,
 } from "@t3tools/shared/VibeBossEgress";
 import { DesktopTelemetryReceiver } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
-import { isLoopbackProxy, parseScutilPac } from "./EgressRoute.ts";
+import { isLoopbackProxy, makePacResolver, parseScutilPac, remotePacProxy } from "./EgressRoute.ts";
 import { installEgressListener } from "./EgressSettingsListener.ts";
 import { startPacForwarder } from "./PacForwarder.ts";
-import { readSystemPac } from "./SystemPac.ts";
+import { readProxiedPac, readSystemPac } from "./SystemPac.ts";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Undici from "undici";
@@ -66,6 +66,19 @@ function systemProxy(env: NodeJS.ProcessEnv, scheme: "http" | "https") {
       .find(Boolean) ?? null
   );
 }
+function localEchoProxy(proxy: string, readSystem: () => Promise<string>) {
+  return async (target: string) => {
+    try {
+      const pac = parseScutilPac(await readSystem());
+      if (!pac.url) return pac.confirmedDisabled ? proxy : undefined;
+      const script = await readProxiedPac(pac.url, proxy);
+      return remotePacProxy(makePacResolver(script)(target));
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 export async function selectEgress(
   settings: Pick<ServerSettings, "networkEgressMode" | "networkEgressProxyUrl">,
   env: NodeJS.ProcessEnv,
@@ -96,7 +109,11 @@ export async function selectEgress(
         );
         https = checkedProxy(manual);
       } else {
-        const pacUrl = parseScutilPac(system);
+        // Preserve the installed system route's discovery order. The measurement requires
+        // stronger evidence that a specific PAC applies to the local proxy.
+        const field = (name: string) => system.match(new RegExp(`\\b${name}\\s*:\\s*(\\S+)`))?.[1];
+        const pacUrl =
+          field("ProxyAutoConfigEnable") === "1" ? field("ProxyAutoConfigURLString") : undefined;
         if (pacUrl) {
           source = "pac";
           pac = await readPac(pacUrl);
@@ -105,7 +122,15 @@ export async function selectEgress(
       }
     }
   }
-  return { source, http, https, pac };
+  return {
+    source,
+    http,
+    https,
+    pac,
+    ...(https && isLoopbackProxy(new URL(https).hostname)
+      ? { readAntigravityEchoProxy: localEchoProxy(https, readSystem) }
+      : {}),
+  };
 }
 
 export async function prepareRoute(
@@ -121,6 +146,9 @@ export async function prepareRoute(
     http,
     https,
     version,
+    ...(selected.readAntigravityEchoProxy
+      ? { readAntigravityEchoProxy: selected.readAntigravityEchoProxy }
+      : {}),
     ...(pac ? { retain: pac.retain, pacScript: selected.pac! } : {}),
     sameRoute: (first, second) => {
       const target = new URL(first);
