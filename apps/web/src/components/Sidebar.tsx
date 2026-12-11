@@ -284,6 +284,7 @@ import {
   SplitTabEmpty,
 } from "./sidebar/VibeBossSplitView";
 import { useVibeBossSplitThreads } from "./sidebar/useVibeBossSplitThreads";
+import { splitOrderKeepsClasses } from "./sidebar/vibebossSplitThreads.logic";
 import {
   type CustomSection,
   useCollapsedSections,
@@ -2544,6 +2545,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const planDrop = (activeKey: string, overId: string) => {
     const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
     if (target === null) return null;
+    // VibeBoss split view: the All tab sorts by class, so a drop across classes writes nothing.
+    if (
+      target.section === "active" &&
+      splitArranged !== null &&
+      !splitOrderKeepsClasses(target.activeOrder, splitThreads.rankOf)
+    )
+      return null;
     const outline = groupOutlines.get(activeKey);
     if (outline) {
       const pinned = target.section === "pinned";

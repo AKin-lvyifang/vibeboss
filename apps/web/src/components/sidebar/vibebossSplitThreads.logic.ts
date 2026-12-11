@@ -28,6 +28,7 @@ const VIOLET_DOT = "bg-violet-500 dark:bg-violet-300/90";
 const GUEST_DOT = "bg-guest";
 const UNREAD_DOT = "bg-primary";
 
+const NO_RANKS: ReadonlyMap<string, number> = new Map();
 const NONE: SplitThreadClass = { category: null, dotClass: null };
 const RUNNING: SplitThreadClass = { category: "running", dotClass: null };
 const attention = (dotClass: string): SplitThreadClass => ({ category: "attention", dotClass });
@@ -130,6 +131,11 @@ const BUCKET: Record<SplitCategory | "read", number> = {
   running: 2,
 };
 
+/** A thread's class rank in the All tab; a thread group takes its members' lowest. */
+export function splitClassRank(place: SplitCategory | null): number {
+  return BUCKET[place ?? "read"];
+}
+
 export interface ArrangeSplitThreadsInput {
   readonly tab: SplitThreadTab;
   readonly cutoffMs: number | null;
@@ -153,6 +159,25 @@ export interface ArrangedSplitThreads {
   /** Read threads the time filter hides from the All tab. */
   readonly olderCount: number;
   readonly tabCounts: Record<SplitThreadTab, number>;
+  /** All tab: each active row's class rank (attention, unread, read), shared by its thread group. */
+  readonly rankByKey: ReadonlyMap<string, number>;
+}
+
+/**
+ * Whether an Active order still lists attention, then unread, then read. The All tab sorts by
+ * class, so a drop that breaks this would write an order the list cannot show.
+ */
+export function splitOrderKeepsClasses(
+  order: readonly string[],
+  rankOf: (key: string) => number,
+): boolean {
+  let previous = Number.NEGATIVE_INFINITY;
+  for (const key of order) {
+    const rank = rankOf(key);
+    if (rank < previous) return false;
+    previous = rank;
+  }
+  return true;
 }
 
 /**
@@ -171,6 +196,7 @@ export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSp
   const counts = countSplitCategories(listed.map((thread) => categoryOf(keyOf(thread))));
 
   if (input.tab !== "all") {
+    const all = arrangeSplitThreads({ ...input, tab: "all" }).tabCounts.all;
     const matches = listed.filter((thread) => placeOf(keyOf(thread)) === input.tab);
     const ordered =
       input.tab === "attention"
@@ -182,7 +208,8 @@ export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSp
       working: [],
       visibleWorking: [],
       olderCount: 0,
-      tabCounts: { all: 0, ...counts },
+      tabCounts: { all, ...counts },
+      rankByKey: NO_RANKS,
     };
   }
 
@@ -198,8 +225,13 @@ export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSp
   const bucketOf = (unit: readonly EnvironmentThreadShell[]) =>
     Math.min(...unit.map((thread) => BUCKET[placeOf(keyOf(thread)) ?? "read"]));
   let olderCount = 0;
+  const rankByKey = new Map<string, number>();
   const shown = units
-    .map((unit, index) => ({ unit, index, bucket: bucketOf(unit) }))
+    .map((unit, index) => {
+      const bucket = bucketOf(unit);
+      for (const thread of unit) rankByKey.set(keyOf(thread), bucket);
+      return { unit, index, bucket };
+    })
     .toSorted((a, b) => a.bucket - b.bucket || a.index - b.index)
     .filter(({ unit }) => {
       if (input.cutoffMs === null || unit.length > 1) return true;
@@ -220,6 +252,7 @@ export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSp
     working: input.working.filter((thread) => !held(thread)),
     visibleWorking: input.visibleWorking.filter((thread) => !held(thread)),
     olderCount,
+    rankByKey,
     tabCounts: {
       all: counts.attention + counts.unread + counts.running + readShown,
       ...counts,

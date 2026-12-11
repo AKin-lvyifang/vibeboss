@@ -20,6 +20,7 @@ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import {
   arrangeSplitThreads,
   classifySplitThread,
+  splitClassRank,
   countSplitCategories,
   splitRangeCutoffMs,
   splitThreadKey,
@@ -164,5 +165,7 @@ export function useVibeBossSplitThreads(input: SplitThreadsInput) {
     arranged,
     countsByProject,
     totalCounts,
+    /** Class rank of a thread in the All tab, for checking where a drop may land. */
+    rankOf: (key: string) => arranged?.rankByKey.get(key) ?? splitClassRank(placeOf(key)),
   };
 }

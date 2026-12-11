@@ -15,6 +15,7 @@ import { useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { CustomSection } from "../../vibebossSplitView";
+import { useTheme } from "../../hooks/useTheme";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
@@ -255,6 +256,7 @@ export function SplitColumnHeader(props: {
 }) {
   const gt = useGT();
   const rangeLabels = useSplitRangeLabels();
+  const { resolvedTheme } = useTheme();
   const tabLabels: Record<SplitThreadTab, string> = {
     all: gt({ context: "thread list tab" })`All`,
     attention: gt({ context: "thread list tab: threads waiting on the user" })`Needs you`,
@@ -304,7 +306,7 @@ export function SplitColumnHeader(props: {
             </MenuPopup>
           </Menu>
         </span>
-        {props.project ? (
+        {props.project && props.tab === "all" ? (
           <IconAction label={gt`New section`} onClick={props.onAddSection}>
             <ListPlusIcon aria-hidden />
           </IconAction>
@@ -322,6 +324,8 @@ export function SplitColumnHeader(props: {
       </div>
       <div className="scrollbar-none flex shrink-0 items-center overflow-x-auto border-b border-sidebar-border px-2 py-1.5">
         <ToggleGroup
+          // The sliding highlight copies the chosen tab's color once; a theme change repaints it.
+          key={resolvedTheme}
           aria-label={gt`Thread list tabs`}
           variant="tab"
           size="tab"
