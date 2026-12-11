@@ -203,7 +203,6 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
   let config: GuardConfig | null = null;
   const makeState = () => ({
     gate: Semaphore.makeUnsafe(1),
-    arrivals: 0,
     proxy: undefined as string | undefined,
     passed: new Map<string, number>(),
   });
@@ -265,31 +264,31 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     const now = yield* Clock.currentTimeMillis;
     if (!readProxy && state.proxy === undefined && (state.passed.get(key) ?? 0) > now) return;
 
-    state.arrivals++;
     yield* state.gate.withPermit(
       Effect.gen(function* () {
         for (let current = config; current?.enabled; current = config) {
           const startedAtRevision = revision;
-          const arrivals = state.arrivals;
           const proxy = readProxy ? yield* Effect.promise(() => readProxy(target)) : undefined;
           if (state.proxy !== proxy) {
             state.passed.clear();
             state.proxy = proxy;
           }
           const cached = (state.passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis);
-          let probe = cached ? undefined : yield* probeService(service, target, route, proxy);
-
-          // A queued caller cannot read PAC until this check releases its permit. If it
-          // arrived during a potential pass, confirm that the original observation is still current.
-          if (readProxy && state.arrivals !== arrivals && (!probe || probe.ok)) {
-            const confirming = state.arrivals;
-            const latest = yield* Effect.promise(() => readProxy(target));
-            if (latest !== proxy || state.arrivals !== confirming) {
-              state.passed.clear();
-              probe = {
-                ok: false,
-                error: "探测期间无法确认出口 / Egress unconfirmed during check",
-              };
+          let probe: TraceProbe | undefined;
+          if (readProxy && proxy === undefined) {
+            probe = { ok: false, error: "无法确认同一出口 / Route unknown" };
+          } else if (!cached) {
+            probe = yield* probeService(service, target, route, proxy);
+            if (readProxy) {
+              const confirmed = yield* Effect.promise(() => readProxy(target));
+              if (confirmed !== proxy) {
+                state.passed.clear();
+                state.proxy = confirmed;
+                probe = {
+                  ok: false,
+                  error: "探测期间无法确认出口 / Egress unconfirmed during check",
+                };
+              }
             }
           }
           const checkedAt = yield* Clock.currentTimeMillis;
