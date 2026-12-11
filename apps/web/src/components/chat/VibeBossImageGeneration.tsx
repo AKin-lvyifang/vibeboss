@@ -21,6 +21,7 @@ import { useMediaActions, type MediaActionSource } from "../media/MediaActions";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
+import { ImagePendingDots } from "./VibeBossImagePendingDots";
 import { toastManager } from "../ui/toast";
 import { type TimelineRow, TimelineRowCtx } from "./timelineRowContext";
 
@@ -257,14 +258,18 @@ export function GeneratedImageButton({
   environmentId,
   image,
   className,
+  fadeIn = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly image: GeneratedImageDetails;
   readonly className: string;
+  /** Fade the image in once it has loaded; its width and height already hold the final size. */
+  readonly fadeIn?: boolean;
 }) {
   const gt = useGT();
   const src = useGeneratedImageUrl(environmentId, image.attachment);
   const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   return (
     <>
       <button
@@ -279,7 +284,12 @@ export function GeneratedImageButton({
             alt={image.prompt ?? image.attachment.name}
             width={image.width}
             height={image.height}
-            className={className}
+            className={
+              fadeIn
+                ? `${className} transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`
+                : className
+            }
+            onLoad={fadeIn ? () => setLoaded(true) : undefined}
           />
         ) : (
           <span className={`grid place-items-center bg-muted ${className}`}>
@@ -309,6 +319,8 @@ function ImageGenerationCard({
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
+  // A card that was waiting fades its image in; one loaded from history shows it at once.
+  const [waited] = useState(state.status === "pending");
   const model = state.status === "pending" ? undefined : state.model;
   const elapsedMs = state.status === "pending" ? undefined : state.elapsedMs;
   return (
@@ -342,14 +354,13 @@ function ImageGenerationCard({
       </div>
       <div className="px-3 pb-3">
         {state.status === "pending" ? (
-          <div className="grid aspect-video w-full place-items-center rounded-lg bg-muted text-muted-foreground">
-            <ImageIcon className="size-5" aria-hidden />
-          </div>
+          <ImagePendingDots environmentId={environmentId} startedAtMs={state.startedAtMs} />
         ) : state.status === "succeeded" ? (
           <GeneratedImageButton
             environmentId={environmentId}
             image={state}
             className="h-auto max-h-80 w-auto max-w-full rounded-lg border object-contain"
+            fadeIn={waited}
           />
         ) : (
           <div className="grid gap-2 text-sm">
