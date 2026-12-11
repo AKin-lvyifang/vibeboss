@@ -1454,7 +1454,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     visibleSnoozedThreads: listedVisibleSnoozedThreads,
     visibleWorkingThreads: listedVisibleWorkingThreads,
     orderedThreadKeys: listedOrderedThreadKeys,
-    threadByKey,
+    threadByKey: listedThreadByKey,
     settledThreadKeys,
     snoozedThreadKeys,
     sectionByThreadKey,
@@ -1513,6 +1513,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A filtered tab is read-only: its order is not the list a drop would reorder.
   const draggableThreadKeys = splitTabFiltering ? NO_SPLIT_DRAG_KEYS : listedDraggableThreadKeys;
   const activeKeys = splitArranged ? activeThreads.map(threadShellKey) : listedActiveKeys;
+  // A held thread can leave a collapsed shelf for the list, so rows look it up here too.
+  const threadByKey = splitArranged
+    ? new Map([
+        ...listedThreadByKey,
+        ...[...pinnedThreads, ...activeThreads].map(
+          (thread) => [threadShellKey(thread), thread] as const,
+        ),
+      ])
+    : listedThreadByKey;
   const allOrderedThreadKeys = splitArranged
     ? [
         ...pinnedThreads,

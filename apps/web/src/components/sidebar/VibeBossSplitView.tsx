@@ -270,7 +270,7 @@ export function SplitColumnHeader(props: {
           <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         )}
         <span className="min-w-0 flex-1 truncate font-medium text-sm">
-          {props.project?.displayName ?? gt`All projects`}
+          {props.project ? props.project.displayName : <T>All projects</T>}
         </span>
         {/* Hidden, not removed, off the All tab: the title keeps its width. */}
         <span className={cn("flex shrink-0", props.tab !== "all" && "invisible")}>
@@ -320,11 +320,11 @@ export function SplitColumnHeader(props: {
           <SquarePenIcon aria-hidden />
         </IconAction>
       </div>
-      <div className="flex shrink-0 items-center overflow-x-auto border-b border-sidebar-border px-2.5 py-1.5">
+      <div className="scrollbar-none flex shrink-0 items-center overflow-x-auto border-b border-sidebar-border px-2 py-1.5">
         <ToggleGroup
           aria-label={gt`Thread list tabs`}
           variant="tab"
-          size="segmented"
+          size="tab"
           value={[props.tab]}
           onValueChange={(value) => {
             const next = value[0] as SplitThreadTab | undefined;

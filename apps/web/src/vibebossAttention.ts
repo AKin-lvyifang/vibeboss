@@ -52,7 +52,8 @@ const queueSignature = (queue: ReadonlyArray<AttentionThread>) =>
 
 export function publishAttentionQueue(enabled: boolean, queue: ReadonlyArray<AttentionThread>) {
   if (enabled === state.enabled && queueSignature(queue) === queueSignature(state.queue)) return;
-  setState({ ...state, enabled, queue, handled: enabled ? state.handled : null });
+  // The split column remounts on navigation, so a brief disable keeps the notice of a jump.
+  setState({ ...state, enabled, queue });
 }
 
 export function registerAttentionNavigator(next: NonNullable<typeof navigator>): () => void {
