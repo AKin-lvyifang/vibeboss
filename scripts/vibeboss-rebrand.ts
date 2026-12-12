@@ -74,7 +74,6 @@ const docFiles = [
   "docs/README.md",
   "apps/mobile/README.md",
   "docs/user/workflows.md",
-  "docs/user/composer.md",
   ".github/pull_request_template.md",
   ".github/ISSUE_TEMPLATE/bug_report.yml",
   ".github/ISSUE_TEMPLATE/config.yml",
@@ -87,7 +86,6 @@ const userDocsKept = new Set([
   "telemetry.md",
   "faq.md",
   "workflows.md",
-  "composer.md",
   "t3-connect-troubleshooting.md",
 ]);
 // Web components that link to a guide; only the link is rewritten (see the gt note above).
