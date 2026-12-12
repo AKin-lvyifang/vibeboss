@@ -18,6 +18,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,6 +37,7 @@ import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -201,6 +203,7 @@ const make = Effect.gen(function* () {
   const httpClient = yield* PeerHttpClient.PeerHttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const crypto = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
@@ -768,7 +771,25 @@ const make = Effect.gen(function* () {
       const reply = yield* Effect.result(importThere);
       if (reply._tag === "Success") return reply.success;
       if (reply.failure.code !== "orchestration_error") {
-        // A retried import returns the thread an earlier one created, so a refusal means none landed.
+        // A different link or a missing tool can refuse a retry after the first import landed.
+        // Only a read of that exact import can establish that the source may be unlocked.
+        if (uncertain) {
+          const id = yield* importedThreadId(crypto, importArgs.source);
+          const existing = yield* forwarding
+            .readThread(scope, handoff.environmentId, {
+              threadId: id,
+              limit: 1,
+              runLimit: 1,
+              maxCharsPerItem: 1,
+            })
+            .pipe(Effect.result);
+          if (existing._tag === "Success") {
+            if (existing.success.thread.threadId === id) return { threadId: id };
+            return yield* fromRemote(reply.failure);
+          }
+          if (existing.failure.code !== "thread_not_found")
+            return yield* fromRemote(existing.failure);
+        }
         uncertain = false;
         return yield* fromRemote(reply.failure);
       }

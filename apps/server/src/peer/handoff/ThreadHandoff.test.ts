@@ -525,9 +525,7 @@ it.live("refuses new moves and reopens a thread interrupted before import on upg
       const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const path = yield* Path.Path;
       // The peer still accepts imports. Recovery must not send one to it.
-      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns).pipe(
-        Effect.provideService(VIBEBOSS_THREAD_HANDOFF, true),
-      );
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
       const a = yield* makeLaptop(laptopRepo, turns);
       yield* linkTo(a.links, b, "full-access");
       yield* seedThread(a, laptopRepo);
@@ -624,12 +622,13 @@ it.live("finishes the original thread move after disconnecting during packaging"
 );
 
 it.live.each([
-  { lost: 0, checkoutRemoved: false },
-  { lost: 2, checkoutRemoved: false },
-  { lost: 2, checkoutRemoved: true },
+  { lost: 0, checkoutRemoved: false, relink: false },
+  { lost: 2, checkoutRemoved: false, relink: false },
+  { lost: 2, checkoutRemoved: true, relink: false },
+  { lost: 2, checkoutRemoved: false, relink: true },
 ])(
-  "a thread moves with its conversation and work after $lost lost import replies (checkout removed: $checkoutRemoved)",
-  ({ lost, checkoutRemoved }) =>
+  "a thread moves with its conversation and work after $lost lost import replies (checkout removed: $checkoutRemoved, relink: $relink)",
+  ({ lost, checkoutRemoved, relink }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -637,7 +636,10 @@ it.live.each([
         const { root, laptopRepo, boxRepo } = yield* makeRepos;
         const boxTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const laptopTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), boxTurns);
+        // A default VibeBoss receiver accepts imports even though it cannot initiate a move.
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), boxTurns).pipe(
+          Effect.provideService(VIBEBOSS_THREAD_HANDOFF, false),
+        );
         const dropped = yield* Ref.make(lost);
         const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
         yield* linkTo(a.links, b, "full-access");
@@ -669,11 +671,20 @@ it.live.each([
           yield* Effect.flip(start);
           const before = yield* a.orchestrator.getThreadProjection(threadId);
           expect(before.thread.handoff?.state).toBe("departing");
-          if (checkoutRemoved) {
-            expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(1);
-            yield* fileSystem.remove(laptopRepo, { recursive: true });
+          const destination = (yield* b.orchestrator.getShellSnapshot()).threads;
+          expect(destination).toHaveLength(1);
+          if (checkoutRemoved) yield* fileSystem.remove(laptopRepo, { recursive: true });
+          if (relink) {
+            yield* a.links.unlink(box.environmentId);
+            yield* linkTo(a.links, b, "full-access");
           }
           yield* a.handoff.settle(threadId);
+          expect(
+            (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff,
+          ).toMatchObject({
+            state: "departed",
+            threadId: destination[0]!.id,
+          });
         } else {
           yield* start;
         }

@@ -1535,12 +1535,8 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
   const advertisingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
-      // Skip both ends at registration so neither discovery nor a direct call can reach them.
-      if (
-        !allowThreadHandoff &&
-        (options.tool.name === "t3_thread_handoff" || options.tool.name === "t3_thread_import")
-      )
-        return Effect.void;
+      // Only initiation is disabled. A linked peer must still be able to confirm an import.
+      if (!allowThreadHandoff && options.tool.name === "t3_thread_handoff") return Effect.void;
       const tool = tools[options.tool.name];
       return server.addTool(
         tool === undefined
