@@ -38,6 +38,7 @@ export const layer = Layer.effect(
           executable: HostProcess.ExecutablePath,
           isExecutable: HostProcess.IsExecutable,
           environment: HostProcess.Environment,
+          platform: HostProcess.Platform,
         }).pipe(Effect.map(PeerNameLookup.makeWorkerResolver)),
         (resolver) => Effect.sync(resolver.close),
       ));

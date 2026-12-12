@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - never retain raw credentials as rate-limit keys.
+// oxlint-disable effecttsgo/node-builtin-import -- never retain raw credentials as rate-limit keys.
 import * as NodeCrypto from "node:crypto";
 import * as DateTime from "effect/DateTime";
 import type { JudgeTest, ServerSettings } from "@t3tools/contracts";

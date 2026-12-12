@@ -38,11 +38,8 @@ jobs:
       - name: Install
         run: vp install
 
-      - name: 格式和代码规范
-        run: vp check
-
-      - name: 类型检查
-        run: vp run -r --concurrency-limit 4 typecheck
+      - name: 格式、代码规范和类型检查
+        run: vp run check
 
       - name: 品牌词检查
         run: vp run vibeboss:brand-check

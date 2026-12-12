@@ -1,6 +1,6 @@
 // VibeBoss: the Mac's calendars and reminders, read by a small EventKit helper. A packaged app
 // ships it beside the Apple Speech helper; dev builds compile it into native/eventkit/build.
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - a plain child-process adapter for the helper binary.
+// oxlint-disable effecttsgo/node-builtin-import -- a plain child-process adapter for the helper binary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

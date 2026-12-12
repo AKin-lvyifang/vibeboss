@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - compare source event times, including yesterday's meetings.
+// oxlint-disable effecttsgo/global-date -- compare source event times, including yesterday's meetings.
 import {
   VibeBossError,
   type VibeBossTodayDoneProof,

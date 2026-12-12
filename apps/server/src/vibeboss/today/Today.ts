@@ -1,7 +1,7 @@
 // VibeBoss: the Today page. To-dos come from the user's Lark chats: the Lark agent runs a fixed
 // fetch script with its own identity, then judges the facts in a second, tool-free prompt.
 // Goals and principles are plain prose the user or any agent edits; the agent ranks by them.
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - ids for to-dos; the fetch window and daily run use the machine's local clock and time zone.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-date-in-effect -- ids for to-dos; the fetch window and daily run use the machine's local clock and time zone.
 import * as NodeCrypto from "node:crypto";
 
 import {

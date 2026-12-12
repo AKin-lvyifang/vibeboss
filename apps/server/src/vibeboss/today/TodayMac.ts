@@ -1,7 +1,7 @@
 // VibeBoss: turns the Mac's calendar events into meetings and keeps reminders in step with the
 // Today to-dos. The Mac stays the source of truth for a reminder's title, deadline and done state,
 // except that a deadline the user changed in VibeBoss stays until the Mac's own value changes.
-// @effect-diagnostics globalDate:off - reminder deadlines are shown in the machine's local time.
+// oxlint-disable effecttsgo/global-date -- reminder deadlines are shown in the machine's local time.
 import {
   type VibeBossTodayDue,
   type VibeBossTodayMeeting,

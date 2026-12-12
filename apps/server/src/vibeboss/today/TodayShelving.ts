@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - compare timestamps from the captured extraction window.
 import type { VibeBossTodayTodo } from "@t3tools/contracts";
 import type { Facts } from "./TodayLogic.ts";
 

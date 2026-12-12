@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stable trace identifiers.
+// oxlint-disable effecttsgo/node-builtin-import -- stable trace identifiers.
 import * as NodeCrypto from "node:crypto";
 import {
   type MemoryPropose,

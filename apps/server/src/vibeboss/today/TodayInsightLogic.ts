@@ -1,7 +1,7 @@
 // VibeBoss: the deterministic half of the daily work insight. Overdue and stalled to-dos, meeting
 // clashes, what got done and the week's counts are computed here; the agent only writes sentences
 // and picks which to-dos and messages matter, and every id it cites is checked against the facts.
-// @effect-diagnostics globalDate:off - the report follows the machine's local day and clock.
+// oxlint-disable effecttsgo/global-date -- the report follows the machine's local day and clock.
 import {
   type VibeBossTodayInsight,
   type VibeBossTodayInsightLine,

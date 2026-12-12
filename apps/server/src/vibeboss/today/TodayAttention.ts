@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - deadlines and notification dates use the host's local calendar.
+// oxlint-disable effecttsgo/global-date -- deadlines and notification dates use the host's local calendar.
 import type {
   VibeBossTodayAttentionReason,
   VibeBossTodayAttentionTodo,

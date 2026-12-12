@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - detect changed snapshots and progress before resuming.
+// oxlint-disable effecttsgo/node-builtin-import -- detect changed snapshots and progress before resuming.
 import * as NodeCrypto from "node:crypto";
 
 export function fingerprint(...parts: readonly unknown[]): string {

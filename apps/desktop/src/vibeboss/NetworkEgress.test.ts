@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Native verification runs Electron with an isolated disk profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Native verification runs Electron with an isolated disk profile.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";

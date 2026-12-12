@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Node HTTP CONNECT exposes duplex sockets and timeouts for the handshake.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Node HTTP CONNECT exposes duplex sockets and timeouts for the handshake.
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - isolated snapshots and fixed test windows.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date-in-effect -- isolated snapshots and fixed test windows.
 import * as NodeFSP from "node:fs/promises";
 import * as Fiber from "effect/Fiber";
 import * as NodePath from "node:path";

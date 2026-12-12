@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - uniquely identify the accepted provider send on retry.
+// oxlint-disable effecttsgo/node-builtin-import -- uniquely identify the accepted provider send on retry.
 import * as NodeCrypto from "node:crypto";
 import type { RunId, ThreadId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";

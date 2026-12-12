@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stable per-thread identifiers.
+// oxlint-disable effecttsgo/node-builtin-import -- stable per-thread identifiers.
 import * as NodeCrypto from "node:crypto";
 export { textChanges, roster } from "./HistoryChanges.ts";
 import { VibeBossMember } from "@t3tools/contracts";

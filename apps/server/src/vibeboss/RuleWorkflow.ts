@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stable SHA-256 identifiers and atomic file names.
+// oxlint-disable effecttsgo/node-builtin-import -- stable SHA-256 identifiers and atomic file names.
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { WorkflowGraph, type VibeBossConfig } from "@t3tools/contracts";

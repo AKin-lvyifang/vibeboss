@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the isolated parser process is an external runtime boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- the isolated parser process is an external runtime boundary.
 // VibeBoss: reads the start of a knowledge file so the organizer can name it. Office formats go
 // through T3's document text worker in its own process; unlike attachments, nothing is written
 // next to the user's file.

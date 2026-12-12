@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - standalone eval writes only its requested report.
+// oxlint-disable effecttsgo/node-builtin-import -- standalone eval writes only its requested report.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { ServerSettings, TASTE_SCENES, type TasteScene } from "@t3tools/contracts";

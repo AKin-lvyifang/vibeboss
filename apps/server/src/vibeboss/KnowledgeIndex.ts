@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- one small SQLite file per knowledge folder, opened only while a call runs
 // VibeBoss: full-text search over the knowledge folder. Each file's text is kept as short passages
 // that remember where they came from (slide, sheet, heading), in one SQLite file inside the folder.
 // It lives on disk and is read only when searched; deleting it just makes the next search rebuild it.

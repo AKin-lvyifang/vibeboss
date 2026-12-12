@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- the preload under test reads the browser clock, faked here.
+// oxlint-disable effecttsgo/global-date -- the preload under test reads the browser clock, faked here.
 import type { VibeBossHudSnapshot } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 

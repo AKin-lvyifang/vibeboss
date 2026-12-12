@@ -1,7 +1,7 @@
 // VibeBoss: the agent that holds the user's Lark identity (Doubao Work today). Lark's user identity
 // only works inside that agent, so VibeBoss runs its CLI directly: sign-in check, QR sign-in,
 // and one-shot prompts. The CLI reads piped stdin until EOF, so stdin is always closed or fed.
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - a plain child-process adapter: spawns the CLI, kills it on timeout, caches its sign-in briefly.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- a plain child-process adapter: spawns the CLI, kills it on timeout, caches its sign-in briefly.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

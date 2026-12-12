@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stable restore receipts and local snapshot IDs.
+// oxlint-disable effecttsgo/node-builtin-import -- stable restore receipts and local snapshot IDs.
 import * as NodeCrypto from "node:crypto";
 import { VibeBossError, VibeBossPersonalMemoryRecord } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";

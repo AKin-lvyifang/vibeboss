@@ -15,6 +15,8 @@ export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
 /** Setting rows VibeBoss has no use for (switches all off by default); hidden from the page and search. */
 export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "guest-links",
+  "privacy-policy",
+  "telemetry-export",
   "simlock-hosts",
   "agent-feedback",
   "cli-command",
@@ -24,6 +26,9 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   // Rows keep VibeBoss's own layout; the upstream row editor stays out of the way.
   "sidebar-row-layout",
 ]);
+
+/** First run opens agent setup directly. Connect remains available in Settings. */
+export const VIBEBOSS_WELCOME_T3_CONNECT = false;
 
 /** Moving a thread to another linked machine; VibeBoss runs on one computer, so the menu item is hidden. */
 export const VIBEBOSS_THREAD_HANDOFF = false;

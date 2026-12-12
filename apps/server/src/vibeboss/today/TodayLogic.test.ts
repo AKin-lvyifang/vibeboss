@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - checks the local-time window helper with fixed dates.
+// oxlint-disable effecttsgo/global-date -- checks the local-time window helper with fixed dates.
 import { todayTodoDate, type VibeBossTodayTodo } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stable revisions and project log IDs.
+// oxlint-disable effecttsgo/node-builtin-import -- stable revisions and project log IDs.
 import * as NodeCrypto from "node:crypto";
 import {
   VibeBossError,

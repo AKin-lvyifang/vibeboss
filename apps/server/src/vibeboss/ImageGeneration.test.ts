@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeBuffer from "node:buffer";
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -54,7 +53,7 @@ const initialSettings = {
     [fallbackId]: compatibleConfig,
   },
   defaultImageGenerator: imageId,
-} satisfies Schema.Codec.Encoded<typeof ServerSettings>;
+} satisfies typeof ServerSettings.Encoded;
 
 const testLayer = ImageGeneration.layer.pipe(
   Layer.provideMerge(ServerSettingsService.layerTest(initialSettings)),

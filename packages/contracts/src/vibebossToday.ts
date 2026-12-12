@@ -134,7 +134,7 @@ export type VibeBossTodayTodo = typeof VibeBossTodayTodo.Type;
  */
 export const todayTodoDate = (todo: VibeBossTodayTodo): string => {
   const localDay = (timestamp: string) => {
-    // @effect-diagnostics-next-line globalDate:off - group by the user's local calendar day.
+    // oxlint-disable-next-line effecttsgo/global-date -- group by the user's local calendar day.
     const at = new Date(timestamp);
     const pad = (value: number) => String(value).padStart(2, "0");
     return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;

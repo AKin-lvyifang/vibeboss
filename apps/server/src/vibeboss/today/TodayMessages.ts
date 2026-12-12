@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalDateInEffect:off - retention and Lark's local minute precision follow the host clock.
+// oxlint-disable effecttsgo/global-date -- retention and Lark's local minute precision follow the host clock.
 import { VibeBossError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

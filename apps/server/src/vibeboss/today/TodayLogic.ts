@@ -1,7 +1,7 @@
 // VibeBoss: the deterministic half of the Today extraction. The fetch gives facts, the agent
 // judges; this file builds the judging prompt, checks every message id the agent cites against the
 // facts, copies facts onto the to-do, and merges without duplicates or overwriting user edits.
-// @effect-diagnostics globalDate:off - local-time formatting for lark-cli, which wants the machine's offset.
+// oxlint-disable effecttsgo/global-date -- local-time formatting for lark-cli, which wants the machine's offset.
 import type {
   VibeBossTodayDoneProof,
   VibeBossTodayExtractSchedule,

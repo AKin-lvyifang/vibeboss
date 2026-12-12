@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - old draft filenames are hashes of thread IDs.
+// oxlint-disable effecttsgo/node-builtin-import -- old draft filenames are hashes of thread IDs.
 import * as NodeCrypto from "node:crypto";
 import { type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";

@@ -2,7 +2,7 @@
 // on the project. The main agent writes it through a tool and the user through Settings; members
 // only read it. Every write is logged with the previous content, so it can be undone for 90 days.
 // The log and the backups live in the server's state folder, not in the project.
-// @effect-diagnostics nodeBuiltinImport:off - small synchronous hashes and ids.
+// oxlint-disable effecttsgo/node-builtin-import -- small synchronous hashes and ids.
 import * as NodeCrypto from "node:crypto";
 
 import type {

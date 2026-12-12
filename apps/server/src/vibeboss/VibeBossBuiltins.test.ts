@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off -- points HOME at a scratch folder.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/process-env-in-effect -- points HOME at a scratch folder.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

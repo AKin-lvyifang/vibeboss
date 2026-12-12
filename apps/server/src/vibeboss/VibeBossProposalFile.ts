@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - retain the identity and mode of the registered file during replacement.
+// oxlint-disable effecttsgo/node-builtin-import -- retain the identity and mode of the registered file during replacement.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

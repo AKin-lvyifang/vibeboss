@@ -1,7 +1,7 @@
 // VibeBoss: the daily work insight on the Today page. Like the to-do extraction, the Lark agent
 // runs the fixed fetch, then writes the report from facts in a tool-free prompt. One report per
 // local day, kept as `insights/<date>.json`.
-// @effect-diagnostics globalDate:off globalDateInEffect:off - the report follows the machine's local day and clock.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-date-in-effect -- the report follows the machine's local day and clock.
 import {
   VibeBossError,
   VibeBossTodayInsight,

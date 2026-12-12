@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - PAC bootstrap needs a pinned intranet DNS lookup before the global dispatcher is ready.
+// oxlint-disable effecttsgo/node-builtin-import -- PAC bootstrap needs a pinned intranet DNS lookup before the global dispatcher is ready.
 import * as NodeDns from "node:dns";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

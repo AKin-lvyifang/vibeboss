@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fake CLI writes its facts file in the isolated test directory.
+// oxlint-disable effecttsgo/node-builtin-import -- the fake CLI writes its facts file in the isolated test directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";

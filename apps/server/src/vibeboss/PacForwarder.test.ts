@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - integration fixtures exercise the native HTTP and CONNECT interfaces.
+// oxlint-disable effecttsgo/node-builtin-import -- integration fixtures exercise the native HTTP and CONNECT interfaces.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttps from "node:https";
 import * as NodeTls from "node:tls";

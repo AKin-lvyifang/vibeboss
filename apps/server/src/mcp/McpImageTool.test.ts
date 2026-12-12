@@ -47,7 +47,7 @@ const attachment = {
   id: ChatAttachmentId.make("fixture-image-thread-12345678-aaaa-4aaa-8aaa-123456789abc"),
   name: "fixture.jpg",
   sizeBytes: 3,
-  mimeType: "image/jpeg",
+  mimeType: "image/jpeg" as const,
 };
 
 it.effect(
@@ -84,6 +84,7 @@ it.effect(
                       savedPath: "/fixture/attachment.jpg",
                     },
                     preview: new Uint8Array([0xff, 0xd8, 0xff]),
+                    previewMimeType: attachment.mimeType,
                   }),
           }),
         ),

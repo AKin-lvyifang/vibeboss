@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stable cross-platform output names and temporary files.
+// oxlint-disable effecttsgo/node-builtin-import -- stable cross-platform output names and temporary files.
 import {
   OrchestratorMcpFailure,
   type NodeId,

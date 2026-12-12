@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- A sandboxed preload has no Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- A sandboxed preload has no Effect runtime.
 // The HUD page has no script of its own (its CSP forbids any), so this sandboxed preload draws it.
 import type { VibeBossHudAction, VibeBossHudRow, VibeBossHudSnapshot } from "@t3tools/contracts";
 import { ipcRenderer } from "electron";
@@ -525,7 +525,7 @@ function render() {
           .find((group) => group.kind === "done")
           ?.rows.find((row) => row.key === peekKey);
   if (peekTodo === null && !open && snapshot.enabled && !snapshot.doNotDisturb) {
-    // @effect-diagnostics-next-line globalDate:off - a sandboxed preload has no Effect clock.
+    // oxlint-disable-next-line effecttsgo/global-date -- a sandboxed preload has no Effect clock.
     const pending = pendingTodoPeek(snapshot, shownNotices, Date.now());
     if (pending) {
       shownNotices.add(pending.noticeKey);

@@ -80,6 +80,7 @@ const ALL_PROVIDER_CLIENTS = [
     modelFamilies: ["Gemini "],
     acpRegistryAgentIds: ["antigravity-acp"],
     settingsSchema: AntigravitySettings,
+    nativeCommandsShadowSkills: true,
   },
   kiroClient,
   museClient,

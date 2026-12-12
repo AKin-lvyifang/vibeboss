@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Electron proxy authentication uses a bounded native request and an in-memory secret.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Electron proxy authentication uses a bounded native request and an in-memory secret.
 import * as NodeCrypto from "node:crypto";
 import * as Electron from "electron";
 import { RequestError, Server } from "proxy-chain";

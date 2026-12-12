@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Unique persisted revisions for configuration changes.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Unique persisted revisions for configuration changes.
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 

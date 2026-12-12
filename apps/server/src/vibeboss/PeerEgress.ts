@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The peer connector filters actual DNS answers before dialing.
 import * as NodeNet from "node:net";
 import type * as Undici from "undici";
 

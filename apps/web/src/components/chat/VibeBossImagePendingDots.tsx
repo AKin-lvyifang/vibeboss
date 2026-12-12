@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off globalDate:off - Render clocks for a React canvas, outside an Effect runtime.
 import { useShouldReduceMotion } from "@animate-ui/react/utils/motion";
 import { usePageVisible } from "@animate-ui/react/utils/use-page-visible";
 import { toServerClock } from "@t3tools/client-runtime/clock";

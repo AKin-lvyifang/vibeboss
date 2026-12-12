@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalDateInEffect:off - freeze the host's local notification day.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-date-in-effect -- freeze the host's local notification day.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { type VibeBossTodayTodo } from "@t3tools/contracts";

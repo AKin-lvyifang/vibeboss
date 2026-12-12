@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalDateInEffect:off nodeBuiltinImport:off - isolated snapshots and fixed local dates.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-date-in-effect -- isolated snapshots and fixed local dates.
 import { VibeBossError, type VibeBossTodayTodo } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";

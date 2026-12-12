@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- capability adapters are local executables.
+// oxlint-disable effecttsgo/node-builtin-import -- capability adapters are local executables.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 

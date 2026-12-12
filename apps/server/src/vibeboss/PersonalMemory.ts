@@ -2,7 +2,7 @@
 // every agent's rule file (the config's `sharedRules`). The main agent adds to it with a tool,
 // a model builds it from past conversations and tidies it once a day, and every change is logged
 // so the user can inspect changes and restore a saved version.
-// @effect-diagnostics nodeBuiltinImport:off - ids for log entries.
+// oxlint-disable effecttsgo/node-builtin-import -- ids for log entries.
 import * as NodeCrypto from "node:crypto";
 
 import {

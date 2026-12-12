@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- lark-cli is an external program; its skills are read through it.
+// oxlint-disable effecttsgo/node-builtin-import -- lark-cli is an external program; its skills are read through it.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 

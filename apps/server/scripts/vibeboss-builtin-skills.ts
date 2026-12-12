@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - standalone generation uses synchronous Node I/O.
-// @effect-diagnostics globalConsole:off - standalone maintenance command output.
+// oxlint-disable effecttsgo/node-builtin-import -- standalone generation uses synchronous Node I/O.
+// oxlint-disable effecttsgo/global-console -- standalone maintenance command output.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

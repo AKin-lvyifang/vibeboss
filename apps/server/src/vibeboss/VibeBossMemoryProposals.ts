@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stable command IDs survive interrupted delivery.
+// oxlint-disable effecttsgo/node-builtin-import -- stable command IDs survive interrupted delivery.
 import * as NodeCrypto from "node:crypto";
 import {
   CommandId,

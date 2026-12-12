@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalProcess:off - a one-shot rename script; sync Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a one-shot rename script; sync Node APIs keep it small.
 // VibeBoss: rewrites upstream "T3 Code" / "T3 <thing>" wording; idempotent, re-run after upstream merges.
 // UI copy is opt-in: changing a GT message also requires migrating its hash in every locale.
 // `--check` changes nothing and fails when any file still needs a rename (the commit hook runs it);
@@ -61,6 +61,8 @@ const webCopyFiles = [
   "apps/web/src/components/settings/ReadAloudSettingsSection.tsx",
   "apps/web/src/components/settings/RenameEnvironmentDialog.tsx",
   "apps/web/src/components/chat/McpSignInCard.tsx",
+  "apps/web/src/components/chat/McpSignInAction.tsx",
+  "apps/web/src/components/onboarding/DesktopSignInStep.tsx",
   "apps/web/src/components/settings/LabsSettingsPanel.tsx",
   "apps/web/src/components/settings/McpServerDialog.tsx",
   "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
@@ -72,6 +74,7 @@ const docFiles = [
   "docs/README.md",
   "apps/mobile/README.md",
   "docs/user/workflows.md",
+  "docs/user/composer.md",
   ".github/pull_request_template.md",
   ".github/ISSUE_TEMPLATE/bug_report.yml",
   ".github/ISSUE_TEMPLATE/config.yml",
@@ -84,6 +87,7 @@ const userDocsKept = new Set([
   "telemetry.md",
   "faq.md",
   "workflows.md",
+  "composer.md",
   "t3-connect-troubleshooting.md",
 ]);
 // Web components that link to a guide; only the link is rewritten (see the gt note above).

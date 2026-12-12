@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - execute the shipped Python script with an isolated CLI.
+// oxlint-disable effecttsgo/node-builtin-import -- execute the shipped Python script with an isolated CLI.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

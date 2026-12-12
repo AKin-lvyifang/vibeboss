@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Browser timers drive this renderer-side coordinator.
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, VibeBossTodayAttentionTodo } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";

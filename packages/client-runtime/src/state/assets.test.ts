@@ -1,11 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type AssetCreateUrlResult,
   type AssetResource,
   AssetWorkspaceAssetNotFoundError,
   EnvironmentId,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -430,5 +432,20 @@ describe("makeRevisionedAssetUrlFamily", () => {
     expect(mints()).toBe(1);
     expect(url("mutation-1")).toBe("/a/2");
     opened();
+  });
+
+  it("hands a path the contract would reject to the server instead of throwing", () => {
+    const resource: AssetResource = { ...revisionedResource, path: `/${"d/".repeat(2100)}x.png` };
+    const requested: Array<AssetResource> = [];
+    const revisioned = makeRevisionedAssetUrlFamily(({ input }) => {
+      requested.push(input.resource);
+      return Atom.make(AsyncResult.failure<AssetCreateUrlResult, string>(Cause.fail("too long")));
+    });
+    const result = AtomRegistry.make().get(
+      revisioned({ environmentId: revisionedEnvironmentId, input: { resource }, revision: null }),
+    );
+
+    expect(requested).toEqual([resource]);
+    expect(result._tag).toBe("Failure");
   });
 });
