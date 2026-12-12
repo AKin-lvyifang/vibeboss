@@ -6,6 +6,7 @@ import { delegatedMemberName, TasteInjectionLine } from "../vibeboss/TasteInject
 import { MemoryProposalCard } from "../vibeboss/MemoryProposalCard";
 import { V2LifecycleRow } from "./V2LifecycleRow";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
+import { VIBEBOSS_THREAD_HANDOFF } from "../../vibeboss";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
@@ -72,6 +73,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     );
   }
   if (item.type === "handoff_request") {
+    if (!VIBEBOSS_THREAD_HANDOFF) return null;
     return (
       <HandoffRequestCard
         environmentId={ctx.activeThreadEnvironmentId}

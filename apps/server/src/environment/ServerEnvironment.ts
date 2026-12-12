@@ -28,6 +28,7 @@ import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { VIBEBOSS_THREAD_HANDOFF } from "../vibeboss/ThreadHandoff.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -312,7 +313,7 @@ export const make = Effect.gen(function* () {
       linkThreadStream: true,
       linkClientPairing: true,
       linkPairingForLink: true,
-      threadImport: true,
+      threadImport: yield* VIBEBOSS_THREAD_HANDOFF,
       runScopedThreadWait: true,
       mcpApprovalCodes: true,
       peerLinkPairingCodes: true,

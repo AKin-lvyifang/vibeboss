@@ -24,6 +24,7 @@ import {
   threadHandoffEnvironment,
 } from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { VIBEBOSS_THREAD_HANDOFF } from "../../vibeboss";
 import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
@@ -220,7 +221,7 @@ export function useThreadHandoffBannerItem(
         icon: <TriangleAlertIcon />,
         title: gt`Could not move to ${{ machine }}`,
         description: handoff.lastError,
-        ...(canMove
+        ...(VIBEBOSS_THREAD_HANDOFF && canMove
           ? {
               actions: (
                 <Button

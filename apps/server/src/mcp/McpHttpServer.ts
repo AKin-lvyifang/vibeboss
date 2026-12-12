@@ -40,6 +40,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import { resolveDefaultImageGenerator } from "@t3tools/shared/imageGenerators";
+import { VIBEBOSS_THREAD_HANDOFF } from "../vibeboss/ThreadHandoff.ts";
 import { ImageGeneration } from "../vibeboss/ImageGeneration.ts";
 import { ImageToolkit } from "./toolkits/image/tools.ts";
 import * as ImageHandlers from "./toolkits/image/handlers.ts";
@@ -1530,9 +1531,16 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
 >(toolkit: Toolkit.Toolkit<Tools>, registration: Effect.Effect<A, E, R>) {
   const server = yield* McpServer.McpServer;
   const tools: Record<string, Tool.Any> = toolkit.tools;
+  const allowThreadHandoff = yield* VIBEBOSS_THREAD_HANDOFF;
   const advertisingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
+      // Skip both ends at registration so neither discovery nor a direct call can reach them.
+      if (
+        !allowThreadHandoff &&
+        (options.tool.name === "t3_thread_handoff" || options.tool.name === "t3_thread_import")
+      )
+        return Effect.void;
       const tool = tools[options.tool.name];
       return server.addTool(
         tool === undefined

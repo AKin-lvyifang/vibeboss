@@ -66,6 +66,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as SourceControlRepositoryService from "../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import { VIBEBOSS_THREAD_HANDOFF } from "../../vibeboss/ThreadHandoff.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
@@ -170,9 +171,11 @@ const layerProjects = (projects: ReadonlyArray<Project>) =>
   );
 
 /** What each test runs on: a test HTTP server, git, and Node. */
-const layerTestHost = Layer.mergeAll(NodeHttpServer.layerTest, VcsProcess.layer).pipe(
+const layerDefaultHost = Layer.mergeAll(NodeHttpServer.layerTest, VcsProcess.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+
+const layerTestHost = Layer.merge(layerDefaultHost, Layer.succeed(VIBEBOSS_THREAD_HANDOFF, true));
 
 /** A real orchestrator on an in-memory database, with a capturing provider. */
 const layerOrchestration = (
@@ -515,6 +518,23 @@ const idle = (orchestrator: Orchestrator.OrchestratorV2["Service"], id: ThreadId
       ),
   );
 
+it.live("refuses direct move requests with the default VibeBoss settings", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { laptopRepo } = yield* makeRepos;
+      const a = yield* makeLaptop(laptopRepo, yield* Ref.make<ReadonlyArray<CapturedTurn>>([]));
+      yield* createThread(a, laptopRepo);
+      const refused = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect(refused).toMatchObject({ reason: "refused", message: "Moving threads is disabled." });
+      yield* a.handoff.start_();
+      yield* a.handoff.settle(threadId);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layerDefaultHost)),
+);
+
 it.live("finishes the original thread move after disconnecting during packaging", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -722,16 +742,19 @@ it.live("a thread whose subagents were stopped moves with their task and their w
         branch: "sub/bisect",
         worktreePath: own,
       });
-      const [stopped] = (yield* until(a.orchestrator, threadId, (projection) =>
+      const [stopping] = (yield* until(a.orchestrator, threadId, (projection) =>
         ["cancelled", "interrupted"].includes(projection.subagents[0]?.status ?? ""),
       )).subagents;
-      // Nothing here delivers the stop note to the thread, which is what clears the task.
+      // Dispose the stop note before seeding the reports.
       yield* a.orchestrator.dispatch({
         type: "delegated_task.completion-delivery.dispose",
         commandId: CommandId.make("command:delegate:laptop-login:dispose"),
         parentThreadId: threadId,
-        taskId: stopped!.id,
+        taskId: stopping!.id,
       });
+      // A stopped child can wake its parent. Let the capturing adapter finish that turn.
+      yield* Queue.offer(releases, undefined);
+      const [stopped] = (yield* idle(a.orchestrator, threadId)).subagents;
       // The newest result alone exceeds one report chunk. Older reports exhaust both budgets.
       const newest = "結果".repeat(3900) + " NEWEST_RESULT";
       yield* a.sink.write({

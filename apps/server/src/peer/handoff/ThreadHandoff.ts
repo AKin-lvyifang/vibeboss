@@ -41,6 +41,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
+import { VIBEBOSS_THREAD_HANDOFF } from "../../vibeboss/ThreadHandoff.ts";
 import * as PeerHttpClient from "../../vibeboss/PeerHttpClient.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { projectFolders } from "../../workspace/WorkspaceFolders.ts";
@@ -1313,6 +1314,22 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
+  // Allow local cleanup of old moves, but never start or resume one via RPC or on restart.
+  if (!(yield* VIBEBOSS_THREAD_HANDOFF)) {
+    const refuse = () =>
+      Effect.fail(
+        new ThreadHandoffError({ reason: "refused", message: "Moving threads is disabled." }),
+      );
+    return ThreadHandoff.of({
+      options: refuse,
+      propose: refuse,
+      start: refuse,
+      cancel,
+      adopt,
+      start_: Effect.fn("ThreadHandoff.start_")(() => Effect.void),
+      settle: Effect.fn("ThreadHandoff.settle")(() => Effect.void),
+    });
+  }
   return ThreadHandoff.of({ options, propose, start, cancel, adopt, start_, settle });
 });
 

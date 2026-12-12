@@ -1,7 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { NodeHttpServer } from "@effect/platform-node";
+import { HttpBody, HttpClient, HttpRouter } from "effect/http";
+import { McpSessionRegistry } from "../mcp/McpSessionRegistry.ts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -200,4 +203,78 @@ it.effect("agent context matches the committed budget", () =>
       "Set agentContextBudget.json to the measured values. Before you cut text to fit, run the evals that cover it (evals/README.md).",
     ).toEqual(budget);
   }).pipe(Effect.provide(layerAdvertisedTools)),
+);
+
+it.effect("default sessions can work on linked machines but cannot propose or import a move", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const session: McpInvocationContext.McpThreadInvocationScope = {
+        environmentId: EnvironmentId.make("local"),
+        requestNamespace: "agent",
+        thread: {
+          threadId: ThreadId.make("thread"),
+          providerSessionId: "agent",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const server = McpHttpServer.layerMcpTransport(
+        Layer.merge(McpHttpServer.layerTools, McpHttpServer.layerToolSearch).pipe(
+          Layer.provide(toolHandlerServices),
+        ),
+      ).pipe(
+        Layer.provide(ServerSettingsService.layerTest()),
+        Layer.provide(Layer.mock(McpSessionRegistry)({ resolve: () => Effect.succeed(session) })),
+      );
+      yield* HttpRouter.serve(server, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const client = yield* HttpClient.HttpClient;
+      const rpc = (method: string, name?: string) =>
+        client
+          .post("/mcp", {
+            headers: {
+              authorization: "Bearer agent",
+              accept: "application/json, text/event-stream",
+              "mcp-method": method,
+              "mcp-protocol-version": "2026-07-28",
+              ...(name && { "mcp-name": name }),
+            },
+            body: HttpBody.jsonUnsafe({
+              jsonrpc: "2.0",
+              id: 1,
+              method,
+              params: {
+                ...(name && { name, arguments: {} }),
+                _meta: {
+                  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                  "io.modelcontextprotocol/clientCapabilities": {},
+                  "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" },
+                },
+              },
+            }),
+          })
+          .pipe(Effect.flatMap((response) => response.json));
+      const listed = (yield* rpc("tools/list")) as { result: { tools: { name: string }[] } };
+      const names = listed.result.tools.map((tool) => tool.name);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          "t3_environment_links",
+          "t3_thread_launch",
+          "t3_thread_send",
+          "delegate_task",
+        ]),
+      );
+      for (const name of ["t3_thread_handoff", "t3_thread_import"]) {
+        expect(names).not.toContain(name);
+        expect(yield* rpc("tools/call", name)).toMatchObject({
+          error: { code: -32602, message: `Tool '${name}' not found` },
+        });
+      }
+      expect(claudeSystemAppend()).not.toContain("t3_thread_handoff");
+      expect(codexAdditionalContext()).not.toContain("t3_thread_handoff");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
