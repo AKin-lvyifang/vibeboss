@@ -1217,13 +1217,31 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const allowMoves = yield* VIBEBOSS_THREAD_HANDOFF;
+
   /** A pending move whose turn ended departs; one a restart cut short is settled. */
   const settle = Effect.fn("ThreadHandoff.settle")(
     function* (threadId: ThreadId) {
       // Every ended turn settles its thread; read history only when a move is pending.
       const shell = yield* threads.getThreadRecords(threadId, []);
-      if (shell.thread.handoff === undefined) return;
-      if (shell.thread.handoff.state === "pending") {
+      const move = shell.thread.handoff;
+      if (move === undefined) return;
+      // An upgrade can interrupt a move. Once an import may have reached the peer,
+      // only the original idempotent retry below can establish which copy is writable.
+      if (
+        !allowMoves &&
+        (move.state === "pending" || (move.state === "departing" && !move.confirmingImport))
+      ) {
+        yield* failMove(threadId, move.state, {
+          state: "failed",
+          handoffId: move.handoffId,
+          environmentId: move.environmentId,
+          label: move.label,
+          lastError: "Moving threads is disabled.",
+        });
+        return;
+      }
+      if (move.state === "pending") {
         const records = yield* threads.getThreadRecords(threadId, ["runs", "messages"], {
           messageRoles: ["user"],
         });
@@ -1314,8 +1332,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  // Allow local cleanup of old moves, but never start or resume one via RPC or on restart.
-  if (!(yield* VIBEBOSS_THREAD_HANDOFF)) {
+  if (!allowMoves) {
     const refuse = () =>
       Effect.fail(
         new ThreadHandoffError({ reason: "refused", message: "Moving threads is disabled." }),
@@ -1326,8 +1343,8 @@ const make = Effect.gen(function* () {
       start: refuse,
       cancel,
       adopt,
-      start_: Effect.fn("ThreadHandoff.start_")(() => Effect.void),
-      settle: Effect.fn("ThreadHandoff.settle")(() => Effect.void),
+      start_,
+      settle,
     });
   }
   return ThreadHandoff.of({ options, propose, start, cancel, adopt, start_, settle });

@@ -518,19 +518,62 @@ const idle = (orchestrator: Orchestrator.OrchestratorV2["Service"], id: ThreadId
       ),
   );
 
-it.live("refuses direct move requests with the default VibeBoss settings", () =>
+it.live("refuses new moves and reopens a thread interrupted before import on upgrade", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { laptopRepo } = yield* makeRepos;
-      const a = yield* makeLaptop(laptopRepo, yield* Ref.make<ReadonlyArray<CapturedTurn>>([]));
-      yield* createThread(a, laptopRepo);
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const path = yield* Path.Path;
+      // The peer still accepts imports. Recovery must not send one to it.
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns).pipe(
+        Effect.provideService(VIBEBOSS_THREAD_HANDOFF, true),
+      );
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedThread(a, laptopRepo);
       const refused = yield* a.handoff
         .start({ threadId, environmentId: box.environmentId })
         .pipe(Effect.flip);
       expect(refused).toMatchObject({ reason: "refused", message: "Moving threads is disabled." });
-      yield* a.handoff.start_();
-      yield* a.handoff.settle(threadId);
       expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
+
+      const handoffId = "interrupted-before-import";
+      yield* a.orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("command:handoff:upgrade"),
+        threadId,
+        expected: null,
+        handoff: {
+          state: "departing",
+          handoffId,
+          environmentId: box.environmentId,
+          label: "Box",
+          projectId: ProjectId.make("project:box"),
+        },
+      });
+      yield* a.handoff.start_();
+      const recovered = yield* until(
+        a.orchestrator,
+        threadId,
+        ({ thread }) => thread.handoff?.state !== "departing",
+      );
+      expect(recovered.thread.handoff).toMatchObject({ state: "failed", handoffId });
+      expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+      yield* a.handoff.cancel({ threadId, handoffId });
+      yield* a.orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:send:after-upgrade"),
+        threadId,
+        messageId: MessageId.make("message:after-upgrade"),
+        text: "Continue here.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const resumed = yield* idle(a.orchestrator, threadId);
+      expect(resumed.thread.handoff).toBeUndefined();
+      expect(resumed.runs.at(-1)?.status).toBe("completed");
     }),
   ).pipe(Effect.provide(layerDefaultHost)),
 );
