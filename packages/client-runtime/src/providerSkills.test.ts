@@ -192,6 +192,27 @@ describe("provider workspace snapshot refresh atom", () => {
     return { registry, atom, family, providersAtom, responses, run, unmount };
   }
 
+  it("waits for installation, then scans once without a retry left over from startup", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-01-01T00:00:00.000Z") });
+    const { registry, atom, run, providersAtom, unmount } = setup(
+      [],
+      [() => withSnapshot("2026-01-01T00:00:00.000Z")],
+    );
+    registry.set(providersAtom, [{ ...provider, installed: false, status: "error" }]);
+    registry.refresh(atom);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(run).not.toHaveBeenCalled();
+    expect(isProviderWorkspaceSnapshotScanning(registry.get(atom))).toBe(false);
+    registry.set(providersAtom, noSnapshot);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(1);
+    registry.set(providersAtom, [{ ...provider, enabled: false, workspaceSnapshots: [] }]);
+    registry.refresh(atom);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   it("scans a missing snapshot once and skips a repeat inside the TTL", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-01-01T00:00:00.000Z") });
     const { registry, atom, family, responses, run, unmount } = setup(noSnapshot);

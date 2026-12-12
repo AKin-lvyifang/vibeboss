@@ -114,7 +114,16 @@ vi.mock(import("../../state/terminal"), async (original) => {
 });
 vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
   ...(await original()),
-  TerminalViewport: () => <div />,
+  TerminalViewport: ({ onGridReady }) => (
+    <div
+      ref={(node) => {
+        if (node) {
+          onGridReady?.(true);
+          onGridReady?.(true);
+        }
+      }}
+    />
+  ),
 }));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),

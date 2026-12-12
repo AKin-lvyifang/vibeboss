@@ -240,7 +240,7 @@ function previewProjects(
       updatedAt: "2026-01-01T00:00:00.000Z",
     }) satisfies EnvironmentProject;
   return [
-    project("preview-project-app", "t3code", "T3", "blue"),
+    project("preview-project-app", "vibeboss", "VB", "blue"),
     project("preview-project-site", "website", "WS", "emerald"),
   ];
 }
@@ -321,9 +321,9 @@ function previewThread(
       ? [
           {
             host: "github.com",
-            repository: "pingdotgg/t3code",
+            repository: "AKin-lvyifang/vibeboss",
             number: spec.pullRequest.number,
-            url: `https://github.com/pingdotgg/t3code/pull/${spec.pullRequest.number}`,
+            url: `https://github.com/AKin-lvyifang/vibeboss/pull/${spec.pullRequest.number}`,
             source: "manual",
             linkedAt: iso(now, spec.minutesAgo),
             snapshot: {
@@ -342,10 +342,10 @@ function previewThread(
     issues: Array.from({ length: spec.issues }, (_, issue) => ({
       tracker: IssueTrackerKind.make("github"),
       host: "github.com",
-      scope: "pingdotgg/t3code",
+      scope: "AKin-lvyifang/vibeboss",
       key: String(41 + issue),
       projectId: project.id,
-      url: `https://github.com/pingdotgg/t3code/issues/${41 + issue}`,
+      url: `https://github.com/AKin-lvyifang/vibeboss/issues/${41 + issue}`,
       source: "manual" as const,
       linkedAt: iso(now, spec.minutesAgo),
       displayKey: `#${41 + issue}`,

@@ -3402,7 +3402,7 @@ export default function ChatView(props: ChatViewProps) {
         : serverConfig === null
           ? gt`Side chats are not ready yet. Try again in a moment.`
           : serverConfig.environment.capabilities.sideChats !== true
-            ? gt`Update this environment's T3 Code server to use side chats.`
+            ? gt`Update this environment's VibeBoss server to use side chats.`
             : poppedOut
               ? gt`Return to the main window to start a side chat.`
               : sideChatsOffered && !isServerThread
@@ -4096,6 +4096,7 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
             <ChatBannerLane
+              topInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
               environmentId={activeThread.environmentId}
               providerStatus={visibleProviderStatus}
               providerStatusDismissalKey={providerStatusDismissalKey}

@@ -97,9 +97,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
             return yield* refuse("This demo has already been submitted.");
           const value = Math.min(99, Math.max(0, Math.round(progress)));
           yield* Slots.writeStatus(panel, slot, {
-            ...(status.taskId
-              ? { taskId: status.taskId, ...(status.roundId ? { roundId: status.roundId } : {}) }
-              : {}),
+            ...Slots.slotAssignment(status),
             agent: panel.agent,
             progress: value,
           });

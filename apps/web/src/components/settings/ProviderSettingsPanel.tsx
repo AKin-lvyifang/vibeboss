@@ -109,6 +109,8 @@ import { ImageGeneratorsSettings } from "./ImageGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { acpLocalPresetForInstance } from "./acpLocalPresets";
+import { VibeBossLocalAgentSetup } from "./VibeBossLocalAgentSetup";
 import { DoubaoAccountRow, isDoubaoInstance } from "../vibeboss/DoubaoAccountRow";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
@@ -222,15 +224,13 @@ function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }
   );
 }
 
-const T3_CONNECT_NAME = "T3 Connect";
-
 function providerEnvironmentDetail(
   environment: EnvironmentPresentation,
   resolve: MessageResolver,
 ): string {
   if (environment.entry.target._tag === "PrimaryConnectionTarget")
     return resolve(msg("Primary device"));
-  if (environment.relayManaged) return T3_CONNECT_NAME;
+  if (environment.relayManaged) return resolve(msg("Remote Access"));
   if (environment.entry.target._tag === "SshConnectionTarget") return "SSH";
   if (isDesktopLocalConnectionTarget(environment.entry.target)) return resolve(msg("Local device"));
   return environment.displayUrl ?? resolve(msg("Remote device"));
@@ -863,7 +863,7 @@ export function EnvironmentProviderSettings({
       toastManager.add({
         type: "error",
         title: gt`Could not update provider instance`,
-        description: gt`This environment does not support this setting. Update T3 Code on it.`,
+        description: gt`This environment does not support this setting. Update VibeBoss on it.`,
       });
       return false;
     }
@@ -1385,6 +1385,7 @@ function ProviderInstanceRow({
       }
     : undefined;
   const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
+  const localAgentPreset = mode === "editor" ? acpLocalPresetForInstance(instance) : undefined;
   const recommendedVersion = liveProvider?.compatibilityAdvisory?.recommendedVersion;
   const canInstallRecommended =
     !readOnly &&
@@ -1456,6 +1457,17 @@ function ProviderInstanceRow({
                 },
               })
             }
+          />
+        ) : !readOnly && localAgentPreset?.setup ? (
+          <VibeBossLocalAgentSetup
+            key={`${environmentId}:${instanceId}`}
+            environmentId={environmentId}
+            environmentLabel={environmentLabel}
+            instanceId={instanceId}
+            name={localAgentPreset.name}
+            setup={localAgentPreset.setup}
+            executable={providerConfigString(instance.config, "commandPath") ?? ""}
+            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
           />
         ) : mode === "editor" && !readOnly && liveProvider && isDoubaoInstance(instance) ? (
           <DoubaoAccountRow environmentId={environmentId} environmentLabel={environmentLabel} />

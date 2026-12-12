@@ -1,85 +1,66 @@
-# T3 Connect troubleshooting
+# Troubleshoot a remote connection
 
-A T3 Connect connection passes through four stages:
+On the device you use to connect, open **Settings → Environments**, select the computer running VibeBoss, and open **Details**. Start with the first step that failed.
 
-1. **This device** reaches T3 Connect over the internet.
-2. **T3 Connect** verifies your sign-in and host link.
-3. **The host's tunnel** (`cloudflared`) forwards the request to the host.
-4. **T3 Code on the host** answers.
-
-When a connection fails, open **Settings → Environments**, select the environment, and choose **Details**—the first failed stage identifies the cause below. On the host itself, run `t3 connect status` or check **Settings → Sharing & access**.
+A relay connection needs your device to reach the relay, the relay to verify your account, the tunnel to reach the host, and VibeBoss to answer. If you connect directly over a local network or Tailscale, check the host address and whether VibeBoss is running. You can skip the relay and tunnel steps.
 
 ## The host's tunnel is offline
 
-T3 Connect could not reach the host's tunnel (host is asleep/offline, T3 Code isn't running, or outbound port 7844 is blocked).
-
-1. Confirm the host is awake and running T3 Code.
-2. Run `t3 connect status` on the host.
-3. If the host was offline for 7+ days on an older version, start and update T3 Code on the host to recreate its tunnel.
+Wake the host and open VibeBoss. If you use the bundled command line, run `t3 connect status` on that computer. If an older installation was offline for more than a week, update it and reconnect to renew the tunnel.
 
 ## Port 7844 is blocked on the host
 
-`cloudflared` connects outbound to Cloudflare on **TCP and UDP port 7844** (normal web traffic still works when 7844 is blocked).
+The tunnel uses `cloudflared` to reach Cloudflare over TCP or UDP port 7844. Other websites can still work when this port is blocked.
 
-- **Tailscale exit node**: Run `tailscale set --exit-node=` on the host or allow outbound 7844 on the exit node.
-- **Work VPN / firewall**: Allow outbound TCP/UDP 7844, or bypass T3 Connect by adding a direct Tailscale route ([Reach one machine several ways](./remote-access.md#reach-one-machine-several-ways)).
+If you use a Tailscale exit node, check whether it allows outbound connections on that port. On a managed network, ask your administrator whether the tunnel is allowed. You can also add the computer's direct Tailscale address in **Settings → Environments**.
 
-## The tunnel works, but T3 Code does not answer
+<a id="the-tunnel-works-but-t3-code-does-not-answer"></a>
 
-The tunnel is up, but T3 Code didn't respond on `127.0.0.1` (crashed, starting up, port changed, or `T3CODE_HOST` bound only a non-loopback IP).
+## The tunnel works, but VibeBoss does not answer
 
-Restart T3 Code on the host (`t3 service restart` for a background service) and run `t3 connect status`.
+The tunnel reached the computer, but the server did not respond on `127.0.0.1`. Wait for VibeBoss to finish starting. Check that the server port matches the tunnel and that `T3CODE_HOST` allows loopback connections. If necessary, restart the host app or run `t3 service restart` for a background service.
 
-## The T3 Connect address does not resolve or answer
+<a id="the-t3-connect-address-does-not-resolve-or-answer"></a>
 
-The host's T3 Connect address failed DNS, TLS, connection, or timed out.
+## The relay address does not resolve or answer
 
-1. Confirm the host is online and run `t3 connect status`.
-2. If only the host fails, check DNS/VPN/proxy (stale DNS caches clear in ~30 minutes).
-3. If the address no longer points to this host, re-link it: toggle **T3 Connect** off and on in **Settings → Sharing & access**, or run `t3 connect link` and restart the server.
+Confirm the host is online. Check the saved address, DNS settings, VPN and proxy. If the address points to a different computer, link the host again from **Settings → Sharing & access**. With the command line, run `t3 connect link` and restart the server.
 
-## This device can't reach T3 Connect
+<a id="this-device-cant-reach-t3-connect"></a>
 
-The issue is on the client device's network:
+## This device cannot reach the relay
 
-1. Check for captive portals or dead Wi-Fi.
-2. Temporarily disable VPNs, firewalls, ad blockers, or DNS filters (on iPhone, test turning off Wi-Fi **Connectivity Assist**).
-3. Try another network or add a direct Tailscale route ([Reach one machine several ways](./remote-access.md#reach-one-machine-several-ways)).
+Check your connection and complete any Wi-Fi sign-in page. Try another network. If the problem affects only one network, check whether a proxy or DNS filter is blocking the relay.
 
 ## Sign-in, account, or link problems
 
-- **Different account**: Sign in to the same T3 Connect account on both sides (on host: `t3 connect logout && t3 connect`).
-- **T3 Connect disabled on host**: Turn on **Settings → Sharing & access → T3 Connect** or run `t3 connect`.
-- **Link not yet applied**: Restart T3 Code on the host (`t3 service restart` or restart desktop app).
-- **Expired session**: Sign out of T3 Connect and sign back in.
-- **Waiting for device approval**: Approve the displayed code from an existing device or run `t3 auth connect-device approve <code>` on the host ([Approve new devices](./remote-access.md#approve-new-devices)).
-- **Machine limit reached**: Deregister an unused host or [link a paid T3 Chat account](./remote-access.md#more-machines-with-t3-chat), then restart the host.
+- Use the same account on both devices. If your session expired, sign out and sign in again.
+- Check that the host allows remote access. If you just changed the link, restart the host app or service.
+- If you see an approval code, verify it on a device you have already connected.
+- If you reached the limit for linked computers, disconnect an unused host before linking another.
 
 ## The clock is off
 
-T3 Connect uses short-lived signed proofs. Enable automatic date and time on both the host and client device, then retry.
+The relay checks short-lived sign-in credentials. Turn on automatic date and time on both devices, then reconnect.
 
-## The host runs an older T3 Code
+<a id="the-host-runs-an-older-t3-code"></a>
 
-Update T3 Code on the host machine ([Updating T3 Code](./updating.md)).
+## The host runs an older VibeBoss
 
-## T3 Connect returned an error
+Update VibeBoss on the computer you connect to. You can get the [latest desktop release](https://github.com/AKin-lvyifang/vibeboss/releases/latest) and then reopen the app.
 
-| Error                                            | Fix                                                                                                                           |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `environment_link_limit_exceeded` / tunnel limit | Deregister an unused host or link a paid T3 Chat account, then restart the host.                                              |
-| `auth_invalid` / `invalid_bearer`                | Run `t3 connect login` (or `t3 connect logout && t3 connect`), then restart the server.                                       |
-| Expired or invalid link proof                    | Sync system clock, update T3 Code, and restart.                                                                               |
-| HTTP 403 (unrecognized)                          | If device approval is on, update the client and approve it; otherwise check proxies/firewalls and save any Cloudflare Ray ID. |
-| HTTP 408, 429, or 5xx                            | Temporary—wait a few minutes for automatic retry.                                                                             |
+<a id="t3-connect-returned-an-error"></a>
 
-After fixing a permanent error, restart the host (`t3 service restart` or restart `t3 serve`). If T3 Code stops when SSH disconnects, see [background-service troubleshooting](./background-service.md#troubleshooting).
+## The relay returned an error
+
+| Error                                             | What to try                                                    |
+| ------------------------------------------------- | -------------------------------------------------------------- |
+| `environment_link_limit_exceeded` or tunnel limit | Disconnect an unused host and restart the server.              |
+| `auth_invalid` or `invalid_bearer`                | Sign in again on the host and restart the server.              |
+| Expired or invalid link proof                     | Sync both clocks, update the host and restart it.              |
+| HTTP 403                                          | Check device approval, your proxy and any Cloudflare error ID. |
+| HTTP 408, 429 or 5xx                              | Wait a few minutes for the next automatic retry.               |
 
 ## Report a problem
 
-Open an issue on [GitHub](https://github.com/pingdotgg/t3code/issues) with:
-
-- **Copy diagnostics** from the environment's **Details**
-- Output of `t3 connect status` on the host
-- Trace ID (if shown)
-- `~/.t3/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)
+If the connection still fails, use **Copy diagnostics** in the environment's **Details**. Include the first failed step, status on the host and any trace ID in a [VibeBoss issue](https://github.com/AKin-lvyifang/vibeboss/issues). Remove private addresses, pairing links, tokens and file paths before sharing.

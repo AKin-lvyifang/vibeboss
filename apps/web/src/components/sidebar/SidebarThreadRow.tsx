@@ -151,6 +151,8 @@ import {
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
   resolveSidebarRowLines,
+  sidebarCardHeightRem,
+  sidebarTitleLayout,
   sidebarRowItemFlexClassName,
   type SidebarRowItemId,
   type SidebarRowLayout,
@@ -548,23 +550,6 @@ type SortableThreadRowBag = Pick<
 
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
-
-/** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
-export function sidebarCardHeightRem(input: {
-  middleFolds: boolean;
-  bottomFolds: boolean;
-  titleLine: Exclude<SidebarRowLine, "hidden">;
-  reservesWrappedTitle: boolean;
-}): number {
-  return (
-    (16 +
-      20 +
-      (input.middleFolds ? 0 : 24) +
-      (input.bottomFolds ? 0 : input.titleLine === "bottom" ? 22 : 18) +
-      (input.reservesWrappedTitle ? 20 : 0)) /
-    16
-  );
-}
 
 // useSortable memoizes on its `disabled` object, so a fresh one per render
 // re-renders every row and marker on each sidebar update.
@@ -1261,20 +1246,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isActive: props.isActive,
   });
 
-  // A spacer on the title's line takes the free space, so the title keeps its natural width.
-  const titleStretches =
-    variant !== "card" ||
-    !(["top", "middle", "bottom"] as const).some(
-      (line) =>
-        props.layout[line].some((token) => token.id === "title") &&
-        props.layout[line].some((token) => token.id === "spacer"),
-    );
-  // Cards can let a long title wrap onto a second line; slim and folder rows stay one line.
-  const titleWraps =
-    variant === "card" &&
-    (["top", "middle", "bottom"] as const).some((line) =>
-      props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
-    );
+  const { titleLine, titleStretches, titleWraps, titleGrows } = sidebarTitleLayout(
+    props.layout,
+    variant === "card",
+  );
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1706,13 +1681,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       .filter((item) => item.node !== null)
       .map((item) => <Fragment key={item.token.key}>{item.node}</Fragment>);
   };
-  const titleLine =
-    (["top", "middle", "bottom"] as const).find((line) =>
-      props.layout[line].some((token) => token.id === "title"),
-    ) ?? "middle";
-  // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
-  // and so does the top line, where hover controls narrow the title and would make it rewrap.
-  const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
   const inFolderVariant = variant !== "card" && variant !== "slim";
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.

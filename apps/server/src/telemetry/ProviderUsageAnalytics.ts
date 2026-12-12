@@ -400,6 +400,7 @@ export const layer = Layer.effect(
   ProviderTurnAnalytics,
   Effect.gen(function* () {
     const analytics = yield* AnalyticsService.AnalyticsService;
+    if (analytics.enabled === false) return ProviderTurnAnalytics.defaultValue();
     const registry = yield* ProviderRegistry.ProviderRegistry;
     const ledger = new RequestUsageLedger();
     const labeler = Effect.map(

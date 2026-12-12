@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { splitStateOnlyDrop } from "./vibebossSplitThreads.logic";
+import { ThreadId } from "@t3tools/contracts";
+import { makeThreadFixture } from "../../test-fixtures";
+import {
+  arrangeSplitThreads,
+  splitStateOnlyDrop,
+  splitThreadKey,
+  type SplitCategory,
+} from "./vibebossSplitThreads.logic";
 
 const OWN = [{ id: "dragged", orderKey: "d" }];
 const OTHERS = [
@@ -126,5 +133,70 @@ describe("split view drops", () => {
         plan.unsnooze,
       ]);
     }
+  });
+});
+
+describe("split view tabs", () => {
+  it("counts the time-filtered All tab from every tab while keeping groups and held working rows", () => {
+    const old = "2026-01-01T00:00:00.000Z";
+    const recent = "2026-01-03T00:00:00.000Z";
+    const group = { id: "test-group", name: "Linked threads" };
+    const pinned = makeThreadFixture({ id: ThreadId.make("pinned"), updatedAt: old });
+    const olderRead = makeThreadFixture({ id: ThreadId.make("older-read"), updatedAt: old });
+    const olderOpen = makeThreadFixture({ id: ThreadId.make("older-open"), updatedAt: old });
+    const member = makeThreadFixture({ id: ThreadId.make("group-read"), updatedAt: old, group });
+    const groupedUnread = makeThreadFixture({
+      id: ThreadId.make("group-unread"),
+      updatedAt: old,
+      group,
+    });
+    const held = makeThreadFixture({ id: ThreadId.make("held"), updatedAt: old });
+    const running = makeThreadFixture({ id: ThreadId.make("running"), updatedAt: recent });
+    const firstAttention = makeThreadFixture({
+      id: ThreadId.make("first-attention"),
+      updatedAt: old,
+    });
+    const nextAttention = makeThreadFixture({
+      id: ThreadId.make("next-attention"),
+      updatedAt: recent,
+    });
+    const categories = new Map<string, SplitCategory>([
+      [splitThreadKey(groupedUnread), "unread"],
+      [splitThreadKey(running), "running"],
+      [splitThreadKey(firstAttention), "attention"],
+      [splitThreadKey(nextAttention), "attention"],
+    ]);
+    const categoryOf = (key: string) => categories.get(key) ?? null;
+    const input = {
+      cutoffMs: Date.parse(recent),
+      routeThreadKey: splitThreadKey(olderOpen),
+      pinned: [pinned],
+      active: [nextAttention, olderRead, olderOpen, member, groupedUnread, firstAttention],
+      working: [held, running],
+      visibleWorking: [held, running],
+      placeOf: (key: string) =>
+        key === splitThreadKey(held) ? ("unread" as const) : categoryOf(key),
+      categoryOf,
+    };
+    const all = arrangeSplitThreads({ ...input, tab: "all" });
+    expect(all.active).toEqual([
+      nextAttention,
+      firstAttention,
+      member,
+      groupedUnread,
+      held,
+      olderOpen,
+    ]);
+    expect(all.olderCount).toBe(1);
+    expect(all.visibleWorking).toEqual([running]);
+    expect(all.tabCounts).toEqual({ all: 8, attention: 2, unread: 1, running: 1 });
+
+    const attention = arrangeSplitThreads({ ...input, tab: "attention" });
+    expect(attention.active).toEqual([firstAttention, nextAttention]);
+    expect(attention.tabCounts).toEqual(all.tabCounts);
+
+    const unread = arrangeSplitThreads({ ...input, tab: "unread" });
+    expect(unread.active).toEqual([groupedUnread, held]);
+    expect(unread.tabCounts).toEqual(all.tabCounts);
   });
 });

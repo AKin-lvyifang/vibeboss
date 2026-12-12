@@ -1,8 +1,9 @@
 // oxlint-disable effecttsgo/global-timers -- Poll TCC only while the native permission helper is open.
 import * as Electron from "electron";
-import { msg } from "gt-i18n";
+import { getLocale, msg } from "gt-i18n";
 
 import { m } from "../i18n/messages.ts";
+import { escapeHtml } from "../vibeboss/html.ts";
 import { MAC_PERMISSION_HELPER_CHANNEL } from "../ipc/channels.ts";
 
 import {
@@ -25,25 +26,9 @@ function macAppBundlePath(executable: string): string | undefined {
   return /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(executable)?.[1];
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(/[&<>"']/g, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&#39;";
-    }
-  });
-
 function helperHtml(permission: MacPermission, icon: string) {
   const title = escapeHtml(m(MAC_PERMISSION_SETUP_TITLES[permission]));
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="${escapeHtml(getLocale())}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <title>${title}</title><style>
 :root { color-scheme: light dark; --base: #fff; --row: #e7e7e7; --text: #292929; --line: #e3e3e3; }

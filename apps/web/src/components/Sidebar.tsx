@@ -191,7 +191,7 @@ import {
   resolveThreadRouteTarget,
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import { fullSidebarCardHeightRem, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
 import {
   buildDraftActionMenuItems,
@@ -282,6 +282,12 @@ import {
   SplitTabEmpty,
 } from "./sidebar/VibeBossSplitView";
 import { useVibeBossSplitThreads } from "./sidebar/useVibeBossSplitThreads";
+import {
+  SPLIT_WINDOW_MINIMUM_ROWS,
+  VibeBossSplitThreadViewport,
+  VibeBossSplitThreadWindow,
+  type SplitWindowRow,
+} from "./sidebar/VibeBossSplitThreadWindow";
 import { splitStateOnlyDrop } from "./sidebar/vibebossSplitThreads.logic";
 import {
   type CustomSection,
@@ -1294,12 +1300,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
+  // Card list items have py-0.5 outside the row itself.
+  const splitCardRem = splitActive ? fullSidebarCardHeightRem(rowLayout) + 0.25 : 0;
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const splitProject =
     splitActive && scopedProjectGroups.length === 1 ? (scopedProjectGroups[0] ?? null) : null;
-  const [splitThreadTab] = useSplitThreadTab();
+  const [splitThreadTab, setSplitThreadTab] = useSplitThreadTab();
   // Custom sections belong to the All tab; another tab lists its threads flat.
   const splitSections =
     splitProject && splitThreadTab === "all"
@@ -1481,9 +1489,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // VibeBoss split view: the second column sorts, filters and counts by what each thread asks of the user.
   const splitThreads = useVibeBossSplitThreads({
     enabled: splitActive,
+    tab: splitThreadTab,
     threads,
     delegatedUnderParent,
-    projectKeyOf: (thread) => logicalProjectKeys.get(`${thread.environmentId}:${thread.projectId}`),
+    projectKeys: logicalProjectKeys,
     scopeKey: projectScopeKey,
     routeThreadKey: routeRowThreadKey,
     pinned: listedPinnedThreads,
@@ -2560,7 +2569,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       .join("\n") ?? "",
     draftIds.join("\n"),
   ].join("\0");
-  const listMotionAnimate = dragState === null && sidebarListItems.length + draftIds.length > 0;
+  const listMotionAnimate =
+    dragState === null &&
+    (!splitActive || sidebarListItems.length <= SPLIT_WINDOW_MINIMUM_ROWS) &&
+    sidebarListItems.length + draftIds.length > 0;
   // Cache on both fields so layout-key changes trigger the effect even when animate is unchanged.
   const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
   const shelfLayoutKey = [
@@ -3881,6 +3893,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           >
             <ul
               ref={attachTreeRef}
+              data-vibeboss-thread-list={splitActive ? "" : undefined}
               // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
               // controls.
               role="presentation"
@@ -4050,6 +4063,44 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     onDraftContextMenu={handleDraftContextMenu}
                   />,
                 ];
+                let windowRows: SplitWindowRow[] = [];
+                const addWindowRow = (
+                  key: string,
+                  estimateRem: number,
+                  render: () => ReactNode,
+                  keepMounted = false,
+                  parentKey?: string,
+                ) => {
+                  if (!splitActive) items.push(render());
+                  else windowRows.push({ key, estimateRem, render, keepMounted, parentKey });
+                };
+                const addThreadRow = (thread: EnvironmentThreadShell, section: SidebarSection) => {
+                  const key = threadShellKey(thread);
+                  const outline = outlines.get(key);
+                  const shelf =
+                    section === "active" || section === "pinned" ? undefined : `shelf:${section}`;
+                  addWindowRow(
+                    key,
+                    outline || section === "snoozed" || section === "settled" ? 2.25 : splitCardRem,
+                    () => renderThreadRow(thread, section),
+                    false,
+                    outline?.id ?? shelf,
+                  );
+                };
+                const flushSplitWindow = () => {
+                  if (windowRows.length === 0) return;
+                  items.push(
+                    <VibeBossSplitThreadWindow
+                      key={shelfDockStart === null ? "split-thread-window" : "split-shelf-window"}
+                      rows={windowRows}
+                      layoutKey={rowLayout}
+                      activeKey={routeRowThreadKey}
+                      renamingKey={renamingThreadKey}
+                      interacting={dragState !== null || actionSweep !== null}
+                    />,
+                  );
+                  windowRows = [];
+                };
                 // VibeBoss split view: pinned sections sit after pinned threads; the rest after
                 // Active, above the shelves.
                 let shelfDockStart: number | null = null;
@@ -4069,15 +4120,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   if (customSectionsPlaced) return;
                   customSectionsPlaced = true;
                   if (splitTabFiltering && activeThreads.length === 0) {
-                    items.push(<SplitTabEmpty key="split-tab-empty" tab={splitThreads.tab} />);
+                    addWindowRow(
+                      "split-tab-empty",
+                      6,
+                      () => <SplitTabEmpty tab={splitThreads.tab} />,
+                      true,
+                    );
                   }
                   if (splitArranged !== null && splitArranged.olderCount > 0) {
-                    items.push(
-                      <SplitOlderThreadsRow
-                        key="split-older-threads"
-                        count={splitArranged.olderCount}
-                        onShow={() => splitThreads.setRange("all")}
-                      />,
+                    addWindowRow(
+                      "split:older",
+                      2,
+                      () => (
+                        <SplitOlderThreadsRow
+                          count={splitArranged.olderCount}
+                          onShow={() => splitThreads.setRange("all")}
+                        />
+                      ),
+                      true,
                     );
                   }
                   for (const section of splitSections) {
@@ -4089,47 +4149,52 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     (thread) => sectionOfThread(threadShellKey(thread)) === section.id,
                   );
                   const collapsed = collapsedSections[section.id] === true;
-                  items.push(
-                    <CustomSectionHeader
-                      key={`custom-section:${section.id}`}
-                      section={section}
-                      count={sectionThreads.length}
-                      collapsed={collapsed}
-                      onToggle={() =>
-                        setCollapsedSections((current) => ({
-                          ...current,
-                          [section.id]: !collapsed,
-                        }))
-                      }
-                      onRename={(name) =>
-                        updateSplitSections((sections) =>
-                          sections.map((item) =>
-                            item.id === section.id ? { ...item, name } : item,
-                          ),
-                        )
-                      }
-                      onTogglePin={() =>
-                        updateSplitSections((sections) =>
-                          sections.map((item) =>
-                            item.id === section.id ? { ...item, pinned: !item.pinned } : item,
-                          ),
-                        )
-                      }
-                      onRemove={() => {
-                        updateSplitSections((sections) =>
-                          sections.filter((item) => item.id !== section.id),
-                        );
-                        setThreadSections((current) =>
-                          Object.fromEntries(
-                            Object.entries(current).filter(([, id]) => id !== section.id),
-                          ),
-                        );
-                      }}
-                    />,
+                  addWindowRow(
+                    `custom-section:${section.id}`,
+                    2.5,
+                    () => (
+                      <CustomSectionHeader
+                        key={`custom-section:${section.id}`}
+                        section={section}
+                        count={sectionThreads.length}
+                        collapsed={collapsed}
+                        onToggle={() =>
+                          setCollapsedSections((current) => ({
+                            ...current,
+                            [section.id]: !collapsed,
+                          }))
+                        }
+                        onRename={(name) =>
+                          updateSplitSections((sections) =>
+                            sections.map((item) =>
+                              item.id === section.id ? { ...item, name } : item,
+                            ),
+                          )
+                        }
+                        onTogglePin={() =>
+                          updateSplitSections((sections) =>
+                            sections.map((item) =>
+                              item.id === section.id ? { ...item, pinned: !item.pinned } : item,
+                            ),
+                          )
+                        }
+                        onRemove={() => {
+                          updateSplitSections((sections) =>
+                            sections.filter((item) => item.id !== section.id),
+                          );
+                          setThreadSections((current) =>
+                            Object.fromEntries(
+                              Object.entries(current).filter(([, id]) => id !== section.id),
+                            ),
+                          );
+                        }}
+                      />
+                    ),
+                    true,
                   );
                   if (!collapsed) {
                     for (const thread of sectionThreads) {
-                      items.push(renderThreadRow(thread, "active"));
+                      addThreadRow(thread, "active");
                     }
                   }
                 };
@@ -4140,83 +4205,97 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   if (item.kind === "group") {
                     const outline = groupOutlines.get(item.key);
                     if (!outline) continue;
-                    const pinTargets = groupPinTargets(outline);
-                    items.push(
-                      <SidebarThreadGroup
-                        key={outline.id}
-                        outline={outline}
-                        canEdit={canOperateThreads(outline.members)}
-                        canSettle={canOperateThreads(outline.members, true)}
-                        canPin={
-                          pinTargets.length > 0 &&
-                          pinTargets.every((member) => serverConfigs.has(member.environmentId)) &&
-                          canOperateThreads(pinTargets)
-                        }
-                        onPin={pinThreadGroup}
-                        contextDrag={isContextDrag}
-                        draggable={
-                          (item.section === "pinned" || item.section === "active") &&
-                          optimisticDrop === null &&
-                          !splitTabFiltering
-                        }
-                        timestampFormat={timestampFormat}
-                        snoozeNow={snoozeNow}
-                        onSnooze={(choice) => void snoozeThreads(outline.members, choice)}
-                        onWake={() => {
-                          if (!checkThreadOperations(outline.members, true)) return;
-                          for (const member of outline.members)
-                            attemptUnsnooze(scopeThreadRef(member.environmentId, member.id));
-                        }}
-                        onToggle={() => toggleGroup(outline.section, outline.group.id)}
-                        onSettle={() => {
-                          if (!checkThreadOperations(outline.members, true)) return;
-                          if (outline.section === "settled") {
-                            for (const member of outline.members)
-                              attemptUnsettle(scopeThreadRef(member.environmentId, member.id));
-                          } else {
-                            settleThreads(outline.members.map(threadShellKey));
-                          }
-                        }}
-                        newThreadDestinations={() =>
-                          threadGroupDestinations({
-                            members: threads.filter(
-                              (t) => t.group?.id === outline.group.id && t.archivedAt === null,
-                            ),
-                            projectLabel: (projectRef) => {
-                              const key =
-                                `${projectRef.environmentId}:${projectRef.projectId}` as const;
-                              const project = projectByKey.get(key);
-                              return project &&
-                                project.archivedAt == null &&
-                                connectedEnvironmentIds.includes(projectRef.environmentId) &&
-                                readEnvironmentThreadGroupsEnabled(projectRef.environmentId) &&
-                                readEnvironmentScope(
-                                  projectRef.environmentId,
-                                  AuthOrchestrationOperateScope,
-                                )
-                                ? (projectDisplayNameByKey.get(key) ?? project.title)
-                                : null;
-                            },
-                            environmentLabel: (environmentId) =>
-                              environmentLabelById.get(environmentId) ?? null,
-                          })
-                        }
-                        onNewThread={(projectRef) => {
-                          if (isMobile) setOpenMobile(false);
-                          void handleNewThread(projectRef, { group: outline.group });
-                        }}
-                        onEdit={(kind) => {
-                          const members = threads.filter(
-                            (t) => t.group?.id === outline.group.id && t.archivedAt === null,
-                          );
-                          if (checkThreadOperations(members))
-                            openThreadGroupDialog({
-                              kind,
-                              group: outline.group,
-                              threads: members,
-                            });
-                        }}
-                      />,
+                    const shelf =
+                      outline.section === "active" || outline.section === "pinned"
+                        ? undefined
+                        : `shelf:${outline.section}`;
+                    addWindowRow(
+                      outline.id,
+                      2.25,
+                      () => {
+                        const pinTargets = groupPinTargets(outline);
+                        return (
+                          <SidebarThreadGroup
+                            key={outline.id}
+                            outline={outline}
+                            canEdit={canOperateThreads(outline.members)}
+                            canSettle={canOperateThreads(outline.members, true)}
+                            canPin={
+                              pinTargets.length > 0 &&
+                              pinTargets.every((member) =>
+                                serverConfigs.has(member.environmentId),
+                              ) &&
+                              canOperateThreads(pinTargets)
+                            }
+                            onPin={pinThreadGroup}
+                            contextDrag={isContextDrag}
+                            draggable={
+                              (item.section === "pinned" || item.section === "active") &&
+                              optimisticDrop === null &&
+                              !splitTabFiltering
+                            }
+                            timestampFormat={timestampFormat}
+                            snoozeNow={snoozeNow}
+                            onSnooze={(choice) => void snoozeThreads(outline.members, choice)}
+                            onWake={() => {
+                              if (!checkThreadOperations(outline.members, true)) return;
+                              for (const member of outline.members)
+                                attemptUnsnooze(scopeThreadRef(member.environmentId, member.id));
+                            }}
+                            onToggle={() => toggleGroup(outline.section, outline.group.id)}
+                            onSettle={() => {
+                              if (!checkThreadOperations(outline.members, true)) return;
+                              if (outline.section === "settled") {
+                                for (const member of outline.members)
+                                  attemptUnsettle(scopeThreadRef(member.environmentId, member.id));
+                              } else {
+                                settleThreads(outline.members.map(threadShellKey));
+                              }
+                            }}
+                            newThreadDestinations={() =>
+                              threadGroupDestinations({
+                                members: threads.filter(
+                                  (t) => t.group?.id === outline.group.id && t.archivedAt === null,
+                                ),
+                                projectLabel: (projectRef) => {
+                                  const key =
+                                    `${projectRef.environmentId}:${projectRef.projectId}` as const;
+                                  const project = projectByKey.get(key);
+                                  return project &&
+                                    project.archivedAt == null &&
+                                    connectedEnvironmentIds.includes(projectRef.environmentId) &&
+                                    readEnvironmentThreadGroupsEnabled(projectRef.environmentId) &&
+                                    readEnvironmentScope(
+                                      projectRef.environmentId,
+                                      AuthOrchestrationOperateScope,
+                                    )
+                                    ? (projectDisplayNameByKey.get(key) ?? project.title)
+                                    : null;
+                                },
+                                environmentLabel: (environmentId) =>
+                                  environmentLabelById.get(environmentId) ?? null,
+                              })
+                            }
+                            onNewThread={(projectRef) => {
+                              if (isMobile) setOpenMobile(false);
+                              void handleNewThread(projectRef, { group: outline.group });
+                            }}
+                            onEdit={(kind) => {
+                              const members = threads.filter(
+                                (t) => t.group?.id === outline.group.id && t.archivedAt === null,
+                              );
+                              if (checkThreadOperations(members))
+                                openThreadGroupDialog({
+                                  kind,
+                                  group: outline.group,
+                                  threads: members,
+                                });
+                            }}
+                          />
+                        );
+                      },
+                      false,
+                      shelf,
                     );
                     continue;
                   }
@@ -4226,8 +4305,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     if (item.section === "active" && sectionOfThread(item.key) !== null) {
                       continue;
                     }
-                    if (!item.hidden)
-                      items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                    if (!item.hidden) addThreadRow(threadByKey.get(item.key)!, item.section);
                     continue;
                   }
                   if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -4280,126 +4358,171 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   }
                   switch (item.marker) {
                     case "pinned-header":
-                      items.push(
-                        <SidebarDragBoundary
-                          key="pinned-header"
-                          marker="pinned-header"
-                          label={gt({ context: "sidebar section" })`Pinned`}
-                          visible={from !== null}
-                          isDropTarget={dragTargetSection === "pinned"}
-                        />,
+                      addWindowRow(
+                        "pinned-header",
+                        0,
+                        () => (
+                          <SidebarDragBoundary
+                            key="pinned-header"
+                            marker="pinned-header"
+                            label={gt({ context: "sidebar section" })`Pinned`}
+                            visible={from !== null}
+                            isDropTarget={dragTargetSection === "pinned"}
+                          />
+                        ),
+                        true,
                       );
                       break;
                     case "pinned-divider":
-                      items.push(
-                        <SidebarDragBoundary
-                          key="pinned-divider"
-                          marker="pinned-divider"
-                          label={gt({ context: "sidebar section" })`Active`}
-                          visible={from !== null}
-                          isDropTarget={dragTargetSection === "active"}
-                        />,
+                      addWindowRow(
+                        "pinned-divider",
+                        0,
+                        () => (
+                          <SidebarDragBoundary
+                            key="pinned-divider"
+                            marker="pinned-divider"
+                            label={gt({ context: "sidebar section" })`Active`}
+                            visible={from !== null}
+                            isDropTarget={dragTargetSection === "active"}
+                          />
+                        ),
+                        true,
                       );
                       break;
                     case "active-placeholder":
-                      items.push(
-                        <SidebarSectionPlaceholder
-                          key="active-placeholder"
-                          marker="active-placeholder"
-                          label={gt({ context: "sidebar section" })`Active`}
-                          showHint={
-                            from !== null &&
-                            (activeThreads.length === 0 ||
-                              (from === "active" &&
-                                activeThreads.length === 1 &&
-                                dragTargetSection !== null &&
-                                dragTargetSection !== "active"))
-                          }
-                          isDropTarget={dragTargetSection === "active"}
-                        />,
+                      addWindowRow(
+                        "active-placeholder",
+                        0,
+                        () => (
+                          <SidebarSectionPlaceholder
+                            key="active-placeholder"
+                            marker="active-placeholder"
+                            label={gt({ context: "sidebar section" })`Active`}
+                            showHint={
+                              from !== null &&
+                              (activeThreads.length === 0 ||
+                                (from === "active" &&
+                                  activeThreads.length === 1 &&
+                                  dragTargetSection !== null &&
+                                  dragTargetSection !== "active"))
+                            }
+                            isDropTarget={dragTargetSection === "active"}
+                          />
+                        ),
+                        true,
                       );
                       break;
                     case "working-header":
                       placeCustomSections();
-                      if (shelfDockStart === null) shelfDockStart = items.length;
-                      items.push(
-                        <SidebarSectionHeader
-                          key="working-shelf-header"
-                          marker="working-header"
-                          className={shelfDockHeaderClassName(0, shelfHeaderCount)}
-                          label={gt({ context: "sidebar section" })`Working`}
-                          count={workingThreads.length}
-                          toggle={{
-                            expanded: workingShelfExpanded,
-                            onToggle: toggleWorkingShelf,
-                          }}
-                        />,
+                      if (shelfDockStart === null) {
+                        flushSplitWindow();
+                        shelfDockStart = items.length;
+                      }
+                      addWindowRow(
+                        "shelf:working",
+                        2,
+                        () => (
+                          <SidebarSectionHeader
+                            key="working-shelf-header"
+                            marker="working-header"
+                            className={shelfDockHeaderClassName(0, shelfHeaderCount)}
+                            label={gt({ context: "sidebar section" })`Working`}
+                            count={workingThreads.length}
+                            toggle={{
+                              expanded: workingShelfExpanded,
+                              onToggle: toggleWorkingShelf,
+                            }}
+                          />
+                        ),
+                        true,
                       );
                       break;
                     case "snoozed-header":
                       placeCustomSections();
-                      if (shelfDockStart === null) shelfDockStart = items.length;
-                      items.push(
-                        <SidebarSectionHeader
-                          key="snoozed-shelf-header"
-                          marker="snoozed-header"
-                          className={shelfDockHeaderClassName(
-                            workingThreads.length > 0 ? 1 : 0,
-                            shelfHeaderCount,
-                          )}
-                          label={gt({ context: "sidebar section" })`Snoozed`}
-                          count={snoozedThreads.length}
-                          toggle={{
-                            expanded: snoozedShelfExpanded,
-                            onToggle: toggleSnoozedShelf,
-                          }}
-                        />,
+                      if (shelfDockStart === null) {
+                        flushSplitWindow();
+                        shelfDockStart = items.length;
+                      }
+                      addWindowRow(
+                        "shelf:snoozed",
+                        2,
+                        () => (
+                          <SidebarSectionHeader
+                            key="snoozed-shelf-header"
+                            marker="snoozed-header"
+                            className={shelfDockHeaderClassName(
+                              workingThreads.length > 0 ? 1 : 0,
+                              shelfHeaderCount,
+                            )}
+                            label={gt({ context: "sidebar section" })`Snoozed`}
+                            count={snoozedThreads.length}
+                            toggle={{
+                              expanded: snoozedShelfExpanded,
+                              onToggle: toggleSnoozedShelf,
+                            }}
+                          />
+                        ),
+                        true,
                       );
                       break;
                     case "settled-header":
                       placeCustomSections();
-                      if (shelfDockStart === null) shelfDockStart = items.length;
-                      items.push(
-                        <SidebarSectionHeader
-                          key="settled-shelf-header"
-                          marker="settled-header"
-                          className={shelfDockHeaderClassName(
-                            shelfHeaderCount - 1,
-                            shelfHeaderCount,
-                          )}
-                          label={gt({ context: "sidebar section" })`Settled`}
-                          count={settledCount}
-                          dragging={from !== null}
-                          isDropTarget={dragTargetSection === "settled"}
-                          toggle={{
-                            expanded: settledShelfExpanded,
-                            onToggle: toggleSettledShelf,
-                          }}
-                        />,
+                      if (shelfDockStart === null) {
+                        flushSplitWindow();
+                        shelfDockStart = items.length;
+                      }
+                      addWindowRow(
+                        "shelf:settled",
+                        2,
+                        () => (
+                          <SidebarSectionHeader
+                            key="settled-shelf-header"
+                            marker="settled-header"
+                            className={shelfDockHeaderClassName(
+                              shelfHeaderCount - 1,
+                              shelfHeaderCount,
+                            )}
+                            label={gt({ context: "sidebar section" })`Settled`}
+                            count={settledCount}
+                            dragging={from !== null}
+                            isDropTarget={dragTargetSection === "settled"}
+                            toggle={{
+                              expanded: settledShelfExpanded,
+                              onToggle: toggleSettledShelf,
+                            }}
+                          />
+                        ),
+                        true,
                       );
                       break;
                     case "settled-placeholder":
-                      items.push(
-                        <SidebarSectionPlaceholder
-                          key="settled-placeholder"
-                          marker="settled-placeholder"
-                          overlayHeader
-                          label={gt({ context: "sidebar section" })`Settled`}
-                          showHint={
-                            from !== null &&
-                            (renderedSettledThreads.length === 0 ||
-                              (from === "settled" &&
-                                renderedSettledThreads.length === 1 &&
-                                dragTargetSection !== null &&
-                                dragTargetSection !== "settled"))
-                          }
-                          isDropTarget={dragTargetSection === "settled"}
-                        />,
+                      addWindowRow(
+                        "shelf:settled-placeholder",
+                        0,
+                        () => (
+                          <SidebarSectionPlaceholder
+                            key="settled-placeholder"
+                            marker="settled-placeholder"
+                            overlayHeader
+                            label={gt({ context: "sidebar section" })`Settled`}
+                            showHint={
+                              from !== null &&
+                              (renderedSettledThreads.length === 0 ||
+                                (from === "settled" &&
+                                  renderedSettledThreads.length === 1 &&
+                                  dragTargetSection !== null &&
+                                  dragTargetSection !== "settled"))
+                            }
+                            isDropTarget={dragTargetSection === "settled"}
+                          />
+                        ),
+                        true,
                       );
                       break;
                   }
                 }
                 placeCustomSections();
+                flushSplitWindow();
                 if (shelfDockStart === null) return items;
                 const showMoreSettledRow =
                   settledShelfExpanded && hiddenSettledCount > 0 ? (
@@ -4555,7 +4678,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               <SplitColumnHeader
                 project={splitProject}
                 tab={splitThreads.tab}
-                onTabChange={splitThreads.setTab}
+                onTabChange={setSplitThreadTab}
                 tabCounts={splitArranged?.tabCounts ?? null}
                 range={splitThreads.range}
                 onRangeChange={splitThreads.setRange}
@@ -4571,9 +4694,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ])
                 }
               />
-              <div className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto px-1 py-2">
+              <VibeBossSplitThreadViewport
+                viewKey={JSON.stringify([
+                  projectScopeKey,
+                  splitThreads.tab,
+                  splitThreads.range,
+                  isSearchingThreads,
+                ])}
+              >
                 {threadList}
-              </div>
+              </VibeBossSplitThreadViewport>
             </div>,
             splitColumn,
           )

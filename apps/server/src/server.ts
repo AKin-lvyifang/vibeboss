@@ -1227,12 +1227,14 @@ const layerMakeServer = Layer.unwrap(
             const recoverManagedTunnel = (config: RelayManagedEndpointRuntimeConfig) =>
               runManagedTunnelRecovery(config).pipe(
                 Effect.tap((recovered) =>
-                  recovered ? Effect.logInfo("T3 Connect managed tunnel recovered") : Effect.void,
+                  recovered
+                    ? Effect.logInfo("Remote Access managed tunnel recovered")
+                    : Effect.void,
                 ),
                 Effect.catchCause((cause) =>
                   Cause.hasInterrupts(cause)
                     ? Effect.interrupt
-                    : Effect.logWarning("Failed to recover the T3 Connect managed tunnel", {
+                    : Effect.logWarning("Failed to recover the Remote Access managed tunnel", {
                         cause,
                       }),
                 ),
@@ -1266,9 +1268,9 @@ const layerMakeServer = Layer.unwrap(
             const wantsCliLink = hasCloudPublicConfig
               ? yield* CloudCliState.readCliDesiredCloudLink.pipe(
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to read the desired T3 Connect link", { cause }).pipe(
-                      Effect.as(false),
-                    ),
+                    Effect.logWarning("Failed to read the desired Remote Access link", {
+                      cause,
+                    }).pipe(Effect.as(false)),
                   ),
                 )
               : false;
@@ -1276,7 +1278,7 @@ const layerMakeServer = Layer.unwrap(
             const desiredCliLinkMode = wantsCliLink
               ? yield* CloudCliState.readCliDesiredLinkMode.pipe(
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to read the desired T3 Connect link mode", {
+                    Effect.logWarning("Failed to read the desired Remote Access link mode", {
                       cause,
                     }).pipe(Effect.as("managed" as const)),
                   ),
@@ -1286,7 +1288,7 @@ const layerMakeServer = Layer.unwrap(
               .startManagedTunnelIfOriginConfirmed(localOrigin)
               .pipe(
                 Effect.catch((cause) =>
-                  Effect.logWarning("Failed to start the confirmed T3 Connect tunnel", {
+                  Effect.logWarning("Failed to start the confirmed Remote Access tunnel", {
                     cause,
                   }).pipe(Effect.as(false)),
                 ),
@@ -1307,13 +1309,13 @@ const layerMakeServer = Layer.unwrap(
             ).pipe(
               Effect.tap((result) =>
                 result.status === "ready"
-                  ? Effect.logInfo("T3 Connect managed tunnel recovery registered")
+                  ? Effect.logInfo("Remote Access managed tunnel recovery registered")
                   : Effect.void,
               ),
               Effect.catchCause((cause) =>
                 Cause.hasInterrupts(cause)
                   ? Effect.interrupt
-                  : Effect.logWarning("Failed to register T3 Connect managed tunnel recovery", {
+                  : Effect.logWarning("Failed to register Remote Access managed tunnel recovery", {
                       cause,
                     }).pipe(Effect.as({ status: "unavailable" as const })),
               ),
@@ -1338,7 +1340,7 @@ const layerMakeServer = Layer.unwrap(
                     Effect.tapError(() => registerAfterLink),
                     Effect.tap((linked) =>
                       linked
-                        ? Effect.logInfo("T3 Connect host request linked").pipe(
+                        ? Effect.logInfo("Remote Access host request linked").pipe(
                             Effect.andThen(registerAfterLink),
                           )
                         : Effect.void,
@@ -1372,17 +1374,17 @@ const layerMakeServer = Layer.unwrap(
                   (reconcile) =>
                     retryDesiredLinkReconcile(reconcile, CloudLink.shouldRetryCloudLink, (cause) =>
                       Effect.logWarning(
-                        "T3 Connect relay is still unavailable; retrying the desired link in the background",
+                        "Remote Access relay is still unavailable; retrying the desired link in the background",
                         { cause },
                       ),
                     ),
                   Effect.tap((mode) =>
                     mode === null
                       ? Effect.void
-                      : Effect.logInfo("T3 Connect desired link reconciled on startup"),
+                      : Effect.logInfo("Remote Access desired link reconciled on startup"),
                   ),
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to reconcile T3 Connect desired link on startup", {
+                    Effect.logWarning("Failed to reconcile Remote Access desired link on startup", {
                       cause,
                     }).pipe(Effect.as(null)),
                   ),

@@ -82,19 +82,26 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         aria-hidden="true"
         className="sidebar-stage-backdrop pointer-events-none absolute inset-x-0 top-0 z-0 h-20 select-none overflow-hidden bg-linear-to-r from-brand-band via-brand-band-soft to-transparent"
       >
-        <img
-          src={splashImage ?? fanggeHalfUrl}
-          alt=""
-          draggable={false}
+        <div
           className={cn(
-            "absolute",
-            // An upload can have any shape: fix its width and crop what a short image lacks in height.
-            splashImage === null ? "h-20 w-auto" : "h-auto min-h-20 w-24 object-cover object-top",
-            // Over the title the mascot stays faint so the name remains readable.
-            mascotSide === "right" ? "right-2 opacity-90" : "left-0 opacity-40",
+            "absolute inset-0",
+            mascotSide === "right" &&
+              "md:[mask-image:linear-gradient(to_right,#0002_calc(var(--workspace-titlebar-content-left)_+_4rem),black_calc(var(--workspace-titlebar-content-left)_+_5rem))]",
           )}
-          style={{ top: -mascotLift }}
-        />
+        >
+          <img
+            src={splashImage ?? fanggeHalfUrl}
+            alt=""
+            draggable={false}
+            className={cn(
+              "absolute",
+              // An upload can have any shape: fix its width and crop what a short image lacks in height.
+              splashImage === null ? "h-20 w-auto" : "h-auto min-h-20 w-24 object-cover object-top",
+              mascotSide === "right" ? "right-2 opacity-90" : "left-0 opacity-40",
+            )}
+            style={{ top: -mascotLift }}
+          />
+        </div>
       </div>
       <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
         <SidebarTrigger
@@ -270,7 +277,7 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
     { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
   ];
   return (
-    <SidebarMenu className="mt-1">
+    <SidebarMenu className="mt-1 not-pointer-fine:mt-3">
       {items.map(({ to, label, icon }) => (
         <AnimateIcon key={to} animateOnHover asChild>
           <SidebarMenuItem>

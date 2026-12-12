@@ -65,6 +65,7 @@ export * from "./mcpApps.ts";
 export * from "./vibeboss.ts";
 export * from "./vibebossHistory.ts";
 export * from "./vibebossTaste.ts";
+export * from "./vibebossDemo.ts";
 export * from "./vibebossKnowledge.ts";
 export * from "./vibebossMemory.ts";
 export * from "./vibebossToday.ts";

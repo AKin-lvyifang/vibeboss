@@ -6,13 +6,20 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as Knowledge from "./Knowledge.ts";
-import { getSelection, knowledgeNote, promptNote, setSelection } from "./KnowledgeSelection.ts";
+import {
+  getSelection,
+  knowledgeNote,
+  promptNote,
+  selectedCategories,
+  setSelection,
+} from "./KnowledgeSelection.ts";
 
 it("tells the agent where the index is and which categories to use", () => {
   const note = knowledgeNote("/kb", "/kb/索引.md", ["业务知识"]);
   assert.include(note, "knowledge_search");
   assert.include(note, "照工具返回的 cite 写");
-  assert.include(note, "知识库里没有这方面的资料");
+  assert.include(note, "读取失败或扫描未完成");
+  assert.include(note, "直接用 knowledge_read 核验");
   assert.include(note, "改读索引 /kb/索引.md");
   assert.include(note, "这次只用这些分类里的资料：业务知识。");
   assert.notInclude(knowledgeNote("/kb", "/kb/索引.md", null), "这次只用");
@@ -52,6 +59,7 @@ it.effect("a new conversation follows its project's default until it makes its o
       categories: ["业务知识"],
     });
     assert.include(yield* run(promptNote(second)), path.join(folder, "索引.md"));
+    assert.deepStrictEqual(yield* run(selectedCategories(second)), ["业务知识"]);
 
     yield* run(setSelection({ ...second, selection: { enabled: false, categories: null } }));
     assert.strictEqual(yield* run(promptNote(second)), "");

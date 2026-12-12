@@ -139,7 +139,8 @@ it("searches only the categories it is given and forgets files that are gone", (
   assert.isTrue(
     index.search("续费率", 5, ["个人知识"]).every((hit) => hit.path.startsWith("个人知识/")),
   );
-  index.keepOnly([CORPUS[0]![0]]);
+  const omitted = index.omitted(new Set([CORPUS[0]![0]]));
+  index.forgetMissing(omitted);
   assert.deepStrictEqual(index.search("课题分离", 3, null), []);
   assert.strictEqual(index.stale([{ path: CORPUS[0]![0], stamp: "2" }]).length, 1);
   index.put(
@@ -150,4 +151,19 @@ it("searches only the categories it is given and forgets files that are gone", (
   assert.strictEqual(index.search("灰度发布", 3, null)[0]?.location, "第 1 页");
   assert.deepStrictEqual(index.search("回滚预案", 3, null), []);
   index.close();
+});
+
+it("does not discard a newer version written during a removal check", () => {
+  const index = openKnowledgeIndex(":memory:");
+  const old = { path: "current.md", stamp: "1" };
+  const current = { ...old, stamp: "2" };
+  try {
+    index.put(old, "", "previous");
+    const absent = index.omitted(new Set());
+    index.put(current, "", "updated");
+    index.forgetMissing(absent);
+    assert.strictEqual(index.search("updated", 1, null)[0]?.path, current.path);
+  } finally {
+    index.close();
+  }
 });

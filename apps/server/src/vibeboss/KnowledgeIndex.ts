@@ -150,15 +150,21 @@ export interface SearchHit {
 
 export interface KnowledgeIndex {
   /** Paths whose stored text is missing or older than the file. */
-  readonly stale: (files: ReadonlyArray<IndexedFile>) => ReadonlyArray<IndexedFile>;
+  readonly stale: <A extends IndexedFile>(files: ReadonlyArray<A>) => ReadonlyArray<A>;
   /** Replaces one file's passages. `summary` is searchable too, so a file is found by what it is about. */
   readonly put: (file: IndexedFile, summary: string, text: string) => void;
-  /** Forgets every file not in `paths`. */
-  readonly keepOnly: (paths: ReadonlyArray<string>) => void;
+  readonly setEligible: (files: ReadonlyArray<IndexedFile>) => void;
+  readonly omitted: (present: Pick<ReadonlySet<string>, "has">) => ReadonlyArray<IndexedFile>;
+  readonly forgetMissing: (files: ReadonlyArray<IndexedFile>) => void;
+  readonly coverage: (files: ReadonlyMap<string, IndexedFile>) => {
+    truncated: number;
+    metadataOnly: number;
+  };
   readonly search: (
     query: string,
     limit: number,
     prefixes: ReadonlyArray<string> | null,
+    exactPath?: string,
   ) => ReadonlyArray<SearchHit>;
   readonly read: (path: string) => ReadonlyArray<Passage>;
   readonly close: () => void;
@@ -166,9 +172,21 @@ export interface KnowledgeIndex {
 
 export function openKnowledgeIndex(file: string): KnowledgeIndex {
   const db = new NodeSqlite.DatabaseSync(file);
+  try {
+    return prepareIndex(db);
+  } catch (cause) {
+    db.close();
+    throw cause;
+  }
+}
+
+function prepareIndex(db: NodeSqlite.DatabaseSync): KnowledgeIndex {
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, stamp TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS incomplete_bodies (
+      path TEXT PRIMARY KEY, truncated INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS passages (
       id INTEGER PRIMARY KEY, path TEXT NOT NULL, location TEXT NOT NULL, text TEXT NOT NULL
     );
@@ -186,11 +204,16 @@ export function openKnowledgeIndex(file: string): KnowledgeIndex {
       db.exec(`DELETE FROM passage_tokens WHERE rowid = ${Number(row.id)}`);
     }
     db.exec(
-      `DELETE FROM passages WHERE path = ${quoted}; DELETE FROM files WHERE path = ${quoted};`,
+      `DELETE FROM passages WHERE path = ${quoted}; DELETE FROM files WHERE path = ${quoted}; DELETE FROM incomplete_bodies WHERE path = ${quoted};`,
     );
   };
+  const stampOf = db.prepare("SELECT stamp FROM files WHERE path = ?");
+  let restrictToEligible = false;
   return {
     stale: (files) => {
+      if (files.length <= 8) {
+        return files.filter((item) => stampOf.get(item.path)?.stamp !== item.stamp);
+      }
       const known = new Map(
         db
           .prepare("SELECT path, stamp FROM files")
@@ -200,28 +223,87 @@ export function openKnowledgeIndex(file: string): KnowledgeIndex {
       return files.filter((item) => known.get(item.path) !== item.stamp);
     },
     put: (item, summary, text) => {
-      db.exec("BEGIN");
-      removePath(item.path);
-      const insert = db.prepare("INSERT INTO passages (path, location, text) VALUES (?, ?, ?)");
-      const index = db.prepare("INSERT INTO passage_tokens (rowid, tokens) VALUES (?, ?)");
-      const name = item.path.slice(item.path.lastIndexOf("/") + 1);
-      const passages = [{ location: "概要", text: summary }, ...splitPassages(text)];
-      for (const passage of passages) {
-        if (passage.text.trim() === "") continue;
-        const id = insert.run(item.path, passage.location, passage.text).lastInsertRowid;
-        // The file name rides along with every passage, so "that tech review deck" finds its slides.
-        index.run(id, tokenize(`${name} ${passage.location} ${passage.text}`));
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        removePath(item.path);
+        const insert = db.prepare("INSERT INTO passages (path, location, text) VALUES (?, ?, ?)");
+        const index = db.prepare("INSERT INTO passage_tokens (rowid, tokens) VALUES (?, ?)");
+        const name = item.path.slice(item.path.lastIndexOf("/") + 1);
+        const body = splitPassages(text);
+        if (text.length > MAX_DOC_CHARS || body.length === 0) {
+          db.prepare("INSERT INTO incomplete_bodies (path, truncated) VALUES (?, ?)").run(
+            item.path,
+            text.length > MAX_DOC_CHARS ? 1 : 0,
+          );
+        }
+        const passages = [
+          { location: "概要", text: summary || (body.length === 0 ? name : "") },
+          ...body,
+        ];
+        for (const passage of passages) {
+          if (passage.text.trim() === "") continue;
+          const id = insert.run(item.path, passage.location, passage.text).lastInsertRowid;
+          index.run(id, tokenize(`${name} ${passage.location} ${passage.text}`));
+        }
+        db.prepare("INSERT INTO files (path, stamp) VALUES (?, ?)").run(item.path, item.stamp);
+        db.exec("COMMIT");
+      } catch (cause) {
+        db.exec("ROLLBACK");
+        throw cause;
       }
-      db.prepare("INSERT INTO files (path, stamp) VALUES (?, ?)").run(item.path, item.stamp);
-      db.exec("COMMIT");
     },
-    keepOnly: (paths) => {
-      const keep = new Set(paths);
-      for (const row of db.prepare("SELECT path FROM files").all()) {
-        if (!keep.has(row.path as string)) removePath(row.path as string);
+    setEligible: (files) => {
+      db.exec(
+        "CREATE TEMP TABLE IF NOT EXISTS eligible (path TEXT PRIMARY KEY, stamp TEXT NOT NULL); DELETE FROM eligible;",
+      );
+      db.prepare(
+        "INSERT INTO eligible SELECT value ->> '$.path', value ->> '$.stamp' FROM json_each(?)",
+      ).run(JSON.stringify(files.map(({ path, stamp }) => ({ path, stamp }))));
+      restrictToEligible = true;
+    },
+    omitted: (present) =>
+      db
+        .prepare("SELECT path, stamp FROM files")
+        .all()
+        .flatMap(({ path, stamp }) =>
+          typeof path === "string" && typeof stamp === "string" && !present.has(path)
+            ? [{ path, stamp }]
+            : [],
+        ),
+    forgetMissing: (files) => {
+      if (files.length === 0) return;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const file of files) {
+          if (stampOf.get(file.path)?.stamp === file.stamp) removePath(file.path);
+        }
+        db.exec("COMMIT");
+      } catch (cause) {
+        db.exec("ROLLBACK");
+        throw cause;
       }
     },
-    search: (query, limit, prefixes) => {
+    coverage: (files) => {
+      let truncated = 0;
+      let metadataOnly = 0;
+      const limits = "SELECT path, stamp, truncated FROM incomplete_bodies JOIN files USING (path)";
+      if (files.size <= 8) {
+        const lookup = db.prepare(`${limits} WHERE path = ? AND stamp = ?`);
+        for (const file of files.values()) {
+          const row = lookup.get(file.path, file.stamp);
+          if (row?.truncated === 1) truncated++;
+          else if (row) metadataOnly++;
+        }
+        return { truncated, metadataOnly };
+      }
+      for (const row of db.prepare(limits).iterate()) {
+        if (typeof row.path !== "string" || files.get(row.path)?.stamp !== row.stamp) continue;
+        if (row.truncated === 1) truncated++;
+        else metadataOnly++;
+      }
+      return { truncated, metadataOnly };
+    },
+    search: (query, limit, prefixes, exactPath) => {
       const total = Number(db.prepare("SELECT count(*) AS n FROM passages").get()?.n ?? 0);
       const frequency = db.prepare("SELECT doc FROM passage_vocab WHERE term = ?");
       const idf = (seen: number) => Math.log(1 + total / (seen + 0.5));
@@ -247,21 +329,32 @@ export function openKnowledgeIndex(file: string): KnowledgeIndex {
       const tokens = [...new Set(words.flatMap((item) => item.pieces))];
       if (tokens.length === 0) return [];
       const match = tokens.map((token) => `"${token.replaceAll('"', "")}"`).join(" OR ");
+      const eligibility = restrictToEligible
+        ? "JOIN files f ON f.path = p.path JOIN eligible e ON e.path = f.path AND e.stamp = f.stamp"
+        : "";
       const rows = db
         .prepare(
           `SELECT p.path AS path, p.location AS location, p.text AS text, bm25(passage_tokens) AS rank
-           FROM passage_tokens JOIN passages p ON p.id = passage_tokens.rowid
-           WHERE passage_tokens MATCH ? ORDER BY rank LIMIT ?`,
+           FROM passage_tokens JOIN passages p ON p.id = passage_tokens.rowid ${eligibility}
+           WHERE passage_tokens MATCH ?
+             AND (? IS NULL OR p.path = ?)
+             AND (? IS NULL OR EXISTS (
+               SELECT 1 FROM json_each(?) AS category
+               WHERE substr(p.path, 1, length(category.value) + 1) = category.value || '/'
+             ))
+           ORDER BY rank LIMIT ?`,
         )
-        .all(match, prefixes === null ? limit * 3 : limit * 8);
+        .all(
+          match,
+          exactPath ?? null,
+          exactPath ?? null,
+          prefixes === null ? null : 1,
+          JSON.stringify(prefixes),
+          limit * 3,
+        );
       const whole = words.reduce((sum, item) => sum + item.weight, 0);
       return (
         rows
-          .filter(
-            (row) =>
-              prefixes === null ||
-              prefixes.some((prefix) => (row.path as string).startsWith(`${prefix}/`)),
-          )
           .map((row) => {
             const path = row.path as string;
             const present = new Set(

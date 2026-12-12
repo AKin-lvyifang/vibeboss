@@ -508,6 +508,8 @@ interface TerminalViewportProps {
   providerInstanceId?: ProviderInstanceId;
   onSessionExited: () => void;
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
+  /** Setup terminals wait for the shell to use its visible width before prefilling a command. */
+  onGridReady?: ((ready: boolean) => void) | undefined;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
   autoFocus?: boolean;
   visible: boolean;
@@ -544,6 +546,7 @@ function TerminalSessionViewport({
   providerInstanceId,
   onSessionExited,
   onAddTerminalContext,
+  onGridReady,
   autoFocus = false,
   visible,
   keybindings,
@@ -689,6 +692,7 @@ function TerminalSessionViewport({
   );
   // The surface reports a resent grid like any other, so the next report is the retry.
   const resizeRetryGenerationRef = useRef<string | null>(null);
+  const reportGridError = useEffectEvent(() => onGridReady?.(false));
   const resizeTerminal = useEffectEvent(async (cols: number, rows: number) => {
     const generation = writableSessionGeneration(readTerminalSession(), hasTerminalWriteAccess());
     const retry = generation !== null && generation === resizeRetryGenerationRef.current;
@@ -702,6 +706,13 @@ function TerminalSessionViewport({
     if (!retry && result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       resizeRetryGenerationRef.current = generation;
       terminalRef.current?.resendSize();
+      return;
+    }
+    if (
+      onGridReady &&
+      generation === writableSessionGeneration(readTerminalSession(), hasTerminalWriteAccess())
+    ) {
+      onGridReady(result._tag === "Success");
     }
   });
   const outputCursorRef = useRef<TerminalOutputCursor>(INITIAL_TERMINAL_OUTPUT_CURSOR);
@@ -710,6 +721,7 @@ function TerminalSessionViewport({
   const synchronizeTerminalStatus = useEffectEvent(
     (terminal: GhosttyTerminalSurface, status: TerminalSessionState["status"], version: number) => {
       const synchronized = synchronizedStatusRef.current;
+      if (status === "error") reportGridError();
       if (version > 0 && status === "running") {
         hasHandledExitRef.current = false;
       } else if (
@@ -1310,6 +1322,7 @@ function TerminalSessionViewport({
         setupTerminal?.dispose();
         setupTerminal = null;
         if (cancelled) return;
+        reportGridError();
         const message =
           thrownErrorMessage(error, m) ?? m(msg("Unable to initialize libghostty-vt"));
         mount.textContent = m(msg`${{ message }}. Close and reopen the terminal to retry.`);

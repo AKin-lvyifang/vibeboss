@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./desktop-update-messages": "./src/desktopUpdateMessages.ts",
     "./rules-guide": {
       "types": "./src/rulesGuide.ts",
       "default": "./src/rulesGuide.ts"

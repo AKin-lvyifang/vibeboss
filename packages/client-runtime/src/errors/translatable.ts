@@ -1,4 +1,5 @@
 import { isMsg, mFallback, type M, type Msg } from "gt-i18n";
+import { displayVibeBossError } from "@t3tools/shared/vibebossRelease";
 import * as Schema from "effect/Schema";
 
 /** What `msg()` returns: plain text, or an object that carries the text's values or context. */
@@ -50,10 +51,10 @@ export function errorI18nMessage(error: unknown): MarkedText | undefined {
  */
 export function errorDisplayMessage(error: unknown, resolve: M = mFallback): string | null {
   const text = errorI18nMessage(error);
-  if (text !== undefined) return resolveMarkedText(text, resolve);
+  if (text !== undefined) return displayVibeBossError(resolveMarkedText(text, resolve));
   if (typeof error !== "object" || error === null || !("message" in error)) return null;
   return typeof error.message === "string" && error.message.trim().length > 0
-    ? error.message
+    ? displayVibeBossError(error.message)
     : null;
 }
 
@@ -64,7 +65,9 @@ export function errorDisplayMessage(error: unknown, resolve: M = mFallback): str
 export function thrownErrorMessage(error: unknown, resolve: M = mFallback): string | null {
   if (!(error instanceof Error)) return null;
   const text = errorI18nMessage(error);
-  return text === undefined ? error.message : resolveMarkedText(text, resolve);
+  return displayVibeBossError(
+    text === undefined ? error.message : resolveMarkedText(text, resolve),
+  );
 }
 
 /** Carries another error's message, and its marked text when it has one, into `detail`. */

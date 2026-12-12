@@ -34,6 +34,8 @@ import {
   type VersionHistoryItem,
 } from "./VersionHistoryPanel";
 
+import { useVibeBossTaskRefresh } from "./useVibeBossTaskRefresh";
+
 const SOFT_LIMIT = 6000;
 /** The server lists this many history entries by default and keeps at most HISTORY_KEPT. */
 const HISTORY_PAGE = 100;
@@ -96,22 +98,19 @@ export function PersonalMemoryCard(props: {
   const run = useAtomCommand(vibeBossEnvironment.runPersonalMemory);
   const [starting, setStarting] = useState(false);
   const running = state.data?.running ?? null;
-  const isRunning = running !== null;
   const text = props.config.sharedRules ?? "";
   const apiReady = usePersonalMemoryApiReady(props.environmentId, props.config.memoryApi);
   const { refresh } = state;
-  const { onChanged } = props;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server runs generate and tidy in the background; poll its progress until it ends
-  useEffect(() => {
-    if (!isRunning) return;
-    const timer = setInterval(refresh, POLL_MS);
-    return () => {
-      clearInterval(timer);
-      refresh();
-      onChanged();
-    };
-  }, [isRunning, refresh, onChanged]);
+  useVibeBossTaskRefresh({
+    scope: props.environmentId,
+    active: state.data === null ? null : running !== null,
+    intervalMs: POLL_MS,
+    refresh: () => {
+      if (!state.isPending) refresh();
+    },
+    onFinished: props.onChanged,
+  });
 
   const start = async (mode: VibeBossPersonalMemoryRunMode) => {
     if (!apiReady) {

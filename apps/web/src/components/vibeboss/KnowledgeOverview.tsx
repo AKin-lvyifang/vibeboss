@@ -1,4 +1,4 @@
-import type { VibeBossKnowledgeDoc } from "@t3tools/contracts";
+import type { VibeBossKnowledgeDoc, VibeBossKnowledgeSummary } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
@@ -16,7 +16,7 @@ const LEVEL_CLASS = [
 
 function dayKey(time: number): string {
   const date = new Date(time);
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  return date.toISOString().slice(0, 10);
 }
 
 function level(count: number): number {
@@ -33,13 +33,16 @@ function Stat(props: { readonly label: string; readonly value: number }) {
 }
 
 /** How much the folder holds and how often it changes, one square per day. */
-export function KnowledgeOverview(props: { readonly docs: ReadonlyArray<VibeBossKnowledgeDoc> }) {
+export function KnowledgeOverview(props: {
+  readonly docs: ReadonlyArray<VibeBossKnowledgeDoc>;
+  readonly summary: VibeBossKnowledgeSummary | undefined;
+}) {
   const gt = useGT();
   // The grid ends on the day the page was opened; a page left open overnight keeps that day.
   const [now] = useState(() => Date.now());
-  const counts = new Map<string, number>();
+  const counts = new Map(props.summary?.activity.map(({ name, count }) => [name, count]));
   let thisWeek = 0;
-  for (const doc of props.docs) {
+  for (const doc of props.summary ? [] : props.docs) {
     const time = Date.parse(doc.modifiedAt);
     if (Number.isNaN(time)) continue;
     counts.set(dayKey(time), (counts.get(dayKey(time)) ?? 0) + 1);
@@ -51,21 +54,27 @@ export function KnowledgeOverview(props: { readonly docs: ReadonlyArray<VibeBoss
 
   return (
     <section className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
-      <dl className="flex gap-12">
-        <Stat label={gt`Files`} value={props.docs.length} />
-        <Stat label={gt`Updated this week`} value={thisWeek} />
-        <Stat label={gt`Unorganized`} value={props.docs.filter((doc) => !doc.organized).length} />
+      <dl className="flex flex-wrap gap-x-12 gap-y-3">
+        <Stat label={gt`Files`} value={props.summary?.total ?? props.docs.length} />
+        <Stat label={gt`Updated this week`} value={props.summary?.updatedThisWeek ?? thisWeek} />
+        <Stat
+          label={gt`Unorganized`}
+          value={props.summary?.unorganized ?? props.docs.filter((doc) => !doc.organized).length}
+        />
       </dl>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex w-full max-w-[22.5625rem] flex-col gap-1.5">
         <div
           role="img"
           aria-label={gt`Updates in the last 26 weeks`}
-          className="grid grid-flow-col grid-rows-7 gap-0.75"
+          className="grid grid-flow-col grid-cols-[repeat(26,minmax(0,1fr))] grid-rows-7 gap-0.75"
         >
           {days.map((key) => (
             <span
               key={key}
-              className={cn("size-2.75 rounded-xs", LEVEL_CLASS[level(counts.get(key) ?? 0)])}
+              className={cn(
+                "aspect-square w-full rounded-xs",
+                LEVEL_CLASS[level(counts.get(key) ?? 0)],
+              )}
             />
           ))}
         </div>

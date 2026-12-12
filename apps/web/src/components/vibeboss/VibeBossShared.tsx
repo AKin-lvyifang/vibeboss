@@ -106,6 +106,7 @@ export function VibeBossPage({
   title,
   actions,
   overlay,
+  overlayOpen,
   aside,
   asideOverWide,
   children,
@@ -114,6 +115,7 @@ export function VibeBossPage({
   actions?: ReactNode;
   /** A second-level page that slides over this one. */
   overlay?: ReactNode;
+  overlayOpen?: boolean;
   /** Details of what is selected on the page, beside it; over it on narrow windows. */
   aside?: ReactNode;
   /** The page's rows need their width: below extra-wide windows the aside covers the right side. */
@@ -127,12 +129,13 @@ export function VibeBossPage({
             drag region would swallow clicks on the sub page's Back button and actions. */}
         <WorkspacePageHeader
           electron={isElectron}
+          inert={overlayOpen}
           className="border-b group-has-[>[data-vibeboss-subpage]]/vbpage:[-webkit-app-region:initial]!"
         >
           <h1 className="flex-1 truncate font-medium text-sm">{title}</h1>
           {actions}
         </WorkspacePageHeader>
-        <div className="relative flex min-h-0 flex-1">
+        <div inert={overlayOpen} className="relative flex min-h-0 flex-1">
           <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">{children}</div>
           </div>

@@ -1,11 +1,15 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  demoPagePath,
+  isDemoReady,
+  type DemoStatus,
+  type ScopedThreadRef,
+  type SlotStatus,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { Bot, LayoutGrid } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { resolveAssetUrl } from "~/assets/assetUrls";
+import { useAssetUrlState } from "~/assets/assetUrls";
 import { openFileInPreview } from "~/browser/openFileInPreview";
 import { GlyphBackground } from "~/components/animate-ui/backgrounds/glyph";
 import { AntigravityIcon, ClaudeAI, OpenAI } from "~/components/Icons";
@@ -20,89 +24,22 @@ import { Progress, ProgressTrack, ProgressValue } from "~/components/ui/progress
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { useSurfaceVisible } from "~/lib/vibebossSurfaceVisibility";
 import { readThreadPreviewState } from "~/previewStateStore";
-import { useRightPanelStore } from "~/rightPanelStore";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { rightPanelHostRef, useRightPanelStore } from "~/rightPanelStore";
 import { assetEnvironment } from "~/state/assets";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
-import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-import {
-  type DemoSlot,
-  type DemoStatus,
-  demoPagePath,
-  demoPollInterval,
-  demoStatusPath,
-  isDemoReady,
-  openedDemoTabs,
-  parseDemoStatus,
-  VIBEBOSS_DEMO_SLOTS,
-} from "~/vibebossDemos";
-
-interface SlotStatus {
-  readonly slot: DemoSlot;
-  readonly status: DemoStatus;
-}
+import { useDemoStatuses } from "./VibeBossDemoStatuses";
+import { demoTabForSlot, rememberDemoTab } from "./VibeBossDemoTabs";
 
 /** Each progress report rolls the number and bar up over this, so a jump from 0 to 70 reads as counting. */
 const PROGRESS_ROLL = { type: "tween", duration: 1.4, ease: "easeOut" } as const;
 
 /** Demos are laid out for a desktop browser; thumbnails scale this width down. */
 const DEMO_PAGE_WIDTH = 1280;
-
-function useDemoStatuses(
-  environmentId: EnvironmentId,
-  threadId: string,
-  cwd: string | undefined,
-  visible: boolean,
-): ReadonlyArray<SlotStatus> | null {
-  const [statuses, setStatuses] = useState<ReadonlyArray<SlotStatus> | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- agents write these files outside the app and the server has no watch for them, so the open panel polls.
-  useEffect(() => {
-    if (!visible || cwd === undefined) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = async () => {
-      const results = await Promise.all(
-        VIBEBOSS_DEMO_SLOTS.map(async (slot): Promise<SlotStatus | null> => {
-          const result = await executeAtomQuery(
-            appAtomRegistry,
-            projectEnvironment.readFile({
-              environmentId,
-              input: { cwd, relativePath: demoStatusPath(threadId, slot), allowMissing: true },
-            }),
-            { label: "Read demo status", reportFailure: false, refresh: true },
-          );
-          if (result._tag === "Failure" || result.value.exists === false) return null;
-          const status = parseDemoStatus(result.value.contents);
-          return status === null ? null : { slot, status };
-        }),
-      );
-      if (cancelled) return;
-      const next = results.filter((entry): entry is SlotStatus => entry !== null);
-      setStatuses((previous) =>
-        previous !== null &&
-        previous.length === next.length &&
-        previous.every(
-          (entry, index) =>
-            entry.slot === next[index]?.slot &&
-            entry.status.version === next[index]?.status.version,
-        )
-          ? previous
-          : next,
-      );
-      timer = setTimeout(load, demoPollInterval(next.map((entry) => entry.status)));
-    };
-    void load();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [environmentId, threadId, cwd, visible]);
-  return statuses;
-}
 
 function DemoAgentIcon({ status }: { readonly status: DemoStatus }) {
   const className = "size-3.5 shrink-0";
@@ -218,40 +155,23 @@ function DemoCard(props: {
   readonly entry: SlotStatus;
   readonly threadRef: ScopedThreadRef;
   readonly workspaceRoot: string;
+  readonly visible: boolean;
   readonly onOpen: (entry: SlotStatus) => void;
 }) {
   const gt = useGT();
-  const { entry, threadRef, workspaceRoot } = props;
+  const { entry, threadRef, workspaceRoot, visible } = props;
   const ready = isDemoReady(entry.status);
-  const httpBaseUrl = useEnvironmentHttpBaseUrl(threadRef.environmentId);
-  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
-    reportFailure: false,
-    refresh: true,
-  });
-  const [thumbnail, setThumbnail] = useState<{ readonly version: string; readonly url: string }>();
-  const version = entry.status.version;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the page is served through a signed asset URL minted by the server for each finished version.
-  useEffect(() => {
-    if (!ready || httpBaseUrl === null) return;
-    let cancelled = false;
-    void createAssetUrl({
-      environmentId: threadRef.environmentId,
-      input: {
-        resource: {
+  const thumbnail = useAssetUrlState(
+    threadRef.environmentId,
+    visible && ready
+      ? {
           _tag: "workspace-file",
           threadId: threadRef.threadId,
           path: `${workspaceRoot}/${demoPagePath(threadRef.threadId, entry.slot)}`,
-        },
-      },
-    }).then((result) => {
-      if (cancelled || result._tag === "Failure") return;
-      const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
-      if (url !== null) setThumbnail({ version, url });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [ready, version, httpBaseUrl, createAssetUrl, threadRef, workspaceRoot, entry.slot]);
+        }
+      : null,
+    entry.status.version,
+  );
 
   return (
     <button
@@ -262,7 +182,7 @@ function DemoCard(props: {
     >
       <div className="relative min-h-0 flex-1 overflow-hidden bg-muted">
         {ready ? (
-          thumbnail?.version === version ? (
+          visible && thumbnail._tag === "Success" ? (
             <DemoThumbnail key={thumbnail.url} url={thumbnail.url} />
           ) : null
         ) : (
@@ -297,12 +217,9 @@ export function DemoPanel(props: {
 }) {
   const gt = useGT();
   const { threadRef, workspaceRoot } = props;
-  const statuses = useDemoStatuses(
-    threadRef.environmentId,
-    threadRef.threadId,
-    workspaceRoot,
-    props.visible,
-  );
+  const surface = useRef<HTMLDivElement>(null);
+  const visible = useSurfaceVisible(surface) && props.visible;
+  const statuses = useDemoStatuses(threadRef, workspaceRoot, visible);
   const httpBaseUrl = useEnvironmentHttpBaseUrl(threadRef.environmentId);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, { refresh: true });
   const openPreview = useAtomCommand(previewEnvironment.open);
@@ -310,30 +227,38 @@ export function DemoPanel(props: {
 
   const openDemo = async (entry: SlotStatus) => {
     if (workspaceRoot === undefined || httpBaseUrl === null || !isDemoReady(entry.status)) return;
-    const key = `${scopedThreadKey(threadRef)}:${entry.slot}`;
-    const previous = openedDemoTabs.get(key);
-    const sessions = readThreadPreviewState(threadRef).sessions;
+    const hostRef = rightPanelHostRef(threadRef);
+    const previous = demoTabForSlot(threadRef, entry.slot);
+    const sessions = readThreadPreviewState(hostRef).sessions;
     if (previous && sessions[previous.tabId]) {
-      if (previous.version === entry.status.version) {
-        useRightPanelStore.getState().openBrowser(threadRef, previous.tabId);
+      if (previous.workspaceRoot === workspaceRoot && previous.version === entry.status.version) {
+        useRightPanelStore.getState().openBrowser(hostRef, previous.tabId);
         return;
       }
       await closePreview({
-        environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, tabId: previous.tabId },
+        environmentId: hostRef.environmentId,
+        input: { threadId: hostRef.threadId, tabId: previous.tabId },
       });
     }
+    const opened = { tabId: null as string | null };
     const result = await openFileInPreview({
       threadRef,
       filePath: `${workspaceRoot}/${demoPagePath(threadRef.threadId, entry.slot)}`,
       workspaceRoot,
       httpBaseUrl,
       createAssetUrl,
-      openPreview,
+      openPreview: async (input) => {
+        const reply = await openPreview(input);
+        if (reply._tag === "Success") opened.tabId = reply.value.tabId;
+        return reply;
+      },
     });
-    const tabId = readThreadPreviewState(threadRef).activeTabId;
-    if (result._tag === "Success" && tabId) {
-      openedDemoTabs.set(key, { tabId, version: entry.status.version });
+    if (result._tag === "Success" && opened.tabId !== null) {
+      rememberDemoTab(threadRef, hostRef, entry.slot, {
+        tabId: opened.tabId,
+        version: entry.status.version,
+        workspaceRoot,
+      });
     }
   };
 
@@ -345,31 +270,32 @@ export function DemoPanel(props: {
     void openDemo(entry);
   };
 
-  if (workspaceRoot === undefined || statuses === null) return null;
-  if (statuses.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <LayoutGrid />
-          </EmptyMedia>
-          <EmptyTitle>{gt`No demos yet`}</EmptyTitle>
-          <EmptyDescription>{gt`Demos show here as agents hand them in.`}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-2" onKeyDown={onKeyDown}>
-      {statuses.map((entry) => (
-        <DemoCard
-          key={entry.slot}
-          entry={entry}
-          threadRef={threadRef}
-          workspaceRoot={workspaceRoot}
-          onOpen={(demo) => void openDemo(demo)}
-        />
-      ))}
+    <div ref={surface} className="flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
+      {workspaceRoot === undefined || statuses === null ? null : statuses.length === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <LayoutGrid />
+            </EmptyMedia>
+            <EmptyTitle>{gt`No demos yet`}</EmptyTitle>
+            <EmptyDescription>{gt`Demos show here as agents hand them in.`}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="flex h-full min-h-0 flex-col gap-2 p-2">
+          {statuses.map((entry) => (
+            <DemoCard
+              key={`${threadRef.environmentId}:${threadRef.threadId}:${workspaceRoot}:${entry.slot}`}
+              entry={entry}
+              threadRef={threadRef}
+              workspaceRoot={workspaceRoot}
+              visible={visible}
+              onOpen={(demo) => void openDemo(demo)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

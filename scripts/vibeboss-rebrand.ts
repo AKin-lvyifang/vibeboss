@@ -2,17 +2,22 @@
 // VibeBoss: rewrites upstream "T3 Code" / "T3 <thing>" wording; idempotent, re-run after upstream merges.
 // UI copy is opt-in: changing a GT message also requires migrating its hash in every locale.
 // `--check` changes nothing and fails when any file still needs a rename (the commit hook runs it);
-// `--artifact <app.zip>` also fails when the packaged app's Info.plist (macOS permission prompts) says T3.
-import * as NodeChildProcess from "node:child_process";
+// `--artifact` checks a built web directory, Electron ASAR, unpacked app, or macOS ZIP.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+
+import { copyFile, excludedCopyPath, oldProductCopy } from "./vibeboss/brandCopy.ts";
 
 const { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = NodeFS;
 const { join } = NodePath;
 
-const check = process.argv.includes("--check");
 const artifactIndex = process.argv.indexOf("--artifact");
 const artifact = artifactIndex === -1 ? undefined : process.argv[artifactIndex + 1];
+const check = process.argv.includes("--check") || artifactIndex !== -1;
+if (artifactIndex !== -1 && (!artifact || artifact.startsWith("--"))) {
+  console.error("vibeboss-rebrand: --artifact requires a path");
+  process.exit(1);
+}
 
 const roots = [
   "apps/server/src",
@@ -25,8 +30,6 @@ const roots = [
 // string literals are renamed, so comments about upstream and paths in tests stay as they are.
 // The boot error page renders before i18n loads, so its literals are the copy users see.
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
-// The picker and its translated legal notice name the upstream company in its own terms.
-const desktopFrontendPage = "apps/desktop/src/window/DesktopFrontendPages.ts";
 const mobileBrandTitle = "apps/mobile/src/components/CompactBrandTitle.tsx";
 const mobileCopyFiles = [
   "apps/mobile-nitro/Modules/T3UIKit/ios/ImageViewer.swift",
@@ -74,6 +77,7 @@ const docFiles = [
   "docs/README.md",
   "apps/mobile/README.md",
   "docs/user/workflows.md",
+  "docs/user/t3-connect-troubleshooting.md",
   ".github/pull_request_template.md",
   ".github/ISSUE_TEMPLATE/bug_report.yml",
   ".github/ISSUE_TEMPLATE/config.yml",
@@ -145,11 +149,7 @@ const walk = (dir: string) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path);
     else if (extensions.test(name)) {
-      if (path === desktopFrontendPage || dir === "apps/desktop/src/i18n/translations") {
-        apply(path, (text) => text.split("T3 Tools").map(rename).join("T3 Tools"));
-      } else {
-        apply(path, rename);
-      }
+      apply(path, rename);
     }
   }
 };
@@ -187,20 +187,53 @@ if (check && pending.length > 0) {
   );
   failed = true;
 }
+if (check) {
+  const missed: string[] = [];
+  const inspect = (file: string) => {
+    if (excludedCopyPath.test(file) || !existsSync(file)) return;
+    const info = NodeFS.lstatSync(file);
+    if (info.isDirectory()) {
+      for (const name of readdirSync(file)) inspect(join(file, name));
+    } else if (
+      info.isFile() &&
+      (copyFile.test(file) || (file.endsWith(".md") && file.startsWith(join("docs", "user")))) &&
+      oldProductCopy(file, readFileSync(file, "utf8"))
+    ) {
+      missed.push(file);
+    }
+  };
+  [
+    "apps/web/index.html",
+    "apps/web/epub-preview.html",
+    "apps/web/vite.config.ts",
+    "apps/web/vite",
+    "apps/web/public",
+    "apps/web/src",
+    "apps/desktop/resources",
+    "apps/desktop/gnome-extension",
+    "apps/desktop/src",
+    "apps/server/src",
+    "docs/user",
+    ...roots.filter((root) => root.startsWith("packages")),
+    "scripts/build-desktop-artifact.ts",
+  ].forEach(inspect);
+  if (missed.length > 0) {
+    console.error(
+      `vibeboss-rebrand: review the visible brand and regenerate changed messages:\n${missed.join("\n")}`,
+    );
+    failed = true;
+  }
+}
 if (artifact !== undefined) {
-  const plist = NodeChildProcess.execFileSync(
-    "unzip",
-    ["-p", artifact, "*.app/Contents/Info.plist"],
-    {
-      encoding: "utf8",
-    },
-  );
-  const lines = plist.split("\n").filter((line) => /T3 Code/.test(line));
-  if (lines.length > 0) {
-    console.error(`vibeboss-rebrand: the packaged Info.plist says T3 Code:\n${lines.join("\n")}`);
+  const { verifyBrandArtifact } = await import("./vibeboss/brandArtifact.ts");
+  const { matches, files } = await verifyBrandArtifact(artifact);
+  if (matches.length > 0) {
+    console.error(
+      `vibeboss-rebrand: old branding in ${matches.length} of ${files} packaged resources:\n${matches.slice(0, 30).join("\n")}`,
+    );
     failed = true;
   } else {
-    console.log("vibeboss-rebrand: packaged Info.plist is clean");
+    console.log(`vibeboss-rebrand: checked ${files} packaged resources`);
   }
 }
 if (failed) process.exit(1);

@@ -8,6 +8,7 @@ import { createSidebarShiftGuard } from "../Sidebar.shiftGuard";
 type ListMotion = ReturnType<typeof createSidebarListMotion>;
 type ShiftGuard = ReturnType<typeof createSidebarShiftGuard>;
 
+const SHELF_VIEWPORT = '[data-slot="scroll-area-viewport"], [data-vibeboss-split-viewport]';
 const HEADER_TOP = ["top-0", "top-8", "top-16"] as const;
 const HEADER_BOTTOM = ["bottom-0", "bottom-8", "bottom-16"] as const;
 
@@ -57,7 +58,7 @@ export function SidebarShelfDock(props: {
   // Pinning only reacts to size, so the dock and the list viewport are observed, never polled.
   const attachDock = (node: HTMLLIElement) => {
     dockRef.current = node;
-    const viewport = node.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    const viewport = node.closest<HTMLElement>(SHELF_VIEWPORT);
     const sync = () => syncShelfDockScrollMargins(node);
     const stopDock = observeResize(node, sync);
     const stopViewport = viewport ? observeResize(viewport, sync) : undefined;
@@ -92,9 +93,9 @@ const SHELF_HEADER_SELECTOR = '[data-testid^="sidebar-"][data-testid$="-header"]
  * Keeps revealed rows (keyboard focus, the open thread) clear of what covers them: rows above the
  * dock stop above it, and rows inside it stop clear of the headers pinned above and below them.
  */
-function syncShelfDockScrollMargins(dock: HTMLElement) {
+export function syncShelfDockScrollMargins(dock: HTMLElement) {
   const pinned = getComputedStyle(dock).position === "sticky";
-  const viewport = dock.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  const viewport = dock.closest<HTMLElement>(SHELF_VIEWPORT);
   const reserved = pinned ? dock.offsetHeight : 0;
   const previous = viewport?.style.getPropertyValue(SHELF_DOCK_HEIGHT_PROPERTY) ?? "";
   viewport?.style.setProperty(SHELF_DOCK_HEIGHT_PROPERTY, `${reserved}px`);

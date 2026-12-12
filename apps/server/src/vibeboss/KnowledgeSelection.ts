@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import { readFolder } from "./Knowledge.ts";
+import { directoryStamp } from "./knowledge/Inventory.ts";
 import { addedLibraries, cloudNote, pluginInstructions } from "./KnowledgeCloud.ts";
 import { DEFAULT_CATEGORIES, INDEX_FILE } from "./KnowledgeNaming.ts";
 
@@ -72,20 +73,33 @@ function resolve(store: Store, input: VibeBossKnowledgeSelectionInput) {
   };
 }
 
-/** The default categories plus every top-level folder the user or the organizer has made. */
+const categoryCache = new WeakMap<
+  FileSystem.FileSystem,
+  {
+    readonly folder: string;
+    readonly stamp: string;
+    readonly categories: ReadonlyArray<string>;
+  }
+>();
+
 const listCategories = Effect.fn("VibeBossKnowledgeSelection.listCategories")(function* (
   folder: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
-  const folders: Array<string> = [];
-  for (const name of names.toSorted((left, right) => left.localeCompare(right))) {
-    if (name.startsWith(".")) continue;
-    const info = yield* fs.stat(path.join(folder, name)).pipe(Effect.option);
-    if (Option.isSome(info) && info.value.type === "Directory") folders.push(name);
-  }
-  return [...new Set([...DEFAULT_CATEGORIES, ...folders])];
+  const info = yield* fs.stat(folder).pipe(Effect.option);
+  if (Option.isNone(info)) return DEFAULT_CATEGORIES;
+  const stamp = directoryStamp(info.value);
+  const cached = categoryCache.get(fs);
+  if (cached?.folder === folder && cached.stamp === stamp) return cached.categories;
+  const entries = yield* fs.readDirectoryEntries(folder).pipe(Effect.option);
+  if (Option.isNone(entries)) return DEFAULT_CATEGORIES;
+  const folders = entries.value
+    .filter((entry) => entry.type === "Directory" && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort((left, right) => left.localeCompare(right));
+  const categories = [...new Set([...DEFAULT_CATEGORIES, ...folders])];
+  categoryCache.set(fs, { folder, stamp, categories });
+  return categories;
 });
 
 const buildState = Effect.fn("VibeBossKnowledgeSelection.buildState")(function* (
@@ -98,7 +112,10 @@ const buildState = Effect.fn("VibeBossKnowledgeSelection.buildState")(function* 
     available: folder !== null,
     selection,
     isProjectDefault: sameSelection(selection, projectDefault),
-    categories: folder === null ? [] : yield* listCategories(folder),
+    categories:
+      folder === null || (!selection.enabled && input.includeCategories === false)
+        ? []
+        : yield* listCategories(folder),
     cloudLibraries: yield* addedLibraries(),
   };
   return state;
@@ -157,7 +174,7 @@ export function knowledgeNote(
     `用户为这个会话加载了知识库，位置：${folder}`,
     "需要查资料、找文件或引用已有材料时，用 knowledge_search 工具搜（它能读到 PPT、Word、Excel 的正文，并给出在第几页或哪一节），片段不够再用 knowledge_read 读全文。和当前问题无关时不用搜。",
     "回答里用到知识库内容时，在那句话后面标出来源，照工具返回的 cite 写，例如（本地 · 文件名 · 第 3 页）。",
-    "搜不到结果就是知识库里没有：直接告诉用户“知识库里没有这方面的资料”，不要凭印象补全，也不要把沾边的内容当答案。",
+    "没有匹配片段时，说明本次未查到。如果文件仍待索引、读取失败或扫描未完成，说明范围并可继续查，不能判断库里没有。用户给了文件的相对路径时，直接用 knowledge_read 核验。不要凭印象补全。",
     `没有这两个工具时，改读索引 ${indexPath}，再按路径打开原文件。`,
     categories === null ? "" : `这次只用这些分类里的资料：${categories.join("、")}。`,
     "同一主题有多个版本时，用户没点名就用最新的一版，并说明用的是哪一版。",

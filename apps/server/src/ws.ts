@@ -164,6 +164,7 @@ import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
+import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as VibeBossKnowledge from "./vibeboss/Knowledge.ts";
 import * as VibeBossKnowledgeCloud from "./vibeboss/KnowledgeCloud.ts";
 import * as VibeBossKnowledgeSearch from "./vibeboss/KnowledgeSearch.ts";
@@ -2085,6 +2086,7 @@ export const layerWsRpc = (
       const analytics = yield* AnalyticsService.AnalyticsService;
       const originProps = clientAnalyticsProps;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
+        if (analytics.enabled === false) return Effect.void;
         const usage = commandFeatureUsage(command);
         return Effect.all(
           [
@@ -3175,7 +3177,7 @@ export const layerWsRpc = (
                 .pipe(
                   // A resumed launch is a retry of one already counted.
                   Effect.tap((result) =>
-                    result.resumed
+                    result.resumed || analytics.enabled === false
                       ? Effect.void
                       : analytics
                           .record("client.thread.started", {
@@ -3826,12 +3828,19 @@ export const layerWsRpc = (
               ),
             ),
           ),
-        [WS_METHODS.vibebossKnowledgeGetState]: () =>
-          withVibeBossServices(VibeBossKnowledge.getState()),
+        [WS_METHODS.vibebossDemoSubscribe]: (input) =>
+          VibeBossDemoStatus.subscribe(input).pipe(
+            Stream.provideService(WorkspaceFileSystem.WorkspaceFileSystem, workspaceFileSystem),
+            Stream.provideService(Path.Path, vibeBossPath),
+          ),
+        [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
+          withVibeBossServices(VibeBossKnowledge.getState(input.paged, input.fresh)),
+        [WS_METHODS.vibebossKnowledgeListDocuments]: (input) =>
+          withVibeBossServices(VibeBossKnowledge.listDocuments(input)),
         [WS_METHODS.vibebossKnowledgeSaveConfig]: (input) =>
-          withVibeBossServices(VibeBossKnowledge.saveConfig(input.config)),
+          withVibeBossServices(VibeBossKnowledge.saveConfig(input.config, input.paged)),
         [WS_METHODS.vibebossKnowledgeUndo]: (input) =>
-          withVibeBossServices(VibeBossKnowledge.undo(input.logId)),
+          withVibeBossServices(VibeBossKnowledge.undo(input.logId, input.paged)),
         [WS_METHODS.vibebossKnowledgeGetSelection]: (input) =>
           withVibeBossServices(VibeBossKnowledgeSelection.getSelection(input)),
         [WS_METHODS.vibebossKnowledgeSetSelection]: (input) =>
@@ -3927,6 +3936,7 @@ export const layerWsRpc = (
                     VibeBossKnowledgeText.extractExcerpt(file, extension).pipe(
                       Effect.provideService(FileSystem.FileSystem, vibeBossFileSystem),
                     ),
+                  input.paged,
                 ),
               ),
               // Newly filed documents are searchable before the next question asks for them.
@@ -5251,7 +5261,8 @@ export const layer = Layer.unwrap(
           ];
         }
         const clientAnalyticsProps = readClientAnalyticsProps(request);
-        yield* analytics.recordOwners(readClientOwners(request), "client");
+        if (analytics.enabled !== false)
+          yield* analytics.recordOwners(readClientOwners(request), "client");
         const reportProfiles = yield* serverBrowser.profileReporter;
         const ackWindow = parseSocketAckWindow(
           url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),

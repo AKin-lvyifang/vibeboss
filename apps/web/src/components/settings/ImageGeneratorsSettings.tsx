@@ -19,13 +19,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import {
-  CircleCheckIcon,
-  ImageIcon,
-  MoreVertical,
-  PlusIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { CircleCheckIcon, ImageIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -40,29 +34,25 @@ import {
 } from "../../vibebossImageGenerators";
 import { GeneratedImageButton } from "../chat/VibeBossImageGeneration";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { MenuItem } from "../ui/menu";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
-import { Switch } from "../ui/switch";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+
+import {
+  VibeBossGeneratorAddButton,
+  VibeBossGeneratorRemoval,
+  VibeBossGeneratorRow,
+} from "./VibeBossGeneratorManagement";
 
 const decodeImageGenerator = Schema.decodeUnknownOption(ImageGeneratorConfig);
 
@@ -160,12 +150,7 @@ export function ImageGeneratorsSettings({
       <SettingsSection
         {...setting("image-generators")}
         headerAction={
-          !readOnly ? (
-            <Button size="xs" variant="outline" onClick={() => setEditing("new")}>
-              <PlusIcon className="size-3" aria-hidden />
-              <T>Add generator</T>
-            </Button>
-          ) : null
+          readOnly ? null : <VibeBossGeneratorAddButton onClick={() => setEditing("new")} />
         }
       >
         {generators.length === 0 ? (
@@ -191,26 +176,21 @@ export function ImageGeneratorsSettings({
                   ? null
                   : gt`The connection is incomplete. Edit it to fix it.`;
           return (
-            <SettingsRow
+            <VibeBossGeneratorRow
               key={id}
-              title={
-                <span className="inline-flex items-center gap-2.5">
-                  <ProviderInstanceIcon
-                    driverKind={kindIcon(config.kind)}
-                    displayName={name}
-                    badgeContent="none"
-                  />
-                  {name}
-                  {id === defaultId ? (
-                    <Badge variant="info" size="sm">
-                      <T context="the image generator agents use">Default</T>
-                    </Badge>
-                  ) : null}
-                </span>
+              name={name}
+              driverKind={kindIcon(config.kind)}
+              readOnly={readOnly}
+              enabled={config.enabled}
+              badge={
+                id === defaultId ? (
+                  <Badge variant="info" size="sm">
+                    <T context="the image generator agents use">Default</T>
+                  </Badge>
+                ) : null
               }
               description={
-                // Indented past the icon so it lines up with the name.
-                <span className="block ps-7.5">
+                <>
                   {test?.status === "running" ? (
                     <span role="status" className="inline-flex items-center gap-1.5">
                       <Spinner tone="muted" />
@@ -236,63 +216,37 @@ export function ImageGeneratorsSettings({
                       {config.model} · {source}
                     </span>
                   )}
-                </span>
+                </>
               }
-              control={
-                readOnly ? null : (
-                  <div className="flex items-center gap-2">
-                    {test?.status === "ok" ? (
-                      <GeneratedImageButton
-                        environmentId={environmentId}
-                        image={test.result}
-                        className="h-9 w-16 rounded-md border object-cover"
-                      />
-                    ) : null}
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button
-                            size="icon-sm"
-                            variant="ghost-muted"
-                            aria-label={gt`More actions for ${{ name }}`}
-                          />
-                        }
-                      >
-                        <MoreVertical />
-                      </MenuTrigger>
-                      <MenuPopup align="end">
-                        <MenuItem
-                          disabled={test?.status === "running"}
-                          onClick={() => void runTest(id)}
-                        >
-                          <T>Try one</T>
-                        </MenuItem>
-                        {id !== defaultId ? (
-                          <MenuItem
-                            disabled={!config.enabled}
-                            onClick={() => updateSettings({ defaultImageGenerator: id })}
-                          >
-                            <T>Set as default</T>
-                          </MenuItem>
-                        ) : null}
-                        <MenuItem onClick={() => setEditing({ id, config })}>
-                          <T>Edit</T>
-                        </MenuItem>
-                        <MenuSeparator />
-                        <MenuItem variant="destructive" onClick={() => setRemoving(id)}>
-                          <T>Remove</T>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                    <Switch
-                      checked={config.enabled}
-                      onCheckedChange={(enabled) =>
-                        updateSettings({ imageGenerators: { [id]: { ...config, enabled } } })
-                      }
-                      aria-label={gt`Enable ${{ name }}`}
-                    />
-                  </div>
-                )
+              leadingControl={
+                test?.status === "ok" ? (
+                  <GeneratedImageButton
+                    environmentId={environmentId}
+                    image={test.result}
+                    className="h-9 w-16 rounded-md border object-cover"
+                  />
+                ) : null
+              }
+              beforeEdit={
+                <>
+                  <MenuItem disabled={test?.status === "running"} onClick={() => void runTest(id)}>
+                    <T>Try one</T>
+                  </MenuItem>
+                  {id !== defaultId ? (
+                    <MenuItem
+                      disabled={!config.enabled}
+                      onClick={() => updateSettings({ defaultImageGenerator: id })}
+                    >
+                      <T>Set as default</T>
+                    </MenuItem>
+                  ) : null}
+                </>
+              }
+              separateRemove
+              onEdit={() => setEditing({ id, config })}
+              onRemove={() => setRemoving(id)}
+              onEnabledChange={(enabled) =>
+                updateSettings({ imageGenerators: { [id]: { ...config, enabled } } })
               }
             />
           );
@@ -310,45 +264,22 @@ export function ImageGeneratorsSettings({
           }}
         />
       ) : null}
-      <AlertDialog
-        open={removingConfig !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null);
+      <VibeBossGeneratorRemoval
+        name={removingConfig ? imageGeneratorDisplayName(removingConfig) : null}
+        onClose={() => setRemoving(null)}
+        onRemove={() => {
+          if (removing !== null) {
+            clearTest(removing);
+            updateSettings({ imageGenerators: { [removing]: null } });
+          }
+          setRemoving(null);
         }}
       >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <T>
-                Remove <Var>{removingConfig ? imageGeneratorDisplayName(removingConfig) : ""}</Var>?
-              </T>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <T>
-                Agents stop using it. If it stored its own API key on <Var>{environmentLabel}</Var>,
-                that key is deleted too. Images it already made stay in their threads.
-              </T>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (removing !== null) {
-                  clearTest(removing);
-                  updateSettings({ imageGenerators: { [removing]: null } });
-                }
-                setRemoving(null);
-              }}
-            >
-              <T>Remove</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+        <T>
+          Agents stop using it. If it stored its own API key on <Var>{environmentLabel}</Var>, that
+          key is deleted too. Images it already made stay in their threads.
+        </T>
+      </VibeBossGeneratorRemoval>
     </>
   );
 }

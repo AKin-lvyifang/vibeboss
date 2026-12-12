@@ -96,18 +96,6 @@ export interface SplitCounts {
 
 export const NO_SPLIT_COUNTS: SplitCounts = { attention: 0, unread: 0, running: 0 };
 
-export function countSplitCategories(categories: Iterable<SplitCategory | null>): SplitCounts {
-  let attentionCount = 0;
-  let unread = 0;
-  let running = 0;
-  for (const category of categories) {
-    if (category === "attention") attentionCount += 1;
-    else if (category === "unread") unread += 1;
-    else if (category === "running") running += 1;
-  }
-  return { attention: attentionCount, unread, running };
-}
-
 /** Read threads older than this drop out of the All tab; null keeps every one. */
 export function splitRangeCutoffMs(range: SplitTimeRange, nowMs: number): number | null {
   if (range === "all") return null;
@@ -118,10 +106,19 @@ export function splitRangeCutoffMs(range: SplitTimeRange, nowMs: number): number
   return startOfToday.getTime();
 }
 
-function activityMs(thread: EnvironmentThreadShell): number {
+const activityByThread = new WeakMap<
+  EnvironmentThreadShell,
+  { readonly timestamp: string | null; readonly ms: number }
+>();
+
+export function splitThreadActivity(thread: EnvironmentThreadShell) {
+  // Shell snapshots are immutable. Tabs, cutoffs and the attention queue share this timestamp.
+  const cached = activityByThread.get(thread);
+  if (cached !== undefined) return cached;
   const timestamp = resolveThreadActivityTimestamp(thread);
-  const parsed = timestamp === null ? Number.NaN : Date.parse(timestamp);
-  return Number.isNaN(parsed) ? 0 : parsed;
+  const activity = { timestamp, ms: timestamp === null ? 0 : Date.parse(timestamp) };
+  activityByThread.set(thread, activity);
+  return activity;
 }
 
 const BUCKET: Record<SplitCategory | "read", number> = {
@@ -194,69 +191,108 @@ export function splitStateOnlyDrop(
  * Thread groups move as one block so their rows stay together.
  */
 export function arrangeSplitThreads(input: ArrangeSplitThreadsInput): ArrangedSplitThreads {
-  const { placeOf, categoryOf } = input;
-  const keyOf = splitThreadKey;
-  const held = (thread: EnvironmentThreadShell) => {
-    const place = placeOf(keyOf(thread));
-    return place !== null && place !== "running" && place !== categoryOf(keyOf(thread));
-  };
-  const listed = [...input.pinned, ...input.active, ...input.working];
-  const counts = countSplitCategories(listed.map((thread) => categoryOf(keyOf(thread))));
+  const counts = { attention: 0, unread: 0, running: 0 };
+  const candidates: Array<{
+    thread: EnvironmentThreadShell;
+    key: string;
+    place: SplitCategory | null;
+    category: SplitCategory | null;
+  }> = [];
+  const matches: EnvironmentThreadShell[] = [];
+  const heldWorking = new Set<string>();
+  let readShown = 0;
 
+  for (const [section, threads] of [
+    ["pinned", input.pinned],
+    ["active", input.active],
+    ["working", input.working],
+  ] as const) {
+    for (const thread of threads) {
+      const key = splitThreadKey(thread);
+      const category = input.categoryOf(key);
+      const place = input.placeOf(key);
+      if (category !== null) counts[category] += 1;
+      if (place === input.tab) matches.push(thread);
+      if (section === "pinned") {
+        if (category === null) readShown += 1;
+      } else if (section === "active") {
+        candidates.push({ thread, key, place, category });
+      } else if (place !== null && place !== "running" && place !== category) {
+        candidates.push({ thread, key, place, category });
+        heldWorking.add(key);
+      }
+    }
+  }
+
+  const buckets: [EnvironmentThreadShell[], EnvironmentThreadShell[], EnvironmentThreadShell[]] = [
+    [],
+    [],
+    [],
+  ];
+  let olderCount = 0;
+  for (let start = 0; start < candidates.length;) {
+    const first = candidates[start]!;
+    const groupId = first.thread.group?.id;
+    let end = start + 1;
+    if (groupId !== undefined) {
+      while (candidates[end]?.thread.group?.id === groupId) end += 1;
+    }
+    if (
+      end === start + 1 &&
+      input.cutoffMs !== null &&
+      first.place === null &&
+      first.key !== input.routeThreadKey &&
+      splitThreadActivity(first.thread).ms < input.cutoffMs
+    ) {
+      olderCount += 1;
+    } else {
+      let bucket = BUCKET[first.place ?? "read"];
+      for (let index = start; index < end; index += 1) {
+        const entry = candidates[index]!;
+        if (entry.category === null) readShown += 1;
+        if (input.tab === "all") bucket = Math.min(bucket, BUCKET[entry.place ?? "read"]);
+      }
+      if (input.tab === "all") {
+        const target = buckets[bucket]!;
+        for (let index = start; index < end; index += 1) target.push(candidates[index]!.thread);
+      }
+    }
+    start = end;
+  }
+
+  const tabCounts = {
+    all: counts.attention + counts.unread + counts.running + readShown,
+    ...counts,
+  };
   if (input.tab !== "all") {
-    const all = arrangeSplitThreads({ ...input, tab: "all" }).tabCounts.all;
-    const matches = listed.filter((thread) => placeOf(keyOf(thread)) === input.tab);
-    const ordered =
-      input.tab === "attention"
-        ? matches.toSorted((a, b) => activityMs(a) - activityMs(b))
-        : matches;
     return {
       pinned: [],
-      active: ordered,
+      active:
+        input.tab === "attention"
+          ? matches
+              .map((thread) => ({ thread, at: splitThreadActivity(thread).ms }))
+              .sort((a, b) => a.at - b.at)
+              .map(({ thread }) => thread)
+          : matches,
       working: [],
       visibleWorking: [],
       olderCount: 0,
-      tabCounts: { all, ...counts },
+      tabCounts,
     };
   }
 
-  // A thread the user just handled stays where it was until the view changes.
-  const heldWorking = input.working.filter(held);
-  const units: EnvironmentThreadShell[][] = [];
-  for (const thread of [...input.active, ...heldWorking]) {
-    const last = units.at(-1);
-    const groupId = thread.group?.id;
-    if (groupId !== undefined && last?.[0]?.group?.id === groupId) last.push(thread);
-    else units.push([thread]);
-  }
-  const bucketOf = (unit: readonly EnvironmentThreadShell[]) =>
-    Math.min(...unit.map((thread) => BUCKET[placeOf(keyOf(thread)) ?? "read"]));
-  let olderCount = 0;
-  const shown = units
-    .map((unit, index) => ({ unit, index, bucket: bucketOf(unit) }))
-    .toSorted((a, b) => a.bucket - b.bucket || a.index - b.index)
-    .filter(({ unit }) => {
-      if (input.cutoffMs === null || unit.length > 1) return true;
-      const thread = unit[0]!;
-      const key = keyOf(thread);
-      if (placeOf(key) !== null || key === input.routeThreadKey) return true;
-      if (activityMs(thread) >= input.cutoffMs) return true;
-      olderCount += 1;
-      return false;
-    })
-    .flatMap(({ unit }) => unit);
-  const readShown = [...input.pinned, ...shown].filter(
-    (thread) => categoryOf(keyOf(thread)) === null,
-  ).length;
   return {
     pinned: input.pinned,
-    active: shown,
-    working: input.working.filter((thread) => !held(thread)),
-    visibleWorking: input.visibleWorking.filter((thread) => !held(thread)),
+    active: buckets.flat(),
+    working:
+      heldWorking.size > 0
+        ? input.working.filter((thread) => !heldWorking.has(splitThreadKey(thread)))
+        : input.working,
+    visibleWorking:
+      heldWorking.size > 0
+        ? input.visibleWorking.filter((thread) => !heldWorking.has(splitThreadKey(thread)))
+        : input.visibleWorking,
     olderCount,
-    tabCounts: {
-      all: counts.attention + counts.unread + counts.running + readShown,
-      ...counts,
-    },
+    tabCounts,
   };
 }

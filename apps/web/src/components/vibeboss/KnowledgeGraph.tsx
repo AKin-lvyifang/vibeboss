@@ -1,387 +1,290 @@
-// VibeBoss: the knowledge base as a graph that grows outward one node at a time: the folder, its
-// categories, their groups, and the files, with versions of one topic hanging off that topic.
-import type { VibeBossKnowledgeDoc } from "@t3tools/contracts";
-import { useGT } from "gt-react";
-import { useEffect, useRef } from "react";
+import {
+  VIBE_BOSS_KNOWLEDGE_PAGE_SIZE,
+  type EnvironmentId,
+  type VibeBossKnowledgeDoc,
+  type VibeBossKnowledgeListInput,
+  type VibeBossKnowledgeState,
+} from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import { ArrowLeftIcon, FileTextIcon, FolderIcon, LibraryIcon } from "lucide-react";
+import { motion } from "motion/react";
+import { useState } from "react";
 
 import { observeResize } from "../../lib/observeResize";
+
+import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { KnowledgePager, KnowledgePageStatus } from "./knowledge/KnowledgePageItems";
+import { useKnowledgeDocuments, useKnowledgeOffset } from "./knowledge/useKnowledgeDocuments";
 import { VibeBossSubPage } from "./VibeBossShared";
 
-const MAX_NODES = 600;
-const GROW_EVERY_MS = 45;
-const GOLDEN_ANGLE = 2.399963;
-const LABEL_FONT = "12px system-ui, sans-serif";
-/** Root, category, group, topic, file. */
-const RADIUS = [7, 5.5, 4.5, 3.5, 2.5] as const;
-const REST = [0, 110, 70, 46, 34] as const;
+const MAX_COLUMNS = 4;
+const MIN_COLUMN_WIDTH = 212;
 
-interface GraphNode {
+type Scope =
+  | { readonly view: "categories" }
+  | { readonly view: "groups"; readonly category: string }
+  | { readonly view: "documents"; readonly category: string | null; readonly group?: string };
+
+interface GraphItem {
+  readonly id: string;
   readonly label: string;
-  readonly level: 0 | 1 | 2 | 3 | 4;
-  readonly parent: number;
-  readonly doc: VibeBossKnowledgeDoc | null;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  /** When the node appeared, for its fade-in; 0 while it is still hidden. */
-  born: number;
+  readonly count?: number;
+  readonly doc?: VibeBossKnowledgeDoc;
+  readonly scope?: Scope;
 }
 
-/** Parents always come before their children, so the graph can appear in array order. */
-function buildNodes(
-  docs: ReadonlyArray<VibeBossKnowledgeDoc>,
-  rootLabel: string,
-  unorganizedLabel: string,
-): Array<GraphNode> {
-  const nodes: Array<GraphNode> = [];
-  const add = (
-    label: string,
-    level: GraphNode["level"],
-    parent: number,
-    doc: VibeBossKnowledgeDoc | null = null,
-  ) => nodes.push({ label, level, parent, doc, x: 0, y: 0, vx: 0, vy: 0, born: 0 }) - 1;
-  const root = add(rootLabel, 0, -1);
-  const categories = new Map<string, number>();
-  const groups = new Map<string, number>();
-  const topics = new Map<string, number>();
-  const versionCount = new Map<string, number>();
-  for (const doc of docs) {
-    const key = `${doc.category}\0${doc.group}\0${doc.topic}`;
-    if (doc.organized) versionCount.set(key, (versionCount.get(key) ?? 0) + 1);
-  }
-  // Too many files to draw: stop at topics and let the list show the files.
-  const withFiles = docs.length + 40 <= MAX_NODES;
-  const leaves: Array<() => void> = [];
-  for (const doc of docs) {
-    const categoryLabel = doc.organized ? doc.category : unorganizedLabel;
-    let category = categories.get(categoryLabel);
-    if (category === undefined) {
-      category = add(categoryLabel, 1, root);
-      categories.set(categoryLabel, category);
-    }
-    let parent = category;
-    if (doc.organized && doc.group !== "") {
-      const groupKey = `${doc.category}\0${doc.group}`;
-      let group = groups.get(groupKey);
-      if (group === undefined) {
-        group = add(doc.group, 2, category);
-        groups.set(groupKey, group);
-      }
-      parent = group;
-    }
-    const topicKey = `${doc.category}\0${doc.group}\0${doc.topic}`;
-    if (doc.organized && (versionCount.get(topicKey) ?? 0) > 1) {
-      let topic = topics.get(topicKey);
-      if (topic === undefined) {
-        topic = add(doc.topic, 3, parent);
-        topics.set(topicKey, topic);
-      }
-      parent = topic;
-    }
-    if (withFiles) {
-      const owner = parent;
-      leaves.push(() =>
-        add(doc.organized && doc.version !== "" ? doc.version : doc.name, 4, owner, doc),
-      );
-    }
-  }
-  for (const leaf of leaves) leaf();
-  return reorderByLevel(nodes);
-}
+// All branches of the same size share a layout; the browser resolves fonts and cell widths.
+const layouts = new Map<number, ReadonlyArray<{ start: number; end: number }>>();
 
-/** Sorts by depth while keeping every `parent` index pointing at the same node. */
-function reorderByLevel(nodes: ReadonlyArray<GraphNode>): Array<GraphNode> {
-  const order = nodes
-    .map((_, index) => index)
-    .toSorted((a, b) => nodes[a]!.level - nodes[b]!.level);
-  const position = new Map(order.map((from, to) => [from, to]));
-  return order.map((from) => ({
-    ...nodes[from]!,
-    parent: nodes[from]!.parent === -1 ? -1 : position.get(nodes[from]!.parent)!,
+function layoutGraph(count: number, columns: number) {
+  const key = count * MAX_COLUMNS + columns;
+  const saved = layouts.get(key);
+  if (saved) return saved;
+  const layout = Array.from({ length: columns }, (_, column) => ({
+    start: Math.ceil((column * count) / columns),
+    end: Math.ceil(((column + 1) * count) / columns),
   }));
+  layouts.set(key, layout);
+  return layout;
 }
 
-function step(nodes: ReadonlyArray<GraphNode>, visible: number, alpha: number) {
-  for (let i = 0; i < visible; i++) {
-    const a = nodes[i]!;
-    for (let j = 0; j < i; j++) {
-      const b = nodes[j]!;
-      const dx = a.x - b.x || 0.01;
-      const dy = a.y - b.y || 0.01;
-      const distance2 = dx * dx + dy * dy;
-      if (distance2 > 90_000) continue;
-      const force = (900 * alpha) / (distance2 + 60);
-      a.vx += dx * force * 0.05;
-      a.vy += dy * force * 0.05;
-      b.vx -= dx * force * 0.05;
-      b.vy -= dy * force * 0.05;
-    }
-  }
-  for (let i = 1; i < visible; i++) {
-    const node = nodes[i]!;
-    const parent = nodes[node.parent]!;
-    const dx = node.x - parent.x;
-    const dy = node.y - parent.y;
-    const distance = Math.hypot(dx, dy) || 0.01;
-    const pull = ((distance - REST[node.level]) / distance) * 0.08 * alpha;
-    node.vx -= dx * pull;
-    node.vy -= dy * pull;
-    parent.vx += dx * pull * 0.4;
-    parent.vy += dy * pull * 0.4;
-  }
-  for (let i = 0; i < visible; i++) {
-    const node = nodes[i]!;
-    if (i === 0) {
-      node.x = 0;
-      node.y = 0;
-      continue;
-    }
-    node.vx = (node.vx - node.x * 0.002 * alpha) * 0.82;
-    node.vy = (node.vy - node.y * 0.002 * alpha) * 0.82;
-    node.x += node.vx;
-    node.y += node.vy;
-  }
-}
-
-function KnowledgeGraph(props: {
-  readonly docs: ReadonlyArray<VibeBossKnowledgeDoc>;
-  readonly onOpen: (doc: VibeBossKnowledgeDoc) => void;
+function GraphBranch(props: {
+  readonly label: string;
+  readonly items: ReadonlyArray<GraphItem>;
+  readonly onSelect: (item: GraphItem) => void;
 }) {
-  const gt = useGT();
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const onOpenRef = useRef(props.onOpen);
-  const rootLabel = gt`Knowledge`;
-  const unorganizedLabel = gt`Unorganized`;
-  const { docs } = props;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the click handler current for the canvas listeners below
-  useEffect(() => {
-    onOpenRef.current = props.onOpen;
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives a canvas: the layout simulation, its frames and pointer listeners
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return;
-    const nodes = buildNodes(docs, rootLabel, unorganizedLabel);
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const style = getComputedStyle(canvas);
-    const colors = {
-      line: style.getPropertyValue("--border").trim() || "#8884",
-      text: style.getPropertyValue("--foreground").trim() || "#222",
-      muted: style.getPropertyValue("--muted-foreground").trim() || "#888",
-      primary: style.getPropertyValue("--primary").trim() || "#36f",
-    };
-    const labelAll = nodes.length <= 40;
-    context.font = LABEL_FONT;
-    const labels = nodes.map((node) => {
-      const text =
-        [...node.label].length > 18 ? `${[...node.label].slice(0, 17).join("")}…` : node.label;
-      return { text, width: context.measureText(text).width };
+  const [capacity, setCapacity] = useState(1);
+  const columns = Math.min(capacity, Math.ceil(props.items.length / 10));
+  const layout = layoutGraph(props.items.length, columns);
+  const measure = (node: HTMLDivElement) =>
+    observeResize(node, ([entry]) => {
+      if (entry)
+        setCapacity(
+          Math.max(
+            1,
+            Math.min(MAX_COLUMNS, Math.floor(entry.contentRect.width / MIN_COLUMN_WIDTH)),
+          ),
+        );
     });
-    let visible = 0;
-    let alpha = 1;
-    let hovered = -1;
-    let frame = 0;
-    let lastGrow = 0;
-    let view = { scale: 1, x: 0, y: 0 };
-
-    const reveal = (now: number) => {
-      const node = nodes[visible]!;
-      const parent = node.parent === -1 ? null : nodes[node.parent]!;
-      const angle = visible * GOLDEN_ANGLE;
-      node.x = (parent?.x ?? 0) + Math.cos(angle) * 12;
-      node.y = (parent?.y ?? 0) + Math.sin(angle) * 12;
-      node.born = now;
-      visible += 1;
-      alpha = Math.max(alpha, 0.7);
-    };
-
-    const fit = (instant: boolean) => {
-      let minX = -60;
-      let maxX = 60;
-      let minY = -60;
-      let maxY = 60;
-      for (let i = 0; i < visible; i++) {
-        minX = Math.min(minX, nodes[i]!.x);
-        maxX = Math.max(maxX, nodes[i]!.x);
-        minY = Math.min(minY, nodes[i]!.y);
-        maxY = Math.max(maxY, nodes[i]!.y);
-      }
-      const width = canvas.clientWidth;
-      const height = canvas.clientHeight;
-      // Labels sit to the right of their nodes, so that side keeps room for the longest one shown.
-      let widest = 0;
-      for (let i = 0; i < visible; i++) {
-        if (nodes[i]!.level <= 2 || labelAll) widest = Math.max(widest, labels[i]!.width);
-      }
-      const left = 24;
-      const usable = Math.max(120, width - left - Math.min(width * 0.45, widest + 28));
-      const scale = Math.min(1.3, usable / (maxX - minX), (height - 64) / (maxY - minY));
-      const target = {
-        scale,
-        x: left + usable / 2 - ((minX + maxX) / 2) * scale,
-        y: height / 2 - ((minY + maxY) / 2) * scale,
-      };
-      const ease = instant ? 1 : 0.08;
-      view = {
-        scale: view.scale + (target.scale - view.scale) * ease,
-        x: view.x + (target.x - view.x) * ease,
-        y: view.y + (target.y - view.y) * ease,
-      };
-    };
-
-    const draw = (now: number) => {
-      const ratio = window.devicePixelRatio || 1;
-      const width = canvas.clientWidth;
-      const height = canvas.clientHeight;
-      if (canvas.width !== width * ratio || canvas.height !== height * ratio) {
-        canvas.width = width * ratio;
-        canvas.height = height * ratio;
-      }
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
-      const sx = (node: GraphNode) => node.x * view.scale + view.x;
-      const sy = (node: GraphNode) => node.y * view.scale + view.y;
-      const near = (index: number) =>
-        hovered === -1 ||
-        index === hovered ||
-        nodes[index]!.parent === hovered ||
-        nodes[hovered]!.parent === index;
-
-      context.lineWidth = 1;
-      context.strokeStyle = colors.line;
-      for (let i = 1; i < visible; i++) {
-        const node = nodes[i]!;
-        context.globalAlpha = near(i) && near(node.parent) ? 1 : 0.25;
-        context.beginPath();
-        context.moveTo(sx(nodes[node.parent]!), sy(nodes[node.parent]!));
-        context.lineTo(sx(node), sy(node));
-        context.stroke();
-      }
-      context.font = LABEL_FONT;
-      context.textBaseline = "middle";
-      for (let i = 0; i < visible; i++) {
-        const node = nodes[i]!;
-        const grown = still ? 1 : Math.min(1, (now - node.born) / 260);
-        const radius = RADIUS[node.level] * (0.3 + 0.7 * grown);
-        context.globalAlpha = (near(i) ? 1 : 0.2) * grown;
-        context.fillStyle =
-          node.level === 0 || i === hovered
-            ? colors.primary
-            : node.level <= 2
-              ? colors.text
-              : colors.muted;
-        context.beginPath();
-        context.arc(sx(node), sy(node), radius, 0, Math.PI * 2);
-        context.fill();
-        if (node.level <= 2 || labelAll || i === hovered || nodes[i]!.parent === hovered) {
-          context.fillStyle = node.level <= 1 ? colors.text : colors.muted;
-          context.fillText(labels[i]!.text, sx(node) + radius + 5, sy(node));
-        }
-      }
-      context.globalAlpha = 1;
-    };
-
-    const tick = (now: number) => {
-      if (visible < nodes.length && now - lastGrow >= GROW_EVERY_MS) {
-        reveal(now);
-        lastGrow = now;
-      }
-      step(nodes, visible, alpha);
-      alpha *= 0.985;
-      fit(false);
-      draw(now);
-      const growing = visible < nodes.length || now - (nodes[visible - 1]?.born ?? 0) < 300;
-      // Stops once the layout has settled, so an open graph costs nothing while idle.
-      frame = growing || alpha > 0.03 ? requestAnimationFrame(tick) : 0;
-    };
-
-    if (still) {
-      while (visible < nodes.length) reveal(0);
-      for (let i = 0; i < 400; i++) {
-        step(nodes, visible, alpha);
-        alpha *= 0.985;
-      }
-      fit(true);
-      draw(1000);
-    } else {
-      fit(true);
-      frame = requestAnimationFrame(tick);
-    }
-
-    const redraw = () => {
-      if (frame !== 0) return;
-      fit(true);
-      draw(performance.now() + 1000);
-    };
-    const nodeAt = (event: PointerEvent) => {
-      const bounds = canvas.getBoundingClientRect();
-      const x = (event.clientX - bounds.left - view.x) / view.scale;
-      const y = (event.clientY - bounds.top - view.y) / view.scale;
-      let best = -1;
-      let bestDistance = (12 / view.scale) ** 2;
-      for (let i = 0; i < visible; i++) {
-        const distance = (nodes[i]!.x - x) ** 2 + (nodes[i]!.y - y) ** 2;
-        if (distance < bestDistance) {
-          best = i;
-          bestDistance = distance;
-        }
-      }
-      return best;
-    };
-    const onMove = (event: PointerEvent) => {
-      const next = nodeAt(event);
-      if (next === hovered) return;
-      hovered = next;
-      canvas.style.cursor = next !== -1 && nodes[next]!.doc !== null ? "pointer" : "default";
-      redraw();
-    };
-    const onLeave = () => {
-      if (hovered === -1) return;
-      hovered = -1;
-      redraw();
-    };
-    const onClick = (event: PointerEvent) => {
-      const doc = nodes[nodeAt(event)]?.doc;
-      if (doc) onOpenRef.current(doc);
-    };
-    const stopObserving = observeResize(canvas, redraw);
-    canvas.addEventListener("pointermove", onMove);
-    canvas.addEventListener("pointerleave", onLeave);
-    canvas.addEventListener("click", onClick as (event: MouseEvent) => void);
-    return () => {
-      if (frame !== 0) cancelAnimationFrame(frame);
-      stopObserving();
-      canvas.removeEventListener("pointermove", onMove);
-      canvas.removeEventListener("pointerleave", onLeave);
-      canvas.removeEventListener("click", onClick as (event: MouseEvent) => void);
-    };
-  }, [docs, rootLabel, unorganizedLabel]);
-
   return (
-    <canvas
-      ref={canvasRef}
-      role="img"
-      aria-label={gt`Knowledge graph`}
-      className="block min-h-0 w-full flex-1"
-    />
+    <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both px-4 py-6">
+      <div ref={measure} className="mx-auto max-w-6xl">
+        <motion.div
+          initial={{ opacity: 0, y: 5 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.16, ease: "easeOut" }}
+          className="mx-auto"
+          style={{ maxWidth: `${columns * 18}rem` }}
+        >
+          <div className="mx-auto flex h-9 w-fit max-w-full items-center gap-2 rounded-lg border bg-card px-3 text-sm font-medium">
+            <LibraryIcon className="size-4 shrink-0 text-primary" />
+            <Tooltip>
+              <TooltipTrigger render={<span className="truncate" />}>{props.label}</TooltipTrigger>
+              <TooltipPopup>{props.label}</TooltipPopup>
+            </Tooltip>
+          </div>
+          <div aria-hidden className="mx-auto h-4 w-px bg-border" />
+          <div
+            className="grid"
+            style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+          >
+            {layout.map(({ start, end }, column) => (
+              <div key={props.items[start]!.id} className="relative min-w-0 ps-5 pe-1">
+                <div aria-hidden className="absolute inset-x-0 top-0 h-4">
+                  <div className="absolute inset-y-0 start-2 border-s border-border" />
+                  <div
+                    className="absolute inset-x-0 top-0 border-t border-border"
+                    style={{
+                      insetInlineStart: column === 0 ? "0.5rem" : 0,
+                      insetInlineEnd:
+                        column !== columns - 1 ? 0 : columns === 1 ? "50%" : "calc(100% - 0.5rem)",
+                    }}
+                  />
+                </div>
+                <div className="pt-4">
+                  {props.items.slice(start, end).map((item) => (
+                    <div
+                      key={item.id}
+                      className="relative flex min-w-0 items-center py-1 before:absolute before:-start-3 before:top-0 before:bottom-0 before:w-px before:bg-border after:absolute after:-start-3 after:top-1/2 after:h-px after:w-3 after:bg-border last:before:bottom-1/2"
+                    >
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-full justify-start"
+                              onClick={() => props.onSelect(item)}
+                            />
+                          }
+                        >
+                          {item.doc ? <FileTextIcon /> : <FolderIcon />}
+                          <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+                          {item.count !== undefined ? (
+                            <span className="text-muted-foreground tabular-nums">{item.count}</span>
+                          ) : null}
+                        </TooltipTrigger>
+                        <TooltipPopup>{item.doc?.path ?? item.label}</TooltipPopup>
+                      </Tooltip>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      </div>
+    </div>
   );
 }
 
-/** The graph as a second-level page that slides in over the knowledge page. */
+function graphInput(scope: Scope, offset: number): VibeBossKnowledgeListInput | null {
+  if (scope.view === "categories") return null;
+  if (scope.view === "groups") return { view: "groups", category: scope.category, offset };
+  return { category: scope.category, group: scope.group, offset };
+}
+
+function graphItems(
+  scope: Scope,
+  state: VibeBossKnowledgeState,
+  page: ReturnType<typeof useKnowledgeDocuments>["data"],
+  labels: { readonly unorganized: string; readonly noGroup: string },
+): ReadonlyArray<GraphItem> {
+  if (scope.view === "categories") {
+    const unorganized =
+      state.summary?.unorganized ?? state.docs.filter((doc) => !doc.organized).length;
+    const categories =
+      state.summary?.categories ??
+      state.categories.map((name) => ({
+        name,
+        count: state.docs.filter((doc) => doc.organized && doc.category === name).length,
+      }));
+    const items: Array<GraphItem> = categories
+      .filter(({ count }) => count > 0)
+      .map(({ name, count }) => ({
+        id: `category:${name}`,
+        label: name,
+        count,
+        scope: { view: "groups", category: name },
+      }));
+    if (unorganized > 0) {
+      items.push({
+        id: "unorganized",
+        label: labels.unorganized,
+        count: unorganized,
+        scope: { view: "documents", category: null },
+      });
+    }
+    return items;
+  }
+  if (scope.view === "groups") {
+    return (page?.groups ?? []).map(({ name, count }) => ({
+      id: `group:${name}`,
+      label: name || labels.noGroup,
+      count,
+      scope: { view: "documents", category: scope.category, group: name },
+    }));
+  }
+  return (page?.docs ?? []).map((doc) => ({
+    id: doc.path,
+    label: doc.organized && doc.topic && doc.version ? `${doc.topic} · ${doc.version}` : doc.name,
+    doc,
+  }));
+}
+
+function KnowledgeGraph(props: {
+  readonly environmentId: EnvironmentId;
+  readonly state: VibeBossKnowledgeState;
+  readonly onOpen: (doc: VibeBossKnowledgeDoc) => void;
+}) {
+  const gt = useGT();
+  const [scope, setScope] = useState<Scope>({ view: "categories" });
+  const [offset, setOffset] = useKnowledgeOffset(props.state);
+  const page = useKnowledgeDocuments(props.environmentId, props.state, graphInput(scope, offset));
+  const unorganized = gt`Unorganized`;
+  const noGroup = gt`Ungrouped`;
+  const items = graphItems(scope, props.state, page.data, { unorganized, noGroup });
+  const root =
+    scope.view === "categories"
+      ? gt`Knowledge`
+      : scope.view === "documents" && scope.group !== undefined
+        ? scope.group || noGroup
+        : (scope.category ?? unorganized);
+  const total = scope.view === "categories" ? items.length : (page.data?.total ?? 0);
+  const currentOffset =
+    scope.view === "categories"
+      ? Math.min(
+          offset,
+          Math.max(0, Math.ceil(total / VIBE_BOSS_KNOWLEDGE_PAGE_SIZE) - 1) *
+            VIBE_BOSS_KNOWLEDGE_PAGE_SIZE,
+        )
+      : (page.data?.offset ?? 0);
+  const visible =
+    scope.view === "categories"
+      ? items.slice(currentOffset, currentOffset + VIBE_BOSS_KNOWLEDGE_PAGE_SIZE)
+      : items;
+  const status = page.data?.scanStatus ?? props.state.scanStatus;
+  const changeScope = (next: Scope) => {
+    setScope(next);
+    setOffset(0);
+  };
+  const parent: Scope =
+    scope.view === "documents" && scope.category !== null
+      ? { view: "groups", category: scope.category }
+      : { view: "categories" };
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3 px-4 pt-3">
+        {scope.view !== "categories" ? (
+          <Button variant="ghost" size="sm" onClick={() => changeScope(parent)}>
+            <ArrowLeftIcon />
+            {parent.view === "groups" ? parent.category : gt`Knowledge`}
+          </Button>
+        ) : null}
+        <KnowledgePageStatus status={status} pending={page.isPending} error={page.error} />
+        <span className="flex-1" />
+        <KnowledgePager offset={currentOffset} total={total} onChange={setOffset} />
+      </div>
+      {visible.length > 0 ? (
+        <GraphBranch
+          key={JSON.stringify([
+            props.environmentId,
+            props.state.config.folder,
+            scope,
+            currentOffset,
+          ])}
+          label={root}
+          items={visible}
+          onSelect={(item) => {
+            if (item.doc) props.onOpen(item.doc);
+            else if (item.scope) changeScope(item.scope);
+          }}
+        />
+      ) : !page.isPending && !page.error && (status === undefined || status === "complete") ? (
+        <p className="px-4 py-6 text-center text-muted-foreground text-sm">
+          <T>No matching files.</T>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export function KnowledgeGraphPage(props: {
   readonly open: boolean;
-  readonly docs: ReadonlyArray<VibeBossKnowledgeDoc>;
+  readonly environmentId: EnvironmentId;
+  readonly state: VibeBossKnowledgeState;
   readonly onOpen: (doc: VibeBossKnowledgeDoc) => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   return (
     <VibeBossSubPage open={props.open} title={gt`Knowledge graph`} onClose={props.onClose}>
-      <KnowledgeGraph docs={props.docs} onOpen={props.onOpen} />
+      <KnowledgeGraph
+        environmentId={props.environmentId}
+        state={props.state}
+        onOpen={props.onOpen}
+      />
     </VibeBossSubPage>
   );
 }
