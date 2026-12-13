@@ -177,7 +177,7 @@ export const adoptDiscoveredEnvironments = Effect.fn("connection.adoptDiscovered
               )
               .pipe(
                 Effect.catch((error) =>
-                  Effect.logWarning("Could not save a discovered T3 Connect environment.", {
+                  Effect.logWarning("Could not save a discovered Remote Access environment.", {
                     environmentId,
                     error,
                   }),

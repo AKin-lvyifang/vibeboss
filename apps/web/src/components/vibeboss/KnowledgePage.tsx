@@ -17,7 +17,7 @@ import {
   RefreshCwIcon,
   WaypointsIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -47,6 +47,8 @@ import { type CloudPage, KnowledgeCloudPages, KnowledgeCloudTab } from "./Knowle
 import { KnowledgeGraphPage } from "./KnowledgeGraph";
 import { KnowledgeList } from "./KnowledgeList";
 import { KnowledgeOverview } from "./KnowledgeOverview";
+import { KnowledgePager, KnowledgePageStatus } from "./knowledge/KnowledgePageItems";
+import { useKnowledgeDocuments, useKnowledgeOffset } from "./knowledge/useKnowledgeDocuments";
 import { ReviewModelFields } from "./ReviewModelFields";
 import { useKnowledgeConversation } from "./useKnowledgeConversation";
 import { VibeBossPage } from "./VibeBossShared";
@@ -209,16 +211,6 @@ function KnowledgeSetup(props: {
   );
 }
 
-function matches(doc: VibeBossKnowledgeDoc, filter: string, query: string): boolean {
-  if (filter === UNORGANIZED ? doc.organized : filter !== ALL && doc.category !== filter) {
-    return false;
-  }
-  if (query === "") return true;
-  return [doc.name, doc.summary, doc.audience, doc.originalName, doc.group].some((text) =>
-    text.toLowerCase().includes(query),
-  );
-}
-
 function KnowledgeBody(props: {
   readonly environmentId: EnvironmentId;
   readonly state: VibeBossKnowledgeState;
@@ -232,30 +224,43 @@ function KnowledgeBody(props: {
   const gt = useGT();
   const [filter, setFilter] = useState(ALL);
   const [search, setSearch] = useState("");
-  const { docs, categories } = props.state;
-  const unorganized = docs.filter((doc) => !doc.organized).length;
-  const query = search.trim().toLowerCase();
-  const visible = docs.filter((doc) => matches(doc, filter, query));
+  const [offset, setOffset] = useKnowledgeOffset(props.state);
+  const query = useDeferredValue(search.trim());
+  const { docs, categories, summary } = props.state;
+  const allCount = summary?.total ?? docs.length;
+  const unorganized = summary?.unorganized ?? docs.filter((doc) => !doc.organized).length;
+  const categoryCounts = new Map(summary?.categories.map(({ name, count }) => [name, count]));
+  const page = useKnowledgeDocuments(props.environmentId, props.state, {
+    query,
+    offset,
+    ...(filter === ALL ? {} : { category: filter === UNORGANIZED ? null : filter }),
+  });
+  const scanStatus = page.data?.scanStatus ?? props.state.scanStatus;
   return (
     <>
-      {docs.length > 0 ? <KnowledgeOverview docs={docs} /> : null}
+      {allCount > 0 ? <KnowledgeOverview docs={docs} summary={summary} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <ToggleGroup
+          className="max-w-full flex-wrap"
           value={[filter]}
           onValueChange={(value) => {
             const next = value[0] as string | undefined;
-            if (next) setFilter(next);
+            if (next) {
+              setFilter(next);
+              setOffset(0);
+            }
           }}
         >
           <ToggleGroupItem value={ALL}>
             <T>All</T>
-            <span className="text-muted-foreground">{docs.length}</span>
+            <span className="text-muted-foreground">{allCount}</span>
           </ToggleGroupItem>
           {categories.map((category) => (
             <ToggleGroupItem key={category} value={category}>
               {category}
               <span className="text-muted-foreground">
-                {docs.filter((doc) => doc.category === category).length}
+                {categoryCounts.get(category) ??
+                  docs.filter((doc) => doc.category === category).length}
               </span>
             </ToggleGroupItem>
           ))}
@@ -271,14 +276,17 @@ function KnowledgeBody(props: {
           <WaypointsIcon />
           <T>Knowledge graph</T>
         </Button>
-        <div className="w-56">
+        <div className="w-56 max-w-full">
           <Input
             size="sm"
             type="search"
             value={search}
             aria-label={gt`Search knowledge`}
             placeholder={gt`Search`}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setOffset(0);
+            }}
           />
         </div>
       </div>
@@ -290,17 +298,25 @@ function KnowledgeBody(props: {
       ) : props.notice !== null ? (
         <p className="text-sm text-warning-foreground">{props.notice}</p>
       ) : null}
-      {visible.length === 0 ? (
+      <KnowledgePageStatus status={scanStatus} error={page.error} pending={page.isPending} />
+      {page.data && page.data.docs.length > 0 ? (
+        <>
+          <KnowledgePager total={page.data.total} offset={page.data.offset} onChange={setOffset} />
+          <KnowledgeList
+            key={JSON.stringify([filter, query, page.data.offset])}
+            docs={page.data.docs}
+            onOpen={props.onOpenDoc}
+          />
+        </>
+      ) : page.data && scanStatus === "complete" && !page.isPending && page.error === null ? (
         <p className="rounded-xl border px-4 py-6 text-center text-muted-foreground text-sm">
-          {docs.length === 0 ? (
+          {allCount === 0 ? (
             <T>Put files in the folder. VibeBoss names and files them.</T>
           ) : (
-            <T>Nothing here</T>
+            <T>No matching files.</T>
           )}
         </p>
-      ) : (
-        <KnowledgeList docs={visible} onOpen={props.onOpenDoc} />
-      )}
+      ) : null}
       {filter === ALL && query === "" ? (
         <OrganizeLog log={props.state.log} busy={props.organizing} onUndo={props.onUndo} />
       ) : null}
@@ -311,8 +327,10 @@ function KnowledgeBody(props: {
 export function KnowledgePage() {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
-  const { data, error, refresh } = useEnvironmentQuery(
-    environmentId === null ? null : vibeBossEnvironment.knowledge({ environmentId, input: {} }),
+  const { data, error, isPending, refresh } = useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : vibeBossEnvironment.knowledge({ environmentId, input: { paged: true } }),
   );
   const saveConfig = useAtomCommand(vibeBossEnvironment.saveKnowledgeConfig);
   const organize = useAtomCommand(vibeBossEnvironment.organizeKnowledge);
@@ -333,15 +351,20 @@ export function KnowledgePage() {
   const notice = useKnowledgePageStore((state) => state.notice);
   const folder = data?.config.folder ?? null;
   const unorganized = (data?.docs ?? []).filter((doc) => !doc.organized);
-  const automatic = unorganized
-    .filter((doc) => !doc.held)
-    .map((doc) => doc.path)
-    .join("\n");
+  const automatic =
+    data?.scanStatus && data.scanStatus !== "complete"
+      ? ""
+      : (data?.summary?.automaticKey ??
+        unorganized
+          .filter((doc) => !doc.held)
+          .map((doc) => doc.path)
+          .join("\n"));
+  const automaticKey = automatic === "" ? "" : JSON.stringify([environmentId, folder, automatic]);
 
   const runOrganize = async (includeHeld: boolean) => {
     if (environmentId === null || useKnowledgePageStore.getState().organizing) return;
     setKnowledgePage({ organizing: true, notice: null });
-    const result = await organize({ environmentId, input: { includeHeld } });
+    const result = await organize({ environmentId, input: { includeHeld, paged: true } });
     setKnowledgePage({
       organizing: false,
       notice: result._tag === "Success" ? result.value.modelError : null,
@@ -351,20 +374,27 @@ export function KnowledgePage() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- files that appeared in the folder start the organizer once
   useEffect(() => {
-    if (automatic === "" || useKnowledgePageStore.getState().attempted === automatic) return;
-    setKnowledgePage({ attempted: automatic });
+    const current = useKnowledgePageStore.getState();
+    if (automaticKey === "" || current.organizing || current.attempted === automaticKey) return;
+    setKnowledgePage({ attempted: automaticKey });
     void runOrganize(false);
   });
 
   const setFolder = async (next: string) => {
     if (environmentId === null || !data) return;
-    await saveConfig({ environmentId, input: { config: { ...data.config, folder: next } } });
+    await saveConfig({
+      environmentId,
+      input: { config: { ...data.config, folder: next }, paged: true },
+    });
     refresh();
   };
 
   const setModel = async (organizerModel: VibeBossReviewModel) => {
     if (environmentId === null || !data) return;
-    await saveConfig({ environmentId, input: { config: { ...data.config, organizerModel } } });
+    await saveConfig({
+      environmentId,
+      input: { config: { ...data.config, organizerModel }, paged: true },
+    });
     refresh();
   };
 
@@ -381,7 +411,10 @@ export function KnowledgePage() {
     });
   };
 
-  const unsynced = (data?.docs ?? []).filter((doc) => doc.organized && doc.feishu !== "synced");
+  const unsynced =
+    data?.summary?.unsynced ??
+    (data?.docs ?? []).filter((doc) => doc.organized && doc.feishu !== "synced").length;
+  const scanIncomplete = data?.scanStatus !== undefined && data.scanStatus !== "complete";
   // The upload runs as a conversation of its own, with an agent that has the Feishu tools.
   const startFeishuSync = async () => {
     if (environmentId === null) return;
@@ -407,21 +440,26 @@ export function KnowledgePage() {
 
   const runUndo = async (entry: VibeBossKnowledgeLogEntry) => {
     if (environmentId === null) return;
-    await undo({ environmentId, input: { logId: entry.id } });
+    await undo({ environmentId, input: { logId: entry.id, paged: true } });
     refresh();
   };
 
   return (
     <VibeBossPage
       title={gt`Knowledge`}
+      overlayOpen={cloudPage !== null || (graphOpen && environmentId !== null && folder !== null)}
       overlay={
         <>
-          <KnowledgeGraphPage
-            open={graphOpen}
-            docs={data?.docs ?? []}
-            onOpen={openDoc}
-            onClose={() => setGraphOpen(false)}
-          />
+          {environmentId !== null && data && folder !== null ? (
+            <KnowledgeGraphPage
+              key={JSON.stringify([environmentId, folder])}
+              open={graphOpen}
+              environmentId={environmentId}
+              state={data}
+              onOpen={openDoc}
+              onClose={() => setGraphOpen(false)}
+            />
+          ) : null}
           <KnowledgeCloudPages
             environmentId={environmentId}
             page={cloudPage}
@@ -475,19 +513,23 @@ export function KnowledgePage() {
             <Button
               size="sm"
               variant="outline"
-              disabled={unsynced.length === 0}
+              disabled={scanIncomplete || unsynced === 0}
               onClick={() => void startFeishuSync()}
             >
               <T>Sync to Feishu</T>
-              {unsynced.length > 0 ? (
-                <span className="text-muted-foreground tabular-nums">{unsynced.length}</span>
+              {unsynced > 0 ? (
+                <span className="text-muted-foreground tabular-nums">{unsynced}</span>
               ) : null}
             </Button>
             <OrganizeButton
               environmentId={environmentId}
               model={data.config.organizerModel}
               organizing={organizing}
-              disabled={organizing || unorganized.length === 0}
+              disabled={
+                organizing ||
+                scanIncomplete ||
+                (data.summary?.unorganized ?? unorganized.length) === 0
+              }
               onOrganize={() => void runOrganize(true)}
               onModelChange={(model) => void setModel(model)}
             />
@@ -496,6 +538,9 @@ export function KnowledgePage() {
       }
     >
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
+      {data === null && isPending ? (
+        <KnowledgePageStatus status={undefined} pending error={null} />
+      ) : null}
       {environmentId === null || !data ? null : folder === null ? (
         <KnowledgeSetup
           defaultFolder={data.defaultFolder}
@@ -513,7 +558,9 @@ export function KnowledgePage() {
             <ToggleGroupItem value="local">
               <HardDriveIcon />
               <T>Local</T>
-              <span className="text-muted-foreground">{data.docs.length}</span>
+              <span className="text-muted-foreground">
+                {data.summary?.total ?? data.docs.length}
+              </span>
             </ToggleGroupItem>
             <ToggleGroupItem value="cloud">
               <CloudIcon />
@@ -523,6 +570,7 @@ export function KnowledgePage() {
           </ToggleGroup>
           {tab === "local" ? (
             <KnowledgeBody
+              key={JSON.stringify([environmentId, folder])}
               environmentId={environmentId}
               state={data}
               folder={folder}
@@ -535,7 +583,9 @@ export function KnowledgePage() {
           ) : cloud.data ? (
             <KnowledgeCloudTab
               state={cloud.data}
-              hasSyncedFiles={(data?.docs ?? []).some((doc) => doc.feishu === "synced")}
+              hasSyncedFiles={
+                data.summary?.hasSynced ?? data.docs.some((doc) => doc.feishu === "synced")
+              }
               onSave={saveCloudLibraries}
               onCheck={(library) => void prepareCloudTask({ check: library })}
               onSync={() => void startFeishuSync()}

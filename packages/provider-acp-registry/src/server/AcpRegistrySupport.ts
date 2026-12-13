@@ -716,9 +716,28 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     command: string,
     environment: NodeJS.ProcessEnv,
   ) {
-    // Local commands may be written as ~/…; they launch without a shell, so expand it here.
-    const home = environment.HOME;
-    const expanded = command.startsWith("~/") && home ? path.join(home, command.slice(2)) : command;
+    // Local commands can use user directory prefixes, but launch without a shell.
+    const windows = platform === "win32";
+    const windowsLocalPath = windows ? /^%LOCALAPPDATA%[\\/](.+)$/iu.exec(command)?.[1] : undefined;
+    const windowsHomePath = windows ? /^~[\\/](.+)$/u.exec(command)?.[1] : undefined;
+    let expanded = command;
+    if (windowsLocalPath || windowsHomePath) {
+      const read = (name: string) =>
+        Object.entries(environment)
+          .findLast(([key]) => key.toUpperCase() === name)?.[1]
+          ?.trim();
+      const profile = read("USERPROFILE") || (yield* HostProcess.HomeDirectory);
+      if (windowsLocalPath) {
+        expanded = path.join(
+          read("LOCALAPPDATA") || path.join(profile, "AppData", "Local"),
+          windowsLocalPath,
+        );
+      } else {
+        expanded = path.join(read("HOME") || profile, windowsHomePath!);
+      }
+    } else if (environment.HOME && command.startsWith("~/")) {
+      expanded = path.join(environment.HOME, command.slice(2));
+    }
     return yield* Effect.promise(async () => executableResolver(expanded, platform, environment));
   });
   const linuxLibc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
@@ -1434,7 +1453,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       if (!(yield* isSamePath(globalPrefix, managedPrefix))) {
         return yield* new AcpRegistryError({
           reason: "install_failed",
-          detail: `'${managerPath}' reported global prefix ${globalPrefix} instead of T3's managed prefix ${managedPrefix}. It may be a shim that ignores --prefix; put a real npm first on PATH.`,
+          detail: `'${managerPath}' reported global prefix ${globalPrefix} instead of VibeBoss’s managed prefix ${managedPrefix}. It may be a shim that ignores --prefix; put a real npm first on PATH.`,
         });
       }
       const packageRoot = path.join(globalRoot, ...packageIdentity.name.split("/"));

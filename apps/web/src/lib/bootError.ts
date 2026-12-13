@@ -1,15 +1,17 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
-const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
-const DOWNLOAD_URL = "https://github.com/AKin-lvyifang/vibeboss/releases/latest";
-const ISSUE_URL = "https://github.com/AKin-lvyifang/vibeboss/issues/new";
+import {
+  VIBEBOSS_DOWNLOAD_URL as DOWNLOAD_URL,
+  VIBEBOSS_REPOSITORY_URL,
+  displayVibeBossError,
+} from "@t3tools/shared/vibebossRelease";
+import { bootCopy } from "./vibebossBoot";
+
+const ISSUE_URL = `${VIBEBOSS_REPOSITORY_URL}/issues/new`;
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;
 const MAX_ERROR_CHARS = 6_000;
-const COPY_BLOCKED = "Copy was blocked. The text is selected so you can copy it manually.";
-const UPDATE_DOWNLOAD_FAILED = "The update download failed. Try Download update again.";
-const UPDATE_INSTALL_FAILED = "The update install failed. Try Restart to update again.";
 
 /** The Windows launcher is a `.cmd` run from PowerShell, which needs `&` to run a quoted path. */
 function launcherCommand(launcherPath: string) {
@@ -23,7 +25,7 @@ function launcherCommand(launcherPath: string) {
     : `'${launcherPath.replaceAll("'", `'"'"'`)}'`;
 }
 
-/** Desktop can run its bundled launcher without Node; everything else falls back to npx. */
+/** Only offer a launcher verified by the connected desktop. */
 export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
   try {
     const state = await bridge?.cliCommand.getState();
@@ -34,7 +36,7 @@ export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
   } catch (error) {
     console.warn("Could not read the desktop CLI state.", error);
   }
-  return FALLBACK_TRIAGE_COMMAND;
+  return null;
 }
 
 /** The update button only appears when the desktop updater has a newer build to offer. */
@@ -103,7 +105,7 @@ export function buildErrorReport(error: unknown, environment: BootErrorEnvironme
     parts.push(parts.length === 0 ? text : `Caused by: ${text}`);
     current = current instanceof Error ? current.cause : undefined;
   }
-  let details = redact(parts.join("\n") || "(no error message)");
+  let details = displayVibeBossError(redact(parts.join("\n") || "(no error message)"));
   if (details.length > MAX_ERROR_CHARS) {
     let end = MAX_ERROR_CHARS;
     const last = details.charCodeAt(end - 1);
@@ -188,13 +190,16 @@ function copySelection() {
 }
 
 /** Plain http has no Clipboard API, but the legacy copy command still works on a selection. */
-function copyText(target: HTMLElement, onCopied: () => void, onBlocked: (hint: string) => void) {
+function copyText(
+  copy: ReturnType<typeof bootCopy>,
+  target: HTMLElement,
+  onCopied: () => void,
+  onBlocked: (hint: string) => void,
+) {
   const fallback = () => {
     selectContents(target);
     if (copySelection()) return onCopied();
-    onBlocked(
-      /Mac|iPhone|iPad/.test(navigator.platform) ? "Press ⌘C to copy" : "Press Ctrl+C to copy",
-    );
+    onBlocked(copy.manualCopy(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘C" : "Ctrl+C"));
   };
   const clipboard = window.isSecureContext ? navigator.clipboard : undefined;
   if (typeof clipboard?.writeText !== "function") return fallback();
@@ -202,6 +207,7 @@ function copyText(target: HTMLElement, onCopied: () => void, onBlocked: (hint: s
 }
 
 function mountUpdateButton(
+  copy: ReturnType<typeof bootCopy>,
   bridge: DesktopBridge,
   button: HTMLButtonElement,
   note: HTMLParagraphElement,
@@ -213,16 +219,15 @@ function mountUpdateButton(
     button.hidden = action === null;
     // aria-disabled keeps keyboard focus on the button while the download runs.
     button.setAttribute("aria-disabled", String(action?.kind === "downloading"));
-    if (action?.kind === "download") button.textContent = "Download update";
-    if (action?.kind === "downloading")
-      button.textContent = `Downloading update (${action.percent}%)`;
-    if (action?.kind === "install") button.textContent = "Restart to update";
+    if (action?.kind === "download") button.textContent = copy.download;
+    if (action?.kind === "downloading") button.textContent = copy.downloading(action.percent);
+    if (action?.kind === "install") button.textContent = copy.restart;
     const failure = !action
       ? ""
       : state.errorContext === "download"
-        ? UPDATE_DOWNLOAD_FAILED
+        ? copy.downloadFailed
         : state.errorContext === "install"
-          ? UPDATE_INSTALL_FAILED
+          ? copy.installFailed
           : "";
     if (failure === note.textContent) return;
     note.textContent = failure;
@@ -263,6 +268,8 @@ export function showBootError(error: unknown) {
   if (!bootShell) return;
 
   const bridge = window.desktopBridge;
+  const copy = bootCopy(bridge);
+  document.documentElement.lang = copy.language;
   const environment = readEnvironment(bridge);
   const offline = !bridge && navigator.onLine === false;
 
@@ -277,11 +284,9 @@ export function showBootError(error: unknown) {
   };
 
   const message = element("div", {}, [
-    element("h1", { textContent: "VibeBoss failed to start" }),
+    element("h1", { textContent: copy.title }),
     element("p", {
-      textContent: offline
-        ? "This browser appears to be offline. Check the connection, then reload."
-        : "We are not sure why. Try a reload first.",
+      textContent: offline ? copy.offline : copy.retry,
     }),
   ]);
   message.setAttribute("role", "alert");
@@ -289,43 +294,49 @@ export function showBootError(error: unknown) {
   const reload = element("button", {
     id: "boot-error-reload",
     type: "button",
-    textContent: "Reload",
+    textContent: copy.reload,
   });
   reload.addEventListener("click", () => window.location.reload());
   const update = element("button", { id: "boot-error-update", type: "button", hidden: true });
   const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
-  if (bridge) mountUpdateButton(bridge, update, updateNote, announce);
+  if (bridge) mountUpdateButton(copy, bridge, update, updateNote, announce);
 
-  const command = element("code", { textContent: FALLBACK_TRIAGE_COMMAND });
+  const command = element("code");
   const copyCommand = element("button", {
     className: "boot-error-icon",
     type: "button",
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-    title: "Copy command",
+    title: copy.copyCommand,
     innerHTML: COPY_ICON,
   });
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-  copyCommand.setAttribute("aria-label", "Copy command");
+  copyCommand.setAttribute("aria-label", copy.copyCommand);
   copyCommand.addEventListener("click", () =>
     copyText(
+      copy,
       command,
       () => {
         copyCommand.innerHTML = CHECK_ICON;
-        copyCommand.title = "Copied";
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        copyCommand.setAttribute("aria-label", "Copied");
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        announce("Copied to clipboard.");
+        copyCommand.title = copy.copied;
+        copyCommand.setAttribute("aria-label", copy.copied);
+        announce(copy.copiedNotice);
       },
       (hint) => {
         copyCommand.textContent = hint;
         copyCommand.title = hint;
         copyCommand.setAttribute("aria-label", hint);
-        announce(COPY_BLOCKED);
+        announce(copy.blocked);
       },
     ),
   );
-  void resolveTriageCommand(bridge).then((value) => (command.textContent = value));
+  const triage = element("div", { hidden: true }, [
+    element("p", { textContent: copy.triage }),
+    element("div", { id: "boot-error-command" }, [command, copyCommand]),
+  ]);
+  if (bridge)
+    void resolveTriageCommand(bridge).then((value) => {
+      if (value === null) return;
+      command.textContent = value;
+      triage.hidden = false;
+    });
 
   let report = "(no error message)";
   try {
@@ -334,25 +345,25 @@ export function showBootError(error: unknown) {
     console.warn("Could not describe the startup error.", reportError);
   }
   const details = element("pre", { id: "boot-error-details", tabIndex: 0, textContent: report });
-  const copyDetails = element("button", { type: "button", textContent: "Copy error details" });
+  const copyDetails = element("button", { type: "button", textContent: copy.copyError });
   copyDetails.addEventListener("click", () =>
     copyText(
+      copy,
       details,
       () => {
-        copyDetails.textContent = "Copied";
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        announce("Copied to clipboard.");
+        copyDetails.textContent = copy.copied;
+        announce(copy.copiedNotice);
       },
       (hint) => {
         copyDetails.textContent = hint;
-        announce(COPY_BLOCKED);
+        announce(copy.blocked);
       },
     ),
   );
 
   const issue = new URL(ISSUE_URL);
   issue.searchParams.set("template", "bug_report.yml");
-  issue.searchParams.set("title", "VibeBoss failed to start");
+  issue.searchParams.set("title", copy.title);
   issue.searchParams.set("area", "apps/web");
   issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
   issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
@@ -361,33 +372,22 @@ export function showBootError(error: unknown) {
   const nightly = environment.channel === "nightly";
 
   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
-    element("summary", { textContent: "More options if it keeps failing" }),
+    element("summary", { textContent: copy.more }),
     ...(bridge
       ? [
           link(
             nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
-            nightly
-              ? "Download and reinstall the latest nightly build"
-              : "Download and reinstall VibeBoss",
+            nightly ? copy.reinstallNightly : copy.reinstall,
           ),
         ]
       : []),
-    element("div", {}, [
-      element("p", {
-        textContent:
-          "Run this on the computer that runs VibeBoss. Your agent can check the local logs and help you file a bug report.",
-      }),
-      element("div", { id: "boot-error-command" }, [command, copyCommand]),
-    ]),
+    triage,
     element("div", {}, [
       details,
       element("p", {
-        textContent: "Details may include local file paths and names. Check before sharing.",
+        textContent: copy.review,
       }),
-      element("div", { id: "boot-error-report" }, [
-        copyDetails,
-        link(issue.href, "File a bug report on GitHub"),
-      ]),
+      element("div", { id: "boot-error-report" }, [copyDetails, link(issue.href, copy.report)]),
     ]),
   ]);
 

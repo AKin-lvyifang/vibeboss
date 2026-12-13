@@ -1,24 +1,37 @@
-import { VibeBossError, type VibeBossTodayState } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  VibeBossError,
+  type VibeBossTodayLogin,
+  type VibeBossTodayState,
+} from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
+import { TodayLoginDialog } from "./TodayLoginDialog";
 import { TodayPage } from "./TodayPage";
+
+const loginCommands = vi.hoisted(() => ({ start: vi.fn(), read: vi.fn() }));
 
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: (command: unknown) =>
-    vi.fn(async () =>
+  useAtomCommand: (command: unknown) => {
+    if (command === "startTodayLogin") return loginCommands.start;
+    if (command === "todayLogin") return loginCommands.read;
+    return vi.fn(async () =>
       command === "setTodayDone"
         ? { _tag: "Success", value: { storeVersion: 2 } }
         : { _tag: "Success" },
-    ),
+    );
+  },
 }));
 vi.mock("../../state/vibeboss", () => ({
   vibeBossEnvironment: {
     setTodayDone: "setTodayDone",
+    startTodayLogin: "startTodayLogin",
+    todayLogin: "todayLogin",
     today: () => today,
     todayInsights: () => null,
     todayMeetings: () => meetings,
@@ -477,4 +490,57 @@ it("catches up on the next list read after a snapshot fails", async () => {
   );
   registry?.refresh(attention);
   await expect.element(screen.getByText("写发版说明")).not.toBeInTheDocument();
+});
+
+it("only checks an active Doubao login and ignores completion after closing it", async () => {
+  const onSignedIn = vi.fn();
+  const missing: VibeBossTodayLogin = {
+    phase: "missing",
+    qr: null,
+    message: null,
+    signedIn: false,
+  };
+  const installing: VibeBossTodayLogin = { ...missing, phase: "installing" };
+  const signedIn = { _tag: "Success", value: { ...missing, phase: "done", signedIn: true } };
+  const firstRead = Promise.withResolvers<typeof signedIn>();
+  loginCommands.start.mockReset().mockResolvedValue({ _tag: "Success", value: installing });
+  loginCommands.read.mockReset().mockReturnValueOnce(firstRead.promise).mockResolvedValue(signedIn);
+
+  function Login({ initial }: { readonly initial: VibeBossTodayLogin }) {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <TodayLoginDialog
+        environmentId={EnvironmentId.make("local")}
+        initial={initial}
+        onSignedIn={onSignedIn}
+        onClose={() => setOpen(false)}
+      />
+    ) : null;
+  }
+
+  await using screen = await render(<Login initial={missing} />, { locale: "en" });
+  await expect.element(screen.getByRole("button", { name: "Download and install" })).toBeVisible();
+  using _timers = fakeTimers();
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(loginCommands.read).not.toHaveBeenCalled();
+
+  const install = screen.getByRole("button", { name: "Download and install" }).element();
+  await act(() => (install as HTMLButtonElement).click());
+  expect(loginCommands.start).toHaveBeenCalledWith(
+    { environmentId: "local", input: { install: true } },
+    { signal: expect.any(AbortSignal) },
+  );
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(loginCommands.read).toHaveBeenCalledTimes(1);
+
+  const close = screen.getByRole("button", { name: "Close" }).element();
+  await act(() => (close as HTMLButtonElement).click());
+  expect(loginCommands.read.mock.calls[0]?.[1].signal.aborted).toBe(true);
+  await act(() => firstRead.resolve(signedIn));
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  await screen.rerender(<Login key="next-login" initial={{ ...missing, phase: "waiting" }} />);
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(onSignedIn).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });

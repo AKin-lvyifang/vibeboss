@@ -21,6 +21,10 @@ export const ACP_REGISTRY_WIZARD_STEPS = [
   msg({ context: "wizard step" })`Sign in`,
 ] as const;
 export const LOCAL_ACP_WIZARD_STEPS = [PROVIDER_STEP, IDENTITY_STEP_LABEL] as const;
+export const LOCAL_AGENT_SETUP_WIZARD_STEPS = [
+  ...LOCAL_ACP_WIZARD_STEPS,
+  msg({ context: "wizard step" })`Setup`,
+] as const;
 
 export interface ProviderIdentityDraft {
   readonly label: string;

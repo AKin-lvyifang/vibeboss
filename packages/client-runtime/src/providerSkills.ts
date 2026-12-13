@@ -307,13 +307,14 @@ export function isProviderWorkspaceSnapshotScanning(
   );
 }
 
-type WorkspaceSnapshotStatus = "absent" | "pending" | "complete";
+type WorkspaceSnapshotStatus = "unavailable" | "absent" | "pending" | "complete";
 
 function resolveWorkspaceSnapshotStatus(
   provider: ServerProvider | undefined,
   cwd: string,
 ): WorkspaceSnapshotStatus {
-  const snapshot = provider && resolveProviderWorkspaceSnapshot(provider, cwd);
+  if (!provider?.enabled || !provider.installed) return "unavailable";
+  const snapshot = resolveProviderWorkspaceSnapshot(provider, cwd);
   if (!snapshot) return "absent";
   return isProviderWorkspaceSnapshotPending(snapshot) ? "pending" : "complete";
 }
@@ -357,7 +358,7 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
     ) => ProviderWorkspaceSnapshotRefreshState;
     const refreshAtom: Atom.Writable<ProviderWorkspaceSnapshotRefreshState, Update> = Atom.writable(
       (get): ProviderWorkspaceSnapshotRefreshState => {
-        get(statusAtom);
+        if (get(statusAtom) === "unavailable") return initialProviderWorkspaceSnapshotRefreshState;
         // `once`: unrelated provider updates must not trigger a check.
         const provider = findProvider(get.once(input.providers(environmentId)));
         // oxlint-disable-next-line effecttsgo/global-date -- atom read functions are synchronous, so the refresh plan reads the wall clock directly

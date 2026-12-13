@@ -1500,6 +1500,53 @@ describe("acpRegistryManagedBinaryDirectories", () => {
 });
 
 describe("on a Windows host", () => {
+  it.effect("resolves local executables under the configured Windows user directories", () => {
+    const resolve = vi.fn(async (executable: string) => executable);
+    return Effect.gen(function* () {
+      const cacheDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const path = yield* Path.Path;
+      const catalog = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: path.join(cacheDir, "tools"),
+        registryUrl,
+      });
+      const environment = {
+        UserProfile: "C:/Users/remote",
+        LocalAppData: path.join(cacheDir, "redirected AppData"),
+        Path: "",
+      };
+      const localSettings = settings({
+        source: "local",
+        commandPath: "%LOCALAPPDATA%/vendor/agent.exe",
+      });
+      const executable = path.join(environment.LocalAppData, "vendor", "agent.exe");
+
+      expect((yield* catalog.inspect(localSettings, environment)).status).toBe("ready");
+      expect(resolve).toHaveBeenLastCalledWith(executable, "win32", environment);
+
+      const resolved = yield* catalog.resolve(localSettings, cacheDir, environment);
+      expect(resolved.spawn.command).toBe(executable);
+      expect(resolved.spawn.shell).toBe(false);
+
+      yield* catalog.inspect(
+        settings({
+          source: "local",
+          commandPath: "~/tools/agent.exe",
+        }),
+        environment,
+      );
+      expect(resolve).toHaveBeenLastCalledWith(
+        path.join(environment.UserProfile, "tools", "agent.exe"),
+        "win32",
+        environment,
+      );
+    }).pipe(
+      Effect.provideService(SpawnExecutableResolution, resolve),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide(layerResolver(() => Effect.die("no network"))),
+    );
+  });
+
   // Node's report walks worker threads and can corrupt the heap on Windows (nodejs/node#67133).
   it.effect("never builds a Node diagnostic report to detect Linux libc", () => {
     const getReport = vi.spyOn(process.report, "getReport");

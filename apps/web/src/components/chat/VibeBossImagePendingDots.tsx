@@ -1,17 +1,16 @@
 import { useShouldReduceMotion } from "@animate-ui/react/utils/motion";
-import { usePageVisible } from "@animate-ui/react/utils/use-page-visible";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { useInView } from "motion/react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { observeResize } from "../../lib/observeResize";
+import { useSurfaceVisible } from "../../lib/vibebossSurfaceVisibility";
 import { formatElapsed } from "../../vibebossImageGenerators";
 
 type Rgb = readonly [number, number, number];
-type Draw = (now: number) => void;
+type Draw = (now: number, frames?: Map<string, HTMLCanvasElement>) => void;
 
 const FRAME_MS = 1000 / 24;
 const DEMO_SPACING = 7.5;
@@ -47,7 +46,8 @@ function runFrame(now: number) {
   frameHandle = requestAnimationFrame(runFrame);
   if (now - lastFrameAt < FRAME_MS) return;
   lastFrameAt = now;
-  for (const draw of drawers) draw(now);
+  const frames = drawers.size > 1 ? new Map<string, HTMLCanvasElement>() : undefined;
+  for (const draw of drawers) draw(now, frames);
 }
 
 function startDrawing(draw: Draw): () => void {
@@ -102,52 +102,62 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-/** The approved demo's dot field, scaled to the card and faded at the edges and under the label. */
-function paint(
-  context: CanvasRenderingContext2D,
+/** Size, palette and label clearance are fixed until a card is resized. */
+function createDotField(
   width: number,
   height: number,
-  seconds: number,
   appearance: "light" | "dark",
   labelClear: boolean,
 ) {
-  context.clearRect(0, 0, width, height);
   const { colors, alpha } = PALETTES[appearance];
+  const groups = colors.map((color) => ({
+    fill: `rgb(${color.join(",")})`,
+    dots: [] as Array<{ x: number; y: number; a: number; b: number; c: number; gain: number }>,
+  }));
   const spacing = Math.min(DEMO_SPACING, Math.max(4.5, width / 55));
   const scale = spacing / DEMO_SPACING;
   const rowStep = spacing * 0.866;
-  const rows = Math.ceil(height / rowStep) + 1;
-  const cols = Math.ceil(width / spacing) + 1;
-  const labelX = width - 30;
-  const labelY = height - 15;
-  for (let r = 0; r < rows; r++) {
+  for (let r = 0; r * rowStep < height; r++) {
     const y = r * rowStep;
-    for (let c = 0; c < cols; c++) {
-      const x = c * spacing + (r % 2 ? spacing / 2 : 0);
+    for (let col = 0; col * spacing < width; col++) {
+      const x = col * spacing + (r % 2 ? spacing / 2 : 0);
       const u = x / width;
       const v = y / height;
-      let f =
-        0.5 +
-        0.5 *
-          Math.sin(u * 5.2 + v * 3.1 - seconds * 0.9) *
-          Math.cos(v * 4.3 - u * 1.7 + seconds * 0.55);
-      f = f * 0.75 + 0.25 * (0.5 + 0.5 * Math.sin((u * 1.3 + v) * 9 - seconds * 1.6));
       const edge = Math.min(1, Math.min(u, 1 - u, v, 1 - v) * 9);
-      f = Math.pow(f, 1.7) * (0.35 + 0.65 * edge);
-      f *= smoothstep(0, EDGE_FADE_PX, Math.min(x, width - x, y, height - y));
-      if (labelClear) {
-        const dx = (x - labelX) / 46;
-        const dy = (y - labelY) / 24;
-        f *= smoothstep(0.55, 1, Math.sqrt(dx * dx + dy * dy));
-      }
-      if (f < 0.04) continue;
-      const [red, green, blue] = colors[(c + r * 2) % 3]!;
-      context.fillStyle = `rgba(${red},${green},${blue},${alpha * f})`;
-      context.beginPath();
-      context.arc(x, y, (0.9 + 1.7 * f) * scale, 0, Math.PI * 2);
-      context.fill();
+      let gain =
+        (0.35 + 0.65 * edge) * smoothstep(0, EDGE_FADE_PX, Math.min(x, width - x, y, height - y));
+      if (labelClear)
+        gain *= smoothstep(0.55, 1, Math.hypot((x - width + 30) / 46, (y - height + 15) / 24));
+      if (gain < 0.04) continue;
+      groups[(col + 2 * r) % groups.length]!.dots.push({
+        x,
+        y,
+        a: u * 5.2 + v * 3.1,
+        b: v * 4.3 - u * 1.7,
+        c: (u * 1.3 + v) * 9,
+        gain,
+      });
     }
   }
+  return (context: CanvasRenderingContext2D, seconds: number) => {
+    context.clearRect(0, 0, width, height);
+    for (const { fill, dots } of groups) {
+      context.fillStyle = fill;
+      for (const dot of dots) {
+        const field =
+          0.5 +
+          0.375 * Math.sin(dot.a - seconds * 0.9) * Math.cos(dot.b + seconds * 0.55) +
+          0.125 * Math.sin(dot.c - seconds * 1.6);
+        const f = Math.pow(field, 1.7) * dot.gain;
+        if (f < 0.04) continue;
+        context.globalAlpha = alpha * f;
+        context.beginPath();
+        context.arc(dot.x, dot.y, (0.9 + 1.7 * f) * scale, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    context.globalAlpha = 1;
+  };
 }
 
 /** The pending `generate_image` preview: a drifting RGB dot field and the time since the call began. */
@@ -164,15 +174,14 @@ export function ImagePendingDots({
   const gt = useGT();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const inView = useInView(containerRef);
-  const pageVisible = usePageVisible();
+  const visible = useSurfaceVisible(containerRef);
   const reduce = useShouldReduceMotion() ?? false;
   const appearance = useRenderedAppearance();
   const showLabel = startedAtMs !== undefined;
-  const playing = inView && pageVisible && !reduce && !still;
+  const playing = visible && !reduce && !still;
 
   const now = useSyncExternalStore(
-    showLabel && inView && pageVisible ? tickStore.subscribe : idleSubscribe,
+    showLabel && visible ? tickStore.subscribe : idleSubscribe,
     tickStore.getSnapshot,
   );
   const elapsedMs =
@@ -185,16 +194,36 @@ export function ImagePendingDots({
     const canvas = canvasRef.current;
     const container = containerRef.current;
     const context = canvas?.getContext("2d");
-    if (!canvas || !container || !context) return;
-    let width = 0;
-    let height = 0;
-    const draw: Draw = (time) =>
-      paint(context, width, height, reduce ? 0 : time / 1000, appearance, showLabel);
+    if (!visible || !canvas || !container || !context) return;
+    let key = "";
+    let paint: ReturnType<typeof createDotField> | undefined;
+    const draw: Draw = (time, frames) => {
+      if (!paint) return;
+      // Same-size cards have the same phase, so sibling canvases can reuse this frame's pixels.
+      const source = frames?.get(key);
+      if (source) {
+        context.save();
+        context.resetTransform();
+        context.globalCompositeOperation = "copy";
+        context.drawImage(source, 0, 0);
+        context.restore();
+      } else {
+        paint(context, reduce ? 0 : time / 1000);
+        frames?.set(key, canvas);
+      }
+    };
     const resize = () => {
       const rect = container.getBoundingClientRect();
-      const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
-      width = rect.width;
-      height = rect.height;
+      const dpr = Math.max(
+        1,
+        Math.min(container.ownerDocument.defaultView?.devicePixelRatio || 1, 2),
+      );
+      const { width, height } = rect;
+      const next = `${width}:${height}:${dpr}:${appearance}:${showLabel}`;
+      if (next === key) return;
+      key = next;
+      paint =
+        width > 0 && height > 0 ? createDotField(width, height, appearance, showLabel) : undefined;
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -207,7 +236,7 @@ export function ImagePendingDots({
       stopObserving();
       stopDrawing?.();
     };
-  }, [playing, reduce, appearance, showLabel]);
+  }, [visible, playing, reduce, appearance, showLabel]);
 
   return (
     <div

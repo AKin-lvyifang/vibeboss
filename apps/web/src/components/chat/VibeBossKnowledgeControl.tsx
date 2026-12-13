@@ -70,9 +70,22 @@ export function VibeBossKnowledgeControl(props: {
   const menuProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(props.hidden);
   const input = { threadId: props.threadId, projectId: props.projectId };
-  const { data, refresh } = useEnvironmentQuery(
-    vibeBossEnvironment.knowledgeSelection({ environmentId: props.environmentId, input }),
+  const base = useEnvironmentQuery(
+    vibeBossEnvironment.knowledgeSelection({
+      environmentId: props.environmentId,
+      input: { ...input, includeCategories: false },
+    }),
   );
+  const menu = useEnvironmentQuery(
+    open &&
+      base.data?.available &&
+      !base.data.selection.enabled &&
+      base.data.categories.length === 0
+      ? vibeBossEnvironment.knowledgeSelection({ environmentId: props.environmentId, input })
+      : null,
+  );
+  const data = menu.data ?? base.data;
+  const needsCategories = open && data?.categories.length === 0;
   const setSelection = useAtomCommand(vibeBossEnvironment.setKnowledgeSelection);
   // Until a knowledge folder is set there is nothing to load, so the composer shows no chip.
   if (!data?.available) return null;
@@ -105,7 +118,8 @@ export function VibeBossKnowledgeControl(props: {
         asProjectDefault,
       },
     });
-    refresh();
+    base.refresh();
+    if (menu.data !== null) menu.refresh();
   };
 
   return (
@@ -144,6 +158,7 @@ export function VibeBossKnowledgeControl(props: {
         <MenuCheckboxItem
           variant="switch"
           checked={selection.enabled}
+          disabled={needsCategories}
           onCheckedChange={(enabled) => void save({ enabled, categories: selected })}
         >
           <T>Load knowledge in this conversation</T>

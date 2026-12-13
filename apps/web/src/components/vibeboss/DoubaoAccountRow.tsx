@@ -89,7 +89,6 @@ export function DoubaoAccountRow(props: {
         <TodayLoginDialog
           environmentId={props.environmentId}
           initial={login}
-          onRefresh={() => void openLogin()}
           onClose={() => setLogin(null)}
           onSignedIn={query.refresh}
         />

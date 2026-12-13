@@ -1,3 +1,4 @@
+import { localizeDesktopUpdateReason } from "@t3tools/client-runtime/desktop-update-messages";
 import { desktopTrackMismatchText } from "@t3tools/client-runtime/state/server";
 import type {
   DesktopBridge,
@@ -94,20 +95,20 @@ export function getArm64IntelBuildWarningDescription(
   if (action === "download") {
     return resolve(
       msg(
-        "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
+        "This Mac has Apple Silicon, but VibeBoss is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
       ),
     );
   }
   if (action === "install") {
     return resolve(
       msg(
-        "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
+        "This Mac has Apple Silicon, but VibeBoss is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
       ),
     );
   }
   return resolve(
     msg(
-      "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
+      "This Mac has Apple Silicon, but VibeBoss is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
     ),
   );
 }
@@ -212,13 +213,13 @@ export function getDesktopUpdateInstallConfirmationMessage(
   const version = state.downloadedVersion ?? state.availableVersion;
   return version
     ? resolve(
-        msg`Install update ${{ version }} and restart T3 Code?
+        msg`Install update ${{ version }} and restart VibeBoss?
 
 Any running tasks will be interrupted. Make sure you're ready before continuing.`,
       )
     : resolve(
         msg(
-          "Install update and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
+          "Install update and restart VibeBoss?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
         ),
       );
 }
@@ -278,7 +279,8 @@ export function getDesktopUpdateDisabledReason(
   if (managedDenial !== undefined) return managedDenial;
   if (!state || (state.enabled && state.status !== "disabled")) return null;
   return (
-    state.message?.trim() || resolve(msg("Automatic updates are not available in this build."))
+    localizeDesktopUpdateReason(state.message?.trim() ?? "", resolve) ||
+    resolve(msg("Automatic updates are not available in this build."))
   );
 }
 

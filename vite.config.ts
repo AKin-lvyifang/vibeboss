@@ -349,7 +349,8 @@ export default defineConfig({
     // In order, so lint reads the formatted file. CI lint failures cost a full round trip.
     "*": ["vp fmt --no-error-on-unmatched-pattern", "node scripts/lint-staged.ts"],
     // VibeBoss: users never see the upstream name; fails when "T3 Code" wording slips back in.
-    "*.{ts,tsx,mts,mjs,json}": () => "vp run vibeboss:brand-check",
+    "*.{ts,tsx,mts,mjs,js,cjs,json,html,webmanifest,xml,nsh,svg,plist,css}": () =>
+      "vp run vibeboss:brand-check",
   },
   fmt: {
     ignorePatterns: [

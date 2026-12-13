@@ -130,7 +130,11 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
 
     const opened = yield* asMember.call(asMember.toolkit.handle("demo_open", {}));
     if (opened === undefined || !("page" in opened)) throw new Error("demo_open failed");
-    expect(yield* status(opened.slot)).toEqual({ agent: "antigravity", progress: 0 });
+    expect(yield* status(opened.slot)).toEqual({
+      agent: "antigravity",
+      progress: 0,
+      revision: expect.any(String),
+    });
 
     yield* asLead.call(asLead.toolkit.handle("demo_progress", { slot: opened.slot, progress: 40 }));
     expect(yield* status(opened.slot)).toEqual({ agent: "claudeAgent", progress: 40 });
@@ -140,11 +144,19 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
       "<html><head><title>\n  今天 &amp; 总览（定稿 v2）\n</title></head></html>",
     );
     yield* asLead.call(asLead.toolkit.handle("demo_submit", { slot: opened.slot }));
-    expect(yield* status(opened.slot)).toEqual({
+    const submitted = yield* status(opened.slot);
+    expect(submitted).toEqual({
       agent: "claudeAgent",
       progress: 100,
       title: "今天 & 总览（定稿 v2）",
+      revision: expect.any(String),
     });
+
+    yield* fs.writeFileString(opened.page, "<html><body>新的演示</body></html>");
+    yield* asLead.call(asLead.toolkit.handle("demo_submit", { slot: opened.slot }));
+    const replaced = yield* status(opened.slot);
+    expect(replaced).toEqual({ agent: "claudeAgent", progress: 100, revision: expect.any(String) });
+    expect(replaced.revision).not.toBe(submitted.revision);
 
     const asDoubao = yield* callAs(root, shells[2]!);
     yield* asDoubao.call(
@@ -160,6 +172,7 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
       agent: "antigravity",
       progress: 0,
       waiting: true,
+      revision: expect.any(String),
     });
   }).pipe(
     Effect.scoped,

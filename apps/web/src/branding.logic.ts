@@ -1,3 +1,5 @@
+export { VIBEBOSS_BASE_NAME as WEB_APP_BASE_NAME } from "@t3tools/shared/vibebossRelease";
+
 const NIGHTLY_SERVER_VERSION_PATTERN = /^[^-+]+-(?:nightly|preview)\.\d{8}\.\d+$/;
 
 export function formatAppDisplayName(input: {

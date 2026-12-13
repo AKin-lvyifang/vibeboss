@@ -1,8 +1,14 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { VIBE_BOSS_KNOWLEDGE_CACHE_MS, WS_METHODS } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
+import { request } from "../rpc/client.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "./runtime.ts";
 
 export function createVibeBossEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -118,9 +124,27 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:review-rules",
       tag: WS_METHODS.vibebossReviewRules,
     }),
+    demoStatuses: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:vibeboss:demo-statuses",
+      tag: WS_METHODS.vibebossDemoSubscribe,
+      // Keep the socket through a right-panel handoff in the same frame.
+      idleTtlMs: 50,
+    }),
     knowledge: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:knowledge",
       tag: WS_METHODS.vibebossKnowledgeGetState,
+      idleTtlMs: 50,
+      execute: (input, _emit, previous) =>
+        request(
+          WS_METHODS.vibebossKnowledgeGetState,
+          Option.isSome(previous) ? { ...input, fresh: true } : input,
+        ),
+    }),
+    knowledgeDocuments: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:knowledge-documents",
+      tag: WS_METHODS.vibebossKnowledgeListDocuments,
+      staleTimeMs: VIBE_BOSS_KNOWLEDGE_CACHE_MS,
+      idleTtlMs: 3 * VIBE_BOSS_KNOWLEDGE_CACHE_MS,
     }),
     saveKnowledgeConfig: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:knowledge-save-config",

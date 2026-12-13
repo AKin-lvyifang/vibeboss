@@ -1,4 +1,4 @@
-import type { NodeId } from "@t3tools/contracts";
+import { isDemoReady, type NodeId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -35,15 +35,12 @@ export const settle = Effect.fn("DemoWorker.settle")(function* (
         return;
       }
       if (status === "absent") {
-        yield* panel.fs.remove(panel.path.join(panel.folder, String(b.slot)), {
-          recursive: true,
-          force: true,
-        });
+        yield* Slots.removeSlot(panel, b.slot);
         yield* db`DELETE FROM vibeboss_demo_reservations WHERE task_id=${b.task_id}`;
         return;
       }
       if (!["completed", "failed", "interrupted", "cancelled"].includes(status)) return;
-      let submitted = current.progress === 100;
+      let submitted = isDemoReady(current);
       if (!submitted && status === "completed" && cwd) {
         submitted =
           (yield* Effect.result(

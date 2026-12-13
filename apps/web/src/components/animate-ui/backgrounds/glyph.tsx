@@ -1,17 +1,9 @@
 // Animate UI "Glyph Background" (animate-ui.com/r/backgrounds-glyph.json), copied as published
 // except where marked VibeBoss to satisfy this repo's lint rules.
 import * as React from "react";
-import {
-  animate,
-  cancelFrame,
-  frame,
-  motionValue,
-  useInView,
-  type MotionValue,
-} from "motion/react";
-
+import { cancelFrame, frame } from "motion/react";
 import { ReducedMotionConfig, useShouldReduceMotion } from "@animate-ui/react/utils/motion";
-import { usePageVisible } from "@animate-ui/react/utils/use-page-visible";
+import { useSurfaceVisible } from "~/lib/vibebossSurfaceVisibility";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
@@ -145,7 +137,7 @@ type Wave = {
   kind: number;
   phase: number;
   strength: number;
-  age: MotionValue<number>;
+  startsAt: number;
 };
 
 type GlyphBackgroundProps = React.ComponentProps<"div"> & {
@@ -295,8 +287,7 @@ function GlyphBackgroundContent({
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   React.useImperativeHandle(ref, () => containerRef.current as HTMLDivElement);
 
-  const inView = useInView(containerRef);
-  const pageVisible = usePageVisible();
+  const visible = useSurfaceVisible(containerRef);
   const reduce = useShouldReduceMotion();
   const [awake, setAwake] = React.useState(burstMs === undefined);
   const sleepTimerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -306,7 +297,7 @@ function GlyphBackgroundContent({
     clearTimeout(sleepTimerRef.current);
     sleepTimerRef.current = setTimeout(() => setAwake(false), burstMs);
   };
-  const playing = inView && pageVisible && !reduce && awake;
+  const playing = visible && !reduce && awake;
 
   const wavesRef = React.useRef<Wave[]>([]);
   const trailRef = React.useRef<{ x: number; y: number; t: number }[]>([]);
@@ -334,16 +325,9 @@ function GlyphBackgroundContent({
         kind,
         phase,
         strength,
-        age: motionValue(0),
+        startsAt: performance.now() + delay * 1000,
       };
       wavesRef.current = [...wavesRef.current.slice(1 - MAX_WAVES), wave];
-      animate(wave.age, WAVE_LIFE, {
-        duration: WAVE_LIFE,
-        delay,
-        ease: "linear",
-      }).then(() => {
-        wavesRef.current = wavesRef.current.filter((w) => w !== wave);
-      });
     }
   };
 
@@ -375,7 +359,7 @@ function GlyphBackgroundContent({
       const rect = container.getBoundingClientRect();
       width = rect.width;
       height = rect.height;
-      dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+      dpr = Math.max(1, Math.min(container.ownerDocument.defaultView?.devicePixelRatio || 1, 2));
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
       canvas.style.width = `${width}px`;
@@ -391,7 +375,7 @@ function GlyphBackgroundContent({
     const draw = (time: number, looping = false) => {
       if (width === 0 || height === 0) return;
       const { glowColor, shapeColor } = optionsRef.current;
-      if (!looping || frames++ % 30 === 0) {
+      if (!looping || frames === 0) {
         const text = getComputedStyle(container).color || "#e5e5e5";
         const key = `${glowColor ?? text}|${shapeColor ?? text}`;
         if (key !== colorKey) {
@@ -400,10 +384,12 @@ function GlyphBackgroundContent({
           accent = toRgb(shapeColor ?? text);
         }
       }
+      if (looping) frames = (frames + 1) % 30;
       waves.fill(0);
+      const now = performance.now();
       wavesRef.current.forEach((wave, i) => {
-        const age = wave.age.get();
-        if (age <= 0) return;
+        const age = (now - wave.startsAt) / 1000;
+        if (age <= 0 || age >= WAVE_LIFE) return;
         const radius = (WAVE_SPEED * age) / (1 + WAVE_SLOWDOWN * age);
         const fade =
           Math.min(1, age / 0.05) *

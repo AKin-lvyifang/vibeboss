@@ -181,3 +181,118 @@ it.effect("organizes new files into one topic, writes the index, and undoes the 
     assert.strictEqual(automatic.organized, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("lists all 2,001 files across pages and searches paths below four directory levels", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "vibeboss-knowledge-" });
+    const folder = path.join(stateDir, "kb");
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig>,
+    ) =>
+      effect.pipe(
+        Effect.provideService(ServerConfig.ServerConfig, {
+          stateDir,
+        } as unknown as ServerConfig.ServerConfig["Service"]),
+      );
+    const nested = "z/a/b/c/d/e";
+    yield* fs.makeDirectory(path.join(folder, nested), { recursive: true });
+    yield* Effect.forEach(
+      Array.from({ length: 2_000 }, (_, n) => `sample-${String(n + 1).padStart(4, "0")}.md`),
+      (name) => fs.writeFileString(path.join(folder, name), "sample"),
+      { concurrency: 32, discard: true },
+    );
+    yield* fs.writeFileString(path.join(folder, nested, "sample-2001.md"), "deep sample");
+    yield* run(Knowledge.saveConfig({ version: 1, folder }, true));
+    const state = yield* run(Knowledge.getState(true));
+    assert.strictEqual(state.scanStatus, "complete");
+    assert.strictEqual(state.summary?.total, 2_001);
+    assert.lengthOf(state.docs, 48);
+    assert.strictEqual(state.docs[0]?.path, "sample-0001.md");
+    assert.strictEqual(state.docs.at(-1)?.path, "sample-0048.md");
+    assert.deepEqual(state.docs, (yield* run(Knowledge.listDocuments({}))).docs);
+    const last = yield* run(Knowledge.listDocuments({ offset: 1_968 }));
+    assert.lengthOf(last.docs, 33);
+    assert.strictEqual(last.docs.at(-1)?.path, `${nested}/sample-2001.md`);
+    const found = yield* run(Knowledge.listDocuments({ query: "sample-2001.md" }));
+    assert.strictEqual(found.total, 1);
+    assert.strictEqual(found.docs[0]?.path, `${nested}/sample-2001.md`);
+    yield* fs.writeFileString(path.join(folder, "a-new.md"), "new");
+    const current = yield* run(Knowledge.getState(true, true));
+    const changed = yield* run(
+      Knowledge.listDocuments({ offset: 48, revision: state.summary?.revision }),
+    );
+    assert.strictEqual(changed.revision, current.summary?.revision);
+    assert.notEqual(changed.revision, state.summary?.revision);
+    assert.strictEqual(changed.offset, 0);
+    assert.strictEqual(changed.docs[0]?.path, "a-new.md");
+    assert.strictEqual(
+      (yield* run(Knowledge.listDocuments({ offset: 48, revision: changed.revision }))).offset,
+      48,
+    );
+
+    const record = path.join(folder, ".vibeboss", "knowledge.json");
+    yield* fs.writeFileString(record, "unfinished sync");
+    const blocked = yield* run(Knowledge.getState(true, true));
+    assert.strictEqual(blocked.scanStatus, "partial");
+    assert.strictEqual(yield* fs.readFileString(record), "unfinished sync");
+
+    const other = path.join(stateDir, "other");
+    yield* run(Knowledge.saveConfig({ version: 1, folder: other }, true));
+    const switched = yield* run(Knowledge.getState(true));
+    assert.strictEqual(switched.config.folder, other);
+    assert.strictEqual(switched.summary?.total, 0);
+    assert.deepEqual(switched.docs, []);
+    assert.strictEqual(yield* fs.readFileString(record), "unfinished sync");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reaches the next batch when the first thirty files have no usable names", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped();
+    const folder = path.join(stateDir, "kb");
+    yield* Effect.gen(function* () {
+      yield* Knowledge.saveConfig({ version: 1, folder });
+      yield* Effect.forEach(
+        Array.from({ length: 31 }, (_, i) => `file-${100 + i}.md`),
+        (name) => fs.writeFileString(path.join(folder, name), "sample"),
+        { concurrency: 8, discard: true },
+      );
+      const organize = () =>
+        Knowledge.organize(
+          true,
+          (prompt) =>
+            Effect.succeed(
+              prompt.includes("file: file-130.md")
+                ? JSON.stringify([
+                    {
+                      file: "file-130.md",
+                      topic: "回放",
+                      version: "",
+                      date: "2026-12-12",
+                      category: "业务知识",
+                      group: "",
+                      audience: "",
+                      summary: "",
+                    },
+                  ])
+                : "[]",
+            ),
+          () => Effect.succeed(""),
+        );
+      const first = yield* organize();
+      assert.strictEqual(first.organized, 0);
+      assert.include(first.modelError ?? "", "1 个文件尚未尝试");
+      const next = yield* organize();
+      assert.strictEqual(next.organized, 1);
+      assert.strictEqual(next.state.docs.find((doc) => doc.organized)?.originalName, "file-130.md");
+    }).pipe(
+      Effect.provideService(ServerConfig.ServerConfig, {
+        stateDir,
+      } as unknown as ServerConfig.ServerConfig["Service"]),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

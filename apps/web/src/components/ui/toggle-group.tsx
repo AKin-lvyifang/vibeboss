@@ -3,6 +3,7 @@ import { ToggleGroup as ToggleGroupPrimitive } from "@animate-ui/react/primitive
 import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
 
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { Toggle as ToggleComponent, type toggleVariants } from "~/components/ui/toggle";
 
@@ -21,10 +22,13 @@ function ToggleGroup({
 }: ToggleGroupPrimitive.Props & VariantProps<typeof toggleVariants>) {
   const size =
     sizeProp === undefined ? (variant === "segmented" ? "segmented" : "default") : sizeProp;
+  // Animate UI samples the pressed color on group class changes, not on ancestor theme changes.
+  const appearance = useRenderedAppearance();
   const value = { size, variant };
   return (
     <ToggleGroupPrimitive
       className={cn(
+        appearance === "dark" ? "scheme-dark" : "scheme-light",
         "flex w-fit *:focus-visible:z-10 dark:*:[[data-slot=separator]:has(+[data-slot=toggle]:hover)]:before:bg-input/64 dark:*:[[data-slot=separator]:has(+[data-slot=toggle][data-pressed])]:before:bg-input dark:*:[[data-slot=toggle]:hover+[data-slot=separator]]:before:bg-input/64 dark:*:[[data-slot=toggle][data-pressed]+[data-slot=separator]]:before:bg-input",
         orientation === "horizontal"
           ? "*:pointer-coarse:after:min-w-auto"

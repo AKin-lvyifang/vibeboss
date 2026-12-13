@@ -905,7 +905,7 @@ describe("pairing directly over T3 Connect", () => {
         Effect.flip,
       );
 
-      expect(error.message).toContain("through T3 Connect");
+      expect(error.message).toContain("through Remote Access");
       expect(calls).toEqual([]);
       expect(registered).toEqual([]);
     }),

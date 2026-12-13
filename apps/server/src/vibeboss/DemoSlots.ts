@@ -1,6 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- stable cross-platform output names and temporary files.
 import {
+  demoFolderPath,
+  demoPagePath,
+  demoStatusPath,
   OrchestratorMcpFailure,
+  VIBEBOSS_DEMO_SLOTS,
+  VibeBossDemoFileStatus,
   type NodeId,
   type ThreadId,
   type ServerProvider,
@@ -10,7 +15,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "node:crypto";
 import { demoInstructions } from "./TastePrompts.ts";
@@ -18,16 +25,37 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 export const refuse = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
-const SLOTS = [1, 2, 3] as const;
-const locks = new Map<string, Semaphore.Semaphore>();
-export function locked<A, E, R>(folder: string, op: Effect.Effect<A, E, R>) {
-  let lock = locks.get(folder);
-  if (!lock) {
-    lock = Semaphore.makeUnsafe(1);
-    locks.set(folder, lock);
-  }
-  return lock.withPermits(1)(op);
-}
+
+export const locked = KeyedLock.makeUnsafe<string>().withLock;
+
+const statusSubscribers = new Map<string, Set<Queue.Queue<void>>>();
+const publishStatus = (folder: string) =>
+  Effect.sync(() => {
+    for (const queue of statusSubscribers.get(folder) ?? []) Queue.offerUnsafe(queue, undefined);
+  });
+
+export const statusChanges = (folder: string) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const queue = yield* Queue.sliding<void>(1);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const subscribers = statusSubscribers.get(folder) ?? new Set<Queue.Queue<void>>();
+          subscribers.add(queue);
+          statusSubscribers.set(folder, subscribers);
+          return subscribers;
+        }),
+        (subscribers) =>
+          Effect.sync(() => {
+            subscribers.delete(queue);
+            if (subscribers.size === 0) statusSubscribers.delete(folder);
+          }),
+      );
+      // The tick emits immediately and also picks up direct filesystem edits from outside the server.
+      return Stream.merge(Stream.tick("15 seconds"), Stream.fromQueue(queue));
+    }),
+  );
+
 export function agentName(provider: ServerProvider | undefined, fallback: string) {
   return !provider
     ? fallback
@@ -37,6 +65,7 @@ export function agentName(provider: ServerProvider | undefined, fallback: string
 }
 export interface Panel {
   root: string;
+  threadId: string;
   folder: string;
   agent: string;
   fs: FileSystem.FileSystem;
@@ -50,23 +79,15 @@ export const panelAt = (
   path: Path.Path,
 ): Panel => ({
   root,
+  threadId,
   fs,
   path,
   agent,
-  folder: path.join(root, ".vibeboss/demo", threadId.replace(/[^A-Za-z0-9_-]/g, "_")),
+  folder: path.resolve(root, demoFolderPath(threadId)),
 });
-const Status = Schema.Struct({
-  agent: Schema.String,
-  taskId: Schema.optionalKey(Schema.String),
-  roundId: Schema.optionalKey(Schema.String),
-  failed: Schema.optionalKey(Schema.Boolean),
-  progress: Schema.Number,
-  waiting: Schema.optionalKey(Schema.Boolean),
-  title: Schema.optionalKey(Schema.String),
-});
-type Status = typeof Status.Type;
-const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(Status));
-const encodeStatus = Schema.encodeEffect(Schema.fromJsonString(Status));
+const statusJson = Schema.fromJsonString(VibeBossDemoFileStatus);
+const decodeStatus = Schema.decodeUnknownOption(statusJson);
+const encodeStatus = Schema.encodeEffect(statusJson);
 
 const ENTITIES = new Map([
   ["amp", "&"],
@@ -101,9 +122,9 @@ const fileError = (error: { readonly message: string }) =>
   refuse(`Could not read or write the demo files: ${error.message}`);
 
 const statusFile = (panel: Panel, slot: number) =>
-  panel.path.join(panel.folder, String(slot), "status.json");
+  panel.path.resolve(panel.root, demoStatusPath(panel.threadId, slot));
 const pageFile = (panel: Panel, slot: number) =>
-  panel.path.join(panel.folder, String(slot), "index.html");
+  panel.path.resolve(panel.root, demoPagePath(panel.threadId, slot));
 
 export const readStatus = Effect.fn("DemoPanel.readStatus")(function* (panel: Panel, slot: number) {
   const file = statusFile(panel, slot);
@@ -114,7 +135,7 @@ export const readStatus = Effect.fn("DemoPanel.readStatus")(function* (panel: Pa
 export const writeStatus = Effect.fn("DemoPanel.writeStatus")(function* (
   panel: Panel,
   slot: number,
-  status: Status,
+  status: VibeBossDemoFileStatus,
 ) {
   yield* panel.fs.makeDirectory(panel.path.dirname(statusFile(panel, slot)), { recursive: true });
   const file = statusFile(panel, slot);
@@ -122,17 +143,32 @@ export const writeStatus = Effect.fn("DemoPanel.writeStatus")(function* (
   yield* panel.fs.writeFileString(tmp, `${yield* encodeStatus(status)}\n`).pipe(
     Effect.andThen(panel.fs.rename(tmp, file)),
     Effect.onError(() => panel.fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
+    Effect.andThen(publishStatus(panel.folder)),
   );
 }, Effect.mapError(fileError));
 
+export const removeSlot = Effect.fn("DemoPanel.removeSlot")(function* (panel: Panel, slot: number) {
+  yield* panel.fs.remove(panel.path.join(panel.folder, String(slot)), {
+    recursive: true,
+    force: true,
+  });
+  yield* publishStatus(panel.folder);
+});
+
 export const openedSlot = Effect.fn("DemoPanel.openedSlot")(function* (panel: Panel, slot: number) {
-  if (!(SLOTS as ReadonlyArray<number>).includes(slot)) {
+  if (!(VIBEBOSS_DEMO_SLOTS as ReadonlyArray<number>).includes(slot)) {
     return yield* refuse("slot must be 1, 2 or 3.");
   }
   const status = yield* readStatus(panel, slot);
   if (status === null) return yield* refuse(`Slot ${slot} is not open. Call demo_open first.`);
   return status;
 });
+
+export function slotAssignment(status: VibeBossDemoFileStatus) {
+  return status.taskId
+    ? { taskId: status.taskId, ...(status.roundId ? { roundId: status.roundId } : {}) }
+    : {};
+}
 
 export const open = Effect.fn("DemoSlots.open")(function* (
   p: Panel,
@@ -149,7 +185,7 @@ export const open = Effect.fn("DemoSlots.open")(function* (
   yield* p.fs.makeDirectory(p.folder, { recursive: true }).pipe(Effect.mapError(fileError));
   if (!(yield* p.fs.exists(ignore).pipe(Effect.mapError(fileError))))
     yield* p.fs.writeFileString(ignore, "*\n").pipe(Effect.mapError(fileError));
-  for (const slot of SLOTS) {
+  for (const slot of VIBEBOSS_DEMO_SLOTS) {
     const prev = yield* readStatus(p, slot);
     if (options.taskId && prev?.taskId === options.taskId && prev.roundId)
       return { slot, page: pageFile(p, slot), roundId: prev.roundId };
@@ -158,6 +194,7 @@ export const open = Effect.fn("DemoSlots.open")(function* (
     yield* writeStatus(p, slot, {
       agent: options.agent || p.agent,
       progress: 0,
+      revision: roundId,
       ...(options.waiting ? { waiting: true } : {}),
       ...(options.taskId ? { taskId: options.taskId, roundId } : {}),
     });
@@ -192,9 +229,10 @@ export const submit = Effect.fn("DemoSlots.submit")(function* (
   }
   const title = pageTitle(html);
   yield* writeStatus(p, slot, {
-    ...status,
+    ...slotAssignment(status),
     agent: p.agent,
     progress: 100,
+    revision: NodeCrypto.randomUUID(),
     ...(title ? { title } : {}),
     ...(!status.waiting ? {} : { waiting: false }),
   });
@@ -242,7 +280,7 @@ export const reserve = Effect.fn("DemoSlots.reserve")(function* (
       const existing = yield* binding(db, childId);
       if (existing) return existing;
       let opened: { slot: number; roundId: string } | null = null;
-      for (const slot of SLOTS) {
+      for (const slot of VIBEBOSS_DEMO_SLOTS) {
         const prev = yield* readStatus(p, slot);
         if (prev?.taskId === taskId && prev.roundId) {
           opened = { slot, roundId: prev.roundId };
@@ -262,14 +300,7 @@ export const reserve = Effect.fn("DemoSlots.reserve")(function* (
       };
       yield* db`INSERT INTO vibeboss_demo_reservations ${db.insert(row)}`.pipe(
         Effect.onError(() =>
-          opened
-            ? p.fs
-                .remove(p.path.join(p.folder, String(opened.slot)), {
-                  recursive: true,
-                  force: true,
-                })
-                .pipe(Effect.ignore)
-            : Effect.void,
+          opened ? removeSlot(p, opened.slot).pipe(Effect.ignore) : Effect.void,
         ),
         Effect.mapError(() => refuse("Unable to reserve the demo slot.")),
       );

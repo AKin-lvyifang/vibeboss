@@ -19,6 +19,74 @@ export function t3ToolSentence(labels: ReadonlyArray<string>): T3ToolSentence | 
 
 const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T3ToolSentence>([
   [
+    "Generate\nGenerating\nGenerated\nan image",
+    {
+      detail: ({ status }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Generating an image",
+            completed: "Generated an image",
+            failed: "Failed to generate an image",
+            declined: "Declined to generate an image",
+            stopped: "Stopped generating an image",
+            other: "Generating an image",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Open\nOpening\nOpened\na Demo slot",
+    {
+      detail: ({ status }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Opening a Demo slot",
+            completed: "Opened a Demo slot",
+            failed: "Failed to open a Demo slot",
+            declined: "Declined to open a Demo slot",
+            stopped: "Stopped opening a Demo slot",
+            other: "Opening a Demo slot",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Report\nReporting\nReported\nDemo progress",
+    {
+      detail: ({ status }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Reporting Demo progress",
+            completed: "Reported Demo progress",
+            failed: "Failed to report Demo progress",
+            declined: "Declined to report Demo progress",
+            stopped: "Stopped reporting Demo progress",
+            other: "Reporting Demo progress",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Submit\nSubmitting\nSubmitted\na Demo",
+    {
+      detail: ({ status }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Submitting a Demo",
+            completed: "Submitted a Demo",
+            failed: "Failed to submit a Demo",
+            declined: "Declined to submit a Demo",
+            stopped: "Stopped submitting a Demo",
+            other: "Submitting a Demo",
+          },
+        )}`,
+    },
+  ],
+  [
     "Update\nUpdating\nUpdated\nproject memory",
     {
       detail: ({ status }) =>
@@ -619,7 +687,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nVibeBoss threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
@@ -653,7 +721,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nVibeBoss threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
@@ -1554,7 +1622,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nVibeBoss thread metadata",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(

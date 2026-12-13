@@ -2,6 +2,7 @@ import { type ProviderInstanceConfig, ProviderInstanceId } from "@t3tools/contra
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
+import type { LocalAgentSetup } from "./localAgentSetup";
 import { DoubaoIcon, type Icon, TraeIcon, WorkBuddyIcon } from "../Icons";
 
 /** Local ACP agents VibeBoss lists beside the ACP Registry; they launch an installed CLI. */
@@ -15,6 +16,7 @@ export interface AcpLocalPreset {
   readonly commandPath: string;
   readonly commandArgs: ReadonlyArray<string>;
   readonly Icon: Icon;
+  readonly setup?: LocalAgentSetup;
 }
 
 export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
@@ -41,6 +43,14 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     // Where the official install script puts it.
     commandPath: "~/.local/bin/traecli",
     commandArgs: ["acp", "serve"],
+    setup: {
+      kind: "trae",
+      installUrl: "https://docs.trae.cn/cli_get-started-with-trae-cli-2",
+      signInUrl: "https://docs.trae.cn/cli_get-started-with-trae-cli-2",
+      posixInstall: 'sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)"',
+      windowsInstall: "irm https://trae.cn/trae-cli/install_v2.ps1 | iex",
+      windowsInstallPath: "%LOCALAPPDATA%/Programs/TraeCLI/bin/traecli.exe",
+    },
     get Icon() {
       return TraeIcon;
     },
@@ -54,6 +64,14 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     // npm, Homebrew and the native installer each put it somewhere else; rely on PATH.
     commandPath: "codebuddy",
     commandArgs: ["--acp"],
+    setup: {
+      kind: "workbuddy",
+      installUrl: "https://www.workbuddy.ai/docs/zh/cli/installation",
+      signInUrl: "https://www.workbuddy.ai/docs/cli/quickstart",
+      posixInstall: "npm install -g @tencent-ai/codebuddy-code",
+      windowsInstall: "irm https://www.codebuddy.cn/cli/install.ps1 | iex",
+      windowsInstallPath: "~/AppData/Local/codebuddy/bin/codebuddy.exe",
+    },
     get Icon() {
       return WorkBuddyIcon;
     },

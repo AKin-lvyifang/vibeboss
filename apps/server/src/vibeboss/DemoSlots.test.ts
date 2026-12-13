@@ -1,13 +1,27 @@
 import { expect, it } from "@effect/vitest";
-import { CommandId, NodeId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  demoStatusPath,
+  NodeId,
+  ThreadId,
+  type ProjectReadFileInput,
+  type VibeBossDemoSnapshot,
+} from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
+import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
+import * as DemoStatus from "./VibeBossDemoStatus.ts";
 import * as DemoDelegation from "./DemoDelegation.ts";
 import * as Slots from "./DemoSlots.ts";
 import { settle } from "./DemoWorker.ts";
@@ -104,4 +118,129 @@ it.effect("releases a failed design reservation only when dispatch did not commi
       Layer.merge(NodeServices.layer, NodeSqliteClient.layer({ filename: ":memory:" })),
     ),
   ),
+);
+
+it.effect("pushes changed slots, picks up direct edits, and releases the closed subscription", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    const otherCwd = yield* fs.makeTempDirectoryScoped();
+    const threadId = ThreadId.make("thread:status");
+    const panel = Slots.panelAt(cwd, threadId, "codex", fs, path);
+    const otherPanel = Slots.panelAt(otherCwd, threadId, "claude", fs, path);
+    let inaccessible: string | undefined;
+    const reads: ProjectReadFileInput[] = [];
+    const workspace = WorkspaceFileSystem.WorkspaceFileSystem.of({
+      getMetadata: () => Effect.die("Unexpected metadata lookup"),
+      writeFile: () => Effect.die("Expected a read-only subscription"),
+      readFile: (input) =>
+        input.relativePath === inaccessible
+          ? Effect.fail(
+              new WorkspaceFileSystem.WorkspacePathNotFileError({
+                workspaceRoot: input.cwd,
+                relativePath: input.relativePath,
+                resolvedPath: path.join(input.cwd, input.relativePath),
+              }),
+            )
+          : Effect.gen(function* () {
+              reads.push(input);
+              const file = path.join(input.cwd, input.relativePath);
+              const exists = yield* fs.exists(file);
+              const contents = exists ? yield* fs.readFileString(file) : "";
+              return {
+                relativePath: input.relativePath,
+                contents,
+                byteLength: contents.length,
+                truncated: false,
+                exists,
+              };
+            }).pipe(Effect.orDie),
+    });
+    const snapshots = yield* Queue.unbounded<VibeBossDemoSnapshot>();
+    const forward = DemoStatus.subscribe({ cwd, threadId }).pipe(
+      Stream.runForEach((value) => Queue.offer(snapshots, value)),
+      Effect.provideService(WorkspaceFileSystem.WorkspaceFileSystem, workspace),
+    );
+    const watcher = yield* Effect.forkScoped(forward);
+    expect((yield* Queue.take(snapshots)).slots).toEqual([]);
+    expect(reads).toHaveLength(3);
+    expect(reads.every((read) => read.cwd === cwd && read.allowMissing === true)).toBe(true);
+
+    yield* Slots.open(otherPanel, { waiting: true });
+    yield* TestClock.adjust("11 seconds");
+    expect(reads).toHaveLength(3);
+
+    const opened = yield* Slots.locked(panel.folder, Slots.open(panel, { waiting: true }));
+    expect(opened?.slot).toBe(1);
+    const waiting = (yield* Queue.take(snapshots)).slots[0]!;
+    expect(waiting.status).toMatchObject({ agent: "codex", waiting: true, progress: 0 });
+    expect(reads).toHaveLength(6);
+
+    yield* fs.writeFileString(
+      path.join(cwd, demoStatusPath(threadId, 1)),
+      '{"agent":"codex","progress":0,"failed":true}',
+    );
+    yield* TestClock.adjust("4 seconds");
+    expect((yield* Queue.take(snapshots)).slots[0]?.status.failed).toBe(true);
+
+    inaccessible = demoStatusPath(threadId, 1);
+    const second = path.join(cwd, demoStatusPath(threadId, 2));
+    yield* fs.makeDirectory(path.dirname(second), { recursive: true });
+    yield* fs.writeFileString(second, '{"agent":"claude","progress":41}');
+    yield* TestClock.adjust("15 seconds");
+    const partial = (yield* Queue.take(snapshots)).slots;
+    expect(partial[0]?.status.failed).toBe(true);
+    expect(partial[1]?.status.progress).toBe(41);
+    inaccessible = undefined;
+    yield* fs.writeFileString(
+      path.join(cwd, demoStatusPath(threadId, 1)),
+      '{"agent":"codex","progress":70}',
+    );
+    yield* fs.remove(second);
+    yield* TestClock.adjust("15 seconds");
+    const recovered = (yield* Queue.take(snapshots)).slots;
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0]?.status.progress).toBe(70);
+    yield* Fiber.interrupt(watcher);
+    const pausedAt = reads.length;
+    yield* Slots.locked(panel.folder, Slots.open(panel, { newRound: true, waiting: true }));
+    yield* TestClock.adjust("30 seconds");
+    expect(reads).toHaveLength(pausedAt);
+
+    yield* Effect.forkScoped(forward);
+    const reopened = (yield* Queue.take(snapshots)).slots;
+    expect(reopened).toHaveLength(1);
+    expect(reopened[0]?.status).toMatchObject({ agent: "codex", waiting: true, progress: 0 });
+    expect(reopened[0]?.status.version).not.toBe(waiting.status.version);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps a directory locked after an interrupted waiter", () =>
+  Effect.gen(function* () {
+    const folder = "locked-demo-directory";
+    const entered = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const nextEntered = yield* Deferred.make<void>();
+    const first = yield* Effect.forkScoped(
+      Slots.locked(
+        folder,
+        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(finish))),
+      ),
+    );
+    yield* Deferred.await(entered);
+    const cancelled = yield* Effect.forkScoped(
+      Slots.locked(folder, Effect.die("An interrupted waiter must not run")),
+      { startImmediately: true },
+    );
+    yield* Fiber.interrupt(cancelled);
+    const next = yield* Effect.forkScoped(
+      Slots.locked(folder, Deferred.succeed(nextEntered, undefined)),
+      { startImmediately: true },
+    );
+    expect(yield* Deferred.isDone(nextEntered)).toBe(false);
+    yield* Deferred.succeed(finish, undefined);
+    yield* Fiber.join(first);
+    expect(yield* Fiber.join(next)).toBe(true);
+  }).pipe(Effect.scoped),
 );

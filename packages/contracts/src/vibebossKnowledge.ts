@@ -64,19 +64,129 @@ export const VibeBossKnowledgeConfig = Schema.Struct({
 });
 export type VibeBossKnowledgeConfig = typeof VibeBossKnowledgeConfig.Type;
 
+export const VIBE_BOSS_KNOWLEDGE_PAGE_SIZE = 48;
+export const VIBE_BOSS_KNOWLEDGE_CACHE_MS = 5_000;
+
+export const VibeBossKnowledgeScanStatus = Schema.Literals(["complete", "partial", "unavailable"]);
+export type VibeBossKnowledgeScanStatus = typeof VibeBossKnowledgeScanStatus.Type;
+
+export const VibeBossKnowledgeCount = Schema.Struct({ name: Schema.String, count: Schema.Number });
+export type VibeBossKnowledgeCount = typeof VibeBossKnowledgeCount.Type;
+
+export const VibeBossKnowledgeSummary = Schema.Struct({
+  total: Schema.Number,
+  unorganized: Schema.Number,
+  unsynced: Schema.Number,
+  hasSynced: Schema.Boolean,
+  automaticKey: Schema.String,
+  categories: Schema.Array(VibeBossKnowledgeCount),
+  activity: Schema.Array(VibeBossKnowledgeCount),
+  updatedThisWeek: Schema.Number,
+  revision: Schema.String,
+});
+export type VibeBossKnowledgeSummary = typeof VibeBossKnowledgeSummary.Type;
+
+export const VibeBossKnowledgeGetStateInput = Schema.Struct({
+  fresh: Schema.optional(Schema.Boolean),
+  paged: Schema.optional(Schema.Boolean),
+});
+export type VibeBossKnowledgeGetStateInput = typeof VibeBossKnowledgeGetStateInput.Type;
+
+export const VibeBossKnowledgeListInput = Schema.Struct({
+  offset: Schema.optional(Schema.Int),
+  query: Schema.optional(Schema.String),
+  /** Null selects unorganized files. Omit it to search all categories. */
+  category: Schema.optional(Schema.NullOr(Schema.String)),
+  group: Schema.optional(Schema.String),
+  view: Schema.optional(Schema.Literal("groups")),
+  /** The summary revision lets a client invalidate its page cache after a refresh. */
+  revision: Schema.optional(Schema.String),
+});
+export type VibeBossKnowledgeListInput = typeof VibeBossKnowledgeListInput.Type;
+
+export const VibeBossKnowledgeListResult = Schema.Struct({
+  /** A stale request gets the first page of this revision, never the old offset in a new list. */
+  revision: Schema.optional(Schema.String),
+  docs: Schema.Array(VibeBossKnowledgeDoc),
+  groups: Schema.Array(VibeBossKnowledgeCount),
+  total: Schema.Number,
+  offset: Schema.Number,
+  scanStatus: VibeBossKnowledgeScanStatus,
+});
+export type VibeBossKnowledgeListResult = typeof VibeBossKnowledgeListResult.Type;
+
 export const VibeBossKnowledgeState = Schema.Struct({
   config: VibeBossKnowledgeConfig,
   defaultFolder: Schema.String,
   /** Categories in display order, including empty ones. */
   categories: Schema.Array(Schema.String),
+  /** Without a summary this is the full list. Paged reads include the first page and mutations omit its rows. */
   docs: Schema.Array(VibeBossKnowledgeDoc),
   log: Schema.Array(VibeBossKnowledgeLogEntry),
+  summary: Schema.optional(VibeBossKnowledgeSummary),
+  scanStatus: Schema.optional(VibeBossKnowledgeScanStatus),
   /** The index file agents read first; null until a folder is set. */
   indexPath: Schema.NullOr(Schema.String),
 });
 export type VibeBossKnowledgeState = typeof VibeBossKnowledgeState.Type;
 
-export const VibeBossKnowledgeSaveConfigInput = Schema.Struct({ config: VibeBossKnowledgeConfig });
+export function pageKnowledgeDocuments(
+  state: VibeBossKnowledgeState,
+  input: VibeBossKnowledgeListInput,
+): VibeBossKnowledgeListResult {
+  const query = input.query?.trim().toLowerCase() ?? "";
+  const matching =
+    query === "" && input.category === undefined && input.group === undefined
+      ? state.docs
+      : state.docs.filter((doc) => {
+          if (
+            input.category === null
+              ? doc.organized
+              : input.category !== undefined && doc.category !== input.category
+          ) {
+            return false;
+          }
+          if (input.group !== undefined && doc.group !== input.group) return false;
+          return (
+            query === "" ||
+            [
+              doc.name,
+              doc.summary,
+              doc.audience,
+              doc.originalName,
+              doc.group,
+              doc.path,
+              doc.topic,
+            ].some((text) => text.toLowerCase().includes(query))
+          );
+        });
+  const groups = new Map<string, number>();
+  if (input.view === "groups") {
+    for (const doc of matching) groups.set(doc.group, (groups.get(doc.group) ?? 0) + 1);
+  }
+  const total = input.view === "groups" ? groups.size : matching.length;
+  const last = Math.max(0, Math.ceil(total / VIBE_BOSS_KNOWLEDGE_PAGE_SIZE) - 1);
+  const revision = state.summary?.revision;
+  const requested =
+    revision !== undefined && input.revision !== undefined && revision !== input.revision
+      ? 0
+      : (input.offset ?? 0);
+  const offset = Math.min(Math.max(requested, 0), last * VIBE_BOSS_KNOWLEDGE_PAGE_SIZE);
+  const end = offset + VIBE_BOSS_KNOWLEDGE_PAGE_SIZE;
+  return {
+    revision,
+    docs: input.view === "groups" ? [] : matching.slice(offset, end),
+    groups: [...groups].slice(offset, end).map(([name, count]) => ({ name, count })),
+    total,
+    offset,
+    scanStatus: state.scanStatus ?? "complete",
+  };
+}
+
+export const VibeBossKnowledgeSaveConfigInput = Schema.Struct({
+  config: VibeBossKnowledgeConfig,
+  paged: Schema.optional(Schema.Boolean),
+});
 export type VibeBossKnowledgeSaveConfigInput = typeof VibeBossKnowledgeSaveConfigInput.Type;
 
 export const VibeBossKnowledgeOrganizeResult = Schema.Struct({
@@ -90,10 +200,14 @@ export type VibeBossKnowledgeOrganizeResult = typeof VibeBossKnowledgeOrganizeRe
 export const VibeBossKnowledgeOrganizeInput = Schema.Struct({
   /** Also organize files whose organizing was undone. */
   includeHeld: Schema.optional(Schema.Boolean),
+  paged: Schema.optional(Schema.Boolean),
 });
 export type VibeBossKnowledgeOrganizeInput = typeof VibeBossKnowledgeOrganizeInput.Type;
 
-export const VibeBossKnowledgeUndoInput = Schema.Struct({ logId: Schema.String });
+export const VibeBossKnowledgeUndoInput = Schema.Struct({
+  logId: Schema.String,
+  paged: Schema.optional(Schema.Boolean),
+});
 export type VibeBossKnowledgeUndoInput = typeof VibeBossKnowledgeUndoInput.Type;
 
 /** Whether a conversation's agent is told about the knowledge base, and which part of it. */
@@ -124,6 +238,8 @@ export type VibeBossKnowledgeSelection = typeof VibeBossKnowledgeSelection.Type;
 
 export const VibeBossKnowledgeSelectionInput = Schema.Struct({
   threadId: Schema.String,
+  /** A disabled conversation only needs categories when its menu is opened. */
+  includeCategories: Schema.optional(Schema.Boolean),
   /** The thread's project, which supplies the default for its new conversations. */
   projectId: Schema.NullOr(Schema.String),
 });

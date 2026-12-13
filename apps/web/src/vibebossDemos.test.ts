@@ -1,13 +1,28 @@
 import { expect, it } from "vite-plus/test";
 
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   demoAgentKind,
   demoPagePath,
-  demoPollInterval,
+  EnvironmentId,
   isDemoReady,
+  parseDemoStatus,
+  ThreadId,
+} from "@t3tools/contracts";
+import {
+  demoTabForSlot,
+  isOpenedDemoTab,
+  rememberDemoTab,
+} from "./components/vibeboss/VibeBossDemoTabs";
+import {
+  applyPreviewServerSnapshot,
+  beginPreviewSessionClose,
+  clearThreadPreviewState,
+} from "./previewStateStore";
+import {
+  demoPollInterval,
   isFreshDemoPanelOpenCall,
   latestDemoPanelOpenCall,
-  parseDemoStatus,
 } from "./vibebossDemos";
 
 it("reads an agent's status file", () => {
@@ -95,4 +110,30 @@ it("keeps a thread's demo folder name valid on Windows", () => {
   expect(demoPagePath("thread:project:abc-1:def_2", 1)).toBe(
     ".vibeboss/demo/thread_project_abc-1_def_2/1/index.html",
   );
+});
+
+it("forgets closed demo tabs and tracks a reopened slot independently", () => {
+  using stack = new DisposableStack();
+  const environment = EnvironmentId.make("demo-test");
+  const thread = scopeThreadRef(environment, ThreadId.make("demo-tabs"));
+  stack.defer(() => clearThreadPreviewState(thread));
+  const open = (tabId: string, version: string) => {
+    applyPreviewServerSnapshot(thread, {
+      threadId: thread.threadId,
+      tabId,
+      navStatus: { _tag: "Idle" },
+      canGoBack: false,
+      canGoForward: false,
+      updatedAt: "2026-12-12T00:00:00.000Z",
+    });
+    rememberDemoTab(thread, thread, 1, { tabId, version, workspaceRoot: "/test/demo" });
+  };
+  open("demo-first", "v1");
+  expect(demoTabForSlot(thread, 1)?.tabId).toBe("demo-first");
+  beginPreviewSessionClose(thread, "demo-first");
+  expect(demoTabForSlot(thread, 1)).toBeUndefined();
+  expect(isOpenedDemoTab(thread, "demo-first")).toBe(false);
+  open("demo-new", "v2");
+  expect(demoTabForSlot(thread, 1)?.version).toBe("v2");
+  expect(isOpenedDemoTab(thread, "demo-new")).toBe(true);
 });

@@ -9,6 +9,8 @@ import type { TelemetryOwner } from "./Identify.ts";
 export class AnalyticsService extends Context.Service<
   AnalyticsService,
   {
+    /** A disabled sink also skips preparing data, including database reads and event subscriptions. */
+    readonly enabled?: boolean;
     /** Whether the event was queued to send; false when telemetry is off. */
     readonly record: (
       event: string,
@@ -33,6 +35,7 @@ export class AnalyticsService extends Context.Service<
 export const layer = Layer.succeed(
   AnalyticsService,
   AnalyticsService.of({
+    enabled: false,
     record: Effect.fn("AnalyticsService.record")(() => Effect.succeed(false)),
     flush: Effect.void,
     recordOwners: Effect.fn("AnalyticsService.recordOwners")(() => Effect.void),

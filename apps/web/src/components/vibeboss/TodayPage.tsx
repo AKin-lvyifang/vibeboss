@@ -63,6 +63,8 @@ import {
 import { PROOF_ICONS, proofLabel, TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
 import { currentFocus, dueLabel, isoDate, rolledOver, weekStart, weekView } from "./todayWeek";
 
+import { useVibeBossTaskRefresh } from "./useVibeBossTaskRefresh";
+
 const POLL_MS = 3000;
 const NO_STATE = Atom.make<ReceivedTodayState | null>(null).pipe(
   Atom.withLabel("vibeboss-today-view:none"),
@@ -128,9 +130,9 @@ export function TodayPage(props: {
 }) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
-  const query = useEnvironmentQuery(
-    environmentId === null ? null : vibeBossEnvironment.today({ environmentId, input: {} }),
-  );
+  const todayAtom =
+    environmentId === null ? null : vibeBossEnvironment.today({ environmentId, input: {} });
+  const query = useEnvironmentQuery(todayAtom);
   const attentionAtom =
     environmentId === null
       ? null
@@ -139,11 +141,11 @@ export function TodayPage(props: {
   const attentionData = useEnvironmentQueryData(attentionAtom);
   // A server with store versions also offers a passive snapshot; an older one only the full read.
   const versioned = attentionData?.storeVersion !== undefined;
-  const snapshotQuery = useEnvironmentQuery(
+  const snapshotAtom =
     environmentId === null || !versioned
       ? null
-      : vibeBossEnvironment.todayStateSnapshot({ environmentId, input: {} }),
-  );
+      : vibeBossEnvironment.todayStateSnapshot({ environmentId, input: {} });
+  const snapshotQuery = useEnvironmentQuery(snapshotAtom);
   const [todayView] = useState(makeTodayViewFamily);
   const view = useAtomValue(environmentId === null ? NO_STATE : todayView(environmentId));
   const state = view?.state ?? query.data;
@@ -186,12 +188,36 @@ export function TodayPage(props: {
   const { seen, markSeen } = useInsightSeen();
   const newest = insights.data?.days[0] ?? "";
   const unread = tab !== "insight" && newest > seen;
-  const [login, setLogin] = useState<VibeBossTodayLogin | null>(null);
+  const [login, setLogin] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly state: VibeBossTodayLogin;
+  } | null>(null);
   const startLogin = useAtomCommand(vibeBossEnvironment.startTodayLogin);
+  const openingLogin = useRef<{
+    readonly environmentId: EnvironmentId;
+    readonly controller: AbortController;
+  } | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard a start response if the user leaves this device
+  useEffect(
+    () => () => {
+      const request = openingLogin.current;
+      if (request === null || request.environmentId !== environmentId) return;
+      request.controller.abort();
+      openingLogin.current = null;
+    },
+    [environmentId],
+  );
+
   const openLogin = async () => {
-    if (environmentId === null) return;
-    const result = await startLogin({ environmentId, input: {} });
-    if (result._tag === "Success") setLogin(result.value);
+    if (environmentId === null || openingLogin.current?.environmentId === environmentId) return;
+    openingLogin.current?.controller.abort();
+    const controller = new AbortController();
+    openingLogin.current = { environmentId, controller };
+    const result = await startLogin({ environmentId, input: {} }, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    openingLogin.current = null;
+    if (result._tag === "Success") setLogin({ environmentId, state: result.value });
   };
 
   const storeVersion = attentionData?.storeVersion;
@@ -211,17 +237,16 @@ export function TodayPage(props: {
     if (!versioned && previous !== null && attentionData !== previous) refreshState();
   }, [attentionData, versioned, refreshState]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server extracts in the background; poll until it ends
-  useEffect(() => {
-    if (running === null) return;
-    const poll = versioned ? refreshSnapshot : refreshState;
-    const timer = setInterval(poll, POLL_MS);
-    return () => {
-      clearInterval(timer);
-      poll();
-      refreshAttention();
-    };
-  }, [running, versioned, refreshState, refreshSnapshot, refreshAttention]);
+  const extractionQuery = versioned ? snapshotQuery : query;
+  useVibeBossTaskRefresh({
+    scope: environmentId,
+    active: state === null ? null : running !== null,
+    intervalMs: POLL_MS,
+    refresh: () => {
+      if (!extractionQuery.isPending) extractionQuery.refresh();
+    },
+    onFinished: refreshAttention,
+  });
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -337,11 +362,11 @@ export function TodayPage(props: {
           </div>
         )}
       </div>
-      {environmentId !== null && login !== null ? (
+      {environmentId !== null && login?.environmentId === environmentId ? (
         <TodayLoginDialog
+          key={environmentId}
           environmentId={environmentId}
-          initial={login}
-          onRefresh={() => void openLogin()}
+          initial={login.state}
           onClose={() => setLogin(null)}
           onSignedIn={refreshActive}
         />

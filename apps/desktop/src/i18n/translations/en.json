@@ -1,22 +1,11 @@
 {
+  "5090bb6f64bd88c0": "Updates are turned off on this machine.",
+  "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
+  "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
+  "5c17ee7c73076ee1": "Automatic updates are disabled for this app.",
+  "12d8ea1893037f2e": "Automatic updates on Linux require the AppImage or the .deb package.",
   "223c282df00c9763": "VibeBoss failed to start",
   "e00269f4ac805f54": "This VibeBoss home is unavailable",
-  "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Switching will close ",
-    ["runningApp"],
-    ". Commands in local terminals will stop, and running agents may be interrupted."
-  ],
-  "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
-  "744985ab3a0d1e4e": "Cancel",
-  "a1f25b9eb19f653d": ["Can't switch to ", ["requestedApp"]],
-  "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
-  "bc6141a0927f0417": [
-    ["runningApp"],
-    " will close after this message. Open ",
-    ["requestedApp"],
-    " yourself to continue."
-  ],
   "66c339d831c44a4f": "Enter the root URL of a running VibeBoss development server on this device, your LAN or your tailnet.",
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
@@ -36,57 +25,66 @@
     ["percent"],
     "%). VibeBoss restarts when the download is done."
   ],
-  "542df728e6d87def": "Check the releases page for updates.",
   "c53bda742e62e95f": "Open releases",
   "da837126044eaf15": "Your organization's managed policy stopped VibeBoss from starting. Send the details below to your IT administrator.",
-  "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
+  "f53a019dd2864793": "VibeBoss could not start",
+  "2a1bb6d6e945a5e9": "Copy details",
+  "36376190a4b2e0fa": "Quit",
+  "8ac85f6f6b935f15": "The server wrote no output.",
   "56a550e8c0460f97": [
     "Version ",
     ["version"],
     ". VibeBoss tries again in the background. Logs: ",
     ["logDir"]
   ],
-  "f53a019dd2864793": "VibeBoss could not start",
-  "2a1bb6d6e945a5e9": "Copy details",
-  "36376190a4b2e0fa": "Quit",
-  "8ac85f6f6b935f15": "The server wrote no output.",
-  "f95e0871001328a2": "This version of VibeBoss does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "e2e30d2b13c7c6c6": "VibeBoss will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
   "8601dc6e87145473": "Falling back to the Windows backend so VibeBoss can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
-  "fc2396396156c3af": "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server.",
-  "9ab128d3aa87d3ad": [
+  "9d70e2de0af0a11c": [
+    "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
+  ],
+  "2748463175d2efd8": [
     "The VibeBoss background service is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
-  "548770aff503c184": [
+  "380da3428816d4f7": [
     "The VibeBoss background service is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
-  "3cc0b2d785e4589d": [
+  "b77514356818b743": [
     "Another VibeBoss server (for example `t3 serve`, or one started over SSH) is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
-  "526e076fc9f7bd76": [
+  "0816afcb7874c746": [
     "Another VibeBoss server (for example `t3 serve`, or one started over SSH) is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
   "90ccaf218f2b1927": "Set up Screen Recording",
   "bec9cd92b8557fb9": "Set up Accessibility",
@@ -104,6 +102,7 @@
   "2754bd1442c976f8": "macOS blocked VibeBoss from using your microphone",
   "6f37544c494fc5a1": "macOS blocked VibeBoss from using your camera",
   "c345d00924a92be1": "Open",
+  "744985ab3a0d1e4e": "Cancel",
   "7fbe6d61df6b59b8": ["Open this ", ["protocol"], " link?"],
   "e2bde7802b0fb8b2": ["A page in the browser wants to open another application:\n\n", ["url"]],
   "c4e4ae0b8fe1b147": "Trust and Remember",
@@ -210,7 +209,7 @@
   "d0e24bc088b596e9": "Browse…",
   "823f1de841139edb": "Only use code you trust.",
   "bcc8af7701664bbc": "This frontend and future edits can access your connected environments and run commands with your permissions.",
-  "913be9aaf7c9ef7c": "Use at your own risk. T3 Tools’ liability is limited.",
+  "09237887367467cc": "Use at your own risk. See the terms for limits of liability.",
   "5b9857a9cd0e7a6f": "Terms of Service",
   "da5fddb339325f89": "Custom frontend guide",
   "cb27bf7770f47446": "Trust and Use",
@@ -223,10 +222,30 @@
   "4a406815f8830c75": "Compare this fingerprint with the one printed in the server terminal. Only continue if they match and you trust the network.",
   "0b5b18ce5695dd0c": "The frontend server identity has changed",
   "15966797423d9820": "Trust this frontend server?",
+  "789569740dc5c777": ["Upgrading database (", ["current"], " of ", ["total"], ")"],
+  "92ac186efbb7fe72": "Connecting to WSL…",
   "45e4a6de6b15817b": "No suggestions",
   "65f3b974446a77d7": "Copy Link",
   "699e785bd8e7ccee": "Copy Email Address",
   "7b82ecc522028dbb": "Copy Image",
   "a99041bf11de0677": "Desktop config",
-  "4188ef53a7b02ef1": "Images"
+  "4188ef53a7b02ef1": "Images",
+  "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
+  "0ce4afa127b42905": [
+    "Switching will close ",
+    ["runningApp"],
+    ". Commands in local terminals will stop, and running agents may be interrupted."
+  ],
+  "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
+  "a1f25b9eb19f653d": ["Can't switch to ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
+  "bc6141a0927f0417": [
+    ["runningApp"],
+    " will close after this message. Open ",
+    ["requestedApp"],
+    " yourself to continue."
+  ],
+  "542df728e6d87def": "Check the releases page for updates.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
+  "f95e0871001328a2": "This version of VibeBoss does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update."
 }

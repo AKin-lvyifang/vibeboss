@@ -18,6 +18,7 @@ import {
   withWorkflowRun,
 } from "@t3tools/client-runtime/workflows";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { VIBEBOSS_USER_GUIDE_URL } from "@t3tools/shared/vibebossRelease";
 import {
   EnvironmentId,
   ThreadId,
@@ -97,8 +98,7 @@ const workflowReasonsAtom = Atom.family((_environmentId: EnvironmentId) =>
 const EVERY_KIND = "*";
 const EVERY_WORKFLOW = "";
 const SKELETON_ROWS = Array.from({ length: 14 }, (_, index) => index);
-const WORKFLOWS_GUIDE_URL =
-  "https://github.com/AKin-lvyifang/vibeboss/blob/main/docs/user/workflows.md";
+const WORKFLOWS_GUIDE_URL = `${VIBEBOSS_USER_GUIDE_URL}/workflows.md`;
 
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&

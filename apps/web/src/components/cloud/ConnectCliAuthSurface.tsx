@@ -83,8 +83,8 @@ export function ConnectCliAuthorizeSurface() {
         title={gt`Connecting your terminal`}
         description={
           isSignedIn
-            ? gt`Redirecting to authorize T3 Connect for your CLI…`
-            : gt`Sign in to continue authorizing T3 Connect for your CLI.`
+            ? gt`Redirecting to authorize Remote Access for your CLI…`
+            : gt`Sign in to continue authorizing Remote Access for your CLI.`
         }
       />
       {loadFailed ? (

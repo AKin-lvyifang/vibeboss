@@ -4,6 +4,10 @@ import {
   SourceControlProviderKind,
 } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  VIBEBOSS_RELEASE_REPOSITORY as REPOSITORY,
+  VIBEBOSS_REPOSITORY_URL,
+} from "@t3tools/shared/vibebossRelease";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -36,7 +40,6 @@ import { toastManager } from "./ui/toast";
 // Separate keys so a count written by another tab can never undo a dismissal.
 const SENT_KEY = "t3code:github-star-prompt:sent";
 const DISMISSED_KEY = "t3code:github-star-prompt:dismissed";
-const REPOSITORY = "AKin-lvyifang/vibeboss";
 const PROMPTS_BEFORE_ASKING = 5;
 const IDLE_MS = 30_000;
 // User-driven actions (send, navigate, type, scroll) start with one of these; touch fires pointerdown.
@@ -168,7 +171,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
   const openInBrowser = () => {
     close();
     void readLocalApi()
-      ?.shell.openExternal(`https://github.com/${REPOSITORY}`)
+      ?.shell.openExternal(VIBEBOSS_REPOSITORY_URL)
       .catch(() => undefined);
   };
   const starInPlace = async () => {
@@ -181,7 +184,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
       toastManager.update(id, {
         type: "success",
         title: m(msg("Thanks for the star!")),
-        description: m(msg("It really helps T3 Code grow.")),
+        description: m(msg("It really helps VibeBoss grow.")),
         timeout: 5_000,
         actionProps: undefined,
         data: {},
@@ -198,7 +201,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
     });
   };
   const id = toastManager.add({
-    title: m(msg("Enjoying T3 Code?")),
+    title: m(msg("Enjoying VibeBoss?")),
     description: m(msg("Give us a star on GitHub to let us know!")),
     timeout: 0,
     onClose: () => {

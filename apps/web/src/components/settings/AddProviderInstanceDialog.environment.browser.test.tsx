@@ -8,6 +8,7 @@ const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
+  remoteWindows: false,
 }));
 const settingsHooks = vi.hoisted(() => ({
   read: vi.fn(() => ({ providerInstances: {} })),
@@ -39,13 +40,42 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
 }));
 vi.mock(import("../../state/session"), async (original) => {
   const hasScope = (environmentId: EnvironmentId, scope: string) =>
-    environmentId === "remote-device" && scope === "providers:manage" && actions.canManageProviders;
+    environmentId === "remote-device" &&
+    (scope === "terminal:operate" || (scope === "providers:manage" && actions.canManageProviders));
   return {
     ...(await original()),
     useEnvironmentScope: hasScope as never,
     readEnvironmentScope: hasScope as never,
   };
 });
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const windowsConfig = Atom.make({
+    environment: { platform: { os: "windows" } },
+    cwd: "C:/Users/remote",
+    keybindings: [],
+  });
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: ((environmentId: EnvironmentId) =>
+        environmentId === "remote-device" && actions.remoteWindows
+          ? windowsConfig
+          : actual.serverEnvironment.configValueAtom(
+              environmentId,
+            )) as typeof actual.serverEnvironment.configValueAtom,
+    },
+  };
+});
+vi.mock(import("./VibeBossLocalAgentTerminal"), () => ({
+  VibeBossLocalAgentTerminal: ({ session }) => (
+    <p role="status">
+      {session.environmentId}: {session.command}
+    </p>
+  ),
+}));
 vi.mock(import("../ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: actions.toast } };
@@ -128,6 +158,7 @@ const signInStep = () => document.querySelector('[aria-label="Sign-in step"]');
 
 function setup() {
   actions.canManageProviders = true;
+  actions.remoteWindows = false;
   actions.toast.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
@@ -266,5 +297,66 @@ describe("AddProviderInstanceDialog environment routing", () => {
         }),
       }),
     );
+  });
+
+  it("guides a remote Windows WorkBuddy install using the native executable", async () => {
+    setup();
+    actions.remoteWindows = true;
+    const preset = ACP_LOCAL_PRESETS.find(({ id }) => id === "workbuddy")!;
+    await using screen = await render(
+      <AddProviderInstanceDialog
+        open
+        environmentId={remoteEnvironmentId}
+        environmentLabel="Remote device"
+        preset={preset}
+        onOpenChange={actions.onOpenChange}
+      />,
+    );
+    await click("Add and set up");
+
+    expect(settingsHooks.useMutation).toHaveBeenCalledWith(remoteEnvironmentId);
+    expect(settingsHooks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "create",
+        instance: expect.objectContaining({
+          config: {
+            source: "local",
+            commandPath: "~/AppData/Local/codebuddy/bin/codebuddy.exe",
+            commandArgs: ["--acp"],
+          },
+        }),
+      }),
+    );
+    expect(actions.onOpenChange).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Sign-in not verified");
+    await click("Install in terminal");
+    await expect
+      .element(
+        screen.getByText("remote-device: irm https://www.codebuddy.cn/cli/install.ps1 | iex"),
+      )
+      .toBeVisible();
+
+    await click("Sign in from terminal");
+    await expect
+      .element(
+        screen.getByText(
+          "remote-device: & (Join-Path $HOME 'AppData/Local/codebuddy/bin/codebuddy.exe')",
+        ),
+      )
+      .toBeVisible();
+
+    const customized = "C:/Tools With Spaces/codebuddy.exe";
+    await type("#local-agent-executable", customized);
+    expect(settingsHooks.mutate).toHaveBeenLastCalledWith({
+      operation: "upsert",
+      instanceId: "acpRegistry_workbuddy",
+      instance: expect.objectContaining({
+        config: { source: "local", commandPath: customized, commandArgs: ["--acp"] },
+      }),
+    });
+    await click("Sign in from terminal");
+    await expect
+      .element(screen.getByText("remote-device: & 'C:/Tools With Spaces/codebuddy.exe'"))
+      .toBeVisible();
   });
 });

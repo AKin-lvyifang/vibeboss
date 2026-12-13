@@ -5,6 +5,7 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { displayVibeBossError } from "@t3tools/shared/vibebossRelease";
 import type { Dispatch, SetStateAction } from "react";
 import {
   dismissProviderStatusBannerForSession,
@@ -17,6 +18,7 @@ import { dismissThreadErrorBannerForSession, ThreadErrorBanner } from "./ThreadE
  * values, so a ChatView render that changes neither banner leaves both cached.
  */
 export function ChatBannerLane(props: {
+  topInset: number;
   environmentId: EnvironmentId;
   providerStatus: ServerProvider | null;
   providerStatusDismissalKey: string | null;
@@ -42,7 +44,11 @@ export function ChatBannerLane(props: {
     setThreadErrorBannerDismissTick,
   } = props;
   return (
-    <div className="chat-banner-lane pointer-events-none absolute top-0 z-30 flex flex-col">
+    <div
+      data-chat-banner-lane=""
+      className="z-30 ms-(--chat-lane-inset-start) me-(--chat-lane-inset-end) flex max-h-[35%] shrink-0 flex-col overflow-y-auto overscroll-contain pb-1 empty:hidden *:shrink-0"
+      style={props.topInset ? { marginTop: props.topInset } : undefined}
+    >
       <ProviderStatusBanner
         environmentId={props.environmentId}
         status={providerStatus}
@@ -50,7 +56,7 @@ export function ChatBannerLane(props: {
         onOpenProviderSetup={onOpenProviderSetup}
       />
       <ThreadErrorBanner
-        error={threadError}
+        error={threadError ? displayVibeBossError(threadError) : null}
         errorClass={threadErrorClass}
         errorCode={threadErrorCode}
         onDismiss={() => {

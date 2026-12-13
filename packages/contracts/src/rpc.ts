@@ -54,6 +54,9 @@ import {
   VibeBossKnowledgeCloudSaveInput,
   VibeBossKnowledgeCloudState,
   VibeBossKnowledgeFeishuSyncTask,
+  VibeBossKnowledgeGetStateInput,
+  VibeBossKnowledgeListInput,
+  VibeBossKnowledgeListResult,
   VibeBossKnowledgeOrganizeInput,
   VibeBossKnowledgeOrganizeResult,
   VibeBossKnowledgeSaveConfigInput,
@@ -63,6 +66,7 @@ import {
   VibeBossKnowledgeState,
   VibeBossKnowledgeUndoInput,
 } from "./vibebossKnowledge.ts";
+import { VibeBossDemoSubscribeInput, VibeBossDemoSnapshot } from "./vibebossDemo.ts";
 import {
   VibeBossMemoryFileContent,
   VibeBossMemoryFileInput,
@@ -665,7 +669,9 @@ export const WS_METHODS = {
   vibebossInstallBuiltin: "vibeboss.installBuiltin",
   vibebossResolveNativeTranscript: "vibeboss.resolveNativeTranscript",
   vibebossReviewRules: "vibeboss.reviewRules",
+  vibebossDemoSubscribe: "vibeboss.demo.subscribe",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
+  vibebossKnowledgeListDocuments: "vibeboss.knowledge.listDocuments",
   vibebossKnowledgeSaveConfig: "vibeboss.knowledge.saveConfig",
   vibebossKnowledgeOrganize: "vibeboss.knowledge.organize",
   vibebossKnowledgeUndo: "vibeboss.knowledge.undo",
@@ -2294,8 +2300,21 @@ const WsVibeBossReviewRulesRpc = Rpc.make(WS_METHODS.vibebossReviewRules, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossDemoSubscribeRpc = Rpc.make(WS_METHODS.vibebossDemoSubscribe, {
+  payload: VibeBossDemoSubscribeInput,
+  success: VibeBossDemoSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsVibeBossKnowledgeListDocumentsRpc = Rpc.make(WS_METHODS.vibebossKnowledgeListDocuments, {
+  payload: VibeBossKnowledgeListInput,
+  success: VibeBossKnowledgeListResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossKnowledgeGetStateRpc = Rpc.make(WS_METHODS.vibebossKnowledgeGetState, {
-  payload: Schema.Struct({}),
+  payload: VibeBossKnowledgeGetStateInput,
   success: VibeBossKnowledgeState,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
@@ -3531,7 +3550,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossInstallBuiltinRpc,
   WsVibeBossResolveNativeTranscriptRpc,
   WsVibeBossReviewRulesRpc,
+  WsVibeBossDemoSubscribeRpc,
   WsVibeBossKnowledgeGetStateRpc,
+  WsVibeBossKnowledgeListDocumentsRpc,
   WsVibeBossKnowledgeSaveConfigRpc,
   WsVibeBossKnowledgeOrganizeRpc,
   WsVibeBossKnowledgeUndoRpc,

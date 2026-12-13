@@ -1,3 +1,4 @@
+import { localizeDesktopUpdateReason } from "@t3tools/client-runtime/desktop-update-messages";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -165,7 +166,7 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
       type: "info",
       title: m(msg("Updates unavailable")),
       message: m(msg("Automatic updates are not available right now.")),
-      detail: disabledReason.value,
+      detail: localizeDesktopUpdateReason(disabledReason.value, m),
       buttons: [m(msg("OK"))],
     });
     return;

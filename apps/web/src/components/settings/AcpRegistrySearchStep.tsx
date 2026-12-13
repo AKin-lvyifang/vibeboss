@@ -253,7 +253,12 @@ export function AcpRegistrySearchStep({
 
       {search.error || prepareError ? (
         <Alert variant="error" role="status" aria-live="polite">
-          <AlertDescription>{prepareError ?? search.error}</AlertDescription>
+          <AlertDescription>
+            {prepareError ??
+              (search.error?.includes("Could not fetch ACP Registry index")
+                ? gt`The agent directory is unavailable. Check the network or use a local command.`
+                : search.error)}
+          </AlertDescription>
         </Alert>
       ) : null}
 

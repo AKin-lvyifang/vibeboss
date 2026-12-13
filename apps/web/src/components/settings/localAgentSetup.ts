@@ -1,0 +1,50 @@
+import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts";
+
+export interface LocalAgentSetup {
+  readonly kind: "trae" | "workbuddy";
+  readonly installUrl: string;
+  readonly signInUrl: string;
+  readonly posixInstall: string;
+  readonly windowsInstall: string;
+  readonly windowsInstallPath: string;
+}
+
+export function localAgentInstallCommand(
+  setup: LocalAgentSetup,
+  platform: ExecutionEnvironmentPlatformOs | undefined,
+): string | null {
+  switch (platform) {
+    case "windows":
+      return setup.windowsInstall;
+    case "darwin":
+    case "linux":
+      return setup.posixInstall;
+    default:
+      return null;
+  }
+}
+
+export function localAgentShellExecutable(
+  executable: string,
+  platform: ExecutionEnvironmentPlatformOs | undefined,
+): string | null {
+  // A saved executable is data. Control characters must never reach terminal input.
+  if (!executable || /[\p{Cc}\p{Cf}]/u.test(executable)) return null;
+
+  if (platform === "windows") {
+    const localPath = /^%LOCALAPPDATA%[\\/](.+)$/iu.exec(executable);
+    const homePath = /^~[\\/](.+)$/u.exec(executable);
+    const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+    if (localPath?.[1]) return `& (Join-Path $env:LOCALAPPDATA ${quote(localPath[1])})`;
+    if (homePath?.[1]) return `& (Join-Path $HOME ${quote(homePath[1])})`;
+    return /^[\w.-]+$/u.test(executable) ? executable : `& ${quote(executable)}`;
+  }
+
+  if (platform === "darwin" || platform === "linux") {
+    const path = executable.startsWith("~/") ? executable.slice(2) : executable;
+    const escaped = /^[\w./-]+$/u.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
+    return executable.startsWith("~/") ? `~/${escaped}` : escaped;
+  }
+
+  return null;
+}

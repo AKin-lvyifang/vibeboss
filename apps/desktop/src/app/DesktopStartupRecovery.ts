@@ -14,14 +14,14 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
+import { escapeHtml } from "../vibeboss/html.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
-import { VIBEBOSS_RELEASE_REPOSITORY } from "@t3tools/shared/vibebossRelease";
+import { VIBEBOSS_RELEASES_URL as RELEASES_URL } from "@t3tools/shared/vibebossRelease";
 import type { BackendStartupFailure } from "../backend/DesktopBackendManager.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopState from "./DesktopState.ts";
 
-const RELEASES_URL = `https://github.com/${VIBEBOSS_RELEASE_REPOSITORY}/releases`;
 // Buttons are plain links to this host; will-navigate cancels them and runs the action.
 const ACTION_ORIGIN = "https://startup-recovery.invalid";
 
@@ -74,13 +74,6 @@ export function resolveStartupRecoveryOffer(
   }
   return { _tag: "Releases" };
 }
-
-const escapeHtml = (value: string) =>
-  value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char,
-  );
 
 const actionLink = (action: StartupRecoveryAction, label: string, primary = false) =>
   `<a class="button${primary ? " primary" : ""}" href="${ACTION_ORIGIN}/${action}">${escapeHtml(label)}</a>`;

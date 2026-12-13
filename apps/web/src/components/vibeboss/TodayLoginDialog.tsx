@@ -1,7 +1,7 @@
 import type { EnvironmentId, VibeBossTodayLogin } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { DownloadIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { useVibeBossTaskRefresh } from "./useVibeBossTaskRefresh";
 
 const POLL_MS = 2000;
 
@@ -20,40 +21,66 @@ const POLL_MS = 2000;
 export function TodayLoginDialog(props: {
   readonly environmentId: EnvironmentId;
   readonly initial: VibeBossTodayLogin;
-  readonly onRefresh: () => void;
   readonly onClose: () => void;
   readonly onSignedIn: () => void;
 }) {
   const gt = useGT();
   const read = useAtomCommand(vibeBossEnvironment.todayLogin, { reportFailure: false });
   const start = useAtomCommand(vibeBossEnvironment.startTodayLogin);
-  const [polled, setPolled] = useState<VibeBossTodayLogin | null>(null);
-  const login = polled !== null && polled.phase !== "idle" ? polled : props.initial;
+  const [login, setLogin] = useState(props.initial);
+  const [starting, setStarting] = useState(false);
+  const startRequest = useRef<AbortController | null>(null);
+  const closed = useRef(false);
   const setupOnly = login.phase === "missing" || login.phase === "installing";
 
-  const install = async () => {
-    const result = await start({ environmentId: props.environmentId, input: { install: true } });
-    if (result._tag === "Success") setPolled(result.value);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leave the server's sign-in running, while discarding the response to a closed view
+  useEffect(() => () => startRequest.current?.abort(), []);
+
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    startRequest.current?.abort();
+    props.onClose();
   };
 
-  const poll = useEffectEvent(async () => {
-    const result = await read({ environmentId: props.environmentId, input: {} });
-    if (result._tag !== "Success") return;
-    setPolled(result.value);
-    if (result.value.phase !== "done") return;
-    toastManager.add({ type: "success", title: gt`Doubao Work is signed in` });
-    props.onSignedIn();
-    props.onClose();
+  const accept = (next: VibeBossTodayLogin) => {
+    if (closed.current || next.phase === "idle") return;
+    setLogin(next);
+    if (next.phase === "done") {
+      toastManager.add({ type: "success", title: gt`Doubao Work is signed in` });
+      props.onSignedIn();
+      close();
+    }
+  };
+
+  const begin = async (install: boolean) => {
+    if (closed.current || startRequest.current !== null) return;
+    const controller = new AbortController();
+    startRequest.current = controller;
+    setStarting(true);
+    const result = await start(
+      { environmentId: props.environmentId, input: install ? { install: true } : {} },
+      { signal: controller.signal },
+    );
+    if (controller.signal.aborted) return;
+    startRequest.current = null;
+    setStarting(false);
+    if (result._tag === "Success") accept(result.value);
+  };
+
+  useVibeBossTaskRefresh({
+    scope: props.environmentId,
+    active: login.phase === "waiting" || login.phase === "installing",
+    intervalMs: POLL_MS,
+    refresh: async (signal) => {
+      if (closed.current) return;
+      const result = await read({ environmentId: props.environmentId, input: {} }, { signal });
+      if (!signal.aborted && result._tag === "Success") accept(result.value);
+    },
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sign-in runs on the server; poll it until it ends
-  useEffect(() => {
-    const timer = setInterval(() => void poll(), POLL_MS);
-    return () => clearInterval(timer);
-  }, []);
-
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <DialogPopup className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>
@@ -71,10 +98,8 @@ export function TodayLoginDialog(props: {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    setPolled(null);
-                    props.onRefresh();
-                  }}
+                  disabled={starting}
+                  onClick={() => void begin(false)}
                 >
                   <RefreshCwIcon />
                   <T>Refresh</T>
@@ -83,7 +108,7 @@ export function TodayLoginDialog(props: {
             ) : login.phase === "missing" ? (
               <div className="flex size-52 flex-col items-center justify-center gap-3 rounded-lg border px-4 text-sm">
                 <T>Doubao Work isn't on this computer yet.</T>
-                <Button size="sm" onClick={() => void install()}>
+                <Button size="sm" disabled={starting} onClick={() => void begin(true)}>
                   <DownloadIcon />
                   <T>Download and install</T>
                 </Button>

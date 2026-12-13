@@ -12,7 +12,7 @@ import { pickModelSelection } from "@t3tools/shared/model";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { CheckIcon, MoreVertical, PlusIcon, ServerIcon } from "lucide-react";
+import { CheckIcon, ServerIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 
@@ -36,15 +36,6 @@ import {
 import { getTextGenerationModelOptionsByInstance } from "../../modelSelection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { toastManager } from "../ui/toast";
@@ -58,10 +49,9 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { MenuItem } from "../ui/menu";
 import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
-import { Switch } from "../ui/switch";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { VibeBossGoogleTextGeneratorFields } from "./VibeBossGoogleTextGeneratorFields";
@@ -73,6 +63,12 @@ import {
 } from "../../vibebossGoogleTextGenerator";
 import { useSearchableSetting } from "./settingsSearch";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow, SettingsSection } from "./settingsLayout";
+
+import {
+  VibeBossGeneratorAddButton,
+  VibeBossGeneratorRemoval,
+  VibeBossGeneratorRow,
+} from "./VibeBossGeneratorManagement";
 
 const decodeTextGenerator = Schema.decodeUnknownOption(TextGeneratorConfig);
 
@@ -111,12 +107,7 @@ export function TextGeneratorsSettings({
       <SettingsSection
         {...setting("text-generators")}
         headerAction={
-          !readOnly ? (
-            <Button size="xs" variant="outline" onClick={() => setEditing("new")}>
-              <PlusIcon className="size-3" aria-hidden />
-              <T>Add generator</T>
-            </Button>
-          ) : null
+          readOnly ? null : <VibeBossGeneratorAddButton onClick={() => setEditing("new")} />
         }
       >
         {generators.length === 0 ? (
@@ -128,68 +119,31 @@ export function TextGeneratorsSettings({
         {generators.map(([id, config]) => {
           const name = textGeneratorDisplayName(config, messages);
           return (
-            <SettingsRow
+            <VibeBossGeneratorRow
               key={id}
-              title={
-                <span className="inline-flex items-center gap-2.5">
-                  <ProviderInstanceIcon
-                    driverKind={textGeneratorBrand(config)}
-                    displayName={name}
-                    badgeContent="none"
-                  />
-                  {name}
-                </span>
-              }
+              name={name}
+              driverKind={textGeneratorBrand(config)}
+              readOnly={readOnly}
+              enabled={config.enabled}
               description={
-                // Indented past the icon so it lines up with the name.
-                <span className="block truncate ps-7.5">
+                <span className="block truncate">
                   {config.enabled ? "" : gt`Off · `}
                   {config.baseUrl.replace(/^https?:\/\//, "")}
                 </span>
               }
-              control={
-                readOnly ? null : (
-                  <div className="flex items-center gap-2">
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button
-                            size="icon-sm"
-                            variant="ghost-muted"
-                            aria-label={gt`More actions for ${{ name }}`}
-                          />
-                        }
-                      >
-                        <MoreVertical />
-                      </MenuTrigger>
-                      <MenuPopup align="end">
-                        <MenuItem onClick={() => setEditing({ id, config })}>
-                          <T>Edit</T>
-                        </MenuItem>
-                        <MenuItem
-                          disabled={!config.enabled}
-                          onClick={() => setViewing({ id, config })}
-                        >
-                          <T>Show models</T>
-                        </MenuItem>
-                        <MenuItem variant="destructive" onClick={() => setRemoving(id)}>
-                          <T>Remove</T>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                    <Switch
-                      checked={config.enabled}
-                      onCheckedChange={(enabled) => {
-                        const next = { ...config, enabled };
-                        updateSettings({
-                          textGenerators: { [id]: acceptsUpdates ? { update: next } : next },
-                        });
-                      }}
-                      aria-label={gt`Enable ${{ name }}`}
-                    />
-                  </div>
-                )
+              afterEdit={
+                <MenuItem disabled={!config.enabled} onClick={() => setViewing({ id, config })}>
+                  <T>Show models</T>
+                </MenuItem>
               }
+              onEdit={() => setEditing({ id, config })}
+              onRemove={() => setRemoving(id)}
+              onEnabledChange={(enabled) => {
+                const next = { ...config, enabled };
+                updateSettings({
+                  textGenerators: { [id]: acceptsUpdates ? { update: next } : next },
+                });
+              }}
             />
           );
         })}
@@ -222,46 +176,19 @@ export function TextGeneratorsSettings({
           onClose={() => setViewing(null)}
         />
       ) : null}
-      <AlertDialog
-        open={removingConfig !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null);
+      <VibeBossGeneratorRemoval
+        name={removingConfig ? textGeneratorDisplayName(removingConfig, messages) : null}
+        onClose={() => setRemoving(null)}
+        onRemove={() => {
+          if (removing !== null) updateSettings({ textGenerators: { [removing]: null } });
+          setRemoving(null);
         }}
       >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <T>
-                Remove{" "}
-                <Var>
-                  {removingConfig ? textGeneratorDisplayName(removingConfig, messages) : ""}
-                </Var>
-                ?
-              </T>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <T>
-                This deletes the API key stored on <Var>{environmentLabel}</Var>. Anything set to
-                use this generator falls back to the text generation model.
-              </T>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (removing !== null) updateSettings({ textGenerators: { [removing]: null } });
-                setRemoving(null);
-              }}
-            >
-              <T>Remove</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+        <T>
+          This deletes the API key stored on <Var>{environmentLabel}</Var>. Anything set to use this
+          generator falls back to the text generation model.
+        </T>
+      </VibeBossGeneratorRemoval>
     </>
   );
 }

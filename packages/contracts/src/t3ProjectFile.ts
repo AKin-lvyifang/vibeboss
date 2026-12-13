@@ -150,8 +150,7 @@ export const T3ProjectFile = Schema.Struct({
   ),
 }).annotate({
   title: "VibeBoss project file",
-  description:
-    "Checked-in project configuration for VibeBoss (t3.json at the repository root). See https://t3.codes for documentation.",
+  description: "Checked-in project configuration for VibeBoss (t3.json at the repository root).",
 });
 export type T3ProjectFile = typeof T3ProjectFile.Type;
 

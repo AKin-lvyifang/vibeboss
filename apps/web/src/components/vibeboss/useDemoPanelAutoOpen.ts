@@ -7,11 +7,12 @@ import { useEffect, useRef } from "react";
 
 import { selectSelectedRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import {
+  DEMO_PANEL_OPEN_FRESH_MS,
   isFreshDemoPanelOpenCall,
-  isOpenedDemoTab,
   latestDemoPanelOpenCall,
   VIBEBOSS_DEMO_BACK_ACTION,
 } from "~/vibebossDemos";
+import { isOpenedDemoTab } from "./VibeBossDemoTabs";
 
 const isDemoPanelOpenTool = (toolName: string | null) =>
   resolveT3McpToolId(toolName) === "demo_open";
@@ -36,7 +37,7 @@ export function useDemoPanelAutoOpen(
   const latest = latestDemoPanelOpenCall(calls, isDemoPanelOpenTool);
   const latestId = latest?.id ?? null;
   const latestCompletedAtMs = latest?.completedAtMs ?? null;
-  const opened = useRef(new Set<string>());
+  const opened = useRef(new Map<string, number>());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the call arrives in server-pushed thread items, with no user handler to open the panel from.
   useEffect(() => {
     if (threadRef === null || latestId === null) return;
@@ -46,10 +47,14 @@ export function useDemoPanelAutoOpen(
       status: "completed",
       completedAtMs: latestCompletedAtMs,
     };
-    if (!isFreshDemoPanelOpenCall(call, Date.now())) return;
+    const now = Date.now();
+    if (!isFreshDemoPanelOpenCall(call, now)) return;
+    for (const [key, openedAt] of opened.current) {
+      if (now - openedAt > DEMO_PANEL_OPEN_FRESH_MS) opened.current.delete(key);
+    }
     const key = `${scopedThreadKey(threadRef)}:${latestId}`;
     if (opened.current.has(key)) return;
-    opened.current.add(key);
+    opened.current.set(key, now);
     useRightPanelStore.getState().open(threadRef, "demo");
   }, [threadRef, latestId, latestCompletedAtMs]);
 
@@ -61,7 +66,7 @@ export function useDemoPanelAutoOpen(
       const store = useRightPanelStore.getState();
       const surface = selectSelectedRightPanelSurface(store.byThreadKey, threadRef);
       if (surface?.kind !== "preview" || surface.resourceId === null) return;
-      if (!isOpenedDemoTab(surface.resourceId)) return;
+      if (!isOpenedDemoTab(threadRef, surface.resourceId)) return;
       store.open(threadRef, "demo");
     });
   }, [threadRef]);

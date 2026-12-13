@@ -3,15 +3,22 @@
 import * as NodeOS from "node:os";
 
 import {
+  VIBE_BOSS_KNOWLEDGE_CACHE_MS,
+  VIBE_BOSS_KNOWLEDGE_PAGE_SIZE,
   type VibeBossKnowledgeConfig,
   VibeBossKnowledgeConfig as VibeBossKnowledgeConfigSchema,
   type VibeBossKnowledgeDoc,
+  type VibeBossKnowledgeListInput,
+  type VibeBossKnowledgeListResult,
   VibeBossKnowledgeLogEntry,
   type VibeBossKnowledgeOrganizeResult,
   type VibeBossKnowledgeState,
+  type VibeBossKnowledgeSummary,
+  pageKnowledgeDocuments,
   VibeBossError,
   type VibeBossReviewModel,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,6 +27,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { type ScannedFile, fileInfo, fileStamp, scanInventory } from "./knowledge/Inventory.ts";
+import { ORGANIZE_BATCH_SIZE, summarize } from "./knowledge/Presentation.ts";
 import {
   DEFAULT_CATEGORIES,
   docType,
@@ -40,10 +49,7 @@ const STORE_FILE = "knowledge.json";
 const FEISHU_LOG_FILE = "feishu-sync.jsonl";
 const FEISHU_TASK_FILE = "feishu-sync-task.md";
 const FEISHU_ROOT_FILE = "feishu-root.json";
-const MAX_FILES = 2000;
-const MAX_DEPTH = 4;
 const BATCH = 6;
-const MAX_PER_RUN = 30;
 const MAX_LOG = 50;
 
 const fail = (detail: string) => (cause: unknown) => new VibeBossError({ detail, cause });
@@ -64,6 +70,7 @@ const Store = Schema.Struct({
   version: Schema.Literal(1),
   docs: Schema.Record(Schema.String, DocRecord),
   held: Schema.Array(Schema.String),
+  continueAfter: Schema.optional(Schema.String),
   log: Schema.Array(VibeBossKnowledgeLogEntry),
 });
 type Store = typeof Store.Type;
@@ -103,16 +110,65 @@ const writeText = Effect.fn("VibeBossKnowledge.writeText")(function* (file: stri
     );
 });
 
-const loadConfig = Effect.fn("VibeBossKnowledge.loadConfig")(function* (configPath: string) {
-  const raw = yield* readText(configPath);
+// A missing record is normal for a new folder. A failed read must never clear existing records.
+function cachedRecord<A>(empty: A, decode: (raw: string) => A | undefined) {
+  const latest = new WeakMap<
+    FileSystem.FileSystem,
+    { name: string; stamp: string; data: A; at: number }
+  >();
+  return Effect.fn("VibeBossKnowledge.cachedRecord")(function* (name: string, fresh = false) {
+    const fs = yield* FileSystem.FileSystem;
+    const info = yield* fileInfo(name).pipe(Effect.result);
+    if (info._tag === "Failure") {
+      latest.delete(fs);
+      return { data: empty, complete: info.failure === "missing" };
+    }
+    if (!info.success.isFile()) return { data: empty, complete: false };
+    const stamp = fileStamp(info.success);
+    const at = yield* Clock.currentTimeMillis;
+    const saved = latest.get(fs);
+    if (
+      !fresh &&
+      saved?.name === name &&
+      saved.stamp === stamp &&
+      at - saved.at < VIBE_BOSS_KNOWLEDGE_CACHE_MS
+    )
+      return { data: saved.data, complete: true };
+    const raw = yield* readText(name);
+    const data = raw === null ? undefined : decode(raw);
+    if (data === undefined) {
+      latest.delete(fs);
+      return { data: empty, complete: false };
+    }
+    latest.set(fs, { name, stamp, data, at });
+    return { data, complete: true };
+  });
+}
+
+const configRecord = cachedRecord(EMPTY_CONFIG, (raw) => Option.getOrUndefined(decodeConfig(raw)));
+
+const loadConfig = Effect.fn("VibeBossKnowledge.loadConfig")(function* (
+  name: string,
+  fresh = true,
+) {
+  const record = yield* configRecord(name, fresh);
+  if (record.complete) return record.data;
+  // Existing installations can symlink the settings file outside the state directory.
+  const raw = yield* readText(name);
   return raw === null ? EMPTY_CONFIG : Option.getOrElse(decodeConfig(raw), () => EMPTY_CONFIG);
 });
 
-const loadStore = Effect.fn("VibeBossKnowledge.loadStore")(function* (folder: string) {
-  const path = yield* Path.Path;
-  const raw = yield* readText(path.join(folder, STORE_DIR, STORE_FILE));
-  return raw === null ? EMPTY_STORE : Option.getOrElse(decodeStore(raw), () => EMPTY_STORE);
-});
+function cachedSidecar<A>(file: string, empty: A, decode: (raw: string) => A | undefined) {
+  const read = cachedRecord(empty, decode);
+  return Effect.fn("VibeBossKnowledge.cachedSidecar")(function* (folder: string, fresh = false) {
+    const path = yield* Path.Path;
+    return yield* read(path.join(folder, STORE_DIR, file), fresh);
+  });
+}
+
+const loadStore = cachedSidecar(STORE_FILE, EMPTY_STORE, (raw) =>
+  Option.getOrUndefined(decodeStore(raw)),
+);
 
 // The agent doing the upload appends one line per file; lines it gets wrong are ignored.
 const FeishuRecord = Schema.Struct({
@@ -126,13 +182,9 @@ type FeishuRecord = typeof FeishuRecord.Type;
 const decodeFeishuRecord = Schema.decodeUnknownOption(Schema.fromJsonString(FeishuRecord));
 
 /** The latest upload of each file, by path. */
-const loadFeishuRecords = Effect.fn("VibeBossKnowledge.loadFeishuRecords")(function* (
-  folder: string,
-) {
-  const path = yield* Path.Path;
-  const raw = yield* readText(path.join(folder, STORE_DIR, FEISHU_LOG_FILE));
+const loadFeishuRecords = cachedSidecar(FEISHU_LOG_FILE, new Map<string, FeishuRecord>(), (raw) => {
   const records = new Map<string, FeishuRecord>();
-  for (const line of (raw ?? "").split("\n")) {
+  for (const line of raw.split("\n")) {
     const record = line.trim() === "" ? Option.none() : decodeFeishuRecord(line);
     if (Option.isSome(record)) records.set(record.value.path, record.value);
   }
@@ -149,7 +201,7 @@ const carryFeishuRecords = Effect.fn("VibeBossKnowledge.carryFeishuRecords")(fun
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const records = yield* loadFeishuRecords(folder);
+  const { data: records } = yield* loadFeishuRecords(folder);
   const lines = moves.flatMap((move) => {
     const record = records.get(move.from);
     return record === undefined ? [] : [JSON.stringify({ ...record, path: move.to })];
@@ -162,50 +214,11 @@ const carryFeishuRecords = Effect.fn("VibeBossKnowledge.carryFeishuRecords")(fun
     .pipe(Effect.ignore);
 });
 
-interface ScannedFile {
-  readonly path: string;
-  readonly size: number;
-  readonly modifiedAt: string;
-}
-
-const scan = Effect.fn("VibeBossKnowledge.scan")(function* (folder: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const files: Array<ScannedFile> = [];
-  const walk: (relative: string, depth: number) => Effect.Effect<void> = Effect.fnUntraced(
-    function* (relative: string, depth: number) {
-      const dir = relative === "" ? folder : path.join(folder, ...relative.split("/"));
-      const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
-      for (const name of names.toSorted((left, right) => left.localeCompare(right))) {
-        if (files.length >= MAX_FILES) return;
-        if (name.startsWith(".") || name.startsWith("~$")) continue;
-        const child = relative === "" ? name : `${relative}/${name}`;
-        if (child === INDEX_FILE) continue;
-        const info = yield* fs.stat(path.join(dir, name)).pipe(Effect.option);
-        if (Option.isNone(info)) continue;
-        if (info.value.type === "Directory") {
-          if (depth < MAX_DEPTH) yield* walk(child, depth + 1);
-        } else if (info.value.type === "File") {
-          files.push({
-            path: child,
-            size: Number(info.value.size),
-            modifiedAt: Option.match(info.value.mtime, {
-              onNone: () => "",
-              onSome: (modified) => modified.toISOString(),
-            }),
-          });
-        }
-      }
-    },
-  );
-  yield* walk("", 0);
-  return files;
-});
-
 function toDoc(
   file: ScannedFile,
   store: Store,
   uploads: ReadonlyMap<string, FeishuRecord>,
+  held: ReadonlySet<string>,
 ): VibeBossKnowledgeDoc {
   const record = store.docs[file.path];
   const upload = uploads.get(file.path);
@@ -229,7 +242,7 @@ function toDoc(
     return {
       ...base,
       organized: false,
-      held: store.held.includes(file.path),
+      held: held.has(file.path),
       category: "",
       group: "",
       topic: "",
@@ -265,9 +278,20 @@ function pruneStore(store: Store, files: ReadonlyArray<ScannedFile>): Store {
   };
 }
 
+const catalogs = new WeakMap<
+  ReadonlyArray<ScannedFile>,
+  {
+    stored: Store;
+    uploads: ReadonlyMap<string, FeishuRecord>;
+    docs: ReadonlyArray<VibeBossKnowledgeDoc>;
+    categories: ReadonlyArray<string>;
+  }
+>();
+
 const buildState = Effect.fn("VibeBossKnowledge.buildState")(function* (
   config: VibeBossKnowledgeConfig,
   defaultFolder: string,
+  force = true,
 ) {
   const path = yield* Path.Path;
   if (config.folder === null) {
@@ -278,23 +302,42 @@ const buildState = Effect.fn("VibeBossKnowledge.buildState")(function* (
       docs: [],
       log: [],
       indexPath: null,
+      scanStatus: "complete",
     };
-    return { state, store: EMPTY_STORE };
+    return { state, store: EMPTY_STORE, files: [] as ReadonlyArray<ScannedFile>, reused: false };
   }
-  const files = yield* scan(config.folder);
-  const store = pruneStore(yield* loadStore(config.folder), files);
-  const uploads = yield* loadFeishuRecords(config.folder);
-  const docs = files.map((file) => toDoc(file, store, uploads));
-  const used = docs.filter((doc) => doc.organized).map((doc) => doc.category);
+  const [{ files, status: scanned, reused }, records, sync] = yield* Effect.all(
+    [
+      scanInventory(config.folder, force),
+      loadStore(config.folder, force),
+      loadFeishuRecords(config.folder, force),
+    ],
+    { concurrency: 3 },
+  );
+  const status =
+    scanned === "complete" && (!records.complete || !sync.complete) ? "partial" : scanned;
+  const stored = records.data;
+  const store = status === "complete" && force ? pruneStore(stored, files) : stored;
+  const uploads = sync.data;
+  let catalog = catalogs.get(files);
+  if (!catalog || catalog.stored !== stored || catalog.uploads !== uploads) {
+    const held = new Set(store.held);
+    const docs = files.map((file) => toDoc(file, store, uploads, held));
+    const categories = new Set(DEFAULT_CATEGORIES);
+    for (const doc of docs) if (doc.organized) categories.add(doc.category);
+    catalog = { stored, uploads, docs, categories: [...categories] };
+    catalogs.set(files, catalog);
+  }
   const state: VibeBossKnowledgeState = {
     config,
     defaultFolder,
-    categories: [...new Set([...DEFAULT_CATEGORIES, ...used])],
-    docs,
+    categories: catalog.categories,
+    docs: catalog.docs,
     log: store.log,
     indexPath: path.join(config.folder, INDEX_FILE),
+    scanStatus: status,
   };
-  return { state, store };
+  return { state, store, files, reused };
 });
 
 const persist = Effect.fn("VibeBossKnowledge.persist")(function* (
@@ -311,17 +354,68 @@ const persist = Effect.fn("VibeBossKnowledge.persist")(function* (
 /** The knowledge folder, or null until one is set. */
 export const readFolder = Effect.fn("VibeBossKnowledge.readFolder")(function* () {
   const paths = yield* resolvePaths;
-  return (yield* loadConfig(paths.configPath)).folder;
+  return (yield* loadConfig(paths.configPath, false)).folder;
 });
 
-export const getState = Effect.fn("VibeBossKnowledge.getState")(function* () {
+export const getIndexSnapshot = Effect.fn("VibeBossKnowledge.getIndexSnapshot")(function* (
+  force = false,
+) {
   const paths = yield* resolvePaths;
-  const config = yield* loadConfig(paths.configPath);
-  return (yield* buildState(config, paths.defaultFolder)).state;
+  const config = yield* loadConfig(paths.configPath, force);
+  return yield* buildState(config, paths.defaultFolder, force);
+});
+
+export const getDocumentMetadata = Effect.fn("VibeBossKnowledge.getDocumentMetadata")(function* (
+  folder: string,
+  file: ScannedFile,
+) {
+  const { data: store } = yield* loadStore(folder);
+  const record = store.docs[file.path];
+  return record === undefined ? "" : documentIndexSummary(record);
+});
+
+export function documentIndexSummary(
+  doc: Pick<DocRecord, "topic" | "version" | "audience" | "summary">,
+) {
+  return [doc.topic, doc.version, doc.audience, doc.summary]
+    .filter((part) => part !== "")
+    .join(" ");
+}
+
+const responseState = Effect.fn("VibeBossKnowledge.responseState")(function* (
+  state: VibeBossKnowledgeState,
+  paged: boolean,
+  mode: "summary" | "firstPage" = "summary",
+) {
+  if (!paged) return state;
+  const summary: VibeBossKnowledgeSummary = summarize(state, yield* Clock.currentTimeMillis);
+  const docs = mode === "firstPage" ? state.docs.slice(0, VIBE_BOSS_KNOWLEDGE_PAGE_SIZE) : [];
+  return { ...state, docs, summary };
+});
+
+export const getState = Effect.fn("VibeBossKnowledge.getState")(function* (
+  paged = false,
+  fresh = false,
+) {
+  const { state } = yield* getIndexSnapshot(!paged || fresh);
+  return yield* responseState(state, paged, "firstPage");
+});
+
+export const listDocuments = Effect.fn("VibeBossKnowledge.listDocuments")(function* (
+  input: VibeBossKnowledgeListInput,
+): Effect.fn.Return<
+  VibeBossKnowledgeListResult,
+  never,
+  FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+> {
+  const { state } = yield* getIndexSnapshot();
+  const summary = summarize(state, yield* Clock.currentTimeMillis);
+  return pageKnowledgeDocuments({ ...state, summary }, input);
 });
 
 export const saveConfig = Effect.fn("VibeBossKnowledge.saveConfig")(function* (
   input: VibeBossKnowledgeConfig,
+  paged = false,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -339,8 +433,10 @@ export const saveConfig = Effect.fn("VibeBossKnowledge.saveConfig")(function* (
   const json = yield* encodeConfig(config).pipe(Effect.mapError(fail("保存配置失败")));
   yield* writeText(paths.configPath, `${json}\n`);
   const built = yield* buildState(config, paths.defaultFolder);
-  if (folder !== null) yield* persist(folder, built.store, built.state.docs);
-  return built.state;
+  if (folder !== null && built.state.scanStatus === "complete") {
+    yield* persist(folder, built.store, built.state.docs);
+  }
+  return yield* responseState(built.state, paged);
 });
 
 export type KnowledgeGenerate = (
@@ -355,6 +451,7 @@ export const organize = Effect.fn("VibeBossKnowledge.organize")(function* (
   includeHeld: boolean,
   generate: KnowledgeGenerate | null,
   extract: KnowledgeExtract,
+  paged = false,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -362,17 +459,27 @@ export const organize = Effect.fn("VibeBossKnowledge.organize")(function* (
   const config = yield* loadConfig(paths.configPath);
   const before = yield* buildState(config, paths.defaultFolder);
   const folder = config.folder;
-  const pending = before.state.docs
-    .filter((doc) => !doc.organized && (includeHeld || !doc.held))
-    .slice(0, MAX_PER_RUN);
-  const done = (
-    state: VibeBossKnowledgeState,
-    organized: number,
-    modelError: string | null,
-  ): VibeBossKnowledgeOrganizeResult => ({ state, organized, modelError });
-  if (folder === null || pending.length === 0) return done(before.state, 0, null);
+  const eligible = before.state.docs.filter((doc) => !doc.organized && (includeHeld || !doc.held));
+  const cursor = before.store.continueAfter;
+  const start = cursor
+    ? Math.max(
+        0,
+        eligible.findIndex((doc) => doc.path.localeCompare(cursor) > 0),
+      )
+    : 0;
+  const pending = eligible.slice(start, start + ORGANIZE_BATCH_SIZE);
+  const remaining = eligible.length - start - pending.length;
+  const done = (state: VibeBossKnowledgeState, organized: number, modelError: string | null) =>
+    responseState(state, paged).pipe(
+      Effect.map((state): VibeBossKnowledgeOrganizeResult => ({ state, organized, modelError })),
+    );
+  if (folder === null) return yield* done(before.state, 0, null);
+  if (before.state.scanStatus !== "complete") {
+    return yield* done(before.state, 0, "文件清单未能完整读取，刷新后可重新整理。");
+  }
+  if (pending.length === 0) return yield* done(before.state, 0, null);
   if (generate === null) {
-    return done(before.state, 0, "没有可用的小模型，文件留在“待整理”。");
+    return yield* done(before.state, 0, "没有可用的小模型，文件留在“待整理”。");
   }
   const absolute = (relative: string) => path.join(folder, ...relative.split("/"));
   const now = DateTime.formatIso(yield* DateTime.now);
@@ -445,6 +552,7 @@ export const organize = Effect.fn("VibeBossKnowledge.organize")(function* (
     version: 1,
     docs,
     held: before.store.held.filter((key) => !movedFrom.has(key)),
+    ...(remaining > 0 ? { continueAfter: pending.at(-1)!.path } : {}),
     log:
       moves.length === 0
         ? before.store.log
@@ -454,16 +562,19 @@ export const organize = Effect.fn("VibeBossKnowledge.organize")(function* (
   yield* writeText(path.join(folder, STORE_DIR, STORE_FILE), `${json}\n`);
   yield* carryFeishuRecords(folder, moves);
   const after = yield* buildState(config, paths.defaultFolder);
-  yield* persist(folder, after.store, after.state.docs);
+  if (after.state.scanStatus === "complete") yield* persist(folder, after.store, after.state.docs);
   const left = pending.length - moves.length;
-  return done(
+  const notice =
+    failedBatches > 0
+      ? `小模型未能完成本批整理，${left} 个文件留在“待整理”。`
+      : `本批有 ${left} 个文件未能命名或移动，留在“待整理”。`;
+  return yield* done(
     after.state,
     moves.length,
     left === 0
       ? null
-      : failedBatches > 0
-        ? `小模型这次没答上来，${left} 个文件留在“待整理”。`
-        : `有 ${left} 个文件小模型没给出可用的名字，留在“待整理”。`,
+      : notice +
+          (remaining > 0 ? `另有 ${remaining} 个文件尚未尝试，再次整理将从下一批开始。` : ""),
   );
 });
 
@@ -484,7 +595,7 @@ const removeEmptyFolders = Effect.fn("VibeBossKnowledge.removeEmptyFolders")(fun
 });
 
 /** Puts every file of one organizer run back where it was, under its old name. */
-export const undo = Effect.fn("VibeBossKnowledge.undo")(function* (logId: string) {
+export const undo = Effect.fn("VibeBossKnowledge.undo")(function* (logId: string, paged = false) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const paths = yield* resolvePaths;
@@ -492,7 +603,12 @@ export const undo = Effect.fn("VibeBossKnowledge.undo")(function* (logId: string
   const before = yield* buildState(config, paths.defaultFolder);
   const folder = config.folder;
   const entry = before.store.log.find((item) => item.id === logId);
-  if (folder === null || entry === undefined || entry.undone) return before.state;
+  if (folder === null || entry === undefined || entry.undone) {
+    return yield* responseState(before.state, paged);
+  }
+  if (before.state.scanStatus !== "complete") {
+    return yield* new VibeBossError({ detail: "文件清单未能完整读取，刷新后可重新撤销。" });
+  }
   const absolute = (relative: string) => path.join(folder, ...relative.split("/"));
   const docs = { ...before.store.docs };
   const held = new Set(before.store.held);
@@ -525,8 +641,8 @@ export const undo = Effect.fn("VibeBossKnowledge.undo")(function* (logId: string
   yield* writeText(path.join(folder, STORE_DIR, STORE_FILE), `${json}\n`);
   yield* carryFeishuRecords(folder, restoredMoves);
   const after = yield* buildState(config, paths.defaultFolder);
-  yield* persist(folder, after.store, after.state.docs);
-  return after.state;
+  if (after.state.scanStatus === "complete") yield* persist(folder, after.store, after.state.docs);
+  return yield* responseState(after.state, paged);
 });
 
 /** What the conversation that uploads to Feishu is told, with the files it has to handle. */
@@ -587,6 +703,9 @@ export const prepareFeishuSync = Effect.fn("VibeBossKnowledge.prepareFeishuSync"
   const folder = config.folder;
   if (folder === null) return yield* new VibeBossError({ detail: "还没有设置知识库位置。" });
   const { state } = yield* buildState(config, paths.defaultFolder);
+  if (state.scanStatus !== "complete") {
+    return yield* new VibeBossError({ detail: "文件清单未能完整读取，刷新后可重新同步。" });
+  }
   const pending = state.docs.filter((doc) => doc.organized && doc.feishu !== "synced");
   const taskPath = path.join(folder, STORE_DIR, FEISHU_TASK_FILE);
   yield* writeText(
@@ -597,7 +716,7 @@ export const prepareFeishuSync = Effect.fn("VibeBossKnowledge.prepareFeishuSync"
       path.join(folder, STORE_DIR, FEISHU_ROOT_FILE),
       pending,
       new Map(
-        [...(yield* loadFeishuRecords(folder)).values()].flatMap((record) =>
+        [...(yield* loadFeishuRecords(folder)).data.values()].flatMap((record) =>
           record.token === undefined ? [] : [[record.path, record.token] as const],
         ),
       ),

@@ -57,6 +57,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
+import { setSplitColumnElement } from "../vibebossSplitView";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
@@ -232,6 +233,262 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
     title: `Thread ${index}`,
   });
 }
+
+describe("split sidebar", () => {
+  it("bounds mounted rows when returning to All and still reveals a distant thread", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    await using _viewport = await useDesktopViewport(720);
+
+    for (const [key, value] of [
+      ["vibeboss:split-by-project", true],
+      ["vibeboss:split-all-projects-default-applied", true],
+      ["vibeboss:split-thread-tab", "attention"],
+      ["vibeboss:split-time-range", "all"],
+    ] as const) {
+      const previous = window.localStorage.getItem(key);
+      stack.defer(() => {
+        if (previous === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, previous);
+      });
+      window.localStorage.setItem(key, JSON.stringify(value));
+    }
+
+    const priorScope = useUiStateStore.getState().sidebarProjectScopeKeys;
+    useUiStateStore.getState().setSidebarProjectScopeKeys([]);
+    stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(priorScope));
+    const projects = [project("alpha"), project("bravo")];
+    const threads = Array.from({ length: 1_000 }, (_, index) => ({
+      ...threadShell(projects[index % 2]!.id, index),
+      activeOrderKey: String(index).padStart(4, "0"),
+      hasPendingApprovals: index === 0,
+    }));
+    using _projects = vi
+      .spyOn(await import("../state/entities"), "useProjects")
+      .mockReturnValue(projects);
+    using _threads = vi
+      .spyOn(await import("../state/entities"), "useQuietThreadShells")
+      .mockReturnValue(threads);
+    using shown = vi
+      .spyOn(await import("../hooks/useThreadRouteTarget"), "useThreadRouteTarget")
+      .mockReturnValue(null);
+    const reveal = { observedKey: null, pendingKey: null };
+    const sidebar = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={reveal} />
+        <div ref={setSplitColumnElement} className="flex h-[720px] w-72 shrink-0 flex-col" />
+        <button type="button">After thread list</button>
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar());
+    const viewport = screen.container.querySelector<HTMLElement>("[data-vibeboss-split-viewport]")!;
+    const mountedRows = () => viewport.querySelectorAll("[data-thread-item]");
+    await vi.waitFor(() => expect(mountedRows()).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole("button", { name: /^All\s*1000$/ }));
+    await vi.waitFor(() => {
+      expect(mountedRows().length).toBeGreaterThan(7);
+      expect(mountedRows().length).toBeLessThanOrEqual(40);
+      expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight * 20);
+    });
+    expect(viewport.querySelector('[data-sidebar-row="local:thread-771"]')).toBeNull();
+
+    const gap = viewport.querySelector<HTMLElement>("[data-split-row-gap]")!;
+    const nextKey = gap.dataset.splitRowGap;
+    const preceding = gap.previousElementSibling!;
+    const stops = Array.from(
+      preceding.querySelectorAll<HTMLElement>("button, a[href], [tabindex]"),
+    ).filter(
+      (element) =>
+        element.tabIndex >= 0 &&
+        !element.matches(":disabled") &&
+        element.checkVisibility({ visibilityProperty: true }),
+    );
+    const last = stops.at(-1)!;
+    await act(() => last.focus({ preventScroll: true }));
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement?.getAttribute("data-sidebar-row")).toBe(nextKey);
+    expect(mountedRows().length).toBeLessThanOrEqual(40);
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(last);
+    const lastHeader = viewport.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]')!;
+    await act(() => lastHeader.focus({ preventScroll: true }));
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "After thread list" }).element(),
+    );
+
+    shown.mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(threads[771]!.environmentId, threads[771]!.id),
+    });
+    await screen.rerender(sidebar());
+    const current = () =>
+      viewport.querySelector<HTMLElement>('[data-sidebar-row="local:thread-771"]');
+    await vi.waitFor(() => {
+      expect(current()?.getAttribute("aria-current")).toBe("page");
+      expect(viewport.scrollTop).toBeGreaterThan(viewport.clientHeight);
+      const rect = current()!.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      expect(rect.top).toBeGreaterThanOrEqual(bounds.top - 1);
+      expect(rect.bottom).toBeLessThanOrEqual(bounds.bottom + 1);
+    });
+
+    // Folding empty metadata changes the height above the row as its neighbors are measured.
+    const selectedOffset = () =>
+      current()!.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    const atThread = selectedOffset();
+    await userEvent.click(screen.getByRole("button", { name: /^Needs you/ }));
+    await vi.waitFor(() => expect(viewport.scrollTop).toBe(0));
+    await userEvent.click(screen.getByRole("button", { name: /^All\s*1000$/ }));
+    await vi.waitFor(() => {
+      expect(viewport.scrollTop).toBeGreaterThan(viewport.clientHeight);
+      expect(selectedOffset()).toBeCloseTo(atThread, -1);
+    });
+
+    await act(() => current()!.focus({ preventScroll: true }));
+    await userEvent.keyboard("{Home}");
+    expect(document.activeElement?.getAttribute("data-sidebar-row")).toBe("local:thread-0");
+    expect(mountedRows().length).toBeLessThanOrEqual(40);
+
+    shown.mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(threads[999]!.environmentId, threads[999]!.id),
+    });
+    await screen.rerender(sidebar());
+    const expectLastRowAboveDock = () => {
+      const lastRow = viewport.querySelector<HTMLElement>('[data-sidebar-row="local:thread-999"]')!;
+      const dock = viewport.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+      const rowBounds = lastRow.getBoundingClientRect();
+      expect(lastRow.getAttribute("aria-current")).toBe("page");
+      expect(rowBounds.top).toBeGreaterThanOrEqual(viewport.getBoundingClientRect().top - 1);
+      expect(rowBounds.bottom).toBeLessThanOrEqual(dock.getBoundingClientRect().top + 1);
+    };
+    await vi.waitFor(expectLastRowAboveDock);
+    await userEvent.click(screen.getByRole("button", { name: /^Needs you/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^All\s*1000$/ }));
+    await vi.waitFor(expectLastRowAboveDock);
+    await userEvent.click(screen.getByRole("button", { name: "bravo", exact: true }));
+    await expect.element(screen.getByRole("button", { name: /^All\s*500$/ })).toBeVisible();
+    await vi.waitFor(expectLastRowAboveDock);
+    viewport.style.maxHeight = "460px";
+    await vi.waitFor(() => {
+      expect(viewport.clientHeight).toBeLessThan(480);
+      expectLastRowAboveDock();
+    });
+  });
+
+  it("windows both expanded shelves and reveals a far snoozed thread", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    await using _viewport = await useDesktopViewport(720);
+    for (const [key, value] of [
+      ["vibeboss:split-by-project", true],
+      ["vibeboss:split-all-projects-default-applied", true],
+      ["vibeboss:split-thread-tab", "all"],
+      ["vibeboss:split-time-range", "all"],
+      ["t3code:sidebar:working-expanded", false],
+      ["t3code:sidebar:snoozed-expanded", false],
+      ["t3code:sidebar:settled-expanded", false],
+    ] as const) {
+      const previous = window.localStorage.getItem(key);
+      stack.defer(() => {
+        if (previous === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, previous);
+      });
+      window.localStorage.setItem(key, JSON.stringify(value));
+    }
+    const activeProject = project("shelves");
+    const now = "2026-01-01T00:00:00.000Z";
+    const working = Array.from({ length: 1000 }, (_, index) =>
+      makeThreadFixture({
+        id: ThreadId.make(`working-${index}`),
+        projectId: activeProject.id,
+        environmentId: activeProject.environmentId,
+        title: `Working thread ${index}`,
+        runtime: {
+          status: "running",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: now,
+        },
+      }),
+    );
+    const snoozed = Array.from({ length: 1000 }, (_, index) =>
+      makeThreadFixture({
+        id: ThreadId.make(`snoozed-${index}`),
+        projectId: activeProject.id,
+        environmentId: activeProject.environmentId,
+        title: `Snoozed thread ${index}`,
+        snoozedAt: now,
+        snoozedUntil: new Date(Date.UTC(2099, 0, 1, 0, index)).toISOString(),
+      }),
+    );
+    using _projects = vi
+      .spyOn(await import("../state/entities"), "useProjects")
+      .mockReturnValue([activeProject]);
+    using _threads = vi
+      .spyOn(await import("../state/entities"), "useQuietThreadShells")
+      .mockReturnValue([...working, ...snoozed]);
+    using _config = vi
+      .spyOn(await import("../state/entities"), "useServerConfigs")
+      .mockReturnValue(
+        new Map([
+          [
+            activeProject.environmentId,
+            { environment: { capabilities: {} } } as EnvironmentServerConfig,
+          ],
+        ]),
+      );
+    using _clock = vi
+      .spyOn(await import("../hooks/useNowMinute"), "useNowMinute")
+      .mockReturnValue("2026-01-01T00:00");
+    using shown = vi
+      .spyOn(await import("../hooks/useThreadRouteTarget"), "useThreadRouteTarget")
+      .mockReturnValue(null);
+    const reveal = { observedKey: null, pendingKey: null };
+    const sidebar = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={reveal} />
+        <div ref={setSplitColumnElement} className="flex h-[720px] w-72 shrink-0 flex-col" />
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar());
+    await userEvent.click(screen.getByRole("button", { name: /^Working\s*1000$/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Snoozed\s*1000$/ }));
+    const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
+    const mountedRows = () => dock.querySelectorAll("[data-thread-item]");
+    await vi.waitFor(() => {
+      expect(mountedRows().length).toBeGreaterThan(2);
+      expect(mountedRows().length).toBeLessThanOrEqual(40);
+      expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight * 20);
+    });
+
+    shown.mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(activeProject.environmentId, snoozed[771]!.id),
+    });
+    await screen.rerender(sidebar());
+    await vi.waitFor(() => {
+      const row = dock.querySelector<HTMLElement>('[data-sidebar-row="local:snoozed-771"]')!;
+      expect(row?.getAttribute("aria-current")).toBe("page");
+      expect(dock.scrollTop).toBeGreaterThan(dock.clientHeight);
+      const bounds = dock.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      expect(rect.top).toBeGreaterThanOrEqual(bounds.top);
+      expect(rect.bottom).toBeLessThanOrEqual(bounds.bottom);
+      expect(mountedRows().length).toBeLessThanOrEqual(40);
+    });
+  });
+});
 
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
@@ -872,9 +1129,9 @@ describe("sidebar settled pagination", () => {
   });
 });
 
-async function useDesktopViewport() {
+async function useDesktopViewport(height = 800) {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
-  await page.viewport(1280, 800);
+  await page.viewport(1280, height);
   return { [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height) };
 }
 

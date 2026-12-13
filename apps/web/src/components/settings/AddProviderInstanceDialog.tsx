@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
+import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
@@ -32,6 +33,7 @@ import {
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -50,6 +52,7 @@ import {
   ADD_PROVIDER_WIZARD_STEPS,
   ACP_REGISTRY_WIZARD_STEPS,
   LOCAL_ACP_WIZARD_STEPS,
+  LOCAL_AGENT_SETUP_WIZARD_STEPS,
   resolveAcpRegistryWizardNavigation,
   resolveWizardNavigation,
   updateProviderIdentityDraft,
@@ -66,6 +69,7 @@ import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
 import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
+import { VibeBossLocalAgentSetup } from "./VibeBossLocalAgentSetup";
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
@@ -173,6 +177,10 @@ export function AddProviderInstanceDialog({
   const gt = useGT();
   const m = useMessages();
   const settings = useEnvironmentSettings(environmentId);
+  const platform = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.platform.os,
+  );
   const secretSources = useSecretSources(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
@@ -187,7 +195,6 @@ export function AddProviderInstanceDialog({
   const presetConfig = (preset: AcpLocalPreset) => ({
     [ACP_REGISTRY_DRIVER_KIND]: {
       source: "local",
-      commandPath: preset.commandPath,
       commandArgs: [...preset.commandArgs],
     },
   });
@@ -224,18 +231,25 @@ export function AddProviderInstanceDialog({
   const [identityByDriver, setIdentityByDriver] = useState<Record<string, ProviderIdentityDraft>>(
     () => (initialPreset ? presetIdentity({}, initialPreset) : {}),
   );
+  const [selectedPreset, setSelectedPreset] = useState(initialPreset);
   const [selectedAcp, setSelectedAcp] = useState<AcpRegistrySearchAgent | null>(null);
   const [localEnvironment, setLocalEnvironment] = useState<
     ReadonlyArray<ProviderInstanceEnvironmentVariable>
   >([]);
   const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(!!initialPreset);
-  const [showMoreProviders, setShowMoreProviders] = useState(initialShowMoreProviders);
+  const [showMoreProviders, setShowMoreProviders] = useState(
+    initialShowMoreProviders || !!initialPreset,
+  );
   const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>(
     () => (initialPreset ? presetConfig(initialPreset) : {}),
   );
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [createdInstanceId, setCreatedInstanceId] = useState<ProviderInstanceId | null>(null);
+  const [createdLocal, setCreatedLocal] = useState<{
+    readonly instance: ProviderInstanceConfig;
+    readonly executable: string;
+  } | null>(null);
 
   const driverOption = providerClients.get(driver) ?? DEFAULT_DRIVER_OPTION;
   const isAcpRegistry = driver === ACP_REGISTRY_DRIVER_KIND;
@@ -270,8 +284,24 @@ export function AddProviderInstanceDialog({
   const identityStep = 1;
   const previewLabel = label.trim() || gt`${{ provider: driverOption.label }} Workspace`;
 
-  const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
+  const savedConfigDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
+  const configDraft =
+    isAcpRegistry && selectedPreset && savedConfigDraft.commandPath === undefined
+      ? {
+          ...savedConfigDraft,
+          commandPath:
+            platform === "windows" && selectedPreset.setup
+              ? selectedPreset.setup.windowsInstallPath
+              : selectedPreset.commandPath,
+        }
+      : savedConfigDraft;
   const isLocalAcp = isAcpRegistry && isManualAcpConfiguration && configDraft.source === "local";
+  const localAgentSetup = isLocalAcp ? selectedPreset?.setup : undefined;
+  const acpWizardSteps = localAgentSetup
+    ? LOCAL_AGENT_SETUP_WIZARD_STEPS
+    : isLocalAcp
+      ? LOCAL_ACP_WIZARD_STEPS
+      : ACP_REGISTRY_WIZARD_STEPS;
   const localCommandPath =
     typeof configDraft.commandPath === "string" ? configDraft.commandPath.trim() : "";
   const manualAgentId = typeof configDraft.agentId === "string" ? configDraft.agentId.trim() : "";
@@ -284,7 +314,9 @@ export function AddProviderInstanceDialog({
       : gt`Select an ACP or configure one manually.`;
   const wizardStepSummaries = isAcpRegistry
     ? ([
-        isLocalAcp ? gt`Local ACP command` : (selectedAcp?.name ?? (manualAgentId || null)),
+        isLocalAcp
+          ? (selectedPreset?.name ?? gt`Local ACP command`)
+          : (selectedAcp?.name ?? (manualAgentId || null)),
         previewLabel,
         null,
       ] as const)
@@ -302,6 +334,7 @@ export function AddProviderInstanceDialog({
   };
   const selectDriver = (value: string) => {
     setDriver(ProviderDriverKind.make(value));
+    setSelectedPreset(undefined);
     setIsManualAcpConfiguration(false);
     setHasAttemptedSubmit(false);
   };
@@ -317,7 +350,7 @@ export function AddProviderInstanceDialog({
     if (navigation.kind === "blocked") {
       setHasAttemptedSubmit(true);
     }
-    if (isAcpRegistry && !isLocalAcp && navigation.kind === "navigate" && navigation.step === 2) {
+    if (isAcpRegistry && navigation.kind === "navigate" && navigation.step === 2) {
       void handleSave();
       return;
     }
@@ -328,7 +361,7 @@ export function AddProviderInstanceDialog({
     applyWizardNavigation(
       isAcpRegistry
         ? isLocalAcp
-          ? resolveWizardNavigation(wizardStep, requestedStep, LOCAL_ACP_WIZARD_STEPS.length, {
+          ? resolveWizardNavigation(wizardStep, requestedStep, acpWizardSteps.length, {
               instanceIdError,
               prerequisite: { step: 0, error: acpSelectionError },
             })
@@ -343,6 +376,7 @@ export function AddProviderInstanceDialog({
   };
 
   const handleAcpPrepared = (agent: AcpRegistrySearchAgent) => {
+    setSelectedPreset(undefined);
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     const nextLabel = agent.name;
     const registryIconUrl = resolveOfficialAcpRegistryIconUrl(agent.icon);
@@ -372,6 +406,7 @@ export function AddProviderInstanceDialog({
   };
 
   const handleManualAcpConfiguration = () => {
+    setSelectedPreset(undefined);
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     setSelectedAcp(null);
     setIsManualAcpConfiguration(true);
@@ -390,6 +425,7 @@ export function AddProviderInstanceDialog({
   };
 
   const handleLocalAcpConfiguration = () => {
+    setSelectedPreset(undefined);
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     setSelectedAcp(null);
     setIsManualAcpConfiguration(true);
@@ -408,6 +444,7 @@ export function AddProviderInstanceDialog({
   };
 
   const handleAcpPresetSelected = (preset: AcpLocalPreset) => {
+    setSelectedPreset(preset);
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     setSelectedAcp(null);
     setIsManualAcpConfiguration(true);
@@ -430,8 +467,8 @@ export function AddProviderInstanceDialog({
 
     const config =
       driver === "codex"
-        ? withPrivateCodexLogin(instanceId, { ...configByDriver[driver], setupMode: "existing" })
-        : (configByDriver[driver] ?? {});
+        ? withPrivateCodexLogin(instanceId, { ...configDraft, setupMode: "existing" })
+        : configDraft;
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
 
@@ -464,7 +501,10 @@ export function AddProviderInstanceDialog({
       return;
     }
     onCreated?.(brandedId, driver);
-    if (signIn || (isAcpRegistry && !isLocalAcp)) {
+    if (signIn || localAgentSetup || (isAcpRegistry && !isLocalAcp)) {
+      if (localAgentSetup) {
+        setCreatedLocal({ instance: nextInstance, executable: localCommandPath });
+      }
       setCreatedInstanceId(brandedId);
       setIsSaving(false);
       setWizardStep(2);
@@ -477,6 +517,36 @@ export function AddProviderInstanceDialog({
     });
     onOpenChange(false);
   };
+  const updateLocalExecutable = async (commandPath: string): Promise<boolean> => {
+    if (
+      !createdInstanceId ||
+      driverLocks?.configKeys.has("commandPath") ||
+      !readEnvironmentScope(environmentId, AuthProvidersManageScope)
+    )
+      return false;
+
+    const current = settings.providerInstances[createdInstanceId] ?? createdLocal?.instance;
+    const config = current?.config;
+    if (
+      current?.driver !== ACP_REGISTRY_DRIVER_KIND ||
+      !config ||
+      typeof config !== "object" ||
+      !("source" in config) ||
+      config.source !== "local"
+    )
+      return false;
+
+    const instance = { ...current, config: { ...config, commandPath } };
+    const result = await persistProviderInstance({
+      operation: "upsert",
+      instanceId: createdInstanceId,
+      instance,
+    });
+    if (result._tag !== "Success") return false;
+    setCreatedLocal({ instance, executable: commandPath });
+    return true;
+  };
+
   const handleIdentityKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.defaultPrevented || e.key !== "Enter" || e.repeat || e.nativeEvent.isComposing) return;
     if (e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -499,7 +569,11 @@ export function AddProviderInstanceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <WizardPopup size="wide">
         <WizardHeader
-          title={gt`Add provider`}
+          title={
+            createdInstanceId && localAgentSetup && selectedPreset
+              ? gt`Set up ${{ agent: selectedPreset.name }}`
+              : gt`Add provider`
+          }
           description={
             <T>
               Add an account or configure a provider on <Var>{environmentLabel}</Var>.
@@ -511,7 +585,7 @@ export function AddProviderInstanceDialog({
               currentStep={wizardStep}
               summaries={wizardStepSummaries}
               instanceIdError={instanceIdError}
-              steps={isLocalAcp ? LOCAL_ACP_WIZARD_STEPS : ACP_REGISTRY_WIZARD_STEPS}
+              steps={acpWizardSteps}
               disabled={isSaving || isPreparingRegistryAgent || createdInstanceId !== null}
               identityStep={1}
               prerequisite={{ step: 0, error: acpSelectionError }}
@@ -528,7 +602,33 @@ export function AddProviderInstanceDialog({
           )}
         </WizardHeader>
 
-        {createdInstanceId ? (
+        {createdInstanceId && localAgentSetup && selectedPreset ? (
+          <>
+            <WizardPanel className="min-h-72">
+              <SettingsGroup variant="plain">
+                <VibeBossLocalAgentSetup
+                  key={`${environmentId}:${createdInstanceId}`}
+                  environmentId={environmentId}
+                  environmentLabel={environmentLabel}
+                  instanceId={createdInstanceId}
+                  name={selectedPreset.name}
+                  setup={localAgentSetup}
+                  executable={createdLocal?.executable ?? localCommandPath}
+                  onExecutableChange={
+                    canManageProviders && !driverLocks?.configKeys.has("commandPath")
+                      ? updateLocalExecutable
+                      : undefined
+                  }
+                />
+              </SettingsGroup>
+            </WizardPanel>
+            <WizardFooter>
+              <Button size="sm" onClick={() => onOpenChange(false)}>
+                <T>Done</T>
+              </Button>
+            </WizardFooter>
+          </>
+        ) : createdInstanceId ? (
           <ProviderWizardAuthenticationStep
             environmentId={environmentId}
             environmentLabel={environmentLabel}
@@ -609,6 +709,7 @@ export function AddProviderInstanceDialog({
                             </div>
                             <Button
                               onClick={() => {
+                                setSelectedPreset(undefined);
                                 setIsManualAcpConfiguration(false);
                                 setHasAttemptedSubmit(false);
                               }}
@@ -850,9 +951,11 @@ export function AddProviderInstanceDialog({
                 >
                   {isSaving
                     ? gt`Adding...`
-                    : isAcpRegistry && !isLocalAcp
-                      ? gt`Continue to sign-in`
-                      : gt`Add instance`}
+                    : localAgentSetup
+                      ? gt`Add and set up`
+                      : isAcpRegistry && !isLocalAcp
+                        ? gt`Continue to sign-in`
+                        : gt`Add instance`}
                 </Button>
               )}
             </WizardFooter>

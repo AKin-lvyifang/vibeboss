@@ -56,6 +56,33 @@ export function getProviderStatusKey(provider: ServerProvider | undefined): Prov
   return provider?.status ?? "warning";
 }
 
+/** Localize the missing-runtime cases shared by the provider card and the composer. */
+export function missingProviderDetail(provider: ServerProvider, resolve: MessageResolver) {
+  if (provider.installed) return null;
+  const message = provider.message ?? "";
+  if (provider.driver === "codex" && message.startsWith("Could not start Codex CLI")) {
+    return resolve(msg("Install the Codex CLI or check its executable path on this device."));
+  }
+  if (provider.driver === "claudeAgent" && message.startsWith("Claude Agent CLI")) {
+    return resolve(msg("Install the Claude CLI or check its executable path on this device."));
+  }
+  if (
+    provider.driver === "antigravity" &&
+    message.startsWith("Antigravity ACP runtime is not installed")
+  ) {
+    return resolve(
+      msg("Install the Antigravity runtime here or select an existing ACP executable."),
+    );
+  }
+  if (
+    provider.driver === "acpRegistry" &&
+    message.startsWith("Local ACP executable is not available")
+  ) {
+    return resolve(msg("Install this agent on the selected device or check its executable path."));
+  }
+  return null;
+}
+
 export function getProviderSummary(
   provider: ServerProvider | undefined,
   resolve: MessageResolver = m,
@@ -73,13 +100,16 @@ export function getProviderSummary(
       headline: resolve(msg({ context: "provider status" })`Disabled`),
       detail:
         provider.message ??
-        resolve(msg("This provider is installed but disabled for new sessions in T3 Code.")),
+        resolve(msg("This provider is installed but disabled for new sessions in VibeBoss.")),
     };
   }
   if (!provider.installed) {
     return {
       headline: resolve(msg({ context: "provider status, CLI is missing" })`Not found`),
-      detail: provider.message ?? resolve(msg("CLI not detected on PATH.")),
+      detail:
+        missingProviderDetail(provider, resolve) ??
+        provider.message ??
+        resolve(msg("CLI not detected on PATH.")),
     };
   }
   if (provider.auth.status === "unauthenticated") {

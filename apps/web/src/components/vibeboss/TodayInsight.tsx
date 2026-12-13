@@ -12,13 +12,11 @@ import type {
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
-  AlarmClockIcon,
   BotIcon,
   CircleAlertIcon,
   MessageSquareIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
-  XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -27,15 +25,20 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
-import { Switch } from "../ui/switch";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { GroupReadingButton } from "./TodayGroups";
-import { TodayModelRow, useTodayModelName } from "./TodayModel";
+import { TodayModelRow } from "./TodayModel";
+import {
+  TodayScheduleButton,
+  TodayScheduleEnabledRow,
+  TodaySchedulePanel,
+  TodayScheduleRepeatRow,
+  TodayScheduleTimeInput,
+} from "./TodayScheduleControls";
 import { TodayTodoDetail, useWeekdays } from "./TodayTodoDetail";
 import { isoDate, parseDate } from "./todayWeek";
+
+import { useVibeBossTaskRefresh } from "./useVibeBossTaskRefresh";
 
 const POLL_MS = 3000;
 const SEEN_KEY = "vibeboss.today.insightSeen";
@@ -87,9 +90,8 @@ export function TodayInsight(props: {
   const today = isoDate(now);
   const [date, setDate] = useState(today);
   const [panel, setPanel] = useState<"schedule" | string | null>(null);
-  const query = useEnvironmentQuery(
-    vibeBossEnvironment.todayInsights({ environmentId, input: { date } }),
-  );
+  const insightAtom = vibeBossEnvironment.todayInsights({ environmentId, input: { date } });
+  const query = useEnvironmentQuery(insightAtom);
   const data = query.data ?? null;
   const { refresh } = query;
   const generate = useAtomCommand(vibeBossEnvironment.generateTodayInsight);
@@ -98,17 +100,16 @@ export function TodayInsight(props: {
   const report = data?.report?.date === date ? data.report : null;
   const { onSeen, refreshState } = props;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server writes the report in the background; poll until it ends
-  useEffect(() => {
-    if (running === null) return;
-    const timer = setInterval(refresh, POLL_MS);
-    return () => {
-      clearInterval(timer);
-      refresh();
-      // A run re-judges the groups and may fall back to Auto; the shared toolbar reads both.
-      refreshState();
-    };
-  }, [running, refresh, refreshState]);
+  useVibeBossTaskRefresh({
+    scope: environmentId,
+    active: data === null ? null : running !== null,
+    intervalMs: POLL_MS,
+    refresh: () => {
+      if (!query.isPending) refresh();
+    },
+    // A run re-judges the groups and may fall back to Auto; the shared toolbar reads both.
+    onFinished: refreshState,
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers in browser storage that the newest report was opened
   useEffect(() => {
@@ -194,8 +195,10 @@ export function TodayInsight(props: {
               {/* Shared settings, so they stay whichever day is open. */}
               {data !== null ? (
                 <>
-                  <ScheduleButton
-                    schedule={data.schedule}
+                  <TodayScheduleButton
+                    enabled={data.schedule.enabled}
+                    days={data.schedule.days}
+                    time={data.schedule.time}
                     model={state.model}
                     onClick={() => {
                       props.onDetailOpen();
@@ -277,27 +280,6 @@ function dayRange(reportDays: ReadonlyArray<string>, today: string) {
 
 const canRun = (state: VibeBossTodayState) =>
   state.agent.installed && state.agent.added && state.agent.signedIn;
-
-function ScheduleButton(props: {
-  readonly schedule: VibeBossTodayInsightSchedule;
-  readonly model: VibeBossTodayState["model"];
-  readonly onClick: () => void;
-}) {
-  const gt = useGT();
-  const { schedule } = props;
-  const model = useTodayModelName(props.model);
-  const when = !schedule.enabled
-    ? gt`Paused`
-    : schedule.days === "workdays"
-      ? gt`Workdays ${{ time: schedule.time }}`
-      : gt`Every day ${{ time: schedule.time }}`;
-  return (
-    <Button size="sm" variant="ghost-muted" className="min-w-0 shrink" onClick={props.onClick}>
-      <AlarmClockIcon />
-      <span className="truncate">{gt`${{ when }} · ${{ model }}`}</span>
-    </Button>
-  );
-}
 
 function TodayStatus(props: {
   readonly data: VibeBossTodayInsights | null;
@@ -603,67 +585,25 @@ function SchedulePanel(props: {
     props.onSaved();
   };
   return (
-    <aside className="flex w-[340px] shrink-0 flex-col border-l bg-background">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{gt`Insight settings`}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>
-          <XIcon />
-        </Button>
+    <TodaySchedulePanel title={gt`Insight settings`} onClose={props.onClose}>
+      <TodayScheduleEnabledRow
+        id="today-insight-enabled"
+        label={<T>Write automatically</T>}
+        enabled={schedule.enabled}
+        onChange={(enabled) => void change({ enabled })}
+      />
+      <div className="flex h-12 items-center justify-between gap-3">
+        <span>
+          <T>Time</T>
+        </span>
+        <TodayScheduleTimeInput time={schedule.time} onChange={(time) => void change({ time })} />
       </div>
-      <div className="flex flex-col divide-y px-4 text-sm">
-        <div className="flex h-12 items-center justify-between gap-3">
-          <Label htmlFor="today-insight-enabled">
-            <T>Write automatically</T>
-          </Label>
-          <Switch
-            id="today-insight-enabled"
-            checked={schedule.enabled}
-            onCheckedChange={(enabled) => void change({ enabled })}
-          />
-        </div>
-        <div className="flex h-12 items-center justify-between gap-3">
-          <span>
-            <T>Time</T>
-          </span>
-          <Input
-            nativeInput
-            size="sm"
-            type="time"
-            className="w-28"
-            aria-label={gt({ context: "time of day" })`Time`}
-            value={schedule.time}
-            onChange={(event) => {
-              if (/^\d{2}:\d{2}$/.test(event.target.value)) {
-                void change({ time: event.target.value });
-              }
-            }}
-          />
-        </div>
-        <div className="flex h-12 items-center justify-between gap-3">
-          <span>
-            <T>Repeat</T>
-          </span>
-          <ToggleGroup
-            aria-label={gt`Repeat`}
-            value={[schedule.days]}
-            onValueChange={(next) => {
-              if (next[0] === "workdays" || next[0] === "daily") void change({ days: next[0] });
-            }}
-          >
-            <Toggle value="workdays">
-              <T>Workdays</T>
-            </Toggle>
-            <Toggle value="daily">
-              <T>Every day</T>
-            </Toggle>
-          </ToggleGroup>
-        </div>
-        <TodayModelRow
-          environmentId={props.environmentId}
-          state={props.state}
-          onSaved={props.onModelSaved}
-        />
-      </div>
-    </aside>
+      <TodayScheduleRepeatRow days={schedule.days} onChange={(days) => void change({ days })} />
+      <TodayModelRow
+        environmentId={props.environmentId}
+        state={props.state}
+        onSaved={props.onModelSaved}
+      />
+    </TodaySchedulePanel>
   );
 }

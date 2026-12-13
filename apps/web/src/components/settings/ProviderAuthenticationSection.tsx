@@ -100,7 +100,9 @@ export function ProviderAuthenticationSection({
       : isDiscovering
         ? gt`Discovering sign-in methods…`
         : needsExternalSetup
-          ? gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
+          ? provider.status === "ready"
+            ? gt`This provider is ready to use and offers no in-app sign-in.`
+            : gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
           : usesCredentials
             ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
             : gt`Sign in on ${{ environment: environmentLabel }}.`;

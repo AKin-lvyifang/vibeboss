@@ -1,23 +1,11 @@
 {
+  "5090bb6f64bd88c0": "Updates are turned off on this machine.",
+  "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
+  "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
+  "5c17ee7c73076ee1": "Automatic updates are disabled for this app.",
+  "12d8ea1893037f2e": "Automatic updates on Linux require the AppImage or the .deb package.",
   "223c282df00c9763": "O VibeBoss não conseguiu iniciar",
   "e00269f4ac805f54": "Este VibeBoss home não está disponível",
-  "a296e790f9a214aa": ["Mudar para ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Ao mudar, ",
-    ["runningApp"],
-    " será fechado. Os comandos nos terminais locais vão parar, e os agentes em execução podem ser interrompidos."
-  ],
-  "ca6445ddae9080f7": ["Mudar para ", ["requestedApp"]],
-  "744985ab3a0d1e4e": "Cancelar",
-  "a1f25b9eb19f653d": ["Não é possível mudar para ", ["requestedApp"]],
-  "e596d72661bcd5cc": "Verifique se o aplicativo ainda está instalado e se você tem permissão para abri-lo.",
-  "bc6141a0927f0417": [
-    "Depois desta mensagem, ",
-    ["runningApp"],
-    " será fechado. Abra ",
-    ["requestedApp"],
-    " manualmente para continuar."
-  ],
   "66c339d831c44a4f": "Digite a URL raiz de um servidor de desenvolvimento do VibeBoss ativo neste dispositivo, na sua rede local ou na sua tailnet.",
   "be9c862bf6362cf6": "Digite o caminho completo de uma pasta de compilação com index.html.",
   "2fcf62b16083c240": "Não foi possível salvar a preferência da interface",
@@ -37,57 +25,66 @@
     ["percent"],
     "%). O VibeBoss reinicia quando o download terminar."
   ],
-  "542df728e6d87def": "Confira se há atualizações na página de versões.",
   "c53bda742e62e95f": "Abrir versões",
   "da837126044eaf15": "A política gerenciada da sua organização impediu o VibeBoss de iniciar. Envie os detalhes abaixo para o administrador de TI.",
-  "4b99117c06a10209": ["Versão ", ["version"], ". Logs: ", ["logDir"]],
+  "f53a019dd2864793": "O VibeBoss não pôde iniciar",
+  "2a1bb6d6e945a5e9": "Copiar detalhes",
+  "36376190a4b2e0fa": "Sair",
+  "8ac85f6f6b935f15": "O servidor não gerou saída.",
   "56a550e8c0460f97": [
     "Versão ",
     ["version"],
     ". O VibeBoss tenta novamente em segundo plano. Logs: ",
     ["logDir"]
   ],
-  "f53a019dd2864793": "O VibeBoss não pôde iniciar",
-  "2a1bb6d6e945a5e9": "Copiar detalhes",
-  "36376190a4b2e0fa": "Sair",
-  "8ac85f6f6b935f15": "O servidor não gerou saída.",
-  "f95e0871001328a2": "Esta versão do VibeBoss não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível.",
   "4f12f349194f1c68": "O backend do WSL continua indisponível",
   "e2e30d2b13c7c6c6": "O VibeBoss vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",
   "8601dc6e87145473": "Usando o backend do Windows para que o VibeBoss possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
-  "fc2396396156c3af": "Outro servidor do VibeBoss, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `t3 update`. Se o inicializador mais antigo não conseguir atualizar, execute `t3 service uninstall` e, se quiser, reinstale com `t3 service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o VibeBoss home do serviço em cada comando. Depois, reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução.",
-  "9ab128d3aa87d3ad": [
+  "9d70e2de0af0a11c": [
+    "Outro servidor do VibeBoss, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `t3 update`. Se o inicializador mais antigo não conseguir atualizar, execute `t3 service uninstall` e, se quiser, reinstale com `t3 service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o VibeBoss home do serviço em cada comando. Depois, reabra o VibeBoss. Você também pode definir um ",
+    ["homeVariable"],
+    " separado e parear com o servidor em execução."
+  ],
+  "2748463175d2efd8": [
     "O serviço em segundo plano do VibeBoss está usando este VibeBoss home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
     ", versão ",
     ["version"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este VibeBoss home, e reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este VibeBoss home, e reabra o VibeBoss. Você também pode definir um ",
+    ["homeVariable"],
+    " separado e parear com o servidor em execução."
   ],
-  "548770aff503c184": [
+  "380da3428816d4f7": [
     "O serviço em segundo plano do VibeBoss está usando este VibeBoss home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este VibeBoss home, e reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este VibeBoss home, e reabra o VibeBoss. Você também pode definir um ",
+    ["homeVariable"],
+    " separado e parear com o servidor em execução."
   ],
-  "3cc0b2d785e4589d": [
+  "b77514356818b743": [
     "Outro servidor do VibeBoss (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este VibeBoss home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
     ", versão ",
     ["version"],
-    "). Se um app do VibeBoss em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Se um app do VibeBoss em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o VibeBoss. Você também pode definir um ",
+    ["homeVariable"],
+    " separado e parear com o servidor em execução."
   ],
-  "526e076fc9f7bd76": [
+  "0816afcb7874c746": [
     "Outro servidor do VibeBoss (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este VibeBoss home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
-    "). Se um app do VibeBoss em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Se um app do VibeBoss em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o VibeBoss. Você também pode definir um ",
+    ["homeVariable"],
+    " separado e parear com o servidor em execução."
   ],
   "90ccaf218f2b1927": "Configurar Gravação de Tela",
   "bec9cd92b8557fb9": "Configurar Acessibilidade",
@@ -105,6 +102,7 @@
   "2754bd1442c976f8": "macOS blocked VibeBoss from using your microphone",
   "6f37544c494fc5a1": "macOS blocked VibeBoss from using your camera",
   "c345d00924a92be1": "Abrir",
+  "744985ab3a0d1e4e": "Cancelar",
   "7fbe6d61df6b59b8": ["Abrir este link ", ["protocol"], "?"],
   "e2bde7802b0fb8b2": ["Uma página no navegador quer abrir outro aplicativo:\n\n", ["url"]],
   "c4e4ae0b8fe1b147": "Confiar e lembrar",
@@ -214,7 +212,7 @@
   "d0e24bc088b596e9": "Procurar…",
   "823f1de841139edb": "Use apenas código em que você confia.",
   "bcc8af7701664bbc": "Esta interface e futuras alterações podem acessar seus ambientes conectados e executar comandos com suas permissões.",
-  "913be9aaf7c9ef7c": "Use por sua conta e risco. A responsabilidade da T3 Tools é limitada.",
+  "09237887367467cc": "Use por sua conta e risco. Consulte os limites de responsabilidade nos termos de uso.",
   "5b9857a9cd0e7a6f": "Termos de Serviço",
   "da5fddb339325f89": "Guia de interfaces personalizadas",
   "cb27bf7770f47446": "Confiar e usar",
@@ -227,10 +225,31 @@
   "4a406815f8830c75": "Compare esta impressão digital com a exibida no terminal do servidor. Só continue se forem iguais e você confiar na rede.",
   "0b5b18ce5695dd0c": "A identidade do servidor da interface mudou",
   "15966797423d9820": "Confiar neste servidor de interface?",
+  "789569740dc5c777": ["Upgrading database (", ["current"], " of ", ["total"], ")"],
+  "92ac186efbb7fe72": "Connecting to WSL…",
   "45e4a6de6b15817b": "Nenhuma sugestão",
   "65f3b974446a77d7": "Copiar link",
   "699e785bd8e7ccee": "Copiar endereço de e-mail",
   "7b82ecc522028dbb": "Copiar imagem",
   "a99041bf11de0677": "Configuração do desktop",
-  "4188ef53a7b02ef1": "Imagens"
+  "4188ef53a7b02ef1": "Imagens",
+  "a296e790f9a214aa": ["Mudar para ", ["requestedApp"], "?"],
+  "0ce4afa127b42905": [
+    "Ao mudar, ",
+    ["runningApp"],
+    " será fechado. Os comandos nos terminais locais vão parar, e os agentes em execução podem ser interrompidos."
+  ],
+  "ca6445ddae9080f7": ["Mudar para ", ["requestedApp"]],
+  "a1f25b9eb19f653d": ["Não é possível mudar para ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Verifique se o aplicativo ainda está instalado e se você tem permissão para abri-lo.",
+  "bc6141a0927f0417": [
+    "Depois desta mensagem, ",
+    ["runningApp"],
+    " será fechado. Abra ",
+    ["requestedApp"],
+    " manualmente para continuar."
+  ],
+  "542df728e6d87def": "Confira se há atualizações na página de versões.",
+  "4b99117c06a10209": ["Versão ", ["version"], ". Logs: ", ["logDir"]],
+  "f95e0871001328a2": "Esta versão do VibeBoss não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível."
 }

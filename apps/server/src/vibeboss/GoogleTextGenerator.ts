@@ -90,7 +90,7 @@ const googleRequest = (request: HttpClientRequest.HttpClientRequest, apiKey: str
   apiKey ? HttpClientRequest.setHeader(request, "x-goog-api-key", apiKey) : request;
 
 /** The model's resource path under the base URL, which differs between the two APIs. */
-export const googleModelPath = (baseUrl: string, model: string) => {
+const googleModelPath = (baseUrl: string, model: string) => {
   const id = encodeURIComponent(model.trim().replace(/^(publishers\/google\/)?models\//, ""));
   return isGoogleAgentPlatformUrl(baseUrl) ? `/publishers/google/models/${id}` : `/models/${id}`;
 };

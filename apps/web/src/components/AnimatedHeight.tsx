@@ -36,8 +36,9 @@ export function AnimatedHeight({
     if (holdHeight) return;
     const element = contentRef.current;
     if (!element) return;
-    let firstFrameId: number | null = null;
-    let secondFrameId: number | null = null;
+    const view = element.ownerDocument.defaultView;
+    if (!view) return;
+    let nextFrame: number | null = null;
 
     const updateHeight = () => {
       const nextHeight = Math.ceil(element.scrollHeight || element.getBoundingClientRect().height);
@@ -49,34 +50,18 @@ export function AnimatedHeight({
         };
       });
     };
-    const cancelPendingFrames = () => {
-      if (firstFrameId !== null) {
-        window.cancelAnimationFrame(firstFrameId);
-        firstFrameId = null;
-      }
-      if (secondFrameId !== null) {
-        window.cancelAnimationFrame(secondFrameId);
-        secondFrameId = null;
-      }
-    };
-    const updateHeightAfterPaint = () => {
-      cancelPendingFrames();
-      updateHeight();
-      firstFrameId = window.requestAnimationFrame(() => {
-        firstFrameId = null;
+    updateHeight();
+    // A height change resizes the parent scroll area. Never resize it inside its observer pass.
+    const stopObserving = observeResize(element, () => {
+      if (nextFrame !== null) return;
+      nextFrame = view.requestAnimationFrame(() => {
+        nextFrame = null;
         updateHeight();
-        secondFrameId = window.requestAnimationFrame(() => {
-          secondFrameId = null;
-          updateHeight();
-        });
       });
-    };
-
-    updateHeightAfterPaint();
-    const stopObserving = observeResize(element, updateHeightAfterPaint);
+    });
     return () => {
       stopObserving();
-      cancelPendingFrames();
+      if (nextFrame !== null) view.cancelAnimationFrame(nextFrame);
     };
   }, [holdHeight]);
 

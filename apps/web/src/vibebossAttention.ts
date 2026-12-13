@@ -33,11 +33,18 @@ export function useAttentionState(): AttentionState {
   );
 }
 
-const queueSignature = (queue: ReadonlyArray<AttentionThread>) =>
-  queue.map((thread) => `${thread.key}\u0000${thread.title}`).join("\n");
-
 export function publishAttentionQueue(enabled: boolean, queue: ReadonlyArray<AttentionThread>) {
-  if (enabled === state.enabled && queueSignature(queue) === queueSignature(state.queue)) return;
+  if (
+    enabled === state.enabled &&
+    (queue === state.queue ||
+      (queue.length === state.queue.length &&
+        queue.every((thread, index) => {
+          const previous = state.queue[index];
+          return previous?.key === thread.key && previous.title === thread.title;
+        })))
+  ) {
+    return;
+  }
   state = { enabled, queue };
   for (const listener of listeners) listener();
 }
