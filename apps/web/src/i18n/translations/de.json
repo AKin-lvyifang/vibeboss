@@ -25270,5 +25270,8 @@
   "30a9a76e5bc07697": ["Start in ", ["provider"], " fehlgeschlagen"],
   "e82fc5d43e19ad88": [["server"], " aus VibeBoss entfernen"],
   "d3d8abaa7e76ce16": "Agenten in VibeBoss laden diesen Server nicht mehr. Die ursprüngliche Konfiguration bleibt erhalten. Unter „In deinen Agenten gefunden“ kannst du ihn wieder aktivieren.",
-  "e60b300bc428eaf5": "VibeBoss meldet dich ab, sofern keine andere Konfiguration diese Anmeldung verwendet."
+  "e60b300bc428eaf5": "VibeBoss meldet dich ab, sofern keine andere Konfiguration diese Anmeldung verwendet.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

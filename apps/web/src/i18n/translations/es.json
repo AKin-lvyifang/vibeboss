@@ -25193,5 +25193,8 @@
   "30a9a76e5bc07697": ["No se pudo iniciar en ", ["provider"]],
   "e82fc5d43e19ad88": ["Quitar ", ["server"], " de VibeBoss"],
   "d3d8abaa7e76ce16": "Los agentes de VibeBoss dejarán de cargar este servidor. Se conserva la configuración original. Puedes volver a activarlo en «Encontrados en tus agentes».",
-  "e60b300bc428eaf5": "VibeBoss cierra la sesión a menos que otra configuración la use."
+  "e60b300bc428eaf5": "VibeBoss cierra la sesión a menos que otra configuración la use.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

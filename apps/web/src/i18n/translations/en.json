@@ -24878,5 +24878,8 @@
   "30a9a76e5bc07697": ["Failed to start in ", ["provider"]],
   "e82fc5d43e19ad88": ["Remove ", ["server"], " from VibeBoss"],
   "d3d8abaa7e76ce16": "Agents in VibeBoss will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents.",
-  "e60b300bc428eaf5": "VibeBoss signs out unless another configuration uses this sign-in."
+  "e60b300bc428eaf5": "VibeBoss signs out unless another configuration uses this sign-in.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

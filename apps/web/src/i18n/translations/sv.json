@@ -25026,5 +25026,8 @@
   "30a9a76e5bc07697": ["Kunde inte starta i ", ["provider"]],
   "e82fc5d43e19ad88": ["Ta bort ", ["server"], " från VibeBoss"],
   "d3d8abaa7e76ce16": "Agenter i VibeBoss slutar läsa in den här servern. Den ursprungliga konfigurationen finns kvar. Du kan aktivera servern igen under Hittade i dina agenter.",
-  "e60b300bc428eaf5": "VibeBoss loggar ut dig om ingen annan konfiguration använder inloggningen."
+  "e60b300bc428eaf5": "VibeBoss loggar ut dig om ingen annan konfiguration använder inloggningen.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

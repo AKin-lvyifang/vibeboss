@@ -25294,5 +25294,8 @@
   "30a9a76e5bc07697": ["Échec du démarrage dans ", ["provider"]],
   "e82fc5d43e19ad88": ["Retirer ", ["server"], " de VibeBoss"],
   "d3d8abaa7e76ce16": "Les agents de VibeBoss ne chargeront plus ce serveur. La configuration d’origine est conservée. Vous pouvez le réactiver dans « Trouvés dans vos agents ».",
-  "e60b300bc428eaf5": "VibeBoss vous déconnecte sauf si une autre configuration utilise cette connexion."
+  "e60b300bc428eaf5": "VibeBoss vous déconnecte sauf si une autre configuration utilise cette connexion.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

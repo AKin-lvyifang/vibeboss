@@ -24149,5 +24149,8 @@
   "30a9a76e5bc07697": [["provider"], " で起動できませんでした"],
   "e82fc5d43e19ad88": ["VibeBoss から ", ["server"], " を削除"],
   "d3d8abaa7e76ce16": "VibeBoss のエージェントはこのサーバーを読み込まなくなります。元の設定は残ります。「エージェントで見つかったサーバー」で再度有効にできます。",
-  "e60b300bc428eaf5": "他の設定でこのサインインを使用していない場合、VibeBoss はサインアウトします。"
+  "e60b300bc428eaf5": "他の設定でこのサインインを使用していない場合、VibeBoss はサインアウトします。",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

@@ -26,6 +26,7 @@ import { useContext, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { primaryServerConfigAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
@@ -45,6 +46,7 @@ import {
   HIGH_USAGE_SHARE,
   missingValues,
   installOf,
+  mcpFailurePlacement,
   ownItemFor,
   promoteSources,
   receivesUnified,
@@ -64,6 +66,7 @@ import {
   setCapabilityInput,
 } from "./CapabilitiesPage.logic";
 import { LarkMcpDialog } from "./LarkMcpDialog";
+import { McpFailureBadge, McpFailureNotice } from "./McpFailureMarks";
 import { UnifiedMcpPanel, type UnifiedPanelMode, type UnifiedSubmit } from "./UnifiedMcpPanel";
 import { ProviderIcon, providerName, useVibeBossState, VibeBossPage } from "./VibeBossShared";
 
@@ -237,6 +240,7 @@ export function CapabilitiesPage() {
   const [installing, setInstalling] = useState(false);
   const [larkMcpOpen, setLarkMcpOpen] = useState(false);
   const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const mcpFailureEntries = useAtomValue(mcpFailuresByEnvironmentAtom);
   const registry = useContext(RegistryContext);
   const agents = serverConfig
     ? pageAgents(serverConfig.providers, serverConfig.settings.providerInstances)
@@ -755,6 +759,17 @@ export function CapabilitiesPage() {
           : [];
       })
     : [];
+  const mcpFailures = mcpFailurePlacement(
+    (mcpFailureEntries.find((entry) => entry.environmentId === environmentId)?.failures ?? []).map(
+      (failure) => {
+        const agent = agentForInstance(agents, failure.instanceId);
+        return { ...failure, agent: agent ? providerName(agent.provider) : failure.provider };
+      },
+    ),
+    unifiedNames,
+    items.mcpServers.map((item) => item.name),
+    selected,
+  );
   const mcpCount = new Set([
     ...unifiedNames,
     ...items.mcpServers.map((item) => unifiedNameOf(item.name)),
@@ -809,6 +824,9 @@ export function CapabilitiesPage() {
             <KeyRoundIcon />
             <T>Secret saved</T>
           </Badge>
+        ) : null}
+        {environmentId ? (
+          <McpFailureBadge environmentId={environmentId} failures={mcpFailures.unified.get(name)} />
         ) : null}
         <span className="flex items-center">
           {agents.map((agent) => {
@@ -1126,6 +1144,9 @@ export function CapabilitiesPage() {
           <T>Sort by usage</T>
         </button>
       </div>
+      {section === "mcpServers" && environmentId ? (
+        <McpFailureNotice environmentId={environmentId} failures={mcpFailures.unmatched} />
+      ) : null}
       {section === "mcpServers" ? (
         <section className="overflow-hidden rounded-xl border">
           <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
@@ -1207,6 +1228,12 @@ export function CapabilitiesPage() {
                 ) : null}
                 {builtinBadge(item.name)}
                 {section === "mcpServers" ? markFor(item) : null}
+                {section === "mcpServers" && environmentId ? (
+                  <McpFailureBadge
+                    environmentId={environmentId}
+                    failures={mcpFailures.agent.get(item.name)}
+                  />
+                ) : null}
                 <InstallIcons item={item} agents={agents} />
                 {tokensFor(item)}
                 {switchFor(section, item)}

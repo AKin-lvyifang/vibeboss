@@ -26830,5 +26830,8 @@
   "30a9a76e5bc07697": ["Nie udało się uruchomić w ", ["provider"]],
   "e82fc5d43e19ad88": ["Usuń ", ["server"], " z VibeBoss"],
   "d3d8abaa7e76ce16": "Agenci w VibeBoss przestaną wczytywać ten serwer. Oryginalna konfiguracja pozostanie bez zmian. Możesz go ponownie włączyć w sekcji „Znalezione u Twoich agentów”.",
-  "e60b300bc428eaf5": "VibeBoss wyloguje Cię, chyba że inna konfiguracja korzysta z tego logowania."
+  "e60b300bc428eaf5": "VibeBoss wyloguje Cię, chyba że inna konfiguracja korzysta z tego logowania.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }
