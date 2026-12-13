@@ -157,6 +157,7 @@ function fakeTracker(overrides: Partial<IssueTrackerApi> = {}): IssueTrackerApi 
 function makeService(input: {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly trackers: ReadonlyArray<IssueTrackerApi>;
+  readonly resolveRepositoryIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
   readonly bindings?: Record<string, IssueTrackerProjectBinding>;
   readonly readBindings?: ReturnType<
     IssueTrackerBindings.IssueTrackerBindingsRepository["Service"]["list"]
@@ -191,7 +192,7 @@ function makeService(input: {
                 ),
             }),
             Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
-              resolve: () => Effect.succeed(null),
+              resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
             }),
           ),
         ),
@@ -201,6 +202,42 @@ function makeService(input: {
 }
 
 describe("IssueService", () => {
+  it.effect("lists issues from a tracked folder when the project root is not a repository", () =>
+    Effect.gen(function* () {
+      const workspace = project({ id: "workspace" });
+      const web = project({ id: "web", repository: "acme/web" });
+      const cwds: string[] = [];
+      const service = yield* makeService({
+        projects: [
+          {
+            ...workspace,
+            trackedFolders: [
+              { name: "notes", path: "/w/workspace/notes" },
+              { name: "web", path: "/w/workspace/web", discovered: true },
+            ],
+          },
+        ],
+        resolveRepositoryIdentity: (cwd) =>
+          Effect.succeed(cwd === "/w/workspace/web" ? web.repositoryIdentity! : null),
+        trackers: [
+          fakeTracker({
+            listIssues: ({ cwd }) =>
+              Effect.sync(() => {
+                cwds.push(cwd);
+                return { items: [issue("53")], nextCursor: null };
+              }),
+          }),
+        ],
+      });
+
+      const result = yield* service.list({ projectId: workspace.id, state: "open" });
+      expect(result.entries).toMatchObject([
+        { projectId: workspace.id, tracker: GITHUB, scope: "acme/web", key: "53" },
+      ]);
+      expect(cwds).toEqual(["/w/workspace/web"]);
+    }),
+  );
+
   it.effect("reads another repository on the same host but refuses to write to it", () =>
     Effect.gen(function* () {
       const writes: string[] = [];

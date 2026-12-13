@@ -126,10 +126,9 @@ interface SupportedProject extends ProjectTrackerBinding {
  * The git-host path of resolution: the tracker is the host's own, named like the remote's
  * provider kind. A fork reads its upstream and its own repository.
  */
-function resolveGitHostBindings(
-  project: OrchestrationProjectShell,
-): ReadonlyArray<ProjectTrackerBinding> {
+function resolveGitHostBindings(project: OrchestrationProjectShell) {
   return sourceControlDefinitions.issueBindings(project.repositoryIdentity).map((binding) => ({
+    project,
     ...binding,
     tracker: IssueTrackerKind.make(binding.tracker),
     accountId: null,
@@ -258,6 +257,7 @@ const make = Effect.gen(function* () {
     Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
 
   const resolveStandaloneBindings = Effect.fn("IssueService.resolveStandaloneBindings")(function* (
+    project: OrchestrationProjectShell,
     binding: IssueTrackerProjectBinding | undefined,
   ) {
     if (binding === undefined) return [];
@@ -266,6 +266,7 @@ const make = Effect.gen(function* () {
     const host = api.standalone.host;
     const accountId = binding.accountId ?? null;
     return issueTrackerBindingScopes(binding).map((scope) => ({
+      project,
       tracker: binding.tracker,
       host,
       scope,
@@ -277,19 +278,33 @@ const make = Effect.gen(function* () {
    * Where a project's issues live: its bound standalone tracker, its git host's, or both. The
    * tracker bound in Settings leads, as the one the user chose for the project.
    */
-  const resolveProjectTracker = (
+  const resolveProjectTracker = Effect.fn("IssueService.resolveProjectTracker")(function* (
     project: OrchestrationProjectShell,
     binding: IssueTrackerProjectBinding | undefined,
-  ) =>
-    (project.repositoryIdentity != null
-      ? Effect.succeed(project.repositoryIdentity)
-      : repositoryIdentities.resolve(project.workspaceRoot)
-    ).pipe(
-      Effect.zipWith(resolveStandaloneBindings(binding), (repositoryIdentity, standalone) => [
+  ) {
+    const rootIdentity =
+      project.repositoryIdentity ?? (yield* repositoryIdentities.resolve(project.workspaceRoot));
+    const standalone = yield* resolveStandaloneBindings(project, binding);
+    if (rootIdentity !== null) {
+      return [
         ...standalone,
-        ...resolveGitHostBindings({ ...project, repositoryIdentity }),
-      ]),
+        ...resolveGitHostBindings({ ...project, repositoryIdentity: rootIdentity }),
+      ];
+    }
+
+    // Only a project without its own repository uses the tracked checkouts for issue operations.
+    const folders = yield* Effect.forEach(
+      project.trackedFolders ?? [],
+      Effect.fnUntraced(function* (folder) {
+        const repositoryIdentity = yield* repositoryIdentities.resolve(folder.path);
+        return repositoryIdentity === null
+          ? []
+          : resolveGitHostBindings({ ...project, workspaceRoot: folder.path, repositoryIdentity });
+      }),
+      { concurrency: SCOPE_CONCURRENCY },
     );
+    return [...standalone, ...folders.flat()];
+  });
 
   const listProjects = (filter: {
     readonly projectId?: IssueListInput["projectId"];
@@ -330,12 +345,7 @@ const make = Effect.gen(function* () {
           );
           return yield* Effect.forEach(
             shells,
-            (project) =>
-              resolveProjectTracker(project, bound.get(project.id)).pipe(
-                Effect.map((candidates) =>
-                  candidates.map((candidate) => ({ project, ...candidate })),
-                ),
-              ),
+            (project) => resolveProjectTracker(project, bound.get(project.id)),
             { concurrency: SCOPE_CONCURRENCY },
           );
         }),
