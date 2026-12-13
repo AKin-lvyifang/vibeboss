@@ -15701,18 +15701,6 @@
   "9864e63ca4ff358a": "Zamknij edytor",
   "29fb3b6df867952f": "Skomentuj",
   "3b15f9504d621ef8": "Nie udało się przesłać przeglądu",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Change request",
-        "mr": "Merge request",
-        "other": "Pull request"
-      }
-    ],
-    " zatwierdzony"
-  ],
   "ea920c951eb5d3d8": "Rozwiąż konflikty",
   "d5c847f276c0b2f0": [["label"], ": host scali to sam, gdy jego wymagania zostaną spełnione"],
   "4e4c2216dece760d": "Włączanie...",
@@ -22946,7 +22934,6 @@
   "e63d54d19bfab6c5": ["Usunięto ", ["server"]],
   "3945df5ce3096fc9": ["Wyloguj z ", ["server"]],
   "ca1bdac0c5379462": ["Sprawdź ponownie ", ["server"]],
-  "4f9386d0bebc066a": ["Więcej dla ", ["server"]],
   "68175de4e6df4d1d": ["Usunąć ", ["server"], "?"],
   "cc2cce5f10c1de4a": ["Włącz ponownie ", ["server"], " dla agentów w VibeBoss"],
   "ed16b7112186fcee": "Znalezione u Twoich agentów",
@@ -22983,7 +22970,6 @@
   "09699211838572a5": "Wymagają logowania",
   "4cfc9c05b5b568d7": "Inne serwery",
   "ce3e67b64d87bb9c": "Wylogowywanie…",
-  "ad388cd5c252506a": "Agenci przestają go dostawać od VibeBoss, a VibeBoss się z niego wylogowuje.",
   "fc7da5f67e0d5b87": "Agenci przestają go dostawać od VibeBoss.",
   "6e033e6754f40bdd": "Włącz",
   "62bbaa55303887c3": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do VibeBoss bez zmieniania ich plików.",
@@ -26661,5 +26647,28 @@
   ],
   "5be169d5d894160e": "Could not read the knowledge folder.",
   "19b3f0dc412a90d9": "Reading files…",
-  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again."
+  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again.",
+  "49bebc42afdc9546": "Nazwa tego folderu kończy się białym znakiem, którego nie można zachować w ścieżce projektu. Zmień nazwę folderu i wybierz go ponownie.",
+  "f398801cdffd7c63": "Zatwierdzono przez Ciebie",
+  "7a05b13179a956f4": "Bez uprawnień do zapisu Twoje zatwierdzenie jest widoczne, ale nie liczy się do wymaganych przeglądów.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " serwer MCP wymaga uwagi"],
+        "other": ["Serwery MCP wymagające uwagi (", ["count"], ")"],
+        "few": [["count"], " serwery MCP wymagają uwagi"],
+        "many": [["count"], " serwerów MCP wymaga uwagi"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": ["Wymagane logowanie w ", ["provider"]],
+  "30a9a76e5bc07697": ["Nie udało się uruchomić w ", ["provider"]],
+  "e82fc5d43e19ad88": ["Usuń ", ["server"], " z VibeBoss"],
+  "d3d8abaa7e76ce16": "Agenci w VibeBoss przestaną wczytywać ten serwer. Oryginalna konfiguracja pozostanie bez zmian. Możesz go ponownie włączyć w sekcji „Znalezione u Twoich agentów”.",
+  "e60b300bc428eaf5": "VibeBoss wyloguje Cię, chyba że inna konfiguracja korzysta z tego logowania.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

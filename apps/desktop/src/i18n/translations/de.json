@@ -27,13 +27,6 @@
     ["percent"],
     " %). VibeBoss startet neu, wenn der Download fertig ist."
   ],
-  "bf2b26aeee1552f1": [
-    "Version ",
-    ["version"],
-    " lief auf diesem Computer korrekt. Lade sie herunter und installiere sie, um zurückzuwechseln."
-  ],
-  "518893f91e445430": [["version"], " herunterladen"],
-  "60372d4553a730fd": "Hol dir eine andere Version von der Release-Seite.",
   "c53bda742e62e95f": "Releases öffnen",
   "da837126044eaf15": "Die verwaltete Richtlinie deiner Organisation hat den Start von VibeBoss verhindert. Sende die folgenden Details an deinen IT-Administrator.",
   "f53a019dd2864793": "VibeBoss konnte nicht starten",
@@ -50,38 +43,50 @@
   "e2e30d2b13c7c6c6": "VibeBoss verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
   "1d2cdba7f33a334f": "Das WSL-Backend konnte nicht starten",
   "8601dc6e87145473": "Es wird auf das Windows-Backend ausgewichen, damit VibeBoss sich öffnen kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff wieder, sobald die WSL-Distribution repariert ist.",
-  "fc2396396156c3af": "Ein anderer VibeBoss-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `t3 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `t3 service uninstall` aus und installiere ihn optional mit `t3 service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem VibeBoss-Home des Dienstes. Öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln.",
-  "9ab128d3aa87d3ad": [
+  "9d70e2de0af0a11c": [
+    "Ein anderer VibeBoss-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `t3 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `t3 service uninstall` aus und installiere ihn optional mit `t3 service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem VibeBoss-Home des Dienstes. Öffne VibeBoss dann erneut. Du kannst auch ein separates ",
+    ["homeVariable"],
+    " setzen und mit dem laufenden Server koppeln."
+  ],
+  "2748463175d2efd8": [
     "Der VibeBoss-Hintergrunddienst verwendet dieses VibeBoss-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
     ", Version ",
     ["version"],
-    "). Stoppe ihn mit `t3 service uninstall` und übergib dabei `--base-dir` mit diesem VibeBoss-Home, und öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Stoppe ihn mit `t3 service uninstall` und übergib dabei `--base-dir` mit diesem VibeBoss-Home, und öffne VibeBoss dann erneut. Du kannst auch ein separates ",
+    ["homeVariable"],
+    " setzen und mit dem laufenden Server koppeln."
   ],
-  "548770aff503c184": [
+  "380da3428816d4f7": [
     "Der VibeBoss-Hintergrunddienst verwendet dieses VibeBoss-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
-    "). Stoppe ihn mit `t3 service uninstall` und übergib dabei `--base-dir` mit diesem VibeBoss-Home, und öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Stoppe ihn mit `t3 service uninstall` und übergib dabei `--base-dir` mit diesem VibeBoss-Home, und öffne VibeBoss dann erneut. Du kannst auch ein separates ",
+    ["homeVariable"],
+    " setzen und mit dem laufenden Server koppeln."
   ],
-  "3cc0b2d785e4589d": [
+  "b77514356818b743": [
     "Ein anderer VibeBoss-Server (zum Beispiel `t3 serve` oder einer, der über SSH gestartet wurde) verwendet dieses VibeBoss-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
     ", Version ",
     ["version"],
-    "). Wenn eine VibeBoss-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne VibeBoss erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Wenn eine VibeBoss-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne VibeBoss erneut. Du kannst auch ein separates ",
+    ["homeVariable"],
+    " setzen und mit dem laufenden Server koppeln."
   ],
-  "526e076fc9f7bd76": [
+  "0816afcb7874c746": [
     "Ein anderer VibeBoss-Server (zum Beispiel `t3 serve` oder einer, der über SSH gestartet wurde) verwendet dieses VibeBoss-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
-    "). Wenn eine VibeBoss-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne VibeBoss erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Wenn eine VibeBoss-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne VibeBoss erneut. Du kannst auch ein separates ",
+    ["homeVariable"],
+    " setzen und mit dem laufenden Server koppeln."
   ],
   "90ccaf218f2b1927": "Bildschirmaufnahme einrichten",
   "bec9cd92b8557fb9": "Bedienungshilfen einrichten",
@@ -226,5 +231,24 @@
   "699e785bd8e7ccee": "E-Mail-Adresse kopieren",
   "7b82ecc522028dbb": "Bild kopieren",
   "a99041bf11de0677": "Desktop-Konfiguration",
-  "4188ef53a7b02ef1": "Bilder"
+  "4188ef53a7b02ef1": "Bilder",
+  "a296e790f9a214aa": ["Zu ", ["requestedApp"], " wechseln?"],
+  "0ce4afa127b42905": [
+    "Beim Wechsel wird ",
+    ["runningApp"],
+    " geschlossen. Befehle in lokalen Terminals werden beendet, und laufende Agenten können unterbrochen werden."
+  ],
+  "ca6445ddae9080f7": ["Zu ", ["requestedApp"], " wechseln"],
+  "a1f25b9eb19f653d": ["Wechsel zu ", ["requestedApp"], " nicht möglich"],
+  "e596d72661bcd5cc": "Prüfe, ob die App noch installiert ist und du sie öffnen darfst.",
+  "bc6141a0927f0417": [
+    "Nach dieser Meldung wird ",
+    ["runningApp"],
+    " geschlossen. Öffne ",
+    ["requestedApp"],
+    " selbst, um fortzufahren."
+  ],
+  "542df728e6d87def": "Auf der Releases-Seite findest du Updates.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
+  "f95e0871001328a2": "Diese Version von VibeBoss unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update."
 }

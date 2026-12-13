@@ -14,6 +14,7 @@ import {
   agentUsage,
   copiesToRestore,
   heldOff,
+  mcpFailurePlacement,
   missingValues,
   secretsChanged,
   missingBuiltins,
@@ -469,4 +470,21 @@ it("doesn't count a stored secret once the connection changes", () => {
   // URL to command, the other way round.
   expect(missingValues(stdio, http)).toEqual(["KEY"]);
   expect(missingValues(http, http)).toEqual([]);
+});
+
+it("places MCP start failures on the rows that name them", () => {
+  const failures = [
+    { name: "lark", instanceId: "codex" },
+    { name: "lark", instanceId: "claudeAgent" },
+    { name: "github", instanceId: "claudeAgent" },
+    { name: "github", instanceId: "codex" },
+    { name: "project-only", instanceId: "codex" },
+  ];
+  const placed = mcpFailurePlacement(failures, ["lark"], ["github"], {
+    instanceIds: ["claudeAgent"],
+  });
+  expect(placed.unified.get("lark")?.map((f) => f.instanceId)).toEqual(["codex", "claudeAgent"]);
+  expect(placed.agent.get("github")).toEqual([{ name: "github", instanceId: "claudeAgent" }]);
+  expect(placed.unmatched).toEqual([{ name: "project-only", instanceId: "codex" }]);
+  expect(mcpFailurePlacement(failures, [], ["github"], undefined).agent.size).toBe(0);
 });

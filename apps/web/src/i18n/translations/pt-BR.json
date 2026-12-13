@@ -14545,17 +14545,6 @@
   "9864e63ca4ff358a": "Fechar o editor",
   "29fb3b6df867952f": "Comentário",
   "3b15f9504d621ef8": "Não foi possível enviar a revisão",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Solicitação de alteração aprovada",
-        "mr": "Merge request aprovado",
-        "other": "Pull request aprovado"
-      }
-    ]
-  ],
   "ea920c951eb5d3d8": "Resolver conflitos",
   "d5c847f276c0b2f0": [
     ["label"],
@@ -21459,7 +21448,6 @@
   "e63d54d19bfab6c5": [["server"], " removido"],
   "3945df5ce3096fc9": ["Sair de ", ["server"]],
   "ca1bdac0c5379462": ["Verificar ", ["server"], " de novo"],
-  "4f9386d0bebc066a": ["Mais opções de ", ["server"]],
   "68175de4e6df4d1d": ["Remover ", ["server"], "?"],
   "cc2cce5f10c1de4a": ["Reativar ", ["server"], " para os agentes no VibeBoss"],
   "ed16b7112186fcee": "Encontrados nos seus agentes",
@@ -21496,7 +21484,6 @@
   "09699211838572a5": "Precisa de login",
   "4cfc9c05b5b568d7": "Outros servidores",
   "ce3e67b64d87bb9c": "Saindo…",
-  "ad388cd5c252506a": "Os agentes deixam de recebê-lo do VibeBoss, e o VibeBoss sai da conta nele.",
   "fc7da5f67e0d5b87": "Os agentes deixam de recebê-lo do VibeBoss.",
   "6e033e6754f40bdd": "Ativar",
   "62bbaa55303887c3": "Servidores das configurações dos seus agentes. Adicionar um copia para o VibeBoss sem alterar os arquivos deles.",
@@ -25019,5 +25006,26 @@
   ],
   "5be169d5d894160e": "Could not read the knowledge folder.",
   "19b3f0dc412a90d9": "Reading files…",
-  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again."
+  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again.",
+  "49bebc42afdc9546": "O nome desta pasta termina com um caractere em branco que os caminhos de projeto não podem manter. Renomeie a pasta e selecione-a novamente.",
+  "f398801cdffd7c63": "Você aprovou",
+  "7a05b13179a956f4": "Sem acesso de escrita, sua aprovação fica visível, mas não conta para as revisões obrigatórias.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " servidor MCP precisa de atenção"],
+        "other": [["count"], " servidores MCP precisam de atenção"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": ["É preciso entrar em ", ["provider"]],
+  "30a9a76e5bc07697": ["Falha ao iniciar em ", ["provider"]],
+  "e82fc5d43e19ad88": ["Remover ", ["server"], " do VibeBoss"],
+  "d3d8abaa7e76ce16": "Os agentes no VibeBoss deixarão de carregar este servidor. A configuração original será mantida. Você pode reativá-lo em “Encontrados nos seus agentes”.",
+  "e60b300bc428eaf5": "O VibeBoss encerra a sessão, a menos que outra configuração a utilize.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

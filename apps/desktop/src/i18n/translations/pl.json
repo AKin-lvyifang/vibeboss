@@ -25,13 +25,6 @@
     ["percent"],
     "%). VibeBoss restarts when the download is done."
   ],
-  "bf2b26aeee1552f1": [
-    "Wersja ",
-    ["version"],
-    " działała poprawnie na tym komputerze. Pobierz ją i zainstaluj, aby przywrócić starszą wersję."
-  ],
-  "518893f91e445430": ["Pobierz wersję ", ["version"]],
-  "60372d4553a730fd": "Inną wersję znajdziesz na stronie wydań.",
   "c53bda742e62e95f": "Otwórz stronę wydań",
   "da837126044eaf15": "Your organization's managed policy stopped VibeBoss from starting. Send the details below to your IT administrator.",
   "f53a019dd2864793": "VibeBoss could not start",
@@ -48,38 +41,50 @@
   "e2e30d2b13c7c6c6": "VibeBoss will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
   "8601dc6e87145473": "Falling back to the Windows backend so VibeBoss can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
-  "fc2396396156c3af": "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server.",
-  "9ab128d3aa87d3ad": [
+  "9d70e2de0af0a11c": [
+    "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
+  ],
+  "2748463175d2efd8": [
     "The VibeBoss background service is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
-  "548770aff503c184": [
+  "380da3428816d4f7": [
     "The VibeBoss background service is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
-  "3cc0b2d785e4589d": [
+  "b77514356818b743": [
     "Another VibeBoss server (for example `t3 serve`, or one started over SSH) is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
-  "526e076fc9f7bd76": [
+  "0816afcb7874c746": [
     "Another VibeBoss server (for example `t3 serve`, or one started over SSH) is using this VibeBoss home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate ",
+    ["homeVariable"],
+    " and pair with the running server."
   ],
   "90ccaf218f2b1927": "Skonfiguruj nagrywanie ekranu",
   "bec9cd92b8557fb9": "Skonfiguruj dostępność",
@@ -224,5 +229,24 @@
   "699e785bd8e7ccee": "Kopiuj adres e-mail",
   "7b82ecc522028dbb": "Kopiuj obraz",
   "a99041bf11de0677": "Konfiguracja pulpitu",
-  "4188ef53a7b02ef1": "Obrazy"
+  "4188ef53a7b02ef1": "Obrazy",
+  "a296e790f9a214aa": ["Przełączyć na ", ["requestedApp"], "?"],
+  "0ce4afa127b42905": [
+    "Przełączenie zamknie ",
+    ["runningApp"],
+    ". Polecenia w lokalnych terminalach zostaną zatrzymane, a uruchomieni agenci mogą zostać przerwani."
+  ],
+  "ca6445ddae9080f7": ["Przełącz na ", ["requestedApp"]],
+  "a1f25b9eb19f653d": ["Nie można przełączyć na ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Sprawdź, czy aplikacja jest nadal zainstalowana i czy masz uprawnienia do jej otwarcia.",
+  "bc6141a0927f0417": [
+    "Po tym komunikacie nastąpi zamknięcie ",
+    ["runningApp"],
+    ". Aby kontynuować, otwórz ",
+    ["requestedApp"],
+    " samodzielnie."
+  ],
+  "542df728e6d87def": "Sprawdź dostępne aktualizacje na stronie wydań.",
+  "4b99117c06a10209": ["Wersja ", ["version"], ". Dzienniki: ", ["logDir"]],
+  "f95e0871001328a2": "Ta wersja VibeBoss nie obsługuje historii migracji bazy danych. Użyj wersji, która ostatnio zapisała dane w tej bazie, lub zainstaluj zgodną aktualizację."
 }

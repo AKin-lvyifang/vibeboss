@@ -29,13 +29,6 @@
     ["percent"],
     " %). VibeBoss startar om när nedladdningen är klar."
   ],
-  "bf2b26aeee1552f1": [
-    "Version ",
-    ["version"],
-    " startade korrekt på den här datorn. Ladda ner och installera den för att gå tillbaka."
-  ],
-  "518893f91e445430": ["Ladda ner ", ["version"]],
-  "60372d4553a730fd": "Hämta en annan version från versionssidan.",
   "c53bda742e62e95f": "Öppna versioner",
   "da837126044eaf15": "Din organisations hanterade policy hindrade VibeBoss från att starta. Skicka informationen nedan till din IT-administratör.",
   "f53a019dd2864793": "VibeBoss kunde inte starta",
@@ -52,38 +45,50 @@
   "e2e30d2b13c7c6c6": "VibeBoss använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "8601dc6e87145473": "Faller tillbaka på Windows-backend så att VibeBoss kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
-  "fc2396396156c3af": "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens VibeBoss-hemkatalog till varje kommando. Öppna sedan VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
-  "9ab128d3aa87d3ad": [
+  "9d70e2de0af0a11c": [
+    "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens VibeBoss-hemkatalog till varje kommando. Öppna sedan VibeBoss igen. Du kan också ange en separat ",
+    ["homeVariable"],
+    " och parkoppla med servern som körs."
+  ],
+  "2748463175d2efd8": [
     "VibeBosss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här VibeBoss-hemkatalogen, och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här VibeBoss-hemkatalogen, och öppna VibeBoss igen. Du kan också ange en separat ",
+    ["homeVariable"],
+    " och parkoppla med servern som körs."
   ],
-  "548770aff503c184": [
+  "380da3428816d4f7": [
     "VibeBosss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här VibeBoss-hemkatalogen, och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här VibeBoss-hemkatalogen, och öppna VibeBoss igen. Du kan också ange en separat ",
+    ["homeVariable"],
+    " och parkoppla med servern som körs."
   ],
-  "3cc0b2d785e4589d": [
+  "b77514356818b743": [
     "En annan VibeBoss-server (till exempel `t3 serve` eller en som startats över SSH) använder den här VibeBoss-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Om en VibeBoss-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Om en VibeBoss-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna VibeBoss igen. Du kan också ange en separat ",
+    ["homeVariable"],
+    " och parkoppla med servern som körs."
   ],
-  "526e076fc9f7bd76": [
+  "0816afcb7874c746": [
     "En annan VibeBoss-server (till exempel `t3 serve` eller en som startats över SSH) använder den här VibeBoss-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Om en VibeBoss-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Om en VibeBoss-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna VibeBoss igen. Du kan också ange en separat ",
+    ["homeVariable"],
+    " och parkoppla med servern som körs."
   ],
   "90ccaf218f2b1927": "Konfigurera skärminspelning",
   "bec9cd92b8557fb9": "Konfigurera hjälpmedel",
@@ -228,5 +233,24 @@
   "699e785bd8e7ccee": "Kopiera e-postadress",
   "7b82ecc522028dbb": "Kopiera bild",
   "a99041bf11de0677": "Skrivbordskonfiguration",
-  "4188ef53a7b02ef1": "Bilder"
+  "4188ef53a7b02ef1": "Bilder",
+  "a296e790f9a214aa": ["Byt till ", ["requestedApp"], "?"],
+  "0ce4afa127b42905": [
+    "Vid bytet stängs ",
+    ["runningApp"],
+    ". Kommandon i lokala terminaler stoppas, och agenter som körs kan avbrytas."
+  ],
+  "ca6445ddae9080f7": ["Byt till ", ["requestedApp"]],
+  "a1f25b9eb19f653d": ["Det går inte att byta till ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Kontrollera att appen fortfarande är installerad och att du har behörighet att öppna den.",
+  "bc6141a0927f0417": [
+    "Efter det här meddelandet stängs ",
+    ["runningApp"],
+    ". Öppna ",
+    ["requestedApp"],
+    " själv för att fortsätta."
+  ],
+  "542df728e6d87def": "Sök efter uppdateringar på versionssidan.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Loggar: ", ["logDir"]],
+  "f95e0871001328a2": "Den här versionen av VibeBoss stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering."
 }

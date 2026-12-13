@@ -14524,18 +14524,6 @@
   "9864e63ca4ff358a": "Cerrar el cuadro de mensaje",
   "29fb3b6df867952f": "Comentario",
   "3b15f9504d621ef8": "No se pudo enviar la revisión",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Solicitud de cambios",
-        "mr": "Merge request",
-        "other": "Pull request"
-      }
-    ],
-    " aprobada"
-  ],
   "ea920c951eb5d3d8": "Resolver conflictos",
   "d5c847f276c0b2f0": [
     ["label"],
@@ -21446,7 +21434,6 @@
   "e63d54d19bfab6c5": [["server"], " quitado"],
   "3945df5ce3096fc9": ["Cerrar sesión en ", ["server"]],
   "ca1bdac0c5379462": ["Volver a comprobar ", ["server"]],
-  "4f9386d0bebc066a": ["Más opciones de ", ["server"]],
   "68175de4e6df4d1d": ["¿Quitar ", ["server"], "?"],
   "cc2cce5f10c1de4a": ["Volver a activar ", ["server"], " para los agentes en VibeBoss"],
   "ed16b7112186fcee": "Encontrados en tus agentes",
@@ -21483,7 +21470,6 @@
   "09699211838572a5": "Requiere inicio de sesión",
   "4cfc9c05b5b568d7": "Otros servidores",
   "ce3e67b64d87bb9c": "Cerrando sesión…",
-  "ad388cd5c252506a": "Los agentes dejan de recibirlo de VibeBoss, y VibeBoss cierra su sesión en él.",
   "fc7da5f67e0d5b87": "Los agentes dejan de recibirlo de VibeBoss.",
   "6e033e6754f40bdd": "Activar",
   "62bbaa55303887c3": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a VibeBoss sin cambiar sus archivos.",
@@ -25018,5 +25004,26 @@
   ],
   "5be169d5d894160e": "Could not read the knowledge folder.",
   "19b3f0dc412a90d9": "Reading files…",
-  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again."
+  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again.",
+  "49bebc42afdc9546": "El nombre de esta carpeta termina con un espacio en blanco, que las rutas de proyecto no pueden conservar. Cambia el nombre de la carpeta y vuelve a seleccionarla.",
+  "f398801cdffd7c63": "Aprobaste",
+  "7a05b13179a956f4": "Sin acceso de escritura, tu aprobación es visible, pero no cuenta para las revisiones requeridas.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " servidor MCP requiere atención"],
+        "other": [["count"], " servidores MCP requieren atención"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": [["provider"], " requiere iniciar sesión"],
+  "30a9a76e5bc07697": ["No se pudo iniciar en ", ["provider"]],
+  "e82fc5d43e19ad88": ["Quitar ", ["server"], " de VibeBoss"],
+  "d3d8abaa7e76ce16": "Los agentes de VibeBoss dejarán de cargar este servidor. Se conserva la configuración original. Puedes volver a activarlo en «Encontrados en tus agentes».",
+  "e60b300bc428eaf5": "VibeBoss cierra la sesión a menos que otra configuración la use.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

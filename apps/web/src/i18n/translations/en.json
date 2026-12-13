@@ -14321,18 +14321,6 @@
   "9864e63ca4ff358a": "Close composer",
   "29fb3b6df867952f": "Comment",
   "3b15f9504d621ef8": "The review could not be submitted",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Change request",
-        "mr": "Merge request",
-        "other": "Pull request"
-      }
-    ],
-    " approved"
-  ],
   "ea920c951eb5d3d8": "Resolve conflicts",
   "d5c847f276c0b2f0": [
     ["label"],
@@ -21207,7 +21195,6 @@
   "e63d54d19bfab6c5": ["Removed ", ["server"]],
   "3945df5ce3096fc9": ["Sign out of ", ["server"]],
   "ca1bdac0c5379462": ["Check ", ["server"], " again"],
-  "4f9386d0bebc066a": ["More for ", ["server"]],
   "68175de4e6df4d1d": ["Remove ", ["server"], "?"],
   "cc2cce5f10c1de4a": ["Turn ", ["server"], " back on for agents in VibeBoss"],
   "ed16b7112186fcee": "Found in your agents",
@@ -21244,7 +21231,6 @@
   "09699211838572a5": "Needs sign-in",
   "4cfc9c05b5b568d7": "Other servers",
   "ce3e67b64d87bb9c": "Signing out…",
-  "ad388cd5c252506a": "Agents stop getting it from VibeBoss, and VibeBoss signs out of it.",
   "fc7da5f67e0d5b87": "Agents stop getting it from VibeBoss.",
   "6e033e6754f40bdd": "Turn on",
   "62bbaa55303887c3": "Servers from your agents' own configs. Adding one copies it to VibeBoss without changing their files.",
@@ -24714,5 +24700,26 @@
   ],
   "5be169d5d894160e": "Could not read the knowledge folder.",
   "19b3f0dc412a90d9": "Reading files…",
-  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again."
+  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again.",
+  "49bebc42afdc9546": "This folder's name ends in whitespace, which project paths cannot keep. Rename the folder, then choose it again.",
+  "f398801cdffd7c63": "You approved",
+  "7a05b13179a956f4": "Without write access, your approval is visible but doesn't count toward required reviews.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " MCP server needs attention"],
+        "other": [["count"], " MCP servers need attention"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": [["provider"], " needs a sign-in"],
+  "30a9a76e5bc07697": ["Failed to start in ", ["provider"]],
+  "e82fc5d43e19ad88": ["Remove ", ["server"], " from VibeBoss"],
+  "d3d8abaa7e76ce16": "Agents in VibeBoss will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents.",
+  "e60b300bc428eaf5": "VibeBoss signs out unless another configuration uses this sign-in.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

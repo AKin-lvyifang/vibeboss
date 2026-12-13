@@ -462,3 +462,34 @@ export function secretsChanged(previous: McpServerConfig, next: McpServerConfig)
     )
   );
 }
+
+/** An MCP server an agent failed to start, as `mcpFailuresByEnvironmentAtom` lists them. */
+export interface PageMcpFailure {
+  readonly name: string;
+  readonly instanceId: string;
+}
+
+/**
+ * Places start failures on the MCP tab: unified rows take every agent's failure of their name,
+ * agent rows only the selected agent's, and names with no row at all go to the notice on top.
+ */
+export function mcpFailurePlacement<F extends PageMcpFailure>(
+  failures: ReadonlyArray<F>,
+  unifiedNames: ReadonlyArray<string>,
+  agentItemNames: ReadonlyArray<string>,
+  selected: Pick<PageAgent, "instanceIds"> | undefined,
+) {
+  const unified = new Map<string, Array<F>>();
+  const agent = new Map<string, Array<F>>();
+  const unmatched: Array<F> = [];
+  const add = (map: Map<string, Array<F>>, failure: F) =>
+    map.set(failure.name, [...(map.get(failure.name) ?? []), failure]);
+  for (const failure of failures) {
+    const onUnified = unifiedNames.includes(failure.name);
+    const onAgent = agentItemNames.includes(failure.name);
+    if (onUnified) add(unified, failure);
+    if (onAgent && selected?.instanceIds.includes(failure.instanceId)) add(agent, failure);
+    if (!onUnified && !onAgent) unmatched.push(failure);
+  }
+  return { unified, agent, unmatched };
+}

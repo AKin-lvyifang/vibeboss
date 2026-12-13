@@ -14592,17 +14592,6 @@
   "9864e63ca4ff358a": "Fermer la zone de saisie",
   "29fb3b6df867952f": "Commentaire",
   "3b15f9504d621ef8": "Impossible de soumettre la revue",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Demande de modification approuvée",
-        "mr": "Merge request approuvée",
-        "other": "Pull request approuvée"
-      }
-    ]
-  ],
   "ea920c951eb5d3d8": "Résoudre les conflits",
   "d5c847f276c0b2f0": [
     ["label"],
@@ -21561,7 +21550,6 @@
   "e63d54d19bfab6c5": [["server"], " retiré"],
   "3945df5ce3096fc9": ["Se déconnecter de ", ["server"]],
   "ca1bdac0c5379462": ["Revérifier ", ["server"]],
-  "4f9386d0bebc066a": ["Plus d’options pour ", ["server"]],
   "68175de4e6df4d1d": ["Retirer ", ["server"], " ?"],
   "cc2cce5f10c1de4a": ["Réactiver ", ["server"], " pour les agents dans VibeBoss"],
   "ed16b7112186fcee": "Trouvés dans vos agents",
@@ -21598,7 +21586,6 @@
   "09699211838572a5": "Connexion requise",
   "4cfc9c05b5b568d7": "Autres serveurs",
   "ce3e67b64d87bb9c": "Déconnexion…",
-  "ad388cd5c252506a": "Les agents ne le reçoivent plus de VibeBoss, et VibeBoss s’y déconnecte.",
   "fc7da5f67e0d5b87": "Les agents ne le reçoivent plus de VibeBoss.",
   "6e033e6754f40bdd": "Activer",
   "62bbaa55303887c3": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans VibeBoss sans modifier leurs fichiers.",
@@ -25121,5 +25108,26 @@
   ],
   "5be169d5d894160e": "Could not read the knowledge folder.",
   "19b3f0dc412a90d9": "Reading files…",
-  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again."
+  "c86ca40e588acb52": "Only part of the folder could be read. Refresh to check again.",
+  "49bebc42afdc9546": "Le nom de ce dossier se termine par un caractère d’espacement, que les chemins de projet ne peuvent pas conserver. Renommez le dossier, puis sélectionnez-le de nouveau.",
+  "f398801cdffd7c63": "Vous avez approuvé",
+  "7a05b13179a956f4": "Sans accès en écriture, votre approbation est visible mais ne compte pas pour les revues requises.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " serveur MCP requiert votre attention"],
+        "other": [["count"], " serveurs MCP requièrent votre attention"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": ["Connexion requise pour ", ["provider"]],
+  "30a9a76e5bc07697": ["Échec du démarrage dans ", ["provider"]],
+  "e82fc5d43e19ad88": ["Retirer ", ["server"], " de VibeBoss"],
+  "d3d8abaa7e76ce16": "Les agents de VibeBoss ne chargeront plus ce serveur. La configuration d’origine est conservée. Vous pouvez le réactiver dans « Trouvés dans vos agents ».",
+  "e60b300bc428eaf5": "VibeBoss vous déconnecte sauf si une autre configuration utilise cette connexion.",
+  "32c22a112251b74e": [["agent"], " couldn't start it"],
+  "da91dcc8b7c05cd3": "Not started",
+  "bce990591545dddc": "Not started"
 }

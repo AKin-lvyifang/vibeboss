@@ -21,9 +21,6 @@
     ["percent"],
     "%）。下载完成后 VibeBoss 将重启。"
   ],
-  "bf2b26aeee1552f1": ["版本 ", ["version"], " 曾在此计算机上正常启动。下载并安装它即可回退。"],
-  "518893f91e445430": ["下载 ", ["version"]],
-  "60372d4553a730fd": "从发布页面获取其他版本。",
   "c53bda742e62e95f": "打开发布页面",
   "da837126044eaf15": "你的组织托管策略阻止了 VibeBoss 启动。请将以下详细信息发送给你的 IT 管理员。",
   "f53a019dd2864793": "VibeBoss 无法启动",
@@ -35,38 +32,50 @@
   "e2e30d2b13c7c6c6": "本次启动 VibeBoss 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
   "8601dc6e87145473": "正在回退到 Windows 后端，以便打开 VibeBoss。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
-  "fc2396396156c3af": "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 VibeBoss 主目录。然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。",
-  "9ab128d3aa87d3ad": [
+  "9d70e2de0af0a11c": [
+    "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 VibeBoss 主目录。然后重新打开 VibeBoss。你也可以设置单独的 ",
+    ["homeVariable"],
+    "，并与正在运行的服务器配对。"
+  ],
+  "2748463175d2efd8": [
     "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
     "，版本 ",
     ["version"],
-    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 VibeBoss 主目录，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 VibeBoss 主目录，然后重新打开 VibeBoss。你也可以设置单独的 ",
+    ["homeVariable"],
+    " 并与正在运行的服务器配对。"
   ],
-  "548770aff503c184": [
+  "380da3428816d4f7": [
     "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
-    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 VibeBoss 主目录，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 VibeBoss 主目录，然后重新打开 VibeBoss。你也可以设置单独的 ",
+    ["homeVariable"],
+    " 并与正在运行的服务器配对。"
   ],
-  "3cc0b2d785e4589d": [
+  "b77514356818b743": [
     "另一个 VibeBoss 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 VibeBoss 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
     "，版本 ",
     ["version"],
-    "）。如果是另一台机器上的 VibeBoss 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。如果是另一台机器上的 VibeBoss 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 VibeBoss。你也可以设置单独的 ",
+    ["homeVariable"],
+    " 并与正在运行的服务器配对。"
   ],
-  "526e076fc9f7bd76": [
+  "0816afcb7874c746": [
     "另一个 VibeBoss 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 VibeBoss 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
-    "）。如果是另一台机器上的 VibeBoss 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+    "）。如果是另一台机器上的 VibeBoss 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 VibeBoss。你也可以设置单独的 ",
+    ["homeVariable"],
+    " 并与正在运行的服务器配对。"
   ],
   "90ccaf218f2b1927": "设置屏幕录制",
   "bec9cd92b8557fb9": "设置辅助功能",
@@ -211,5 +220,24 @@
   "699e785bd8e7ccee": "复制邮箱地址",
   "7b82ecc522028dbb": "复制图片",
   "a99041bf11de0677": "桌面配置",
-  "4188ef53a7b02ef1": "图片"
+  "4188ef53a7b02ef1": "图片",
+  "a296e790f9a214aa": ["切换到 ", ["requestedApp"], "？"],
+  "0ce4afa127b42905": [
+    "切换将关闭 ",
+    ["runningApp"],
+    "。本地终端中的命令将停止，正在运行的智能体可能会被中断。"
+  ],
+  "ca6445ddae9080f7": ["切换到 ", ["requestedApp"]],
+  "a1f25b9eb19f653d": ["无法切换到 ", ["requestedApp"]],
+  "e596d72661bcd5cc": "请确认该应用仍已安装，并且你有权限打开它。",
+  "bc6141a0927f0417": [
+    "此消息之后，",
+    ["runningApp"],
+    " 将关闭。请手动打开 ",
+    ["requestedApp"],
+    " 以继续。"
+  ],
+  "542df728e6d87def": "请前往发布页面查看更新。",
+  "4b99117c06a10209": ["版本 ", ["version"], "。日志：", ["logDir"]],
+  "f95e0871001328a2": "此版本的 VibeBoss 不支持该数据库的迁移历史记录。请使用上次向此数据库写入数据的版本，或安装兼容的更新。"
 }
