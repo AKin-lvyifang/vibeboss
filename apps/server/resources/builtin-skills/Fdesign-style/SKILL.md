@@ -82,4 +82,4 @@ python3 <本 Skill 目录>/scripts/pool.py <persuade|operate|read|experience>
 
 ## 默认风格不够用时
 
-风格库和 `Fdesign-explore` 的方向种子都不合适时，才去扩展资料库 `~/.fdesign/libraries/` 找：design-md（成套设计系统）、ui-ux-pro-max（按行业检索风格和配色）、hallmark（官网主题）。从那里选中并被用户认可的，同样按上面的格式提炼成自己的风格卡入库，之后直接用库里这份。
+风格库和 `Fdesign-explore` 的方向种子都不合适时，才去扩展资料库 `~/.fdesign/libraries/` 找：design-md（成套设计系统）、ui-ux-pro-max（按行业检索风格和配色）。从那里选中并被用户认可的，同样按上面的格式提炼成自己的风格卡入库，之后直接用库里这份。
