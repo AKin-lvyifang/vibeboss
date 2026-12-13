@@ -825,7 +825,7 @@ export function CapabilitiesPage() {
             <T>Secret saved</T>
           </Badge>
         ) : null}
-        {environmentId ? (
+        {environmentId && config.enabled ? (
           <McpFailureBadge environmentId={environmentId} failures={mcpFailures.unified.get(name)} />
         ) : null}
         <span className="flex items-center">
@@ -1228,7 +1228,7 @@ export function CapabilitiesPage() {
                 ) : null}
                 {builtinBadge(item.name)}
                 {section === "mcpServers" ? markFor(item) : null}
-                {section === "mcpServers" && environmentId ? (
+                {section === "mcpServers" && environmentId && install?.enabled !== false ? (
                   <McpFailureBadge
                     environmentId={environmentId}
                     failures={mcpFailures.agent.get(item.name)}
