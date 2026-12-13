@@ -50,7 +50,7 @@ import {
   type Correction,
   type FactMessage,
   DEFAULT_EXTRACT_SCHEDULE,
-  doubaoProviderAdded,
+  doubaoProviderCommand,
   extractSlot,
   applyTodoDrafts,
   followupCandidates,
@@ -439,12 +439,13 @@ export const setMeetingTier = Effect.fn("Today.setMeetingTier")(function* (
   return {};
 });
 
-export const providerAdded = Effect.gen(function* () {
+export const doubaoAgent = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
-  return yield* settings.getSettings.pipe(
-    Effect.map((current) => doubaoProviderAdded(current.providerInstances)),
-    Effect.orElseSucceed(() => false),
+  const command = yield* settings.getSettings.pipe(
+    Effect.map((current) => doubaoProviderCommand(current.providerInstances)),
+    Effect.orElseSucceed(() => undefined),
   );
+  return { added: command !== undefined, binary: yield* LarkAgent.resolveBinary(command) };
 });
 
 export const getAttention = Effect.fn("Today.getAttention")(function* () {
@@ -573,8 +574,9 @@ const fullState = Effect.fn("Today.fullState")(function* (
 export const getState = Effect.fn("Today.getState")(function* () {
   const runtime = runtimeFor(yield* ServerConfig.ServerConfig);
   yield* syncMacReminders(runtime);
-  const signedIn = yield* Effect.promise(() => LarkAgent.signedIn());
-  runtime.agent = { added: yield* providerAdded, installed: LarkAgent.installed(), signedIn };
+  const { added, binary } = yield* doubaoAgent;
+  const signedIn = yield* Effect.promise(() => LarkAgent.signedIn(binary));
+  runtime.agent = { added, installed: LarkAgent.installed(binary), signedIn };
   const store = yield* readStore();
   const view = yield* attentionView(
     store.todos,
@@ -1038,13 +1040,14 @@ export const extract = Effect.fn("Today.extract")(function* (
 /** Starts an extraction in the background; fails when one is running or the agent is signed out. */
 export const startExtract = Effect.fn("Today.startExtract")(function* (readMerged: ReadMerged) {
   if (running !== null) return yield* getState();
-  if (!(yield* providerAdded)) {
+  const { added, binary } = yield* doubaoAgent;
+  if (!added) {
     return yield* new VibeBossError({ detail: "先在「智能体提供方」里添加 Doubao Work" });
   }
-  if (!LarkAgent.installed()) {
+  if (!LarkAgent.installed(binary)) {
     return yield* new VibeBossError({ detail: "这台电脑没有安装 Doubao Work" });
   }
-  if (!(yield* Effect.promise(() => LarkAgent.signedIn(true)))) {
+  if (!(yield* Effect.promise(() => LarkAgent.signedIn(binary, true)))) {
     return yield* new VibeBossError({ detail: "Doubao Work 未登录" });
   }
   if (running !== null) return yield* getState();
@@ -1052,7 +1055,11 @@ export const startExtract = Effect.fn("Today.startExtract")(function* (readMerge
   const context = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
   >();
-  yield* extract(readMerged).pipe(Effect.provideContext(context), Effect.forkDetach);
+  yield* extract(readMerged).pipe(
+    Effect.provideService(Doubao.RunBinary, binary),
+    Effect.provideContext(context),
+    Effect.forkDetach,
+  );
   return yield* getState();
 });
 
@@ -1079,7 +1086,9 @@ export const setExtractSchedule = Effect.fn("Today.setExtractSchedule")(function
  * nothing ran since the latest scheduled time that has passed today.
  */
 export const extractDue = Effect.fn("Today.extractDue")(function* () {
-  if (running !== null || !LarkAgent.installed() || !(yield* providerAdded)) return false;
+  if (running !== null) return false;
+  const { added, binary } = yield* doubaoAgent;
+  if (!added || !LarkAgent.installed(binary)) return false;
   const raw = yield* readText((yield* files).store);
   if (raw === null) return false;
   const store = yield* readStore();
@@ -1087,7 +1096,7 @@ export const extractDue = Effect.fn("Today.extractDue")(function* () {
   if (runAt === null) return false;
   const last = store.lastRun === null ? 0 : Date.parse(store.lastRun.at);
   if (last >= runAt.getTime()) return false;
-  return yield* Effect.promise(() => LarkAgent.signedIn(true));
+  return yield* Effect.promise(() => LarkAgent.signedIn(binary, true));
 });
 
 /** Marks Today as in use, so the daily run starts. */

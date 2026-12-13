@@ -16,6 +16,7 @@ import type { AcpRegistrySettings } from "../settings.ts";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  expandLocalCommandPath,
   mergePathEntries,
   resolveSpawnCommand,
   SpawnExecutableResolution,
@@ -711,33 +712,13 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   const hostEnvironment = yield* HostProcess.Environment;
+  const homeDirectory = yield* HostProcess.HomeDirectory;
   const executableResolver = yield* SpawnExecutableResolution;
   const resolveExecutable = Effect.fn("AcpRegistryCatalog.resolveExecutable")(function* (
     command: string,
     environment: NodeJS.ProcessEnv,
   ) {
-    // Local commands can use user directory prefixes, but launch without a shell.
-    const windows = platform === "win32";
-    const windowsLocalPath = windows ? /^%LOCALAPPDATA%[\\/](.+)$/iu.exec(command)?.[1] : undefined;
-    const windowsHomePath = windows ? /^~[\\/](.+)$/u.exec(command)?.[1] : undefined;
-    let expanded = command;
-    if (windowsLocalPath || windowsHomePath) {
-      const read = (name: string) =>
-        Object.entries(environment)
-          .findLast(([key]) => key.toUpperCase() === name)?.[1]
-          ?.trim();
-      const profile = read("USERPROFILE") || (yield* HostProcess.HomeDirectory);
-      if (windowsLocalPath) {
-        expanded = path.join(
-          read("LOCALAPPDATA") || path.join(profile, "AppData", "Local"),
-          windowsLocalPath,
-        );
-      } else {
-        expanded = path.join(read("HOME") || profile, windowsHomePath!);
-      }
-    } else if (environment.HOME && command.startsWith("~/")) {
-      expanded = path.join(environment.HOME, command.slice(2));
-    }
+    const expanded = expandLocalCommandPath(command, environment, platform, homeDirectory, path);
     return yield* Effect.promise(async () => executableResolver(expanded, platform, environment));
   });
   const linuxLibc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;

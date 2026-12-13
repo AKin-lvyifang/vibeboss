@@ -1,4 +1,9 @@
-import { type ProviderInstanceConfig, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  type ExecutionEnvironmentPlatformOs,
+  type ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
+import { DOUBAO_MAC_COMMAND, DOUBAO_WINDOWS_COMMAND } from "@t3tools/shared/VibeBossDoubao";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
@@ -14,6 +19,7 @@ export interface AcpLocalPreset {
   readonly description: () => string;
   readonly website: string;
   readonly commandPath: string;
+  readonly windowsCommandPath?: string;
   readonly commandArgs: ReadonlyArray<string>;
   readonly Icon: Icon;
   readonly setup?: LocalAgentSetup;
@@ -26,8 +32,8 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     aliases: ["豆包工作"],
     description: () => m(msg`Doubao CLI for your Lark calendar, tasks and docs`),
     website: "https://www.npmjs.com/package/@bytedance/doubao-cli",
-    // Where the npm package installs its runtime; works whether or not `doubao` is on PATH.
-    commandPath: "~/Library/Application Support/doubao_cli/app/current/doubao",
+    commandPath: DOUBAO_MAC_COMMAND,
+    windowsCommandPath: DOUBAO_WINDOWS_COMMAND,
     commandArgs: ["acp", "serve"],
     // A getter: Icons can still be loading when this module runs (lib/utils reaches it in a cycle).
     get Icon() {
@@ -77,6 +83,15 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     },
   },
 ];
+
+export function acpLocalPresetCommand(
+  preset: AcpLocalPreset,
+  platform: ExecutionEnvironmentPlatformOs | undefined,
+) {
+  return platform === "windows"
+    ? (preset.windowsCommandPath ?? preset.setup?.windowsInstallPath ?? preset.commandPath)
+    : preset.commandPath;
+}
 
 /** The id of a local ACP instance that launches this preset, if one is configured. */
 export function acpLocalPresetInstanceId(

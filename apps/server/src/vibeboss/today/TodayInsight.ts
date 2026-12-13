@@ -408,11 +408,12 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
   const claim = { phase: "fetching" as const, startedAt: new Date().toISOString(), date };
   running = claim;
   yield* Effect.gen(function* () {
-    const blocked = !(yield* Today.providerAdded)
+    const { added, binary } = yield* Today.doubaoAgent;
+    const blocked = !added
       ? "先在「智能体提供方」里添加 Doubao Work"
-      : !LarkAgent.installed()
+      : !LarkAgent.installed(binary)
         ? "这台电脑没有安装 Doubao Work"
-        : !(yield* Effect.promise(() => LarkAgent.signedIn(true)))
+        : !(yield* Effect.promise(() => LarkAgent.signedIn(binary, true)))
           ? "Doubao Work 未登录"
           : null;
     if (blocked !== null) return yield* new VibeBossError({ detail: blocked });
@@ -438,6 +439,7 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
       | ServerSettings.ServerSettingsService
     >();
     yield* writeReport(date).pipe(
+      Effect.provideService(Doubao.RunBinary, binary),
       Effect.catchCause((cause) =>
         Effect.gen(function* () {
           const reason = cause.reasons.find((item) => item._tag === "Fail");
@@ -469,7 +471,9 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
 
 /** Whether the scheduled report is due: Today is in use, its time passed, and none ran since. */
 export const insightDue = Effect.fn("TodayInsight.insightDue")(function* () {
-  if (running !== null || !LarkAgent.installed() || !(yield* Today.providerAdded)) return false;
+  if (running !== null) return false;
+  const { added, binary } = yield* Today.doubaoAgent;
+  if (!added || !LarkAgent.installed(binary)) return false;
   if ((yield* Today.readText((yield* Today.files).store)) === null) return false;
   const now = new Date();
   const store = yield* Today.readStore();
@@ -478,5 +482,5 @@ export const insightDue = Effect.fn("TodayInsight.insightDue")(function* () {
   if ((yield* reportDays()).includes(localDate(now))) return false;
   const tried = store.insightTriedAt === undefined ? 0 : Date.parse(store.insightTriedAt);
   if (tried >= at.getTime()) return false;
-  return yield* Effect.promise(() => LarkAgent.signedIn(true));
+  return yield* Effect.promise(() => LarkAgent.signedIn(binary, true));
 });

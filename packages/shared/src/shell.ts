@@ -169,6 +169,32 @@ export const SpawnExecutableResolution = Context.Reference<SpawnExecutableResolv
   },
 );
 
+/** Expand only the user directory prefixes accepted for local ACP commands, without a shell. */
+export function expandLocalCommandPath(
+  command: string,
+  environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  homeDirectory: string,
+  path: Pick<Path.Path, "join">,
+) {
+  if (platform !== "win32") {
+    return command.startsWith("~/")
+      ? path.join(environment.HOME || homeDirectory, command.slice(2))
+      : command;
+  }
+  const local = /^%LOCALAPPDATA%[\\/](.+)$/iu.exec(command)?.[1];
+  const home = /^~[\\/](.+)$/u.exec(command)?.[1];
+  if (!local && !home) return command;
+  const read = (name: string) =>
+    Object.entries(environment)
+      .findLast(([key]) => key.toUpperCase() === name)?.[1]
+      ?.trim();
+  const profile = read("USERPROFILE") || homeDirectory;
+  return local
+    ? path.join(read("LOCALAPPDATA") || path.join(profile, "AppData", "Local"), local)
+    : path.join(read("HOME") || profile, home!);
+}
+
 export interface WindowsEnvironmentProbeOptions {
   readonly loadProfile?: boolean;
 }
