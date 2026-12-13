@@ -14626,17 +14626,6 @@
   "0bfeccb3889fefd7": "Comentar",
   "c92c71007261fb79": "Revisão enviada",
   "1549a5d96bbb3b25": "Aprovar",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Solicitação de alteração aprovada",
-        "mr": "Merge request aprovado",
-        "other": "Pull request aprovado"
-      }
-    ]
-  ],
   "0521b5748d7f17ca": "Solicitar alterações",
   "3b15f9504d621ef8": "Não foi possível enviar a revisão",
   "796008d45d7ae861": "O host recusou a revisão. Seu rascunho continua aqui para tentar novamente.",
@@ -20674,7 +20663,6 @@
   "e63d54d19bfab6c5": [["server"], " removido"],
   "3945df5ce3096fc9": ["Sair de ", ["server"]],
   "ca1bdac0c5379462": ["Verificar ", ["server"], " de novo"],
-  "4f9386d0bebc066a": ["Mais opções de ", ["server"]],
   "68175de4e6df4d1d": ["Remover ", ["server"], "?"],
   "ed16b7112186fcee": "Encontrados nos seus agentes",
   "ac0e43322ffe0fa7": "Mostrar servidores de",
@@ -20710,7 +20698,6 @@
   "09699211838572a5": "Precisa de login",
   "4cfc9c05b5b568d7": "Outros servidores",
   "ce3e67b64d87bb9c": "Saindo…",
-  "b8754f7527d78d38": "Os agentes deixam de recebê-lo do VibeBoss, e o VibeBoss sai da conta nele.",
   "e1c877654d08f0ac": "Os agentes deixam de recebê-lo do VibeBoss.",
   "871c4d2ef9412bb1": "Servidores das configurações dos seus agentes. Adicionar um copia para o VibeBoss sem alterar os arquivos deles.",
   "7d15dc75ec276b91": "Lendo as configurações dos seus agentes…",
@@ -23965,7 +23952,6 @@
   "05136da3b8b4335d": "Roda nesta máquina. O VibeBoss ainda mantém o login.",
   "5c217153478dee84": "HTTP sem criptografia para outra máquina; o VibeBoss não envia login para ele. O VibeBoss ainda mantém o login.",
   "db93a2fac53f750a": "HTTP sem criptografia para outra máquina; o VibeBoss não envia login para ele.",
-  "ad388cd5c252506a": "Os agentes deixam de recebê-lo do VibeBoss, e o VibeBoss sai da conta nele.",
   "fc7da5f67e0d5b87": "Os agentes deixam de recebê-lo do VibeBoss.",
   "62bbaa55303887c3": "Servidores das configurações dos seus agentes. Adicionar um copia para o VibeBoss sem alterar os arquivos deles.",
   "49c264b157131415": "Adicionado",
@@ -25188,5 +25174,23 @@
   "4a7bee49d3518e96": "Inicie o VibeBoss lá e reconecte para vincular sem um código de pareamento.",
   "1a9cc049273928a6": ["Desativar ", ["server"], " para os agentes no VibeBoss"],
   "cc2cce5f10c1de4a": ["Reativar ", ["server"], " para os agentes no VibeBoss"],
-  "8c0876d3f41bd26f": [["target"], " não está online no VibeBoss."]
+  "8c0876d3f41bd26f": [["target"], " não está online no VibeBoss."],
+  "49bebc42afdc9546": "O nome desta pasta termina com um caractere em branco que os caminhos de projeto não podem manter. Renomeie a pasta e selecione-a novamente.",
+  "f398801cdffd7c63": "Você aprovou",
+  "7a05b13179a956f4": "Sem acesso de escrita, sua aprovação fica visível, mas não conta para as revisões obrigatórias.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " servidor MCP precisa de atenção"],
+        "other": [["count"], " servidores MCP precisam de atenção"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": ["É preciso entrar em ", ["provider"]],
+  "30a9a76e5bc07697": ["Falha ao iniciar em ", ["provider"]],
+  "e82fc5d43e19ad88": ["Remover ", ["server"], " do VibeBoss"],
+  "d3d8abaa7e76ce16": "Os agentes no VibeBoss deixarão de carregar este servidor. A configuração original será mantida. Você pode reativá-lo em “Encontrados nos seus agentes”.",
+  "e60b300bc428eaf5": "O VibeBoss encerra a sessão, a menos que outra configuração a utilize."
 }

@@ -115,12 +115,13 @@ it.effect(
           open(input).pipe(
             Effect.map((session) => ({
               ...session,
-              subscribeEvents: session.subscribeEvents!.pipe(
-                Effect.map((subscription) => ({
-                  ...subscription,
-                  close: subscription.close.pipe(Effect.tap(() => Effect.sync(() => closes++))),
-                })),
-              ),
+              subscribeEvents: (accept) =>
+                session.subscribeEvents!(accept).pipe(
+                  Effect.map((subscription) => ({
+                    ...subscription,
+                    close: subscription.close.pipe(Effect.tap(() => Effect.sync(() => closes++))),
+                  })),
+                ),
             })),
           ),
         );

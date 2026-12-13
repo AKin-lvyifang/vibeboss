@@ -14395,18 +14395,6 @@
   "0bfeccb3889fefd7": "Comment",
   "c92c71007261fb79": "Review submitted",
   "1549a5d96bbb3b25": "Approve",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Change request",
-        "mr": "Merge request",
-        "other": "Pull request"
-      }
-    ],
-    " approved"
-  ],
   "0521b5748d7f17ca": "Request changes",
   "3b15f9504d621ef8": "The review could not be submitted",
   "796008d45d7ae861": "The host refused the review. Your draft is still here to try again.",
@@ -20412,7 +20400,6 @@
   "e63d54d19bfab6c5": ["Removed ", ["server"]],
   "3945df5ce3096fc9": ["Sign out of ", ["server"]],
   "ca1bdac0c5379462": ["Check ", ["server"], " again"],
-  "4f9386d0bebc066a": ["More for ", ["server"]],
   "68175de4e6df4d1d": ["Remove ", ["server"], "?"],
   "ed16b7112186fcee": "Found in your agents",
   "ac0e43322ffe0fa7": "Show servers from",
@@ -20448,7 +20435,6 @@
   "09699211838572a5": "Needs sign-in",
   "4cfc9c05b5b568d7": "Other servers",
   "ce3e67b64d87bb9c": "Signing out…",
-  "b8754f7527d78d38": "Agents stop getting it from VibeBoss, and VibeBoss signs out of it.",
   "e1c877654d08f0ac": "Agents stop getting it from VibeBoss.",
   "871c4d2ef9412bb1": "Servers from your agents' own configs. Adding one copies it to VibeBoss without changing their files.",
   "7d15dc75ec276b91": "Reading your agents' configs…",
@@ -23653,7 +23639,6 @@
   "05136da3b8b4335d": "Runs on this machine. VibeBoss still holds its sign-in.",
   "5c217153478dee84": "Plain HTTP to another machine; VibeBoss won't send it a sign-in. VibeBoss still holds its sign-in.",
   "db93a2fac53f750a": "Plain HTTP to another machine; VibeBoss won't send it a sign-in.",
-  "ad388cd5c252506a": "Agents stop getting it from VibeBoss, and VibeBoss signs out of it.",
   "fc7da5f67e0d5b87": "Agents stop getting it from VibeBoss.",
   "62bbaa55303887c3": "Servers from your agents' own configs. Adding one copies it to VibeBoss without changing their files.",
   "49c264b157131415": "Added",
@@ -24875,5 +24860,23 @@
   "4a7bee49d3518e96": "Start VibeBoss there, then reconnect to link without a pairing code.",
   "1a9cc049273928a6": ["Turn off ", ["server"], " for agents in VibeBoss"],
   "cc2cce5f10c1de4a": ["Turn ", ["server"], " back on for agents in VibeBoss"],
-  "8c0876d3f41bd26f": [["target"], " is not online in VibeBoss."]
+  "8c0876d3f41bd26f": [["target"], " is not online in VibeBoss."],
+  "49bebc42afdc9546": "This folder's name ends in whitespace, which project paths cannot keep. Rename the folder, then choose it again.",
+  "f398801cdffd7c63": "You approved",
+  "7a05b13179a956f4": "Without write access, your approval is visible but doesn't count toward required reviews.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " MCP server needs attention"],
+        "other": [["count"], " MCP servers need attention"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": [["provider"], " needs a sign-in"],
+  "30a9a76e5bc07697": ["Failed to start in ", ["provider"]],
+  "e82fc5d43e19ad88": ["Remove ", ["server"], " from VibeBoss"],
+  "d3d8abaa7e76ce16": "Agents in VibeBoss will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents.",
+  "e60b300bc428eaf5": "VibeBoss signs out unless another configuration uses this sign-in."
 }

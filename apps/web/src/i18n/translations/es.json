@@ -14583,18 +14583,6 @@
   "0bfeccb3889fefd7": "Comentar",
   "c92c71007261fb79": "Revisión enviada",
   "1549a5d96bbb3b25": "Aprobar",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Solicitud de cambios",
-        "mr": "Merge request",
-        "other": "Pull request"
-      }
-    ],
-    " aprobada"
-  ],
   "0521b5748d7f17ca": "Solicitar cambios",
   "3b15f9504d621ef8": "No se pudo enviar la revisión",
   "796008d45d7ae861": "El host rechazó la revisión. Tu borrador sigue aquí para volver a intentarlo.",
@@ -20641,7 +20629,6 @@
   "e63d54d19bfab6c5": [["server"], " quitado"],
   "3945df5ce3096fc9": ["Cerrar sesión en ", ["server"]],
   "ca1bdac0c5379462": ["Volver a comprobar ", ["server"]],
-  "4f9386d0bebc066a": ["Más opciones de ", ["server"]],
   "68175de4e6df4d1d": ["¿Quitar ", ["server"], "?"],
   "ed16b7112186fcee": "Encontrados en tus agentes",
   "ac0e43322ffe0fa7": "Mostrar servidores de",
@@ -20677,7 +20664,6 @@
   "09699211838572a5": "Requiere inicio de sesión",
   "4cfc9c05b5b568d7": "Otros servidores",
   "ce3e67b64d87bb9c": "Cerrando sesión…",
-  "b8754f7527d78d38": "Los agentes dejan de recibirlo de VibeBoss, y VibeBoss cierra su sesión en él.",
   "e1c877654d08f0ac": "Los agentes dejan de recibirlo de VibeBoss.",
   "871c4d2ef9412bb1": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a VibeBoss sin cambiar sus archivos.",
   "7d15dc75ec276b91": "Leyendo las configuraciones de tus agentes…",
@@ -23968,7 +23954,6 @@
   "05136da3b8b4335d": "Se ejecuta en esta máquina. VibeBoss mantiene su inicio de sesión.",
   "5c217153478dee84": "HTTP sin cifrar a otra máquina; VibeBoss no le enviará un inicio de sesión. VibeBoss mantiene su inicio de sesión.",
   "db93a2fac53f750a": "HTTP sin cifrar a otra máquina; VibeBoss no le enviará un inicio de sesión.",
-  "ad388cd5c252506a": "Los agentes dejan de recibirlo de VibeBoss, y VibeBoss cierra su sesión en él.",
   "fc7da5f67e0d5b87": "Los agentes dejan de recibirlo de VibeBoss.",
   "62bbaa55303887c3": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a VibeBoss sin cambiar sus archivos.",
   "49c264b157131415": "Añadido",
@@ -25190,5 +25175,23 @@
   "4a7bee49d3518e96": "Inicia VibeBoss allí y vuelve a conectar para vincular sin un código de emparejamiento.",
   "1a9cc049273928a6": ["Desactivar ", ["server"], " para los agentes en VibeBoss"],
   "cc2cce5f10c1de4a": ["Volver a activar ", ["server"], " para los agentes en VibeBoss"],
-  "8c0876d3f41bd26f": [["target"], " no está en línea en VibeBoss."]
+  "8c0876d3f41bd26f": [["target"], " no está en línea en VibeBoss."],
+  "49bebc42afdc9546": "El nombre de esta carpeta termina con un espacio en blanco, que las rutas de proyecto no pueden conservar. Cambia el nombre de la carpeta y vuelve a seleccionarla.",
+  "f398801cdffd7c63": "Aprobaste",
+  "7a05b13179a956f4": "Sin acceso de escritura, tu aprobación es visible, pero no cuenta para las revisiones requeridas.",
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " servidor MCP requiere atención"],
+        "other": [["count"], " servidores MCP requieren atención"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": [["provider"], " requiere iniciar sesión"],
+  "30a9a76e5bc07697": ["No se pudo iniciar en ", ["provider"]],
+  "e82fc5d43e19ad88": ["Quitar ", ["server"], " de VibeBoss"],
+  "d3d8abaa7e76ce16": "Los agentes de VibeBoss dejarán de cargar este servidor. Se conserva la configuración original. Puedes volver a activarlo en «Encontrados en tus agentes».",
+  "e60b300bc428eaf5": "VibeBoss cierra la sesión a menos que otra configuración la use."
 }
