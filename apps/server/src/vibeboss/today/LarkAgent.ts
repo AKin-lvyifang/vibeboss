@@ -9,7 +9,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { VibeBossTodayModels, type VibeBossTodayLogin } from "@t3tools/contracts";
-
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { expandLocalCommandPath, SpawnExecutableResolution } from "@t3tools/shared/shell";
+import { DOUBAO_MAC_COMMAND, DOUBAO_WINDOWS_COMMAND } from "@t3tools/shared/VibeBossDoubao";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 const decodeModels = Schema.decodeUnknownOption(
@@ -20,8 +23,8 @@ const decodeModels = Schema.decodeUnknownOption(
     }),
   ),
 );
-export async function listModels() {
-  return availableModels(await run(["model", "list", "--json"], { timeoutMs: 15_000 }));
+export async function listModels(binary: string) {
+  return availableModels(await run(["model", "list", "--json"], { binary, timeoutMs: 15_000 }));
 }
 
 export function availableModels(result: RunResult) {
@@ -31,10 +34,26 @@ export function availableModels(result: RunResult) {
   return { models: reply.value.result.models.filter((model) => model.id !== "9") };
 }
 
-const BINARY = NodePath.join(
-  NodeOS.homedir(),
-  "Library/Application Support/doubao_cli/app/current/doubao",
-);
+export const resolveBinary = Effect.fn("LarkAgent.resolveBinary")(function* (command?: string) {
+  const platform = yield* HostProcess.Platform;
+  const environment = yield* HostProcess.Environment;
+  const home = yield* HostProcess.HomeDirectory;
+  const windows = platform === "win32";
+  const path = windows ? NodePath.win32 : NodePath.posix;
+  const configured = command?.trim();
+  const expand = (value: string) =>
+    expandLocalCommandPath(value, environment, platform, home, path);
+  const fallback = expand(windows ? DOUBAO_WINDOWS_COMMAND : DOUBAO_MAC_COMMAND);
+  if (!configured || (windows && configured === DOUBAO_MAC_COMMAND)) return fallback;
+  const resolve = yield* SpawnExecutableResolution;
+  const explicit = /[\\/]/u.test(configured);
+  const target = explicit ? expand(configured) : configured;
+  // Same lookup as the ACP launch, so an explicit Windows path may omit `.exe`.
+  const found = yield* Effect.promise(async () => resolve(target, platform, environment));
+  const executable = found ?? (explicit ? target : undefined);
+  // Local ACP launches native executables directly, never batch shims.
+  return !executable || (windows && /\.(?:cmd|bat)$/iu.test(executable)) ? fallback : executable;
+});
 const STATUS_TTL_MS = 60_000;
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 // Doubao Work ships as an npm package whose install script downloads the runtime (about 50 MB).
@@ -42,7 +61,13 @@ const PACKAGE_URL = "https://registry.npmjs.org/@bytedance/doubao-cli/latest";
 const DOWNLOAD_TIMEOUT_MS = 2 * 60_000;
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
 
-export const installed = () => NodeFS.existsSync(BINARY);
+export function installed(binary: string) {
+  try {
+    return NodeFS.statSync(binary, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
 
 export interface RunResult {
   readonly code: number | null;
@@ -54,10 +79,15 @@ export interface RunResult {
 /** Runs the CLI once. `input` becomes the prompt for `-p -`; otherwise stdin is closed at once. */
 export function run(
   args: ReadonlyArray<string>,
-  options: { readonly timeoutMs: number; readonly input?: string; readonly cwd?: string },
+  options: {
+    readonly binary: string;
+    readonly timeoutMs: number;
+    readonly input?: string;
+    readonly cwd?: string;
+  },
 ): Promise<RunResult> {
   return new Promise((resolve) => {
-    const child = NodeChildProcess.spawn(BINARY, [...args], {
+    const child = NodeChildProcess.spawn(options.binary, [...args], {
       cwd: options.cwd ?? NodeOS.homedir(),
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -132,32 +162,39 @@ export function parseRun(run: RunResult, timeoutMessage: string) {
   return { text, error, modelRejected, tooLong: !run.timedOut && code === "message_too_long" };
 }
 
-let status: { at: number; signedIn: boolean } | null = null;
+let status: { binary: string; at: number; signedIn: boolean } | null = null;
 
-export async function signedIn(fresh = false): Promise<boolean> {
-  if (!installed()) return false;
-  if (!fresh && status !== null && Date.now() - status.at < STATUS_TTL_MS) return status.signedIn;
-  const result = await run(["auth", "status"], { timeoutMs: 20_000 });
+export async function signedIn(binary: string, fresh = false): Promise<boolean> {
+  if (!installed(binary)) return false;
+  if (!fresh && status?.binary === binary && Date.now() - status.at < STATUS_TTL_MS)
+    return status.signedIn;
+  const result = await run(["auth", "status"], { binary, timeoutMs: 20_000 });
   const ok = result.code === 0 && !/未登录|not\s+logged/i.test(result.stdout + result.stderr);
-  status = { at: Date.now(), signedIn: ok };
+  status = { binary, at: Date.now(), signedIn: ok };
   return ok;
 }
 
 let login: Omit<VibeBossTodayLogin, "signedIn"> = { phase: "idle", qr: null, message: null };
 let loginChild: NodeChildProcess.ChildProcess | null = null;
+let loginBinary: string | undefined;
 
-export const loginState = async (): Promise<VibeBossTodayLogin> => ({
-  ...login,
-  signedIn: login.phase === "done" || (login.phase !== "waiting" && (await signedIn())),
-});
-
-/** Signs out of Doubao Work, ending any QR sign-in still waiting. */
-export async function logout(): Promise<VibeBossTodayLogin> {
+function resetLogin(binary: string) {
   loginChild?.kill("SIGTERM");
   loginChild = null;
+  loginBinary = binary;
   login = { phase: "idle", qr: null, message: null };
-  if (installed()) await run(["auth", "logout"], { timeoutMs: 20_000 });
-  return { ...login, signedIn: await signedIn(true) };
+}
+
+export async function loginState(binary: string): Promise<VibeBossTodayLogin> {
+  if (loginBinary !== binary) resetLogin(binary);
+  return { ...login, signedIn: login.phase !== "waiting" && (await signedIn(binary)) };
+}
+
+/** Signs out of Doubao Work, ending any QR sign-in still waiting. */
+export async function logout(binary: string): Promise<VibeBossTodayLogin> {
+  resetLogin(binary);
+  if (installed(binary)) await run(["auth", "logout"], { binary, timeoutMs: 20_000 });
+  return { ...login, signedIn: await signedIn(binary, true) };
 }
 
 function exec(
@@ -184,7 +221,7 @@ function exec(
  * the registry's SHA-512, and runs its own install script, which downloads and verifies the
  * runtime. curl does the downloads so they follow the same proxy settings as agents.
  */
-async function install(): Promise<void> {
+async function install(binary: string): Promise<void> {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vibeboss-doubao-"));
   try {
     const curl = ["--fail", "--silent", "--show-error", "--location", "--proto", "=https"];
@@ -217,30 +254,38 @@ async function install(): Promise<void> {
       timeoutMs: INSTALL_TIMEOUT_MS,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
     });
-    if (!installed()) throw new Error("安装脚本运行完了，但没有找到 Doubao Work");
+    if (!installed(binary)) throw new Error("安装脚本运行完了，但没有找到 Doubao Work");
   } finally {
     NodeFS.rmSync(directory, { recursive: true, force: true });
   }
+}
+
+export function qrImagePath(output: string) {
+  return output.match(/(?:[a-z]:[\\/]|\/)[^\r\n"<>]*?\.png/iu)?.[0];
 }
 
 /**
  * Starts a QR sign-in, or returns the one already waiting. Without Doubao Work on this computer
  * it reports "missing"; with `installFirst` it installs it and then shows the code.
  */
-export function startLogin(installFirst = false): VibeBossTodayLogin {
+export function startLogin(binary: string, installFirst = false): VibeBossTodayLogin {
+  if (loginBinary !== binary) resetLogin(binary);
   if (login.phase === "installing") return { ...login, signedIn: false };
-  if (!installed()) {
+  if (!installed(binary)) {
     if (!installFirst) {
       login = { phase: "missing", qr: null, message: null };
       return { ...login, signedIn: false };
     }
     login = { phase: "installing", qr: null, message: null };
-    void install().then(
+    const pending = login;
+    void install(binary).then(
       () => {
+        if (login !== pending) return;
         login = { phase: "idle", qr: null, message: null };
-        startLogin();
+        startLogin(binary);
       },
       (error: unknown) => {
+        if (login !== pending) return;
         const reason = error instanceof Error ? error.message : String(error);
         login = { phase: "failed", qr: null, message: `Doubao Work 没有装上：${reason}` };
       },
@@ -249,7 +294,7 @@ export function startLogin(installFirst = false): VibeBossTodayLogin {
   }
   if (login.phase === "waiting" && loginChild !== null) return { ...login, signedIn: false };
   login = { phase: "waiting", qr: null, message: null };
-  const child = NodeChildProcess.spawn(BINARY, ["auth", "login", "--qr=png"], {
+  const child = NodeChildProcess.spawn(binary, ["auth", "login", "--qr=png"], {
     cwd: NodeOS.homedir(),
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -258,23 +303,35 @@ export function startLogin(installFirst = false): VibeBossTodayLogin {
   let output = "";
   const onData = (chunk: string) => {
     output += chunk;
-    if (login.qr !== null) return;
-    const file = output.match(/(\/[^\s"'，。]+\.png)/)?.[1];
-    if (file === undefined || !NodeFS.existsSync(file)) return;
-    login = {
-      ...login,
-      qr: `data:image/png;base64,${NodeFS.readFileSync(file).toString("base64")}`,
-    };
+    if (loginChild !== child || login.qr !== null) return;
+    const file = qrImagePath(output);
+    if (file === undefined) return;
+    try {
+      login = {
+        ...login,
+        qr: `data:image/png;base64,${NodeFS.readFileSync(file).toString("base64")}`,
+      };
+    } catch {
+      // The CLI may remove its temporary image before the last output chunk arrives.
+    }
   };
   child.stdout.setEncoding("utf8").on("data", onData);
   child.stderr.setEncoding("utf8").on("data", onData);
   const timer = setTimeout(() => child.kill("SIGTERM"), LOGIN_TIMEOUT_MS);
+  child.on("error", (error) => {
+    clearTimeout(timer);
+    if (loginChild !== child) return;
+    loginChild = null;
+    login = { phase: "failed", qr: null, message: error.message };
+  });
   child.on("close", (code) => {
     clearTimeout(timer);
     // Sign-out already reset the state; a killed child must not mark it failed.
     if (loginChild !== child) return;
     loginChild = null;
-    void signedIn(true).then((ok) => {
+    const pending = login;
+    void signedIn(binary, true).then((ok) => {
+      if (login !== pending) return;
       login = ok
         ? { phase: "done", qr: null, message: null }
         : {

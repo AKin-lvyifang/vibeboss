@@ -46,8 +46,38 @@ const decodeJsonLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.U
 interface JsonRpcEnvelope {
   readonly id?: unknown;
   readonly method?: unknown;
+  readonly params?: {
+    readonly _meta?: Readonly<Record<string, unknown>>;
+    readonly name?: unknown;
+    readonly uri?: unknown;
+  };
   readonly error?: unknown;
   readonly result?: unknown;
+}
+
+// Sessionless MCP puts routing data in every stdio request. HTTP requires matching headers.
+function requestRoutingHeaders({ method, params }: JsonRpcEnvelope) {
+  const version = params?._meta?.["io.modelcontextprotocol/protocolVersion"];
+  if (typeof method !== "string" || method === "initialize" || typeof version !== "string") {
+    return undefined;
+  }
+  const headers: Record<string, string> = { "mcp-protocol-version": version, "mcp-method": method };
+  const name =
+    method === "resources/read"
+      ? params?.uri
+      : method === "tools/call" || method === "prompts/get" || method.startsWith("events/")
+        ? params?.name
+        : undefined;
+  if (typeof name === "string") {
+    // Match the MCP HTTP encoding for non-ASCII names and literal base64 sentinels.
+    headers["mcp-name"] =
+      /^[\x20-\x7e]*$/u.test(name) &&
+      name.trim() === name &&
+      !(name.startsWith("=?base64?") && name.endsWith("?="))
+        ? name
+        : `=?base64?${Buffer.from(name).toString("base64")}?=`;
+  }
+  return headers;
 }
 
 const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -246,6 +276,7 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
       "AcpMcpStdioBridge.forward",
     )(
       function* (line: string, envelope: JsonRpcEnvelope) {
+        const routing = requestRoutingHeaders(envelope);
         const response = yield* Effect.tryPromise({
           try: (signal) =>
             fetchImplementation(options.endpoint, {
@@ -257,8 +288,10 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
                 ...(options.toolExposure === undefined
                   ? {}
                   : { [MCP_TOOL_EXPOSURE_HEADER]: options.toolExposure }),
-                ...(sessionId === null ? {} : { "mcp-session-id": sessionId }),
-                ...(protocolVersion === null ? {} : { "mcp-protocol-version": protocolVersion }),
+                ...(routing ?? {
+                  ...(sessionId === null ? {} : { "mcp-session-id": sessionId }),
+                  ...(protocolVersion === null ? {} : { "mcp-protocol-version": protocolVersion }),
+                }),
               },
               body: line,
               signal,

@@ -1,4 +1,6 @@
 import { checkedProxy } from "@t3tools/shared/VibeBossProxyAddress";
+import { DOUBAO_MAC_COMMAND, DOUBAO_WINDOWS_COMMAND } from "@t3tools/shared/VibeBossDoubao";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { currentEgress } from "@t3tools/shared/VibeBossEgress";
 import { applyEgressSettings } from "./vibeboss/EgressSettingsListener.ts";
 import {
@@ -103,10 +105,22 @@ const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 // Conflicting flags resolve to false to preserve user disables.
-const normalizeProviderInstances = (settings: ServerSettings): ServerSettings => {
+const normalizeProviderInstances = (settings: ServerSettings, windows: boolean): ServerSettings => {
   let changed = false;
   const providerInstances: Record<string, ProviderInstanceConfig> = {};
-  for (const [instanceId, instance] of Object.entries(settings.providerInstances)) {
+  for (const [instanceId, saved] of Object.entries(settings.providerInstances)) {
+    let instance = saved;
+    // Older presets saved the Mac default on Windows. Align the editor, ACP and QR sign-in.
+    if (
+      windows &&
+      saved.driver === "acpRegistry" &&
+      Predicate.isReadonlyObject(saved.config) &&
+      saved.config.source === "local" &&
+      saved.config.commandPath === DOUBAO_MAC_COMMAND
+    ) {
+      instance = { ...saved, config: { ...saved.config, commandPath: DOUBAO_WINDOWS_COMMAND } };
+      changed = true;
+    }
     const config = instance.config;
     // Leave malformed flags for driver schema validation rather than silently repairing them.
     if (
@@ -165,7 +179,7 @@ const normalizeServerSettings = (
 ): Effect.Effect<ServerSettings, ServerSettingsError> =>
   encodeServerSettings(settings).pipe(
     Effect.flatMap(decodeServerSettings),
-    Effect.map(normalizeProviderInstances),
+    Effect.zipWith(HostProcess.isWindows, normalizeProviderInstances),
     Effect.map((next) => withIdleCompaction(next, globalIdleCompaction(next))),
     Effect.map((next) => ({ ...next, ...deriveLegacyProjectOverrides(next) })),
     Effect.mapError(
@@ -1149,6 +1163,7 @@ const make = Effect.gen(function* () {
         legacyProviders === undefined
           ? settings
           : migrateLegacyProviderSettings(settings, legacyProviders, yield* readProviderHistory),
+        yield* HostProcess.isWindows,
       ),
     );
     const folded = settingsFileTrusted

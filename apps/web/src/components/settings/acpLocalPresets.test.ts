@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  acpLocalPresetCommand,
   acpLocalPresetForCommand,
   acpLocalPresetForIconKey,
   acpLocalPresetIconKey,
@@ -9,6 +10,19 @@ import {
 } from "./acpLocalPresets";
 
 describe("acpLocalPresets", () => {
+  it("uses the host's Doubao runtime and keeps its QR account setup", () => {
+    const doubao = acpLocalPresetForCommand("doubao")!;
+    const windows = acpLocalPresetCommand(doubao, "windows");
+    expect(windows).toBe("%LOCALAPPDATA%/doubao_cli/app/current/doubao.exe");
+    expect(acpLocalPresetForCommand(windows)).toBe(doubao);
+    expect(doubao.setup).toBeUndefined();
+    expect(acpLocalPresetCommand(doubao, "darwin")).toBe(
+      "~/Library/Application Support/doubao_cli/app/current/doubao",
+    );
+    const trae = acpLocalPresetForCommand("traecli")!;
+    expect(acpLocalPresetCommand(trae, "windows")).toBe(trae.setup?.windowsInstallPath);
+  });
+
   it("recognizes Doubao by executable name, wherever it is installed", () => {
     expect(acpLocalPresetForCommand("/Users/me/.doubao-cli/bin/doubao")?.id).toBe("doubao");
     expect(acpLocalPresetForCommand("doubao")?.id).toBe("doubao");

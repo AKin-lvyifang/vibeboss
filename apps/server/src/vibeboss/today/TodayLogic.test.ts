@@ -4,7 +4,7 @@ import { assert, it } from "@effect/vitest";
 
 import {
   cleanTimes,
-  doubaoProviderAdded,
+  doubaoProviderCommand,
   applyTodoDrafts,
   followupCandidates,
   formatMessages,
@@ -138,11 +138,11 @@ it("finds Doubao Work among providers only when it is added and on", () => {
       commandPath: "~/Library/Application Support/doubao_cli/app/current/doubao",
     },
   };
-  assert.isTrue(doubaoProviderAdded({ doubao }));
-  assert.isFalse(doubaoProviderAdded({}));
-  assert.isFalse(doubaoProviderAdded({ doubao: { ...doubao, enabled: false } }));
-  assert.isFalse(
-    doubaoProviderAdded({
+  assert.strictEqual(doubaoProviderCommand({ doubao }), doubao.config.commandPath);
+  assert.isUndefined(doubaoProviderCommand({}));
+  assert.isUndefined(doubaoProviderCommand({ doubao: { ...doubao, enabled: false } }));
+  assert.isUndefined(
+    doubaoProviderCommand({
       other: {
         driver: "acpRegistry",
         config: { source: "local", commandPath: "/bin/doubao-helper" },

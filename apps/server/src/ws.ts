@@ -3752,7 +3752,11 @@ export const layerWsRpc = (
             }),
           ),
         [WS_METHODS.vibebossTodayListModels]: () =>
-          Effect.promise(() => VibeBossLarkAgent.listModels()),
+          withVibeBossServices(VibeBossToday.doubaoAgent).pipe(
+            Effect.flatMap(({ binary }) =>
+              Effect.promise(() => VibeBossLarkAgent.listModels(binary)),
+            ),
+          ),
         [WS_METHODS.vibebossTodaySetModel]: (input) =>
           withVibeBossServices(VibeBossToday.setModel(input.model)),
         [WS_METHODS.vibebossTodayGetGroupReading]: () =>
@@ -3786,10 +3790,21 @@ export const layerWsRpc = (
         [WS_METHODS.vibebossTodayExtractSchedule]: (input) =>
           withVibeBossServices(VibeBossToday.setExtractSchedule(input)),
         [WS_METHODS.vibebossTodayLoginStart]: (input) =>
-          Effect.sync(() => VibeBossLarkAgent.startLogin(input.install === true)),
+          withVibeBossServices(VibeBossToday.doubaoAgent).pipe(
+            Effect.map(({ binary }) =>
+              VibeBossLarkAgent.startLogin(binary, input.install === true),
+            ),
+          ),
         [WS_METHODS.vibebossTodayLoginState]: () =>
-          Effect.promise(() => VibeBossLarkAgent.loginState()),
-        [WS_METHODS.vibebossTodayLogout]: () => Effect.promise(() => VibeBossLarkAgent.logout()),
+          withVibeBossServices(VibeBossToday.doubaoAgent).pipe(
+            Effect.flatMap(({ binary }) =>
+              Effect.promise(() => VibeBossLarkAgent.loginState(binary)),
+            ),
+          ),
+        [WS_METHODS.vibebossTodayLogout]: () =>
+          withVibeBossServices(VibeBossToday.doubaoAgent).pipe(
+            Effect.flatMap(({ binary }) => Effect.promise(() => VibeBossLarkAgent.logout(binary))),
+          ),
         [WS_METHODS.vibebossTodayMeetings]: (input) =>
           withVibeBossServices(VibeBossToday.meetings(input.from, input.to)),
         [WS_METHODS.vibebossTodayArchive]: (input) =>

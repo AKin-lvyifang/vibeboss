@@ -614,21 +614,22 @@ interface ProviderInstanceLike {
 }
 
 /**
- * Whether the user added Doubao Work under providers and left it on. Today pulls Lark to-dos only
- * then, so there is one place to set the agent up. Matched by executable name, like the web preset.
+ * The first enabled local Doubao command, matched by executable name like the web preset.
  */
-export function doubaoProviderAdded(instances: Readonly<Record<string, ProviderInstanceLike>>) {
-  return Object.values(instances).some((instance) => {
+export function doubaoProviderCommand(instances: Readonly<Record<string, ProviderInstanceLike>>) {
+  for (const instance of Object.values(instances)) {
     const config = instance.config as Readonly<Record<string, unknown>> | undefined;
     const command = typeof config?.commandPath === "string" ? config.commandPath : "";
     const executable = command.trim().split(/[\\/]/).pop() ?? "";
-    return (
+    if (
       instance.driver === "acpRegistry" &&
       instance.enabled !== false &&
       config?.source === "local" &&
       executable.replace(/\.(?:exe|cmd)$/i, "").toLowerCase() === "doubao"
-    );
-  });
+    )
+      return command.trim();
+  }
+  return undefined;
 }
 
 /** Splits off done to-dos finished at or before `cutoffMs`, which leave the live list. */

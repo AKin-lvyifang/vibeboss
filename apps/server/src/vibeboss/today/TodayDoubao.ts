@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date-in-effect -- record the wall-clock time of the local CLI invocation.
 import { VibeBossError } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -9,6 +10,10 @@ import * as LarkAgent from "./LarkAgent.ts";
 import { type FactMessage, fittingCount, formatMessages } from "./TodayLogic.ts";
 
 export const PROMPT_LIMIT = 240_000;
+// Keep every step of a background run on the CLI that passed its sign-in check.
+export const RunBinary = Context.Reference<string | undefined>("VibeBossToday/RunBinary", {
+  defaultValue: () => undefined,
+});
 const MESSAGE_TARGET = 150_000;
 export interface RunModel {
   id: string | null;
@@ -42,9 +47,11 @@ export const ask = Effect.fn("TodayDoubao.ask")(function* (
   }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const binary = (yield* RunBinary) ?? (yield* LarkAgent.resolveBinary());
   const run = (model: ReadonlyArray<string>) =>
     Effect.promise(() =>
       LarkAgent.run(["-C", dir, ...model, "-p", "-", "--output-format", "json"], {
+        binary,
         cwd: dir,
         input: prompt,
         timeoutMs: 8 * 60_000,

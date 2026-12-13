@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- In-memory stdin for the ACP bridge.
+import * as NodeStream from "node:stream";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -55,6 +57,7 @@ import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { runAcpMcpStdioBridge } from "./AcpMcpStdioBridge.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -847,6 +850,34 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
       expect(discovered.result.supportedVersions).toEqual(
         expect.arrayContaining(["2026-07-28", "2025-06-18"]),
       );
+
+      const { address } = yield* HttpServer.HttpServer;
+      if (!NetAddress.isInetAddress(address)) throw new Error("Expected a TCP test server");
+      const viaStdio = Effect.fnUntraced(function* (method: string, params = {}) {
+        const _meta = {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" },
+        };
+        const request = { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta } };
+        const responses: string[] = [];
+        yield* runAcpMcpStdioBridge({
+          endpoint: `http://127.0.0.1:${address.port}/mcp`,
+          authorization: `Bearer ${token}`,
+          input: NodeStream.Readable.from([`${JSON.stringify(request)}\n`]),
+          output: { write: (chunk) => responses.push(chunk) },
+        });
+        return decodeJsonText(responses[0]!);
+      });
+      expect(yield* viaStdio("server/discover")).toMatchObject({
+        result: { supportedVersions: expect.arrayContaining(["2026-07-28"]) },
+      });
+      expect(yield* viaStdio("tools/list")).toMatchObject({
+        result: { tools: expect.arrayContaining([expect.objectContaining({ name: "probe" })]) },
+      });
+      expect(yield* viaStdio("tools/call", { name: "probe", arguments: {} })).toMatchObject({
+        result: { structuredContent: { ok: true } },
+      });
 
       const toolsResponse = yield* httpClient.post("/mcp", {
         headers: {

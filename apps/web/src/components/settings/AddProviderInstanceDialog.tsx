@@ -62,7 +62,7 @@ import {
 } from "./AddProviderInstanceDialog.logic";
 import { AddProviderInstanceWizardSteps } from "./AddProviderInstanceWizardSteps";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
-import type { AcpLocalPreset } from "./acpLocalPresets";
+import { acpLocalPresetCommand, type AcpLocalPreset } from "./acpLocalPresets";
 import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthenticationStep";
 import { resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
@@ -289,10 +289,7 @@ export function AddProviderInstanceDialog({
     isAcpRegistry && selectedPreset && savedConfigDraft.commandPath === undefined
       ? {
           ...savedConfigDraft,
-          commandPath:
-            platform === "windows" && selectedPreset.setup
-              ? selectedPreset.setup.windowsInstallPath
-              : selectedPreset.commandPath,
+          commandPath: acpLocalPresetCommand(selectedPreset, platform),
         }
       : savedConfigDraft;
   const isLocalAcp = isAcpRegistry && isManualAcpConfiguration && configDraft.source === "local";
