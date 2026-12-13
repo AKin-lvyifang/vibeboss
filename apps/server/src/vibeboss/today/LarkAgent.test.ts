@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -66,6 +67,15 @@ it.effect("resolves defaults and home-relative CLI paths on the host", () =>
     assert.strictEqual(
       yield* win("~\\Tools\\doubao.exe"),
       String.raw`C:\Users\Alice\Tools\doubao.exe`,
+    );
+    const bare = String.raw`D:\Program Files\Work\doubao`;
+    assert.strictEqual(
+      yield* win(bare).pipe(
+        Effect.provideService(SpawnExecutableResolution, async (command) =>
+          command === bare ? `${bare}.EXE` : undefined,
+        ),
+      ),
+      `${bare}.EXE`,
     );
     assert.strictEqual(
       yield* Agent.resolveBinary(),

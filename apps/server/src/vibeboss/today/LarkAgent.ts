@@ -46,9 +46,11 @@ export const resolveBinary = Effect.fn("LarkAgent.resolveBinary")(function* (com
   const fallback = expand(windows ? DOUBAO_WINDOWS_COMMAND : DOUBAO_MAC_COMMAND);
   if (!configured || (windows && configured === DOUBAO_MAC_COMMAND)) return fallback;
   const resolve = yield* SpawnExecutableResolution;
-  const executable = /[\\/]/u.test(configured)
-    ? expand(configured)
-    : yield* Effect.promise(async () => resolve(configured, platform, environment));
+  const explicit = /[\\/]/u.test(configured);
+  const target = explicit ? expand(configured) : configured;
+  // Same lookup as the ACP launch, so an explicit Windows path may omit `.exe`.
+  const found = yield* Effect.promise(async () => resolve(target, platform, environment));
+  const executable = found ?? (explicit ? target : undefined);
   // Local ACP launches native executables directly, never batch shims.
   return !executable || (windows && /\.(?:cmd|bat)$/iu.test(executable)) ? fallback : executable;
 });
