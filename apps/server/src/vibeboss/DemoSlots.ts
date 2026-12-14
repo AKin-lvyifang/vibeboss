@@ -20,7 +20,6 @@ import * as Stream from "effect/Stream";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "node:crypto";
-import { demoInstructions } from "./TastePrompts.ts";
 import * as DemoFiles from "./DemoFiles.ts";
 
 const { fileError, refuse } = DemoFiles;
@@ -242,8 +241,6 @@ export const submit = Effect.fn("DemoSlots.submit")(function* (
   }
   return { slot, page };
 }, Effect.scoped);
-export const taskInstructions = (id: string, separator: string) =>
-  demoInstructions(outputFile(id, separator));
 export type Binding = {
   task_id: NodeId;
   child_id: ThreadId;

@@ -143,7 +143,9 @@ it.effect("releases a failed design reservation only when dispatch did not commi
     });
     const rows = db<{ task_id: string }>`SELECT task_id FROM vibeboss_demo_reservations`;
     const [bound] = yield* rows;
+    expect(demo.instructions).toContain("slot 1");
     expect(demo.instructions).toContain(Slots.outputFile(bound!.task_id, (yield* Path.Path).sep));
+    expect(demo.instructions).toContain("demo_submit({slot: 1})");
     expect(demo.receipt({ taskId: bound!.task_id })).toEqual({
       taskId: bound!.task_id,
       demo: "reserved",

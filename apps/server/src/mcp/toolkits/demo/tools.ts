@@ -26,12 +26,12 @@ const shared = {
   ],
 };
 
-const Slot = Schema.Number.annotate({ description: "The slot number `demo_open` returned." });
+const Slot = Schema.Number.annotate({ description: "The reserved or opened slot number." });
 
 const DemoOpenTool = Tool.make("demo_open", {
   ...shared,
   description:
-    "Open a slot in the Demo panel for one design demo, before you write it. The panel opens and shows it loading. Returns the slot number and the `page` path: write the demo there as a single HTML file. A round holds at most three demos; pass `newRound: true` to clear the previous round first. Pass `agent` only to open a slot for another agent. The panel shows the page's short `<title>`. Pass `waiting: true` when this demo must wait for the others. A member writing one of the main agent's demos calls this itself; its slot joins the main agent's panel.",
+    "Open a Demo panel slot before writing. Use its `page` for index.html, a short <title> and relative assets beside it. The parent starts each new request with `newRound: true` (3 slots, previous round archived). Only pass `agent` to reserve a slot for another provider by instance ID, driver or display name. Use `waiting: true` to wait for other demos. Members with a reserved slot use it directly.",
   parameters: Schema.Struct({
     agent: Schema.optionalKey(Schema.String),
     waiting: Schema.optionalKey(Schema.Boolean),
@@ -57,7 +57,7 @@ const DemoProgressTool = Tool.make("demo_progress", {
 const DemoSubmitTool = Tool.make("demo_submit", {
   ...shared,
   description:
-    "Hand in a finished demo once its `page` file is complete. Its slot in the Demo panel switches from loading to the page.",
+    "Submit a finished demo. Reserved tasks include the files beside index.html and below it. The slot keeps its original author.",
   parameters: Schema.Struct({ slot: Slot }),
   success: Schema.Struct({ slot: Schema.Number, page: Schema.String }),
 })

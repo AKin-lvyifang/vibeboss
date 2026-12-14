@@ -36,7 +36,7 @@ ${themeRouting ? THEME_ROUTING : ""}- VibeBoss tools may load late. Try the name
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.
-- Asked for a demo, prototype or design options to compare: hand each one to the Demo panel. \`demo_open\` (\`newRound: true\` for each new request; up to 3 per round), write its \`page\`, \`demo_progress\` at each real step, then \`demo_submit\`. Rework a demo in its own slot.`,
+- Use the Demo panel for demos, prototypes and design options. Parents call \`demo_open(newRound:true)\` per request (3 slots). Local \`delegate_task(role:"design")\` reserves one. Write the assigned \`page\`, \`demo_progress\` at real steps, \`demo_submit\`. Rework in place.`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
