@@ -7,6 +7,7 @@
 <p align="center">个人通用办公的多智能体工作台。<br>你只跟一个主控说需求，它调动 Claude、GPT、Gemini 和豆包把活干完；飞书里的待办和日程、本地知识库、项目记忆，都在同一个窗口里。</p>
 
 <p align="center">
+  <a href="https://vibeboss.io"><b>官网</b></a> ·
   <a href="#开始使用"><b>开始使用</b></a> ·
   <a href="#能做什么">功能</a> ·
   <a href="#一个主控带一支团队">多智能体</a> ·
@@ -17,6 +18,7 @@
 </p>
 
 <p align="center">
+  <a href="https://vibeboss.io"><img src="https://img.shields.io/badge/官网-vibeboss.io-7C3AED?style=flat-square" alt="官网 vibeboss.io"></a>
   <img src="https://img.shields.io/badge/version-0.1.74-0EA5E9?style=flat-square" alt="版本 0.1.74">
   <img src="https://img.shields.io/badge/platform-macOS%20%2B%20Windows-16A34A?style=flat-square" alt="macOS 与 Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-475569?style=flat-square" alt="MIT 许可"></a>
@@ -138,7 +140,7 @@ VibeBoss 最早是给产品经理做的，现在更像一个个人办公助手�
 
 ## 开始使用
 
-1. **安装**：到 [Releases 下载页](https://github.com/AKin-lvyifang/vibeboss/releases/latest) 下载。Mac（苹果芯片）用 `.dmg`，Windows 用 `.exe`。安装包没有做苹果和微软的签名，第一次打开会被拦一下：
+1. **安装**：到 [官网下载页](https://vibeboss.io/download/) 或 [GitHub Releases](https://github.com/AKin-lvyifang/vibeboss/releases/latest) 下载。Mac（苹果芯片）用 `.dmg`，Windows 用 `.exe`。安装包没有做苹果和微软的签名，第一次打开会被拦一下：
    - Mac 提示“已损坏”或“无法验证开发者”：把 VibeBoss 拖进“应用程序”后，在终端运行 `xattr -dr com.apple.quarantine /Applications/VibeBoss.app`，再打开。
    - Windows 提示“Windows 已保护你的电脑”：点“更多信息”，再点“仍要运行”。
 2. **登录智能体**：在设置里登录 Claude、Codex、Antigravity，用的都是你自己的账号。Claude Code 和 Codex 的命令行工具要先装在本机，Antigravity 由 VibeBoss 自动下载。
