@@ -33,10 +33,11 @@ export const CLASSIFY =
   catalog;
 const categoryQuestion = (scene: TasteScene) =>
   `Does the current task ask to create or revise this deliverable: ${outputTypes[scene]}? A mere mention or reference is insufficient.`;
-export const demoInstructions = (file: string) =>
-  "The parent already reserved a Demo slot for this task. Write the finished single HTML page in your own workspace at " +
-  file +
-  ". Do not open a new slot. Successful completion submits this file.";
+export const demoInstructions = (slot: number, file: string) =>
+  `Use reserved Demo slot ${slot}. Do not open another. Write \`${file}\` in your workspace. ` +
+  "Prefer one HTML file. Use relative URLs for assets and extra pages in that folder or its subfolders. " +
+  `Report real steps with demo_progress. Call demo_submit({slot: ${slot}}) or let successful task completion submit the first version. ` +
+  "After submission, you cannot lower progress. Edit the files and call demo_submit again for each revision.";
 export const recallQuestion = (entry: { title: string; recallWhen: string }) =>
   `Does this task call for ${entry.title}? Apply when: ${entry.recallWhen}`;
 

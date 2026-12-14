@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as DemoFiles from "../../../vibeboss/DemoFiles.ts";
 import * as Slots from "../../../vibeboss/DemoSlots.ts";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -13,7 +14,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { DemoToolkit } from "./tools.ts";
 
-const refuse = Slots.refuse;
+const refuse = DemoFiles.refuse;
 export { pageTitle } from "../../../vibeboss/DemoSlots.ts";
 const demoPanel = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -54,7 +55,7 @@ const demoPanel = Effect.gen(function* () {
   const reservation = Option.isSome(sql) ? yield* Slots.binding(sql.value, caller.id) : null;
   return {
     panel,
-    reservation,
+    reservation: reservation?.state === "full" && reservation.slot === 0 ? null : reservation,
     child: isDelegatedAppThread(caller),
     cwd: caller.worktreePath ?? project.value.workspaceRoot,
   };
@@ -68,6 +69,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
         Effect.gen(function* () {
           if (reservation) {
             yield* Slots.owns(panel, reservation, reservation.slot);
+            yield* DemoFiles.outputRoot(panel, cwd);
             return {
               slot: reservation.slot,
               page: panel.path.join(cwd, Slots.outputFile(reservation.task_id, panel.path.sep)),
@@ -75,7 +77,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
           }
           if (child && i.newRound)
             return yield* refuse("Only the parent can start a new demo round.");
-          const slot = yield* Slots.open(panel, i);
+          const slot = yield* Slots.open(panel, { ...i, child });
           if (!slot) return yield* refuse("This round already holds 3 demos.");
           return { slot: slot.slot, page: slot.page };
         }),
@@ -98,7 +100,6 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
           const value = Math.min(99, Math.max(0, Math.round(progress)));
           yield* Slots.writeStatus(panel, slot, {
             ...Slots.slotAssignment(status),
-            agent: panel.agent,
             progress: value,
           });
           return { slot, progress: value };
@@ -112,7 +113,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
       return yield* Slots.locked(
         panel.folder,
         Effect.gen(function* () {
-          if (reservation) yield* Slots.owns(panel, reservation, slot);
+          if (reservation) yield* Slots.owns(panel, reservation, slot, "submit");
           if (child && !reservation && (yield* Slots.openedSlot(panel, slot)).taskId)
             return yield* refuse("This slot belongs to another task.");
           return yield* Slots.submit(

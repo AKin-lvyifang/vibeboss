@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Slots from "./DemoSlots.ts";
 import { settle } from "./DemoWorker.ts";
+import { demoInstructions } from "./TastePrompts.ts";
 
 const failed = (message: string) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message });
@@ -45,12 +46,13 @@ export const make = Effect.gen(function* () {
       derive.delegatedTaskNode(input),
       derive.delegatedTaskThread(input),
       input.parentId,
+      [input.instanceId, provider?.driver ?? "", provider?.displayName ?? ""],
     ).pipe(Effect.mapError(() => failed("Could not reserve a demo slot.")));
     return {
       instructions:
         "\n\n" +
         (slot.slot
-          ? Slots.taskInstructions(slot.task_id, path.sep)
+          ? demoInstructions(slot.slot, Slots.outputFile(slot.task_id, path.sep))
           : "No Demo slot was reserved: this round is full. Tell the parent when handing back."),
       onFailure: <E>(hasReceipt: Effect.Effect<boolean, E>) =>
         hasReceipt.pipe(

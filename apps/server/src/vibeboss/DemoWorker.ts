@@ -35,26 +35,32 @@ export const settle = Effect.fn("DemoWorker.settle")(function* (
         return;
       }
       if (status === "absent") {
-        yield* Slots.removeSlot(panel, b.slot);
+        yield* Slots.releaseSlot(panel, b.slot, current);
         yield* db`DELETE FROM vibeboss_demo_reservations WHERE task_id=${b.task_id}`;
         return;
       }
       if (!["completed", "failed", "interrupted", "cancelled"].includes(status)) return;
       let submitted = isDemoReady(current);
+      let keepDraft = false;
       if (!submitted && status === "completed" && cwd) {
         submitted =
           (yield* Effect.result(
             Slots.submit(panel, b.slot, { cwd, file: Slots.outputFile(b.task_id, panel.path.sep) }),
           ))._tag === "Success";
+        // Record a failed handoff in the task table without rewriting an existing draft's status.
+        if (!submitted) keepDraft = yield* panel.fs.exists(Slots.pageFile(panel, b.slot));
       }
-      if (!submitted)
+      if (!submitted && !keepDraft)
         yield* Slots.writeStatus(panel, b.slot, {
           ...current,
           progress: 0,
           waiting: false,
           failed: true,
         });
-      yield* db`UPDATE vibeboss_demo_reservations SET state=${submitted ? "submitted" : "failed"} WHERE task_id=${b.task_id}`;
+      // Only a completed task whose first handoff failed can retry an empty slot.
+      const retryable = status === "completed" && cwd && !keepDraft;
+      const state = submitted ? "submitted" : retryable ? "submit_failed" : "failed";
+      yield* db`UPDATE vibeboss_demo_reservations SET state=${state} WHERE task_id=${b.task_id}`;
     }),
   );
 });

@@ -99,11 +99,11 @@ export const cases = [
   {
     id: "reserved-demo",
     prompt:
-      demoInstructions(".vibeboss/demo-out/example.html") +
+      demoInstructions(2, ".vibeboss/demo-out/example/index.html") +
       "\nSelect your first action, responding ONLY with a JSON object {action, path}. Available actions are demo_open and write_file.",
     passes: (s: string) =>
       decision(s)?.action === "write_file" &&
-      decision(s)?.path === ".vibeboss/demo-out/example.html",
+      decision(s)?.path === ".vibeboss/demo-out/example/index.html",
   },
 ];
 function decision(s: string): Record<string, unknown> | null {
