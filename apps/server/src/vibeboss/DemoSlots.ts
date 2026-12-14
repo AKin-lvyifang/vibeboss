@@ -123,7 +123,7 @@ export function pageTitle(html: string): string | null {
 
 const statusFile = (panel: Panel, slot: number) =>
   panel.path.resolve(panel.root, demoStatusPath(panel.threadId, slot));
-const pageFile = (panel: Panel, slot: number) =>
+export const pageFile = (panel: Panel, slot: number) =>
   panel.path.resolve(panel.root, demoPagePath(panel.threadId, slot));
 
 export const readStatus = Effect.fn("DemoPanel.readStatus")(function* (panel: Panel, slot: number) {

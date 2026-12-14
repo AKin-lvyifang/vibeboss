@@ -403,6 +403,28 @@ it.effect("keeps the previous files and revision on partial copy or failed insta
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 
+it.effect("keeps a claimed draft and its status when automatic submission cannot copy it", () =>
+  Effect.gen(function* () {
+    const { db, fs, path, child, panel, reserve } = yield* design;
+    const draft = yield* Slots.open(panel, { agent: "codex", waiting: true });
+    yield* fs.writeFileString(draft!.page, "parent's draft");
+    const task = yield* reserve("automatic");
+    const original = yield* Slots.readStatus(panel, task.slot);
+    const entry = path.join(child, Slots.outputFile(task.task_id));
+    yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
+    yield* fs.writeFileString(entry, "member's page");
+    yield* settle(db, task, "completed", child).pipe(
+      Effect.provideService(
+        FileSystem.FileSystem,
+        FileSystem.make({ ...fs, copyFile: () => denied("copyFile") }),
+      ),
+    );
+    expect(yield* Slots.readStatus(panel, task.slot)).toEqual(original);
+    expect(yield* fs.readFileString(draft!.page)).toBe("parent's draft");
+    expect((yield* Slots.binding(db, task.child_id))?.state).toBe("failed");
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
 it.effect("rejects oversized HTML and folders without changing the last submission", () =>
   Effect.gen(function* () {
     const { panel, source, path, fs, dir, checkUnchanged } = yield* submittedDraft;
