@@ -24,18 +24,31 @@ export interface ResolveLinkTargetInput {
   readonly canOpenInApp: boolean;
 }
 
+function forcesSystemBrowser(event: ResolveLinkTargetInput["event"]): boolean {
+  return (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey === true ||
+    event.altKey === true ||
+    event.button === 1
+  );
+}
+
 export function resolveLinkTarget(input: ResolveLinkTargetInput): BrowserLinkTarget {
-  if (
-    input.event.metaKey ||
-    input.event.ctrlKey ||
-    input.event.shiftKey ||
-    input.event.altKey ||
-    input.event.button === 1
-  )
-    return "system";
+  if (forcesSystemBrowser(input.event)) return "system";
   if (input.preference !== "app") return "system";
   if (!input.canOpenInApp) return "system";
   if (!isWebUrl(input.url)) return "system";
+  return "app";
+}
+
+/** Where a chat link to a local HTML or PDF file opens, under `browserFileLinkTarget`. */
+export function resolveFileLinkTarget(
+  input: Omit<ResolveLinkTargetInput, "url">,
+): BrowserLinkTarget {
+  if (forcesSystemBrowser(input.event)) return "system";
+  if (input.preference !== "app") return "system";
+  if (!input.canOpenInApp) return "system";
   return "app";
 }
 

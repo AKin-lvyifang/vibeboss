@@ -7,11 +7,17 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  BrowserLinkTarget,
+  ContextMenuSource,
+  EnvironmentId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useGT } from "gt-react";
 import { FolderIcon } from "lucide-react";
 
+import { resolveFileLinkTarget } from "../../browser/browserLinkTarget";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -56,6 +62,11 @@ interface MarkdownFileLinkProps {
   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
   openInEditorMenuLabel: string;
   onOpenInBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  /** Set for HTML and PDF files, which a plain click opens where `browserFileLinkTarget` says. */
+  onOpenInSystemBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  browserFileLinkTarget?: BrowserLinkTarget | undefined;
+  /** Hands the file to the OS default app for its type. */
+  onOpenWithDefaultApp?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenMedia?: (() => void) | undefined;
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
@@ -85,6 +96,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   resolveOpenInDiff,
   openInEditorMenuLabel,
   onOpenInBrowser,
+  onOpenInSystemBrowser,
+  browserFileLinkTarget = "system",
+  onOpenWithDefaultApp,
   onOpenMedia,
   onReveal,
   revealLabel,
@@ -146,42 +160,68 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     handleOpenInEditor();
   };
 
-  const handleOpenInBrowser = () => {
-    if (!onOpenInBrowser) {
+  const runFileAction = (
+    action: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined,
+    operation: string,
+    failureTitle: string,
+  ) => {
+    if (!action) {
       return;
     }
     void (async () => {
       try {
-        const result = await onOpenInBrowser();
+        const result = await action();
         if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
           return;
         }
-        reportMarkdownActionFailure(
-          { operation: "open-file-in-browser", target: targetPath },
-          result.cause,
-        );
+        reportMarkdownActionFailure({ operation, target: targetPath }, result.cause);
         const error = squashAtomCommandFailure(result);
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Unable to open file in browser`,
+            title: failureTitle,
             description: error instanceof Error ? error.message : gt`An error occurred.`,
           }),
         );
       } catch (cause) {
-        reportMarkdownActionFailure(
-          { operation: "open-file-in-browser", target: targetPath },
-          cause,
-        );
+        reportMarkdownActionFailure({ operation, target: targetPath }, cause);
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Unable to open file in browser`,
+            title: failureTitle,
             description: cause instanceof Error ? cause.message : gt`An error occurred.`,
           }),
         );
       }
     })();
+  };
+  const handleOpenInBrowser = () =>
+    runFileAction(onOpenInBrowser, "open-file-in-browser", gt`Unable to open file in browser`);
+  const handleOpenInSystemBrowser = () =>
+    runFileAction(
+      onOpenInSystemBrowser,
+      "open-file-in-system-browser",
+      gt`Unable to open file in browser`,
+    );
+  const handleOpenWithDefaultApp = () =>
+    runFileAction(onOpenWithDefaultApp, "open-file-with-default-app", gt`Unable to open file`);
+  /** Opens an HTML or PDF file per the setting; false when this link is no such file. */
+  const openBrowserFile = (event: {
+    metaKey: boolean;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+    button: number;
+  }): boolean => {
+    if (!onOpenInSystemBrowser) return false;
+    const target = resolveFileLinkTarget({
+      event,
+      preference: browserFileLinkTarget,
+      canOpenInApp: onOpenInBrowser !== undefined,
+    });
+    if (target === "app") handleOpenInBrowser();
+    else handleOpenInSystemBrowser();
+    return true;
   };
 
   const handleRevealInFileManager = () => {
@@ -270,6 +310,12 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
           ...(onOpenInBrowser
             ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
             : []),
+          ...(onOpenInSystemBrowser
+            ? ([{ id: "open-in-system-browser", label: gt`Open in system browser` }] as const)
+            : []),
+          ...(onOpenWithDefaultApp && !isDirectory
+            ? ([{ id: "open-with-default-app", label: gt`Open with default app` }] as const)
+            : []),
           ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
           ...(onDownload && !isDirectory
             ? ([
@@ -296,6 +342,14 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       }
       if (clicked === "open-in-browser") {
         handleOpenInBrowser();
+        return;
+      }
+      if (clicked === "open-in-system-browser") {
+        handleOpenInSystemBrowser();
+        return;
+      }
+      if (clicked === "open-with-default-app") {
+        handleOpenWithDefaultApp();
         return;
       }
       if (clicked === "reveal") {
@@ -337,7 +391,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   };
 
   const canOpenInEditor = onOpen !== undefined;
-  const canOpenInBrowser = onOpenInBrowser !== undefined;
+  const canOpenInBrowser = onOpenInBrowser !== undefined || onOpenInSystemBrowser !== undefined;
   const canOpenInPanel = threadRef !== undefined && Boolean(panelPath);
   const hasPrimaryAction = hasMarkdownFilePrimaryAction({
     canOpenInEditor,
@@ -354,6 +408,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const handlePrimaryClick = (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (openBrowserFile(event)) return;
     if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
       handleOpenInEditor();
       return;
@@ -366,7 +421,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   };
   const preventMiddleClick = (event: ReactMouseEvent<HTMLElement>) => {
     // Middle-clicking an <a> skips onClick and would open href as a broken app route.
-    if (event.button === 1) event.preventDefault();
+    if (event.button !== 1) return;
+    event.preventDefault();
+    openBrowserFile(event);
   };
 
   const tooltipContent = (
@@ -480,6 +537,9 @@ function areMarkdownFileLinkPropsEqual(
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
     previous.onOpenInBrowser === next.onOpenInBrowser &&
+    previous.onOpenInSystemBrowser === next.onOpenInSystemBrowser &&
+    previous.browserFileLinkTarget === next.browserFileLinkTarget &&
+    previous.onOpenWithDefaultApp === next.onOpenWithDefaultApp &&
     previous.onOpenMedia === next.onOpenMedia &&
     previous.onReveal === next.onReveal &&
     previous.resolveCopyPaths === next.resolveCopyPaths &&

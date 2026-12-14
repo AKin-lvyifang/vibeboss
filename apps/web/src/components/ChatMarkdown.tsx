@@ -207,6 +207,7 @@ import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import {
+  createFileBrowserUrl,
   isBrowserPreviewFile,
   openFileInPreview,
   openUrlInPreview,
@@ -842,6 +843,7 @@ function useChatMarkdownState(
     });
   // Subscribe so hydrated settings apply before the anchor synchronously decides whether to intercept _blank.
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
+  const fileLinkTargetPreference = useClientSettings((settings) => settings.browserFileLinkTarget);
   const mathEnabled = useClientSettings((settings) => settings.mathRenderingEnabled);
   // Keyed by the file links found, not the text, so streamed text that adds none keeps the
   // renderer context, and every block reading it, unchanged.
@@ -923,6 +925,24 @@ function useChatMarkdownState(
       createAssetUrl,
       openPreview,
     });
+  };
+  const openMarkdownFileInSystemBrowser = async (path: string) => {
+    const preparedConnection = threadRef ? readPreparedConnection(threadRef.environmentId) : null;
+    if (!threadRef || preparedConnection === null) {
+      return AsyncResult.failure<void, Error>(
+        Cause.fail(new Error(gt`Environment is not connected.`)),
+      );
+    }
+    const url = await createFileBrowserUrl({
+      threadRef,
+      filePath: path,
+      workspaceRoot: cwd,
+      httpBaseUrl: preparedConnection.httpBaseUrl,
+      createAssetUrl,
+    });
+    if (url._tag === "Failure") return url;
+    await openInSystemBrowser(url.value);
+    return AsyncResult.success<void>(undefined);
   };
   const findWorkspaceFileMatch = async (fileLinkMeta: MarkdownFileLinkMeta) => {
     const workspaceRelativePath = fileLinkMeta.workspaceLookupPath;
@@ -1101,6 +1121,13 @@ function useChatMarkdownState(
       isClientHost &&
       canOperateHost &&
       availableEditors.includes("file-manager");
+    const isBrowserFile = isBrowserPreviewFile(fileLinkMeta.filePath);
+    // Hands the file to the OS, which picks the app by type, so only a file on this machine qualifies.
+    const canOpenWithDefaultApp =
+      environmentId !== null &&
+      !isAppBundle &&
+      canUseShellActions &&
+      availableEditors.includes("file-manager");
     const mediaPath = mediaSource ?? fileLinkMeta.filePath;
     const canPreviewMedia =
       mediaMimeTypeFromExtension(
@@ -1181,8 +1208,23 @@ function useChatMarkdownState(
             : undefined
         }
         onOpenInBrowser={
-          canPreviewFiles && isBrowserPreviewFile(fileLinkMeta.filePath)
+          canPreviewFiles && isBrowserFile
             ? () => openMarkdownFileInPreview(fileLinkMeta.filePath)
+            : undefined
+        }
+        onOpenInSystemBrowser={
+          threadRef && isBrowserFile
+            ? () => openMarkdownFileInSystemBrowser(fileLinkMeta.filePath)
+            : undefined
+        }
+        browserFileLinkTarget={fileLinkTargetPreference}
+        onOpenWithDefaultApp={
+          canOpenWithDefaultApp
+            ? async () =>
+                openInEditor({
+                  environmentId,
+                  input: { cwd: (await resolveHostPath()).absolutePath, editor: "file-manager" },
+                })
             : undefined
         }
       >
