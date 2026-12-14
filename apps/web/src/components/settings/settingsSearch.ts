@@ -1511,9 +1511,17 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "browser-link-target",
-    title: msg("Open links in"),
+    title: msg("Open web links in"),
     to: "/settings/browser",
-    searchTerms: [msg("links default browser in-app browser external open")],
+    searchTerms: [msg("links url web system browser integrated browser in-app external open")],
+  },
+  {
+    id: "browser-file-link-target",
+    title: msg("Open HTML and PDF files in"),
+    to: "/settings/browser",
+    searchTerms: [
+      msg("html pdf file links system browser integrated browser in-app external open"),
+    ],
   },
   {
     id: "browser-search-engine",

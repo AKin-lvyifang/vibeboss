@@ -16,6 +16,7 @@ import {
   BROWSER_PROFILE_NAME_MAX_LENGTH,
   BROWSER_RECORDING_FRAME_RATES,
   DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW,
+  DEFAULT_BROWSER_FILE_LINK_TARGET,
   DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_BROWSER_LINK_TARGET,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
@@ -690,14 +691,49 @@ function BrowserRecordingFrameRateSetting({ disabled }: { readonly disabled: boo
 }
 
 const LINK_TARGET_LABELS: Readonly<Record<BrowserLinkTarget, string>> = {
-  system: msg("Your default browser"),
-  app: "VibeBoss",
+  system: msg("System browser"),
+  app: msg("Integrated browser"),
 };
+
+function LinkTargetSelect({
+  disabled,
+  value,
+  ariaLabel,
+  onChange,
+}: {
+  readonly disabled: boolean;
+  readonly value: BrowserLinkTarget;
+  readonly ariaLabel: string;
+  readonly onChange: (value: BrowserLinkTarget) => void;
+}) {
+  const m = useMessages();
+  // Without the integrated browser every link opens in the system browser.
+  const effectiveTarget = disabled ? "system" : value;
+  return (
+    <Select
+      disabled={disabled}
+      value={effectiveTarget}
+      onValueChange={(next) => {
+        if (next === "system" || next === "app") onChange(next);
+      }}
+    >
+      <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={ariaLabel}>
+        <SelectValue>{m(LINK_TARGET_LABELS[effectiveTarget])}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {(Object.keys(LINK_TARGET_LABELS) as ReadonlyArray<BrowserLinkTarget>).map((target) => (
+          <SelectItem hideIndicator key={target} value={target}>
+            {m(LINK_TARGET_LABELS[target])}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
 
 function BrowserLinkTargetSetting({ disabled }: { readonly disabled: boolean }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const m = useMessages();
   const linkTarget = useClientSettings((settings) => settings.browserLinkTarget);
   const updateSettings = useUpdateScopedSettings();
 
@@ -705,36 +741,55 @@ function BrowserLinkTargetSetting({ disabled }: { readonly disabled: boolean }) 
     <SettingsRow
       {...searchableSetting("browser-link-target")}
       devicePreference
-      description={gt`Where links in the chat and terminal open. Hold ⌘ or Ctrl while clicking a link to open it in your default browser either way.`}
+      description={gt`Where links in the chat and terminal open. Hold ⌘ or Ctrl while clicking a link to open it in the system browser either way.`}
       resetAction={
         !disabled && linkTarget !== DEFAULT_BROWSER_LINK_TARGET ? (
           <SettingResetButton
-            ariaLabel={gt`Reset link target to default`}
+            ariaLabel={gt`Reset web link target to default`}
             onClick={() => updateSettings({ browserLinkTarget: DEFAULT_BROWSER_LINK_TARGET })}
           />
         ) : null
       }
       control={
-        <Select
+        <LinkTargetSelect
           disabled={disabled}
           value={linkTarget}
-          onValueChange={(value) => {
-            if (value === "system" || value === "app") {
-              updateSettings({ browserLinkTarget: value });
+          ariaLabel={gt`Open web links in`}
+          onChange={(value) => updateSettings({ browserLinkTarget: value })}
+        />
+      }
+    />
+  );
+}
+
+function BrowserFileLinkTargetSetting({ disabled }: { readonly disabled: boolean }) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const fileLinkTarget = useClientSettings((settings) => settings.browserFileLinkTarget);
+  const updateSettings = useUpdateScopedSettings();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("browser-file-link-target")}
+      devicePreference
+      description={gt`HTML and PDF file links in the chat`}
+      resetAction={
+        !disabled && fileLinkTarget !== DEFAULT_BROWSER_FILE_LINK_TARGET ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset HTML and PDF target to default`}
+            onClick={() =>
+              updateSettings({ browserFileLinkTarget: DEFAULT_BROWSER_FILE_LINK_TARGET })
             }
-          }}
-        >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Open links in`}>
-            <SelectValue>{m(LINK_TARGET_LABELS[linkTarget])}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {(Object.keys(LINK_TARGET_LABELS) as ReadonlyArray<BrowserLinkTarget>).map((target) => (
-              <SelectItem hideIndicator key={target} value={target}>
-                {m(LINK_TARGET_LABELS[target])}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+          />
+        ) : null
+      }
+      control={
+        <LinkTargetSelect
+          disabled={disabled}
+          value={fileLinkTarget}
+          ariaLabel={gt`Open HTML and PDF files in`}
+          onChange={(value) => updateSettings({ browserFileLinkTarget: value })}
+        />
       }
     />
   );
@@ -1688,6 +1743,7 @@ export function BrowserSettingsPanel() {
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
           <BrowserProfilesSetting disabled={desktopOnly} />
           <BrowserLinkTargetSetting disabled={desktopOnly} />
+          <BrowserFileLinkTargetSetting disabled={desktopOnly} />
           <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
         </SettingsUnavailableGroup>
         {/* Not desktop-only: web clients search from server-run browser tabs too. */}
