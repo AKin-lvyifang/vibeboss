@@ -1,12 +1,16 @@
 import type { ExecutionEnvironmentPlatformOs } from "@t3tools/contracts";
 
 export interface LocalAgentSetup {
-  readonly kind: "trae" | "workbuddy";
+  readonly kind: "trae" | "workbuddy" | "deepseek";
   readonly installUrl: string;
   readonly signInUrl: string;
   readonly posixInstall: string;
   readonly windowsInstall: string;
   readonly windowsInstallPath: string;
+  /** Arguments after the executable that start its sign-in, when running it bare does not. */
+  readonly signInArgs?: string;
+  /** Offers an API key, saved as this sensitive instance variable, beside the sign-in. */
+  readonly apiKey?: { readonly environmentVariable: string; readonly url: string };
 }
 
 export function localAgentInstallCommand(

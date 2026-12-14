@@ -2,14 +2,22 @@ import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   AuthTerminalOperateScope,
   type EnvironmentId,
+  type ProviderInstanceConfig,
+  type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { XIcon } from "lucide-react";
+import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import {
+  useEnvironmentSettings,
+  usePersistEnvironmentProviderInstanceMutation,
+} from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -23,6 +31,11 @@ import {
   type LocalAgentSetup,
 } from "./localAgentSetup";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import {
+  nextProviderEnvironmentWithFieldSecret,
+  nextProviderEnvironmentWithFieldValue,
+} from "./ProviderInstanceCard";
+import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { SettingsRow } from "./settingsLayout";
 
 const LocalAgentTerminal = lazy(() =>
@@ -72,8 +85,13 @@ export function VibeBossLocalAgentSetup({
   const recheckButton = useRef<HTMLButtonElement | null>(null);
   const [checkState, setCheckState] = useState<"idle" | "checking" | "failed">("idle");
   const install = localAgentInstallCommand(setup, platform);
-  const signIn = localAgentShellExecutable(executable, platform);
-  const verify = setup.kind === "trae" && signIn ? `${signIn} login status` : null;
+  const executableCommand = localAgentShellExecutable(executable, platform);
+  const signIn =
+    executableCommand && setup.signInArgs
+      ? `${executableCommand} ${setup.signInArgs}`
+      : executableCommand;
+  const verify =
+    setup.kind === "trae" && executableCommand ? `${executableCommand} login status` : null;
   const enabled = provider?.enabled !== false;
   const installed = enabled && provider?.installed === true;
   const signedIn = installed && provider?.auth.status === "authenticated";
@@ -182,11 +200,13 @@ export function VibeBossLocalAgentSetup({
         description={
           install === null
             ? gt`The device platform is unavailable. Use the official installation guide.`
-            : setup.kind === "workbuddy" && platform !== "windows"
-              ? gt`Run on ${{ environment: environmentLabel }} with Node.js 18.20 or later.`
-              : platform === "windows"
-                ? gt`Run in PowerShell on ${{ environment: environmentLabel }}.`
-                : gt`Run in a terminal on ${{ environment: environmentLabel }}.`
+            : setup.kind === "deepseek"
+              ? gt`Run on ${{ environment: environmentLabel }} with Node.js 24.22.3 or later.`
+              : setup.kind === "workbuddy" && platform !== "windows"
+                ? gt`Run on ${{ environment: environmentLabel }} with Node.js 18.20 or later.`
+                : platform === "windows"
+                  ? gt`Run in PowerShell on ${{ environment: environmentLabel }}.`
+                  : gt`Run in a terminal on ${{ environment: environmentLabel }}.`
         }
         status={<span role="status">{installingStatus}</span>}
       >
@@ -247,6 +267,15 @@ export function VibeBossLocalAgentSetup({
         />
       ) : null}
 
+      {setup.apiKey ? (
+        <LocalAgentApiKey
+          environmentId={environmentId}
+          instanceId={instanceId}
+          variableName={setup.apiKey.environmentVariable}
+          keysUrl={setup.apiKey.url}
+        />
+      ) : null}
+
       <SettingsRow
         title={gt`Sign-in`}
         control={
@@ -255,9 +284,11 @@ export function VibeBossLocalAgentSetup({
           </LocalAgentDocs>
         }
         description={
-          setup.kind === "workbuddy"
-            ? gt`Choose your site in the terminal and authorize in the browser.`
-            : gt`Start ${{ name }} and follow its sign-in prompts.`
+          setup.kind === "deepseek"
+            ? gt`Or sign in with a DeepSeek account: run this, sign in on the page it opens in a browser on ${{ environment: environmentLabel }}, then close the terminal and recheck.`
+            : setup.kind === "workbuddy"
+              ? gt`Choose your site in the terminal and authorize in the browser.`
+              : gt`Start ${{ name }} and follow its sign-in prompts.`
         }
         status={
           provider?.setup?.canAuthenticate || (signedIn && provider?.auth.canLogout) ? null : (
@@ -351,6 +382,119 @@ export function VibeBossLocalAgentSetup({
         }
       />
     </>
+  );
+}
+
+function LocalAgentApiKey({
+  environmentId,
+  instanceId,
+  variableName,
+  keysUrl,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly variableName: string;
+  readonly keysUrl: string;
+}) {
+  const gt = useGT();
+  const inputId = useId();
+  const instance = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.providerInstances[instanceId],
+  );
+  const persist = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const sources = useSecretSources(environmentId);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const field = { name: variableName, label: gt`DeepSeek API key`, sensitive: true };
+  const variable = instance?.environment?.find((candidate) => candidate.name === variableName);
+  const saved = variable !== undefined;
+
+  async function save(environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>) {
+    if (!instance || saving || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) {
+      return;
+    }
+    const { environment: _omit, ...rest } = instance;
+    const next: ProviderInstanceConfig = environment.length > 0 ? { ...rest, environment } : rest;
+    setSaving(true);
+    const result = await persist({ operation: "upsert", instanceId, instance: next });
+    setSaving(false);
+    setFailed(result._tag !== "Success");
+  }
+
+  return (
+    <SettingsRow
+      title={
+        <label htmlFor={inputId}>
+          <T>DeepSeek API key</T>
+        </label>
+      }
+      description={
+        <T>
+          Saved to this provider as{" "}
+          <code>
+            <Var>{variableName}</Var>
+          </code>
+          .{" "}
+          <a className="underline" href={keysUrl} target="_blank" rel="noreferrer">
+            Get an API key
+          </a>
+        </T>
+      }
+      status={
+        failed ? (
+          <span role="alert" className="text-destructive">
+            <T>Could not save the API key. Try again.</T>
+          </span>
+        ) : (
+          <span role="status">{saved ? gt`API key saved` : gt`API key not set`}</span>
+        )
+      }
+      control={
+        <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-64">
+          <SecretSourceInput
+            id={inputId}
+            size="sm"
+            className="min-w-0 flex-1"
+            value={variable?.valueRedacted ? "" : (variable?.value ?? "")}
+            configured={variable?.valueRedacted === true}
+            disabled={!instance || !canManage || saving}
+            placeholder="sk-…"
+            spellCheck={false}
+            aria-label={field.label}
+            sources={sources}
+            environmentId={environmentId}
+            onCommit={(value) =>
+              void save(nextProviderEnvironmentWithFieldValue(instance?.environment, field, value))
+            }
+            onSecretChange={(secret) =>
+              void save(
+                nextProviderEnvironmentWithFieldSecret(instance?.environment, field, secret),
+              )
+            }
+          />
+          {saved && canManage ? (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost-destructive"
+              disabled={saving}
+              onClick={() =>
+                void save(
+                  (instance?.environment ?? []).filter(
+                    (candidate) => candidate.name !== variableName,
+                  ),
+                )
+              }
+              aria-label={gt`Clear DeepSeek API key`}
+            >
+              <XIcon className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
   );
 }
 

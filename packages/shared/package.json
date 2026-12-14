@@ -6,6 +6,7 @@
     "./VibeBossDoubao": "./src/vibeboss/Doubao.ts",
     "./VibeBossProxyAddress": "./src/vibeboss/ProxyAddress.ts",
     "./VibeBossEgress": "./src/vibeboss/Egress.ts",
+    "./VibeBossNpmNodeShim": "./src/vibeboss/NpmNodeShim.ts",
     "./imageGenerators": "./src/imageGenerators.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {

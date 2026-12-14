@@ -20822,6 +20822,7 @@
   "dc9466b17054a851": "Could not save the executable path. Try again.",
   "aa78a8ca0a26b798": "Installation",
   "d6b0cdf1a2bb8210": "The device platform is unavailable. Use the official installation guide.",
+  "abe9602f6c53c06c": [["environment"], " で実行します。Node.js 24.22.3 以降が必要です。"],
   "eb9b700db70c187a": ["Run on ", ["environment"], " with Node.js 18.20 or later."],
   "44c6fe73477b5739": ["Run in PowerShell on ", ["environment"], "."],
   "9758b42795c74b25": ["Run in a terminal on ", ["environment"], "."],
@@ -20829,6 +20830,11 @@
   "ee4337e678c8056f": "Copy installation command",
   "2f47ae1c61950b24": "Use the installed file path or a command on this device's PATH.",
   "d0e591f300bfefff": "Sign-in",
+  "a80818fce56fcbc2": [
+    "DeepSeek アカウントでサインインすることもできます。これを実行し、",
+    ["environment"],
+    " のブラウザーで開くページでサインインしてから、ターミナルを閉じて再確認してください。"
+  ],
   "5dec08fccb22d6a3": "Choose your site in the terminal and authorize in the browser.",
   "57a448f43a947e98": ["Start ", ["name"], " and follow its sign-in prompts."],
   "a602fb07db2c9a71": "Sign in from terminal",
@@ -20841,6 +20847,10 @@
   "25f93ae055306f81": "Could not open the setup terminal. Reconnect this device and try again.",
   "df78cdcaa915a3f0": "Could not check the provider. Try again.",
   "491d0d0825d66b01": "Recheck provider",
+  "22fafd391beda8f6": "DeepSeek API キー",
+  "820c3ac983ea2d1f": "API キーを保存済み",
+  "df78708bfe34a57e": "API キー未設定",
+  "22cfab60d225851d": "DeepSeek API キーを消去",
   "e25585d4af05a418": "Installation guide",
   "d81c76161ef572a8": [
     "If you installed to the default location, set the executable in Runtime to",
@@ -20859,6 +20869,25 @@
   "97beace99463ba23": "Sign-in guide",
   "6bd88f66a79d329b": "コマンドを準備しています...",
   "641c94611bd375d1": "Enable provider",
+  "131dda3ca9603f69": "DeepSeek API キー",
+  "92540156dd263d18": [
+    "このプロバイダーの ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "として保存されます。",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "API キーを取得"
+    }
+  ],
+  "a050eb1a0f4753a8": "API キーを保存できませんでした。もう一度お試しください。",
   "a45dc7b38e5e059f": "Could not copy the command. Select it and copy it manually.",
   "cbd74fb932556cd7": "コマンドを確認してから、Enter を押して実行してください。",
   "e0d076c5eb27f9e9": "セットアップ用のターミナルを開けませんでした。",
@@ -21057,6 +21086,7 @@
   "fe6ac6d9b63bca29": "Doubao CLI for your Lark calendar, tasks and docs",
   "1810e0c9b8cd6880": "TRAE のターミナル向けコーディングエージェント",
   "db0c3657f698e3f4": "Tencent のオフィス業務・コーディング用エージェント",
+  "05db0f76655920f1": "DeepSeek 公式のエージェントハーネス",
   "91cc78b8513ee55c": [["domains"], " と ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [

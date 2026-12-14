@@ -21762,6 +21762,7 @@
   "dc9466b17054a851": "Could not save the executable path. Try again.",
   "aa78a8ca0a26b798": "Installation",
   "d6b0cdf1a2bb8210": "The device platform is unavailable. Use the official installation guide.",
+  "abe9602f6c53c06c": ["Execute em ", ["environment"], " com Node.js 24.22.3 ou mais recente."],
   "eb9b700db70c187a": ["Run on ", ["environment"], " with Node.js 18.20 or later."],
   "44c6fe73477b5739": ["Run in PowerShell on ", ["environment"], "."],
   "9758b42795c74b25": ["Run in a terminal on ", ["environment"], "."],
@@ -21769,6 +21770,11 @@
   "ee4337e678c8056f": "Copy installation command",
   "2f47ae1c61950b24": "Use the installed file path or a command on this device's PATH.",
   "d0e591f300bfefff": "Sign-in",
+  "a80818fce56fcbc2": [
+    "Ou entre com uma conta DeepSeek: execute isto, entre na página que abre em um navegador em ",
+    ["environment"],
+    ", depois feche o terminal e verifique de novo."
+  ],
   "5dec08fccb22d6a3": "Choose your site in the terminal and authorize in the browser.",
   "57a448f43a947e98": ["Start ", ["name"], " and follow its sign-in prompts."],
   "a602fb07db2c9a71": "Sign in from terminal",
@@ -21781,6 +21787,10 @@
   "25f93ae055306f81": "Could not open the setup terminal. Reconnect this device and try again.",
   "df78cdcaa915a3f0": "Could not check the provider. Try again.",
   "491d0d0825d66b01": "Recheck provider",
+  "22fafd391beda8f6": "Chave de API do DeepSeek",
+  "820c3ac983ea2d1f": "Chave de API salva",
+  "df78708bfe34a57e": "Nenhuma chave de API",
+  "22cfab60d225851d": "Limpar a chave de API do DeepSeek",
   "e25585d4af05a418": "Installation guide",
   "d81c76161ef572a8": [
     "If you installed to the default location, set the executable in Runtime to",
@@ -21799,6 +21809,25 @@
   "97beace99463ba23": "Sign-in guide",
   "6bd88f66a79d329b": "Preparando o comando...",
   "641c94611bd375d1": "Enable provider",
+  "131dda3ca9603f69": "Chave de API do DeepSeek",
+  "92540156dd263d18": [
+    "Salva neste provedor como ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". ",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "Obter uma chave de API"
+    }
+  ],
+  "a050eb1a0f4753a8": "Não foi possível salvar a chave de API. Tente novamente.",
   "a45dc7b38e5e059f": "Could not copy the command. Select it and copy it manually.",
   "cbd74fb932556cd7": "Revise o comando e pressione Enter para executá-lo.",
   "e0d076c5eb27f9e9": "Não foi possível abrir o terminal de configuração.",
@@ -21997,6 +22026,7 @@
   "fe6ac6d9b63bca29": "Doubao CLI for your Lark calendar, tasks and docs",
   "1810e0c9b8cd6880": "Agente de programação no terminal da TRAE",
   "db0c3657f698e3f4": "Agente da Tencent para escritório e código",
+  "05db0f76655920f1": "O harness de agentes oficial do DeepSeek",
   "91cc78b8513ee55c": [["domains"], " e ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [

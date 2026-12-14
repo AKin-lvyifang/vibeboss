@@ -36,6 +36,20 @@ describe("acpLocalPresets", () => {
     expect(acpLocalPresetForCommand("/opt/homebrew/bin/codebuddy")?.id).toBe("workbuddy");
   });
 
+  it("recognizes DeepSeek Harness by its npm CLI, including the Windows shim", () => {
+    const dsh = acpLocalPresetForCommand("dsh")!;
+    expect(dsh.id).toBe("deepseek");
+    expect(dsh.commandArgs).toEqual(["--profile", "acp"]);
+    expect(acpLocalPresetForCommand("/usr/local/bin/dsh")).toBe(dsh);
+    expect(acpLocalPresetForCommand("C:\\Users\\me\\AppData\\Roaming\\npm\\dsh.cmd")).toBe(dsh);
+    expect(acpLocalPresetCommand(dsh, "windows")).toBe("dsh");
+    expect(dsh.setup?.posixInstall).toBe("npm install -g @deepseek-ai/dsh");
+    expect(dsh.setup?.windowsInstall).toBe("npm install -g @deepseek-ai/dsh");
+    for (const query of ["dsh", "DeepSeek", "深度求索"]) {
+      expect(matchesAcpLocalPreset(dsh, query)).toBe(true);
+    }
+  });
+
   it("round-trips the icon key", () => {
     const key = acpLocalPresetIconKey("~/bin/doubao");
     expect(acpLocalPresetForIconKey(key)?.id).toBe("doubao");

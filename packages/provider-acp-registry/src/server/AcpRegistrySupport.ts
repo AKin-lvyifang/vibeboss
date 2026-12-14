@@ -15,6 +15,7 @@ import type { AcpRegistryDistributionPreference } from "../settings.ts";
 import type { AcpRegistrySettings } from "../settings.ts";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { npmNodeShimScript } from "@t3tools/shared/VibeBossNpmNodeShim";
 import {
   expandLocalCommandPath,
   mergePathEntries,
@@ -2059,13 +2060,35 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         )
       : Effect.void;
 
+  // npm installs a JS bin on Windows as a `.cmd` shim; run its script with Node instead.
+  const npmNodeShimLaunch = Effect.fn("AcpRegistryCatalog.npmNodeShimLaunch")(function* (
+    command: string,
+    environment: NodeJS.ProcessEnv,
+  ) {
+    if (platform !== "win32" || !/\.cmd$/iu.test(command)) return undefined;
+    const text = yield* fileSystem
+      .readFileString(command)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const script = text === undefined ? undefined : npmNodeShimScript(text);
+    if (script === undefined) return undefined;
+    const directory = path.dirname(command);
+    const bundledNode = path.join(directory, "node.exe");
+    const node = (yield* fileSystem.exists(bundledNode).pipe(Effect.orElseSucceed(() => false)))
+      ? bundledNode
+      : yield* resolveExecutable("node", environment);
+    return node === undefined ? undefined : { node, script: path.join(directory, script) };
+  });
+
   const inspect: AcpRegistryCatalog["Service"]["inspect"] = Effect.fn("AcpRegistryCatalog.inspect")(
     function* (settings, environment) {
       if (settings.source === "local") {
         const command = settings.commandPath.trim();
         if (!command) return { status: "unconfigured" } as const;
-        const executable = yield* resolveExecutable(command, environment ?? hostEnvironment);
-        if (executable !== undefined) yield* validateLocalExecutable(executable);
+        const env = environment ?? hostEnvironment;
+        const executable = yield* resolveExecutable(command, env);
+        if (executable !== undefined && !(yield* npmNodeShimLaunch(executable, env))) {
+          yield* validateLocalExecutable(executable);
+        }
         return executable === undefined
           ? ({
               status: "missing_runner",
@@ -2284,6 +2307,19 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
             reason: "runner_unavailable",
             detail: "Local ACP executable is not available on this environment's PATH.",
           });
+        }
+        const shim = yield* npmNodeShimLaunch(command, env);
+        if (shim !== undefined) {
+          return {
+            distribution: "local",
+            spawn: {
+              command: shim.node,
+              args: [shim.script, ...settings.commandArgs],
+              cwd,
+              env,
+              shell: false,
+            },
+          } satisfies ResolvedAcpRegistryAgent;
         }
         yield* validateLocalExecutable(command);
         const root = path.parse(command).root;
