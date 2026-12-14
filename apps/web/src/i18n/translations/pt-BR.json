@@ -21762,7 +21762,11 @@
   "dc9466b17054a851": "Could not save the executable path. Try again.",
   "aa78a8ca0a26b798": "Installation",
   "d6b0cdf1a2bb8210": "The device platform is unavailable. Use the official installation guide.",
-  "abe9602f6c53c06c": ["Execute em ", ["environment"], " com Node.js 24.22.3 ou mais recente."],
+  "e3ac739064f2486a": [
+    "Execute em ",
+    ["environment"],
+    " com Node.js 24.x (24.22.3 ou mais recente) ou 26.13.1 ou mais recente."
+  ],
   "eb9b700db70c187a": ["Run on ", ["environment"], " with Node.js 18.20 or later."],
   "44c6fe73477b5739": ["Run in PowerShell on ", ["environment"], "."],
   "9758b42795c74b25": ["Run in a terminal on ", ["environment"], "."],

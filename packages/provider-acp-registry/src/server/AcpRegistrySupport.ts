@@ -2066,17 +2066,23 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     environment: NodeJS.ProcessEnv,
   ) {
     if (platform !== "win32" || !/\.cmd$/iu.test(command)) return undefined;
+    // The resolver found a relative path against the server's directory; launch from that too,
+    // never from the thread's cwd.
+    const shimPath = path.resolve(command);
     const text = yield* fileSystem
-      .readFileString(command)
+      .readFileString(shimPath)
       .pipe(Effect.orElseSucceed(() => undefined));
-    const script = text === undefined ? undefined : npmNodeShimScript(text);
-    if (script === undefined) return undefined;
-    const directory = path.dirname(command);
+    const relativeScript = text === undefined ? undefined : npmNodeShimScript(text);
+    if (relativeScript === undefined) return undefined;
+    const directory = path.dirname(shimPath);
+    const script = path.resolve(directory, relativeScript);
+    const inside = path.relative(directory, script);
+    if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) return undefined;
     const bundledNode = path.join(directory, "node.exe");
     const node = (yield* fileSystem.exists(bundledNode).pipe(Effect.orElseSucceed(() => false)))
       ? bundledNode
       : yield* resolveExecutable("node", environment);
-    return node === undefined ? undefined : { node, script: path.join(directory, script) };
+    return node === undefined ? undefined : { node, script };
   });
 
   const inspect: AcpRegistryCatalog["Service"]["inspect"] = Effect.fn("AcpRegistryCatalog.inspect")(

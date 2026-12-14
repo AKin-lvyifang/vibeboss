@@ -201,7 +201,7 @@ export function VibeBossLocalAgentSetup({
           install === null
             ? gt`The device platform is unavailable. Use the official installation guide.`
             : setup.kind === "deepseek"
-              ? gt`Run on ${{ environment: environmentLabel }} with Node.js 24.22.3 or later.`
+              ? gt`Run on ${{ environment: environmentLabel }} with Node.js 24.x (24.22.3 or later) or 26.13.1 or later.`
               : setup.kind === "workbuddy" && platform !== "windows"
                 ? gt`Run on ${{ environment: environmentLabel }} with Node.js 18.20 or later.`
                 : platform === "windows"
