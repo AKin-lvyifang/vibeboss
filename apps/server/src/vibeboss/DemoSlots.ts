@@ -239,7 +239,8 @@ export const submit = Effect.fn("DemoSlots.submit")(function* (
   } else {
     yield* writeStatus(p, slot, updated);
   }
-  if (status.failed && status.taskId && status.roundId) {
+  // The parent can clear the slot's failed flag by reporting progress before a retry.
+  if (status.taskId && status.roundId) {
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
     if (Option.isSome(sql)) {
       yield* sql.value`UPDATE vibeboss_demo_reservations SET state='submitted'

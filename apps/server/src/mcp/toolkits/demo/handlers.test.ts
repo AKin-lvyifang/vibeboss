@@ -228,7 +228,7 @@ const designRound = Effect.gen(function* () {
       .readFileString(path.join(root, demoStatusPath(lead, slot)))
       .pipe(Effect.map((text) => JSON.parse(text) as Record<string, unknown>));
   const page = (slot: number) => path.join(root, demoPagePath(lead, slot));
-  return { fs, path, asLead, assign, status, page };
+  return { root, fs, path, asLead, assign, status, page };
 });
 
 it.effect("keeps the reserved author after the parent reports progress and submits", () =>
@@ -343,6 +343,84 @@ it.effect(
         if (retryBy === "owner")
           expect(yield* fs.readFileString(path.join(slot, "asset.png"))).toBe("image");
       }
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+const settledRound = Effect.fn(function* (state: "submitted" | "submit_failed") {
+  const round = yield* designRound;
+  const { fs, path, assign } = round;
+  const db = yield* SqlClient.SqlClient;
+  const owner = yield* assign("initial", codex);
+  const task = yield* Slots.binding(db, owner.id);
+  if (!task) throw new Error("Missing reservation");
+  const entry = path.join(owner.cwd, Slots.outputFile(task.task_id, path.sep));
+  yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
+  if (state === "submitted") yield* fs.writeFileString(entry, "first");
+  yield* settle(db, task, "completed", owner.cwd);
+  expect((yield* Slots.binding(db, owner.id))?.state).toBe(state);
+  return { ...round, db, owner, task, entry };
+});
+
+it.effect.each(["parent", "owner"] as const)(
+  "restores the reservation when the %s retries after the parent reports progress",
+  (by) =>
+    Effect.gen(function* () {
+      const { fs, asLead, status, page, db, owner, entry } = yield* settledRound("submit_failed");
+      expect((yield* status(1)).failed).toBe(true);
+      yield* asLead.call(asLead.toolkit.handle("demo_progress", { slot: 1, progress: 24 }));
+      const progress = yield* status(1);
+      expect(progress.progress).toBe(24);
+      expect(progress.failed).toBeUndefined();
+      const actor = by === "parent" ? asLead : owner;
+      yield* fs.writeFileString(by === "parent" ? page(1) : entry, "repaired");
+      expect(yield* actor.call(actor.toolkit.handle("demo_submit", { slot: 1 }))).toEqual({
+        slot: 1,
+        page: page(1),
+      });
+      expect(yield* fs.readFileString(page(1))).toBe("repaired");
+      expect(yield* status(1)).toMatchObject({ agent: "codex", progress: 100 });
+      expect((yield* Slots.binding(db, owner.id))?.state).toBe("submitted");
+      expect(yield* owner.call(owner.toolkit.handle("demo_open", {}))).toEqual({
+        slot: 1,
+        page: entry,
+      });
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect.each(["submitted", "submit_failed"] as const)(
+  "allows a follow-up task in the same member thread to resubmit a %s slot but rejects another thread",
+  (state) =>
+    Effect.gen(function* () {
+      const { root, fs, db, owner, task, entry, page, status } = yield* settledRound(state);
+      const run = {
+        id: derive.run({ threadId: owner.id, ordinal: 2 }),
+        threadId: owner.id,
+        delegatedTaskId: derive.delegatedTaskNode({ commandId: CommandId.make("follow-up") }),
+      };
+      expect(run.delegatedTaskId).not.toBe(task.task_id);
+      yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT)`;
+      yield* db`INSERT INTO orchestration_v2_projection_runs VALUES (${run.id}, ${owner.id}, ${JSON.stringify(run)})`;
+      const followUp = yield* callAs(root, {
+        ...shell(owner.id, codex, lead),
+        activeRunId: run.id,
+        worktreePath: owner.cwd,
+      });
+      const other = yield* callAs(root, { ...shell(member, codex, lead), worktreePath: owner.cwd });
+      yield* fs.writeFileString(entry, "revision");
+      expect(yield* other.call(other.toolkit.handle("demo_submit", { slot: 1 }))).toMatchObject({
+        code: "invalid_request",
+      });
+      expect(yield* followUp.call(followUp.toolkit.handle("demo_submit", { slot: 1 }))).toEqual({
+        slot: 1,
+        page: page(1),
+      });
+      expect(yield* fs.readFileString(page(1))).toBe("revision");
+      expect(yield* status(1)).toMatchObject({
+        agent: "codex",
+        progress: 100,
+        roundId: task.round_id,
+      });
+      expect((yield* Slots.binding(db, owner.id))?.state).toBe("submitted");
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 
