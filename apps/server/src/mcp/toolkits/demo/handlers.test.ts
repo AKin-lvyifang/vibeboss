@@ -262,11 +262,20 @@ it.effect("lets a design task claim the second pre-opened slot in a full round a
       yield* child.call(child.toolkit.handle("demo_progress", { slot: 2, progress: 50 })),
     ).toEqual({ slot: 2, progress: 50 });
     const dir = path.dirname(opened.page);
-    yield* fs.makeDirectory(dir, { recursive: true });
+    expect(dir.startsWith(child.cwd + path.sep)).toBe(true);
+    yield* fs.makeDirectory(path.join(dir, "assets"), { recursive: true });
     yield* fs.writeFileString(opened.page, "<title>Member</title>");
+    yield* fs.writeFileString(path.join(dir, "assets/a.png"), "image");
+    yield* fs.writeFileString(path.join(dir, "other.html"), "next page");
     const submit = () => child.call(child.toolkit.handle("demo_submit", { slot: 2 }));
     expect(yield* submit()).toEqual({ slot: 2, page: page(2) });
     expect(yield* status(2)).toMatchObject({ agent: "codex", progress: 100, title: "Member" });
+    const target = path.dirname(page(2));
+    expect(yield* fs.readFileString(path.join(target, "assets/a.png"))).toBe("image");
+    expect(yield* fs.readFileString(path.join(target, "other.html"))).toBe("next page");
+    yield* fs.remove(path.join(dir, "other.html"));
+    expect(yield* submit()).toEqual({ slot: 2, page: page(2) });
+    expect(yield* fs.exists(path.join(target, "other.html"))).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 

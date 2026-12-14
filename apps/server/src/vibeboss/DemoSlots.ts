@@ -4,7 +4,6 @@ import {
   demoFolderPath,
   demoPagePath,
   demoStatusPath,
-  OrchestratorMcpFailure,
   VIBEBOSS_DEMO_SLOTS,
   VibeBossDemoFileStatus,
   type NodeId,
@@ -22,10 +21,9 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "node:crypto";
 import { demoInstructions } from "./TastePrompts.ts";
-import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import * as DemoFiles from "./DemoFiles.ts";
 
-export const refuse = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const { fileError, refuse } = DemoFiles;
 
 export const locked = KeyedLock.makeUnsafe<string>().withLock;
 
@@ -89,6 +87,11 @@ export const panelAt = (
 const statusJson = Schema.fromJsonString(VibeBossDemoFileStatus);
 const decodeStatus = Schema.decodeUnknownOption(statusJson);
 const encodeStatus = Schema.encodeEffect(statusJson);
+const statusLine = (status: VibeBossDemoFileStatus) =>
+  encodeStatus(status).pipe(
+    Effect.map((encoded) => encoded + "\n"),
+    Effect.mapError(fileError),
+  );
 
 const ENTITIES = new Map([
   ["amp", "&"],
@@ -119,9 +122,6 @@ export function pageTitle(html: string): string | null {
   return title === "" ? null : title;
 }
 
-const fileError = (error: { readonly message: string }) =>
-  refuse(`Could not read or write the demo files: ${error.message}`);
-
 const statusFile = (panel: Panel, slot: number) =>
   panel.path.resolve(panel.root, demoStatusPath(panel.threadId, slot));
 const pageFile = (panel: Panel, slot: number) =>
@@ -141,7 +141,7 @@ export const writeStatus = Effect.fn("DemoPanel.writeStatus")(function* (
   yield* panel.fs.makeDirectory(panel.path.dirname(statusFile(panel, slot)), { recursive: true });
   const file = statusFile(panel, slot);
   const tmp = file + "." + NodeCrypto.randomUUID() + ".tmp";
-  yield* panel.fs.writeFileString(tmp, `${yield* encodeStatus(status)}\n`).pipe(
+  yield* panel.fs.writeFileString(tmp, yield* statusLine(status)).pipe(
     Effect.andThen(panel.fs.rename(tmp, file)),
     Effect.onError(() => panel.fs.remove(tmp, { force: true }).pipe(Effect.ignore)),
     Effect.andThen(publishStatus(panel.folder)),
@@ -192,26 +192,27 @@ export const open = Effect.fn("DemoSlots.open")(function* (
     taskId?: string;
   },
 ) {
-  const ignore = p.path.join(p.root, ".vibeboss/demo/.gitignore");
-  if (options.newRound)
-    yield* p.fs.remove(p.folder, { recursive: true, force: true }).pipe(Effect.mapError(fileError));
-  yield* p.fs.makeDirectory(p.folder, { recursive: true }).pipe(Effect.mapError(fileError));
-  if (!(yield* p.fs.exists(ignore).pipe(Effect.mapError(fileError))))
-    yield* p.fs.writeFileString(ignore, "*\n").pipe(Effect.mapError(fileError));
+  yield* DemoFiles.preparePanel(p);
   for (const slot of VIBEBOSS_DEMO_SLOTS) {
-    const prev = yield* readStatus(p, slot);
+    const prev = options.newRound ? null : yield* readStatus(p, slot);
     if (options.taskId && prev?.taskId === options.taskId && prev.roundId)
       return { slot, page: pageFile(p, slot), roundId: prev.roundId };
     if (prev) continue;
     const roundId = NodeCrypto.randomUUID();
-    yield* writeStatus(p, slot, {
+    const status = {
       agent: options.agent || p.agent,
       ...(!options.child && options.agent?.trim() ? { reservedFor: options.agent.trim() } : {}),
       progress: 0,
       revision: roundId,
       ...(options.waiting ? { waiting: true } : {}),
       ...(options.taskId ? { taskId: options.taskId, roundId } : {}),
-    });
+    };
+    if (options.newRound) {
+      yield* DemoFiles.startRound(p, yield* statusLine(status));
+      yield* publishStatus(p.folder);
+    } else {
+      yield* writeStatus(p, slot, status);
+    }
     return { slot, page: pageFile(p, slot), roundId };
   }
   return null;
@@ -223,34 +224,24 @@ export const submit = Effect.fn("DemoSlots.submit")(function* (
 ) {
   const status = yield* openedSlot(p, slot),
     page = pageFile(p, slot);
-  let target = page;
-  if (source) {
-    const root = yield* p.fs.realPath(source.cwd).pipe(Effect.mapError(fileError));
-    target = yield* p.fs.realPath(p.path.join(root, source.file)).pipe(Effect.mapError(fileError));
-    if (!isWithinRoot(p.path, target, root) || target !== p.path.join(root, source.file))
-      return yield* refuse("Invalid demo output path.");
-  }
-  const info = yield* p.fs.stat(target).pipe(Effect.mapError(fileError));
-  if (info.type !== "File" || Number(info.size) > 10_000_000)
-    return yield* refuse("A demo must be one HTML file under 10 MB.");
-  const html = yield* p.fs.readFileString(target).pipe(Effect.mapError(fileError));
-  if (!html.trim()) return yield* refuse("The demo page is empty.");
-  if (source) {
-    const tmp = page + "." + NodeCrypto.randomUUID() + ".tmp";
-    yield* p.fs
-      .writeFileString(tmp, html, { flag: "wx" })
-      .pipe(Effect.andThen(p.fs.rename(tmp, page)), Effect.mapError(fileError));
-  }
+  const staged = source ? yield* DemoFiles.stageSubmission(p, source) : null;
+  const html = staged?.html ?? (yield* DemoFiles.readPage(p, page));
   const title = pageTitle(html);
-  yield* writeStatus(p, slot, {
+  const updated = {
     ...slotAssignment(status),
     progress: 100,
     revision: NodeCrypto.randomUUID(),
     ...(title ? { title } : {}),
     ...(!status.waiting ? {} : { waiting: false }),
-  });
+  };
+  if (staged) {
+    yield* DemoFiles.installSubmission(p, staged.directory, slot, yield* statusLine(updated));
+    yield* publishStatus(p.folder);
+  } else {
+    yield* writeStatus(p, slot, updated);
+  }
   return { slot, page };
-});
+}, Effect.scoped);
 export const taskInstructions = (id: string, separator: string) =>
   demoInstructions(outputFile(id, separator));
 export type Binding = {
@@ -267,10 +258,13 @@ export function outputFile(id: string, separator = "/") {
   // IdAllocator uses encodeURIComponent for each part; percent escapes are literal filename characters.
   const filename = separator === "\\" ? id.replaceAll("%", "%25").replaceAll(":", "%3A") : id;
   const stem =
-    filename.length <= 250 && /^[a-zA-Z0-9._~%!'():-]+$/.test(filename)
+    filename !== "." &&
+    filename !== ".." &&
+    filename.length <= 250 &&
+    /^[a-zA-Z0-9._~%!'():-]+$/.test(filename)
       ? filename
       : NodeCrypto.createHash("sha256").update(id).digest("hex");
-  return ".vibeboss/demo-out/" + stem + ".html";
+  return ".vibeboss/demo-out/" + stem + "/index.html";
 }
 export const binding = Effect.fn("DemoSlots.binding")(
   function* (db: SqlClient.SqlClient, id: ThreadId) {

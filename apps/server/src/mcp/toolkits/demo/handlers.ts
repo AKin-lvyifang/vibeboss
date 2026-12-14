@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as DemoFiles from "../../../vibeboss/DemoFiles.ts";
 import * as Slots from "../../../vibeboss/DemoSlots.ts";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -13,7 +14,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { DemoToolkit } from "./tools.ts";
 
-const refuse = Slots.refuse;
+const refuse = DemoFiles.refuse;
 export { pageTitle } from "../../../vibeboss/DemoSlots.ts";
 const demoPanel = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -68,6 +69,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
         Effect.gen(function* () {
           if (reservation) {
             yield* Slots.owns(panel, reservation, reservation.slot);
+            yield* DemoFiles.outputRoot(panel, cwd);
             return {
               slot: reservation.slot,
               page: panel.path.join(cwd, Slots.outputFile(reservation.task_id, panel.path.sep)),
