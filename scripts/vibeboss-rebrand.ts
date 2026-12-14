@@ -55,6 +55,7 @@ const mobileCopyFiles = [
   "apps/mobile/src/state/use-thread-composer-state.ts",
 ];
 const webCopyFiles = [
+  "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
   "apps/web/src/components/usage/UsageLimitsPooled.tsx",
   "apps/web/vite/desktopFrontend.ts",
   "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
@@ -163,6 +164,13 @@ apply("apps/mobile/src/i18n/translations/de.json", (text) =>
 );
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));
+// The CLI artifact repository is independent of the desktop installer page.
+apply("packages/shared/src/cliRelease.ts", (text) =>
+  text.replace(
+    /https:\/\/t3\.codes\/download(?:\?channel=nightly)?/g,
+    "https://github.com/AKin-lvyifang/vibeboss/releases",
+  ),
+);
 repoLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, repoLinks));
 docFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, rename));
 const strayUserDocs = existsSync("docs/user")

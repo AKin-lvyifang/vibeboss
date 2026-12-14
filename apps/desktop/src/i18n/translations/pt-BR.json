@@ -251,5 +251,9 @@
   ],
   "542df728e6d87def": "Confira se há atualizações na página de versões.",
   "4b99117c06a10209": ["Versão ", ["version"], ". Logs: ", ["logDir"]],
-  "f95e0871001328a2": "Esta versão do VibeBoss não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível."
+  "f95e0871001328a2": "Esta versão do VibeBoss não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível.",
+  "1cf3eda3c00343a1": "Se você extraiu um AppImage, altere o atalho para abrir o AppImage original ou instale o pacote .deb no Ubuntu ou Debian. Se usou um gerenciador de pacotes, atualize por ele.",
+  "c38ec1ad5100c82e": "Atualização manual necessária",
+  "50423d47fe8e463f": "Esta cópia não pode instalar atualizações. Execute o AppImage diretamente ou instale o pacote .deb no Ubuntu ou Debian.",
+  "9836bb67559ddebc": "Abrir página de downloads"
 }

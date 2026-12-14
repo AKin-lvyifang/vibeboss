@@ -247,5 +247,9 @@
   ],
   "542df728e6d87def": "Check the releases page for updates.",
   "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
-  "f95e0871001328a2": "This version of VibeBoss does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update."
+  "f95e0871001328a2": "This version of VibeBoss does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
+  "1cf3eda3c00343a1": "If you extracted an AppImage, point your shortcut to the original AppImage or install the .deb on Ubuntu or Debian. If you used a package manager, update through it.",
+  "c38ec1ad5100c82e": "Manual update required",
+  "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+  "9836bb67559ddebc": "Open downloads"
 }

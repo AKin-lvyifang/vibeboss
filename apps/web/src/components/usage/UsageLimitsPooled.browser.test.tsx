@@ -9,7 +9,8 @@ import { expect, it } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { collectLimitAccounts, collectLimitPools } from "@t3tools/shared/usageLimits";
+import { UsageLimitLedger } from "./UsageLimitLedger";
 
 const checkedAt = "2026-10-25T16:00:00.000Z";
 
@@ -43,8 +44,17 @@ it("shows Antigravity account limits in the usage panel", async () => {
       },
     ],
   ]);
+  const now = Date.parse(checkedAt);
+  const [pool] = collectLimitPools(collectLimitAccounts(presentations), now);
+  expect(pool).toBeDefined();
   await using screen = await render(
-    <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+    <UsageLimitLedger pool={pool!} now={now} showMachine={false} />,
   );
-  await expect.element(screen.getByText("Gemini Models · Weekly")).toBeVisible();
+  await expect
+    .element(
+      screen
+        .getByRole("table", { name: "Antigravity" })
+        .getByRole("cell", { name: /Gemini Models · Weekly 65% left/ }),
+    )
+    .toBeVisible();
 });

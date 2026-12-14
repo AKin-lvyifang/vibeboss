@@ -76,7 +76,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   const executablePath = path.join(root, "agy");
   yield* fs.writeFileString(executablePath, `#!/bin/sh\n${input.script}\n`);
   yield* fs.chmod(executablePath, 0o755);
-  const usage = yield* makeAntigravityUsageProbe({
+  return yield* makeAntigravityUsageProbe({
     profileDirectory,
     authMethod: input.authMethod ?? "oauth-personal",
     environment: { PATH: "/usr/bin:/bin", ...input.environment },
@@ -85,7 +85,6 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
       version: input.version === undefined ? "1.5.22" : input.version,
     }),
   });
-  return yield* usage.probe;
 });
 
 // The fake agy is a POSIX shell script.
@@ -98,7 +97,7 @@ describe("Antigravity usage limits", () => {
     ] as const)("reads $authMethod quota with host environment $environment", (input) =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
-        const limits = yield* probeWith({
+        const usage = yield* probeWith({
           ...input,
           script: [
             `[ "$1 $2" = "usage --json" ] || exit 9`,
@@ -108,12 +107,13 @@ describe("Antigravity usage limits", () => {
             `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
           ].join("\n"),
         });
+        const limits = yield* usage.probe;
         expect(limits.unavailable).toBeUndefined();
         expect(limits.windows).toEqual([
           {
             id: "gemini-5h",
             kind: "session",
-            label: "Gemini Models · 5-hour",
+            label: "Session",
             usedPercent: 100,
             resetsAt: "2026-12-02T20:37:12.000Z",
             windowDurationMins: 300,
@@ -121,7 +121,7 @@ describe("Antigravity usage limits", () => {
           {
             id: "gemini-weekly",
             kind: "weekly",
-            label: "Gemini Models · Weekly",
+            label: "Weekly",
             usedPercent: expect.closeTo(56.72, 2),
             resetsAt: "2026-12-08T06:54:52.000Z",
             windowDurationMins: 10080,
@@ -129,7 +129,7 @@ describe("Antigravity usage limits", () => {
           {
             id: "3p-5h",
             kind: "session",
-            label: "Claude and GPT models · 5-hour",
+            label: "Claude and GPT session",
             usedPercent: 0,
             windowDurationMins: 300,
           },
@@ -145,11 +145,13 @@ describe("Antigravity usage limits", () => {
         const home = yield* fs.makeTempDirectoryScoped();
         const invoked = path.join(home, "agy-invoked");
         // The shared Keychain may be signed into another account. Never start the quota CLI here.
-        const limits = yield* probeWith({
+        const usage = yield* probeWith({
           signedIn: false,
           environment: { HOME: home },
           script: `touch ${shellQuote(invoked)}`,
         });
+        const limits = yield* usage.probe;
+        expect(yield* usage.accountEmail).toBeUndefined();
         expect(yield* fs.exists(invoked)).toBe(false);
         expect(limits.windows).toEqual([]);
         expect(limits.unavailable).toMatchObject({
@@ -192,14 +194,15 @@ describe("Antigravity usage limits", () => {
             },
           },
         };
-        const limits = yield* probeWith({
+        const usage = yield* probeWith({
           script: `printf '%s' ${shellQuote(JSON.stringify(payload))}`,
         });
+        const limits = yield* usage.probe;
         expect(limits.windows.map((window) => [window.id, window.label])).toEqual([
-          ["gemini-5h", "Gemini Models · 5-hour"],
-          ["gemini-weekly", "Gemini Models · Weekly"],
-          ["3p-5h", "Claude and GPT models · 5-hour"],
-          ["3p-weekly", "Claude and GPT models · Weekly"],
+          ["gemini-5h", "Session"],
+          ["gemini-weekly", "Weekly"],
+          ["3p-5h", "Claude and GPT session"],
+          ["3p-weekly", "Claude and GPT weekly"],
         ]);
       }).pipe(Effect.scoped),
     );
@@ -235,7 +238,8 @@ describe("Antigravity usage limits", () => {
     ])("reports $name as unavailable", ({ script, version, expected }) =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
-        const limits = yield* probeWith({ script, ...(version === undefined ? {} : { version }) });
+        const usage = yield* probeWith({ script, ...(version === undefined ? {} : { version }) });
+        const limits = yield* usage.probe;
         expect(limits.windows).toEqual([]);
         expect(limits.unavailable).toMatchObject(expected);
       }).pipe(Effect.scoped),
@@ -244,12 +248,12 @@ describe("Antigravity usage limits", () => {
     it.effect("asks for sign-in without running agy when the instance has no token", () =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
-        const limits = yield* probeWith({
+        const usage = yield* probeWith({
           // A shared CLI sign-in could return valid quota for a different account.
           script: `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
           signedIn: false,
         });
-        expect(limits.unavailable).toEqual({
+        expect((yield* usage.probe).unavailable).toEqual({
           reason: "unsupported",
           message: "Sign in with Google to see Antigravity limits.",
         });

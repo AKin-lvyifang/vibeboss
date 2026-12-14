@@ -271,6 +271,7 @@ import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.t
 
 import * as VibeBossNetworkEgress from "./vibeboss/NetworkEgress.ts";
 import * as VibeBossTodayWorker from "./vibeboss/today/TodayWorker.ts";
+import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -742,7 +743,11 @@ const layerNetworkEgress = Layer.effectDiscard(VibeBossNetworkEgress.start()).pi
 // VibeBoss: pulls the day's to-dos from Lark once its time has passed.
 const layerTodayWorker = Layer.effectDiscard(VibeBossTodayWorker.start());
 const layerBackgroundCompactionWorker = Layer.effectDiscard(
-  BackgroundCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const service = yield* BackgroundCompactionService.make;
+    yield* service.start(orchestrator.streamDomainEvents);
+  }),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
