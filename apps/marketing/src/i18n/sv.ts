@@ -6,7 +6,7 @@ export const sv: Messages = {
     defaultDescription: "VibeBoss. Kontrollpanelen med öppen källkod för kodagenter.",
     socialImageAlt:
       "VibeBoss: kontrollpanelen med öppen källkod för kodagenter, med Claude Code, Codex, OpenCode, Grok Build, Muse Code och Antigravity.",
-    homeLabel: "VibeBosss startsida",
+    homeLabel: "Startsida för VibeBoss",
     download: "Ladda ned",
     starsLabel: "Ge VibeBoss en stjärna på GitHub, {stars} stjärnor",
     githubStars: "{stars} GitHub-stjärnor",
@@ -81,7 +81,7 @@ export const sv: Messages = {
   download: {
     title: "Ladda ned VibeBoss för macOS, Windows och Linux | VibeBoss",
     description:
-      "Ladda ned den officiella skrivbordsappen VibeBoss för macOS, Windows eller Linux, eller hämta apparna för iOS och Android. t3.codes är den enda officiella webbplatsen för nedladdning.",
+      "Ladda ned VibeBoss för macOS, Windows eller Linux från projektets releasesida på GitHub.",
     breadcrumb: "Ladda ned",
     heading: "Ladda ned VibeBoss",
     channelLabel: "Releasekanal",
