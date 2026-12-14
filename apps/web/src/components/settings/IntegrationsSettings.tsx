@@ -16,6 +16,7 @@ import {
   BROWSER_PROFILE_NAME_MAX_LENGTH,
   BROWSER_RECORDING_FRAME_RATES,
   DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW,
+  DEFAULT_BROWSER_FILE_LINK_TARGET,
   DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_BROWSER_LINK_TARGET,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
@@ -706,19 +707,18 @@ function LinkTargetSelect({
   readonly onChange: (value: BrowserLinkTarget) => void;
 }) {
   const m = useMessages();
+  // Without the integrated browser every link opens in the system browser.
+  const effectiveTarget = disabled ? "system" : value;
   return (
     <Select
       disabled={disabled}
-      // Without the integrated browser every link opens in the system browser.
-      value={disabled ? DEFAULT_BROWSER_LINK_TARGET : value}
+      value={effectiveTarget}
       onValueChange={(next) => {
         if (next === "system" || next === "app") onChange(next);
       }}
     >
       <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={ariaLabel}>
-        <SelectValue>
-          {m(LINK_TARGET_LABELS[disabled ? DEFAULT_BROWSER_LINK_TARGET : value])}
-        </SelectValue>
+        <SelectValue>{m(LINK_TARGET_LABELS[effectiveTarget])}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         {(Object.keys(LINK_TARGET_LABELS) as ReadonlyArray<BrowserLinkTarget>).map((target) => (
@@ -774,10 +774,12 @@ function BrowserFileLinkTargetSetting({ disabled }: { readonly disabled: boolean
       devicePreference
       description={gt`HTML and PDF file links in the chat`}
       resetAction={
-        !disabled && fileLinkTarget !== DEFAULT_BROWSER_LINK_TARGET ? (
+        !disabled && fileLinkTarget !== DEFAULT_BROWSER_FILE_LINK_TARGET ? (
           <SettingResetButton
             ariaLabel={gt`Reset HTML and PDF target to default`}
-            onClick={() => updateSettings({ browserFileLinkTarget: DEFAULT_BROWSER_LINK_TARGET })}
+            onClick={() =>
+              updateSettings({ browserFileLinkTarget: DEFAULT_BROWSER_FILE_LINK_TARGET })
+            }
           />
         ) : null
       }

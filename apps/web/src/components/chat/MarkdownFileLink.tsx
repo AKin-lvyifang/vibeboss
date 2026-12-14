@@ -7,11 +7,12 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  BrowserLinkTarget,
-  ContextMenuSource,
-  EnvironmentId,
-  ScopedThreadRef,
+import {
+  DEFAULT_BROWSER_FILE_LINK_TARGET,
+  type BrowserLinkTarget,
+  type ContextMenuSource,
+  type EnvironmentId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useGT } from "gt-react";
@@ -97,7 +98,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   openInEditorMenuLabel,
   onOpenInBrowser,
   onOpenInSystemBrowser,
-  browserFileLinkTarget = "system",
+  browserFileLinkTarget = DEFAULT_BROWSER_FILE_LINK_TARGET,
   onOpenWithDefaultApp,
   onOpenMedia,
   onReveal,
