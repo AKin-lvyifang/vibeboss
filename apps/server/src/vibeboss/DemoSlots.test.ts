@@ -25,6 +25,22 @@ import * as DemoStatus from "./VibeBossDemoStatus.ts";
 import * as DemoDelegation from "./DemoDelegation.ts";
 import * as Slots from "./DemoSlots.ts";
 import { settle } from "./DemoWorker.ts";
+
+const demoTest = Layer.merge(NodeServices.layer, NodeSqliteClient.layer({ filename: ":memory:" }));
+const design = Effect.gen(function* () {
+  yield* ensureVibeBossSchema();
+  const db = yield* SqlClient.SqlClient;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped();
+  const child = yield* fs.makeTempDirectoryScoped();
+  const parent = ThreadId.make("parent");
+  const panel = Slots.panelAt(root, parent, "codex", fs, path);
+  const reserve = (id: string) =>
+    Slots.reserve(db, panel, NodeId.make(id), ThreadId.make("child-" + id), parent);
+  return { db, fs, path, root, child, panel, parent, reserve };
+});
+
 it.effect(
   "allocates simultaneous tasks once; handles full, cancelled, manually submitted, stale and restarted tasks",
   () =>
@@ -243,4 +259,49 @@ it.effect("keeps a directory locked after an interrupted waiter", () =>
     yield* Fiber.join(first);
     expect(yield* Fiber.join(next)).toBe(true);
   }).pipe(Effect.scoped),
+);
+
+it.effect("claims matching preassignments in order without taking the parent's own slot", () =>
+  Effect.gen(function* () {
+    const { panel, reserve } = yield* design;
+    yield* Slots.open(panel, {});
+    yield* Slots.open(panel, { agent: " CodEx " });
+    yield* Slots.open(panel, { agent: "codex" });
+    const first = yield* reserve("first");
+    expect(first.slot).toBe(2);
+    const [retry, second, extra] = yield* Effect.all(
+      [reserve("first"), reserve("second"), reserve("extra")],
+      { concurrency: 3 },
+    );
+    expect(retry).toEqual(first);
+    expect([second.slot, extra.slot].sort()).toEqual([0, 3]);
+    expect((yield* Slots.readStatus(panel, 1))?.taskId).toBeUndefined();
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("restores a claimed draft on database failure or uncommitted dispatch", () =>
+  Effect.gen(function* () {
+    const { panel, root, parent, fs, db } = yield* design;
+    const draft = yield* Slots.open(panel, { agent: " Agy ", waiting: true });
+    yield* fs.writeFileString(draft!.page, "parent's work");
+    const prior = yield* Slots.readStatus(panel, 1);
+    const prepare = yield* DemoDelegation.make;
+    const request = {
+      root,
+      parentId: parent,
+      commandId: CommandId.make("claim"),
+      providers: [],
+      instanceId: "antigravity",
+    };
+    yield* db`CREATE TRIGGER reject_reservation BEFORE INSERT ON vibeboss_demo_reservations BEGIN SELECT RAISE(FAIL, 'test'); END`;
+    expect((yield* Effect.result(prepare(request)))._tag).toBe("Failure");
+    expect(yield* Slots.readStatus(panel, 1)).toEqual(prior);
+    yield* db`DROP TRIGGER reject_reservation`;
+    const demo = yield* prepare(request);
+    expect((yield* Slots.readStatus(panel, 1))?.taskId).toBeDefined();
+    yield* demo.onFailure(Effect.succeed(false));
+    expect(yield* Slots.readStatus(panel, 1)).toEqual(prior);
+    expect(yield* fs.readFileString(draft!.page)).toBe("parent's work");
+    expect(yield* db`SELECT * FROM vibeboss_demo_reservations`).toHaveLength(0);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );

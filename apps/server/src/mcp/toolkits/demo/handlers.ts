@@ -54,7 +54,7 @@ const demoPanel = Effect.gen(function* () {
   const reservation = Option.isSome(sql) ? yield* Slots.binding(sql.value, caller.id) : null;
   return {
     panel,
-    reservation,
+    reservation: reservation?.state === "full" && reservation.slot === 0 ? null : reservation,
     child: isDelegatedAppThread(caller),
     cwd: caller.worktreePath ?? project.value.workspaceRoot,
   };
@@ -75,7 +75,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
           }
           if (child && i.newRound)
             return yield* refuse("Only the parent can start a new demo round.");
-          const slot = yield* Slots.open(panel, i);
+          const slot = yield* Slots.open(panel, { ...i, child });
           if (!slot) return yield* refuse("This round already holds 3 demos.");
           return { slot: slot.slot, page: slot.page };
         }),
@@ -98,7 +98,6 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
           const value = Math.min(99, Math.max(0, Math.round(progress)));
           yield* Slots.writeStatus(panel, slot, {
             ...Slots.slotAssignment(status),
-            agent: panel.agent,
             progress: value,
           });
           return { slot, progress: value };

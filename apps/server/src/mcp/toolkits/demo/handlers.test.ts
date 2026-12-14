@@ -1,6 +1,9 @@
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { expect, it } from "@effect/vitest";
 import {
+  CommandId,
+  demoPagePath,
+  demoStatusPath,
   EnvironmentId,
   type OrchestrationV2ThreadShell,
   ProjectId,
@@ -10,6 +13,7 @@ import {
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { derive } from "@t3tools/provider-core/server/IdAllocator";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,6 +24,7 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as DemoDelegation from "../../../vibeboss/DemoDelegation.ts";
 import { ensureVibeBossSchema } from "../../../vibeboss/VibeBossSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -32,6 +37,7 @@ const member = ThreadId.make("thread:member");
 const claude = ProviderInstanceId.make("claudeAgent");
 const gemini = ProviderInstanceId.make("antigravity");
 const doubao = ProviderInstanceId.make("acpRegistry_doubao");
+const codex = ProviderInstanceId.make("codex");
 
 const shell = (
   id: ThreadId,
@@ -83,7 +89,11 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell) => {
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
       getThreadShell: (threadId) =>
-        Effect.succeed(shells.find((candidate) => candidate.id === threadId) ?? null),
+        Effect.succeed(
+          caller.id === threadId
+            ? caller
+            : (shells.find((candidate) => candidate.id === threadId) ?? null),
+        ),
     }),
     Layer.mock(Project.ProjectService)({
       getById: () => Effect.succeedSome({ workspaceRoot } as unknown as ProjectRecord),
@@ -93,6 +103,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell) => {
         provider(claude, "claudeAgent", "Claude"),
         provider(gemini, "antigravity", "Antigravity"),
         provider(doubao, "acpRegistry", "Doubao Work"),
+        provider(codex, "codex", "Codex"),
       ]),
     }),
     NodeServices.layer,
@@ -114,7 +125,7 @@ const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell) => {
   );
 };
 
-it.effect("signs a demo with whoever last worked on it, and shows its page title", () =>
+it.effect("keeps the original author when another agent updates or replaces the page", () =>
   Effect.gen(function* () {
     yield* ensureVibeBossSchema();
     const fs = yield* FileSystem.FileSystem;
@@ -137,7 +148,7 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
     });
 
     yield* asLead.call(asLead.toolkit.handle("demo_progress", { slot: opened.slot, progress: 40 }));
-    expect(yield* status(opened.slot)).toEqual({ agent: "claudeAgent", progress: 40 });
+    expect(yield* status(opened.slot)).toEqual({ agent: "antigravity", progress: 40 });
 
     yield* fs.writeFileString(
       opened.page,
@@ -146,7 +157,7 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
     yield* asLead.call(asLead.toolkit.handle("demo_submit", { slot: opened.slot }));
     const submitted = yield* status(opened.slot);
     expect(submitted).toEqual({
-      agent: "claudeAgent",
+      agent: "antigravity",
       progress: 100,
       title: "今天 & 总览（定稿 v2）",
       revision: expect.any(String),
@@ -155,14 +166,14 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
     yield* fs.writeFileString(opened.page, "<html><body>新的演示</body></html>");
     yield* asLead.call(asLead.toolkit.handle("demo_submit", { slot: opened.slot }));
     const replaced = yield* status(opened.slot);
-    expect(replaced).toEqual({ agent: "claudeAgent", progress: 100, revision: expect.any(String) });
+    expect(replaced).toEqual({ agent: "antigravity", progress: 100, revision: expect.any(String) });
     expect(replaced.revision).not.toBe(submitted.revision);
 
     const asDoubao = yield* callAs(root, shells[2]!);
     yield* asDoubao.call(
       asDoubao.toolkit.handle("demo_progress", { slot: opened.slot, progress: 50 }),
     );
-    expect(yield* status(opened.slot)).toEqual({ agent: "Doubao Work", progress: 50 });
+    expect(yield* status(opened.slot)).toEqual({ agent: "antigravity", progress: 50 });
 
     const reserved = yield* asLead.call(
       asLead.toolkit.handle("demo_open", { agent: "antigravity", waiting: true }),
@@ -170,6 +181,7 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
     if (reserved === undefined || !("slot" in reserved)) throw new Error("demo_open failed");
     expect(yield* status(reserved.slot)).toEqual({
       agent: "antigravity",
+      reservedFor: "antigravity",
       progress: 0,
       waiting: true,
       revision: expect.any(String),
@@ -182,6 +194,82 @@ it.effect("signs a demo with whoever last worked on it, and shows its page title
   ),
 );
 
+const demoTest = Layer.merge(NodeServices.layer, NodeSqliteClient.layer({ filename: ":memory:" }));
+const designRound = Effect.gen(function* () {
+  yield* ensureVibeBossSchema();
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped();
+  const asLead = yield* callAs(root, shells[0]!);
+  const prepare = yield* DemoDelegation.make;
+  const assign = Effect.fn(function* (name: string, instanceId: ProviderInstanceId) {
+    const commandId = CommandId.make(name);
+    const demo = yield* prepare({
+      root,
+      parentId: lead,
+      commandId,
+      instanceId,
+      providers: [
+        provider(codex, "codex", "Codex"),
+        provider(gemini, "antigravity", "Antigravity"),
+      ],
+    });
+    const child = shell(derive.delegatedTaskThread({ commandId }), instanceId, lead);
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    const actor = yield* callAs(root, { ...child, worktreePath: cwd });
+    return { ...actor, demo: demo.receipt({}).demo, cwd };
+  });
+  const status = (slot: number) =>
+    fs
+      .readFileString(path.join(root, demoStatusPath(lead, slot)))
+      .pipe(Effect.map((text) => JSON.parse(text) as Record<string, unknown>));
+  const page = (slot: number) => path.join(root, demoPagePath(lead, slot));
+  return { fs, path, asLead, assign, status, page };
+});
+
+it.effect("keeps the reserved author after the parent reports progress and submits", () =>
+  Effect.gen(function* () {
+    const { fs, asLead, assign, status, page } = yield* designRound;
+    yield* assign("reserved", gemini);
+    const original = yield* status(1);
+    expect(original.taskId).toBeDefined();
+    yield* asLead.call(asLead.toolkit.handle("demo_progress", { slot: 1, progress: 40 }));
+    const progress = yield* status(1);
+    yield* fs.writeFileString(page(1), "<title>Updated</title>");
+    yield* asLead.call(asLead.toolkit.handle("demo_submit", { slot: 1 }));
+    const submitted = yield* status(1);
+    expect([progress.agent, submitted.agent]).toEqual(["antigravity", "antigravity"]);
+    expect(submitted).toMatchObject({
+      taskId: original.taskId,
+      roundId: original.roundId,
+      title: "Updated",
+    });
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect("lets a design task claim the second pre-opened slot in a full round and submit", () =>
+  Effect.gen(function* () {
+    const { fs, path, asLead, assign, status, page } = yield* designRound;
+    for (const options of [{ newRound: true }, { agent: "codex" }, { agent: "agy" }]) {
+      yield* asLead.call(asLead.toolkit.handle("demo_open", options));
+    }
+    const child = yield* assign("design", codex);
+    expect(child.demo).toBe("reserved");
+    const opened = yield* child.call(child.toolkit.handle("demo_open", {}));
+    if (!opened || !("page" in opened)) throw new Error("Missing reserved page");
+    expect(opened.slot).toBe(2);
+    expect(
+      yield* child.call(child.toolkit.handle("demo_progress", { slot: 2, progress: 50 })),
+    ).toEqual({ slot: 2, progress: 50 });
+    const dir = path.dirname(opened.page);
+    yield* fs.makeDirectory(dir, { recursive: true });
+    yield* fs.writeFileString(opened.page, "<title>Member</title>");
+    const submit = () => child.call(child.toolkit.handle("demo_submit", { slot: 2 }));
+    expect(yield* submit()).toEqual({ slot: 2, page: page(2) });
+    expect(yield* status(2)).toMatchObject({ agent: "codex", progress: 100, title: "Member" });
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
 it("reads a page title", () => {
   expect(DemoHandlers.pageTitle("<title> A  b </title>")).toBe("A b");
   expect(DemoHandlers.pageTitle("<title></title>")).toBeNull();
@@ -192,3 +280,40 @@ it("reads a page title", () => {
     "Demo — v2 & A",
   );
 });
+
+it.effect("gives a full task ordinary access only to unbound slots", () =>
+  Effect.gen(function* () {
+    const { fs, asLead, assign, status, page } = yield* designRound;
+    const owner = yield* assign("owner", gemini);
+    yield* asLead.call(asLead.toolkit.handle("demo_open", {}));
+    yield* asLead.call(asLead.toolkit.handle("demo_open", { agent: "codex-extra" }));
+    const child = yield* assign("full", codex);
+    expect(child.demo).toBe("full");
+    expect(yield* child.call(child.toolkit.handle("demo_open", {}))).toMatchObject({
+      message: "This round already holds 3 demos.",
+    });
+    expect(yield* child.call(child.toolkit.handle("demo_open", { newRound: true }))).toMatchObject({
+      message: "Only the parent can start a new demo round.",
+    });
+    expect(
+      yield* child.call(child.toolkit.handle("demo_progress", { slot: 1, progress: 10 })),
+    ).toMatchObject({ code: "invalid_request" });
+    yield* fs.writeFileString(page(1), "private draft");
+    expect(yield* child.call(child.toolkit.handle("demo_submit", { slot: 1 }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect((yield* status(1)).progress).toBe(0);
+    yield* fs.writeFileString(page(2), "<title>Unbound</title>");
+    expect(yield* owner.call(owner.toolkit.handle("demo_submit", { slot: 2 }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(
+      yield* child.call(child.toolkit.handle("demo_progress", { slot: 2, progress: 30 })),
+    ).toEqual({ slot: 2, progress: 30 });
+    expect(yield* child.call(child.toolkit.handle("demo_submit", { slot: 2 }))).toEqual({
+      slot: 2,
+      page: page(2),
+    });
+    expect(yield* status(2)).toMatchObject({ agent: "claudeAgent", title: "Unbound" });
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);

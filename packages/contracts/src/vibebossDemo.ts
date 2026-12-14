@@ -16,6 +16,7 @@ export const demoPagePath = (threadId: string, slot: number) =>
 
 export const VibeBossDemoFileStatus = Schema.Struct({
   agent: Schema.String,
+  reservedFor: Schema.optionalKey(Schema.String),
   taskId: Schema.optionalKey(Schema.String),
   roundId: Schema.optionalKey(Schema.String),
   revision: Schema.optionalKey(Schema.String),

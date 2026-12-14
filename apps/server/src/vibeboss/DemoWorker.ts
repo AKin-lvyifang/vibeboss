@@ -35,7 +35,7 @@ export const settle = Effect.fn("DemoWorker.settle")(function* (
         return;
       }
       if (status === "absent") {
-        yield* Slots.removeSlot(panel, b.slot);
+        yield* Slots.releaseSlot(panel, b.slot, current);
         yield* db`DELETE FROM vibeboss_demo_reservations WHERE task_id=${b.task_id}`;
         return;
       }

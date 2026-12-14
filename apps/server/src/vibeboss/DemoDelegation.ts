@@ -45,6 +45,7 @@ export const make = Effect.gen(function* () {
       derive.delegatedTaskNode(input),
       derive.delegatedTaskThread(input),
       input.parentId,
+      [input.instanceId, provider?.driver ?? "", provider?.displayName ?? ""],
     ).pipe(Effect.mapError(() => failed("Could not reserve a demo slot.")));
     return {
       instructions:

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- stable cross-platform output names and temporary files.
 import {
+  demoAgentKind,
   demoFolderPath,
   demoPagePath,
   demoStatusPath,
@@ -147,7 +148,15 @@ export const writeStatus = Effect.fn("DemoPanel.writeStatus")(function* (
   );
 }, Effect.mapError(fileError));
 
-export const removeSlot = Effect.fn("DemoPanel.removeSlot")(function* (panel: Panel, slot: number) {
+export const releaseSlot = Effect.fn("DemoPanel.releaseSlot")(function* (
+  panel: Panel,
+  slot: number,
+  status: VibeBossDemoFileStatus,
+) {
+  if (status.reservedFor) {
+    const { taskId: _taskId, roundId: _roundId, ...original } = status;
+    return yield* writeStatus(panel, slot, original);
+  }
   yield* panel.fs.remove(panel.path.join(panel.folder, String(slot)), {
     recursive: true,
     force: true,
@@ -165,9 +174,12 @@ export const openedSlot = Effect.fn("DemoPanel.openedSlot")(function* (panel: Pa
 });
 
 export function slotAssignment(status: VibeBossDemoFileStatus) {
-  return status.taskId
-    ? { taskId: status.taskId, ...(status.roundId ? { roundId: status.roundId } : {}) }
-    : {};
+  return {
+    agent: status.agent,
+    ...(status.reservedFor ? { reservedFor: status.reservedFor } : {}),
+    ...(status.taskId ? { taskId: status.taskId } : {}),
+    ...(status.roundId ? { roundId: status.roundId } : {}),
+  };
 }
 
 export const open = Effect.fn("DemoSlots.open")(function* (
@@ -175,6 +187,7 @@ export const open = Effect.fn("DemoSlots.open")(function* (
   options: {
     newRound?: boolean | undefined;
     agent?: string | undefined;
+    child?: boolean;
     waiting?: boolean | undefined;
     taskId?: string;
   },
@@ -193,6 +206,7 @@ export const open = Effect.fn("DemoSlots.open")(function* (
     const roundId = NodeCrypto.randomUUID();
     yield* writeStatus(p, slot, {
       agent: options.agent || p.agent,
+      ...(!options.child && options.agent?.trim() ? { reservedFor: options.agent.trim() } : {}),
       progress: 0,
       revision: roundId,
       ...(options.waiting ? { waiting: true } : {}),
@@ -230,7 +244,6 @@ export const submit = Effect.fn("DemoSlots.submit")(function* (
   const title = pageTitle(html);
   yield* writeStatus(p, slot, {
     ...slotAssignment(status),
-    agent: p.agent,
     progress: 100,
     revision: NodeCrypto.randomUUID(),
     ...(title ? { title } : {}),
@@ -267,18 +280,26 @@ export const binding = Effect.fn("DemoSlots.binding")(
   },
   Effect.mapError(() => refuse("Unable to read demo reservation.")),
 );
+function matchName(name: string) {
+  const kind = demoAgentKind(name);
+  return kind === "other" ? name.trim().toLowerCase() : kind;
+}
+
 export const reserve = Effect.fn("DemoSlots.reserve")(function* (
   db: SqlClient.SqlClient,
   p: Panel,
   taskId: NodeId,
   childId: ThreadId,
   parentId: ThreadId,
+  aliases: ReadonlyArray<string> = [],
 ) {
   return yield* locked(
     p.folder,
     Effect.gen(function* () {
       const existing = yield* binding(db, childId);
       if (existing) return existing;
+      const names = new Set([p.agent, ...aliases].map(matchName));
+      let candidate: { slot: number; status: VibeBossDemoFileStatus } | undefined;
       let opened: { slot: number; roundId: string } | null = null;
       for (const slot of VIBEBOSS_DEMO_SLOTS) {
         const prev = yield* readStatus(p, slot);
@@ -286,6 +307,20 @@ export const reserve = Effect.fn("DemoSlots.reserve")(function* (
           opened = { slot, roundId: prev.roundId };
           break;
         }
+        if (
+          !candidate &&
+          prev?.reservedFor &&
+          !prev.taskId &&
+          prev.progress < 100 &&
+          names.has(matchName(prev.reservedFor))
+        ) {
+          candidate = { slot, status: prev };
+        }
+      }
+      if (!opened && candidate) {
+        const roundId = NodeCrypto.randomUUID();
+        yield* writeStatus(p, candidate.slot, { ...candidate.status, taskId, roundId });
+        opened = { slot: candidate.slot, roundId };
       }
       opened ??= yield* open(p, { taskId });
       const row: Binding = {
@@ -300,7 +335,12 @@ export const reserve = Effect.fn("DemoSlots.reserve")(function* (
       };
       yield* db`INSERT INTO vibeboss_demo_reservations ${db.insert(row)}`.pipe(
         Effect.onError(() =>
-          opened ? removeSlot(p, opened.slot).pipe(Effect.ignore) : Effect.void,
+          Effect.gen(function* () {
+            if (!opened) return;
+            const current = yield* readStatus(p, opened.slot);
+            if (current?.taskId === taskId && current.roundId === opened.roundId)
+              yield* releaseSlot(p, opened.slot, current);
+          }).pipe(Effect.ignore),
         ),
         Effect.mapError(() => refuse("Unable to reserve the demo slot.")),
       );
