@@ -103,6 +103,10 @@ it.effect(
       yield* fs.writeFileString(path.join(child, Slots.outputFile(second.task_id)), "partial");
       yield* settle(db, second, "cancelled", child);
       expect((yield* Slots.readStatus(panel, second.slot))?.failed).toBe(true);
+      const cancelled = yield* Slots.binding(db, second.child_id);
+      expect((yield* Effect.flip(Slots.owns(panel, cancelled!, second.slot, "submit"))).code).toBe(
+        "invalid_request",
+      );
       yield* fs.writeFileString(
         path.join(child, Slots.outputFile(third.task_id)),
         "<title>Manual</title>",

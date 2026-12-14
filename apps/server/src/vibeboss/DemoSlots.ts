@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "node:crypto";
 import * as DemoFiles from "./DemoFiles.ts";
 
@@ -239,6 +239,15 @@ export const submit = Effect.fn("DemoSlots.submit")(function* (
   } else {
     yield* writeStatus(p, slot, updated);
   }
+  if (status.failed && status.taskId && status.roundId) {
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isSome(sql)) {
+      yield* sql.value`UPDATE vibeboss_demo_reservations SET state='submitted'
+        WHERE task_id=${status.taskId} AND round_id=${status.roundId} AND state='submit_failed'`.pipe(
+        Effect.catch(() => Effect.logWarning("Could not record the successful demo retry.")),
+      );
+    }
+  }
   return { slot, page };
 }, Effect.scoped);
 export type Binding = {
@@ -339,7 +348,12 @@ export const reserve = Effect.fn("DemoSlots.reserve")(function* (
     }),
   );
 });
-export const owns = Effect.fn("DemoSlots.owns")(function* (panel: Panel, b: Binding, slot: number) {
+export const owns = Effect.fn("DemoSlots.owns")(function* (
+  panel: Panel,
+  b: Binding,
+  slot: number,
+  operation?: "submit",
+) {
   const status = yield* readStatus(panel, slot);
   if (
     !status ||
@@ -347,7 +361,8 @@ export const owns = Effect.fn("DemoSlots.owns")(function* (panel: Panel, b: Bind
     b.slot !== slot ||
     b.task_id !== status.taskId ||
     b.round_id !== status.roundId ||
-    b.state === "failed"
+    b.state === "failed" ||
+    (b.state === "submit_failed" && operation !== "submit")
   )
     return yield* refuse("This demo slot is no longer assigned to this task.");
   return status;

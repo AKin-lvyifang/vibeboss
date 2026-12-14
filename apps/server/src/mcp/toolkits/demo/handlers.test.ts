@@ -19,12 +19,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DemoDelegation from "../../../vibeboss/DemoDelegation.ts";
+import * as Slots from "../../../vibeboss/DemoSlots.ts";
+import { settle } from "../../../vibeboss/DemoWorker.ts";
 import { ensureVibeBossSchema } from "../../../vibeboss/VibeBossSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -217,7 +221,7 @@ const designRound = Effect.gen(function* () {
     const child = shell(derive.delegatedTaskThread({ commandId }), instanceId, lead);
     const cwd = yield* fs.makeTempDirectoryScoped();
     const actor = yield* callAs(root, { ...child, worktreePath: cwd });
-    return { ...actor, demo: demo.receipt({}).demo, cwd };
+    return { ...actor, demo: demo.receipt({}).demo, cwd, id: child.id };
   });
   const status = (slot: number) =>
     fs
@@ -277,6 +281,69 @@ it.effect("lets a design task claim the second pre-opened slot in a full round a
     expect(yield* submit()).toEqual({ slot: 2, page: page(2) });
     expect(yield* fs.exists(path.join(target, "other.html"))).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+it.effect(
+  "marks an empty slot failed after partial auto-submit and lets the parent or owner retry",
+  () =>
+    Effect.gen(function* () {
+      const { fs, path, asLead, assign, status, page } = yield* designRound;
+      const db = yield* SqlClient.SqlClient;
+      for (const retryBy of ["parent", "owner"] as const) {
+        yield* asLead.call(
+          asLead.toolkit.handle("demo_open", { newRound: true, agent: "codex", waiting: true }),
+        );
+        const owner = yield* assign(retryBy, codex);
+        const task = yield* Slots.binding(db, owner.id);
+        if (!task) throw new Error("Missing reservation");
+        const entry = path.join(owner.cwd, Slots.outputFile(task.task_id, path.sep));
+        yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
+        yield* fs.writeFileString(entry, "original");
+        yield* fs.writeFileString(path.join(path.dirname(entry), "asset.png"), "image");
+        const before = yield* status(1);
+        let copies = 0;
+        const partial = FileSystem.make({
+          ...fs,
+          copyFile: (from, to) =>
+            ++copies === 2
+              ? Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "PermissionDenied",
+                    module: "FileSystem",
+                    method: "copyFile",
+                  }),
+                )
+              : fs.copyFile(from, to),
+        });
+        yield* settle(db, task, "completed", owner.cwd).pipe(
+          Effect.provideService(FileSystem.FileSystem, partial),
+        );
+        expect(copies).toBe(2);
+        expect(yield* status(1)).toEqual({ ...before, failed: true, waiting: false });
+        const slot = path.dirname(page(1));
+        expect(yield* fs.readDirectory(slot)).toEqual(["status.json"]);
+        expect(yield* fs.readDirectory(path.dirname(slot))).toEqual(["1"]);
+        expect(yield* owner.call(owner.toolkit.handle("demo_open", {}))).toMatchObject({
+          code: "invalid_request",
+        });
+        expect(
+          yield* owner.call(owner.toolkit.handle("demo_progress", { slot: 1, progress: 5 })),
+        ).toMatchObject({ code: "invalid_request" });
+        const actor = retryBy === "parent" ? asLead : owner;
+        yield* fs.writeFileString(retryBy === "parent" ? page(1) : entry, "repaired");
+        expect(yield* actor.call(actor.toolkit.handle("demo_submit", { slot: 1 }))).toEqual({
+          slot: 1,
+          page: page(1),
+        });
+        const repaired = yield* status(1);
+        expect(repaired).toMatchObject({ agent: "codex", progress: 100 });
+        expect(repaired.failed).toBeUndefined();
+        expect((yield* Slots.binding(db, owner.id))?.state).toBe("submitted");
+        expect(yield* fs.readFileString(page(1))).toBe("repaired");
+        if (retryBy === "owner")
+          expect(yield* fs.readFileString(path.join(slot, "asset.png"))).toBe("image");
+      }
+    }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 
 it("reads a page title", () => {

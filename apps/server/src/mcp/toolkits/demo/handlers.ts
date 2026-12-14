@@ -113,7 +113,7 @@ export const layer = McpToolAccess.toLayer(DemoToolkit, {
       return yield* Slots.locked(
         panel.folder,
         Effect.gen(function* () {
-          if (reservation) yield* Slots.owns(panel, reservation, slot);
+          if (reservation) yield* Slots.owns(panel, reservation, slot, "submit");
           if (child && !reservation && (yield* Slots.openedSlot(panel, slot)).taskId)
             return yield* refuse("This slot belongs to another task.");
           return yield* Slots.submit(

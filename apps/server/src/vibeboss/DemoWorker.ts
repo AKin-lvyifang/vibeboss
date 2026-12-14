@@ -57,7 +57,10 @@ export const settle = Effect.fn("DemoWorker.settle")(function* (
           waiting: false,
           failed: true,
         });
-      yield* db`UPDATE vibeboss_demo_reservations SET state=${submitted ? "submitted" : "failed"} WHERE task_id=${b.task_id}`;
+      // Only a completed task whose first handoff failed can retry an empty slot.
+      const retryable = status === "completed" && cwd && !keepDraft;
+      const state = submitted ? "submitted" : retryable ? "submit_failed" : "failed";
+      yield* db`UPDATE vibeboss_demo_reservations SET state=${state} WHERE task_id=${b.task_id}`;
     }),
   );
 });
