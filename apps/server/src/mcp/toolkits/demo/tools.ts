@@ -31,7 +31,7 @@ const Slot = Schema.Number.annotate({ description: "The reserved or opened slot 
 const DemoOpenTool = Tool.make("demo_open", {
   ...shared,
   description:
-    "Open a Demo panel slot before writing. Use its `page` for index.html, a short <title> and relative assets beside it. The parent starts each new request with `newRound: true` (3 slots, previous round archived). Only pass `agent` to reserve a slot for another provider by instance ID, driver or display name. Use `waiting: true` to wait for other demos. Members with a reserved slot use it directly.",
+    "Open a Demo slot unless you have one reserved. Write index.html at `page` with a short <title>. Prefer one HTML file. Use relative URLs for assets and extra pages in that folder or its subfolders. Parents use `newRound: true` per request (3 slots, previous round archived). Set `agent` only to reserve for another provider by instance ID, driver or display name. Set `waiting: true` to wait for other demos.",
   parameters: Schema.Struct({
     agent: Schema.optionalKey(Schema.String),
     waiting: Schema.optionalKey(Schema.Boolean),
@@ -46,7 +46,7 @@ const DemoOpenTool = Tool.make("demo_open", {
 const DemoProgressTool = Tool.make("demo_progress", {
   ...shared,
   description:
-    "Report how far a demo is, 0 to 99, so its slot in the Demo panel shows it. Report at each real step (structure, styles, interactions), not on a timer. Reporting a lower number restarts the slot, e.g. when reworking a demo after feedback.",
+    "Report progress (0-99) at each real step. After submitting a reserved slot, you cannot lower progress. Edit the files and call demo_submit again.",
   parameters: Schema.Struct({ slot: Slot, progress: Schema.Number }),
   success: Schema.Struct({ slot: Schema.Number, progress: Schema.Number }),
 })
@@ -57,7 +57,7 @@ const DemoProgressTool = Tool.make("demo_progress", {
 const DemoSubmitTool = Tool.make("demo_submit", {
   ...shared,
   description:
-    "Submit a finished demo. Reserved tasks include the files beside index.html and below it. The slot keeps its original author.",
+    "Submit a demo and keep its author. With a reserved slot, you submit the whole folder and cannot lower progress afterward. After edits, call demo_submit again. Task completion will not resubmit.",
   parameters: Schema.Struct({ slot: Slot }),
   success: Schema.Struct({ slot: Schema.Number, page: Schema.String }),
 })
