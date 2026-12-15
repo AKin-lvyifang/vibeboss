@@ -66,14 +66,14 @@ export class McpSignIn extends Context.Service<
     readonly gatewayServers: Effect.Effect<McpGatewayServers, ServerSettingsError>;
     /** Each server's icon, without the status checks `gatewayServers` makes. */
     readonly serverIcons: Effect.Effect<McpServerIconsResult, ServerSettingsError>;
-    /** T3's own sign-in to one of the environment's servers, outside any thread. */
+    /** VibeBoss's own sign-in to one of the environment's servers, outside any thread. */
     readonly gatewaySignInStart: (
       input: McpGatewayServerInput,
     ) => Effect.Effect<McpGatewaySignInStartResult, ProviderMcpSignInError>;
     readonly gatewaySignInComplete: (
       input: McpGatewaySignInCompleteInput,
     ) => Effect.Effect<ProviderMcpSignInCompleteResult, ProviderMcpSignInError>;
-    /** Forgets T3's sign-in; agents routed to the server are asked to sign in again. */
+    /** Forgets VibeBoss's sign-in; agents routed to the server are asked to sign in again. */
     readonly gatewaySignOut: (
       input: McpGatewaySignOutInput,
     ) => Effect.Effect<void, ProviderMcpSignInError>;

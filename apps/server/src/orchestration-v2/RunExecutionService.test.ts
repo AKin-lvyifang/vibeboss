@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -80,7 +81,7 @@ it.effect("closes provider ingestion when prompt preparation sees the attempt wa
     });
     assert.deepEqual(observed, []);
     assert.isTrue(previewActivityEnded);
-  }),
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 function captureRootRunTermination(input: {
@@ -91,16 +92,13 @@ function captureRootRunTermination(input: {
   readonly hasWorkspaceMoved?: () => Effect.Effect<boolean, never>;
   readonly loadRunInterruptReason?: () => Effect.Effect<string | undefined, never>;
   readonly loadDroppedInlineHandoffs?: RunExecutionService.RunExecutionServiceV2StartRootRunInput["loadDroppedInlineHandoffs"];
-  readonly hasPendingBackgroundWorkForThread?: ProviderAdapter.ProviderAdapterV2SessionRuntime["hasPendingBackgroundWorkForThread"];
+  readonly hasPendingBackgroundWorkForThread?: ProviderAdapter.ProviderAdapterSessionRuntime["hasPendingBackgroundWorkForThread"];
   readonly seedOpenSubagent?: boolean;
   readonly events?: (
     ids: BackgroundScenarioIds,
-  ) => Stream.Stream<
-    ProviderAdapter.ProviderAdapterV2Event,
-    ProviderAdapter.ProviderAdapterV2Error
-  >;
-  readonly startTurn?: ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"];
-  readonly interruptTurn?: ProviderAdapter.ProviderAdapterV2SessionRuntime["interruptTurn"];
+  ) => Stream.Stream<ProviderAdapter.ProviderAdapterEvent, ProviderAdapter.ProviderAdapterError>;
+  readonly startTurn?: ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"];
+  readonly interruptTurn?: ProviderAdapter.ProviderAdapterSessionRuntime["interruptTurn"];
   readonly messageText?: string;
   readonly initialProviderTurnId?: ProviderTurnId | null;
   readonly onStartFailure?: (
@@ -130,7 +128,7 @@ function captureRootRunTermination(input: {
       nodes: new Map<string, OrchestrationV2ExecutionNode>(),
       turnItems: new Map<string, OrchestrationV2TurnItem>(),
     };
-    const store = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+    const store = (event: ProviderAdapter.ProviderAdapterEvent) =>
       Effect.sync(() => {
         if (event.type === "subagent.updated")
           stored.subagents.set(event.subagent.id, event.subagent);
@@ -291,7 +289,7 @@ function captureRootRunTermination(input: {
                       ]
                     : []),
                   rootTerminalEvent(ids, "interrupted"),
-                ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>),
+                ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>),
               close: Deferred.succeed(ingestionDone, undefined).pipe(
                 Effect.andThen(input.onSubscriptionClose ?? Effect.void),
               ),
@@ -299,7 +297,7 @@ function captureRootRunTermination(input: {
           startTurn: input.startTurn ?? (() => Effect.void),
           interruptTurn: input.interruptTurn ?? (() => Effect.void),
           hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread,
-        } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime,
+        } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime,
         run: {
           id: ids.runId,
           threadId: ids.threadId,
@@ -517,7 +515,7 @@ function makeRunOwnedSubagentNodeFixture(input: {
 function rootTerminalEvent(
   ids: BackgroundScenarioIds,
   status: "completed" | "interrupted" | "cancelled" | "failed",
-): ProviderAdapter.ProviderAdapterV2Event {
+): ProviderAdapter.ProviderAdapterEvent {
   const common = {
     type: "turn.terminal" as const,
     driver,

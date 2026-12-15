@@ -121,6 +121,7 @@ const repoLinks = (text: string) =>
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
 const rules: ReadonlyArray<readonly [RegExp, string]> = [
   [/T3 Code/g, "VibeBoss"],
+  [/\bT3(?=['’]s\b)/g, "VibeBoss"],
   [/\bT3(?= (?!Connect\b|Chat\b)[A-Za-z一-鿿])/g, "VibeBoss"],
 ];
 const rename = (text: string) =>
@@ -161,6 +162,9 @@ roots.forEach(walk);
 // German compounds join the product name to nouns such as "Server" with hyphens.
 apply("apps/mobile/src/i18n/translations/de.json", (text) =>
   text.replaceAll("T3-Code-", "VibeBoss-"),
+);
+apply("apps/web/src/i18n/translations/de.json", (text) =>
+  text.replace(/\bT3-(?=Tools|Feedback)/g, "VibeBoss-"),
 );
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));

@@ -1,4 +1,4 @@
-import React, { type SVGProps, useId } from "react";
+import React, { type ReactNode, type SVGProps, useId } from "react";
 import { cn } from "~/lib/utils";
 export type Icon = React.FC<SVGProps<SVGSVGElement>>;
 
@@ -607,4 +607,104 @@ export const GitHubIcon: Icon = (props) => (
   <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
     <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
   </svg>
+);
+
+/** A filled Lucide silhouette with `glyph` cut out of it and `accent` strokes drawn on top. */
+function FilledGlyphIcon({
+  shape,
+  glyph,
+  accent,
+  ...props
+}: SVGProps<SVGSVGElement> & { shape: ReactNode; glyph?: string; accent?: string }) {
+  const maskId = useId();
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
+      <mask id={maskId}>
+        <rect width="24" height="24" fill="white" />
+        {glyph ? (
+          <path
+            d={glyph}
+            fill="none"
+            stroke="black"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+      </mask>
+      {/* A filled shape reads heavier than an outline, so it draws a notch smaller. */}
+      <g
+        transform="translate(1.5 1.5) scale(0.875)"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <g mask={`url(#${maskId})`}>{shape}</g>
+        {accent ? <path d={accent} fill="none" /> : null}
+      </g>
+    </svg>
+  );
+}
+
+const DISC = <circle cx="12" cy="12" r="10" />;
+
+export const CircleCheckFilledIcon: Icon = (props) => (
+  <FilledGlyphIcon shape={DISC} glyph="m7.5 12 3 3 6-6" {...props} />
+);
+
+export const CircleAlertFilledIcon: Icon = (props) => (
+  <FilledGlyphIcon shape={DISC} glyph="M12 7v5.5M12 16.5h.01" {...props} />
+);
+
+export const CircleHelpFilledIcon: Icon = (props) => (
+  <FilledGlyphIcon
+    shape={DISC}
+    glyph="M9.1 9a3 3 0 0 1 5.82 1c0 2-2.91 3-2.91 3M12 17h.01"
+    {...props}
+  />
+);
+
+export const ShieldAlertFilledIcon: Icon = (props) => (
+  <FilledGlyphIcon
+    shape={
+      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+    }
+    glyph="M12 8v4M12 16h.01"
+    {...props}
+  />
+);
+
+export const UserAlertFilledIcon: Icon = (props) => (
+  <FilledGlyphIcon
+    shape={
+      <>
+        <circle cx="10" cy="8" r="4" />
+        <path d="M2 21a8 8 0 0 1 12-6.9V21z" />
+      </>
+    }
+    accent="M20 13v4.5M20 21h.01"
+    {...props}
+  />
+);
+
+export const UserFilledIcon: Icon = (props) => (
+  <FilledGlyphIcon
+    shape={
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 8 0 0 1 16 0z" />
+      </>
+    }
+    {...props}
+  />
+);
+
+export const AlarmClockFilledIcon: Icon = (props) => (
+  <FilledGlyphIcon
+    shape={<circle cx="12" cy="13" r="8" />}
+    glyph="M12 9.5V13l2.25 2"
+    accent="M5 3 2 6m20 0-3-3"
+    {...props}
+  />
 );

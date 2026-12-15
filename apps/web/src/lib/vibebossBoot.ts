@@ -69,21 +69,46 @@ export function showMigrationProgress(bridge: DesktopBridge) {
   if (!read) return;
   const label = document.getElementById("boot-shell-progress");
   if (!label) return;
-  let zh: boolean | undefined;
+  const zh = bootInChinese(bridge);
+  const piece = (id: string) => document.getElementById("boot-shell-progress-" + id);
+  const title = piece("title"),
+    count = piece("count"),
+    elapsedLabel = piece("elapsed");
+  const hint = piece("hint"),
+    done = piece("done"),
+    step = piece("step");
+  if (!title || !count || !elapsedLabel || !hint || !done || !step) return;
+  if (zh) {
+    title.textContent = "正在完成更新";
+    hint.textContent = "会话记录较多时，这一步可能需要一些时间。完成后会自动打开 VibeBoss。";
+  }
+  let stepKey = "",
+    stepStartedAt = 0;
   const update = async () => {
     if (!label.isConnected) return;
     try {
       const progress = await read();
+      label.hidden = !progress;
       if (progress) {
-        zh ??= bootInChinese(bridge);
-        label.textContent = zh
-          ? `正在升级数据库（${progress.current}/${progress.total}）`
-          : `Upgrading database (${progress.current} of ${progress.total})`;
-      } else {
-        label.textContent = "";
+        const key = `${progress.current}/${progress.total}`;
+        if (key !== stepKey) {
+          stepKey = key;
+          stepStartedAt = Date.now();
+        }
+        const elapsed = Date.now() - stepStartedAt;
+        const seconds = Math.floor(elapsed / 1000);
+        done.style.width = `${((progress.current - 1) / progress.total) * 100}%`;
+        step.style.width = `${(progress.current / progress.total) * 100}%`;
+        const text = zh ? `步骤 ${key}` : `Step ${progress.current} of ${progress.total}`;
+        if (count.textContent !== text) count.textContent = text;
+        elapsedLabel.textContent =
+          elapsed >= 3000
+            ? ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+            : "";
+        hint.hidden = !progress.long && elapsed < 15000;
       }
     } catch {
-      label.textContent = "";
+      label.hidden = true;
     }
     if (label.isConnected) setTimeout(update, 1000);
   };

@@ -1,5 +1,5 @@
 import { type MemoryProposal, memoryProposalExamples } from "@t3tools/contracts";
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -41,7 +41,7 @@ function snapshot(threads: HudThread[], overrides: Partial<HudSnapshotInput> = {
     dismissedDoneKeys: new Set(),
     usage: [],
     appearance: { enabled: true, doNotDisturb: false, avatar: null, avatarShape: "square" },
-    resolve: mFallback,
+    resolve: mSource,
     ...overrides,
   });
 }

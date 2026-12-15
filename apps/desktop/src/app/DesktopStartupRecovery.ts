@@ -91,11 +91,9 @@ function describeOffer(offer: StartupRecoveryOffer): { text: string; action: str
       return {
         text:
           offer.percent === null
-            ? m(
-                msg`Downloading ${{ version: offer.version }}. VibeBoss restarts when the download is done.`,
-              )
+            ? m(msg`Downloading ${{ version: offer.version }}.`)
             : m(
-                msg`Downloading ${{ version: offer.version }} (${{ percent: String(Math.floor(offer.percent / 10) * 10) }}%). VibeBoss restarts when the download is done.`,
+                msg`Downloading ${{ version: offer.version }} (${{ percent: String(Math.floor(offer.percent / 10) * 10) }}%).`,
               ),
         action: "",
       };

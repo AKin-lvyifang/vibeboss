@@ -25,13 +25,16 @@ import * as Knowledge from "../vibeboss/Knowledge.ts";
 import * as KnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
-import { makeCapturingCodexAdapter, type CapturedTurn } from "./testkit/CapturingCodexAdapter.ts";
+import {
+  makeCapturingCodexAdapter,
+  type CapturedTurn,
+} from "../../testkit/CapturingCodexAdapter.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };

@@ -8,6 +8,7 @@ const AHEAD: ReadonlySet<ThreadListStatus> = new Set([
   "approval",
   "input",
   "request",
+  "action",
 ]);
 
 /** VibeBoss: whether a sidebar row shows that memory waits for the user to confirm. */

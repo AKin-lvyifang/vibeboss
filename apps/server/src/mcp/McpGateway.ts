@@ -1,4 +1,4 @@
-// Labs: agents reach the HTTP MCP servers VibeBoss signed in to through T3's own endpoint,
+// Labs: agents reach the HTTP MCP servers VibeBoss signed in to through VibeBoss's own endpoint,
 // /mcp/up/<name>. Provider config holds only that URL and the session's VibeBoss bearer; VibeBoss adds
 // the upstream's token on the last hop (McpGatewayHttp).
 import {
@@ -47,7 +47,7 @@ export interface McpGatewayRouteInput {
   readonly providerInstanceId: ProviderInstanceId;
   readonly threadId: ThreadId;
   readonly credentialId: string;
-  /** T3's own MCP endpoint, `…/mcp`, as the session reaches it. */
+  /** VibeBoss's own MCP endpoint, `…/mcp`, as the session reaches it. */
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly tools: McpProviderSessionTools;

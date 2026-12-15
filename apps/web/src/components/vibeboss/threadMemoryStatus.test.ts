@@ -13,6 +13,7 @@ describe("showsMemoryToConfirm", () => {
       "approval",
       "input",
       "request",
+      "action",
       "working",
       "preparing",
       "waiting",

@@ -60,7 +60,7 @@ function failureMessage(cause: Cause.Cause<unknown>): string {
   ) {
     return imageGenerationErrorMessage(error.code as ImageGenerationErrorCode);
   }
-  return formatEnvironmentQueryError(cause);
+  return formatEnvironmentQueryError(cause, m);
 }
 
 type ImageGeneratorModel = { readonly id: string; readonly name: string };

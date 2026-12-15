@@ -1,4 +1,4 @@
-import { type M, mFallback, msg } from "gt-i18n";
+import { type M, mSource, msg } from "gt-i18n";
 
 const messages = {
   policy: msg("Updates are turned off on this machine."),
@@ -9,8 +9,8 @@ const messages = {
 };
 
 // Old renderers receive plain English. Menus and new renderers translate at display time.
-export const desktopUpdateReason = (key: keyof typeof messages) => mFallback(messages[key]);
-const known = new Map(Object.values(messages).map((message) => [mFallback(message), message]));
+export const desktopUpdateReason = (key: keyof typeof messages) => mSource(messages[key]);
+const known = new Map(Object.values(messages).map((message) => [mSource(message), message]));
 
 export function localizeDesktopUpdateReason(detail: string, resolve: M) {
   const message = known.get(detail);

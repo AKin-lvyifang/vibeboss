@@ -3,7 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
 
 /**
@@ -15,7 +15,7 @@ export function useKnowledgeConversation(environmentId: EnvironmentId | null) {
   const router = useRouter();
   const handleNewThread = useNewThreadHandler();
   const projects = useProjects();
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   return async (prompt: string) => {
     const project = sortScopedProjectsForSidebar(
       projects.filter(

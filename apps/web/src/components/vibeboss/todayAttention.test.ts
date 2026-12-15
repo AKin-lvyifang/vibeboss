@@ -4,7 +4,7 @@ import type {
   VibeBossTodayMeeting,
   VibeBossTodayTodo,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -223,16 +223,16 @@ describe("reason copy", () => {
   const now = new Date("2026-12-07T10:15:00");
 
   it("says each reason in a few words", () => {
-    expect(reasonShort({ kind: "overdue", days: 3 }, now, mFallback)).toBe("Overdue by 3 days");
-    expect(reasonShort({ kind: "overdue", days: 0 }, now, mFallback)).toBe("Past its deadline");
-    expect(reasonShort({ kind: "dueToday", time: "13:00" }, now, mFallback)).toBe(
+    expect(reasonShort({ kind: "overdue", days: 3 }, now, mSource)).toBe("Overdue by 3 days");
+    expect(reasonShort({ kind: "overdue", days: 0 }, now, mSource)).toBe("Past its deadline");
+    expect(reasonShort({ kind: "dueToday", time: "13:00" }, now, mSource)).toBe(
       "Due today at 13:00",
     );
     expect(
-      reasonShort({ kind: "awaitingReply", who: "齐冰洁", count: 2, since: "" }, now, mFallback),
+      reasonShort({ kind: "awaitingReply", who: "齐冰洁", count: 2, since: "" }, now, mSource),
     ).toBe("齐冰洁 asked 2 times");
     expect(
-      reasonShort({ kind: "dueThisWeek", date: "2026-12-11", quietDays: 3 }, now, mFallback),
+      reasonShort({ kind: "dueThisWeek", date: "2026-12-11", quietDays: 3 }, now, mSource),
     ).toBe("Due Fri, quiet for 3 days");
     expect(
       reasonsLine(
@@ -243,7 +243,7 @@ describe("reason copy", () => {
           ],
         },
         now,
-        mFallback,
+        mSource,
       ),
     ).toBe("Overdue by 3 days, 施雨纯 is waiting");
   });
@@ -253,21 +253,21 @@ describe("reason copy", () => {
       snoozedTag(
         { snoozedUntil: "2026-12-07T14:00:00", snoozeMode: "later", done: false },
         now,
-        mFallback,
+        mSource,
       ),
     ).toBe("Back at 14:00");
     expect(
       snoozedTag(
         { snoozedUntil: "2026-12-08T09:00:00", snoozeMode: "tomorrow", done: false },
         now,
-        mFallback,
+        mSource,
       ),
     ).toBe("Back tomorrow");
     expect(
       snoozedTag(
         { snoozedUntil: "2026-12-07T09:00:00", snoozeMode: "later", done: false },
         now,
-        mFallback,
+        mSource,
       ),
     ).toBeNull();
   });

@@ -157,6 +157,7 @@ function useInstanceCapabilities(
   instanceIds: ReadonlyArray<ProviderInstanceId>,
 ) {
   const registry = useContext(RegistryContext);
+  const m = useMessages();
   const idsKey = instanceIds.join("\n");
   // Plain values: the React Compiler keeps them, and so the combined atom, while the ids hold.
   const queries =
@@ -175,7 +176,7 @@ function useInstanceCapabilities(
     data: results.map((result) => AsyncResult.getOrElse(result, () => null)),
     errorOf: (instanceId: string) => {
       const result = results[queries.findIndex((query) => query.instanceId === instanceId)];
-      return result?._tag === "Failure" ? formatEnvironmentQueryError(result.cause) : null;
+      return result?._tag === "Failure" ? formatEnvironmentQueryError(result.cause, m) : null;
     },
     refresh: (instanceId: string) => {
       const query = queries.find((candidate) => candidate.instanceId === instanceId);
@@ -450,7 +451,7 @@ export function CapabilitiesPage() {
     toastManager.add({
       type: "error",
       title: gt`Couldn't save ${{ name }}`,
-      description: formatEnvironmentQueryError(cause),
+      description: formatEnvironmentQueryError(cause, m),
     });
 
   type ToastAction = { children: string; onClick: () => void };
@@ -659,7 +660,7 @@ export function CapabilitiesPage() {
       const config = enable ? { ...submit.config, enabled: true } : submit.config;
       const result = await writeUnified(submit.name, config);
       if (result === null || result === "held") return null;
-      if (result._tag !== "Success") return formatEnvironmentQueryError(result.cause);
+      if (result._tag !== "Success") return formatEnvironmentQueryError(result.cause, m);
       setPanel(null);
       const { name, close } = submit;
       if (mode.kind === "edit") {

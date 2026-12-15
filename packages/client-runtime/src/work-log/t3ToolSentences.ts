@@ -2080,4 +2080,38 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         )}`,
     },
   ],
+  [
+    "Write\nWriting\nWrote\nT3 feedback",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Writing VibeBoss feedback",
+            completed: "Wrote VibeBoss feedback",
+            failed: "Failed to write VibeBoss feedback",
+            declined: "Declined to write VibeBoss feedback",
+            stopped: "Stopped writing VibeBoss feedback",
+            other: "Writing VibeBoss feedback",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Search\nSearching\nSearched\nT3 tools",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching VibeBoss tools",
+            completed: "Searched VibeBoss tools",
+            failed: "Failed to search VibeBoss tools",
+            declined: "Declined to search VibeBoss tools",
+            stopped: "Stopped searching VibeBoss tools",
+            other: "Searching VibeBoss tools",
+          },
+        )}`,
+    },
+  ],
 ]);

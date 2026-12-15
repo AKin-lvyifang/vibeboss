@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -90,7 +91,7 @@ function dividerRowId(
     since,
     until: latestRun.completedAt,
     foldRunIdByEntryId: (entryId) =>
-      timelineTurnFoldRunIdsByEntryId(rowsInput).get(entryId) ?? null,
+      timelineTurnFoldRunIdsByEntryId(rowsInput, mSource).get(entryId) ?? null,
   });
   return target === null
     ? null

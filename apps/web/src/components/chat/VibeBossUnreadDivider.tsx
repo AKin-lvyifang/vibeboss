@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { LegendListRef } from "@legendapp/list/react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { useOwnerWindow } from "../../lib/ownerWindow";
@@ -77,6 +77,7 @@ export function useVibeBossUnreadDivider(input: {
   readonly listRef: RefObject<LegendListRef | null>;
   readonly viewportRef: RefObject<TimelineViewport | null>;
 }): string | null {
+  const m = useMessages();
   const { snapshot, rowsInput, rows } = input;
   const active =
     snapshot != null &&
@@ -105,7 +106,7 @@ export function useVibeBossUnreadDivider(input: {
           since: current.snapshot.since!,
           until: current.snapshot.sentAfter!,
           foldRunIdByEntryId: (entryId) =>
-            timelineTurnFoldRunIdsByEntryId(rowsInput).get(entryId) ?? null,
+            timelineTurnFoldRunIdsByEntryId(rowsInput, m).get(entryId) ?? null,
         });
   const rowId =
     target === null

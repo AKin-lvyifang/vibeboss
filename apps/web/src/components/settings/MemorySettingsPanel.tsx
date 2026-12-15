@@ -27,7 +27,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -946,7 +946,7 @@ function ProjectRow(props: {
   const navigate = useNavigate();
   const memory = useProjectMemory(props.environmentId, props.projectId);
   const tidyMemory = useAtomCommand(vibeBossEnvironment.tidyMemory);
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   const [tidying, setTidying] = useState(false);
   const data = memory.data;
   const lastTidy = data?.recent.find((entry) => entry.author === "system" && !entry.undone);
