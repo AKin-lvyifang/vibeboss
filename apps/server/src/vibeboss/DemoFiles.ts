@@ -1,8 +1,7 @@
-// oxlint-disable effecttsgo/node-builtin-import -- unique backup names next to the files being replaced.
+// oxlint-disable effecttsgo/node-builtin-import -- stable cross-platform draft filenames.
 import * as NodeCrypto from "node:crypto";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import type { Panel } from "./DemoSlots.ts";
@@ -29,9 +28,42 @@ const ignoredFolder = Effect.fn("DemoFiles.ignoredFolder")(function* (p: Panel, 
   return dir;
 });
 
+export const directoryExists = Effect.fn("DemoFiles.directoryExists")(function* (
+  p: Panel,
+  dir: string,
+) {
+  const info = yield* p.fs.lstat(dir).pipe(
+    Effect.catchIf(
+      (e) => e.reason._tag === "NotFound",
+      () => Effect.succeed(null),
+    ),
+  );
+  // Multi-repository worktrees share only the project's top-level .vibeboss directory.
+  if (info?.type === "SymbolicLink" && dir === p.path.join(p.root, ".vibeboss")) {
+    const [project] = yield* p.db<{
+      workspaceRoot: string;
+    }>`SELECT p.workspace_root AS workspaceRoot
+      FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id=t.project_id
+      WHERE t.thread_id=${p.threadId} AND p.deleted_at IS NULL`;
+    if (
+      project &&
+      (yield* p.fs.realPath(dir)) ===
+        p.path.join(yield* p.fs.realPath(project.workspaceRoot), ".vibeboss")
+    )
+      return true;
+  }
+  if (info && info.type !== "Directory") return yield* refuse("Invalid demo folder.");
+  return info !== null;
+}, Effect.mapError(fileError));
+
 export const preparePanel = Effect.fn("DemoFiles.preparePanel")(function* (p: Panel) {
+  yield* directoryExists(p, p.path.join(p.root, ".vibeboss"));
   yield* ignoredFolder(p, p.path.dirname(p.folder));
-  yield* ignoredFolder(p, p.path.join(p.root, ".vibeboss/demo-out"));
+  yield* p.fs.makeDirectory(p.folder, { recursive: true });
+  yield* directoryExists(p, p.folder);
+  const versions = p.path.join(p.folder, "versions");
+  yield* p.fs.makeDirectory(versions, { recursive: true });
+  yield* directoryExists(p, versions);
 }, Effect.mapError(fileError));
 
 // A multi-repository checkout can link its top-level .vibeboss to the parent project.
@@ -42,7 +74,8 @@ export const outputRoot = Effect.fn("DemoFiles.outputRoot")(function* (p: Panel,
   const base = yield* p.fs.realPath(local);
   if (
     !isWithinRoot(p.path, base, root) &&
-    !isWithinRoot(p.path, base, yield* p.fs.realPath(p.root))
+    !isWithinRoot(p.path, base, yield* p.fs.realPath(p.root)) &&
+    base !== (yield* p.fs.realPath(p.path.join(p.root, ".vibeboss")))
   )
     return yield* refuse("Invalid demo output path.");
   return yield* ignoredFolder(p, p.path.join(base, "demo-out"));
@@ -57,35 +90,61 @@ export const readPage = Effect.fn("DemoFiles.readPage")(function* (p: Panel, fil
   return html;
 }, Effect.mapError(fileError));
 
+export function outputFile(id: string, separator = "/") {
+  // IdAllocator uses encodeURIComponent for each part; percent escapes are literal filename characters.
+  const filename = separator === "\\" ? id.replaceAll("%", "%25").replaceAll(":", "%3A") : id;
+  const stem =
+    filename !== "." &&
+    filename !== ".." &&
+    filename.length <= 250 &&
+    /^[a-zA-Z0-9._~%!'():-]+$/.test(filename)
+      ? filename
+      : NodeCrypto.createHash("sha256").update(id).digest("hex");
+  return ".vibeboss/demo-out/" + stem + "/index.html";
+}
+
+export const draftPage = Effect.fn("DemoFiles.draftPage")(function* (
+  p: Panel,
+  cwd: string,
+  id: string,
+) {
+  const output = yield* outputRoot(p, cwd);
+  const relative = outputFile(id, p.path.sep);
+  const dir = p.path.join(output, p.path.basename(p.path.dirname(relative)));
+  if (!(yield* directoryExists(p, dir)) && !(yield* p.fs.exists(dir + ".html")))
+    yield* p.fs.makeDirectory(dir, { recursive: true });
+  return p.path.join(cwd, relative);
+}, Effect.mapError(fileError));
+
 export const stageSubmission = Effect.fn("DemoFiles.stageSubmission")(function* (
   p: Panel,
-  source: { cwd: string; file: string },
+  source: { cwd: string; draftId: string } | { legacyDirectory: string },
 ) {
   const { fs, path } = p;
-  const output = yield* outputRoot(p, source.cwd);
-  const folder = path.dirname(path.normalize(source.file));
-  if (
-    path.dirname(folder) !== path.normalize(".vibeboss/demo-out") ||
-    path.basename(source.file) !== "index.html"
-  )
-    return yield* refuse("Invalid demo output path.");
-  const dir = path.join(output, path.basename(folder));
-  if (path.dirname(dir) !== output) return yield* refuse("Invalid demo output path.");
+  const dir =
+    "legacyDirectory" in source
+      ? source.legacyDirectory
+      : path.join(
+          yield* outputRoot(p, source.cwd),
+          path.basename(path.dirname(outputFile(source.draftId, path.sep))),
+        );
   const info = yield* fs.lstat(dir).pipe(
     Effect.catchIf(
       (error) => error.reason._tag === "NotFound",
       () => Effect.succeed(null),
     ),
   );
-  const staged = yield* fs.makeTempDirectoryScoped({ directory: p.folder, prefix: ".submit-" });
+  const directory = yield* fs.makeTempDirectoryScoped({ directory: p.folder, prefix: ".submit-" });
+  const staged = path.join(directory, "files");
+  yield* fs.makeDirectory(staged);
   const entry = path.join(staged, "index.html");
-  if (info === null) {
+  if (info === null && "cwd" in source) {
     // Older members only got the single-file path. Never fall back from an invalid new draft.
     const html = yield* readPage(p, dir + ".html");
     yield* fs.writeFileString(entry, html, { flag: "wx" });
-    return { directory: staged, html };
+    return { directory, html };
   }
-  if (info.type !== "Directory") return yield* refuse("Invalid demo output directory.");
+  if (info?.type !== "Directory") return yield* refuse("Invalid demo output directory.");
   const pending = [dir];
   let total = 0;
   while (pending.length > 0) {
@@ -112,62 +171,34 @@ export const stageSubmission = Effect.fn("DemoFiles.stageSubmission")(function* 
       yield* fs.copyFile(file, target);
     }
   }
-  return { directory: staged, html: yield* readPage(p, entry) };
+  return { directory, html: yield* readPage(p, entry) };
 }, Effect.mapError(fileError));
 
-// Only the renames need to be uninterrupted. Keep backups outside the scoped staging folder
-// so even a failed rollback leaves the original files recoverable.
-const replace = Effect.fn("DemoFiles.replace")(function* (
-  p: Panel,
-  staged: string,
-  current: string,
-  history?: string,
-) {
-  const { fs, path } = p;
-  if (!(yield* fs.exists(current))) return yield* fs.rename(staged, current);
-  const backup = path.join(path.dirname(history ?? current), ".backup-" + NodeCrypto.randomUUID());
-  const previous = history ?? backup;
-  const hadHistory = history !== undefined && (yield* fs.exists(history));
-  if (hadHistory) yield* fs.rename(previous, backup);
-  const moved = yield* Effect.result(fs.rename(current, previous));
-  if (Result.isFailure(moved)) {
-    if (hadHistory) yield* fs.rename(backup, previous);
-    return yield* moved.failure;
-  }
-  const installed = yield* Effect.result(fs.rename(staged, current));
-  if (Result.isFailure(installed)) {
-    yield* fs.rename(previous, current);
-    if (hadHistory) yield* fs.rename(backup, previous);
-    return yield* installed.failure;
-  }
-  if (!history || hadHistory)
-    yield* fs
-      .remove(backup, { recursive: true, force: true })
-      .pipe(Effect.catch(() => Effect.logWarning("Could not remove the previous demo backup.")));
-}, Effect.uninterruptible);
+const ENTITIES = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
 
-export const installSubmission = Effect.fn("DemoFiles.installSubmission")(function* (
-  p: Panel,
-  staged: string,
-  slot: number,
-  status: string,
-) {
-  yield* p.fs.writeFileString(p.path.join(staged, "status.json"), status, { flag: "wx" });
-  yield* replace(p, staged, p.path.join(p.folder, String(slot)));
-}, Effect.mapError(fileError));
+const decodeEntity = (entity: string, name: string) => {
+  const code = /^#x([0-9a-f]+)$/i.exec(name)?.[1] ?? /^#(\d+)$/.exec(name)?.[1];
+  if (code === undefined) return ENTITIES.get(name) ?? entity;
+  const point = Number.parseInt(code, name[1] === "x" || name[1] === "X" ? 16 : 10);
+  return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
+};
 
-export const startRound = Effect.fn("DemoFiles.startRound")(
-  function* (p: Panel, status: string) {
-    const { fs, path } = p;
-    const history = yield* ignoredFolder(p, path.join(p.root, ".vibeboss/demo-history"));
-    const staged = yield* fs.makeTempDirectoryScoped({
-      directory: path.dirname(p.folder),
-      prefix: ".round-",
-    });
-    yield* fs.makeDirectory(path.join(staged, "1"));
-    yield* fs.writeFileString(path.join(staged, "1/status.json"), status, { flag: "wx" });
-    yield* replace(p, staged, p.folder, path.join(history, path.basename(p.folder)));
-  },
-  Effect.scoped,
-  Effect.mapError(fileError),
-);
+export function pageTitle(html: string): string | null {
+  // The page's own title sits in its head; inline SVG icons in the body carry titles too.
+  const head = html.replace(/<!--[\s\S]*?-->/g, "").split(/<body[\s>]/i)[0] ?? "";
+  const raw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1];
+  if (raw === undefined) return null;
+  const title = raw
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, decodeEntity)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return title === "" ? null : title;
+}

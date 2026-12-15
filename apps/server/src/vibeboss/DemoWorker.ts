@@ -1,4 +1,4 @@
-import { isDemoReady, type NodeId } from "@t3tools/contracts";
+import type { NodeId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -21,48 +21,9 @@ export const settle = Effect.fn("DemoWorker.settle")(function* (
     b.agent,
     yield* FileSystem.FileSystem,
     yield* Path.Path,
+    db,
   );
-  yield* Slots.locked(
-    panel.folder,
-    Effect.gen(function* () {
-      if (!b.slot && status === "absent") {
-        yield* db`DELETE FROM vibeboss_demo_reservations WHERE task_id=${b.task_id}`;
-        return;
-      }
-      const current = yield* Slots.readStatus(panel, b.slot);
-      if (current?.taskId !== b.task_id || current.roundId !== b.round_id) {
-        yield* db`UPDATE vibeboss_demo_reservations SET state='superseded' WHERE task_id=${b.task_id}`;
-        return;
-      }
-      if (status === "absent") {
-        yield* Slots.releaseSlot(panel, b.slot, current);
-        yield* db`DELETE FROM vibeboss_demo_reservations WHERE task_id=${b.task_id}`;
-        return;
-      }
-      if (!["completed", "failed", "interrupted", "cancelled"].includes(status)) return;
-      let submitted = isDemoReady(current);
-      let keepDraft = false;
-      if (!submitted && status === "completed" && cwd) {
-        submitted =
-          (yield* Effect.result(
-            Slots.submit(panel, b.slot, { cwd, file: Slots.outputFile(b.task_id, panel.path.sep) }),
-          ))._tag === "Success";
-        // Record a failed handoff in the task table without rewriting an existing draft's status.
-        if (!submitted) keepDraft = yield* panel.fs.exists(Slots.pageFile(panel, b.slot));
-      }
-      if (!submitted && !keepDraft)
-        yield* Slots.writeStatus(panel, b.slot, {
-          ...current,
-          progress: 0,
-          waiting: false,
-          failed: true,
-        });
-      // Only a completed task whose first handoff failed can retry an empty slot.
-      const retryable = status === "completed" && cwd && !keepDraft;
-      const state = submitted ? "submitted" : retryable ? "submit_failed" : "failed";
-      yield* db`UPDATE vibeboss_demo_reservations SET state=${state} WHERE task_id=${b.task_id}`;
-    }),
-  );
+  yield* Slots.settle(panel, b, status, cwd);
 });
 export const start = Effect.fn("DemoWorker.start")(function* () {
   const db = yield* SqlClient.SqlClient,

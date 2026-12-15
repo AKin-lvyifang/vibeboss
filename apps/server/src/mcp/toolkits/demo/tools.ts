@@ -26,18 +26,28 @@ const shared = {
   ],
 };
 
-const Slot = Schema.Number.annotate({ description: "The reserved or opened slot number." });
+const Slot = Schema.NullOr(Schema.Number);
+const draftRef = {
+  draftId: Schema.optionalKey(Schema.String),
+  slot: Schema.optionalKey(Slot),
+};
+const draftReceipt = {
+  slot: Slot,
+  draftId: Schema.String,
+  page: Schema.String,
+  message: Schema.optionalKey(Schema.String),
+};
 
 const DemoOpenTool = Tool.make("demo_open", {
   ...shared,
   description:
-    "Open a Demo slot unless you have one reserved. Write index.html at `page` with a short <title>. Prefer one HTML file. Use relative URLs for assets and extra pages in that folder or its subfolders. Parents use `newRound: true` per request (3 slots, previous round archived). Set `agent` only to reserve for another provider by instance ID, driver or display name. Set `waiting: true` to wait for other demos.",
+    "Open an editable Demo draft unless already assigned one. Write index.html at page with a short <title> and relative assets under its folder. Only parents use newRound:true to clear the three displays for a NEW design request. Omit it for revisions and additions. Use agent to reserve progress for a provider and waiting to wait for other demos. A null slot still accepts submissions.",
   parameters: Schema.Struct({
     agent: Schema.optionalKey(Schema.String),
     waiting: Schema.optionalKey(Schema.Boolean),
     newRound: Schema.optionalKey(Schema.Boolean),
   }),
-  success: Schema.Struct({ slot: Schema.Number, page: Schema.String }),
+  success: Schema.Struct(draftReceipt),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
@@ -46,9 +56,9 @@ const DemoOpenTool = Tool.make("demo_open", {
 const DemoProgressTool = Tool.make("demo_progress", {
   ...shared,
   description:
-    "Report progress (0-99) at each real step. After submitting a reserved slot, you cannot lower progress. Edit the files and call demo_submit again.",
-  parameters: Schema.Struct({ slot: Slot, progress: Schema.Number }),
-  success: Schema.Struct({ slot: Schema.Number, progress: Schema.Number }),
+    "Report real progress (0-99) with draftId or your assigned slot. A null slot means progress is hidden.",
+  parameters: Schema.Struct({ ...draftRef, progress: Schema.Number }),
+  success: Schema.Struct({ slot: Slot, progress: Schema.Number }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
@@ -57,9 +67,14 @@ const DemoProgressTool = Tool.make("demo_progress", {
 const DemoSubmitTool = Tool.make("demo_submit", {
   ...shared,
   description:
-    "Submit a demo and keep its author. With a reserved slot, you submit the whole folder and cannot lower progress afterward. After edits, call demo_submit again. Task completion will not resubmit.",
-  parameters: Schema.Struct({ slot: Slot }),
-  success: Schema.Struct({ slot: Schema.Number, page: Schema.String }),
+    "Save the draft folder as a new version. Use draftId or your assigned slot. Parents can submit a member draft by draftId. A null slot means saved in the version library only. The returned page is read-only. Edit draftPage and resubmit for revisions. To revise an older version, copy its files into a draft first.",
+  parameters: Schema.Struct(draftRef),
+  success: Schema.Struct({
+    ...draftReceipt,
+    draftPage: Schema.NullOr(Schema.String),
+    versionId: Schema.String,
+    seq: Schema.Int,
+  }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)

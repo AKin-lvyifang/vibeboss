@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import { outputFile } from "./DemoFiles.ts";
 import * as Slots from "./DemoSlots.ts";
 import { settle } from "./DemoWorker.ts";
 import { demoInstructions } from "./TastePrompts.ts";
@@ -39,21 +40,17 @@ export const make = Effect.gen(function* () {
       Slots.agentName(provider, input.instanceId),
       fs,
       path,
+      db,
     );
     const slot = yield* Slots.reserve(
-      db,
       panel,
       derive.delegatedTaskNode(input),
       derive.delegatedTaskThread(input),
-      input.parentId,
       [input.instanceId, provider?.driver ?? "", provider?.displayName ?? ""],
     ).pipe(Effect.mapError(() => failed("Could not reserve a demo slot.")));
+    const page = outputFile(slot.task_id, path.sep);
     return {
-      instructions:
-        "\n\n" +
-        (slot.slot
-          ? demoInstructions(slot.slot, Slots.outputFile(slot.task_id, path.sep))
-          : "No Demo slot was reserved: this round is full. Tell the parent when handing back."),
+      instructions: "\n\n" + demoInstructions(slot.slot || null, page),
       onFailure: <E>(hasReceipt: Effect.Effect<boolean, E>) =>
         hasReceipt.pipe(
           Effect.flatMap((committed) =>
@@ -68,6 +65,7 @@ export const make = Effect.gen(function* () {
         ),
       receipt: <T>(receipt: T) => ({
         ...receipt,
+        demoDraft: { draftId: slot.task_id, page, slot: slot.slot || null },
         demo: slot.slot ? ("reserved" as const) : ("full" as const),
       }),
     };
