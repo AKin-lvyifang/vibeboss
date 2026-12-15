@@ -28,6 +28,12 @@ describe("markdownSelectionLineRange", () => {
     ).toEqual({ startLine: 3, endLine: 5 });
   });
 
+  it("keeps angle brackets the reader selected instead of treating them as HTML tags", () => {
+    expect(
+      markdownSelectionLineRange("Read &lt;warning&gt; now\n\nRead now", "Read <warning> now"),
+    ).toEqual({ startLine: 1, endLine: 1 });
+  });
+
   it("covers every source line of a wrapped paragraph and part of one line", () => {
     expect(markdownSelectionLineRange(DRAFT, "结尾段落第一行 接着第二行。")).toEqual({
       startLine: 8,

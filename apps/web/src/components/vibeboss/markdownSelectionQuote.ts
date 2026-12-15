@@ -12,21 +12,36 @@ function normalizeMarkdownSelectionText(text: string): string {
     .join("\n");
 }
 
-/** A Markdown source line or rendered line reduced to the text a reader sees, without spaces. */
-function comparableText(line: string): string {
-  return line
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .replace(/^\s{0,3}(?:#{1,6}\s|>\s?|[-*+]\s(?:\[[ xX]\]\s)?|\d+[.)]\s)+/, "")
-    .replace(/[*_`~|\\]/g, "")
-    .replace(/\s+/g, "");
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+/** Rendered text is already what the reader sees: only drop spaces and emphasis-like characters. */
+function comparableRenderedText(line: string): string {
+  return line.replace(/[*_`~|\\]/g, "").replace(/\s+/g, "");
+}
+
+/** A Markdown source line reduced to the text a reader sees, without spaces. */
+function comparableSourceText(line: string): string {
+  return comparableRenderedText(
+    line
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/<[^>]+>/g, "")
+      .replace(/^\s{0,3}(?:#{1,6}\s|>\s?|[-*+]\s(?:\[[ xX]\]\s)?|\d+[.)]\s)+/, "")
+      .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, name: string) => HTML_ENTITIES[name] ?? ""),
+  );
 }
 
 function sourceText(line: string): string {
   // Code fence info strings and table delimiters are invisible in the rendered document.
   if (/^\s*(?:`{3,}|~{3,})/.test(line)) return "";
   if (line.includes("|") && /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(line)) return "";
-  return comparableText(line);
+  return comparableSourceText(line);
 }
 
 /** 1-based source lines a rendered selection came from, or null when it cannot be placed. */
@@ -36,7 +51,7 @@ export function markdownSelectionLineRange(
 ): { startLine: number; endLine: number } | null {
   const rendered = normalizeMarkdownSelectionText(selectedText)
     .split("\n")
-    .map(comparableText)
+    .map(comparableRenderedText)
     .join("");
   if (!rendered) return null;
   // Match the entire selection, including partial lines on either side of a soft break.
