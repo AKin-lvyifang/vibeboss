@@ -48,7 +48,7 @@ ${themeRouting ? THEME_ROUTING : ""}${sidebarRowRouting(themeRouting)}- VibeBoss
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.
-- Use the Demo panel for demos, prototypes and design options. Parents call \`demo_open(newRound:true)\` per request (3 slots). Local \`delegate_task(role:"design")\` reserves one. Write the assigned \`page\`, \`demo_progress\` at real steps, \`demo_submit\`. Rework in place.`,
+- Use the Demo panel for demos, prototypes and design options. Parents call \`demo_open(newRound:true)\` to clear the three displays only for a new design request. Omit newRound for revisions and additions. Local \`delegate_task(role:"design")\` assigns a draft even when full. Write the draft page, report real steps with \`demo_progress\`, and \`demo_submit\` each version. Edit drafts only. Copy an older version into a draft before revising.`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
