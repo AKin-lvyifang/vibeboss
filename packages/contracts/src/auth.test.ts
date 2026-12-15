@@ -10,6 +10,7 @@ import {
   authScopeResponse,
   AuthSessionState,
   sessionGrantsScope,
+  sessionHasLegacyPermissions,
 } from "./auth.ts";
 import { EnvironmentAuthInvalidError } from "./environmentHttp.ts";
 
@@ -48,6 +49,25 @@ describe("authorization grants", () => {
       expect(response.requiredPermission).toBe(scope);
     },
   );
+
+  it("distinguishes a new read-only grant from the retired standard grant", () => {
+    const fresh = { authenticated: true, ...authScopeResponse(["orchestration:read"]) };
+    expect(sessionHasLegacyPermissions(fresh)).toBe(false);
+    expect(sessionGrantsScope(fresh, "filesystem:read")).toBe(false);
+    expect(sessionGrantsScope(fresh, "orchestration:operate")).toBe(false);
+    expect(
+      sessionHasLegacyPermissions({
+        authenticated: true,
+        ...authScopeResponse([
+          "orchestration:read",
+          "orchestration:operate",
+          "terminal:operate",
+          "review:write",
+          "relay:read",
+        ]),
+      }),
+    ).toBe(true);
+  });
 
   it("keeps old clients able to decode grants with new permissions", () => {
     const response = authScopeResponse(AuthStandardClientScopes);

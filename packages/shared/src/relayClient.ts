@@ -740,7 +740,6 @@ export const tunnelCommand = (
   token: string,
   env: Readonly<Record<string, string | undefined>>,
   http2: boolean,
-  output: "pipe" | "ignore",
 ) =>
   ChildProcess.make(
     executablePath,
@@ -768,7 +767,7 @@ export const tunnelCommand = (
         TUNNEL_TOKEN: token,
       },
       shell: false,
-      stderr: output,
-      stdout: output,
+      stderr: "pipe",
+      stdout: "pipe",
     },
   );

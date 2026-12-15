@@ -53,19 +53,20 @@ export function useMobileAccess(visible: boolean) {
   const send = async (command: VibeBossMobileAccessCommand) => {
     if (!execute || busy) return false;
     setBusy(true);
+    let result: VibeBossMobileAccessState;
     try {
-      const result = await execute(command);
-      setState(result);
-      setFailed(false);
-      return (
-        result.phase !== "invalid" && result.phase !== "storage-error" && result.phase !== "blocked"
-      );
+      result = await execute(command);
     } catch {
+      setBusy(false);
       setFailed(true);
       return false;
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
+    setState(result);
+    setFailed(false);
+    return (
+      result.phase !== "invalid" && result.phase !== "storage-error" && result.phase !== "blocked"
+    );
   };
   const endpoint =
     execute && !failed && !busy && state?.phase === "online"

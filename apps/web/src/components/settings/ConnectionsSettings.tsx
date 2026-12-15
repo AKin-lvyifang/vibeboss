@@ -1,7 +1,7 @@
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { useMobileAccess, VibeBossMobileAccess } from "./VibeBossMobileAccess";
+import { useVibeBossMobilePairing } from "./VibeBossMobilePairing";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
@@ -149,7 +149,6 @@ import {
   AdvertisedEndpointListRow,
   AuthorizedClientsHeaderAction,
   NetworkAccessDescription,
-  PairingClientsList,
 } from "./AuthorizedClientsSettings";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import {
@@ -454,8 +453,6 @@ function ConnectionsSettingsContent({
   const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
-  const mobile = useMobileAccess(showsAccess && canManageLocalBackend);
-  const [mobilePairingId, setMobilePairingId] = useState<string | null>(null);
   const authAccessChanges = useEnvironmentQuery(
     showsAccess && canReadAccess && accessEnvironmentId !== null
       ? authEnvironment.accessChanges({
@@ -865,12 +862,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
     ? desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint))
     : [];
-  const otherEndpoints = tailscaleHttpsEndpoint
+  const visibleDesktopAdvertisedEndpoints = tailscaleHttpsEndpoint
     ? [...visibleDesktopNetworkAdvertisedEndpoints, tailscaleHttpsEndpoint]
     : visibleDesktopNetworkAdvertisedEndpoints;
-  const visibleDesktopAdvertisedEndpoints = mobile.endpoint
-    ? [mobile.endpoint, ...otherEndpoints]
-    : otherEndpoints;
   const defaultDesktopNetworkAdvertisedEndpoint = selectPairingEndpoint(
     visibleDesktopNetworkAdvertisedEndpoints,
     defaultAdvertisedEndpointKey,
@@ -1189,37 +1183,29 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       managed={tailscaleEnabled ? undefined : remoteClientsDenial}
     />
   );
-  const newestPairingLink = visibleDesktopPairingLinks.find(
-    (pairingLink) => pairingLink.id === newestPairingLinkId,
-  );
-  const renderPairingClientsList = (
-    pairingLinks: typeof visibleDesktopPairingLinks,
-    clientSessions: typeof desktopClientSessions,
-    mobileOnly = false,
-  ) => (
-    <PairingClientsList
-      servedByEnvironment={!mobileOnly && isPrimaryAccess}
-      endpointUrl={mobileOnly ? null : desktopServerExposureState?.endpointUrl}
-      endpoints={
-        mobileOnly && mobile.endpoint ? [mobile.endpoint] : visibleDesktopAdvertisedEndpoints
-      }
-      defaultEndpointKey={
-        mobile.endpoint
-          ? endpointDefaultPreferenceKey(mobile.endpoint)
-          : defaultDesktopAdvertisedEndpointKey
-      }
-      isLoading={isLoadingDesktopAccessManagement}
-      pairingLinks={pairingLinks}
-      createdPairingCredentials={createdPairingCredentials}
-      sharedPairingLinkId={newestPairingLinkId}
-      clientSessions={clientSessions}
-      revokingPairingLinkId={revokingDesktopPairingLinkId}
-      revokingClientSessionId={revokingDesktopClientSessionId}
-      onRevokePairingLink={handleRevokeDesktopPairingLink}
-      onRevokeClientSession={requestRevokeClientSession}
-      canRevoke={canWriteAccess}
-    />
-  );
+  const { mobileSection, authorizedClients, latestLink } = useVibeBossMobilePairing({
+    visible: showsAccess && canManageLocalBackend,
+    environmentId: accessEnvironmentId,
+    canRead: canReadAccess,
+    delegatableScopes: currentSessionScopes ?? [],
+    onPairingLinkCreated: handlePairingLinkCreated,
+    list: {
+      servedByEnvironment: isPrimaryAccess,
+      endpointUrl: desktopServerExposureState?.endpointUrl,
+      endpoints: visibleDesktopAdvertisedEndpoints,
+      defaultEndpointKey: defaultDesktopAdvertisedEndpointKey,
+      isLoading: isLoadingDesktopAccessManagement,
+      pairingLinks: visibleDesktopPairingLinks,
+      createdPairingCredentials,
+      sharedPairingLinkId: newestPairingLinkId,
+      clientSessions: desktopClientSessions,
+      revokingPairingLinkId: revokingDesktopPairingLinkId,
+      revokingClientSessionId: revokingDesktopClientSessionId,
+      onRevokePairingLink: handleRevokeDesktopPairingLink,
+      onRevokeClientSession: requestRevokeClientSession,
+      canRevoke: canWriteAccess,
+    },
+  });
   const renderAuthorizedClients = () => (
     <>
       {desktopAccessManagementError ? (
@@ -1227,7 +1213,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           <p className="text-xs text-destructive">{desktopAccessManagementError}</p>
         </div>
       ) : null}
-      {renderPairingClientsList(visibleDesktopPairingLinks, desktopClientSessions)}
+      {authorizedClients}
     </>
   );
   const renderNetworkAccessRow = () => (
@@ -1325,43 +1311,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     (accessPolicy !== undefined && isManagedSettingPath(accessPolicy, "enablePreviewTunnel")
       ? gt`Managed by ${{ organization: accessPolicy.organization }}.`
       : undefined);
-  const mobileClients = desktopClientSessions.filter(
-    ({ client }) => client.deviceType === "mobile" || client.deviceType === "tablet",
-  );
-  const mobileLinks = mobile.endpoint
-    ? visibleDesktopPairingLinks.filter((link) => link.id === mobilePairingId)
-    : [];
   const primarySettings = (
     <>
       {accessEnvironmentPicker}
       {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
-          {mobile.available ? (
-            <VibeBossMobileAccess
-              access={mobile}
-              pairing={
-                canWriteAccess && canReadAccess ? (
-                  <AuthorizedClientsHeaderAction
-                    mobileOnly
-                    environmentId={accessEnvironmentId}
-                    delegatableScopes={currentSessionScopes ?? []}
-                    onPairingLinkCreated={(created) => {
-                      setMobilePairingId(created.id);
-                      handlePairingLinkCreated(created);
-                    }}
-                    clientSessions={null}
-                    isRevokingOtherClients={false}
-                    onRevokeOtherClients={requestRevokeOtherClients}
-                  />
-                ) : null
-              }
-            >
-              {canReadAccess && (mobileLinks.length > 0 || mobileClients.length > 0)
-                ? renderPairingClientsList(mobileLinks, mobileClients, true)
-                : null}
-            </VibeBossMobileAccess>
-          ) : null}
+          {mobileSection}
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
@@ -1537,11 +1493,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             <FoldedSettingsSection
               id="authorized-clients"
               title={gt`Authorized clients`}
-              collapsedContent={
-                canReadAccess && newestPairingLink && newestPairingLink.id !== mobilePairingId
-                  ? renderPairingClientsList([newestPairingLink], [])
-                  : undefined
-              }
+              collapsedContent={canReadAccess ? latestLink : undefined}
               summary={summarizeAuthorizedClients(
                 desktopClientSessions,
                 visibleDesktopPairingLinks,

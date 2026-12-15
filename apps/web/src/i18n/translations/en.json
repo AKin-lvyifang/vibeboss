@@ -2966,32 +2966,8 @@
   "5ccb5d6ac62fb4c4": "Could not create relay request DPoP proof.",
   "3d04fa76db44a4c8": ["This connection requires ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " is not connected."],
-  "0521142bfed308ba": [
-    "Remote environment endpoint ",
-    ["url"],
-    " returned undeclared status ",
-    ["status"],
-    "."
-  ],
-  "9457c6afcbccb4fb": [
-    "Remote environment endpoint ",
-    ["url"],
-    " timed out after ",
-    ["timeoutMs"],
-    "ms."
-  ],
-  "62111f83eab9de94": [
-    "Remote environment endpoint returned an invalid response from ",
-    ["url"],
-    "."
-  ],
-  "35348754fe18ee78": [
-    "Failed to fetch remote environment endpoint ",
-    ["url"],
-    " (",
-    ["cause"],
-    ")."
-  ],
+  "c2545e738ac1f4ee": "Could not connect to the computer. Check the network and make sure VibeBoss is running on the computer.",
+  "ab853f412f372d47": "The computer returned an unexpected response. Check the address and make sure VibeBoss is running.",
   "699cbc0e36dd2d82": [["host"], " could not establish a WebSocket connection."],
   "b98f498706dbc6e7": [["host"], " stopped responding for ", ["seconds"], "s."],
   "6fe3385a8943d5ae": [["host"], " disconnected."],

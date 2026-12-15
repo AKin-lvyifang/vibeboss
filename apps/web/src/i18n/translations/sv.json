@@ -3015,22 +3015,8 @@
   "5ccb5d6ac62fb4c4": "Kunde inte skapa DPoP-bevis för relä-begäran.",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " är inte ansluten."],
-  "0521142bfed308ba": [
-    "Fjärrmiljöns slutpunkt ",
-    ["url"],
-    " returnerade odeklarerad status ",
-    ["status"],
-    "."
-  ],
-  "9457c6afcbccb4fb": [
-    "Fjärrmiljöns slutpunkt ",
-    ["url"],
-    " nådde tidsgränsen efter ",
-    ["timeoutMs"],
-    " ms."
-  ],
-  "62111f83eab9de94": ["Fjärrmiljöns slutpunkt returnerade ett ogiltigt svar från ", ["url"], "."],
-  "35348754fe18ee78": ["Kunde inte hämta fjärrmiljöns slutpunkt ", ["url"], " (", ["cause"], ")."],
+  "c2545e738ac1f4ee": "Det gick inte att ansluta till datorn. Kontrollera nätverket och att VibeBoss körs på datorn.",
+  "ab853f412f372d47": "Datorn skickade ett oväntat svar. Kontrollera adressen och att VibeBoss körs.",
   "699cbc0e36dd2d82": [["host"], " kunde inte upprätta en WebSocket-anslutning."],
   "b98f498706dbc6e7": [["host"], " slutade svara i ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " kopplades från."],

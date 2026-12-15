@@ -7540,32 +7540,8 @@
   "37ffd185e5561e0e": "Could not load Remote Access data.",
   "3d04fa76db44a4c8": ["Esta conexão exige ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " não está conectado."],
-  "0521142bfed308ba": [
-    "O endpoint do ambiente remoto ",
-    ["url"],
-    " retornou o status não declarado ",
-    ["status"],
-    "."
-  ],
-  "9457c6afcbccb4fb": [
-    "O endpoint do ambiente remoto ",
-    ["url"],
-    " atingiu o tempo limite após ",
-    ["timeoutMs"],
-    " ms."
-  ],
-  "62111f83eab9de94": [
-    "O endpoint do ambiente remoto retornou uma resposta inválida de ",
-    ["url"],
-    "."
-  ],
-  "35348754fe18ee78": [
-    "Falha ao buscar o endpoint do ambiente remoto ",
-    ["url"],
-    " (",
-    ["cause"],
-    ")."
-  ],
+  "c2545e738ac1f4ee": "Não foi possível conectar ao computador. Verifique a rede e confirme que o VibeBoss está em execução no computador.",
+  "ab853f412f372d47": "O computador retornou uma resposta inesperada. Verifique o endereço e confirme que o VibeBoss está em execução.",
   "699cbc0e36dd2d82": [["host"], " não conseguiu estabelecer uma conexão WebSocket."],
   "b98f498706dbc6e7": [["host"], " parou de responder por ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " desconectou."],

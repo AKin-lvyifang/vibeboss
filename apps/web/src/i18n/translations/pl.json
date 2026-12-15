@@ -3678,32 +3678,8 @@
   "5ccb5d6ac62fb4c4": "Nie udało się utworzyć dowodu DPoP żądania relay.",
   "3d04fa76db44a4c8": ["To połączenie wymaga ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " nie jest połączony."],
-  "0521142bfed308ba": [
-    "Zdalny punkt końcowy środowiska ",
-    ["url"],
-    " zwrócił niezadeklarowany status ",
-    ["status"],
-    "."
-  ],
-  "9457c6afcbccb4fb": [
-    "Zdalny punkt końcowy środowiska ",
-    ["url"],
-    " przekroczył limit czasu po ",
-    ["timeoutMs"],
-    " ms."
-  ],
-  "62111f83eab9de94": [
-    "Zdalny punkt końcowy środowiska zwrócił nieprawidłową odpowiedź z ",
-    ["url"],
-    "."
-  ],
-  "35348754fe18ee78": [
-    "Nie udało się pobrać zdalnego punktu końcowego środowiska ",
-    ["url"],
-    " (",
-    ["cause"],
-    ")."
-  ],
+  "c2545e738ac1f4ee": "Nie udało się połączyć z komputerem. Sprawdź sieć i upewnij się, że na komputerze działa VibeBoss.",
+  "ab853f412f372d47": "Komputer zwrócił nieoczekiwaną odpowiedź. Sprawdź adres i upewnij się, że działa VibeBoss.",
   "699cbc0e36dd2d82": [["host"], " nie mógł nawiązać połączenia WebSocket."],
   "b98f498706dbc6e7": [["host"], " nie odpowiadał przez ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " rozłączył się."],

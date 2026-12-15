@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { CLOUDFLARED_VERSION } from "@t3tools/shared/relayClient";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -47,7 +48,7 @@ it.effect("requires the public descriptor to identify this computer", () =>
 );
 
 it.effect(
-  "keeps the token out of settings, argv and replies, and stops forwarding before a port change",
+  "protects the token and port while supervising restarts, transport fallback and shutdown",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -70,20 +71,27 @@ it.effect(
         resourcesPath: "/missing",
         runningUnderArm64Translation: false,
       }).pipe(Layer.provide(config));
-      const started = yield* Queue.unbounded<ChildProcess.StandardCommand>();
+      const started = yield* Queue.unbounded<{
+        command: ChildProcess.StandardCommand;
+        exit: Deferred.Deferred<ChildProcessSpawner.ExitCode>;
+        output: Queue.Queue<Uint8Array>;
+      }>();
+      let nextPid = 123;
       let stopped = 0;
       const spawner = ChildProcessSpawner.make((command) =>
         Effect.gen(function* () {
           if (!ChildProcess.isStandardCommand(command))
             return yield* Effect.die("unexpected pipeline");
           const version = command.args[0] === "version";
+          const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+          const output = yield* Queue.unbounded<Uint8Array>();
           if (!version) {
             yield* Effect.addFinalizer(() =>
               Effect.sync(() => {
                 stopped++;
               }),
             );
-            yield* Queue.offer(started, command);
+            yield* Queue.offer(started, { command, exit, output });
           }
           const exitCode = ChildProcessSpawner.ExitCode(0);
           const stdout = Stream.make(
@@ -92,8 +100,8 @@ it.effect(
             ),
           );
           return ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(123),
-            exitCode: version ? Effect.succeed(exitCode) : Effect.never,
+            pid: ChildProcessSpawner.ProcessId(nextPid++),
+            exitCode: version ? Effect.succeed(exitCode) : Deferred.await(exit),
             exitStatus: version ? Effect.succeed({ _tag: "Exited", code: exitCode }) : Effect.never,
             isRunning: Effect.succeed(!version),
             kill: () => Effect.void,
@@ -101,7 +109,7 @@ it.effect(
             stdin: Sink.drain,
             stdout,
             stderr: Stream.empty,
-            all: stdout,
+            all: version ? stdout : Stream.fromQueue(output),
             getInputFd: () => Sink.drain,
             getOutputFd: () => Stream.empty,
           });
@@ -148,7 +156,7 @@ it.effect(
         });
         assert.equal(enabled.domain, "phone.example.org");
         assert.notInclude(JSON.stringify(enabled), token);
-        const command = yield* Queue.take(started);
+        const { command } = yield* Queue.take(started);
         assert.equal(command.options.env?.TUNNEL_TOKEN, token);
         assert.notInclude(command.args.join(" "), token);
         assert.equal(command.args.at(-1), "run");
@@ -161,9 +169,24 @@ it.effect(
         yield* access.backendChanged(new URL("http://127.0.0.1:3774"));
         assert.equal((yield* access.execute({ action: "status" })).phase, "port-changed");
         yield* access.backendChanged(local);
-        assert.equal((yield* Queue.take(started)).options.env?.TUNNEL_TOKEN, token);
+        const restored = yield* Queue.take(started);
+        assert.equal(restored.command.options.env?.TUNNEL_TOKEN, token);
+        yield* Deferred.succeed(restored.exit, ChildProcessSpawner.ExitCode(1));
+        const restarted = yield* Queue.take(started);
+        assert.notInclude(restarted.command.args, "--protocol");
+        yield* Queue.offer(
+          restarted.output,
+          new TextEncoder().encode(
+            'ERR Failed to dial a quic connection error="timeout: no recent network activity" connIndex=1\n'.repeat(
+              30,
+            ),
+          ),
+        );
+        const fallback = yield* Queue.take(started);
+        assert.deepEqual(fallback.command.args.slice(-3), ["--protocol", "http2", "run"]);
+        assert.equal(fallback.command.options.env?.TUNNEL_TOKEN, token);
         assert.equal((yield* access.execute({ action: "disable" })).phase, "off");
-        assert.equal(stopped, 2);
+        assert.equal(stopped, 4);
         yield* access.backendChanged(local);
         assert.isFalse((yield* access.execute({ action: "status" })).enabled);
         yield* access.execute({ action: "forget" });

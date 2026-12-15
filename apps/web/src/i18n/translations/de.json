@@ -3049,32 +3049,8 @@
   "5ccb5d6ac62fb4c4": "Der DPoP-Nachweis für die Relay-Anfrage konnte nicht erstellt werden.",
   "3d04fa76db44a4c8": ["Diese Verbindung erfordert ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " ist nicht verbunden."],
-  "0521142bfed308ba": [
-    "Der Endpunkt der Remote-Umgebung ",
-    ["url"],
-    " hat den nicht deklarierten Status ",
-    ["status"],
-    " zurückgegeben."
-  ],
-  "9457c6afcbccb4fb": [
-    "Zeitüberschreitung beim Endpunkt der Remote-Umgebung ",
-    ["url"],
-    " nach ",
-    ["timeoutMs"],
-    " ms."
-  ],
-  "62111f83eab9de94": [
-    "Der Endpunkt der Remote-Umgebung hat eine ungültige Antwort von ",
-    ["url"],
-    " zurückgegeben."
-  ],
-  "35348754fe18ee78": [
-    "Der Endpunkt der Remote-Umgebung ",
-    ["url"],
-    " konnte nicht abgerufen werden (",
-    ["cause"],
-    ")."
-  ],
+  "c2545e738ac1f4ee": "Keine Verbindung zum Computer möglich. Prüfe das Netzwerk und stelle sicher, dass VibeBoss auf dem Computer läuft.",
+  "ab853f412f372d47": "Der Computer hat unerwartet geantwortet. Prüfe die Adresse und stelle sicher, dass VibeBoss läuft.",
   "699cbc0e36dd2d82": [["host"], " konnte keine WebSocket-Verbindung herstellen."],
   "b98f498706dbc6e7": [["host"], " hat ", ["seconds"], " s lang nicht geantwortet."],
   "6fe3385a8943d5ae": [["host"], " wurde getrennt."],

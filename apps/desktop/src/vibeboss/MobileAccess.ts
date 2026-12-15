@@ -5,18 +5,21 @@ import {
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as RelayClient from "@t3tools/shared/relayClient";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as CloudflaredRuntime from "@t3tools/shared/VibeBossCloudflaredRuntime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -93,7 +96,6 @@ const make = Effect.gen(function* () {
   const binaries = yield* RelayClient.makeCloudflaredRelayClient({ baseDir }).pipe(
     Effect.provideService(HttpClient.HttpClient, client.pipe(HttpClient.followRedirects(5))),
   );
-  const env = yield* HostProcess.Environment;
   const filePath = path.join(stateDir, "vibeboss-mobile-access.json");
   const handle = yield* FiberHandle.make<void>();
   const lock = (yield* Semaphore.make(1)).withPermits(1);
@@ -134,26 +136,42 @@ const make = Effect.gen(function* () {
           : yield* binaries.install.pipe(Effect.orElseSucceed(() => null));
       if (!executable) return yield* set("install-error");
       yield* set("starting");
-      const child = yield* spawner
-        .spawn(RelayClient.tunnelCommand(executable.executablePath, token, env, false, "ignore"))
-        .pipe(Effect.orElseSucceed(() => null));
-      if (!child) return yield* set("process-error");
-      const check = probeMobileEndpoint(config.localUrl, config.domain).pipe(
+      const running = yield* SubscriptionRef.make(false);
+      const runtime = yield* CloudflaredRuntime.make({
+        onProcessChange: (active) => SubscriptionRef.set(running, active),
+      }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(HttpClient.HttpClient, client),
-        Effect.tap(set),
+        Effect.provideService(RelayClient.RelayClient, binaries),
       );
-      const monitor = Effect.gen(function* () {
+      const started = yield* runtime.applyConfig({
+        providerKind: "cloudflare_tunnel",
+        connectorToken: token,
+      });
+      if (started.status !== "running") return yield* set("process-error");
+
+      // A running connector may still be waiting for DNS or pointing at a different computer.
+      const probe = Effect.gen(function* () {
+        yield* set("starting");
         while (true) {
-          const result = yield* check;
-          if (result === "wrong-server") return;
+          const result = yield* probeMobileEndpoint(config.localUrl, config.domain).pipe(
+            Effect.provideService(HttpClient.HttpClient, client),
+          );
+          yield* set(result);
+          if (result === "wrong-server") return true;
           yield* Effect.sleep(result === "online" ? "30 seconds" : "5 seconds");
         }
       });
-      yield* Effect.raceFirst(
-        child.exitCode.pipe(Effect.ignore, Effect.andThen(set("process-error"))),
-        monitor,
+      yield* SubscriptionRef.changes(running).pipe(
+        Stream.switchMap((active) =>
+          Stream.fromEffect(active ? probe : set("process-error").pipe(Effect.as(false))),
+        ),
+        Stream.takeUntil((wrongServer) => wrongServer),
+        Stream.runDrain,
       );
     },
+    // Read transport events for recovery, but never forward connector output to desktop logs.
+    Effect.provideService(Logger.CurrentLoggers, new Set()),
     Effect.scoped,
     Effect.catch(() => set("storage-error")),
   );

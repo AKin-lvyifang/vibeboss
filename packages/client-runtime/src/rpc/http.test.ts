@@ -2,7 +2,14 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import { makeEnvironmentHttpApiGroupClient, makeEnvironmentHttpApiUrlBuilder } from "./http.ts";
+import { errorDisplayMessage } from "../errors/translatable.ts";
+import { mapRemoteEnvironmentError } from "../connection/errors.ts";
+import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import {
+  layerRemoteHttpClient,
+  makeEnvironmentHttpApiGroupClient,
+  makeEnvironmentHttpApiUrlBuilder,
+} from "./http.ts";
 
 const recordingClient = (requested: Array<string>) =>
   HttpClient.make((request, url) => {
@@ -16,6 +23,27 @@ const metadataClient = (httpClient: HttpClient.HttpClient, httpBaseUrl: string) 
   );
 
 describe("environment HTTP API clients", () => {
+  it.effect("keeps the discovery address and transport cause out of connection messages", () =>
+    Effect.gen(function* () {
+      for (const fetch of [
+        async () => {
+          throw new Error("transport detail: https://host.test/.well-known/t3/environment");
+        },
+        async () => Response.json({ unexpected: true }),
+        async () => new Response(null, { status: 530 }),
+      ]) {
+        const failure = yield* fetchRemoteEnvironmentDescriptor({
+          httpBaseUrl: "https://host.test/",
+        }).pipe(Effect.provide(layerRemoteHttpClient(fetch)), Effect.flip);
+        const notice = mapRemoteEnvironmentError(failure);
+        for (const message of [failure.message, notice.message, errorDisplayMessage(notice)]) {
+          expect(message).not.toMatch(/host\.test|\/t3\/|transport detail/);
+          expect(message).toContain("VibeBoss");
+        }
+      }
+    }),
+  );
+
   it.effect("are reused per HTTP client and origin, and send through their own", () =>
     Effect.gen(function* () {
       const toFirst: Array<string> = [];
