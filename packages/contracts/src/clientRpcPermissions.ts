@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -19,6 +20,7 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.vibebossDemoArrange]: AuthFilesystemWriteScope,
   [WS_METHODS.vibebossTodayClaimNotification]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayUndoAutoDone]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodayRestoreShelved]: AuthSettingsWriteScope,

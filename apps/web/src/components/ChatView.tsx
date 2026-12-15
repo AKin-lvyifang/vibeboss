@@ -38,6 +38,7 @@ import {
 import { useTimelineRewind } from "./chat/useTimelineRewind";
 import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
+import { DemoVersionsButton } from "./vibeboss/DemoVersionsButton";
 import { useDemoPanelAutoOpen } from "./vibeboss/useDemoPanelAutoOpen";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
@@ -4768,6 +4769,11 @@ export default function ChatView(props: ChatViewProps) {
           keybindings={keybindings}
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
+          tabRowEnd={
+            rightPanelOpen && renderedRightPanelSurface?.kind === "demo" ? (
+              <DemoVersionsButton threadRef={activeThreadRef} workspaceRoot={activeWorkspaceRoot} />
+            ) : null
+          }
           layoutControls={
             rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">

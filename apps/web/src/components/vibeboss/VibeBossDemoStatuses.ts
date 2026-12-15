@@ -5,6 +5,7 @@ import {
   demoStatusPath,
   parseDemoStatus,
   sameDemoSlots,
+  sameDemoSnapshot,
   VIBEBOSS_DEMO_SLOTS,
   type ScopedThreadRef,
   type SlotStatus,
@@ -21,6 +22,11 @@ import { vibeBossEnvironment } from "~/state/vibeboss";
 import { demoPollInterval } from "~/vibebossDemos";
 
 const INACTIVE_DEMOS = Atom.make(AsyncResult.initial<VibeBossDemoSnapshot>());
+
+interface CachedSnapshot {
+  readonly key: string;
+  readonly snapshot: VibeBossDemoSnapshot;
+}
 
 interface CachedDemos {
   readonly key: string;
@@ -93,11 +99,12 @@ function useLegacyDemoStatuses(
   return cache?.key === key ? cache.slots : null;
 }
 
-export function useDemoStatuses(
+/** The panel's three slots, plus the library revisions when the server keeps versions. */
+export function useDemoSnapshot(
   threadRef: ScopedThreadRef,
   cwd: string | undefined,
   visible: boolean,
-): readonly SlotStatus[] | null {
+): VibeBossDemoSnapshot | null {
   const { environmentId, threadId } = threadRef;
   const canRead = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const hasStream = useAtomValue(serverEnvironment.configValueAtom(environmentId), (config) =>
@@ -110,13 +117,14 @@ export function useDemoStatuses(
       ? vibeBossEnvironment.demoStatuses({ environmentId, input: { cwd, threadId } })
       : INACTIVE_DEMOS,
   );
-  const live = AsyncResult.getOrElse(stream, () => null)?.slots ?? null;
+  const live = AsyncResult.getOrElse(stream, () => null);
   const legacy = useLegacyDemoStatuses(threadRef, cwd, key, active && hasStream === false);
-  const next = hasStream === false ? legacy : live;
-  const [cache, setCache] = useState<CachedDemos>();
-  if (next !== null && (cache?.key !== key || !sameDemoSlots(cache.slots, next))) {
-    setCache({ key, slots: next });
+  const next: VibeBossDemoSnapshot | null =
+    hasStream === false ? (legacy === null ? null : { slots: legacy }) : live;
+  const [cache, setCache] = useState<CachedSnapshot>();
+  if (next !== null && (cache?.key !== key || !sameDemoSnapshot(cache.snapshot, next))) {
+    setCache({ key, snapshot: next });
   }
   if (!canRead) return null;
-  return next ?? (cache?.key === key ? cache.slots : null);
+  return next ?? (cache?.key === key ? cache.snapshot : null);
 }

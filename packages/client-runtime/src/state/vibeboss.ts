@@ -124,6 +124,15 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:review-rules",
       tag: WS_METHODS.vibebossReviewRules,
     }),
+    demoVersions: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:demo-versions",
+      tag: WS_METHODS.vibebossDemoVersions,
+      staleTimeMs: 0,
+    }),
+    demoArrange: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:demo-arrange",
+      tag: WS_METHODS.vibebossDemoArrange,
+    }),
     demoStatuses: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:vibeboss:demo-statuses",
       tag: WS_METHODS.vibebossDemoSubscribe,

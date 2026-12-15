@@ -18,7 +18,7 @@ import { serverEnvironment } from "~/state/server";
 import { environmentSession } from "~/state/session";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { useDemoStatuses } from "./VibeBossDemoStatuses";
+import { useDemoSnapshot } from "./VibeBossDemoStatuses";
 
 const thread = scopeThreadRef(EnvironmentId.make("demo-test"), ThreadId.make("demo-panel"));
 
@@ -33,7 +33,7 @@ function PanelProbe({
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const visible = useSurfaceVisible(surface);
-  const statuses = useDemoStatuses(thread, cwd, visible);
+  const statuses = useDemoSnapshot(thread, cwd, visible);
   return (
     <>
       <div ref={surface} hidden={hidden}>

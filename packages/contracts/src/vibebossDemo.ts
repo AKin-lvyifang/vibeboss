@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const VIBEBOSS_DEMO_SLOTS = [1, 2, 3] as const;
 const DemoSlot = Schema.Literals(VIBEBOSS_DEMO_SLOTS);
@@ -13,6 +13,9 @@ export const demoStatusPath = (threadId: string, slot: number) =>
   `${demoFolderPath(threadId)}/${slot}/status.json`;
 export const demoPagePath = (threadId: string, slot: number) =>
   `${demoFolderPath(threadId)}/${slot}/index.html`;
+
+export const demoVersionPagePath = (threadId: string, versionId: string) =>
+  `${demoFolderPath(threadId)}/versions/${versionId}/files/index.html`;
 
 export const VibeBossDemoFileStatus = Schema.Struct({
   agent: Schema.String,
@@ -39,7 +42,29 @@ const DemoStatus = Schema.Struct({
 });
 export type DemoStatus = typeof DemoStatus.Type;
 
-const SlotStatus = Schema.Struct({ slot: DemoSlot, status: DemoStatus });
+const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const DemoVersionId = Schema.String.check(Schema.isUUID());
+const Position = Schema.NullOr(DemoVersionId);
+export const DemoLayout = Schema.Tuple([Position, Position, Position]);
+export type DemoLayout = typeof DemoLayout.Type;
+export const VibeBossDemoVersion = Schema.Struct({
+  id: DemoVersionId,
+  authorId: Schema.NullOr(Schema.String),
+  agent: Schema.String,
+  agentKind: DemoAgentKind,
+  title: Schema.NullOr(Schema.String),
+  seq: Schema.Int.check(Schema.isGreaterThan(0)),
+  submittedAt: IsoDateTime,
+});
+export type VibeBossDemoVersion = typeof VibeBossDemoVersion.Type;
+
+const SlotStatus = Schema.Struct({
+  slot: DemoSlot,
+  status: DemoStatus,
+  versionId: Schema.optionalKey(Position),
+  authorId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  seq: Schema.optionalKey(Schema.Int),
+});
 export type SlotStatus = typeof SlotStatus.Type;
 
 export const VibeBossDemoSubscribeInput = Schema.Struct({
@@ -49,9 +74,34 @@ export const VibeBossDemoSubscribeInput = Schema.Struct({
 export type VibeBossDemoSubscribeInput = typeof VibeBossDemoSubscribeInput.Type;
 
 export const VibeBossDemoSnapshot = Schema.Struct({
+  // Older servers only stream slots.
+  layoutRevision: Schema.optionalKey(Revision),
+  libraryRevision: Schema.optionalKey(Revision),
+  versionCount: Schema.optionalKey(Revision),
   slots: Schema.Array(SlotStatus).check(Schema.isMaxLength(VIBEBOSS_DEMO_SLOTS.length)),
 });
 export type VibeBossDemoSnapshot = typeof VibeBossDemoSnapshot.Type;
+
+export const VibeBossDemoVersionsInput = Schema.Struct({
+  threadId: ThreadId,
+  // Part of the query cache key, never a filter on the server.
+  libraryRevision: Revision,
+});
+export const VibeBossDemoVersionsResult = Schema.Struct({
+  libraryRevision: Revision,
+  versions: Schema.Array(VibeBossDemoVersion),
+});
+
+export const VibeBossDemoArrangeInput = Schema.Struct({
+  threadId: ThreadId,
+  expectedLayoutRevision: Revision,
+  slots: DemoLayout,
+});
+export type VibeBossDemoArrangeInput = typeof VibeBossDemoArrangeInput.Type;
+export const VibeBossDemoArrangeResult = Schema.Struct({
+  status: Schema.Literals(["applied", "conflict"]),
+  snapshot: VibeBossDemoSnapshot,
+});
 
 const AGENT_KINDS = new Map<string, typeof DemoAgentKind.Type>([
   ["claude", "claude"],
@@ -101,3 +151,9 @@ export const sameDemoSlots = (left: readonly SlotStatus[], right: readonly SlotS
     const other = right[index];
     return entry.slot === other?.slot && entry.status.version === other.status.version;
   });
+
+export const sameDemoSnapshot = (left: VibeBossDemoSnapshot, right: VibeBossDemoSnapshot) =>
+  left.layoutRevision === right.layoutRevision &&
+  left.libraryRevision === right.libraryRevision &&
+  left.versionCount === right.versionCount &&
+  sameDemoSlots(left.slots, right.slots);

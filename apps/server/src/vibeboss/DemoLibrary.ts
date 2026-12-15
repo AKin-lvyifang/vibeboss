@@ -1,0 +1,415 @@
+// oxlint-disable effecttsgo/node-builtin-import -- unique IDs and same-directory atomic file replacement.
+import * as NodeCrypto from "node:crypto";
+import {
+  DemoLayout,
+  DemoVersionId,
+  VibeBossDemoVersion,
+  VibeBossDemoFileStatus,
+  VIBEBOSS_DEMO_SLOTS,
+  demoAgentKind,
+  isDemoReady,
+  parseDemoStatus,
+  type SlotStatus,
+  type VibeBossDemoSnapshot,
+  type VibeBossDemoArrangeInput,
+} from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import {
+  directoryExists,
+  fileError,
+  pageTitle,
+  preparePanel,
+  refuse,
+  stageSubmission,
+} from "./DemoFiles.ts";
+import type { Panel } from "./DemoSlots.ts";
+
+export const locked = KeyedLock.makeUnsafe<string>().withLock;
+
+const statusSubscribers = new Map<string, Set<Queue.Queue<void>>>();
+const publishStatus = (folder: string) =>
+  Effect.sync(() => {
+    for (const queue of statusSubscribers.get(folder) ?? []) Queue.offerUnsafe(queue, undefined);
+  });
+
+export const statusChanges = (folder: string) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const queue = yield* Queue.sliding<void>(1);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const subscribers = statusSubscribers.get(folder) ?? new Set<Queue.Queue<void>>();
+          subscribers.add(queue);
+          statusSubscribers.set(folder, subscribers);
+          return subscribers;
+        }),
+        (subscribers) =>
+          Effect.sync(() => {
+            subscribers.delete(queue);
+            if (subscribers.size === 0) statusSubscribers.delete(folder);
+          }),
+      );
+      // The tick emits immediately and also picks up direct filesystem edits from outside the server.
+      return Stream.merge(Stream.tick("15 seconds"), Stream.fromQueue(queue));
+    }),
+  );
+
+const Slot = Schema.Literals(VIBEBOSS_DEMO_SLOTS);
+const Draft = Schema.Struct({
+  id: Schema.String,
+  authorId: Schema.String,
+  agent: Schema.String,
+  hint: Schema.NullOr(Slot),
+  taskId: Schema.optionalKey(Schema.String),
+  reservedFor: Schema.optionalKey(Schema.String),
+  legacySlot: Schema.optionalKey(Slot),
+});
+export type Draft = typeof Draft.Type;
+const Progress = Schema.Struct({
+  draftId: Schema.String,
+  slot: Slot,
+  progress: Schema.Number,
+  waiting: Schema.Boolean,
+});
+const PanelState = Schema.Struct({
+  migrated: Schema.Literal(true),
+  layoutRevision: Schema.Int,
+  libraryRevision: Schema.Int,
+  slots: DemoLayout,
+  drafts: Schema.Array(Draft),
+  progress: Schema.Array(Progress),
+});
+export type State = typeof PanelState.Type;
+const Meta = Schema.Struct({
+  ...VibeBossDemoVersion.fields,
+  order: Schema.Int,
+  taskId: Schema.optionalKey(Schema.String),
+  migratedFrom: Schema.optionalKey(Schema.String),
+});
+type Meta = typeof Meta.Type;
+const decodeMeta = Schema.decodeUnknownEffect(Schema.fromJsonString(Meta));
+const decodePanel = Schema.decodeUnknownEffect(Schema.fromJsonString(PanelState));
+const encodePanel = Schema.encodeEffect(Schema.fromJsonString(PanelState));
+const encodeMeta = Schema.encodeEffect(Schema.fromJsonString(Meta));
+const validId = Schema.is(DemoVersionId);
+const validLayout = Schema.is(DemoLayout);
+const empty: State = {
+  migrated: true,
+  layoutRevision: 0,
+  libraryRevision: 0,
+  slots: [null, null, null],
+  drafts: [],
+  progress: [],
+};
+
+export const save = Effect.fn("DemoLibrary.save")(function* (p: Panel, state: State) {
+  const file = p.path.join(p.folder, "panel.json");
+  const temp = file + "." + NodeCrypto.randomUUID() + ".tmp";
+  yield* p.fs.writeFileString(temp, (yield* encodePanel(state)) + "\n", { flag: "wx" }).pipe(
+    Effect.andThen(p.fs.rename(temp, file)),
+    Effect.onError(() => p.fs.remove(temp, { force: true }).pipe(Effect.ignore)),
+    Effect.andThen(publishStatus(p.folder)),
+  );
+}, Effect.mapError(fileError));
+
+const readMeta = Effect.fn("DemoLibrary.readMeta")(function* (p: Panel, id: string) {
+  const dir = p.path.join(p.folder, "versions", id);
+  if (!validId(id) || !(yield* directoryExists(p, dir)))
+    return yield* refuse("Unknown demo version.");
+  const file = p.path.join(dir, "meta.json");
+  if ((yield* p.fs.lstat(file)).type !== "File") return yield* refuse("Invalid version metadata.");
+  const meta = yield* decodeMeta(yield* p.fs.readFileString(file));
+  if (meta.id !== id) return yield* refuse("Invalid version metadata.");
+  return meta;
+}, Effect.mapError(fileError));
+
+export const versions = Effect.fn("DemoLibrary.versions")(function* (p: Panel) {
+  const dir = p.path.join(p.folder, "versions");
+  if (!(yield* directoryExists(p, dir))) return [];
+  const ids = (yield* p.fs.readDirectory(dir)).filter(validId);
+  const items = yield* Effect.forEach(ids, (id) => readMeta(p, id), { concurrency: 4 });
+  return items.sort((a, b) => b.order - a.order);
+}, Effect.mapError(fileError));
+
+const archive = Effect.fn("DemoLibrary.archive")(
+  function* (
+    p: Panel,
+    source: Parameters<typeof stageSubmission>[1],
+    author: Pick<Meta, "agent" | "authorId" | "taskId" | "migratedFrom">,
+    previous: Meta | undefined,
+    order: number,
+    legacy?: { title: string | null; submittedAt?: string | undefined },
+  ) {
+    const { directory, html } = yield* stageSubmission(p, source);
+    const id = NodeCrypto.randomUUID();
+    const version: Meta = {
+      ...author,
+      id,
+      order,
+      agentKind: demoAgentKind(author.agent),
+      title: legacy?.title ?? pageTitle(html),
+      submittedAt: legacy?.submittedAt ?? DateTime.formatIso(yield* DateTime.now),
+      seq: (previous?.seq ?? 0) + 1,
+    };
+    yield* p.fs.writeFileString(
+      p.path.join(directory, "meta.json"),
+      (yield* encodeMeta(version)) + "\n",
+      { flag: "wx" },
+    );
+    yield* p.fs.rename(directory, p.path.join(p.folder, "versions", id));
+    return version;
+  },
+  Effect.scoped,
+  Effect.mapError(fileError),
+);
+
+const oldTask = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      taskId: VibeBossDemoFileStatus.fields.taskId,
+      reservedFor: VibeBossDemoFileStatus.fields.reservedFor,
+    }),
+  ),
+);
+const legacy = Effect.fn("DemoLibrary.legacy")(function* (p: Panel, base: string, slot: number) {
+  const dir = p.path.join(base, String(slot));
+  if (!(yield* directoryExists(p, dir))) return null;
+  const file = p.path.join(dir, "status.json");
+  if (!(yield* p.fs.exists(file))) return null;
+  const info = yield* p.fs.lstat(file);
+  if (info.type !== "File") return yield* refuse("Invalid demo status.");
+  const text = yield* p.fs.readFileString(file);
+  const status = parseDemoStatus(text, NodeCrypto.createHash("sha256").update(text).digest("hex"));
+  if (!status) return yield* refuse("Invalid demo status.");
+  return {
+    dir,
+    status,
+    submittedAt: Option.getOrUndefined(info.mtime)?.toISOString(),
+    ...Option.getOrUndefined(oldTask(text)),
+  };
+}, Effect.mapError(fileError));
+
+export const legacySnapshot = Effect.fn("DemoLibrary.legacySnapshot")(
+  function* (p: Panel, previous: VibeBossDemoSnapshot) {
+    if (yield* p.fs.exists(p.path.join(p.folder, "panel.json"))) return previous;
+    const slots: SlotStatus[] = [];
+    for (const slot of VIBEBOSS_DEMO_SLOTS) {
+      const status = yield* legacy(p, p.folder, slot).pipe(
+        Effect.map((item) => item?.status),
+        Effect.orElseSucceed(() => previous.slots.find((item) => item.slot === slot)?.status),
+      );
+      if (status) slots.push({ slot, status });
+    }
+    return { slots };
+  },
+  Effect.orElseSucceed(() => ({ slots: [] })),
+);
+
+const migrate = Effect.fn("DemoLibrary.migrate")(function* (p: Panel, history: string) {
+  yield* preparePanel(p);
+  const items = yield* versions(p);
+  const slots: [...DemoLayout] = [null, null, null];
+  const drafts: Draft[] = [];
+  const progress: Array<typeof Progress.Type> = [];
+  for (const base of [history, p.folder]) {
+    if (!(yield* directoryExists(p, base))) continue;
+    for (const slot of VIBEBOSS_DEMO_SLOTS) {
+      const item = yield* legacy(p, base, slot);
+      if (!item) continue;
+      const { taskId, status, dir } = item;
+      const [binding] = taskId
+        ? yield* p.db<{ child_id: string }>`SELECT child_id FROM vibeboss_demo_reservations
+        WHERE task_id=${taskId} AND parent_id=${p.threadId}`
+        : [];
+      const authorId = binding?.child_id ?? null;
+      if (isDemoReady(status)) {
+        const migratedFrom = (base === history ? "history/" : "current/") + slot;
+        let version = items.find((v) => v.migratedFrom === migratedFrom);
+        if (!version) {
+          version = yield* archive(
+            p,
+            { legacyDirectory: dir },
+            { authorId, agent: status.agent, migratedFrom, ...(taskId ? { taskId } : {}) },
+            authorId ? items.find((v) => v.authorId === authorId) : undefined,
+            items.length + 1,
+            { title: status.title, submittedAt: item.submittedAt },
+          );
+          items.unshift(version);
+        }
+        if (base === p.folder) slots[slot - 1] = version.id;
+      } else if (base === p.folder) {
+        const id = taskId ?? NodeCrypto.randomUUID();
+        drafts.push({
+          id,
+          authorId: authorId ?? p.threadId,
+          agent: status.agent,
+          hint: slot,
+          ...(taskId ? { taskId } : { legacySlot: slot }),
+          ...(item.reservedFor ? { reservedFor: item.reservedFor } : {}),
+        });
+        if (!status.failed)
+          progress.push({ slot, draftId: id, progress: status.progress, waiting: status.waiting });
+      }
+    }
+  }
+  const state: State = {
+    ...empty,
+    slots,
+    drafts,
+    progress,
+    libraryRevision: items.length,
+    layoutRevision: slots.some(Boolean) ? 1 : 0,
+  };
+  yield* save(p, state);
+  return state;
+}, Effect.mapError(fileError));
+
+export const load = Effect.fn("DemoLibrary.load")(function* (p: Panel) {
+  const { path, fs, folder } = p;
+  const base = path.join(p.root, ".vibeboss");
+  if (!(yield* directoryExists(p, base))) return empty;
+  const current =
+    (yield* directoryExists(p, path.dirname(folder))) && (yield* directoryExists(p, folder));
+  const file = path.join(folder, "panel.json");
+  if (current && (yield* fs.exists(file))) {
+    if ((yield* fs.lstat(file)).type !== "File") return yield* refuse("Invalid demo panel.");
+    const state = yield* decodePanel(yield* fs.readFileString(file));
+    const dir = path.join(folder, "versions");
+    if (!(yield* directoryExists(p, dir))) return yield* refuse("Missing demo library.");
+    // A crash between publishing a directory and replacing panel.json leaves one complete version.
+    const count = (yield* fs.readDirectory(dir)).filter(validId).length;
+    if (count > state.libraryRevision) {
+      const recovered = { ...state, libraryRevision: count };
+      yield* save(p, recovered);
+      return recovered;
+    }
+    return state;
+  }
+  const history = path.join(base, "demo-history", path.basename(folder));
+  const historic =
+    (yield* directoryExists(p, path.dirname(history))) && (yield* directoryExists(p, history));
+  return current || historic ? yield* migrate(p, history) : empty;
+}, Effect.mapError(fileError));
+
+export const snapshot = Effect.fn("DemoLibrary.snapshot")(function* (p: Panel, state: State) {
+  const slots: SlotStatus[] = [];
+  for (const slot of VIBEBOSS_DEMO_SLOTS) {
+    const id = state.slots[slot - 1];
+    if (id) {
+      const v = yield* readMeta(p, id);
+      slots.push({
+        slot,
+        versionId: id,
+        authorId: v.authorId,
+        seq: v.seq,
+        status: {
+          agent: v.agent,
+          agentKind: v.agentKind,
+          title: v.title,
+          progress: 100,
+          waiting: false,
+          failed: false,
+          version: id,
+        },
+      });
+      continue;
+    }
+    const step = state.progress.find((s) => s.slot === slot);
+    const draft = step && state.drafts.find((d) => d.id === step.draftId);
+    if (step && draft)
+      slots.push({
+        slot,
+        versionId: null,
+        authorId: draft.authorId,
+        status: {
+          agent: draft.agent,
+          agentKind: demoAgentKind(draft.agent),
+          title: null,
+          progress: step.progress,
+          waiting: step.waiting,
+          failed: false,
+          version: `${step.draftId}:${step.progress}:${step.waiting}`,
+        },
+      });
+  }
+  return {
+    slots,
+    layoutRevision: state.layoutRevision,
+    libraryRevision: state.libraryRevision,
+    versionCount: state.libraryRevision,
+  };
+});
+
+export const arrange = Effect.fn("DemoLibrary.arrange")(
+  function* (p: Panel, input: VibeBossDemoArrangeInput) {
+    const state = yield* load(p);
+    if (state.layoutRevision !== input.expectedLayoutRevision)
+      return { status: "conflict" as const, snapshot: yield* snapshot(p, state) };
+    const { slots } = input;
+    const ids = slots.filter((id) => id !== null);
+    if (p.threadId !== input.threadId || !validLayout(slots) || new Set(ids).size !== ids.length)
+      return yield* refuse("Invalid demo layout.");
+    const next = {
+      ...state,
+      slots,
+      layoutRevision: state.layoutRevision + 1,
+      progress: state.progress.filter((step) => !slots[step.slot - 1]),
+    };
+    // Resolve every ID from this thread before publishing any change.
+    const result = yield* snapshot(p, next);
+    yield* preparePanel(p);
+    yield* save(p, next);
+    return { status: "applied" as const, snapshot: result };
+  },
+  (effect, p) => locked(p.folder, effect),
+);
+
+export const submit = Effect.fn("DemoLibrary.submit")(function* (
+  p: Panel,
+  state: State,
+  draft: Draft,
+  cwd: string,
+  automatic = false,
+) {
+  const items = yield* versions(p);
+  if (automatic && draft.taskId && items.some((item) => item.taskId === draft.taskId)) return null;
+  const previous = items.find((item) => item.authorId === draft.authorId);
+  const { authorId, agent, taskId } = draft;
+  const source = draft.legacySlot
+    ? { legacyDirectory: p.path.join(p.folder, String(draft.legacySlot)) }
+    : { cwd, draftId: draft.id };
+  const version = yield* archive(
+    p,
+    source,
+    { authorId, agent, ...(taskId ? { taskId } : {}) },
+    previous,
+    state.libraryRevision + 1,
+  );
+  const prior = previous ? state.slots.indexOf(previous.id) : -1;
+  const own = state.progress.find((step) => step.draftId === draft.id);
+  // Prefer this draft's own progress slot so other members still writing keep theirs.
+  const index =
+    prior >= 0
+      ? prior
+      : own && state.slots[own.slot - 1] === null
+        ? own.slot - 1
+        : state.slots.indexOf(null);
+  const slot = VIBEBOSS_DEMO_SLOTS[index] ?? null;
+  const slots: [...DemoLayout] = [...state.slots];
+  if (slot) slots[slot - 1] = version.id;
+  yield* save(p, {
+    ...state,
+    slots,
+    libraryRevision: version.order,
+    layoutRevision: state.layoutRevision + (slot ? 1 : 0),
+    drafts: draft.legacySlot ? state.drafts.filter((d) => d.id !== draft.id) : state.drafts,
+    progress: state.progress.filter((step) => step.draftId !== draft.id && step.slot !== slot),
+  });
+  return { versionId: version.id, seq: version.seq, slot };
+});

@@ -3629,6 +3629,7 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const demo = yield* VibeBossDemoStatus.make;
         const vibeBossFileSystem = yield* FileSystem.FileSystem;
         const vibeBossPath = yield* Path.Path;
         const vibeBossTextGeneration = yield* Effect.serviceOption(TextGeneration.TextGeneration);
@@ -3975,11 +3976,9 @@ const layerWsRpc = (
                 ),
               ),
             ),
-          [WS_METHODS.vibebossDemoSubscribe]: (input) =>
-            VibeBossDemoStatus.subscribe(input).pipe(
-              Stream.provideService(WorkspaceFileSystem.WorkspaceFileSystem, workspaceFileSystem),
-              Stream.provideService(Path.Path, vibeBossPath),
-            ),
+          [WS_METHODS.vibebossDemoSubscribe]: demo.subscribe,
+          [WS_METHODS.vibebossDemoVersions]: demo.versions,
+          [WS_METHODS.vibebossDemoArrange]: demo.arrange,
           [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
             withVibeBossServices(VibeBossKnowledge.getState(input.paged, input.fresh)),
           [WS_METHODS.vibebossKnowledgeListDocuments]: (input) =>
