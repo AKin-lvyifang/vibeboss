@@ -1,6 +1,8 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
+import { TextInputWrapper } from "expo-paste-input";
+import { useVibeBossPairingInput } from "../../vibeboss/useVibeBossPairingInput";
 import { VibeBossConnectButton, VibeBossPairingScreen } from "../../vibeboss/VibeBossPairingScreen";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
@@ -25,7 +27,7 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
-import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import { extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -100,9 +102,6 @@ export function PairingForm({
     useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
-  const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
-  const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
@@ -133,28 +132,17 @@ export function PairingForm({
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
-  const connectDisabled = connecting || hostInput.trim().length === 0;
-
   const clearError = () => {
     setSubmitError(null);
     setOwnAttempt(true);
   };
 
-  const handleHostChange = (value: string) => {
-    const pairing = parsePairingUrl(value);
-    if (pairing.code) {
-      setHostInput(pairing.host);
-      setCodeInput(pairing.code);
-    } else {
-      setHostInput(value);
-    }
-    clearError();
-  };
-
-  const handleCodeChange = (value: string) => {
-    setCodeInput(value);
-    clearError();
-  };
+  const input = useVibeBossPairingInput(
+    routePairingUrl || connectionPairingUrl,
+    linked?.host,
+    clearError,
+  );
+  const connectDisabled = connecting || input.address.value.trim().length === 0;
 
   const handleScanPress = async () => {
     const permission = await requestCameraPermission();
@@ -182,9 +170,7 @@ export function PairingForm({
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
-      const { host, code } = parsePairingUrl(pairingUrl);
-      setHostInput(host);
-      setCodeInput(code);
+      input.setFields(parsePairingUrl(pairingUrl));
       onChangeConnectionPairingUrl(pairingUrl);
       setScannerPaused(true);
       setScannerLocked(false);
@@ -203,7 +189,7 @@ export function PairingForm({
   };
 
   const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+    const pairingUrl = input.submissionUrl();
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
@@ -296,19 +282,19 @@ export function PairingForm({
                 pairingConnectionError ? "border-danger-foreground" : "border-transparent",
               )}
             >
-              <PairingInputRow
-                label={gt`Computer address`}
-                keyboardType="url"
-                placeholder={gt`e.g. ${{ address: "192.168.1.100:3773" }}`}
-                value={hostInput}
-                onChangeText={handleHostChange}
-              />
+              <TextInputWrapper onPaste={input.onPaste}>
+                <PairingInputRow
+                  label={gt`Computer address`}
+                  keyboardType="url"
+                  placeholder={gt`e.g. ${{ address: "192.168.1.100:3773" }}`}
+                  {...input.address}
+                />
+              </TextInputWrapper>
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow
                 label={gt`Pairing code`}
                 returnKeyType="go"
-                value={codeInput}
-                onChangeText={handleCodeChange}
+                {...input.code}
                 onSubmitEditing={() => {
                   if (!connectDisabled) void handleSubmit();
                 }}
