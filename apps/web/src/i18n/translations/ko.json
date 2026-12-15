@@ -20682,6 +20682,10 @@
   "dc9466b17054a851": "Could not save the executable path. Try again.",
   "aa78a8ca0a26b798": "Installation",
   "d6b0cdf1a2bb8210": "The device platform is unavailable. Use the official installation guide.",
+  "e3ac739064f2486a": [
+    ["environment"],
+    "에서 실행하세요. Node.js 24.x(24.22.3 이상) 또는 26.13.1 이상이 필요합니다."
+  ],
   "eb9b700db70c187a": ["Run on ", ["environment"], " with Node.js 18.20 or later."],
   "44c6fe73477b5739": ["Run in PowerShell on ", ["environment"], "."],
   "9758b42795c74b25": ["Run in a terminal on ", ["environment"], "."],
@@ -20689,6 +20693,11 @@
   "ee4337e678c8056f": "Copy installation command",
   "2f47ae1c61950b24": "Use the installed file path or a command on this device's PATH.",
   "d0e591f300bfefff": "Sign-in",
+  "a80818fce56fcbc2": [
+    "DeepSeek 계정으로 로그인할 수도 있습니다. 이 명령을 실행하고 ",
+    ["environment"],
+    "의 브라우저에 열리는 페이지에서 로그인한 다음 터미널을 닫고 다시 확인하세요."
+  ],
   "5dec08fccb22d6a3": "Choose your site in the terminal and authorize in the browser.",
   "57a448f43a947e98": ["Start ", ["name"], " and follow its sign-in prompts."],
   "a602fb07db2c9a71": "Sign in from terminal",
@@ -20701,6 +20710,10 @@
   "25f93ae055306f81": "Could not open the setup terminal. Reconnect this device and try again.",
   "df78cdcaa915a3f0": "Could not check the provider. Try again.",
   "491d0d0825d66b01": "Recheck provider",
+  "22fafd391beda8f6": "DeepSeek API 키",
+  "820c3ac983ea2d1f": "API 키 저장됨",
+  "df78708bfe34a57e": "API 키 없음",
+  "22cfab60d225851d": "DeepSeek API 키 지우기",
   "e25585d4af05a418": "Installation guide",
   "d81c76161ef572a8": [
     "If you installed to the default location, set the executable in Runtime to",
@@ -20719,6 +20732,25 @@
   "97beace99463ba23": "Sign-in guide",
   "6bd88f66a79d329b": "명령 준비 중...",
   "641c94611bd375d1": "Enable provider",
+  "131dda3ca9603f69": "DeepSeek API 키",
+  "92540156dd263d18": [
+    "이 공급자에 ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "(으)로 저장됩니다. ",
+    {
+      "t": "a",
+      "i": 3,
+      "c": "API 키 받기"
+    }
+  ],
+  "a050eb1a0f4753a8": "API 키를 저장하지 못했습니다. 다시 시도하세요.",
   "a45dc7b38e5e059f": "Could not copy the command. Select it and copy it manually.",
   "cbd74fb932556cd7": "명령을 검토한 후 Enter를 눌러 실행하세요.",
   "e0d076c5eb27f9e9": "설정 터미널을 열 수 없습니다.",
@@ -20916,6 +20948,7 @@
   "fe6ac6d9b63bca29": "Doubao CLI for your Lark calendar, tasks and docs",
   "1810e0c9b8cd6880": "TRAE의 터미널 코딩 에이전트",
   "db0c3657f698e3f4": "Tencent의 업무·코딩 에이전트",
+  "05db0f76655920f1": "DeepSeek 공식 에이전트 하네스",
   "91cc78b8513ee55c": [["domains"], " 및 ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [

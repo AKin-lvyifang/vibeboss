@@ -8,7 +8,7 @@ import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
 import type { LocalAgentSetup } from "./localAgentSetup";
-import { DoubaoIcon, type Icon, TraeIcon, WorkBuddyIcon } from "../Icons";
+import { DeepSeekIcon, DoubaoIcon, type Icon, TraeIcon, WorkBuddyIcon } from "../Icons";
 
 /** Local ACP agents VibeBoss lists beside the ACP Registry; they launch an installed CLI. */
 export interface AcpLocalPreset {
@@ -80,6 +80,34 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
     },
     get Icon() {
       return WorkBuddyIcon;
+    },
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek Harness",
+    aliases: ["dsh", "DeepSeek", "深度求索"],
+    description: () => m(msg`DeepSeek's official agent harness`),
+    website: "https://github.com/deepseek-ai/deepseek-harness",
+    // npm's global bin is on PATH; on Windows it resolves to an npm shim the server runs with Node.
+    commandPath: "dsh",
+    // The built-in ACP profile. Third-party ACP plugins break it with a second server.
+    commandArgs: ["--profile", "acp"],
+    setup: {
+      kind: "deepseek",
+      installUrl: "https://www.npmjs.com/package/@deepseek-ai/dsh",
+      signInUrl: "https://github.com/deepseek-ai/deepseek-harness",
+      posixInstall: "npm install -g @deepseek-ai/dsh",
+      windowsInstall: "npm install -g @deepseek-ai/dsh",
+      windowsInstallPath: "dsh",
+      // dsh has no CLI sign-in; its web UI signs in and saves credentials the ACP profile reads.
+      signInArgs: "web",
+      apiKey: {
+        environmentVariable: "DEEPSEEK_API_KEY",
+        url: "https://platform.deepseek.com/api_keys",
+      },
+    },
+    get Icon() {
+      return DeepSeekIcon;
     },
   },
 ];

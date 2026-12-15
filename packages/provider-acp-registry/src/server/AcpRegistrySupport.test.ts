@@ -1547,6 +1547,83 @@ describe("on a Windows host", () => {
     );
   });
 
+  it.effect("launches an npm JS shim with Node instead of rejecting the .cmd", () => {
+    const resolve = vi.fn(async (executable: string) =>
+      executable === "node" ? "C:/nodejs/node.exe" : executable,
+    );
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped();
+      const path = yield* Path.Path;
+      const catalog = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: path.join(cacheDir, "tools"),
+        registryUrl,
+      });
+      const shim = path.join(cacheDir, "dsh.cmd");
+      yield* fileSystem.writeFileString(shim, NPM_DSH_SHIM);
+      const localSettings = settings({
+        source: "local",
+        commandPath: shim,
+        commandArgs: ["--profile", "acp"],
+      });
+
+      expect((yield* catalog.inspect(localSettings, {})).status).toBe("ready");
+      const resolved = yield* catalog.resolve(localSettings, cacheDir, {});
+      expect(resolved.spawn).toMatchObject({
+        command: "C:/nodejs/node.exe",
+        args: [
+          path.join(cacheDir, "node_modules", "@deepseek-ai", "dsh", "lib", "bin.js"),
+          "--profile",
+          "acp",
+        ],
+        shell: false,
+      });
+
+      yield* fileSystem.writeFileString(shim, "@ECHO off\r\ncall other.bat %*\r\n");
+      const rejected = yield* Effect.flip(catalog.resolve(localSettings, cacheDir, {}));
+      expect(rejected.reason).toBe("runner_unavailable");
+    }).pipe(
+      Effect.provideService(SpawnExecutableResolution, resolve),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide(layerResolver(() => Effect.die("no network"))),
+    );
+  });
+
+  it.effect("resolves a relative npm shim from the server directory, not the project", () => {
+    const resolve = vi.fn(async (executable: string) =>
+      executable === "node" ? "C:/nodejs/node.exe" : executable,
+    );
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped();
+      const path = yield* Path.Path;
+      const catalog = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: path.join(cacheDir, "tools"),
+        registryUrl,
+      });
+      const shim = path.join(cacheDir, "npm", "dsh.cmd");
+      yield* fileSystem.makeDirectory(path.dirname(shim), { recursive: true });
+      yield* fileSystem.writeFileString(shim, NPM_DSH_SHIM);
+      const localSettings = settings({
+        source: "local",
+        commandPath: path.relative(process.cwd(), shim),
+      });
+
+      expect((yield* catalog.inspect(localSettings, {})).status).toBe("ready");
+      const project = path.join(cacheDir, "project");
+      const resolved = yield* catalog.resolve(localSettings, project, {});
+      const script = resolved.spawn.args[0]!;
+      expect(path.isAbsolute(script)).toBe(true);
+      expect(path.relative(path.dirname(shim), script).startsWith("..")).toBe(false);
+    }).pipe(
+      Effect.provideService(SpawnExecutableResolution, resolve),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide(layerResolver(() => Effect.die("no network"))),
+    );
+  });
+
   // Node's report walks worker threads and can corrupt the heap on Windows (nodejs/node#67133).
   it.effect("never builds a Node diagnostic report to detect Linux libc", () => {
     const getReport = vi.spyOn(process.report, "getReport");
@@ -1584,3 +1661,25 @@ describe("on a Windows host", () => {
     );
   });
 });
+
+// What `npm install -g @deepseek-ai/dsh` writes on Windows (npm's cmd-shim).
+const NPM_DSH_SHIM = [
+  "@ECHO off",
+  "GOTO start",
+  ":find_dp0",
+  "SET dp0=%~dp0",
+  "EXIT /b",
+  ":start",
+  "SETLOCAL",
+  "CALL :find_dp0",
+  "",
+  'IF EXIST "%dp0%\\node.exe" (',
+  '  SET "_prog=%dp0%\\node.exe"',
+  ") ELSE (",
+  '  SET "_prog=node"',
+  "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+  ")",
+  "",
+  'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js" %*',
+  "",
+].join("\r\n");
