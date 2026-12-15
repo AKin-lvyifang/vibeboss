@@ -22,9 +22,11 @@ function comparableText(line: string): string {
     .replace(/\s+/g, "");
 }
 
-function linesMatch(source: string, rendered: string): boolean {
-  if (source.length === 0 || rendered.length === 0) return false;
-  return source.includes(rendered) || rendered.includes(source);
+function sourceText(line: string): string {
+  // Code fence info strings and table delimiters are invisible in the rendered document.
+  if (/^\s*(?:`{3,}|~{3,})/.test(line)) return "";
+  if (line.includes("|") && /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(line)) return "";
+  return comparableText(line);
 }
 
 /** 1-based source lines a rendered selection came from, or null when it cannot be placed. */
@@ -32,24 +34,33 @@ export function markdownSelectionLineRange(
   contents: string,
   selectedText: string,
 ): { startLine: number; endLine: number } | null {
-  const rendered = normalizeMarkdownSelectionText(selectedText).split("\n").map(comparableText);
-  const first = rendered.find((line) => line.length > 0);
-  const last = rendered.findLast((line) => line.length > 0);
-  if (first === undefined || last === undefined) return null;
-  const source = contents.split(/\r\n|\r|\n/).map(comparableText);
-  const start = source.findIndex((line) => linesMatch(line, first));
-  if (start === -1) return null;
-  let end = source.findIndex((line, index) => index >= start && linesMatch(line, last));
-  if (end === -1) end = start;
-  // A paragraph wrapped over several source lines renders as one line that contains each of them.
-  while (
-    end + 1 < source.length &&
-    source[end + 1]!.length > 0 &&
-    last.includes(source[end + 1]!)
-  ) {
-    end += 1;
+  const rendered = normalizeMarkdownSelectionText(selectedText)
+    .split("\n")
+    .map(comparableText)
+    .join("");
+  if (!rendered) return null;
+  // Match the entire selection, including partial lines on either side of a soft break.
+  // A short heading or a shared word alone is not evidence that we found the right paragraph.
+  const source = contents.split(/\r\n|\r|\n/).map(sourceText);
+  const joined = source.join("");
+  const first = joined.indexOf(rendered);
+  if (first === -1) return null;
+  const last = joined.lastIndexOf(rendered);
+  let offset = 0;
+  let startLine = 0;
+  for (const [index, line] of source.entries()) {
+    offset += line.length;
+    if (offset <= first) continue;
+    if (!startLine) {
+      // Multiple possible source lines: quote the selection itself instead of guessing.
+      if (last >= offset) return null;
+      startLine = index + 1;
+    }
+    if (offset >= first + rendered.length) {
+      return offset >= last + rendered.length ? { startLine, endLine: index + 1 } : null;
+    }
   }
-  return { startLine: start + 1, endLine: end + 1 };
+  return null;
 }
 
 /**
@@ -84,7 +95,7 @@ export function buildMarkdownSelectionExcerpt(input: {
       contents: selected,
     }),
     rangeLabel: "",
-    diff: selected,
+    diff: input.selectedText,
   };
 }
 

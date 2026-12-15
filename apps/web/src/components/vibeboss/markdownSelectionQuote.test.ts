@@ -33,6 +33,15 @@ describe("markdownSelectionLineRange", () => {
       startLine: 8,
       endLine: 9,
     });
+    expect(markdownSelectionLineRange("# 价格\n\n今天的价格是 100 元。", "价格是 100")).toEqual({
+      startLine: 3,
+      endLine: 3,
+    });
+    expect(markdownSelectionLineRange("第一行写到这里\n第二行再继续", "到这里 第二行")).toEqual({
+      startLine: 1,
+      endLine: 2,
+    });
+    expect(markdownSelectionLineRange("- 上海：出发\n- 北京：出发", "出发")).toBeNull();
     expect(markdownSelectionLineRange(DRAFT, "延误时")).toEqual({ startLine: 6, endLine: 6 });
   });
 });
