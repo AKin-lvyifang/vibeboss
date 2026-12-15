@@ -19,6 +19,7 @@ import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { ServerActivation } from "../serverActivation.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
@@ -344,6 +345,23 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
+  it.effect("does not schedule release checks or preflight when the boot service starts", () =>
+    Effect.gen(function* () {
+      const scheduled = yield* Deferred.make<void>();
+      const { order, urls } = yield* makeHarness().pipe(
+        Effect.provideService(
+          ServerActivation,
+          Deferred.succeed(scheduled, undefined).pipe(Effect.asVoid),
+        ),
+      );
+      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("2 hours");
+      expect(yield* Deferred.isDone(scheduled)).toBe(false);
+      expect(urls).toEqual([]);
+      expect(order).toEqual([]);
+    }),
+  );
+
   it.effect("stages the runtime without asking the launcher to restart", () =>
     Effect.gen(function* () {
       const { selfUpdate, order } = yield* makeHarness();
@@ -357,44 +375,38 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
-  it.effect(
-    "an update during a background mirror download shares the archive and restarts once",
-    () =>
-      Effect.gen(function* () {
-        const downloading = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const transfers: string[] = [];
-        const { selfUpdate, order } = yield* makeHarness({
-          policy: {
-            schemaVersion: 1,
-            organization: "Example Corp",
-            limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
-          },
-          httpClient: releaseHttpClient(
-            transfers,
-            [],
-            Deferred.succeed(downloading, undefined).pipe(Effect.andThen(Deferred.await(release))),
-          ).pipe(
-            HttpClient.transform((response, request) =>
-              request.url.startsWith("https://updates.example.com/latest")
-                ? Effect.succeed(
-                    HttpClientResponse.fromWeb(request, new Response("version: 1.1.0")),
-                  )
-                : response,
-            ),
-          ),
-        });
-        yield* TestClock.adjust("1 minute");
-        yield* Deferred.await(downloading);
-        expect(order).toEqual([]);
-        const install = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
-          startImmediately: true,
-        });
-        yield* Deferred.succeed(release, undefined);
-        expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
-        expect(transfers).toEqual(["download"]);
-        expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
-      }),
+  it.effect("an update during staging from a mirror shares the archive and restarts once", () =>
+    Effect.gen(function* () {
+      const downloading = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const transfers: string[] = [];
+      const { selfUpdate, order } = yield* makeHarness({
+        policy: {
+          schemaVersion: 1,
+          organization: "Example Corp",
+          limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
+        },
+        httpClient: releaseHttpClient(
+          transfers,
+          [],
+          Deferred.succeed(downloading, undefined).pipe(Effect.andThen(Deferred.await(release))),
+        ),
+      });
+      const stage = yield* Effect.forkChild(
+        selfUpdate.update({ targetVersion: "1.1.0", stageOnly: true }),
+        { startImmediately: true },
+      );
+      yield* Deferred.await(downloading);
+      expect(order).toEqual([]);
+      const install = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
+        startImmediately: true,
+      });
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
+      expect((yield* Fiber.join(stage)).method).toBe("boot-service");
+      expect(transfers).toEqual(["download"]);
+      expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
+    }),
   );
 
   it.effect("keeps preparing after the progress stream closes", () =>

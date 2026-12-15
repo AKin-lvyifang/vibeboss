@@ -36,6 +36,7 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { VIBEBOSS_SERVICE_BACKGROUND_UPDATE } from "../vibeboss/serviceSelfUpdate.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
   ensurePinnedRuntimeInstalled,
@@ -306,6 +307,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   const channel = cliReleaseChannelOf(packageJson.version);
   if (
+    VIBEBOSS_SERVICE_BACKGROUND_UPDATE &&
     capability === "boot-service" &&
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&

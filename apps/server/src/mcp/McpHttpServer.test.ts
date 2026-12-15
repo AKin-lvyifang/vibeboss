@@ -17,6 +17,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import * as NetService from "@t3tools/shared/Net";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as Context from "effect/Context";
@@ -55,6 +56,8 @@ import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import * as EnvironmentTheme from "../environmentTheme.ts";
+import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
@@ -78,6 +81,8 @@ import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
+import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
@@ -596,6 +601,63 @@ it.effect("decodes a JSON-stringified delegate target as the same object", () =>
     expect(calls[1]).toEqual(calls[0]);
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
+
+it.effect(
+  "offers theme changes but refuses a hidden sidebar layout before saving any settings",
+  () => {
+    const saved: Array<unknown> = [];
+    const themes = Layer.succeed(EnvironmentTheme.EnvironmentThemeService, {
+      current: Effect.succeed([]),
+      streamChanges: Stream.empty,
+      read: () =>
+        Effect.succeed({
+          current: "",
+          sidebarRowLayout: { middle: ["title"] },
+          themes: [],
+          themesDir: "/themes",
+        }),
+      apply: (input) =>
+        Effect.sync(() => {
+          saved.push(input);
+        }),
+    });
+    const registered = McpHttpServer.toolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(themes),
+      Layer.provide(ThreadCommandExecutor.layer),
+      Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      Layer.provideMerge(NodeServices.layer),
+    );
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const set = server.tools.find(({ tool }) => tool.name === "t3_theme_set")!.tool;
+      expect(set.inputSchema.properties).not.toHaveProperty("sidebarRowLayout");
+      expect(set.description).not.toContain("sidebarRowLayout");
+      const invoke = (name: string, args: Record<string, unknown>) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...invocation,
+            capabilities: new Set(["orchestration"] as const),
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const read = yield* invoke("t3_theme_read", {});
+      expect(read.structuredContent).not.toHaveProperty("sidebarRowLayout");
+      expect(read.structuredContent).toMatchObject({ guide: THEME_GUIDE });
+      for (const params of [
+        { sidebarRowLayout: {} },
+        { appearance: "light", sidebarRowLayout: {} },
+      ]) {
+        const error = yield* Effect.flip(invoke("t3_theme_set", params));
+        expect(error.message).toContain('Unknown argument "sidebarRowLayout"');
+      }
+      expect(saved).toEqual([]);
+      const plain = yield* invoke("t3_theme_set", { appearance: "dark" });
+      expect(plain.isError).toBe(false);
+      expect(saved).toEqual([{ appearance: "dark" }]);
+    }).pipe(Effect.provide(registered));
+  },
+);
 
 it.effect("rejects arguments a tool does not declare instead of dropping them", () => {
   const calls: Array<unknown> = [];

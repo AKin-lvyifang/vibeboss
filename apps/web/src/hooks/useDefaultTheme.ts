@@ -7,6 +7,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { environmentServerConfigsAtom, themeServerSettingsAtom } from "../state/server";
 import { getThemeDefinition, singleAppearanceOf, subscribeToCustomThemes } from "../themePalette";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "../vibeboss";
 import { getClientSettings, persistClientSettingsUpdate } from "./useSettings";
 import { getThemeSnapshot, setAppearanceMode, setTheme } from "./useTheme";
 
@@ -164,10 +165,14 @@ export function startDefaultThemeAdoption(): () => void {
     appAtomRegistry.subscribe(localEnvironmentIdAtom, adoptDefaults),
     appAtomRegistry.subscribe(themeServerSettingsAtom, adoptDefaults),
     subscribeToCustomThemes(adoptDefaults),
-    appAtomRegistry.subscribe(environmentServerConfigsAtom, adoptAgentSidebarRowLayout),
   ];
   adoptDefaults();
-  adoptAgentSidebarRowLayout();
+  if (!VIBEBOSS_HIDDEN_SETTING_ROWS.has("sidebar-row-layout")) {
+    unsubscribes.push(
+      appAtomRegistry.subscribe(environmentServerConfigsAtom, adoptAgentSidebarRowLayout),
+    );
+    adoptAgentSidebarRowLayout();
+  }
   return () => {
     for (const unsubscribe of unsubscribes) unsubscribe();
   };

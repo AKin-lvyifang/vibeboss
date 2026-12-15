@@ -52,6 +52,7 @@ vi.mock(import("../state/primaryEnvironment"), async () => {
 });
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "../vibeboss";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { THEME_APPEARANCE_MODE_STORAGE_KEY } from "../themePalette";
 import {
@@ -124,7 +125,40 @@ describe("adopting both defaults together", () => {
     expect(adopt({ ...defaults, defaultThemeSetAt: "2026-11-13T10:00:00.000Z" })).toEqual(expected);
   });
 
+  it("keeps the local layout on startup and on later server config pushes", async () => {
+    const local = client.settings;
+    const setLayout = (setAt: string) =>
+      appAtomRegistry.set(
+        server.configs,
+        new Map([
+          [
+            "paired",
+            {
+              settings: {
+                ...DEFAULT_SERVER_SETTINGS,
+                defaultSidebarRowLayout: { middle: ["title:wrap"] },
+                defaultSidebarRowLayoutSetAt: setAt,
+              },
+            },
+          ],
+        ]),
+      );
+    setLayout("2026-11-29T11:00:00.000Z");
+    const stop = startDefaultThemeAdoption();
+    try {
+      await client.queue;
+      expect(client.settings).toBe(local);
+      setLayout("2026-11-29T12:00:00.000Z");
+      await client.queue;
+      expect(client.settings).toBe(local);
+    } finally {
+      stop();
+      appAtomRegistry.set(server.configs, new Map());
+    }
+  });
+
   it("applies each newer agent layout once, and never over a later local edit", async () => {
+    const hidden = vi.spyOn(VIBEBOSS_HIDDEN_SETTING_ROWS, "has").mockReturnValue(false);
     // Hosted web has no local environment; a paired server's set still applies.
     appAtomRegistry.set(localEnvironmentIdAtom as never, null);
     const stop = startDefaultThemeAdoption();
@@ -173,6 +207,7 @@ describe("adopting both defaults together", () => {
       expect(client.settings).toEqual(edited);
     } finally {
       stop();
+      hidden.mockRestore();
       appAtomRegistry.set(localEnvironmentIdAtom as never, "env-1");
     }
   });

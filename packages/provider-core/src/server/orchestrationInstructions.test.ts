@@ -5,9 +5,18 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+
+it("only routes ordinary theme changes to the theme tools", () => {
+  for (const themeRouting of [true, false]) {
+    const text = t3CodeOrchestrationSections(true, { themeRouting }).join("\n");
+    assert.notInclude(text, "sidebar thread rows");
+    assert.equal(text.includes("t3_theme_set"), themeRouting);
+  }
+});
 
 describe("VibeBoss device instructions", () => {
   it.each([

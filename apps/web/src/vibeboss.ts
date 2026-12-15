@@ -1,6 +1,8 @@
 // VibeBoss product choices layered on top of T3 Code. Keep fork-specific switches here so
 // upstream merges touch as few files as possible.
 
+import { VIBEBOSS_SIDEBAR_ROW_LAYOUT } from "@t3tools/shared/VibeBossSidebarRowLayout";
+
 /** Settings pages aimed at developers; VibeBoss hides them from navigation and search. */
 export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "/settings/keybindings",
@@ -24,7 +26,7 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "workflows-beta",
   "workflow-skipped-runs",
   // Rows keep VibeBoss's own layout; the upstream row editor stays out of the way.
-  "sidebar-row-layout",
+  ...(VIBEBOSS_SIDEBAR_ROW_LAYOUT ? [] : ["sidebar-row-layout"]),
 ]);
 
 /** First run opens agent setup directly. Connect remains available in Settings. */
