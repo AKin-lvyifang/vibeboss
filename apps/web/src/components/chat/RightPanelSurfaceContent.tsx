@@ -48,6 +48,8 @@ const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
+import type { AddMarkdownSelectionToChat } from "../vibeboss/markdownSelectionQuote";
+
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const DemoPanel = lazy(() =>
   import("../vibeboss/DemoPanel").then((module) => ({ default: module.DemoPanel })),
@@ -73,6 +75,7 @@ interface RightPanelPullRequestProps {
 
 interface RightPanelFileProps {
   readonly onAttachFile?: ((readFile: () => Promise<File>) => Promise<void>) | undefined;
+  readonly onAddSelectionToChat?: AddMarkdownSelectionToChat | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly projectName: string | null;
   readonly workspaceRoot: string | undefined;
@@ -365,6 +368,7 @@ export function RightPanelSurfaceContent(props: {
             revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
             onOpenFile={files.onOpenFile}
             onAttachFile={files.onAttachFile}
+            onAddSelectionToChat={files.onAddSelectionToChat}
             onNavigateFolder={(relativePath, folderTrail, keepSource) =>
               useRightPanelStore
                 .getState()

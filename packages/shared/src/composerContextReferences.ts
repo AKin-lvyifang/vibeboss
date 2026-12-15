@@ -416,7 +416,9 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
     case "review-comment": {
       const lines = [
         `file: ${record.filePath}`,
-        `range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`,
+        ...(record.rangeLabel
+          ? [`range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`]
+          : []),
         `section: ${record.sectionTitle}`,
       ];
       if (record.text.trim()) lines.push("comment:", indent(record.text.trim()));

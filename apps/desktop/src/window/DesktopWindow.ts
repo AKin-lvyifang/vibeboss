@@ -49,6 +49,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import { m } from "../i18n/messages.ts";
+import { vibebossContextMenuExtraItems } from "../vibeboss/ContextMenuExtra.ts";
 import { escapeHtml } from "../vibeboss/html.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeAltMenuTap } from "./AltMenuTap.ts";
@@ -797,12 +798,18 @@ export const make = Effect.gen(function* () {
         );
 
         void runPromise(
-          electronMenu.popupTemplate({
-            window: ownerWindow,
-            template: menuTemplate,
-            ...(params.frame ? { frame: params.frame } : {}),
-            source: Option.some(params.menuSourceType),
-          }),
+          vibebossContextMenuExtraItems(contents, params, isBrowserContents).pipe(
+            Effect.flatMap((extra) =>
+              contents.isDestroyed() || ownerWindow.isDestroyed()
+                ? Effect.void
+                : electronMenu.popupTemplate({
+                    window: ownerWindow,
+                    template: [...extra, ...menuTemplate],
+                    ...(params.frame ? { frame: params.frame } : {}),
+                    source: Option.some(params.menuSourceType),
+                  }),
+            ),
+          ),
         );
       });
       contents.on("did-create-window", (popup) => {
