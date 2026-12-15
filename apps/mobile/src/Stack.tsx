@@ -228,7 +228,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
-  ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
+  ConnectOnboarding: msg`Set up ${{ product: "VibeBoss Connect" }}`,
   Connections: msg("Environments"),
   ConnectionsNew: msg("Add Environment"),
 };
@@ -911,7 +911,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ConnectionsNew: createNativeStackScreen({
       screen: ConnectionsNewRouteScreen,
-      linking: "connections/new",
+      linking: { path: "connections/new", alias: ["pair"] },
       options: ({ route }) =>
         route.params?.mode === "direct"
           ? sheetRoute({ detent: "full" })

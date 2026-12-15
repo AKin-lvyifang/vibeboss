@@ -1,3 +1,5 @@
+import { VibeBossSplash } from "./vibeboss/VibeBossSplash";
+import { useBrandPreferences } from "./vibeboss/appearance";
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
@@ -155,9 +157,9 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
-    "t3code://",
-    "t3code-dev://",
-    "t3code-preview://",
+    "vibeboss://",
+    "vibeboss-dev://",
+    "vibeboss-preview://",
     DEFAULT_HOSTED_APP_URL,
   ],
   config: { initialRouteName: "Home" },
@@ -313,6 +315,8 @@ function SplashScreenCoordinator({
   const [waitEnded, setWaitEnded] = useState(false);
   const welcomeHeld = useLaunchSplashWelcomeHeld();
   const hidden = useRef(false);
+  const preferences = useBrandPreferences();
+  const [animate, setAnimate] = useState(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the limit on how long the native splash screen waits for cached shells and their rows
   useEffect(() => {
@@ -335,11 +339,20 @@ function SplashScreenCoordinator({
     if (welcomeHeld || launchSplashWelcomeHeld()) return;
     hidden.current = true;
     settleLaunchSplashHomeRows();
+    setAnimate(preferences !== undefined && preferences.splashAnimation !== false);
     void SplashScreen.hide();
     markLaunchSplashHidden();
-  }, [isReady, shellCachesRead, homeRowsPending, waitEnded, welcomeHeld, welcomePending]);
+  }, [
+    isReady,
+    shellCachesRead,
+    homeRowsPending,
+    waitEnded,
+    welcomeHeld,
+    welcomePending,
+    preferences,
+  ]);
 
-  return null;
+  return animate ? <VibeBossSplash /> : null;
 }
 
 function QuickActionsLanguage() {
@@ -382,7 +395,6 @@ function AppContent() {
 
   return (
     <>
-      {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
       <QuickActionsLanguage />
       <SubscriptionUsageCoordinator />
       <ConnectDeviceApprovalCoordinator />
@@ -416,6 +428,7 @@ function AppContent() {
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>
+      {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
     </>
   );
 }

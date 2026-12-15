@@ -71,6 +71,7 @@ export function ConnectionsNewRouteScreen({
 }
 
 type PairingFormProps = {
+  readonly initial?: boolean;
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
@@ -86,7 +87,8 @@ function CloudPairingForm(props: PairingFormProps) {
   );
 }
 
-function PairingForm({
+export function PairingForm({
+  initial,
   routePairingUrl,
   routeFor,
   linked,
@@ -216,7 +218,7 @@ function PairingForm({
         ? Haptics.NotificationFeedbackType.Success
         : Haptics.NotificationFeedbackType.Error,
     );
-    if (outcome.ok) {
+    if (outcome.ok && !initial) {
       // Replacing with Home would nest it inside any sheet below; return to the opener.
       if (!navigation.canGoBack()) {
         navigation.dispatch(StackActions.replace("Home"));
@@ -232,7 +234,7 @@ function PairingForm({
       <Button
         fullWidth
         tone="primary"
-        label={gt`Sign in to ${{ product: "T3 Connect" }}`}
+        label={gt`Sign in to ${{ product: "VibeBoss Connect" }}`}
         disabled={account === "loading"}
         onPress={openAccount}
       />
@@ -244,21 +246,32 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
-      actions={[
-        {
-          accessibilityLabel: connecting
-            ? gt({ context: "connection status" })`Connecting`
-            : gt`Add environment`,
-          loading: connecting,
-          icon: "checkmark",
-          tintColor: headerIconColor,
-          disabled: connectDisabled,
-          onPress: () => {
-            void handleSubmit();
-          },
-        },
-      ]}
+      workspaceRoot={initial}
+      title={
+        initial
+          ? gt`Chats`
+          : linked
+            ? gt`Connect to ${{ environment: linked.label }}`
+            : gt`Add environment`
+      }
+      actions={
+        initial
+          ? undefined
+          : [
+              {
+                accessibilityLabel: connecting
+                  ? gt({ context: "connection status" })`Connecting`
+                  : gt`Add environment`,
+                loading: connecting,
+                icon: "checkmark",
+                tintColor: headerIconColor,
+                disabled: connectDisabled,
+                onPress: () => {
+                  void handleSubmit();
+                },
+              },
+            ]
+      }
     >
       <ScrollView
         nestedScrollEnabled
@@ -321,11 +334,21 @@ function PairingForm({
             >
               {pairingConnectionError ??
                 (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in VibeBoss settings, and enter it here.`
+                  : gt`In VibeBoss on your computer, open Settings → Connections & access to get a pairing code.`)}
             </Text>
           </View>
 
+          {initial ? (
+            <Button
+              label={gt`Add environment`}
+              tone="contrast"
+              fullWidth
+              disabled={connectDisabled}
+              loading={connecting}
+              onPress={() => void handleSubmit()}
+            />
+          ) : null}
           {account === "signed-in" ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
@@ -347,7 +370,7 @@ function PairingScanCard(props: {
 }) {
   const gt = useGT();
   const light = useAppearancePreferences().themeAppearance === "light";
-  const hint = gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
+  const hint = gt`Scan the QR code on your computer`;
   if (props.compact && !props.cameraActive) {
     return (
       <View className="overflow-hidden rounded-[26px] border-continuous">

@@ -4265,6 +4265,7 @@
   "ee9ff58cbf4e181d": "此项目的 Claude 设置关闭了自动模式。",
   "4066a6fa46581d96": "Claude 的设置关闭了自动模式。",
   "38a44e5419e8155a": [["organization"], " 的策略不允许其他设备连接。"],
+  "9f63780fba436eaf": [["organization"], " 的策略不允许使用 VibeBoss Connect。"],
   "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
   "184a922d82984a2b": "插入这些技能说明会使消息过长而无法发送。请缩短草稿或选择更短的技能。",
   "05616291551ce4e0": [["organization"], "'s policy does not allow Remote Access."],
@@ -6569,6 +6570,9 @@
   "01072a167f10eb08": "正在压缩…",
   "cd7b04b6cf312a8e": "已在缓存过期前自动压缩",
   "29996e99c60908c9": "已在发送前压缩上下文",
+  "b4dc01021faf4127": "将此环境关联到 VibeBoss Connect，获取公网 URL。",
+  "c197c95f5ed66584": "只有本机可以访问此地址。关联 VibeBoss Connect 可获取公网 URL。",
+  "656bc2938fa43ab7": "只要能连接此环境的地址（例如通过 Tailscale 或你自己的代理）即可使用。关联 VibeBoss Connect 可获取公网 URL。",
   "0fee4fca2bba5d4d": "Link this environment to Remote Access for a public URL.",
   "5e16042ef88d0761": "Only this computer can call this address. Link Remote Access for a public URL.",
   "56f73199c5024801": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Remote Access for a public URL.",
@@ -6615,6 +6619,7 @@
   ],
   "f2364cf2e915fb11": "无法创建 WebSocket 授权证明。",
   "fa218ed09d743bea": "你的云端登录已变化。请重新登录以授权环境。",
+  "b333695edbedd54d": "正在等待 VibeBoss Connect 登录状态加载。",
   "55ac89cc7e180b96": "Waiting for the Remote Access sign-in to load.",
   "84d2e00915e85ac4": "无法创建环境授权证明。",
   "bb92b468263bf828": "无法加载环境授权密钥。",
@@ -6625,10 +6630,14 @@
     "。"
   ],
   "061db4286660c980": "此设备离线",
+  "7ada273df5553bca": "此设备仍在加载 VibeBoss Connect 登录状态",
   "3dabd937efbeb555": "This device is still loading its Remote Access sign-in",
   "bc1e9f13486ec3a5": [["host"], " 正在等待有人批准此设备"],
   "1264a8595d7f54c0": "此设备的时钟不准确",
+  "7f1fbbeca06af652": [["host"], " 未关联到你的 VibeBoss Connect 账户"],
+  "a74cb03733de05dd": "VibeBoss Connect 返回了错误",
   "9cb566bb725d2984": [["host"], " 的隧道仍在设置中"],
+  "57dea97fc7fb406f": [["host"], " 尚未开启 VibeBoss Connect"],
   "565938bea10565dc": ["Remote Access is not turned on for ", ["host"]],
   "ec84381209552a7a": [["host"], " 的隧道离线"],
   "1eaee247ae41504e": ["无法解析 ", ["host"], " 的隧道地址"],
@@ -6636,9 +6645,12 @@
   "89afd6fd3f7e1da0": [["host"], " 的隧道拒绝了连接"],
   "b55a208cde6310e5": [["host"], " 未及时响应"],
   "0e7c41f9168ff3d4": "此设备无法准备连接",
+  "232d79ff914c910d": "VibeBoss Connect 未接受此设备的登录",
+  "c987a6d0235cc6c4": "此设备无法访问 VibeBoss Connect",
   "375eacbfd58af79d": "Remote Access did not accept this device's sign-in",
   "f3afd74595dda694": "This device can't reach Remote Access",
   "8f820ec6dbabefd2": ["此设备无法访问 ", ["host"], " 的隧道"],
+  "5ec39810fe974f5c": ["VibeBoss Connect 无法访问 ", ["host"], " 的隧道"],
   "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
   "bb54c41bcdcd711b": [
     "请在 ",
@@ -6661,6 +6673,8 @@
     "`。"
   ],
   "1bac9f2b328d0f1a": ["请在此设备和 ", ["host"], " 上开启自动日期与时间，然后重试。"],
+  "959db46811a67482": "请确认此设备与主机登录了同一个 VibeBoss Connect 账户。",
+  "08623649139481e8": ["请在 ", ["host"], " 上打开“设置 > 共享与访问”，并开启 VibeBoss Connect。"],
   "247e083600b63c6b": [
     "This device's session on ",
     ["host"],
@@ -6673,8 +6687,10 @@
   ],
   "9bf7e48e6694d2cf": ["请确认 ", ["host"], " 未休眠且已联网。"],
   "a06bdd94d9a766d7": ["如果仍然失败，请从此设备移除 ", ["host"], "，然后重新添加。"],
+  "a300aff809415eee": "请退出 VibeBoss Connect 后重新登录。",
   "40d0e00edb233865": "Sign out of Remote Access and sign in again.",
   "e074b845dd506894": "请检查此设备的互联网连接。",
+  "886730f4461ac81a": "此设备上的 VPN、防火墙或广告拦截器可能会阻止 VibeBoss Connect 连接。",
   "9a350913ac62ce84": "A VPN, firewall, or ad blocker on this device can block Remote Access.",
   "78e71c35396e1200": "此设备上的 VPN、防火墙或 DNS 过滤器可能会阻止隧道连接。",
   "1a91e028fcc66d25": "请尝试其他网络，或添加 Tailscale 地址等直连线路。",
@@ -6766,6 +6782,7 @@
   "4f334daae8d6f5fd": "此浏览器无法接收该设备的 WebRTC 画面。",
   "f1b60a28c714227b": "此浏览器无法解码 Android 画面（WebCodecs 不可用）。",
   "65dacd78e64ee408": "此浏览器无法解码该设备的画面（WebCodecs 不可用）。",
+  "d3136d981487784d": "你的 DNS 或防火墙可能阻止了 VibeBoss Connect。请尝试其他网络，例如其他 Wi-Fi 或移动数据网络。",
   "8b9961149d43b0d5": "Your DNS or firewall may be blocking Remote Access. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "它可能负载过高、处于睡眠状态或已断网。",
   "94bf1f38fc8b649e": [["host"], " 在 60 秒内未确认该消息。"],
@@ -6798,6 +6815,9 @@
   "c0f95819f7b40c4a": "中继拒绝了已验证身份的请求。",
   "d97bd3895f42af39": "中继拒绝了已过期的环境关联证明。",
   "ef1c3cc4ca798ef0": ["中继拒绝了环境关联证明（", ["reason"], "）。"],
+  "f1d9007e232392b0": "中继没有此环境的有效关联。如果它已从 VibeBoss Connect 注销，请在那台机器上重新关联。",
+  "8589743dd6d95593": "此环境的 VibeBoss Connect 隧道仍在设置中。",
+  "7ce2293d65777d54": "此环境仅为发布智能体活动而关联，因此无法接受连接。请在那台电脑上打开“设置 > 共享与访问”并开启 VibeBoss Connect。",
   "30b8c8aef39a68c2": "Relay has no active link for this environment. If it was deregistered from Remote Access, link it again on that machine.",
   "8a5696c82120a990": "The environment's Remote Access tunnel is still being set up.",
   "65d8208824c498dc": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Remote Access on.",
@@ -6808,6 +6828,15 @@
   "cb03dfc4be3fd1f0": ["中继无法关联环境（", ["reason"], "）。"],
   "b476062918884875": ["中继无法预配托管端点（", ["reason"], "）。失败阶段：", ["stage"], "。"],
   "0eb6b4d6d8d550e8": ["中继无法配置托管端点（", ["reason"], "）。"],
+  "9d908d3bc33e3492": [
+    "中继拒绝了关联：此账户的托管隧道已达上限 ",
+    ["maxTunnels"],
+    " 个。请取消关联一个环境，或在网页版或桌面版的 VibeBoss Connect 账户设置中关联付费 VibeBoss Chat 账户。Pro 会将默认上限提高到 ",
+    ["pro"],
+    " 个，Premier 提高到 ",
+    ["premier"],
+    " 个。"
+  ],
   "35f7616bf45e9302": [
     "Relay refused the link: this account already has its maximum of ",
     ["maxTunnels"],
@@ -6841,6 +6870,9 @@
   "fb761922741fe1c4": "中继注销移动设备超时。",
   "3f2f592f75954336": "中继注册实时活动超时。",
   "0cf612f686bb2491": "中继获取智能体活动快照超时。",
+  "aac81e62cf8cd19b": "中继查询 VibeBoss Chat 关联超时。",
+  "fd16edb8e14be650": "中继请求 VibeBoss Chat 关联超时。",
+  "3757a7e7e6614061": "中继取消 VibeBoss Chat 关联超时。",
   "da31f0513463fc6e": "Relay Chat link lookup timed out.",
   "5f45997e84315a6c": "Relay Chat link request timed out.",
   "0320a729e332b9ff": "Relay Chat unlinking timed out.",
@@ -6869,6 +6901,12 @@
   "ec24a20f52d9a3a9": "无法注册中继实时活动：",
   "3b970dd08cd01ad7": "无法通过中继获取智能体活动快照。",
   "07e22f29bc10acdc": "无法读取中继智能体活动快照：",
+  "63e5559bcec057a3": "无法读取已关联的 VibeBoss Chat 账户。",
+  "023665709a4a8cce": "无法读取已关联的 VibeBoss Chat 账户：",
+  "95d4efeeb910db27": "无法通过中继请求 VibeBoss Chat 关联。",
+  "2a84feba2a5a0f50": "无法开始关联 VibeBoss Chat：",
+  "2574c185a04794cc": "无法通过中继取消 VibeBoss Chat 关联。",
+  "9aede2e3f482a399": "无法取消关联 VibeBoss Chat 账户：",
   "4f1284ea59055e5b": "Could not read linked Chat account.",
   "0549a5e88d3368f7": "Could not read linked Chat account:",
   "ad344986166cfef7": "Could not start Chat linking.",
@@ -6878,6 +6916,14 @@
   "732a89aba392f0e2": "中继授予了意外的 DPoP 访问 token 权限范围。",
   "5f452876d6f22e93": "无法创建中继 token 的 DPoP 证明。",
   "5ccb5d6ac62fb4c4": "无法创建中继请求的 DPoP 证明。",
+  "6901989f53524711": "无法获取 VibeBoss Connect 登录 token。",
+  "33a1468c910c1c59": "获取 VibeBoss Connect 登录 token 超时。",
+  "8d8c6560ae7c6983": "VibeBoss Connect 登录 token 不可用。",
+  "5dcd1920bf4390e5": "请先登录 VibeBoss Connect，再注销环境。",
+  "90eecee7de5a621f": "请先登录 VibeBoss Connect，再关联 VibeBoss Chat。",
+  "165d0f587b040a74": "请先登录 VibeBoss Connect，再取消关联 VibeBoss Chat。",
+  "4ab74e5b04bcbbdb": "请先登录 VibeBoss Connect，再加载中继数据。",
+  "f50c2c167df8c59e": "无法加载 VibeBoss Connect 数据。",
   "4d04c3c46902f25f": "Could not obtain the Remote Access session token.",
   "091471d3f21f43da": "Timed out obtaining the Remote Access session token.",
   "5510ddf6f1f3ce42": "The Remote Access session token is unavailable.",
@@ -6915,6 +6961,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["“", ["name"], "”超出了 ", ["size"], " 的附件大小限制。"],
+  "7a852a806bf97a90": "无法使用此账号通过 VibeBoss Connect 访问该环境。",
   "a03884836f0ef87f": "Could not reach that environment through Remote Access with this account.",
   "2cab5cc58b8bf952": "尚未检查设备工具版本。",
   "faf9a54c3da0cfa0": "设备中心",
@@ -9347,8 +9394,10 @@
   "db5c97ba37b447fc": "查看中继",
   "ab1791be94df42b5": "查看托管中继的连接状态。",
   "c4753af3e09f2b90": "管理中继",
+  "33b60e0f1fb5dd0a": "更新中继偏好设置或解除 VibeBoss Connect 关联。",
   "e92798f1e60b76cc": "Update relay preferences or unlink Remote Access.",
   "131302c65dab486f": "配置中继（管理员）",
+  "e1b7c11173f4c01a": "设置或替换 VibeBoss Connect，包括其受信任的配对凭据签发方。",
   "12bc97c5b65d1f08": "Set up or replace Remote Access, including its trusted pairing credential issuer.",
   "b71c623f6b725126": "连接此环境后即可查看当前连接的权限。",
   "e15223b5e89cdd51": "此环境未接受你的连接。请重新连接后重试。",
@@ -10187,7 +10236,6 @@
       "t": "s"
     }
   },
-  "bb42e5259b4a0da4": "帮助 VibeBoss 团队修复连接问题。追踪数据包含耗时、错误类型、此应用会话的 ID 和应用版本，绝不包含你的线程、提示词或代码。可在 设置 > 关于 VibeBoss > 诊断 中更改。",
   "303f9e0e53a6ce33": [["environment"], " 的操作"],
   "380ac33a4ff9f22e": "正在加载环境",
   "5db99c0d6e154509": "此设备上的连接在“设置”中管理。",
@@ -10229,11 +10277,6 @@
   "ce40c21be0818962": "复制追踪 ID",
   "c084c4ddc415080e": ["复制追踪 ID ", ["traceId"]],
   "5cfe84c84ebab779": ["连接到 ", ["environment"]],
-  "063bcb497a48e505": [
-    "在 ",
-    ["environment"],
-    " 的设置 → 共享与访问中或使用 `t3 auth pairing create` 创建配对码，然后在此输入。"
-  ],
   "7faad0b047fe4aa9": "扫描二维码",
   "5aecefdf7630f733": "轻点以扫描",
   "230a7de3117292db": "或使用托管中继",
@@ -10337,14 +10380,8 @@
   "7464b878a45eda77": "启动崩溃记录仅在商店版和 TestFlight 版本中保留。",
   "b769ecfb64585798": "崩溃报告",
   "dc7bb245682702c3": "发送崩溃报告",
-  "e98d7b1583b5057c": [
-    "当应用通过 ",
-    ["product"],
-    " 连接到电脑时，会向 VibeBoss 团队发送每一步的耗时、错误类型、此应用会话的 ID 和应用版本。追踪数据绝不包含你的线程、提示词或代码。"
-  ],
   "93eb8ae0bf209025": "正在读取崩溃日志…",
   "4429ccae147b2b2f": "将报告粘贴到 GitHub issue 中。报告包含应用版本、JavaScript 错误消息和组件堆栈。错误消息可能会引用应用中的值，分享前请先通读。",
-  "58df920ec2681250": "当应用崩溃或出错时，会将错误消息、堆栈追踪、应用版本以及设备型号和系统版本发送给 VibeBoss 团队。每次启动也会发送启动耗时。报告带有此安装的随机 ID。",
   "1dd993097b000338": "无法显示差异",
   "9f5803fbf9c4c9f2": "请尝试重新加载差异视图。",
   "6303d25312581389": "重试差异",
@@ -11231,7 +11268,6 @@
   "c8c52fccfab3ed12": "不活跃天数",
   "bd1801b4c1402c9f": "自动收尾默认值不一致",
   "a39859173ceced06": "将正在执行和监控的会话收起到“运行中”分组。需要你处理时，它们会回到列表顶部。开启后，活跃会话按时间排序，且无法移动。",
-  "3a260203f2c67208": "报告会发送给 VibeBoss 团队。你要求的报告会先以卡片形式展示给你，并附上最近几轮的概要。在卡片中打开“包含对话”即可加入报告所涉及轮次的消息正文。",
   "dd96626316161779": ["下载 ", ["model"], "？"],
   "99efdf5c165f63db": [["environment"], " 将下载 ", ["size"], " 并将其用作转写模型。"],
   "75aebd806f505fd2": "无法下载模型",
@@ -11391,7 +11427,6 @@
   ],
   "cd33167e7c49cac0": "此操作需要已保存的会话。",
   "bd011a70a5d3a000": "无法拉取",
-  "4e0710d19dfc2e7e": "将这份报告发送给 VibeBoss 团队？",
   "bddfc683c21e1362": "只有这些内容会从你的机器发送出去。轻点“发送”前，不会发送任何内容。",
   "bf19826f81484328": "包含对话",
   "ddb7e6f8ce99e657": "只有能在这台机器上运行智能体的人，才能发送或拒绝这份报告。",
@@ -12071,7 +12106,6 @@
   "dccefaab6417df17": "设置脚本输出",
   "b90e87f4b7125237": "详情",
   "6f4b0e797341e214": "后台设置",
-  "96e3b0357ff09b65": ["请改为输入 ", ["command"], "。"],
   "bd3eb121e41826a9": "无法加载草稿。",
   "2fb50136186574af": "分类",
   "ca910cc23088a216": "无法下载更新。",
@@ -12090,7 +12124,6 @@
   ],
   "1f8486f9b5a75976": "无法保存用量访问设置",
   "411d9136c9e0dae3": "显示智能体用量吗？",
-  "b8621dc367f22530": "VibeBoss 会在整个系统范围内读取每个智能体的这些内容。请选择允许哪些智能体。",
   "16d1331d666983ae": "你可以在网页版或桌面版的“设置”→“提供方”中为每个智能体更改此项。",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "允许",
@@ -12232,7 +12265,6 @@
   "7b24d6356be51736": "开始听写",
   "6cd19936ba9f9f89": "重试听写",
   "136e886dfbe5951a": "录音器尚未就绪。请重试。",
-  "8aa3e3ac3bbc5255": "更新 VibeBoss 以在环境上转写。",
   "60fbd9ca94b40a70": [["title"], " 的理由"],
   "5609160185fd6322": [
     {
@@ -12499,6 +12531,7 @@
   "d94081fe7365f85b": "无法添加该机器：",
   "a91876ba6f77c9da": "无法拒绝该机器。",
   "9d4f6d521e23b390": "无法拒绝该机器：",
+  "92ec6fee3f2afee1": "添加或拒绝机器前，请先登录 VibeBoss Connect。",
   "53d86c6c1d6bd54c": "仅当机器显示此代码时才添加。",
   "ed5a32eddd489a9d": "正在等待机器连接",
   "60886391b6fa0380": "此请求的密钥不匹配。请拒绝它。",
@@ -12565,6 +12598,11 @@
   "4b3c32488aeb6888": ["此设备在 ", ["host"], " 上的会话已过期"],
   "4f999b756625e3c9": ["此设备对 ", ["host"], " 的访问权限已被撤销"],
   "99764ff16fb386f2": ["此设备没有访问 ", ["host"], " 的权限"],
+  "f121312ffb55e385": [
+    "此设备在 ",
+    ["host"],
+    " 上的会话已过期。请重试，或退出 VibeBoss Connect 后重新登录。"
+  ],
   "296de0abdaad2844": [
     "此设备在 ",
     ["host"],
@@ -12594,10 +12632,16 @@
     ["host"],
     " 提供的新配对链接重新配对此设备。"
   ],
+  "2e7dc4607c528a79": "请重试。如果仍然失败，请退出 VibeBoss Connect 后重新登录。",
   "f6b8265f592c9ff9": [
     "请重试。如果仍然失败，请检查此设备与 ",
     ["host"],
     " 之间的代理，或重新配对此设备。"
+  ],
+  "cfce15ec99663778": [
+    "此设备在 ",
+    ["host"],
+    " 上的登录未授予所需的访问权限。请重试，或退出 VibeBoss Connect 后重新登录。"
   ],
   "117de2caf0bc25d4": "Check that this device is signed in to the same Remote Access account as the host.",
   "36192f0896b90a43": [
@@ -12611,6 +12655,10 @@
     " 上的登录未授予所需的访问权限。请使用 ",
     ["host"],
     " 提供且包含所需权限的配对链接重新配对。"
+  ],
+  "eef0c01123230b8c": [
+    ["host"],
+    " 上的 VibeBoss 未接受此设备的登录。请重试，或退出 VibeBoss Connect 后重新登录。"
   ],
   "0c86174a3bbfa99c": [
     "VibeBoss on ",
@@ -12905,6 +12953,7 @@
   "ee904ce2d9eb12e8": "无法加载此图片。",
   "9cbfb8fc9be6b579": ["正在监视拉取请求 ", ["references"]],
   "8aa9ad39cfb09049": "中继正在限制来自此环境的智能体活动更新。",
+  "a00650204a67f954": "只有 VibeBoss Connect 找到的地址才能直接配对。",
   "3706b4712aa54731": "请先连接到此环境，再进行直接配对。",
   "864bdbf653dcd616": "Connect to this environment through Remote Access before pairing directly.",
   "2f27f3ecb9bf8c15": ["环境无法签发配对码：", ["cause"]],
@@ -12914,9 +12963,10 @@
   "e0714695efb14842": "自动找到",
   "ef47854ab3206640": "正在配对…",
   "38d7dab5d4d934bd": "直接配对",
+  "4d46008614db6682": "请先通过 VibeBoss Connect 连接到此环境，再进行直接配对。",
+  "392aee0f679754d8": "你在配对过程中退出了 VibeBoss Connect。",
   "7277ba8fdbec9bf4": "已直接配对",
   "e5b172ccc7d67441": "已直接配对",
-  "58e50732a57c3e94": "退出 T3 Connect 或切换账号时会被移除。",
   "5a6ecd53c23f1ef1": [["address"], " · 已直接配对"],
   "d26940b4c84bc412": "无法直接配对",
   "cf60d69dc03bf548": "配对期间，此线路已更改或移除。",
@@ -13183,6 +13233,7 @@
     "”。"
   ],
   "8f1beaf9d124fcfd": [["host"], " 上的 VibeBoss 未收到此设备的登录信息"],
+  "96b19540d3b0d48b": "VibeBoss Connect 拒绝了此设备的登录证明",
   "292bb0fdc0e76dd1": "Remote Access rejected this device's sign-in proof",
   "690df6986a48084c": [["host"], " 上的 VibeBoss 拒绝了此设备的登录证明"],
   "198441ca6b72d64a": [["host"], " is not linked to your Remote Access account"],
@@ -13257,6 +13308,7 @@
   "d63eed5ed8db2bd3": [["host"], " 上的 VibeBoss 太忙，没有响应。"],
   "cfe54a9431ea0892": [["host"], " 上的 VibeBoss 无法自动更新，请手动更新。"],
   "fce83c3a7bdf4aaa": [["host"], " 重启后的 VibeBoss 版本不兼容。"],
+  "ea61a5cbfa5e151b": "离线太久，它的 VibeBoss Connect 隧道已被移除。请在那台电脑上启动 VibeBoss 并更新到最新版后重连。",
   "5ca688a7d6720419": "这个环境的 VibeBoss 服务端为自己和它的 SSH 主机选择设备工具版本。要获得新版工具，请更新那个服务端；只更新浏览器或手机应用不会更新远程服务端。",
   "24ac7bf663de47ed": "这些会话和所有已归档会话会从 VibeBoss 中删除，智能体那边的会话保留。",
   "6e13f44a8133b6fb": "所有已归档会话会从 VibeBoss 中删除，智能体那边的会话保留。",
@@ -13448,6 +13500,89 @@
   "45b1aa568fd0906b": "请在“设置”中允许 VibeBoss 添加照片。",
   "4a7bee49d3518e96": "请在那里启动 VibeBoss，然后重新连接，即可无需配对码直接关联。",
   "7622e97b4147321b": "给 VibeBoss 团队的反馈",
+  "bfe26ebd9eb97d4f": "默认",
+  "fa8a5a7ee922e4dc": "人物",
+  "9eceaac14de26931": "App 图标",
+  "697db9d2809d4ad6": "未能更换 App 图标",
+  "a73a3ec3811f2556": "未能保存图片",
+  "6b7329a83616b990": "头像",
+  "d87c94b6e61faa05": "从相册选择并裁剪",
+  "cb391c547041eafe": "圆形头像",
+  "87e8eda65fa6a375": "恢复默认头像",
+  "6bc32cde321c1bad": "开屏画面",
+  "85726438f3c487df": "播放开屏动画",
+  "6994b5d93e1a051a": "更换开屏图",
+  "68553e903afa0411": "恢复默认开屏图",
+  "2872adc345e0b361": ["请更新 ", ["environment"], " 上的 VibeBoss"],
+  "0911ec1c9127509b": [
+    ["environment"],
+    " 运行的 VibeBoss 版本无法在此设备上打开其 localhost 页面。请在那里更新后重试。"
+  ],
+  "32cc126935034da3": ["登录你的 VibeBoss 账户以设置 ", ["product"], "。"],
+  "059c25f8bfbe3001": "帮助 VibeBoss 团队修复连接问题。追踪数据包含耗时、错误类型、此应用会话的 ID 和应用版本，绝不包含你的线程、提示词或代码。可在 设置 > 关于 VibeBoss > 诊断 中更改。",
+  "8ef95b5d1a044871": [
+    ["device"],
+    " 已通过 ",
+    ["product"],
+    " 连接。如果不是你本人，请在那台电脑的 VibeBoss 中前往 设置 → 访问权限 将其移除。"
+  ],
+  "519e71c4b11cb7c3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 台设备"]
+      }
+    ],
+    "已通过 ",
+    ["product"],
+    " 连接。如果不是你本人，请在那台电脑的 VibeBoss 中前往 设置 → 访问权限 将其移除。"
+  ],
+  "3875f625e047aeb9": [
+    ["device"],
+    " 已通过 ",
+    ["product"],
+    " 连接。如果不是你本人，请在每台电脑的 VibeBoss 中前往 设置 → 访问权限 将其移除。"
+  ],
+  "667533fd4fd8f419": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 台设备"]
+      }
+    ],
+    "已通过 ",
+    ["product"],
+    " 连接。如果不是你本人，请在每台电脑的 VibeBoss 中前往 设置 → 访问权限 将其移除。"
+  ],
+  "bd0120dfa7e34f57": "聊天",
+  "d8de53f41d76ffc2": ["请在 ", ["environment"], " 上打开 VibeBoss 设置，生成配对码后填在这里。"],
+  "31a444068af79a57": "在电脑上打开 VibeBoss，前往「设置 → 连接与访问」获取配对码。",
+  "662097ab87686ef0": "扫描电脑上的二维码",
+  "9e50047cd0b89866": [
+    "当应用通过 ",
+    ["product"],
+    " 连接到电脑时，会向 VibeBoss 团队发送每一步的耗时、错误类型、此应用会话的 ID 和应用版本。追踪数据绝不包含你的线程、提示词或代码。"
+  ],
+  "4a63b981400747b8": "当应用崩溃或出错时，会将错误消息、堆栈追踪、应用版本以及设备型号和系统版本发送给 VibeBoss 团队。每次启动也会发送启动耗时。报告带有此安装的随机 ID。",
+  "2bb5893061f0d1b8": [
+    "VibeBoss 存放数据和工作树的位置还剩 ",
+    ["free"],
+    "。空间用尽后智能体会失败。请删除不再需要的工作树。"
+  ],
+  "9ca106561b8fd5b3": "请更新该环境的 VibeBoss 服务器以浏览 issue。",
+  "0933393cad748bdd": "退出 VibeBoss Connect 或切换账号时会被移除。",
+  "40456a8a36eab1a3": "VibeBoss 账号",
+  "29752020109c54f6": "按仓库设置执行，未配置时递归初始化。",
+  "4124aa3a1edcee47": "按仓库设置执行，未配置时使用当前工作副本。",
+  "c58a9c19b616bbea": "在 Mac 上，从缓存在 VibeBoss 主目录中的工作副本克隆新的工作树，无需逐个写入每个文件。无法使用时改为 Git 的常规检出。关闭后会删除缓存。",
+  "40e19e17055f03c6": "智能体不会向 VibeBoss 团队发送反馈。",
+  "0aa2813591580650": "报告会发送给 VibeBoss 团队。你要求的报告会先以卡片形式展示给你，并附上最近几轮的概要。在卡片中打开“包含对话”即可加入报告所涉及轮次的消息正文。",
+  "6eed848eabf4fe7d": "要把这份报告发给 VibeBoss 团队吗？",
+  "d6541b032e202571": "VibeBoss 会从这台电脑上的各个智能体读取用量。请选择允许读取的智能体。",
+  "a1b67f87ee815b19": "更新 VibeBoss 以在环境上转写。",
+  "9054f2807c272f50": "服务器默认",
   "8c0876d3f41bd26f": [["target"], " 在 VibeBoss 中不在线。"],
   "fac6f266d03bb545": [
     "本地智能体及其工具约占用 ",

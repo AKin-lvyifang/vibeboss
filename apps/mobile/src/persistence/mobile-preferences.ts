@@ -149,6 +149,10 @@ export interface Preferences {
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
+  readonly roundAvatar?: boolean;
+  readonly avatarImage?: string | null;
+  readonly splashAnimation?: boolean;
+  readonly splashImage?: string | null;
   readonly themeMode?: MobileThemeMode;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
   readonly baseFontSize?: number;
@@ -277,6 +281,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
+    roundAvatar?: boolean;
+    avatarImage?: string | null;
+    splashAnimation?: boolean;
+    splashImage?: string | null;
     themeMode?: MobileThemeMode;
     androidNavigationStyle?: AndroidNavigationStyle;
     baseFontSize?: number;
@@ -414,6 +422,19 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.codeFontSize = parsed.codeFontSize;
   }
   if (typeof parsed.codeWordBreak === "boolean") preferences.codeWordBreak = parsed.codeWordBreak;
+  if (typeof parsed.roundAvatar === "boolean") preferences.roundAvatar = parsed.roundAvatar;
+  if (typeof parsed.splashAnimation === "boolean")
+    preferences.splashAnimation = parsed.splashAnimation;
+  for (const key of ["avatarImage", "splashImage"] as const) {
+    const name = parsed[key];
+    if (name === null) preferences[key] = null;
+    else if (
+      typeof name === "string" &&
+      name.startsWith(`vibeboss-${key}-`) &&
+      /^[a-zA-Z0-9-]+\.png$/.test(name)
+    )
+      preferences[key] = name;
+  }
   if (typeof parsed.usageLimitsShowUsed === "boolean")
     preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.mathRenderingEnabled === "boolean")

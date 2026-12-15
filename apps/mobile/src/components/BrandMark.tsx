@@ -3,14 +3,15 @@ import { Image } from "expo-image";
 import { msg, T, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
+import { resolveMobileStageLabel } from "../lib/mobileBranding";
 import { AppText as Text } from "./ui/AppText";
 import { T3_CODE_BRAND_MARK_SOURCE } from "./brandAssets";
 
-const appVariant = Constants.expoConfig?.extra?.appVariant;
+const stage = resolveMobileStageLabel(Constants.expoConfig?.extra?.appVariant);
 const DEFAULT_STAGE_LABEL =
-  appVariant === "development"
+  stage === "Dev"
     ? msg({ context: "app release stage badge" })`Dev`
-    : appVariant === "preview"
+    : stage === "Nightly"
       ? msg({ context: "app release stage badge" })`Preview`
       : null;
 

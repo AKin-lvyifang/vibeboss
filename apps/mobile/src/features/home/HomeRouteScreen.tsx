@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { PairingForm } from "../connection/ConnectionsNewRouteScreen";
 import { uuidv4 } from "../../lib/uuid";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
@@ -188,6 +189,14 @@ export function HomeRouteScreen() {
     (resetSelection || !visible) && selection.active ? exitThreadSelection() : selection;
   if (effectiveSelection !== selection) {
     setSelection(effectiveSelection);
+  }
+
+  if (
+    !catalogState.isLoadingConnections &&
+    !catalogState.hasConnections &&
+    (!layout.usesSplitView || !nativePrimaryColumn)
+  ) {
+    return <PairingForm initial routePairingUrl="" routeFor={undefined} linked={null} />;
   }
 
   if (layout.usesSplitView && !nativePrimaryColumn) {

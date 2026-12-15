@@ -169,7 +169,6 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  Image,
   ScrollView,
   Platform,
   type LayoutChangeEvent,
@@ -1085,40 +1084,29 @@ function UserMessageMedia(props: {
       const image = isImageAttachment(attachment);
       return {
         image,
-        content:
-          image && attachment.uploadedAttachmentId ? (
-            <MessageAttachmentImage
-              environmentId={props.environmentId}
-              attachmentId={attachment.uploadedAttachmentId}
-              name={attachment.name}
-              mimeType={attachment.mimeType}
-              {...imageProps(index)}
-              {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
-              onImageLoad={(loaded) => rememberSentImage(props.messageId, index, loaded)}
-              onPressPreview={props.onPressPreview}
-            />
-          ) : !image ? (
-            <UserMessageVideo
-              environmentId={props.environmentId}
-              messageId={props.messageId}
-              index={index}
-              local={isFileBackedComposerAttachment(attachment) ? attachment : null}
-              uploaded={
-                attachment.uploadedAttachmentId === undefined
-                  ? null
-                  : { ...attachment, type: "file", id: attachment.uploadedAttachmentId }
-              }
-              onPlaybackStart={props.onPlaybackStart}
-            />
-          ) : (
-            <PendingMessageImage
-              attachment={attachment}
-              {...imageProps(index)}
-              {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
-              onImageLoad={(image) => rememberSentImage(props.messageId, index, image)}
-              onPressPreview={props.onPressPreview}
-            />
-          ),
+        content: !image ? (
+          <UserMessageVideo
+            environmentId={props.environmentId}
+            messageId={props.messageId}
+            index={index}
+            local={isFileBackedComposerAttachment(attachment) ? attachment : null}
+            uploaded={
+              attachment.uploadedAttachmentId === undefined
+                ? null
+                : { ...attachment, type: "file", id: attachment.uploadedAttachmentId }
+            }
+            onPlaybackStart={props.onPlaybackStart}
+          />
+        ) : (
+          <PendingMessageImage
+            environmentId={props.environmentId}
+            attachment={attachment}
+            {...imageProps(index)}
+            {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
+            onImageLoad={(image) => rememberSentImage(props.messageId, index, image)}
+            onPressPreview={props.onPressPreview}
+          />
+        ),
       };
     }),
     ...props.attachments.map((attachment, index) => ({
@@ -1196,6 +1184,7 @@ function UserMessageMedia(props: {
 }
 
 function PendingMessageImage(props: {
+  readonly environmentId: EnvironmentId;
   readonly attachment: QueuedThreadMessage["attachments"][number];
   readonly className: string;
   readonly maxWidth?: number;
@@ -1209,7 +1198,18 @@ function PendingMessageImage(props: {
   const { attachment, handoff } = props;
   const fileBacked = isFileBackedComposerAttachment(attachment);
   const preview = useLocalAttachmentPreview(fileBacked ? attachment : null);
-  // The composer already showed this image; reuse its pixels and shape instead of a blank box.
+  // Delivery gives the same bytes another asset ID. Only download the temporary upload
+  // when its local preview is missing, otherwise it would miss the delivered image's cache.
+  if (attachment.uploadedAttachmentId && preview.error) {
+    return (
+      <MessageAttachmentImage
+        {...props}
+        attachmentId={attachment.uploadedAttachmentId}
+        name={attachment.name}
+        mimeType={attachment.mimeType}
+      />
+    );
+  }
   const uri =
     handoff?.uri ?? (fileBacked ? preview.uri : (attachment.dataUrl ?? attachment.previewUri));
   return (
@@ -1225,7 +1225,7 @@ function PendingMessageImage(props: {
         if (uri) props.onImageLoad?.({ uri, aspectRatio: size.width / size.height });
       }}
       onPress={() => {
-        const source = composerImageGallery([attachment])[0];
+        const source = composerImageGallery([attachment], props.environmentId)[0];
         if (source) props.onPressPreview(withGallery(source));
       }}
     />
@@ -2904,38 +2904,14 @@ function renderFeedEntry(
                   }
                 >
                   {pendingBubbleAttachments.map((attachment) =>
-                    attachment.type === "image" && attachment.uploadedAttachmentId ? (
-                      <MessageAttachmentImage
+                    attachment.type === "image" ? (
+                      <PendingMessageImage
                         key={attachment.id}
                         environmentId={props.environmentId}
-                        attachmentId={attachment.uploadedAttachmentId}
-                        name={attachment.name}
-                        mimeType={attachment.mimeType}
+                        attachment={attachment}
                         className="h-[140px] w-[180px] rounded-[14px]"
                         onPressPreview={props.onPressPreview}
                       />
-                    ) : attachment.type === "image" ? (
-                      <Pressable
-                        key={attachment.id}
-                        accessibilityRole="imagebutton"
-                        accessibilityLabel={m(msg`Open ${{ name: attachment.name }}`)}
-                        onPress={() => {
-                          const source = composerImageGallery([attachment])[0];
-                          if (source)
-                            props.onPressPreview({
-                              ...source,
-                              gallery: composerImageGallery(
-                                entry.pendingMessage?.attachments ?? [],
-                                props.environmentId,
-                              ),
-                            });
-                        }}
-                      >
-                        <Image
-                          source={{ uri: attachment.previewUri }}
-                          style={{ width: 180, height: 140, borderRadius: 14 }}
-                        />
-                      </Pressable>
                     ) : voiceMessageDuration(attachment) !== null ? (
                       <ThreadInlineFilePreview
                         key={attachment.id}

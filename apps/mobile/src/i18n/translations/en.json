@@ -10985,11 +10985,6 @@
   "ce40c21be0818962": "Copies the trace ID",
   "c084c4ddc415080e": ["Copy trace ID ", ["traceId"]],
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
-  "063bcb497a48e505": [
-    "Create a pairing code on ",
-    ["environment"],
-    ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
-  ],
   "7faad0b047fe4aa9": "Scan QR code",
   "5aecefdf7630f733": "Tap to scan",
   "230a7de3117292db": "Or use the managed relay",
@@ -12927,7 +12922,6 @@
   "dccefaab6417df17": "Setup script output",
   "b90e87f4b7125237": "Details",
   "6f4b0e797341e214": "Background setup",
-  "96e3b0357ff09b65": ["Type ", ["command"], " instead."],
   "bd3eb121e41826a9": "Drafts could not be loaded.",
   "2fb50136186574af": "Triage",
   "ca910cc23088a216": "Could not download the update.",
@@ -13823,7 +13817,6 @@
   "38d7dab5d4d934bd": "Pair directly",
   "7277ba8fdbec9bf4": "paired directly",
   "e5b172ccc7d67441": "Paired directly",
-  "58e50732a57c3e94": "Removed when you sign out of T3 Connect or switch accounts.",
   "5a6ecd53c23f1ef1": [["address"], " · paired directly"],
   "d26940b4c84bc412": "Could not pair directly",
   "cf60d69dc03bf548": "This route changed or was removed while pairing.",
@@ -14378,6 +14371,94 @@
   "45b1aa568fd0906b": "Allow VibeBoss to add photos in Settings.",
   "4a7bee49d3518e96": "Start VibeBoss there, then reconnect to link without a pairing code.",
   "7622e97b4147321b": "Feedback for the VibeBoss team",
+  "bfe26ebd9eb97d4f": "Default",
+  "fa8a5a7ee922e4dc": "Portrait",
+  "9eceaac14de26931": "App icon",
+  "697db9d2809d4ad6": "Could not change the app icon",
+  "a73a3ec3811f2556": "Could not save the image",
+  "6b7329a83616b990": "Avatar",
+  "d87c94b6e61faa05": "Choose and crop photo",
+  "cb391c547041eafe": "Circular avatar",
+  "87e8eda65fa6a375": "Reset avatar",
+  "6bc32cde321c1bad": "Splash screen",
+  "85726438f3c487df": "Play launch animation",
+  "6994b5d93e1a051a": "Choose splash image",
+  "68553e903afa0411": "Reset splash image",
+  "2872adc345e0b361": ["Update VibeBoss on ", ["environment"]],
+  "0911ec1c9127509b": [
+    ["environment"],
+    " runs a version of VibeBoss that can't open its localhost pages on this device. Update it there, then try again."
+  ],
+  "32cc126935034da3": ["Sign in to your VibeBoss account to set up ", ["product"], "."],
+  "059c25f8bfbe3001": "Helps the VibeBoss team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About VibeBoss > Diagnostics.",
+  "8ef95b5d1a044871": [
+    ["device"],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove it in Settings → Access in VibeBoss on that computer."
+  ],
+  "519e71c4b11cb7c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
+      }
+    ],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove them in Settings → Access in VibeBoss on that computer."
+  ],
+  "3875f625e047aeb9": [
+    ["device"],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove it in Settings → Access in VibeBoss on each computer."
+  ],
+  "667533fd4fd8f419": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
+      }
+    ],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove them in Settings → Access in VibeBoss on each computer."
+  ],
+  "bd0120dfa7e34f57": "Chats",
+  "d8de53f41d76ffc2": [
+    "Create a pairing code on ",
+    ["environment"],
+    ", in VibeBoss settings, and enter it here."
+  ],
+  "31a444068af79a57": "In VibeBoss on your computer, open Settings → Connections & access to get a pairing code.",
+  "662097ab87686ef0": "Scan the QR code on your computer",
+  "9e50047cd0b89866": [
+    "When the app connects to a computer through ",
+    ["product"],
+    ", it sends the VibeBoss team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
+  ],
+  "4a63b981400747b8": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the VibeBoss team. Each launch also sends startup timings. Reports carry a random ID for this install.",
+  "2bb5893061f0d1b8": [
+    ["free"],
+    " left where VibeBoss keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+  ],
+  "9ca106561b8fd5b3": "Update the environment's VibeBoss server to browse issues.",
+  "0933393cad748bdd": "Removed when you sign out of VibeBoss Connect or switch accounts.",
+  "40456a8a36eab1a3": "VibeBoss Account",
+  "29752020109c54f6": "Use the repository settings, or initialize recursively.",
+  "4124aa3a1edcee47": "Use the repository settings, or the current checkout.",
+  "c58a9c19b616bbea": "On a Mac, clone new worktrees from a checkout cached in the VibeBoss home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
+  "40e19e17055f03c6": "Agents send no feedback to the VibeBoss team.",
+  "0aa2813591580650": "Reports go to the VibeBoss team. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.",
+  "6eed848eabf4fe7d": "Send this report to the VibeBoss team?",
+  "d6541b032e202571": "VibeBoss reads these from each agent, system-wide. Pick which agents to allow.",
+  "a1b67f87ee815b19": "Update VibeBoss to transcribe on an environment.",
+  "9054f2807c272f50": "Server default",
   "8c0876d3f41bd26f": [["target"], " is not online in VibeBoss."],
   "fac6f266d03bb545": [
     "Local agents and their tools use about ",

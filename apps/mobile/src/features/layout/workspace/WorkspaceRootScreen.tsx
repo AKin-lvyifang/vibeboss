@@ -9,10 +9,11 @@ import { Toolbar } from "../../../components/ui/Toolbar";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { use } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { Platform, View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { VibeBossHeader } from "../../../vibeboss/VibeBossHeader";
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -211,6 +212,12 @@ function WorkspaceRootContent() {
             />
           )}
         </SafeAreaInsetsContext>
+        {Platform.OS === "ios" &&
+        !settingsOpen &&
+        state.selectedTab === "threads" &&
+        !headerOnly ? (
+          <VibeBossHeader />
+        ) : null}
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceTabDock placement="column" />
         ) : null}
