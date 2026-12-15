@@ -3,7 +3,7 @@ import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewComme
 export type AddMarkdownSelectionToChat = (excerpt: ReviewCommentContext) => void;
 
 /** Rendered-Markdown selection text, one entry per non-empty rendered line. */
-export function normalizeMarkdownSelectionText(text: string): string {
+function normalizeMarkdownSelectionText(text: string): string {
   return text
     .replace(/ /g, " ")
     .split(/\r\n|\r|\n/)
