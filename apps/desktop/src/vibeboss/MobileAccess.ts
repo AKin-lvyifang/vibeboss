@@ -1,0 +1,239 @@
+import {
+  ExecutionEnvironmentDescriptor,
+  type VibeBossMobileAccessCommand,
+  type VibeBossMobileAccessState,
+} from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as RelayClient from "@t3tools/shared/relayClient";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as FiberHandle from "effect/FiberHandle";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+
+const SavedTunnel = Schema.fromJsonString(
+  Schema.Struct({
+    enabled: Schema.Boolean,
+    domain: Schema.String,
+    localUrl: Schema.String,
+    encryptedToken: Schema.String,
+  }),
+);
+type SavedTunnel = typeof SavedTunnel.Type;
+const encodeTunnel = Schema.encodeEffect(SavedTunnel);
+const decodeTunnel = Schema.decodeUnknownEffect(SavedTunnel);
+type Phase = VibeBossMobileAccessState["phase"];
+
+export class MobileAccess extends Context.Service<
+  MobileAccess,
+  {
+    readonly backendChanged: (url: URL | null) => Effect.Effect<void>;
+    readonly execute: (
+      command: VibeBossMobileAccessCommand,
+    ) => Effect.Effect<VibeBossMobileAccessState>;
+  }
+>()("@t3tools/desktop/vibeboss/MobileAccess") {}
+
+function publicDomain(value: string) {
+  const domain = value
+    .trim()
+    .replace(/^https:\/\//i, "")
+    .replace(/\/$/, "")
+    .toLowerCase();
+  return domain.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain) &&
+    !/\.(?:local|localhost|internal)$/.test(domain)
+    ? domain
+    : null;
+}
+
+export const probeMobileEndpoint = Effect.fn("MobileAccess.probe")(
+  function* (localUrl: string, domain: string) {
+    const client = yield* HttpClient.HttpClient;
+    const descriptor = (origin: string) =>
+      client
+        .get(new URL("/.well-known/t3/environment", origin))
+        .pipe(
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)),
+        );
+    const local = yield* descriptor(localUrl);
+    const remote = yield* descriptor("https://" + domain);
+    return local.environmentId === remote.environmentId
+      ? ("online" as const)
+      : ("wrong-server" as const);
+  },
+  Effect.scoped,
+  Effect.timeout("6 seconds"),
+  Effect.orElseSucceed(() => "offline" as const),
+);
+
+const make = Effect.gen(function* () {
+  const { stateDir, baseDir } = yield* DesktopEnvironment.DesktopEnvironment;
+  const policy = yield* DesktopManagedPolicy.DesktopManagedPolicy;
+  const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const client = yield* HttpClient.HttpClient;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // GitHub release assets redirect to a download host. The identity probe must stay on the configured origin.
+  const binaries = yield* RelayClient.makeCloudflaredRelayClient({ baseDir }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client.pipe(HttpClient.followRedirects(5))),
+  );
+  const env = yield* HostProcess.Environment;
+  const filePath = path.join(stateDir, "vibeboss-mobile-access.json");
+  const handle = yield* FiberHandle.make<void>();
+  const lock = (yield* Semaphore.make(1)).withPermits(1);
+  const phase = yield* Ref.make<Phase>("off");
+  const set = (value: Phase) => Ref.set(phase, value).pipe(Effect.asVoid);
+  let localUrl = "";
+  let saved: SavedTunnel | undefined;
+
+  const snapshot = Effect.gen(function* () {
+    return {
+      enabled: saved?.enabled ?? false,
+      domain: saved?.domain ?? "",
+      localUrl,
+      phase: yield* Ref.get(phase),
+    } satisfies VibeBossMobileAccessState;
+  });
+
+  const encryptionAvailable = Effect.gen(function* () {
+    return (
+      (yield* safe.isEncryptionAvailable) &&
+      Option.getOrNull(yield* safe.selectedStorageBackend) !== "basic_text"
+    );
+  });
+  const run = Effect.fnUntraced(
+    function* (config: SavedTunnel) {
+      if (!(yield* encryptionAvailable)) {
+        return yield* set("storage-error");
+      }
+      const token = yield* safe.decryptString(
+        yield* Effect.fromResult(Base64.decode(config.encryptedToken)),
+      );
+      const binary = yield* binaries.resolve;
+      if (binary.status === "unsupported") return yield* set("install-error");
+      if (binary.status === "missing") yield* set("installing");
+      const executable =
+        binary.status === "available"
+          ? binary
+          : yield* binaries.install.pipe(Effect.orElseSucceed(() => null));
+      if (!executable) return yield* set("install-error");
+      yield* set("starting");
+      const child = yield* spawner
+        .spawn(RelayClient.tunnelCommand(executable.executablePath, token, env, false, "ignore"))
+        .pipe(Effect.orElseSucceed(() => null));
+      if (!child) return yield* set("process-error");
+      const check = probeMobileEndpoint(config.localUrl, config.domain).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+        Effect.tap(set),
+      );
+      const monitor = Effect.gen(function* () {
+        while (true) {
+          const result = yield* check;
+          if (result === "wrong-server") return;
+          yield* Effect.sleep(result === "online" ? "30 seconds" : "5 seconds");
+        }
+      });
+      yield* Effect.raceFirst(
+        child.exitCode.pipe(Effect.ignore, Effect.andThen(set("process-error"))),
+        monitor,
+      );
+    },
+    Effect.scoped,
+    Effect.catch(() => set("storage-error")),
+  );
+
+  const allowed = policy.read.pipe(
+    Effect.map((found) => found?.document.limits?.clients?.includes("remote") ?? true),
+    Effect.orElseSucceed(() => false),
+  );
+  const start = Effect.gen(function* () {
+    if (!saved?.enabled || !localUrl) return yield* set("off");
+    if (!(yield* allowed)) return yield* set("blocked");
+    if (saved.localUrl !== localUrl) return yield* set("port-changed");
+    if (publicDomain(saved.domain) !== saved.domain) return yield* set("invalid");
+    yield* set("starting");
+    yield* FiberHandle.run(handle, run(saved));
+  });
+
+  const backendChanged = Effect.fn("MobileAccess.backendChanged")(
+    function* (url: URL | null) {
+      yield* FiberHandle.clear(handle);
+      localUrl = url?.origin ?? "";
+      if (!url) return yield* set("off");
+      saved = yield* fs.readFileString(filePath).pipe(
+        Effect.flatMap(decodeTunnel),
+        Effect.catchIf(
+          (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+          () => Effect.undefined,
+        ),
+      );
+      yield* start;
+    },
+    Effect.catch(() => set("storage-error")),
+    lock,
+  );
+
+  const persist = Effect.fnUntraced(function* (next: SavedTunnel) {
+    yield* writeFileStringAtomically({
+      filePath,
+      contents: yield* encodeTunnel(next),
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+    );
+    saved = next;
+  });
+  const change = Effect.fnUntraced(function* (command: VibeBossMobileAccessCommand) {
+    if (command.action === "status") return;
+    if (command.action === "forget" || command.action === "disable") {
+      yield* FiberHandle.clear(handle);
+      yield* set("storage-error");
+      if (command.action === "forget") {
+        yield* fs.remove(filePath, { force: true });
+        saved = undefined;
+      } else if (saved) {
+        yield* persist({ ...saved, enabled: false });
+      }
+      return yield* set("off");
+    }
+    if (!(yield* allowed)) return yield* set("blocked");
+    const domain = publicDomain(command.domain);
+    const token = command.token?.trim();
+    if (!domain || !localUrl || (!token && !saved) || (token && /\s/.test(token)))
+      return "invalid" as const;
+    if (!(yield* encryptionAvailable)) return "storage-error" as const;
+    const encryptedToken = token
+      ? Base64.encode(yield* safe.encryptString(token))
+      : saved?.encryptedToken;
+    if (!encryptedToken) return "invalid" as const;
+    yield* persist({ enabled: true, domain, localUrl, encryptedToken });
+    yield* FiberHandle.clear(handle);
+    yield* start;
+  });
+  const execute = Effect.fn("MobileAccess.execute")(function* (
+    command: VibeBossMobileAccessCommand,
+  ) {
+    const error = yield* change(command).pipe(Effect.orElseSucceed(() => "storage-error" as const));
+    const state = yield* snapshot;
+    return error ? { ...state, phase: error } : state;
+  }, lock);
+  return MobileAccess.of({ backendChanged, execute });
+});
+
+export const layer = Layer.effect(MobileAccess, make);

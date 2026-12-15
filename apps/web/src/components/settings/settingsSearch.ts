@@ -1258,9 +1258,19 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "mobile-access",
+    title: msg("Phone access"),
+    to: "/settings/access",
+    desktopOnly: true,
+    primaryEnvironmentOnly: true,
+    searchTerms: [msg("phone mobile QR pairing Cloudflare tunnel")],
+  },
+  {
     id: "mobile-app",
-    title: msg("Mobile app"),
-    to: "/settings/about",
+    title: msg("Download VibeBoss for mobile"),
+    to: "/settings/access",
+    desktopOnly: true,
+    primaryEnvironmentOnly: true,
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
   },
   {

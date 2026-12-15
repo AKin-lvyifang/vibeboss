@@ -1,0 +1,173 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import { CLOUDFLARED_VERSION } from "@t3tools/shared/relayClient";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import * as DesktopConfig from "../app/DesktopConfig.ts";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import * as MobileAccess from "./MobileAccess.ts";
+
+const local = new URL("http://127.0.0.1:3773");
+const fakeHttp = HttpClient.make((request) =>
+  Effect.succeed(
+    HttpClientResponse.fromWeb(
+      request,
+      Response.json({
+        environmentId: new URL(request.url).hostname === "wrong.example.org" ? "other" : "mine",
+        label: "VibeBoss",
+        platform: { os: "darwin", arch: "arm64" },
+        serverVersion: "0.1.9",
+        capabilities: { repositoryIdentity: true },
+      }),
+    ),
+  ),
+);
+
+it.effect("requires the public descriptor to identify this computer", () =>
+  Effect.gen(function* () {
+    assert.equal(
+      yield* MobileAccess.probeMobileEndpoint(local.origin, "phone.example.org"),
+      "online",
+    );
+    assert.equal(
+      yield* MobileAccess.probeMobileEndpoint(local.origin, "wrong.example.org"),
+      "wrong-server",
+    );
+  }).pipe(Effect.provideService(HttpClient.HttpClient, fakeHttp)),
+);
+
+it.effect(
+  "keeps the token out of settings, argv and replies, and stops forwarding before a port change",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const executable = baseDir + "/cloudflared";
+      yield* fs.writeFileString(executable, "mock");
+      yield* fs.chmod(executable, 0o755);
+      const config = DesktopConfig.layerTest({
+        T3CODE_HOME: baseDir,
+        T3CODE_CLOUDFLARED_PATH: executable,
+      });
+      const environment = DesktopEnvironment.layer({
+        dirname: "/repo/apps/desktop/src",
+        homeDirectory: baseDir,
+        platform: "darwin",
+        processArch: "arm64",
+        appVersion: "1.2.3",
+        appPath: "/repo",
+        isPackaged: true,
+        resourcesPath: "/missing",
+        runningUnderArm64Translation: false,
+      }).pipe(Layer.provide(config));
+      const started = yield* Queue.unbounded<ChildProcess.StandardCommand>();
+      let stopped = 0;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (!ChildProcess.isStandardCommand(command))
+            return yield* Effect.die("unexpected pipeline");
+          const version = command.args[0] === "version";
+          if (!version) {
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                stopped++;
+              }),
+            );
+            yield* Queue.offer(started, command);
+          }
+          const exitCode = ChildProcessSpawner.ExitCode(0);
+          const stdout = Stream.make(
+            new TextEncoder().encode(
+              "cloudflared version " + CLOUDFLARED_VERSION + " (built 2026-01-01)\n",
+            ),
+          );
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(123),
+            exitCode: version ? Effect.succeed(exitCode) : Effect.never,
+            exitStatus: version ? Effect.succeed({ _tag: "Exited", code: exitCode }) : Effect.never,
+            isRunning: Effect.succeed(!version),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout,
+            stderr: Stream.empty,
+            all: stdout,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }),
+      );
+      const token = "synthetic-token";
+      const deps = Layer.mergeAll(
+        environment,
+        config,
+        DesktopManagedPolicy.layerTest(),
+        NodeCrypto.layer,
+        Layer.succeed(HttpClient.HttpClient, fakeHttp),
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
+          isEncryptionAvailable: Effect.succeed(true),
+          selectedStorageBackend: Effect.succeedNone,
+          encryptString: (value) =>
+            Effect.sync(() => {
+              assert.equal(value, token);
+              return new Uint8Array([7, 4]);
+            }),
+          decryptString: (data) =>
+            Effect.sync(() => {
+              assert.deepEqual([...data], [7, 4]);
+              return token;
+            }),
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const access = yield* MobileAccess.MobileAccess;
+        yield* access.backendChanged(local);
+        assert.equal(
+          (yield* access.execute({
+            action: "enable",
+            domain: "bad.example.org/?host=other",
+            token,
+          })).phase,
+          "invalid",
+        );
+        const enabled = yield* access.execute({
+          action: "enable",
+          domain: "https://phone.example.org/",
+          token,
+        });
+        assert.equal(enabled.domain, "phone.example.org");
+        assert.notInclude(JSON.stringify(enabled), token);
+        const command = yield* Queue.take(started);
+        assert.equal(command.options.env?.TUNNEL_TOKEN, token);
+        assert.notInclude(command.args.join(" "), token);
+        assert.equal(command.args.at(-1), "run");
+        const file = baseDir + "/userdata/vibeboss-mobile-access.json";
+        const saved = yield* fs.readFileString(file);
+        assert.notInclude(saved, token);
+        assert.include(saved, "BwQ=");
+        yield* access.backendChanged(null);
+        assert.equal(stopped, 1);
+        yield* access.backendChanged(new URL("http://127.0.0.1:3774"));
+        assert.equal((yield* access.execute({ action: "status" })).phase, "port-changed");
+        yield* access.backendChanged(local);
+        assert.equal((yield* Queue.take(started)).options.env?.TUNNEL_TOKEN, token);
+        assert.equal((yield* access.execute({ action: "disable" })).phase, "off");
+        assert.equal(stopped, 2);
+        yield* access.backendChanged(local);
+        assert.isFalse((yield* access.execute({ action: "status" })).enabled);
+        yield* access.execute({ action: "forget" });
+        assert.isFalse(yield* fs.exists(file));
+      }).pipe(Effect.provide(MobileAccess.layer.pipe(Layer.provideMerge(deps))));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

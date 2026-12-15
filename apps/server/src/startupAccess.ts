@@ -26,6 +26,7 @@ import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import { resolveBaseDir } from "./os-jank.ts";
 
 export interface HeadlessServeAccessInfo {
+  readonly development: boolean;
   readonly connectionString: string;
   readonly token: string;
   readonly pairingUrl: string;
@@ -271,7 +272,7 @@ const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string 
     `Connection string: ${accessInfo.connectionString}`,
     `Token: ${accessInfo.token}`,
     `Pairing URL: ${accessInfo.pairingUrl}`,
-    `App link: ${buildPairingAppLink(accessInfo.pairingUrl)}`,
+    `App link: ${buildPairingAppLink(accessInfo.pairingUrl, accessInfo.development)}`,
     ...(accessInfo.connectionString.startsWith("https://") ||
     isLoopbackHost(new URL(accessInfo.connectionString).hostname)
       ? []
@@ -337,6 +338,7 @@ const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(f
 
   return {
     connectionString,
+    development: (yield* ServerConfig.ServerConfig).devUrl !== undefined,
     token: issued.credential,
     pairingUrl: buildPairingUrl(connectionString, issued.credential),
   } satisfies HeadlessServeAccessInfo;
@@ -359,14 +361,12 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
     );
   }
   const { baseDir } = yield* ServerConfig.ServerConfig;
-  const pairCommand =
-    baseDir === (yield* resolveBaseDir(undefined))
-      ? "t3 pair"
-      : `t3 pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}`;
   return [
     "VibeBoss server is ready.",
     `Connection string: ${yield* resolveServeConnectionString}`,
-    `Run \`${pairCommand}\` on this machine to connect a device.`,
+    baseDir === (yield* resolveBaseDir(undefined))
+      ? "Create a pairing link in VibeBoss on this machine to connect a device."
+      : `Run \`t3 pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}\` on this machine to connect a device.`,
     "",
   ].join("\n");
 });

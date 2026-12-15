@@ -733,3 +733,42 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
 
 export const layerCloudflared = (options: CloudflaredRelayClientOptions) =>
   Layer.effect(RelayClient, makeCloudflaredRelayClient(options));
+
+/** Pass the connector token only to the child. It must never appear in a process command line. */
+export const tunnelCommand = (
+  executablePath: string,
+  token: string,
+  env: Readonly<Record<string, string | undefined>>,
+  http2: boolean,
+  output: "pipe" | "ignore",
+) =>
+  ChildProcess.make(
+    executablePath,
+    [
+      "tunnel",
+      "--no-autoupdate",
+      "--loglevel",
+      "info",
+      "--output",
+      "default",
+      "--metrics",
+      "127.0.0.1:0",
+      ...(http2 ? ["--protocol", "http2"] : []),
+      "run",
+    ],
+    {
+      detached: false,
+      forceKillAfter: Duration.seconds(5),
+      env: {
+        ...env,
+        // cloudflared otherwise still offers the edge classical P-256 key agreement. The
+        // user's own value wins; reading it finds any spelling on Windows, where a second
+        // spelling of the name would lose to this one.
+        ...(env.TUNNEL_POST_QUANTUM?.trim() ? {} : { TUNNEL_POST_QUANTUM: "true" }),
+        TUNNEL_TOKEN: token,
+      },
+      shell: false,
+      stderr: output,
+      stdout: output,
+    },
+  );

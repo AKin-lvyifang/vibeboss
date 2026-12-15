@@ -607,6 +607,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
 });
 
 type AuthorizedClientsHeaderActionProps = {
+  mobileOnly?: boolean;
   environmentId: EnvironmentId;
   onPairingLinkCreated: (result: AuthPairingCredentialResult) => void;
   clientSessions: ReadonlyArray<ServerClientSessionRecord> | null;
@@ -617,6 +618,7 @@ type AuthorizedClientsHeaderActionProps = {
 
 export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderAction({
   environmentId,
+  mobileOnly = false,
   onPairingLinkCreated,
   clientSessions,
   isRevokingOtherClients,
@@ -697,24 +699,28 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <Button
-        size="xs-multiline"
-        className="max-w-full"
-        variant="outline"
-        onClick={() => openUseInAnotherApp(environmentId)}
-      >
-        <PlugIcon className="size-3" />
-        <T>Use in another app (MCP)</T>
-      </Button>
-      <Button
-        size="xs-multiline"
-        className="max-w-full"
-        variant="destructive-outline"
-        disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
-        onClick={() => void onRevokeOtherClients()}
-      >
-        {isRevokingOtherClients ? gt`Revoking…` : gt`Revoke others`}
-      </Button>
+      {mobileOnly ? null : (
+        <>
+          <Button
+            size="xs-multiline"
+            className="max-w-full"
+            variant="outline"
+            onClick={() => openUseInAnotherApp(environmentId)}
+          >
+            <PlugIcon className="size-3" />
+            <T>Use in another app (MCP)</T>
+          </Button>
+          <Button
+            size="xs-multiline"
+            className="max-w-full"
+            variant="destructive-outline"
+            disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
+            onClick={() => void onRevokeOtherClients()}
+          >
+            {isRevokingOtherClients ? gt`Revoking…` : gt`Revoke others`}
+          </Button>
+        </>
+      )}
       {pairingDenial !== undefined ? (
         <ManagedControl reason={pairingDenial}>
           <Button size="xs-multiline" className="max-w-full" variant="default" disabled>
@@ -731,8 +737,17 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
           <DialogTrigger
             render={
               <Button size="xs-multiline" className="max-w-full" variant="default">
-                <PlusIcon className="size-3" />
-                <T>Create link</T>
+                {mobileOnly ? (
+                  <>
+                    <QrCodeIcon className="size-3" />
+                    <T>Pair phone</T>
+                  </>
+                ) : (
+                  <>
+                    <PlusIcon className="size-3" />
+                    <T>Create link</T>
+                  </>
+                )}
               </Button>
             }
           />

@@ -21,7 +21,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -946,35 +945,12 @@ export const make = Effect.gen(function* () {
       restore(
         spawner
           .spawn(
-            ChildProcess.make(
+            RelayClient.tunnelCommand(
               executable.executablePath,
-              [
-                "tunnel",
-                "--no-autoupdate",
-                "--loglevel",
-                "info",
-                "--output",
-                "default",
-                "--metrics",
-                "127.0.0.1:0",
-                ...(http2 ? ["--protocol", "http2"] : []),
-                "run",
-              ],
-              {
-                detached: false,
-                forceKillAfter: RELAY_CLIENT_FORCE_KILL_AFTER,
-                env: {
-                  ...env,
-                  // cloudflared otherwise still offers the edge classical P-256 key agreement. The
-                  // user's own value wins; reading it finds any spelling on Windows, where a second
-                  // spelling of the name would lose to this one.
-                  ...(env.TUNNEL_POST_QUANTUM?.trim() ? {} : { TUNNEL_POST_QUANTUM: "true" }),
-                  TUNNEL_TOKEN: config.connectorToken,
-                },
-                shell: false,
-                stderr: "pipe",
-                stdout: "pipe",
-              },
+              config.connectorToken,
+              env,
+              http2,
+              "pipe",
             ),
           )
           .pipe(

@@ -48,7 +48,7 @@ import {
 } from "../startupAccess.ts";
 import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
-import { hostShellWord, resolveHostCliCommand, resolveHostCliHint } from "./invocation.ts";
+import { resolveHostCliHint } from "./invocation.ts";
 
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
 const PAIR_PROBE_TIMEOUT = Duration.millis(2_500);
@@ -66,8 +66,6 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
   {
     checkedStatePaths: Schema.Array(Schema.String),
     inLinkedWorktree: Schema.Boolean,
-    serveCommand: Schema.String,
-    connectCommand: Schema.String,
   },
 ) {
   override get message(): string {
@@ -77,7 +75,7 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
       ...(this.inLinkedWorktree
         ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
         : []),
-      `Start one with \`${this.serveCommand}\`, or connect this machine with Remote Access: \`${this.connectCommand}\`.`,
+      "Open VibeBoss on this computer, then create a link in Settings → Sharing & access.",
     ].join("\n");
   }
 }
@@ -87,13 +85,12 @@ export class IncompatibleServerProtocolError extends Schema.TaggedError<Incompat
   {
     serverVersion: Schema.String,
     serverProtocolVersion: Schema.Number,
-    pairCommand: Schema.String,
   },
 ) {
   override get message(): string {
     return [
       `The running VibeBoss server (${this.serverVersion}) speaks orchestration protocol ${String(this.serverProtocolVersion)}, but this CLI speaks protocol ${String(ORCHESTRATION_PROTOCOL_VERSION)}.`,
-      `Pair with the matching CLI instead: \`${this.pairCommand}\`.`,
+      "Use the pairing link from the running VibeBoss version, or update both versions and try again.",
     ].join("\n");
   }
 }
@@ -213,6 +210,7 @@ const resolveTailscaleLocalTarget = (
 
 const formatPairOutput = (input: {
   readonly serverLabel: string;
+  readonly development: boolean;
   readonly origin: string;
   readonly pairingUrl: string;
   readonly token: string;
@@ -225,7 +223,7 @@ const formatPairOutput = (input: {
     renderTerminalQrCode(input.pairingUrl),
     "",
     `Pairing URL: ${input.pairingUrl}`,
-    `App link: ${buildPairingAppLink(input.pairingUrl)}`,
+    `App link: ${buildPairingAppLink(input.pairingUrl, input.development)}`,
     `Token: ${input.token}`,
     `Expires: ${DateTime.formatIso(input.expiresAt)}`,
     ...input.notes.flatMap((note) => ["", `Note: ${note}`]),
@@ -322,12 +320,9 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
       } satisfies DiscoveredPairTarget;
     }
   }
-  const baseDirArgs = hasExplicitBaseDir ? ["--base-dir", explicitBaseDir] : [];
   return yield* new NoRunningServerError({
     checkedStatePaths,
     inLinkedWorktree,
-    serveCommand: (yield* resolveHostCliCommand("serve", baseDirArgs)).command,
-    connectCommand: (yield* resolveHostCliCommand("connect", baseDirArgs)).command,
   });
 });
 
@@ -489,7 +484,7 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
     return yield* environmentAuth.createPairingLink({
       scopes: input.scopes,
       subject: "one-time-token",
-      label: Option.getOrElse(input.label, () => "t3 pair"),
+      label: Option.getOrElse(input.label, () => "VibeBoss pairing"),
       ...(Option.isSome(input.ttl) ? { ttl: input.ttl.value } : {}),
     });
   }).pipe(
@@ -551,15 +546,9 @@ export const pairCommand = Command.make("pair", {
       // before any local layer opens (and migrates) that database.
       const serverProtocolVersion = target.descriptor.orchestrationProtocolVersion ?? 1;
       if (serverProtocolVersion !== ORCHESTRATION_PROTOCOL_VERSION) {
-        const platform = yield* HostProcess.Platform;
-        const baseDirArgs =
-          explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0
-            ? ` --base-dir ${hostShellWord(platform, explicitBaseDir)}`
-            : "";
         return yield* new IncompatibleServerProtocolError({
           serverVersion: target.descriptor.serverVersion,
           serverProtocolVersion,
-          pairCommand: `npx t3@${target.descriptor.serverVersion} pair${baseDirArgs}`,
         });
       }
 
@@ -588,11 +577,11 @@ export const pairCommand = Command.make("pair", {
             Option.filter(flags.baseDir, (dir) => dir.trim().length > 0),
           );
           notes.push(
-            `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, or re-run with --tailscale.`,
+            `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, open Sharing & access in VibeBoss, or re-run with --tailscale.`,
           );
         } else if (target.state.privateNetworkOnly) {
           notes.push(
-            "This URL works only from this machine's local network. From elsewhere, re-run with --tailscale or use Remote Access.",
+            "This URL works only from this machine's local network. From elsewhere, use Phone access in VibeBoss or re-run with --tailscale.",
           );
         }
         if (target.variant === "dev" && target.state.devUrl === undefined) {
@@ -613,6 +602,7 @@ export const pairCommand = Command.make("pair", {
 
       yield* Console.log(
         formatPairOutput({
+          development: target.variant === "dev",
           serverLabel: target.descriptor.label,
           origin: target.state.origin,
           pairingUrl,

@@ -309,6 +309,7 @@ describe("headlessServeOutput", () => {
       const { text, issued, issuedCredentials } = yield* output(false);
       expect(issued).toBe(1);
       expectIssuedCredentialInOutput(text, "http://127.0.0.1:3773", issuedCredentials);
+      expect(text).toContain("App link: vibeboss://pair?");
     }),
   );
 
@@ -384,7 +385,7 @@ describe("headlessServeOutput", () => {
     }),
   );
 
-  it.effect("prints the address and the pair command for the background service", () =>
+  it.effect("prints the address and pairing instructions for the background service", () =>
     Effect.gen(function* () {
       const { text, issued, issuedCredentials } = yield* output(true, {
         baseDir: yield* resolveBaseDir(undefined),
@@ -396,7 +397,7 @@ describe("headlessServeOutput", () => {
         [
           "VibeBoss server is ready.",
           "Connection string: http://127.0.0.1:3773",
-          "Run `t3 pair` on this machine to connect a device.",
+          "Create a pairing link in VibeBoss on this machine to connect a device.",
           "",
         ].join("\n"),
       );

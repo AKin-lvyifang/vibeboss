@@ -32,5 +32,4 @@ export const APP_DISPLAY_NAME =
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
 export { VIBEBOSS_DOWNLOAD_URL as DESKTOP_DOWNLOAD_URL } from "@t3tools/shared/vibebossRelease";
-// VibeBoss ships a desktop app and the web client. Do not advertise a different mobile app.
-export const MOBILE_APP_URL = "";
+export { VIBEBOSS_MOBILE_DOWNLOAD_URL as MOBILE_APP_URL } from "./vibeboss";

@@ -1,6 +1,7 @@
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { useMobileAccess, VibeBossMobileAccess } from "./VibeBossMobileAccess";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
@@ -453,6 +454,8 @@ function ConnectionsSettingsContent({
   const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
+  const mobile = useMobileAccess(showsAccess && canManageLocalBackend);
+  const [mobilePairingId, setMobilePairingId] = useState<string | null>(null);
   const authAccessChanges = useEnvironmentQuery(
     showsAccess && canReadAccess && accessEnvironmentId !== null
       ? authEnvironment.accessChanges({
@@ -862,9 +865,12 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
     ? desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint))
     : [];
-  const visibleDesktopAdvertisedEndpoints = tailscaleHttpsEndpoint
+  const otherEndpoints = tailscaleHttpsEndpoint
     ? [...visibleDesktopNetworkAdvertisedEndpoints, tailscaleHttpsEndpoint]
     : visibleDesktopNetworkAdvertisedEndpoints;
+  const visibleDesktopAdvertisedEndpoints = mobile.endpoint
+    ? [mobile.endpoint, ...otherEndpoints]
+    : otherEndpoints;
   const defaultDesktopNetworkAdvertisedEndpoint = selectPairingEndpoint(
     visibleDesktopNetworkAdvertisedEndpoints,
     defaultAdvertisedEndpointKey,
@@ -1189,12 +1195,19 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const renderPairingClientsList = (
     pairingLinks: typeof visibleDesktopPairingLinks,
     clientSessions: typeof desktopClientSessions,
+    mobileOnly = false,
   ) => (
     <PairingClientsList
-      servedByEnvironment={isPrimaryAccess}
-      endpointUrl={desktopServerExposureState?.endpointUrl}
-      endpoints={visibleDesktopAdvertisedEndpoints}
-      defaultEndpointKey={defaultDesktopAdvertisedEndpointKey}
+      servedByEnvironment={!mobileOnly && isPrimaryAccess}
+      endpointUrl={mobileOnly ? null : desktopServerExposureState?.endpointUrl}
+      endpoints={
+        mobileOnly && mobile.endpoint ? [mobile.endpoint] : visibleDesktopAdvertisedEndpoints
+      }
+      defaultEndpointKey={
+        mobile.endpoint
+          ? endpointDefaultPreferenceKey(mobile.endpoint)
+          : defaultDesktopAdvertisedEndpointKey
+      }
       isLoading={isLoadingDesktopAccessManagement}
       pairingLinks={pairingLinks}
       createdPairingCredentials={createdPairingCredentials}
@@ -1312,12 +1325,43 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     (accessPolicy !== undefined && isManagedSettingPath(accessPolicy, "enablePreviewTunnel")
       ? gt`Managed by ${{ organization: accessPolicy.organization }}.`
       : undefined);
+  const mobileClients = desktopClientSessions.filter(
+    ({ client }) => client.deviceType === "mobile" || client.deviceType === "tablet",
+  );
+  const mobileLinks = mobile.endpoint
+    ? visibleDesktopPairingLinks.filter((link) => link.id === mobilePairingId)
+    : [];
   const primarySettings = (
     <>
       {accessEnvironmentPicker}
       {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
+          {mobile.available ? (
+            <VibeBossMobileAccess
+              access={mobile}
+              pairing={
+                canWriteAccess && canReadAccess ? (
+                  <AuthorizedClientsHeaderAction
+                    mobileOnly
+                    environmentId={accessEnvironmentId}
+                    delegatableScopes={currentSessionScopes ?? []}
+                    onPairingLinkCreated={(created) => {
+                      setMobilePairingId(created.id);
+                      handlePairingLinkCreated(created);
+                    }}
+                    clientSessions={null}
+                    isRevokingOtherClients={false}
+                    onRevokeOtherClients={requestRevokeOtherClients}
+                  />
+                ) : null
+              }
+            >
+              {canReadAccess && (mobileLinks.length > 0 || mobileClients.length > 0)
+                ? renderPairingClientsList(mobileLinks, mobileClients, true)
+                : null}
+            </VibeBossMobileAccess>
+          ) : null}
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
@@ -1494,7 +1538,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               id="authorized-clients"
               title={gt`Authorized clients`}
               collapsedContent={
-                canReadAccess && newestPairingLink
+                canReadAccess && newestPairingLink && newestPairingLink.id !== mobilePairingId
                   ? renderPairingClientsList([newestPairingLink], [])
                   : undefined
               }
@@ -1572,8 +1616,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 </AlertDialogTitle>
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
-                    ? gt`Let your other devices connect to VibeBoss over the network. Pair devices to give them access. VibeBoss will restart.`
-                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as Remote Access or Tailscale HTTPS, keep working. VibeBoss will restart.`}
+                    ? gt`Let other devices connect to VibeBoss over the local network. Pair devices to give them access. VibeBoss will restart.`
+                    : gt`Local network connections will close. VibeBoss will restart and reconnect enabled tunnels.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

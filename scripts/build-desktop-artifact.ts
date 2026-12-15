@@ -3090,7 +3090,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "VibeBoss",
-          schemes: ["t3code", "t3code-dev"],
+          schemes: ["vibeboss", "vibeboss-dev", "t3code", "t3code-dev"],
         },
         {
           name: "Web site URL",
@@ -3150,7 +3150,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "VibeBoss",
-          schemes: ["t3code", "t3code-dev"],
+          schemes: ["vibeboss", "vibeboss-dev", "t3code", "t3code-dev"],
         },
       ],
       desktop: {
