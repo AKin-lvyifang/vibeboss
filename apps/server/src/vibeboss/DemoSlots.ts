@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { draftPage, outputFile, outputRoot, preparePanel, refuse } from "./DemoFiles.ts";
+import { draftPage, outputRoot, preparePanel, refuse } from "./DemoFiles.ts";
 import * as Library from "./DemoLibrary.ts";
 
 export function agentName(provider: ServerProvider | undefined, fallback: string) {
@@ -138,7 +138,7 @@ export const reserve = Effect.fn("DemoSlots.reserve")(
   (effect, p) => Library.locked(p.folder, effect),
 );
 
-export interface Caller {
+interface Caller {
   id: ThreadId;
   cwd: string;
   child: boolean;
@@ -247,6 +247,7 @@ export const submit = Effect.fn("DemoSlots.submit")(
     const draft = yield* resolveDraft(state, caller, ref);
     const cwd = draft.authorId === caller.id ? caller.cwd : yield* workspaceFor(draft.authorId);
     yield* preparePanel(p);
+    const editable = draft.legacySlot ? null : yield* draftPage(p, cwd, draft.id);
     const result = yield* Library.submit(p, state, draft, cwd);
     if (!result) return yield* refuse("Missing demo submission.");
     if (draft.taskId)
@@ -258,7 +259,7 @@ export const submit = Effect.fn("DemoSlots.submit")(
       ...result,
       draftId: draft.id,
       page: p.path.join(p.root, demoVersionPagePath(p.threadId, result.versionId)),
-      draftPage: draft.legacySlot ? null : p.path.join(cwd, outputFile(draft.id, p.path.sep)),
+      draftPage: editable,
       ...(result.slot === null
         ? { message: "All three slots are full. Saved to the version library." }
         : {}),

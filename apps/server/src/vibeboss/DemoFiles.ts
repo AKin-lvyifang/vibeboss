@@ -81,7 +81,7 @@ export const outputRoot = Effect.fn("DemoFiles.outputRoot")(function* (p: Panel,
   return yield* ignoredFolder(p, p.path.join(base, "demo-out"));
 }, Effect.mapError(fileError));
 
-export const readPage = Effect.fn("DemoFiles.readPage")(function* (p: Panel, file: string) {
+const readPage = Effect.fn("DemoFiles.readPage")(function* (p: Panel, file: string) {
   const info = yield* p.fs.lstat(file);
   if (info.type !== "File" || Number(info.size) > HTML_LIMIT)
     return yield* refuse("A demo page must be an HTML file no larger than 10 MB.");
@@ -111,8 +111,15 @@ export const draftPage = Effect.fn("DemoFiles.draftPage")(function* (
   const output = yield* outputRoot(p, cwd);
   const relative = outputFile(id, p.path.sep);
   const dir = p.path.join(output, p.path.basename(p.path.dirname(relative)));
-  if (!(yield* directoryExists(p, dir)) && !(yield* p.fs.exists(dir + ".html")))
+  if (!(yield* directoryExists(p, dir))) {
+    const legacy = dir + ".html";
+    if (yield* p.fs.exists(legacy)) {
+      if ((yield* p.fs.lstat(legacy)).type !== "File")
+        return yield* refuse("Invalid legacy draft.");
+      return p.path.dirname(p.path.join(cwd, relative)) + ".html";
+    }
     yield* p.fs.makeDirectory(dir, { recursive: true });
+  }
   return p.path.join(cwd, relative);
 }, Effect.mapError(fileError));
 

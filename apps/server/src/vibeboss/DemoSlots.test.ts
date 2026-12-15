@@ -233,6 +233,7 @@ it.effect("uses legacy HTML only when the new output directory is absent", () =>
     yield* fs.makeDirectory(path.dirname(dir), { recursive: true });
     yield* fs.writeFileString(dir + ".html", "<title>Before upgrade</title>");
     const submitted = yield* submit(panel, task, child);
+    expect(submitted.draftPage).toBe(dir + ".html");
     yield* fs.makeDirectory(dir);
     yield* fs.writeFileString(dir + ".html", "<title>Stale fallback</title>");
     yield* Effect.flip(submit(panel, task, child));
