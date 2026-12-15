@@ -5,7 +5,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import * as Dialog from "../components/ui/Dialog";
 import { ListActionRow } from "../components/ui/ListActionRow";
@@ -57,6 +57,26 @@ function AppIcons() {
         />
       ))}
     </SettingsSection>
+  );
+}
+
+function AppearanceSwitchRow(props: {
+  readonly label: string;
+  readonly value: boolean;
+  readonly onValueChange: (value: boolean) => void;
+}) {
+  const row = <SettingsSwitchRow {...props} />;
+  if (Platform.OS !== "ios") return row;
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={props.label}
+      accessibilityState={{ checked: props.value }}
+      onPress={() => props.onValueChange(!props.value)}
+      style={{ minHeight: 44, justifyContent: "center" }}
+    >
+      <View accessibilityElementsHidden>{row}</View>
+    </Pressable>
   );
 }
 
@@ -117,7 +137,7 @@ export function VibeBossAppearanceSection() {
           onPress={() => void changeImage("avatarImage")}
           loading={busy === "avatarImage"}
         />
-        <SettingsSwitchRow
+        <AppearanceSwitchRow
           label={gt`Circular avatar`}
           value={preferences?.roundAvatar === true}
           onValueChange={(roundAvatar) => void save({ roundAvatar })}
@@ -130,7 +150,7 @@ export function VibeBossAppearanceSection() {
         ) : null}
       </SettingsSection>
       <SettingsSection title={gt`Splash screen`}>
-        <SettingsSwitchRow
+        <AppearanceSwitchRow
           label={gt`Splash animation`}
           value={preferences?.splashAnimation !== false}
           onValueChange={(splashAnimation) => void save({ splashAnimation })}

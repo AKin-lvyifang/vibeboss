@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
+import { VibeBossConnectButton, VibeBossPairingScreen } from "../../vibeboss/VibeBossPairingScreen";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -22,7 +23,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
@@ -245,33 +245,23 @@ export function PairingForm({
   ) : null;
 
   return (
-    <SettingsScreen
-      workspaceRoot={initial}
-      title={
-        initial
-          ? gt`Connect computer`
-          : linked
-            ? gt`Connect to ${{ environment: linked.label }}`
-            : gt`Add environment`
-      }
-      actions={
-        initial
-          ? undefined
-          : [
-              {
-                accessibilityLabel: connecting
-                  ? gt({ context: "connection status" })`Connecting`
-                  : gt`Add environment`,
-                loading: connecting,
-                icon: "checkmark",
-                tintColor: headerIconColor,
-                disabled: connectDisabled,
-                onPress: () => {
-                  void handleSubmit();
-                },
-              },
-            ]
-      }
+    <VibeBossPairingScreen
+      initial={initial}
+      title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
+      actions={[
+        {
+          accessibilityLabel: connecting
+            ? gt({ context: "connection status" })`Connecting`
+            : gt`Add environment`,
+          loading: connecting,
+          icon: "checkmark",
+          tintColor: headerIconColor,
+          disabled: connectDisabled,
+          onPress: () => {
+            void handleSubmit();
+          },
+        },
+      ]}
     >
       <ScrollView
         nestedScrollEnabled
@@ -338,21 +328,17 @@ export function PairingForm({
             </Text>
           </View>
 
-          {initial ? (
-            <Button
-              label={gt`Connect computer`}
-              tone="contrast"
-              fullWidth
-              disabled={connectDisabled}
-              loading={connecting}
-              onPress={() => void handleSubmit()}
-            />
-          ) : null}
+          <VibeBossConnectButton
+            initial={initial}
+            disabled={connectDisabled}
+            loading={connecting}
+            onPress={() => void handleSubmit()}
+          />
           {account === "signed-in" ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
       </ScrollView>
-    </SettingsScreen>
+    </VibeBossPairingScreen>
   );
 }
 

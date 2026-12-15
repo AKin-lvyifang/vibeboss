@@ -42,11 +42,13 @@ describe("extractPairingUrlFromQrPayload", () => {
 });
 
 describe("parsePairingUrl", () => {
-  it.each(["vibeboss", "vibeboss-dev", "vibeboss-preview"])(
+  it.each(["vibeboss", "vibeboss-dev", "vibeboss-preview", "t3code"])(
     "fills the same fields for a pasted %s link as for its QR code",
     (scheme) => {
       const url = "https://desktop.example.org/pair#token=demo";
-      expect(parsePairingUrl(`${scheme}://pair?pairingUrl=${encodeURIComponent(url)}`)).toEqual({
+      const link = `${scheme}://pair?pairingUrl=${encodeURIComponent(url)}`;
+      expect(extractPairingUrlFromQrPayload(link)).toBe(url);
+      expect(parsePairingUrl(link)).toEqual({
         host: "https://desktop.example.org",
         code: "demo",
       });

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { needsInitialPairing } from "../../vibeboss/pairing";
 import { PairingForm } from "../connection/ConnectionsNewRouteScreen";
 import { uuidv4 } from "../../lib/uuid";
 import { use } from "react";
@@ -191,11 +192,7 @@ export function HomeRouteScreen() {
     setSelection(effectiveSelection);
   }
 
-  if (
-    !catalogState.isLoadingConnections &&
-    !catalogState.hasConnections &&
-    (!layout.usesSplitView || !nativePrimaryColumn)
-  ) {
+  if (needsInitialPairing(catalogState) && (!layout.usesSplitView || !nativePrimaryColumn)) {
     return <PairingForm initial routePairingUrl="" routeFor={undefined} linked={null} />;
   }
 

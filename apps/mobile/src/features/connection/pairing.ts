@@ -3,8 +3,7 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
 import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
-
-const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
+import { readVibeBossPairingLink } from "../../vibeboss/pairing";
 
 function isIpLiteral(host: string): boolean {
   try {
@@ -85,15 +84,5 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
     throw new PairingQrPayloadEmptyError({});
   }
 
-  try {
-    const url = new URL(trimmed);
-    if (/^vibeboss(?:-dev|-preview)?:$/.test(url.protocol)) {
-      const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
-      if (pairingUrl.length > 0) {
-        return pairingUrl;
-      }
-    }
-  } catch {}
-
-  return trimmed;
+  return readVibeBossPairingLink(trimmed) ?? trimmed;
 }

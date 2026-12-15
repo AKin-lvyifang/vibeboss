@@ -1,20 +1,19 @@
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
-import { WORKSPACE_TAB_LABELS, useEnabledNavigationTabs } from "./navigation-tabs";
+import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
 import { WorkspaceSettingsList } from "../../settings/SettingsRouteScreen";
 import { WorkspaceSectionToolbar, useSectionHeaderCompose } from "./WorkspaceSectionToolbar";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useNavigation } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { use } from "react";
-import { Platform, View, useWindowDimensions } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useWorkspaceConnectionState } from "../../../state/workspace";
-import { VibeBossHeader } from "../../../vibeboss/VibeBossHeader";
+import { useVibeBossWorkspaceHeader } from "../../../vibeboss/VibeBossWorkspace";
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -55,7 +54,6 @@ import {
 import { openSettings } from "../../settings/settings-navigation";
 import { holdLaunchSplashForHomeRows } from "../../home/home-launch-splash";
 
-const TAB_TITLES = WORKSPACE_TAB_LABELS;
 // The iOS splash shows art and fades out, so it waits until Home has drawn something to fade into.
 const releaseLaunchSplash = holdLaunchSplashForHomeRows();
 
@@ -88,8 +86,6 @@ function WorkspaceRootTitle(props: {
 }
 
 function WorkspaceRootContent() {
-  const gt = useGT();
-  const m = useMessages();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
   const { layout, startNewTask } = useAdaptiveWorkspaceLayout();
@@ -116,15 +112,7 @@ function WorkspaceRootContent() {
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
-  const { isLoadingConnections, hasConnections } = useWorkspaceConnectionState();
-  const pairing = state.selectedTab === "threads" && !isLoadingConnections && !hasConnections;
-  const title = settingsOpen
-    ? gt`Settings`
-    : !enabled.length
-      ? gt({ context: "screen title when every navigation tab is hidden" })`Navigation`
-      : pairing
-        ? gt`Connect computer`
-        : m(TAB_TITLES[state.selectedTab]);
+  const { title, backdrop } = useVibeBossWorkspaceHeader(workspace, enabled, headerOnly);
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
@@ -207,12 +195,7 @@ function WorkspaceRootContent() {
             />
           )}
         </SafeAreaInsetsContext>
-        {Platform.OS === "ios" &&
-        !settingsOpen &&
-        state.selectedTab === "threads" &&
-        !headerOnly ? (
-          <VibeBossHeader />
-        ) : null}
+        {backdrop}
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceTabDock placement="column" />
         ) : null}

@@ -192,6 +192,7 @@ import {
   filePreviewSourceIdentifier,
   remoteAttachmentImageSource,
 } from "../../lib/filePreviewGallery";
+import { VibeBossPendingImage } from "../../vibeboss/VibeBossPendingImage";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import {
   isFileBackedComposerAttachment,
@@ -1055,6 +1056,9 @@ function MessageAttachmentFile(props: {
   );
 }
 
+const threadImageRenderers = { LocalImage: MessageImage, UploadedImage: MessageAttachmentImage };
+export type ThreadImageRenderers = typeof threadImageRenderers;
+
 const handoffProps = (handoff: SentImageHandoff | undefined) => (handoff ? { handoff } : {});
 
 function UserMessageMedia(props: {
@@ -1098,7 +1102,8 @@ function UserMessageMedia(props: {
             onPlaybackStart={props.onPlaybackStart}
           />
         ) : (
-          <PendingMessageImage
+          <VibeBossPendingImage
+            {...threadImageRenderers}
             environmentId={props.environmentId}
             attachment={attachment}
             {...imageProps(index)}
@@ -1180,55 +1185,6 @@ function UserMessageMedia(props: {
         </View>
       ))}
     </View>
-  );
-}
-
-function PendingMessageImage(props: {
-  readonly environmentId: EnvironmentId;
-  readonly attachment: QueuedThreadMessage["attachments"][number];
-  readonly className: string;
-  readonly maxWidth?: number;
-  readonly height?: number;
-  readonly handoff?: SentImageHandoff;
-  readonly onImageLoad?: (image: SentImageHandoff) => void;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
-}) {
-  const gt = useGT();
-  const withGallery = useFilePreviewGallery();
-  const { attachment, handoff } = props;
-  const fileBacked = isFileBackedComposerAttachment(attachment);
-  const preview = useLocalAttachmentPreview(fileBacked ? attachment : null);
-  // Delivery gives the same bytes another asset ID. Only download the temporary upload
-  // when its local preview is missing, otherwise it would miss the delivered image's cache.
-  if (attachment.uploadedAttachmentId && preview.error) {
-    return (
-      <MessageAttachmentImage
-        {...props}
-        attachmentId={attachment.uploadedAttachmentId}
-        name={attachment.name}
-        mimeType={attachment.mimeType}
-      />
-    );
-  }
-  const uri =
-    handoff?.uri ?? (fileBacked ? preview.uri : (attachment.dataUrl ?? attachment.previewUri));
-  return (
-    <MessageImage
-      key={attachment.id}
-      source={uri == null ? undefined : { uri }}
-      className={props.className}
-      maxWidth={props.maxWidth}
-      height={props.height}
-      accessibilityLabel={gt`Open ${{ name: attachment.name }}`}
-      {...handoffProps(handoff)}
-      onLoad={(size) => {
-        if (uri) props.onImageLoad?.({ uri, aspectRatio: size.width / size.height });
-      }}
-      onPress={() => {
-        const source = composerImageGallery([attachment], props.environmentId)[0];
-        if (source) props.onPressPreview(withGallery(source));
-      }}
-    />
   );
 }
 
@@ -2905,7 +2861,8 @@ function renderFeedEntry(
                 >
                   {pendingBubbleAttachments.map((attachment) =>
                     attachment.type === "image" ? (
-                      <PendingMessageImage
+                      <VibeBossPendingImage
+                        {...threadImageRenderers}
                         key={attachment.id}
                         environmentId={props.environmentId}
                         attachment={attachment}
