@@ -118,6 +118,8 @@ import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import { MarkdownSelectionToChatMenu } from "../vibeboss/MarkdownSelectionToChatMenu";
+import type { AddMarkdownSelectionToChat } from "../vibeboss/markdownSelectionQuote";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import {
@@ -182,6 +184,8 @@ interface FilePreviewPanelProps {
   relativePath: string | null;
   attachment?: ChatFileAttachment;
   onAttachFile?: AttachPreviewFile | undefined;
+  /** VibeBoss: rendered-Markdown selections offer Add to chat when set. */
+  onAddSelectionToChat?: AddMarkdownSelectionToChat | undefined;
   threadRef: ScopedThreadRef;
   composerDraftTarget: ScopedThreadRef | DraftId;
   keybindings: ResolvedKeybindingsConfig;
@@ -1486,6 +1490,7 @@ function FilePreviewPanelContent({
   relativePath: requestedPath,
   attachment,
   onAttachFile,
+  onAddSelectionToChat,
   threadRef,
   composerDraftTarget,
   keybindings,
@@ -2184,20 +2189,31 @@ function FilePreviewPanelContent({
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>
             ) : isMarkdown && renderMarkdown ? (
-              <RenderedMarkdownSurface
-                key={relativePath}
-                environmentId={environmentId}
-                cwd={cwd}
-                relativePath={relativePath}
-                threadRef={threadRef}
-                contents={file.data.contents}
-                // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
-                workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
-                readOnly={
-                  file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
-                }
-                onPendingChange={handlePendingChange}
-              />
+              <MarkdownSelectionToChatMenu
+                path={relativePath}
+                onAddSelectionToChat={attachment === undefined ? onAddSelectionToChat : undefined}
+              >
+                <RenderedMarkdownSurface
+                  key={relativePath}
+                  environmentId={environmentId}
+                  cwd={cwd}
+                  relativePath={relativePath}
+                  threadRef={threadRef}
+                  contents={file.data.contents}
+                  // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
+                  workspaceMutationId={withRefreshRevision(
+                    workspaceMutationId,
+                    fileRefreshRevision,
+                  )}
+                  readOnly={
+                    file.data.truncated ||
+                    file.data.readOnly === true ||
+                    isHostFile ||
+                    !canWriteFiles
+                  }
+                  onPendingChange={handlePendingChange}
+                />
+              </MarkdownSelectionToChatMenu>
             ) : tableDelimiter && renderTable ? (
               <DelimitedTablePreview
                 key={`${threadRef.threadId}:${relativePath}`}
