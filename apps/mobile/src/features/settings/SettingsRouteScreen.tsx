@@ -128,7 +128,7 @@ function ConfiguredSettingsRouteScreen() {
         {
           id: "account",
           icon: "person.crop.circle",
-          label: gt`VibeBoss Account`,
+          label: gt`VibeBoss account`,
           value: accountLabel,
           disabled: !isLoaded,
           onPress: openAccount,

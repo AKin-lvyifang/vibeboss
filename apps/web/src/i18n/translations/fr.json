@@ -2783,30 +2783,6 @@
   "b55a208cde6310e5": [["host"], " n’a pas répondu à temps"],
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "8f820ec6dbabefd2": ["Cet appareil ne parvient pas à joindre le tunnel de ", ["host"]],
-  "bb54c41bcdcd711b": [
-    "Sur ",
-    ["host"],
-    ", vérifiez Paramètres > Partage et accès ou exécutez `t3 connect status`."
-  ],
-  "d8acbd125d2486c5": [
-    "Sur un appareil déjà connecté à ",
-    ["host"],
-    ", ouvrez Paramètres > Partage et accès et approuvez l’appareil qui affiche ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "Sur un appareil déjà connecté à ",
-    ["host"],
-    ", ouvrez Paramètres > Partage et accès et approuvez cet appareil."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Ou exécutez `t3 auth connect-device approve ",
-    ["code"],
-    "` sur ",
-    ["host"],
-    "."
-  ],
   "1bac9f2b328d0f1a": [
     "Activez la date et l’heure automatiques sur cet appareil et sur ",
     ["host"],
@@ -3409,20 +3385,20 @@
   "bc5b3e98befaf0e5": ["L’environnement ", ["environmentId"], " est hors ligne."],
   "a73d2c3ed489108b": ["L’environnement ", ["environmentId"], " est bloqué."],
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
-  "90164b8a5bf68c9f": [
-    "Impossible de confirmer que le serveur a redémarré sur t3@",
+  "d0fd14d92fe39fb7": [
+    "Impossible de confirmer que le serveur a redémarré sur VibeBoss ",
     ["version"],
     ". Reconnectez-vous pour vérifier le résultat de la mise à jour."
   ],
-  "0c081aa150cccda2": [
-    "La mise à jour t3@",
+  "55e71635d89decc3": [
+    "La mise à jour VibeBoss ",
     ["version"],
     " s’est arrêtée avant que le serveur n’accepte le redémarrage."
   ],
   "a21dc78925a16ea3": "L’app de bureau a repris sans installer la mise à jour préparée.",
-  "a39fc2719a7760d6": ["La mise à jour t3@", ["version"], " a été validée."],
-  "94a4108f41bb9fa7": ["La mise à jour t3@", ["version"], " a été annulée."],
-  "b0e78051d0f50f7d": ["La mise à jour t3@", ["version"], " a échoué."],
+  "0065c71fa5fa55bb": ["La mise à jour VibeBoss ", ["version"], " a été validée."],
+  "97b80bf7df2ec6c0": ["La mise à jour VibeBoss ", ["version"], " a été annulée."],
+  "5dbffb3b35e5c91f": ["La mise à jour VibeBoss ", ["version"], " a échoué."],
   "271334d88b8554f9": "Échec de la mise à jour du serveur.",
   "65a0c52354e19a48": [
     "Cette version ",
@@ -23029,9 +23005,26 @@
   "f7cbf40872dcbd9e": ["accès à distance n’a pas pu joindre le tunnel de ", ["host"]],
   "2af736523173e082": ["VibeBoss sur ", ["host"], " n’a pas accepté cet appareil"],
   "2024bc475e2d04cd": ["VibeBoss sur ", ["host"], " n’a pas répondu"],
+  "083fb18ae707ab8a": [
+    "Sur ",
+    ["host"],
+    ", ouvrez Paramètres → Partage et accès pour vérifier la connexion."
+  ],
   "acaa50af4437f740": "Connectez cet appareil à Internet. VibeBoss se reconnecte tout seul.",
   "25db8352c92b58ad": "Patientez un instant. VibeBoss réessaie tout seul.",
   "11440deac3bbb481": "Si l’attente se prolonge, rechargez ou redémarrez VibeBoss sur cet appareil.",
+  "9e3c88a2b92d60d6": [
+    "Sur un appareil déjà connecté à ",
+    ["host"],
+    ", ouvrez Paramètres → Partage et accès et approuvez l’appareil qui affiche ",
+    ["code"],
+    "."
+  ],
+  "15324bf6bbf861da": [
+    "Sur un appareil déjà connecté à ",
+    ["host"],
+    ", ouvrez Paramètres → Partage et accès et approuvez cet appareil."
+  ],
   "39536a9d15298e3d": ["Mettez à jour VibeBoss sur ", ["host"], "."],
   "247e083600b63c6b": [
     "La session de cet appareil sur ",

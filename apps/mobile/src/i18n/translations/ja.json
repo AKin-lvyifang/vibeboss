@@ -2653,7 +2653,7 @@
   "643ce90b70e3e880": "ワークツリー",
   "bc8eac5a8919c85d": "メンテナンス",
   "e6535d88f90039cc": "継承",
-  "750644884d474a34": "リポジトリの t3.json、または現在のチェックアウトを使用します。",
+  "750644884d474a34": "リポジトリの設定、または現在のチェックアウトを使用します。",
   "5d846b3658d199c0": "新しいスレッドを既存のワークスペースで開始します。",
   "8026905e4e0749c4": "新しいスレッドごとに別のチェックアウトを用意します。",
   "112aa42155af0019": "コマンドとファイルの変更の前に確認します。",
@@ -2664,7 +2664,7 @@
   "5289ecdc32c9f73d": "エージェントが終わったら回答を表示します。",
   "edb858c509e59378": "完成した段落",
   "4049cded13bd35e9": "段落やコードブロックが完成するたびに表示します。",
-  "daf7725a67ee91fe": "リポジトリの t3.json を使用するか、再帰的に初期化します。",
+  "daf7725a67ee91fe": "リポジトリの設定を使用するか、再帰的に初期化します。",
   "4f2415e4e64f745b": "再帰的",
   "ce56f2b3158d3b23": "入れ子になったサブモジュールも初期化します。",
   "6da640c1bb806b85": "最上位のみ",
@@ -6851,27 +6851,6 @@
   "8f820ec6dbabefd2": ["このデバイスから ", ["host"], " のトンネルに接続できません"],
   "5ec39810fe974f5c": ["VibeBoss Connect が ", ["host"], " のトンネルに接続できませんでした"],
   "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
-  "bb54c41bcdcd711b": [
-    ["host"],
-    " で [設定] > [共有とアクセス] を確認するか、`t3 connect status` を実行してください。"
-  ],
-  "d8acbd125d2486c5": [
-    ["host"],
-    " に接続済みのデバイスで [設定] > [共有とアクセス] を開き、",
-    ["code"],
-    " と表示されているデバイスを承認してください。"
-  ],
-  "da67210520c11ad7": [
-    ["host"],
-    " に接続済みのデバイスで [設定] > [共有とアクセス] を開き、このデバイスを承認してください。"
-  ],
-  "f3e316ff9ac84c8f": [
-    "または ",
-    ["host"],
-    " で `t3 auth connect-device approve ",
-    ["code"],
-    "` を実行してください。"
-  ],
   "1bac9f2b328d0f1a": [
     "このデバイスと ",
     ["host"],
@@ -7534,20 +7513,7 @@
   "bc5b3e98befaf0e5": ["環境 ", ["environmentId"], " はオフラインです。"],
   "a73d2c3ed489108b": ["環境 ", ["environmentId"], " はブロックされています。"],
   "c1600e511e771dce": ["環境 ", ["environmentId"], " は接続されていません。"],
-  "90164b8a5bf68c9f": [
-    "サーバーが t3@",
-    ["version"],
-    " で再開したことを確認できませんでした。更新の結果を確認するには再接続してください。"
-  ],
-  "0c081aa150cccda2": [
-    "サーバーが再起動を受け付ける前に t3@",
-    ["version"],
-    " の更新が終了しました。"
-  ],
   "a21dc78925a16ea3": "デスクトップアプリは準備済みの更新をインストールせずに再開しました。",
-  "a39fc2719a7760d6": ["t3@", ["version"], " の更新が確定しました。"],
-  "94a4108f41bb9fa7": ["t3@", ["version"], " の更新はロールバックされました。"],
-  "b0e78051d0f50f7d": ["t3@", ["version"], " の更新に失敗しました。"],
   "271334d88b8554f9": "サーバーの更新に失敗しました。",
   "65a0c52354e19a48": [
     "この ",
@@ -10655,7 +10621,6 @@
   "c084c4ddc415080e": ["トレース ID ", ["traceId"], " をコピー"],
   "5cfe84c84ebab779": [["environment"], " に接続"],
   "7faad0b047fe4aa9": "QR コードをスキャン",
-  "5aecefdf7630f733": "タップしてスキャン",
   "230a7de3117292db": "または管理対象のリレーを使用",
   "5883004554464d02": "環境を閉じる",
   "83a931e05f64c696": ["複数のマシンを ", ["environment"], " にリンク…"],
@@ -11384,15 +11349,6 @@
   "3d4be11b053efa4a": ["ルート ", ["position"], " / ", ["count"]],
   "ebecc712208e02ad": [["address"], " · 自動検出"],
   "369d06ab8037283f": "「使用中」と表示されたルートに適用されます。他のルートでは権限が異なる場合があり、確認されていません。",
-  "27466aeeff56956a": [["environment"], " を更新しますか？"],
-  "c3e3275eb18a9258": [
-    ["product"],
-    " ",
-    ["version"],
-    " をインストールします。",
-    ["product"],
-    " はそのマシンで再起動して再接続します。実行中のスレッドが中断される場合があります。"
-  ],
   "97dc8d17b7903d75": "更新",
   "29ae57a173db626e": "新しいバージョンはまだありません。",
   "4e75e24839ff0af8": [["name"], " をプロジェクトから削除"],
@@ -11421,19 +11377,6 @@
   "e29224da859cdcd9": "環境を使用すると、オフラインキャッシュの記録がここに表示されます。",
   "0f8f21eb6c71c604": "キャッシュを消去しても、環境の接続、認証情報、アカウントデータ、外観の設定は削除されません。",
   "66c6b478f21bc67a": "クライアントストレージは一時的に利用できません。アプリを再起動してからもう一度お試しください。",
-  "d1ea933de69c01dd": "環境を更新しますか？",
-  "c83f1bb3e7755ff6": [
-    ["product"],
-    " ",
-    ["version"],
-    " をインストールします。デスクトップアプリが終了して再起動します。実行中のスレッドが中断される場合があります。"
-  ],
-  "11f1a4ff0c4d7992": [
-    ["product"],
-    " ",
-    ["version"],
-    " をインストールします。サーバーが再起動して再接続します。実行中のスレッドが中断される場合があります。"
-  ],
   "cc6d88f9820517a8": "このマシンのデスクトップアプリを更新してください。",
   "41b67c1c5549c994": ["このマシンの ", ["product"], " を更新して再起動してください。"],
   "3ca016f9b59fd6a9": "プロバイダーのステータスを更新しました。",
@@ -12508,8 +12451,6 @@
     "。接続したアカウントで ChatGPT を開いてください。"
   ],
   "1f8486f9b5a75976": "使用状況へのアクセスを保存できませんでした",
-  "411d9136c9e0dae3": "エージェントの使用状況を表示しますか？",
-  "16d1331d666983ae": "エージェントごとに、Web 版またはデスクトップ版の「設定」→「プロバイダー」で変更できます。",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "許可",
   "25c7d7571a5d3ccf": "許可しない",
@@ -13896,93 +13837,158 @@
   "bfe26ebd9eb97d4f": "デフォルト",
   "fa8a5a7ee922e4dc": "Portrait",
   "9eceaac14de26931": "App icon",
-  "697db9d2809d4ad6": "Could not change the app icon",
-  "a73a3ec3811f2556": "Could not save the image",
-  "6b7329a83616b990": "Avatar",
-  "d87c94b6e61faa05": "Choose and crop photo",
   "cb391c547041eafe": "Circular avatar",
-  "87e8eda65fa6a375": "Reset avatar",
   "6bc32cde321c1bad": "Splash screen",
-  "85726438f3c487df": "Play launch animation",
-  "6994b5d93e1a051a": "Choose splash image",
-  "68553e903afa0411": "Reset splash image",
   "2872adc345e0b361": [["environment"], " の VibeBoss を更新してください"],
-  "0911ec1c9127509b": [
+  "662097ab87686ef0": "Scan the QR code on your computer",
+  "29752020109c54f6": "リポジトリの設定を使用するか、再帰的に初期化します。",
+  "4124aa3a1edcee47": "リポジトリの設定、または現在のチェックアウトを使用します。",
+  "40e19e17055f03c6": "エージェントは VibeBoss チームにフィードバックを送信しません。",
+  "083fb18ae707ab8a": [
+    ["host"],
+    " で「設定」→「共有とアクセス」を開き、接続状態を確認してください。"
+  ],
+  "9e3c88a2b92d60d6": [
+    ["host"],
+    " に接続済みのデバイスで [設定] → [共有とアクセス] を開き、",
+    ["code"],
+    " と表示されているデバイスを承認してください。"
+  ],
+  "15324bf6bbf861da": [
+    ["host"],
+    " に接続済みのデバイスで [設定] → [共有とアクセス] を開き、このデバイスを承認してください。"
+  ],
+  "d0fd14d92fe39fb7": [
+    "サーバーが VibeBoss ",
+    ["version"],
+    " で再開したことを確認できませんでした。更新の結果を確認するには再接続してください。"
+  ],
+  "55e71635d89decc3": [
+    "サーバーが再起動を受け付ける前に VibeBoss ",
+    ["version"],
+    " の更新が終了しました。"
+  ],
+  "0065c71fa5fa55bb": ["VibeBoss ", ["version"], " の更新が確定しました。"],
+  "97b80bf7df2ec6c0": ["VibeBoss ", ["version"], " の更新はロールバックされました。"],
+  "5dbffb3b35e5c91f": ["VibeBoss ", ["version"], " の更新に失敗しました。"],
+  "2d4a28c186da0fee": [
+    "This computer still counts toward the ",
+    ["connect"],
+    " limit. Remove it under VibeBoss account → ",
+    ["connect"],
+    " to free a slot."
+  ],
+  "9519e8ad018adecb": [["connect"], " アカウントから削除されました。"],
+  "a8593278ab390a36": [
+    "This only removes the computer from this device. To unlink it from the account, open VibeBoss account → ",
+    ["connect"],
+    "."
+  ],
+  "da6ff7f36554e2a1": "Open VibeBoss account",
+  "a6f3d36746e557d9": "Could not change the app icon. Please try again later.",
+  "9c804b0f53afb176": "Could not save the image. Please try again later.",
+  "24b47f96fa6b6270": "Mascot",
+  "7d9337c1ac8fc071": "Change mascot image",
+  "8fc16b72072f9e05": "Reset mascot",
+  "acdf02f43ba9768b": "Splash animation",
+  "b2bed0257ca94280": "Change splash image",
+  "fa42d939f24fc8fe": "Reset splash screen",
+  "5b22cd480f0dc040": [
     ["environment"],
     " で実行中の VibeBoss は、この端末で localhost ページを開けないバージョンです。そちらで更新してから、もう一度お試しください。"
   ],
-  "32cc126935034da3": [
+  "b5ea26a60acf21d1": [
     ["product"],
     " をセットアップするには VibeBoss アカウントにサインインしてください。"
   ],
-  "059c25f8bfbe3001": "VibeBoss チームが接続の問題を修正するのに役立ちます。トレースには所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンが含まれ、スレッド、プロンプト、コードは含まれません。設定 > VibeBoss について > 診断 で変更できます。",
-  "8ef95b5d1a044871": [
+  "788a0e0b1c5b58f2": "VibeBoss チームが接続の問題を修正するのに役立ちます。トレースには所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンが含まれ、スレッド、プロンプト、コードは含まれません。設定 → VibeBoss について → 診断 で変更できます。",
+  "cd754144aaf28996": [
     ["device"],
-    " が ",
+    " connected through ",
     ["product"],
-    " 経由で接続しました。心当たりがない場合は、そのコンピューターの VibeBoss で 設定 → アクセス から削除してください。"
+    ". If this was not you, remove it in Settings → Sharing & access in VibeBoss on that computer."
   ],
-  "519e71c4b11cb7c3": [
+  "1faf824fe9bff9c2": [
     [
       "count",
       "plural",
       {
-        "other": [["count"], " 台のデバイス"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    "が ",
+    " connected through ",
     ["product"],
-    " 経由で接続しました。心当たりがない場合は、そのコンピューターの VibeBoss で 設定 → アクセス から削除してください。"
+    ". If this was not you, remove them in Settings → Sharing & access in VibeBoss on that computer."
   ],
-  "3875f625e047aeb9": [
+  "7588be80e28461ed": [
     ["device"],
-    " が ",
+    " connected through ",
     ["product"],
-    " 経由で接続しました。心当たりがない場合は、各コンピューターの VibeBoss で 設定 → アクセス から削除してください。"
+    ". If this was not you, remove it in Settings → Sharing & access in VibeBoss on each computer."
   ],
-  "667533fd4fd8f419": [
+  "9333bdc280765eef": [
     [
       "count",
       "plural",
       {
-        "other": [["count"], " 台のデバイス"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    "が ",
+    " connected through ",
     ["product"],
-    " 経由で接続しました。心当たりがない場合は、各コンピューターの VibeBoss で 設定 → アクセス から削除してください。"
+    ". If this was not you, remove them in Settings → Sharing & access in VibeBoss on each computer."
   ],
-  "bd0120dfa7e34f57": "チャット",
-  "d8de53f41d76ffc2": [
-    "Create a pairing code on ",
+  "a2ebd9a368c54542": "パソコンに接続",
+  "4713f087c7c39abe": "パソコンのアドレス",
+  "ec8b0f8e92d66305": ["例：", ["address"]],
+  "7edc32e0985f962c": [
+    "Open Settings → Sharing & access in VibeBoss on ",
     ["environment"],
-    ", in VibeBoss settings, and enter it here."
+    " to create a pairing code, then enter it here."
   ],
-  "31a444068af79a57": "In VibeBoss on your computer, open Settings → Connections & access to get a pairing code.",
-  "662097ab87686ef0": "Scan the QR code on your computer",
-  "9e50047cd0b89866": [
+  "f55e31df45ec4328": "パソコンの VibeBoss で「設定」→「共有とアクセス」を開き、ペアリングコードを取得します。",
+  "18292af9fd808e60": "手動入力",
+  "85681936d6e17bf1": [
     "アプリが ",
     ["product"],
     " 経由でコンピューターに接続すると、各ステップの所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンを VibeBoss チームに送信します。トレースにスレッド、プロンプト、コードは含まれません。"
   ],
-  "4a63b981400747b8": "アプリがクラッシュしたりエラーが発生したりすると、エラーメッセージ、スタックトレース、アプリのバージョン、デバイスのモデルと OS のバージョンを VibeBoss チームに送信します。起動のたびに起動時間も送信します。レポートにはこのインストール固有のランダムな ID が含まれます。",
-  "2bb5893061f0d1b8": [
+  "9b7c3996cd4d3ef0": "アプリがクラッシュしたりエラーが発生したりすると、エラーメッセージ、スタックトレース、アプリのバージョン、デバイスのモデルと OS のバージョンを VibeBoss チームに送信します。起動のたびに起動時間も送信します。レポートにはこのインストール固有のランダムな ID が含まれます。",
+  "79b5a1fc7175fd2e": "ディスクがいっぱいになるとエージェントは失敗します。不要になったワークツリーを削除してください。",
+  "1a163bf42c1c7258": [
     "VibeBoss がデータとワークツリーを保存している場所の残りは ",
     ["free"],
     " です。いっぱいになるとエージェントは失敗します。不要になったワークツリーを削除してください。"
   ],
-  "9ca106561b8fd5b3": "Issue を参照するには、環境の VibeBoss サーバーを更新してください。",
-  "0933393cad748bdd": "VibeBoss Connect からサインアウトするか、アカウントを切り替えると削除されます。",
-  "40456a8a36eab1a3": "VibeBoss アカウント",
-  "29752020109c54f6": "Use the repository settings, or initialize recursively.",
-  "4124aa3a1edcee47": "Use the repository settings, or the current checkout.",
-  "c58a9c19b616bbea": "Mac では、すべてのファイルを書き込む代わりに、VibeBoss ホームフォルダーにキャッシュしたチェックアウトから新しいワークツリーを複製します。できない場合は Git の通常のチェックアウトを使います。オフにするとキャッシュは削除されます。",
-  "40e19e17055f03c6": "エージェントは VibeBoss チームにフィードバックを送信しません。",
-  "0aa2813591580650": "レポートは VibeBoss チームに送信されます。依頼したレポートは、最近のターンの概要とともに、まずカードで表示されます。レポートの対象となるターンのメッセージ本文を加えるには、そこで「会話を含める」をオンにします。",
-  "6eed848eabf4fe7d": "このレポートを VibeBoss チームに送信しますか？",
-  "d6541b032e202571": "VibeBoss はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
-  "a1b67f87ee815b19": "環境で文字起こしするには VibeBoss を更新してください。",
-  "9054f2807c272f50": "Server default",
+  "3b5623acd87679d6": "Issue を参照するには、環境の VibeBoss サーバーを更新してください。",
+  "f746d49c744f56b5": "VibeBoss Connect からサインアウトするか、アカウントを切り替えると削除されます。",
+  "b27aa7e4c785e05a": [
+    ["product"],
+    " ",
+    ["version"],
+    " をインストールします。サーバーが再起動して再接続します。実行中のスレッドが中断される場合があります。"
+  ],
+  "5a0217f4eaec2585": "Update VibeBoss",
+  "d2cbf470bdc8357a": [
+    ["product"],
+    " ",
+    ["version"],
+    " をインストールします。デスクトップアプリが終了して再起動します。実行中のスレッドが中断される場合があります。"
+  ],
+  "7e28d29ca88d9aea": "VibeBoss アカウント",
+  "03a2e17aec190b31": "Mac では、すべてのファイルを書き込む代わりに、VibeBoss ホームフォルダーにキャッシュしたチェックアウトから新しいワークツリーを複製します。できない場合は Git の通常のチェックアウトを使います。オフにするとキャッシュは削除されます。",
+  "ce8b2c5f30b96567": "依頼したとき",
+  "2ac21865ee788787": "依頼すると短いレポートが表示され、承認した場合に送信します。",
+  "87ec2bec53ced412": "Turn on “Include the conversation” in the report card to attach the related messages.",
+  "2fbba3bba1b0a845": "Send report to the VibeBoss team",
+  "923023219c770668": "Agent usage access",
+  "d79700b788ff162e": "VibeBoss はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
+  "5ecdb6238e8893e1": "エージェントごとに、Web 版またはデスクトップ版の「設定」→「プロバイダー」で変更できます。",
+  "48977c6aa95a5df7": "This version of VibeBoss cannot prepare recordings for transcription. Update VibeBoss on this device and try again.",
+  "d6925ae4e1b34c85": "デフォルトの接頭辞",
+  "1fc42bf7f95925a4": "ローズ",
   "8c0876d3f41bd26f": [["target"], " は VibeBoss でオンラインではありません。"],
   "fac6f266d03bb545": [
     "ローカルエージェントとそのツールは約 ",

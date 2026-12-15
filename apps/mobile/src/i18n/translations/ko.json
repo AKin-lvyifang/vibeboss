@@ -2670,7 +2670,7 @@
   "643ce90b70e3e880": "워크트리",
   "bc8eac5a8919c85d": "유지 관리",
   "e6535d88f90039cc": "상속",
-  "750644884d474a34": "저장소의 t3.json 또는 현재 체크아웃을 사용합니다.",
+  "750644884d474a34": "저장소 설정 또는 현재 체크아웃을 사용합니다.",
   "5d846b3658d199c0": "기존 작업 영역에서 새 스레드를 시작합니다.",
   "8026905e4e0749c4": "새 스레드마다 별도의 체크아웃을 제공합니다.",
   "112aa42155af0019": "명령 실행과 파일 변경 전에 확인합니다.",
@@ -2681,7 +2681,7 @@
   "5289ecdc32c9f73d": "에이전트가 끝나면 답변을 표시합니다.",
   "edb858c509e59378": "완성된 단락",
   "4049cded13bd35e9": "각 단락이나 코드 블록이 완성될 때마다 표시합니다.",
-  "daf7725a67ee91fe": "저장소의 t3.json을 사용하거나 재귀적으로 초기화합니다.",
+  "daf7725a67ee91fe": "저장소 설정을 사용하거나 재귀적으로 초기화합니다.",
   "4f2415e4e64f745b": "재귀",
   "ce56f2b3158d3b23": "중첩된 하위 모듈도 초기화합니다.",
   "6da640c1bb806b85": "최상위만",
@@ -6813,27 +6813,6 @@
   "8f820ec6dbabefd2": ["이 기기에서 ", ["host"], "의 터널에 연결할 수 없습니다"],
   "5ec39810fe974f5c": ["VibeBoss Connect에서 ", ["host"], "의 터널에 연결할 수 없습니다"],
   "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
-  "bb54c41bcdcd711b": [
-    ["host"],
-    "에서 설정 > 공유 및 액세스를 확인하거나 `t3 connect status`를 실행하세요."
-  ],
-  "d8acbd125d2486c5": [
-    ["host"],
-    "에 이미 연결된 기기에서 설정 > 공유 및 액세스를 열고 ",
-    ["code"],
-    "이(가) 표시된 기기를 승인하세요."
-  ],
-  "da67210520c11ad7": [
-    ["host"],
-    "에 이미 연결된 기기에서 설정 > 공유 및 액세스를 열고 이 기기를 승인하세요."
-  ],
-  "f3e316ff9ac84c8f": [
-    "또는 ",
-    ["host"],
-    "에서 `t3 auth connect-device approve ",
-    ["code"],
-    "`를 실행하세요."
-  ],
   "1bac9f2b328d0f1a": [
     "이 기기와 ",
     ["host"],
@@ -7456,20 +7435,7 @@
   "bc5b3e98befaf0e5": ["환경 ", ["environmentId"], "이(가) 오프라인입니다."],
   "a73d2c3ed489108b": ["환경 ", ["environmentId"], "이(가) 차단되었습니다."],
   "c1600e511e771dce": ["환경 ", ["environmentId"], "이(가) 연결되어 있지 않습니다."],
-  "90164b8a5bf68c9f": [
-    "서버가 t3@",
-    ["version"],
-    "(으)로 다시 시작되었는지 확인할 수 없습니다. 업데이트 결과를 확인하려면 다시 연결하세요."
-  ],
-  "0c081aa150cccda2": [
-    "서버가 다시 시작을 수락하기 전에 t3@",
-    ["version"],
-    " 업데이트가 종료되었습니다."
-  ],
   "a21dc78925a16ea3": "준비된 업데이트를 설치하지 않고 데스크톱 앱이 다시 시작되었습니다.",
-  "a39fc2719a7760d6": ["t3@", ["version"], " 업데이트가 적용되었습니다."],
-  "94a4108f41bb9fa7": ["t3@", ["version"], " 업데이트가 롤백되었습니다."],
-  "b0e78051d0f50f7d": ["t3@", ["version"], " 업데이트에 실패했습니다."],
   "271334d88b8554f9": "서버 업데이트에 실패했습니다.",
   "65a0c52354e19a48": [
     "이 ",
@@ -10564,7 +10530,6 @@
   "c084c4ddc415080e": ["추적 ID ", ["traceId"], " 복사"],
   "5cfe84c84ebab779": [["environment"], "에 연결"],
   "7faad0b047fe4aa9": "QR 코드 스캔",
-  "5aecefdf7630f733": "탭하여 스캔",
   "230a7de3117292db": "또는 관리형 릴레이 사용",
   "5883004554464d02": "환경 닫기",
   "83a931e05f64c696": ["여러 머신을 ", ["environment"], "에 연결…"],
@@ -11303,15 +11268,6 @@
   "3d4be11b053efa4a": ["경로 ", ["count"], "개 중 ", ["position"], "번째"],
   "ebecc712208e02ad": [["address"], " · 자동으로 찾음"],
   "369d06ab8037283f": "사용 중으로 표시된 경로에 적용됩니다. 다른 경로는 권한이 다를 수 있으며 확인하지 않았습니다.",
-  "27466aeeff56956a": [["environment"], "을(를) 업데이트할까요?"],
-  "c3e3275eb18a9258": [
-    ["product"],
-    " ",
-    ["version"],
-    "을(를) 설치합니다. 해당 머신에서 ",
-    ["product"],
-    "이(가) 다시 시작되고 다시 연결됩니다. 실행 중인 스레드가 중단될 수 있습니다."
-  ],
   "97dc8d17b7903d75": "업데이트",
   "29ae57a173db626e": "아직 새 버전이 없습니다.",
   "4e75e24839ff0af8": ["프로젝트에서 ", ["name"], " 제거"],
@@ -11340,19 +11296,6 @@
   "e29224da859cdcd9": "환경을 사용하면 오프라인 캐시 기록이 여기에 표시됩니다.",
   "0f8f21eb6c71c604": "캐시를 지워도 환경 연결, 자격 증명, 계정 데이터, 모양 환경설정은 제거되지 않습니다.",
   "66c6b478f21bc67a": "클라이언트 저장소를 일시적으로 사용할 수 없습니다. 앱을 다시 시작한 뒤 다시 시도하세요.",
-  "d1ea933de69c01dd": "환경을 업데이트할까요?",
-  "c83f1bb3e7755ff6": [
-    ["product"],
-    " ",
-    ["version"],
-    "을(를) 설치합니다. 데스크톱 앱이 닫혔다가 다시 실행됩니다. 실행 중인 스레드가 중단될 수 있습니다."
-  ],
-  "11f1a4ff0c4d7992": [
-    ["product"],
-    " ",
-    ["version"],
-    "을(를) 설치합니다. 서버가 다시 시작되고 다시 연결됩니다. 실행 중인 스레드가 중단될 수 있습니다."
-  ],
   "cc6d88f9820517a8": "이 머신에서 데스크톱 앱을 업데이트하세요.",
   "41b67c1c5549c994": ["이 머신에서 ", ["product"], "을(를) 업데이트하고 다시 시작하세요."],
   "3ca016f9b59fd6a9": "제공자 상태를 새로 고쳤습니다.",
@@ -12423,8 +12366,6 @@
     ". 연결한 계정으로 ChatGPT를 여세요."
   ],
   "1f8486f9b5a75976": "사용량 접근 설정을 저장할 수 없습니다",
-  "411d9136c9e0dae3": "에이전트 사용량을 표시할까요?",
-  "16d1331d666983ae": "웹 또는 데스크톱의 설정 → 제공자에서 에이전트별로 변경할 수 있습니다.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "허용",
   "25c7d7571a5d3ccf": "허용 안 함",
@@ -13826,90 +13767,152 @@
   "bfe26ebd9eb97d4f": "기본값",
   "fa8a5a7ee922e4dc": "Portrait",
   "9eceaac14de26931": "App icon",
-  "697db9d2809d4ad6": "Could not change the app icon",
-  "a73a3ec3811f2556": "Could not save the image",
-  "6b7329a83616b990": "Avatar",
-  "d87c94b6e61faa05": "Choose and crop photo",
   "cb391c547041eafe": "Circular avatar",
-  "87e8eda65fa6a375": "Reset avatar",
   "6bc32cde321c1bad": "Splash screen",
-  "85726438f3c487df": "Play launch animation",
-  "6994b5d93e1a051a": "Choose splash image",
-  "68553e903afa0411": "Reset splash image",
   "2872adc345e0b361": [["environment"], "의 VibeBoss를 업데이트하세요"],
-  "0911ec1c9127509b": [
+  "662097ab87686ef0": "Scan the QR code on your computer",
+  "29752020109c54f6": "저장소 설정을 사용하거나 재귀적으로 초기화합니다.",
+  "4124aa3a1edcee47": "저장소 설정 또는 현재 체크아웃을 사용합니다.",
+  "40e19e17055f03c6": "에이전트가 VibeBoss 팀에 피드백을 보내지 않습니다.",
+  "083fb18ae707ab8a": [["host"], "에서 설정 → 공유 및 액세스를 열어 연결 상태를 확인하세요."],
+  "9e3c88a2b92d60d6": [
+    ["host"],
+    "에 이미 연결된 기기에서 설정 → 공유 및 액세스를 열고 ",
+    ["code"],
+    "이(가) 표시된 기기를 승인하세요."
+  ],
+  "15324bf6bbf861da": [
+    ["host"],
+    "에 이미 연결된 기기에서 설정 → 공유 및 액세스를 열고 이 기기를 승인하세요."
+  ],
+  "d0fd14d92fe39fb7": [
+    "서버가 VibeBoss ",
+    ["version"],
+    "(으)로 다시 시작되었는지 확인할 수 없습니다. 업데이트 결과를 확인하려면 다시 연결하세요."
+  ],
+  "55e71635d89decc3": [
+    "서버가 다시 시작을 수락하기 전에 VibeBoss ",
+    ["version"],
+    " 업데이트가 종료되었습니다."
+  ],
+  "0065c71fa5fa55bb": ["VibeBoss ", ["version"], " 업데이트가 적용되었습니다."],
+  "97b80bf7df2ec6c0": ["VibeBoss ", ["version"], " 업데이트가 롤백되었습니다."],
+  "5dbffb3b35e5c91f": ["VibeBoss ", ["version"], " 업데이트에 실패했습니다."],
+  "2d4a28c186da0fee": [
+    "This computer still counts toward the ",
+    ["connect"],
+    " limit. Remove it under VibeBoss account → ",
+    ["connect"],
+    " to free a slot."
+  ],
+  "9519e8ad018adecb": ["더 이상 ", ["connect"], " 계정에 없습니다."],
+  "a8593278ab390a36": [
+    "This only removes the computer from this device. To unlink it from the account, open VibeBoss account → ",
+    ["connect"],
+    "."
+  ],
+  "da6ff7f36554e2a1": "Open VibeBoss account",
+  "a6f3d36746e557d9": "Could not change the app icon. Please try again later.",
+  "9c804b0f53afb176": "Could not save the image. Please try again later.",
+  "24b47f96fa6b6270": "Mascot",
+  "7d9337c1ac8fc071": "Change mascot image",
+  "8fc16b72072f9e05": "Reset mascot",
+  "acdf02f43ba9768b": "Splash animation",
+  "b2bed0257ca94280": "Change splash image",
+  "fa42d939f24fc8fe": "Reset splash screen",
+  "5b22cd480f0dc040": [
     ["environment"],
     "에서 실행 중인 VibeBoss 버전은 이 기기에서 localhost 페이지를 열 수 없습니다. 그곳에서 업데이트한 후 다시 시도하세요."
   ],
-  "32cc126935034da3": [["product"], "을(를) 설정하려면 VibeBoss 계정에 로그인하세요."],
-  "059c25f8bfbe3001": "VibeBoss 팀이 연결 문제를 해결하는 데 도움이 됩니다. 트레이스에는 소요 시간, 오류 유형, 이 앱 세션의 ID, 앱 버전이 포함되며 스레드, 프롬프트, 코드는 포함되지 않습니다. 설정 > VibeBoss 정보 > 진단에서 변경할 수 있습니다.",
-  "8ef95b5d1a044871": [
+  "b5ea26a60acf21d1": [["product"], "을(를) 설정하려면 VibeBoss 계정에 로그인하세요."],
+  "788a0e0b1c5b58f2": "VibeBoss 팀이 연결 문제를 해결하는 데 도움이 됩니다. 트레이스에는 소요 시간, 오류 유형, 이 앱 세션의 ID, 앱 버전이 포함되며 스레드, 프롬프트, 코드는 포함되지 않습니다. 설정 → VibeBoss 정보 → 진단에서 변경할 수 있습니다.",
+  "cd754144aaf28996": [
     ["device"],
-    "이(가) ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 해당 컴퓨터의 VibeBoss에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove it in Settings → Sharing & access in VibeBoss on that computer."
   ],
-  "519e71c4b11cb7c3": [
+  "1faf824fe9bff9c2": [
     [
       "count",
       "plural",
       {
-        "other": ["기기 ", ["count"], "대"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    "가 ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 해당 컴퓨터의 VibeBoss에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove them in Settings → Sharing & access in VibeBoss on that computer."
   ],
-  "3875f625e047aeb9": [
+  "7588be80e28461ed": [
     ["device"],
-    "이(가) ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 각 컴퓨터의 VibeBoss에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove it in Settings → Sharing & access in VibeBoss on each computer."
   ],
-  "667533fd4fd8f419": [
+  "9333bdc280765eef": [
     [
       "count",
       "plural",
       {
-        "other": ["기기 ", ["count"], "대"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    "가 ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 각 컴퓨터의 VibeBoss에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove them in Settings → Sharing & access in VibeBoss on each computer."
   ],
-  "bd0120dfa7e34f57": "채팅",
-  "d8de53f41d76ffc2": [
-    "Create a pairing code on ",
+  "a2ebd9a368c54542": "컴퓨터 연결",
+  "4713f087c7c39abe": "컴퓨터 주소",
+  "ec8b0f8e92d66305": ["예: ", ["address"]],
+  "7edc32e0985f962c": [
+    "Open Settings → Sharing & access in VibeBoss on ",
     ["environment"],
-    ", in VibeBoss settings, and enter it here."
+    " to create a pairing code, then enter it here."
   ],
-  "31a444068af79a57": "In VibeBoss on your computer, open Settings → Connections & access to get a pairing code.",
-  "662097ab87686ef0": "Scan the QR code on your computer",
-  "9e50047cd0b89866": [
+  "f55e31df45ec4328": "컴퓨터의 VibeBoss에서 설정 → 공유 및 액세스를 열어 페어링 코드를 받으세요.",
+  "18292af9fd808e60": "직접 입력",
+  "85681936d6e17bf1": [
     "앱이 ",
     ["product"],
     "를 통해 컴퓨터에 연결하면 각 단계에 걸린 시간, 오류 유형, 이 앱 세션의 ID, 앱 버전을 VibeBoss 팀에 보냅니다. 트레이스에는 스레드, 프롬프트, 코드가 포함되지 않습니다."
   ],
-  "4a63b981400747b8": "앱이 충돌하거나 오류가 발생하면 오류 메시지, 스택 추적, 앱 버전, 기기 모델 및 OS 버전을 VibeBoss 팀에 보냅니다. 실행할 때마다 시작 소요 시간도 보냅니다. 보고서에는 이 설치에 대한 임의 ID가 포함됩니다.",
-  "2bb5893061f0d1b8": [
+  "9b7c3996cd4d3ef0": "앱이 충돌하거나 오류가 발생하면 오류 메시지, 스택 추적, 앱 버전, 기기 모델 및 OS 버전을 VibeBoss 팀에 보냅니다. 실행할 때마다 시작 소요 시간도 보냅니다. 보고서에는 이 설치에 대한 임의 ID가 포함됩니다.",
+  "79b5a1fc7175fd2e": "디스크가 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요.",
+  "1a163bf42c1c7258": [
     "VibeBoss가 데이터와 워크트리를 보관하는 곳에 ",
     ["free"],
     " 남았습니다. 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요."
   ],
-  "9ca106561b8fd5b3": "이슈를 탐색하려면 환경의 VibeBoss 서버를 업데이트하세요.",
-  "0933393cad748bdd": "VibeBoss Connect에서 로그아웃하거나 계정을 전환하면 제거됩니다.",
-  "40456a8a36eab1a3": "VibeBoss 계정",
-  "29752020109c54f6": "Use the repository settings, or initialize recursively.",
-  "4124aa3a1edcee47": "Use the repository settings, or the current checkout.",
-  "c58a9c19b616bbea": "Mac에서 모든 파일을 쓰는 대신 VibeBoss 홈 폴더에 캐시된 체크아웃에서 새 워크트리를 복제합니다. 불가능하면 Git의 일반 체크아웃을 사용합니다. 끄면 캐시가 삭제됩니다.",
-  "40e19e17055f03c6": "에이전트가 VibeBoss 팀에 피드백을 보내지 않습니다.",
-  "0aa2813591580650": "보고서는 VibeBoss 팀에 전송됩니다. 요청한 보고서는 최근 턴의 개요와 함께 먼저 카드로 표시됩니다. 보고서와 관련된 턴의 메시지 본문을 추가하려면 카드에서 '대화 포함'을 켜세요.",
-  "6eed848eabf4fe7d": "이 보고서를 VibeBoss 팀에 보낼까요?",
-  "d6541b032e202571": "VibeBoss는 시스템 전체에서 각 에이전트의 이 정보를 읽습니다. 허용할 에이전트를 선택하세요.",
-  "a1b67f87ee815b19": "환경에서 받아쓰려면 VibeBoss를 업데이트하세요.",
-  "9054f2807c272f50": "Server default",
+  "3b5623acd87679d6": "이슈를 탐색하려면 환경의 VibeBoss 서버를 업데이트하세요.",
+  "f746d49c744f56b5": "VibeBoss Connect에서 로그아웃하거나 계정을 전환하면 제거됩니다.",
+  "b27aa7e4c785e05a": [
+    ["product"],
+    " ",
+    ["version"],
+    "을(를) 설치합니다. 서버가 다시 시작되고 다시 연결됩니다. 실행 중인 스레드가 중단될 수 있습니다."
+  ],
+  "5a0217f4eaec2585": "Update VibeBoss",
+  "d2cbf470bdc8357a": [
+    ["product"],
+    " ",
+    ["version"],
+    "을(를) 설치합니다. 데스크톱 앱이 닫혔다가 다시 실행됩니다. 실행 중인 스레드가 중단될 수 있습니다."
+  ],
+  "7e28d29ca88d9aea": "VibeBoss 계정",
+  "03a2e17aec190b31": "Mac에서 모든 파일을 쓰는 대신 VibeBoss 홈 폴더에 캐시된 체크아웃에서 새 워크트리를 복제합니다. 불가능하면 Git의 일반 체크아웃을 사용합니다. 끄면 캐시가 삭제됩니다.",
+  "ce8b2c5f30b96567": "내가 요청할 때",
+  "2ac21865ee788787": "요청하면 짧은 보고서가 표시되며, 승인하면 보냅니다.",
+  "87ec2bec53ced412": "Turn on “Include the conversation” in the report card to attach the related messages.",
+  "2fbba3bba1b0a845": "Send report to the VibeBoss team",
+  "923023219c770668": "Agent usage access",
+  "d79700b788ff162e": "VibeBoss는 시스템 전체에서 각 에이전트의 이 정보를 읽습니다. 허용할 에이전트를 선택하세요.",
+  "5ecdb6238e8893e1": "웹 또는 데스크톱의 설정 → 제공자에서 에이전트별로 변경할 수 있습니다.",
+  "48977c6aa95a5df7": "This version of VibeBoss cannot prepare recordings for transcription. Update VibeBoss on this device and try again.",
+  "d6925ae4e1b34c85": "기본 접두사",
+  "1fc42bf7f95925a4": "로즈",
   "8c0876d3f41bd26f": [["target"], "이(가) VibeBoss에서 온라인 상태가 아닙니다."],
   "fac6f266d03bb545": [
     "로컬 에이전트와 도구가 약 ",

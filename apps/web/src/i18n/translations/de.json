@@ -2789,30 +2789,6 @@
   "b55a208cde6310e5": [["host"], " hat nicht rechtzeitig geantwortet"],
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
   "8f820ec6dbabefd2": ["Dieses Gerät kann den Tunnel von ", ["host"], " nicht erreichen"],
-  "bb54c41bcdcd711b": [
-    "Prüfe auf ",
-    ["host"],
-    " Einstellungen > Freigabe & Zugriff oder führe `t3 connect status` aus."
-  ],
-  "d8acbd125d2486c5": [
-    "Öffne auf einem Gerät, das bereits mit ",
-    ["host"],
-    " verbunden ist, Einstellungen > Freigabe & Zugriff und genehmige das Gerät mit dem Code ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "Öffne auf einem Gerät, das bereits mit ",
-    ["host"],
-    " verbunden ist, Einstellungen > Freigabe & Zugriff und genehmige dieses Gerät."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Oder führe `t3 auth connect-device approve ",
-    ["code"],
-    "` auf ",
-    ["host"],
-    " aus."
-  ],
   "1bac9f2b328d0f1a": [
     "Aktiviere automatisches Datum und Uhrzeit auf diesem Gerät und auf ",
     ["host"],
@@ -3414,20 +3390,20 @@
   "bc5b3e98befaf0e5": ["Umgebung ", ["environmentId"], " ist offline."],
   "a73d2c3ed489108b": ["Umgebung ", ["environmentId"], " ist blockiert."],
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
-  "90164b8a5bf68c9f": [
-    "Es konnte nicht bestätigt werden, dass der Server mit t3@",
+  "d0fd14d92fe39fb7": [
+    "Es konnte nicht bestätigt werden, dass der Server mit VibeBoss ",
     ["version"],
     " weiterläuft. Verbinde dich erneut, um das Ergebnis des Updates zu prüfen."
   ],
-  "0c081aa150cccda2": [
-    "Das Update auf t3@",
+  "55e71635d89decc3": [
+    "Das Update auf VibeBoss ",
     ["version"],
     " wurde beendet, bevor der Server den Neustart angenommen hat."
   ],
   "a21dc78925a16ea3": "Die Desktop-App wurde fortgesetzt, ohne das vorbereitete Update zu installieren.",
-  "a39fc2719a7760d6": ["Das Update auf t3@", ["version"], " wurde übernommen."],
-  "94a4108f41bb9fa7": ["Das Update auf t3@", ["version"], " wurde zurückgerollt."],
-  "b0e78051d0f50f7d": ["Das Update auf t3@", ["version"], " ist fehlgeschlagen."],
+  "0065c71fa5fa55bb": ["Das Update auf VibeBoss ", ["version"], " wurde übernommen."],
+  "97b80bf7df2ec6c0": ["Das Update auf VibeBoss ", ["version"], " wurde zurückgerollt."],
+  "5dbffb3b35e5c91f": ["Das Update auf VibeBoss ", ["version"], " ist fehlgeschlagen."],
   "271334d88b8554f9": "Server-Update fehlgeschlagen.",
   "65a0c52354e19a48": [
     "Dieser ",
@@ -22990,9 +22966,26 @@
   "f7cbf40872dcbd9e": ["Fernzugriff konnte den Tunnel von ", ["host"], " nicht erreichen"],
   "2af736523173e082": ["VibeBoss auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
   "2024bc475e2d04cd": ["VibeBoss auf ", ["host"], " hat nicht geantwortet"],
+  "083fb18ae707ab8a": [
+    "Öffne auf ",
+    ["host"],
+    " Einstellungen → Freigabe & Zugriff, um den Verbindungsstatus zu prüfen."
+  ],
   "acaa50af4437f740": "Verbinde dieses Gerät mit dem Internet. VibeBoss verbindet sich von selbst neu.",
   "25db8352c92b58ad": "Warte einen Moment. VibeBoss versucht es von selbst erneut.",
   "11440deac3bbb481": "Wenn es weiter wartet, lade VibeBoss auf diesem Gerät neu oder starte es neu.",
+  "9e3c88a2b92d60d6": [
+    "Öffne auf einem Gerät, das bereits mit ",
+    ["host"],
+    " verbunden ist, Einstellungen → Freigabe & Zugriff und genehmige das Gerät mit dem Code ",
+    ["code"],
+    "."
+  ],
+  "15324bf6bbf861da": [
+    "Öffne auf einem Gerät, das bereits mit ",
+    ["host"],
+    " verbunden ist, Einstellungen → Freigabe & Zugriff und genehmige dieses Gerät."
+  ],
   "39536a9d15298e3d": ["Aktualisiere VibeBoss auf ", ["host"], "."],
   "247e083600b63c6b": [
     "Die Sitzung dieses Geräts auf ",

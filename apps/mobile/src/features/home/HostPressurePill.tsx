@@ -227,8 +227,8 @@ function kindExplanation(gt: GT, kind: HostPressureKind, pressure: HostPressure 
       return gt`Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.`;
     case "disk":
       return pressure === null || pressure.diskFreeBytes === null
-        ? gt`Agents fail once the disk is full. Remove worktrees you no longer need.`
-        : gt`${{ free: formatBytes(pressure.diskFreeBytes) }} left where VibeBoss keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`;
+        ? gt`Agents cannot run if the disk fills up. Remove unused worktrees.`
+        : gt`${{ free: formatBytes(pressure.diskFreeBytes) }} left for VibeBoss data and worktrees. Remove unused worktrees before agents run out of space.`;
     case "cpu":
       return gt`Work waits for a free CPU most of the time, so agents and builds run slowly.`;
     case "io":

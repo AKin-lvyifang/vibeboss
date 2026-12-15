@@ -130,6 +130,15 @@ const renameMobile = (source: string) =>
       .replace(/(?<!# |=== ["']|!== ["']|[\w@./-])t3code(?![\w./-]| dpop key check)/g, "VibeBoss"),
   );
 
+// Never invent a replacement CLI command or rename a real settings file. Flag these
+// messages for an author to rewrite, including the ones pulled in from shared packages.
+const mobileCopyIssues: string[] = [];
+const checkMobileCopy = (path: string, source: string, pattern: RegExp) => {
+  for (const [index, line] of source.split("\n").entries()) {
+    if (pattern.test(line)) mobileCopyIssues.push(`${path}:${index + 1}`);
+  }
+};
+
 const pending: string[] = [];
 const apply = (path: string, transform: (text: string) => string) => {
   const before = readFileSync(path, "utf8");
@@ -159,11 +168,34 @@ const walk = (dir: string) => {
       continue;
     if (statSync(path).isDirectory()) walk(path);
     else if (dir === "apps/mobile/src/i18n/translations") {
-      // en.json is GT's generated source index (including Nitro), never loaded by the app.
-      if (name !== "en.json") apply(path, (text) => renameMobile(rename(text)));
+      // GT's English source index also contains Nitro-only messages. The Expo app loads
+      // English from source and every other language from these catalogs.
+      if (name === "en.json") {
+        // Only Nitro's two existing repository settings messages refer to the legacy filename.
+        checkMobileCopy(
+          path,
+          readFileSync(path, "utf8"),
+          /^(?!\s*"(?:750644884d474a34|daf7725a67ee91fe)":).*\bt3(?:code)?\b/,
+        );
+      } else {
+        apply(path, (text) => {
+          const renamed = renameMobile(rename(text));
+          checkMobileCopy(path, renamed, /\bt3(?:code)?\b/i);
+          return renamed;
+        });
+      }
     } else if (dir.startsWith("apps/mobile/")) {
-      if (!/\.test\./.test(name) && /\.(?:tsx?|jsx?|cjs|swift|kt|xml)$/.test(name))
-        apply(path, renameMobile);
+      if (!/\.test\./.test(name) && /\.(?:tsx?|jsx?|cjs|swift|kt|xml)$/.test(name)) {
+        apply(path, (text) => {
+          const renamed = renameMobile(text);
+          checkMobileCopy(
+            path,
+            renamed,
+            /^(?!\s*(?:\/\/|\*|\/\*)).*\bt3(?:@|\.json\b|\s+(?:auth|connect)\b)/,
+          );
+          return renamed;
+        });
+      }
     } else if (extensions.test(name)) {
       apply(path, rename);
     }
@@ -209,6 +241,12 @@ for (const path of [...removedFiles.filter((file) => existsSync(file)), ...stray
 }
 
 let failed = false;
+if (mobileCopyIssues.length > 0) {
+  console.error(
+    `vibeboss-rebrand: rewrite old mobile product, file or command references in the source and translations:\n${mobileCopyIssues.join("\n")}`,
+  );
+  failed = true;
+}
 // The upstream compact header draws "T3" as a graphic beside "Code", outside the text rules.
 if (/<T3Wordmark\b/.test(readFileSync(mobileBrandTitle, "utf8"))) {
   console.error(`vibeboss-rebrand: restore the VibeBoss heading in ${mobileBrandTitle}`);

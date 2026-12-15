@@ -98,7 +98,11 @@ export function decodeRecording(uri: string) {
   if (!native?.decodeRecording)
     throw new VoiceTranscriptionError({
       code: "unavailable",
-      ...translatableMessage(msg("Update VibeBoss to transcribe on an environment.")),
+      ...translatableMessage(
+        msg(
+          "This version of VibeBoss cannot prepare recordings for transcription. Update VibeBoss on this device and try again.",
+        ),
+      ),
     });
   return native.decodeRecording(uri);
 }

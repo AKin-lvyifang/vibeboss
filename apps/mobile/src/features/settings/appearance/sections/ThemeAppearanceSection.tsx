@@ -22,7 +22,7 @@ import { cn } from "../../../../lib/cn";
 import { useAppearancePreferences } from "../AppearancePreferencesProvider";
 
 const THEME_NAMES: Readonly<Record<string, string | Msg>> = {
-  "t3-chat": "VibeBoss Chat",
+  "t3-chat": msg({ context: "color theme name" })`Rose`,
   grove: msg({ context: "color theme name" })`Grove`,
   ocean: msg({ context: "color theme name" })`Ocean`,
   ember: msg({ context: "color theme name" })`Ember`,

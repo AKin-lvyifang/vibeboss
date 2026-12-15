@@ -174,7 +174,7 @@ export function LocalPreviewScreen(props: {
                     }
                     detail={
                       outdated
-                        ? gt`${{ environment: environmentLabel }} runs a version of VibeBoss that can't open its localhost pages on this device. Update it there, then try again.`
+                        ? gt`VibeBoss on ${{ environment: environmentLabel }} is too old to open local pages on this device. Update it on that computer and try again.`
                         : disconnected
                           ? gt`Pages on ${{ environment: environmentLabel }}’s localhost load through its connection. Try again once it reconnects.`
                           : gt`Nothing is listening on port ${{ port: portOf(current) }} on ${{ environment: environmentLabel }}. Start the server there, then try again.`

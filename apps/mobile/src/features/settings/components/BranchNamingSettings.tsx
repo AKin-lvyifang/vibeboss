@@ -93,7 +93,7 @@ export function BranchNamingSettings(props: {
             onChangeText={(text) => edit("branchNamePrefix", text)}
             defaultValue={serverDefault ? "" : (props.prefix ?? "")}
             placeholder={
-              serverDefault ? gt`Server default` : props.prefix === null ? gt`Mixed` : gt`No prefix`
+              serverDefault ? gt`Default prefix` : props.prefix === null ? gt`Mixed` : gt`No prefix`
             }
             editable={!props.disabled.prefix}
             autoCapitalize="none"

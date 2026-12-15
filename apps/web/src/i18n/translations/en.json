@@ -2738,24 +2738,6 @@
   "b55a208cde6310e5": [["host"], " did not answer in time"],
   "0e7c41f9168ff3d4": "This device could not prepare the connection",
   "8f820ec6dbabefd2": ["This device can't reach ", ["host"], "'s tunnel"],
-  "bb54c41bcdcd711b": [
-    "On ",
-    ["host"],
-    ", check Settings > Sharing & access or run `t3 connect status`."
-  ],
-  "d8acbd125d2486c5": [
-    "On a device already connected to ",
-    ["host"],
-    ", open Settings > Sharing & access and approve the device showing ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "On a device already connected to ",
-    ["host"],
-    ", open Settings > Sharing & access and approve this device."
-  ],
-  "f3e316ff9ac84c8f": ["Or run `t3 auth connect-device approve ", ["code"], "` on ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Turn on automatic date and time on this device and on ",
     ["host"],
@@ -3303,20 +3285,20 @@
   "bc5b3e98befaf0e5": ["Environment ", ["environmentId"], " is offline."],
   "a73d2c3ed489108b": ["Environment ", ["environmentId"], " is blocked."],
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
-  "90164b8a5bf68c9f": [
-    "Could not confirm that the server resumed on t3@",
+  "d0fd14d92fe39fb7": [
+    "Could not confirm that VibeBoss ",
     ["version"],
-    ". Reconnect to check the update outcome."
+    " restarted. Reconnect to check the update status."
   ],
-  "0c081aa150cccda2": [
-    "The t3@",
+  "55e71635d89decc3": [
+    "The VibeBoss ",
     ["version"],
-    " update ended before the server accepted the restart."
+    " update stopped before the computer accepted the restart request."
   ],
   "a21dc78925a16ea3": "The desktop app resumed without installing the prepared update.",
-  "a39fc2719a7760d6": ["The t3@", ["version"], " update committed."],
-  "94a4108f41bb9fa7": ["The t3@", ["version"], " update rolled-back."],
-  "b0e78051d0f50f7d": ["The t3@", ["version"], " update failed."],
+  "0065c71fa5fa55bb": ["VibeBoss ", ["version"], " was installed."],
+  "97b80bf7df2ec6c0": ["The VibeBoss ", ["version"], " update was rolled back."],
+  "5dbffb3b35e5c91f": ["The VibeBoss ", ["version"], " update failed."],
   "271334d88b8554f9": "Server update failed.",
   "65a0c52354e19a48": [
     "This ",
@@ -22627,9 +22609,26 @@
   "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
   "2af736523173e082": ["VibeBoss on ", ["host"], " did not accept this device"],
   "2024bc475e2d04cd": ["VibeBoss on ", ["host"], " did not answer"],
+  "083fb18ae707ab8a": [
+    "On ",
+    ["host"],
+    ", open Settings → Sharing & access to check the connection status."
+  ],
   "acaa50af4437f740": "Connect this device to the internet. VibeBoss reconnects on its own.",
   "25db8352c92b58ad": "Wait a moment. VibeBoss retries on its own.",
   "11440deac3bbb481": "If it keeps waiting, reload or restart VibeBoss on this device.",
+  "9e3c88a2b92d60d6": [
+    "On a device already connected to ",
+    ["host"],
+    ", open Settings → Sharing & access and approve the device showing ",
+    ["code"],
+    "."
+  ],
+  "15324bf6bbf861da": [
+    "On a device already connected to ",
+    ["host"],
+    ", open Settings → Sharing & access and approve this device."
+  ],
   "39536a9d15298e3d": ["Update VibeBoss on ", ["host"], "."],
   "247e083600b63c6b": [
     "This device's session on ",

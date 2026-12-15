@@ -51,7 +51,7 @@ function AppIcons() {
             if (selected === name) return;
             void appIcons.setAppIcon(name).then(
               () => setSelected(name),
-              () => Dialog.alert(gt`Could not change the app icon`),
+              () => Dialog.alert(gt`Could not change the app icon. Please try again later.`),
             );
           }}
         />
@@ -72,7 +72,7 @@ export function VibeBossAppearanceSection() {
     if (busy) return;
     setBusy(key);
     void persistImage(key, reset)
-      .catch(() => Dialog.alert(gt`Could not save the image`))
+      .catch(() => Dialog.alert(gt`Could not save the image. Please try again later.`))
       .finally(() => setBusy(null));
   }
 
@@ -101,7 +101,7 @@ export function VibeBossAppearanceSection() {
     const result = await save({ [key]: name });
     if (result._tag === "Failure") {
       if (name) imageFile(name).delete();
-      Dialog.alert(gt`Could not save the image`);
+      Dialog.alert(gt`Could not save the image. Please try again later.`);
     } else if (previous && imageFile(previous).exists) {
       imageFile(previous).delete();
     }
@@ -110,10 +110,10 @@ export function VibeBossAppearanceSection() {
   return (
     <>
       {Platform.OS === "ios" ? <AppIcons /> : null}
-      <SettingsSection title={gt`Avatar`}>
+      <SettingsSection title={gt`Mascot`}>
         <ListActionRow
           leading={<VibeBossAvatar size={28} />}
-          label={gt`Choose and crop photo`}
+          label={gt`Change mascot image`}
           onPress={() => void changeImage("avatarImage")}
           loading={busy === "avatarImage"}
         />
@@ -124,14 +124,14 @@ export function VibeBossAppearanceSection() {
         />
         {preferences?.avatarImage ? (
           <ListActionRow
-            label={gt`Reset avatar`}
+            label={gt`Reset mascot`}
             onPress={() => void changeImage("avatarImage", true)}
           />
         ) : null}
       </SettingsSection>
       <SettingsSection title={gt`Splash screen`}>
         <SettingsSwitchRow
-          label={gt`Play launch animation`}
+          label={gt`Splash animation`}
           value={preferences?.splashAnimation !== false}
           onValueChange={(splashAnimation) => void save({ splashAnimation })}
         />
@@ -145,13 +145,13 @@ export function VibeBossAppearanceSection() {
               style={{ width: 28, height: 32 }}
             />
           }
-          label={gt`Choose splash image`}
+          label={gt`Change splash image`}
           loading={busy === "splashImage"}
           onPress={() => void changeImage("splashImage")}
         />
         {preferences?.splashImage ? (
           <ListActionRow
-            label={gt`Reset splash image`}
+            label={gt`Reset splash screen`}
             onPress={() => void changeImage("splashImage", true)}
           />
         ) : null}

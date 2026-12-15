@@ -249,7 +249,7 @@ export function PairingForm({
       workspaceRoot={initial}
       title={
         initial
-          ? gt`Chats`
+          ? gt`Connect computer`
           : linked
             ? gt`Connect to ${{ environment: linked.label }}`
             : gt`Add environment`
@@ -297,7 +297,7 @@ export function PairingForm({
 
           <View collapsable={false} className="gap-2">
             <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-              {gt`Or enter the address and code`}
+              <T>Manual entry</T>
             </Text>
             <View
               collapsable={false}
@@ -307,16 +307,15 @@ export function PairingForm({
               )}
             >
               <PairingInputRow
-                label={gt`Address`}
+                label={gt`Computer address`}
                 keyboardType="url"
-                placeholder="192.168.1.100:3773"
+                placeholder={gt`e.g. ${{ address: "192.168.1.100:3773" }}`}
                 value={hostInput}
                 onChangeText={handleHostChange}
               />
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow
-                label={gt({ context: "pairing code field" })`Code`}
-                placeholder={gt`Pairing code`}
+                label={gt`Pairing code`}
                 returnKeyType="go"
                 value={codeInput}
                 onChangeText={handleCodeChange}
@@ -334,14 +333,14 @@ export function PairingForm({
             >
               {pairingConnectionError ??
                 (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in VibeBoss settings, and enter it here.`
-                  : gt`In VibeBoss on your computer, open Settings → Connections & access to get a pairing code.`)}
+                  ? gt`Open Settings → Sharing & access in VibeBoss on ${{ environment: linked.label }} to create a pairing code, then enter it here.`
+                  : gt`Open Settings → Sharing & access in VibeBoss on your computer to get a pairing code.`)}
             </Text>
           </View>
 
           {initial ? (
             <Button
-              label={gt`Add environment`}
+              label={gt`Connect computer`}
               tone="contrast"
               fullWidth
               disabled={connectDisabled}
@@ -440,20 +439,13 @@ function PairingScanCard(props: {
           }}
         >
           {props.cameraActive ? null : (
-            <>
-              <SymbolView
-                name="qrcode.viewfinder"
-                size={44}
-                tintColorClassName={light ? "accent-black/60" : "accent-white/70"}
-                type="monochrome"
-                weight="light"
-              />
-              <Text
-                className={cn("font-t3-medium text-sm", light ? "text-black/70" : "text-white/80")}
-              >
-                <T>Tap to scan</T>
-              </Text>
-            </>
+            <SymbolView
+              name="qrcode.viewfinder"
+              size={44}
+              tintColorClassName={light ? "accent-black/60" : "accent-white/70"}
+              type="monochrome"
+              weight="light"
+            />
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
@@ -498,7 +490,7 @@ function PairingInputRow({
       <Text
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        className="w-20 text-base leading-[23px] text-foreground-muted"
+        className="w-[42%] max-w-[150px] text-base leading-[23px] text-foreground-muted"
       >
         {label}
       </Text>

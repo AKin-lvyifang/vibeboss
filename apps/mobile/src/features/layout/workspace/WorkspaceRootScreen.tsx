@@ -13,6 +13,7 @@ import { Platform, View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { VibeBossHeader } from "../../../vibeboss/VibeBossHeader";
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
@@ -60,18 +61,12 @@ const releaseLaunchSplash = holdLaunchSplashForHomeRows();
 
 function WorkspaceRootTitle(props: {
   readonly columnWidth: number;
+  readonly title: string;
   readonly onOpenEnvironments: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const { state, settingsOpen } = useWorkspaceTabs()!;
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
-  const enabled = useEnabledNavigationTabs();
-  const tabTitle = settingsOpen
-    ? gt`Settings`
-    : enabled.length
-      ? m(TAB_TITLES[state.selectedTab])
-      : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
@@ -80,7 +75,7 @@ function WorkspaceRootTitle(props: {
             <SharedSlotTitle tab={state.selectedTab} />
           ) : (
             <CompactBrandTitle
-              accessibilityLabel={gt`${{ product: "VibeBoss" }}, ${{ title: tabTitle }}`}
+              accessibilityLabel={gt`${{ product: "VibeBoss" }}, ${{ title: props.title }}`}
               fit
             />
           )
@@ -121,9 +116,19 @@ function WorkspaceRootContent() {
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
+  const { isLoadingConnections, hasConnections } = useWorkspaceConnectionState();
+  const pairing = state.selectedTab === "threads" && !isLoadingConnections && !hasConnections;
+  const title = settingsOpen
+    ? gt`Settings`
+    : !enabled.length
+      ? gt({ context: "screen title when every navigation tab is hidden" })`Navigation`
+      : pairing
+        ? gt`Connect computer`
+        : m(TAB_TITLES[state.selectedTab]);
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
+      title={title}
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
     />
   );
@@ -162,19 +167,9 @@ function WorkspaceRootContent() {
         onLayout={releaseLaunchSplash}
       >
         <NativeStackScreenOptions
-          optionsVersion={[
-            settingsOpen,
-            state.selectedTab,
-            width,
-            sidebarNavigation,
-            enabled.length,
-          ]}
+          optionsVersion={[settingsOpen, state.selectedTab, width, sidebarNavigation, title]}
           options={{
-            title: settingsOpen
-              ? gt`Settings`
-              : enabled.length
-                ? m(TAB_TITLES[state.selectedTab])
-                : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`,
+            title,
             headerShown: true,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,
             headerStyle: NATIVE_LIQUID_GLASS_SUPPORTED

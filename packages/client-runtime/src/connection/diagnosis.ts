@@ -185,7 +185,7 @@ function steps(
   resolve: M,
 ): string[] {
   const checkHost = resolve(
-    msg`On ${{ host }}, check Settings > Sharing & access or run \`t3 connect status\`.`,
+    msg`On ${{ host }}, open Settings → Sharing & access to check the connection status.`,
   );
   switch (located.cause) {
     case "offline":
@@ -201,14 +201,11 @@ function steps(
       return [
         code
           ? resolve(
-              msg`On a device already connected to ${{ host }}, open Settings > Sharing & access and approve the device showing ${{ code }}.`,
+              msg`On a device already connected to ${{ host }}, open Settings → Sharing & access and approve the device showing ${{ code }}.`,
             )
           : resolve(
-              msg`On a device already connected to ${{ host }}, open Settings > Sharing & access and approve this device.`,
+              msg`On a device already connected to ${{ host }}, open Settings → Sharing & access and approve this device.`,
             ),
-        resolve(
-          msg`Or run \`t3 auth connect-device approve ${{ code: code ?? "<code>" }}\` on ${{ host }}.`,
-        ),
       ];
     }
     case "outdated":

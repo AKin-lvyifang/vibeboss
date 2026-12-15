@@ -98,7 +98,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
         ) : (
           <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
             <Text className="text-sm leading-normal text-foreground-muted">
-              {gt`Sign in to your VibeBoss account to set up ${{ product: "VibeBoss Connect" }}.`}
+              {gt`Sign in to a VibeBoss account to set up ${{ product: "VibeBoss Connect" }}.`}
             </Text>
           </View>
         )}
@@ -109,7 +109,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
               <ConnectionTracesSwitch />
             </View>
             <Text className="px-2 text-sm leading-normal text-foreground-muted">
-              {gt`Helps the VibeBoss team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About VibeBoss > Diagnostics.`}
+              {gt`Sends connection timings, error types, an app session ID, and the app version to the VibeBoss team without conversation content, prompts, or code. Change this in Settings → About → Diagnostics.`}
             </Text>
           </View>
         ) : null}

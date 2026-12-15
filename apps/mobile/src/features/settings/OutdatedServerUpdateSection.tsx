@@ -57,8 +57,8 @@ export function OutdatedServerUpdateSection({
     const targetVersion = release?.targetVersion;
     if (busy || !release || !targetVersion) return;
     Dialog.alert(
-      gt`Update ${{ environment: label }}?`,
-      gt`Install ${{ product: "VibeBoss" }} ${{ version: targetVersion }}. ${{ product: "VibeBoss" }} restarts on that machine and reconnects. Running threads may be interrupted.`,
+      gt`Update VibeBoss on ${{ environment: label }}`,
+      gt`Installing ${{ product: "VibeBoss" }} ${{ version: targetVersion }} will restart the app on that computer and reconnect. Running threads may be interrupted.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {

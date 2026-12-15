@@ -29,9 +29,9 @@ import { connectPairingUrl as connectPairingUrlCommand } from "../connection/onb
 import { openAccount as openAccountSheet } from "../features/layout/account-presentation";
 
 const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration, string | Msg> = {
-  registered: msg`It stays on your ${{ connect: "VibeBoss Connect" }} account and keeps its host space. Deregister it under ${{ account: "VibeBoss Account" }} → ${{ connect: "VibeBoss Connect" }} to free it.`,
-  unregistered: msg`It's no longer on your ${{ connect: "VibeBoss Connect" }} account.`,
-  unknown: msg`This doesn't change your ${{ connect: "VibeBoss Connect" }} account. To deregister it there, use ${{ account: "VibeBoss Account" }} → ${{ connect: "VibeBoss Connect" }}.`,
+  registered: msg`This computer still counts toward the ${{ connect: "VibeBoss Connect" }} limit. Remove it under VibeBoss account → ${{ connect: "VibeBoss Connect" }} to free a slot.`,
+  unregistered: msg`This computer is no longer linked to the ${{ connect: "VibeBoss Connect" }} account.`,
+  unknown: msg`This only removes the computer from this device. To unlink it from the account, open VibeBoss account → ${{ connect: "VibeBoss Connect" }}.`,
 };
 
 const connectionPairingUrlAtom = Atom.make("").pipe(
@@ -213,7 +213,7 @@ export function useRemoteConnections() {
         environmentId,
       );
       const openAccount = {
-        text: m(msg`Open ${{ account: "VibeBoss Account" }}`),
+        text: m(msg("Open VibeBoss account")),
         onPress: openAccountSheet,
       };
       const cancel = { text: m(msg("Cancel")), style: "cancel" } as const;
