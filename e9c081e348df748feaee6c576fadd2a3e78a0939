@@ -1,0 +1,72 @@
+apps/web/src/i18n/translations/pl.json
+  s_38f972505ec7e5::t_f146cd5f940240 11497
+  s_38f972505ec7e5::t_fa9adad51e55f7 11498,19352-19353,19376-19381,23870-23871
+apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx
+  s_38f972505ec7e5::t_9168bc6dce571f 56,243-244,252-277
+  s_38f972505ec7e5::t_34755ef0718510 245-248,250-251
+  s_38f972505ec7e5::t_848147b713f773 249
+  s_38f972505ec7e5::t_c4e01b9f9dc8ac 221-228
+apps/web/src/i18n/translations/ru.json
+  s_38f972505ec7e5::t_f146cd5f940240 11424
+  s_38f972505ec7e5::t_fa9adad51e55f7 11425,19155-19156,19179-19184,23697-23698
+apps/web/src/components/settings/settingsSearch.ts
+  s_38f972505ec7e5::t_0457cab80b3073 1514,1516-1521
+  s_38f972505ec7e5::t_19c922f26ebbc0 1522-1524
+apps/web/src/i18n/translations/de.json
+  s_38f972505ec7e5::t_fa9adad51e55f7 10589,17987-17988,18011-18016,22410-22411
+  s_38f972505ec7e5::t_506152377d2ced 10588
+apps/web/src/components/settings/SettingsPanels.logic.ts
+  s_38f972505ec7e5::t_0457cab80b3073 131,173-176
+apps/web/src/components/settings/IntegrationsSettings.tsx
+  s_38f972505ec7e5::t_0457cab80b3073 693-694,697-718,722-733,744,748,754,757-790,1744
+  s_38f972505ec7e5::t_19c922f26ebbc0 719-721
+apps/web/src/browser/browserLinkTarget.ts
+  s_38f972505ec7e5::t_19c922f26ebbc0 29-33
+apps/web/src/components/ChatMarkdown.tsx
+  s_38f972505ec7e5::t_b4b7ed33281010 210,846,929-946,1124-1130,1211,1215-1227
+apps/web/src/i18n/translations/sv.json
+  s_38f972505ec7e5::t_fa9adad51e55f7 10456,17811-17812,17835-17840,22225-22226
+  s_38f972505ec7e5::t_f146cd5f940240 10455
+apps/web/src/i18n/translations/zh.json
+  s_38f972505ec7e5::t_fa9adad51e55f7 9660,16634-16635,16658-16663,20907-20908
+  s_38f972505ec7e5::t_f146cd5f940240 9659
+apps/web/src/i18n/translations/ja.json
+  s_38f972505ec7e5::t_fa9adad51e55f7 9984,17032-17033,17056-17061,21409-21410
+  s_38f972505ec7e5::t_f146cd5f940240 9983
+apps/web/src/i18n/translations/pt-BR.json
+  s_38f972505ec7e5::t_f146cd5f940240 10535
+  s_38f972505ec7e5::t_fa9adad51e55f7 10536,17931-17932,17955-17960,22351-22352
+apps/web/src/i18n/translations/es.json
+  s_38f972505ec7e5::t_f146cd5f940240 10507
+  s_38f972505ec7e5::t_fa9adad51e55f7 10508,17903-17904,17927-17932,22328-22329
+apps/web/src/components/settings/SettingsPanels.tsx
+  s_38f972505ec7e5::t_0457cab80b3073 841
+apps/web/src/i18n/translations/ko.json
+  s_38f972505ec7e5::t_f146cd5f940240 9876
+  s_38f972505ec7e5::t_fa9adad51e55f7 9877,16929-16930,16953-16958,21262-21263
+apps/web/src/i18n/translations/fr.json
+  s_38f972505ec7e5::t_f146cd5f940240 10569
+  s_38f972505ec7e5::t_fa9adad51e55f7 10570,17988-17989,18012-18017,22451-22452
+apps/web/src/i18n/translations/en.json
+  s_38f972505ec7e5::t_f146cd5f940240 10341-10342,17698-17699,17722-17727,22077-22078
+apps/web/src/browser/openFileInPreview.ts
+  s_38f972505ec7e5::t_bbb109e4b2e64c 113-122,127-128,150-179,182
+packages/contracts/src/settings.ts
+  s_38f972505ec7e5::t_7f7404d84bb747 480-483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "e9c081e348df748feaee6c576fadd2a3e78a0939",
+  "prompts": {},
+  "sessions": {
+    "s_38f972505ec7e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2288692d-290b-4174-ad7b-c4270c659deb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "cindyzq27-create <cindyzq27@gmail.com>"
+    }
+  }
+}
