@@ -25,20 +25,20 @@ export function MarkdownSelectionToChatMenu(props: {
     const before = selectionBeforeRightClick.current;
     selectionBeforeRightClick.current = null;
     if (!onAddSelectionToChat || event.defaultPrevented) return;
+    const text = readSelectionTextWithin(event.currentTarget);
+    if (text === null) return;
+    const source = contextMenuSourceOf(event);
+    // A click outside the selection can replace it with a different word on macOS.
+    if (source === "mouse" && before !== null && before.text !== text) return;
     const api = readLocalApi();
-    // Read now: opening the menu can move or clear the selection.
-    const text =
-      before !== null && contextMenuSourceOf(event) === "mouse"
-        ? before.text
-        : readSelectionTextWithin(event.currentTarget);
-    if (!api || text === null) return;
+    if (!api) return;
     event.preventDefault();
     const items: ContextMenuItem<"add-to-chat" | "copy">[] = [
       { id: "add-to-chat", label: m(msg("Add to chat")) },
       { id: "copy", label: m(msg("Copy")) },
     ];
     void api.contextMenu
-      .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
+      .show(items, { x: event.clientX, y: event.clientY }, source)
       .then((clicked) => {
         if (clicked === "add-to-chat") onAddSelectionToChat({ path, text });
         if (clicked === "copy") return writeTextToClipboard(text);
