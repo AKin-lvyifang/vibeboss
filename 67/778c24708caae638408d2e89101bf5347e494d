@@ -1,0 +1,61 @@
+apps/server/src/provider/agentContextBudget.json
+  s_18ca73121e5868::t_59af35fbcc1684 2-4
+apps/server/src/cloud/selfUpdate.ts
+  s_18ca73121e5868::t_43480ce8cc424b 39,310
+apps/web/src/hooks/useDefaultTheme.ts
+  s_18ca73121e5868::t_43480ce8cc424b 10,170,174-175
+  s_18ca73121e5868::t_ac306b2b8ea16e 171-173
+apps/server/src/vibeboss/sidebarRowLayout.ts
+  s_18ca73121e5868::t_6e0a4105b129ab 4,7-14
+  s_18ca73121e5868::t_43480ce8cc424b 1-3,5-6
+apps/server/src/mcp/toolkits/theme/handlers.ts
+  s_18ca73121e5868::t_4a1d7641419fda 41-48
+  s_18ca73121e5868::t_6e0a4105b129ab 64-90,92-121
+  s_18ca73121e5868::t_ac306b2b8ea16e 58-60
+  s_18ca73121e5868::t_43480ce8cc424b 7
+apps/server/src/vibeboss/serviceSelfUpdate.ts
+  s_18ca73121e5868::t_43480ce8cc424b 2
+  s_18ca73121e5868::t_304de023ddd32d 1
+apps/server/src/cloud/selfUpdate.test.ts
+  s_18ca73121e5868::t_1013c1e4d7f6df 348-349,356-364
+  s_18ca73121e5868::t_ac306b2b8ea16e 378-409
+  s_18ca73121e5868::t_392178db9b7932 22,350-355
+apps/web/src/hooks/useDefaultTheme.test.ts
+  s_18ca73121e5868::t_ac306b2b8ea16e 131-145
+  s_18ca73121e5868::t_1013c1e4d7f6df 55,128-130,146-159,161,210
+apps/server/src/mcp/toolkits/theme/tools.ts
+  s_18ca73121e5868::t_6e0a4105b129ab 11,39-56,64-71
+  s_18ca73121e5868::t_ac306b2b8ea16e 63
+  s_18ca73121e5868::t_43480ce8cc424b 7,31-33
+packages/provider-core/src/server/orchestrationInstructions.ts
+  s_18ca73121e5868::t_43480ce8cc424b 2,10-20,46
+packages/shared/src/vibeboss/SidebarRowLayout.ts
+  s_18ca73121e5868::t_43480ce8cc424b 1-2
+apps/server/src/mcp/McpHttpServer.test.ts
+  s_18ca73121e5868::t_ac306b2b8ea16e 605-629,631-636,644-660
+  s_18ca73121e5868::t_304de023ddd32d 637-639,641-643
+  s_18ca73121e5868::t_4a1d7641419fda 640
+  s_18ca73121e5868::t_1013c1e4d7f6df 20,59-60,84-85,630
+apps/web/src/vibeboss.ts
+  s_18ca73121e5868::t_43480ce8cc424b 4-5,29
+packages/shared/package.json
+  s_18ca73121e5868::t_43480ce8cc424b 6
+packages/provider-core/src/server/orchestrationInstructions.test.ts
+  s_18ca73121e5868::t_1013c1e4d7f6df 8,13-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "67778c24708caae638408d2e89101bf5347e494d",
+  "prompts": {},
+  "sessions": {
+    "s_18ca73121e5868": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2784d-3798-7300-99a3-830f9d418385",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
