@@ -66,7 +66,14 @@ import {
   VibeBossKnowledgeState,
   VibeBossKnowledgeUndoInput,
 } from "./vibebossKnowledge.ts";
-import { VibeBossDemoSubscribeInput, VibeBossDemoSnapshot } from "./vibebossDemo.ts";
+import {
+  VibeBossDemoSubscribeInput,
+  VibeBossDemoSnapshot,
+  VibeBossDemoVersionsInput,
+  VibeBossDemoVersionsResult,
+  VibeBossDemoArrangeInput,
+  VibeBossDemoArrangeResult,
+} from "./vibebossDemo.ts";
 import {
   VibeBossMemoryFileContent,
   VibeBossMemoryFileInput,
@@ -670,6 +677,8 @@ export const WS_METHODS = {
   vibebossResolveNativeTranscript: "vibeboss.resolveNativeTranscript",
   vibebossReviewRules: "vibeboss.reviewRules",
   vibebossDemoSubscribe: "vibeboss.demo.subscribe",
+  vibebossDemoVersions: "vibeboss.demo.versions",
+  vibebossDemoArrange: "vibeboss.demo.arrange",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
   vibebossKnowledgeListDocuments: "vibeboss.knowledge.listDocuments",
   vibebossKnowledgeSaveConfig: "vibeboss.knowledge.saveConfig",
@@ -2307,6 +2316,18 @@ const WsVibeBossDemoSubscribeRpc = Rpc.make(WS_METHODS.vibebossDemoSubscribe, {
   stream: true,
 });
 
+const WsVibeBossDemoVersionsRpc = Rpc.make(WS_METHODS.vibebossDemoVersions, {
+  payload: VibeBossDemoVersionsInput,
+  success: VibeBossDemoVersionsResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossDemoArrangeRpc = Rpc.make(WS_METHODS.vibebossDemoArrange, {
+  payload: VibeBossDemoArrangeInput,
+  success: VibeBossDemoArrangeResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossKnowledgeListDocumentsRpc = Rpc.make(WS_METHODS.vibebossKnowledgeListDocuments, {
   payload: VibeBossKnowledgeListInput,
   success: VibeBossKnowledgeListResult,
@@ -3550,6 +3571,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossInstallBuiltinRpc,
   WsVibeBossResolveNativeTranscriptRpc,
   WsVibeBossReviewRulesRpc,
+  WsVibeBossDemoVersionsRpc,
+  WsVibeBossDemoArrangeRpc,
   WsVibeBossDemoSubscribeRpc,
   WsVibeBossKnowledgeGetStateRpc,
   WsVibeBossKnowledgeListDocumentsRpc,

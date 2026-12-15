@@ -277,6 +277,13 @@ const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   demo: Schema.optionalKey(Schema.Literals(["reserved", "full", "remote_unavailable"])),
+  demoDraft: Schema.optionalKey(
+    Schema.Struct({
+      draftId: Schema.String,
+      page: Schema.String,
+      slot: Schema.NullOr(Schema.Int),
+    }),
+  ),
   taskId: NodeId,
   /** Null for a task that runs in a linked environment; see `remoteChild`. */
   childThreadId: Schema.NullOr(ThreadId),
