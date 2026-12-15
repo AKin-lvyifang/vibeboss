@@ -149,6 +149,13 @@ export const VIBEBOSS_HUD_SNAPSHOT_CHANNEL = "desktop:vibeboss-hud-snapshot";
 export const VIBEBOSS_HUD_ACTION_CHANNEL = "desktop:vibeboss-hud-action";
 /** Only the HUD window itself talks on this one. */
 export const VIBEBOSS_HUD_WINDOW_CHANNEL = "desktop:vibeboss-hud-window";
+/** Main asks the renderer for an item to add atop its native context menu, then reports a click. */
+export const VIBEBOSS_CONTEXT_MENU_EXTRA_QUERY_CHANNEL =
+  "desktop:vibeboss-context-menu-extra-query";
+export const VIBEBOSS_CONTEXT_MENU_EXTRA_REPLY_CHANNEL =
+  "desktop:vibeboss-context-menu-extra-reply";
+export const VIBEBOSS_CONTEXT_MENU_EXTRA_ACCEPT_CHANNEL =
+  "desktop:vibeboss-context-menu-extra-accept";
 
 export const CHECK_SYSTEM_PERMISSION_CHANNEL = "desktop:check-system-permission";
 export const APPLE_SPEECH_AVAILABLE_CHANNEL = "desktop:apple-speech-available";

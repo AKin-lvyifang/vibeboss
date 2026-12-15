@@ -1,9 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
-import {
-  markdownSelectionQuoteToAppend,
-  type MarkdownSelectionToChat,
-} from "./vibeboss/markdownSelectionQuote";
+import type { ReviewCommentContext } from "../reviewCommentContext";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -2294,19 +2291,8 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocusStable();
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
-  const addPreviewSelectionToChat = useStableCallback((selection: MarkdownSelectionToChat) => {
-    const composer = composerRef.current;
-    if (!composer) return;
-    const text = markdownSelectionQuoteToAppend(composer.getSendContext().prompt, selection);
-    if (text === null) return;
-    if (!composer.insertTextAtEnd(text)) {
-      toastManager.add({
-        type: "error",
-        title: gt`Unable to add to chat`,
-        description: gt`The composer is busy; try again once it is ready.`,
-      });
-      return;
-    }
+  const addPreviewSelectionToChat = useStableCallback((excerpt: ReviewCommentContext) => {
+    useComposerDraftStore.getState().addReviewComment(composerDraftTarget, excerpt);
     scheduleComposerFocusStable();
   });
   const sendAppMessage = async (text: string) => {

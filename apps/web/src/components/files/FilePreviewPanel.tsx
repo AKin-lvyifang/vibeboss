@@ -2191,6 +2191,7 @@ function FilePreviewPanelContent({
             ) : isMarkdown && renderMarkdown ? (
               <MarkdownSelectionToChatMenu
                 path={relativePath}
+                contents={file.data.contents}
                 onAddSelectionToChat={attachment === undefined ? onAddSelectionToChat : undefined}
               >
                 <RenderedMarkdownSurface

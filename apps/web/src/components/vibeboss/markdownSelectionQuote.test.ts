@@ -1,21 +1,74 @@
+import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
 import { describe, expect, it } from "vite-plus/test";
 
-import { markdownSelectionQuoteToAppend } from "./markdownSelectionQuote";
+import {
+  buildMarkdownSelectionExcerpt,
+  markdownSelectionLineRange,
+} from "./markdownSelectionQuote";
 
-describe("markdownSelectionQuoteToAppend", () => {
-  it("quotes each rendered line under the file path", () => {
+const DRAFT = [
+  "# 第三节 产品定义",
+  "",
+  "行程中盯着，替用户**办到拿到回执**。",
+  "",
+  "- 出发当天起，提醒值机和登机口变化",
+  "- 航班延误时主动改签",
+  "",
+  "结尾段落第一行",
+  "接着第二行。",
+].join("\n");
+
+describe("markdownSelectionLineRange", () => {
+  it("maps rendered lines with bold and list markers back to their source lines", () => {
     expect(
-      markdownSelectionQuoteToAppend("", {
-        path: "docs/draft.md",
-        text: "  行程中盯着，替用户**办到**。\n\n 出发当天起，  提醒\n",
-      }),
-    ).toBe("`docs/draft.md` 里这段：\n> 行程中盯着，替用户**办到**。\n> 出发当天起， 提醒\n\n");
+      markdownSelectionLineRange(
+        DRAFT,
+        "行程中盯着，替用户办到拿到回执。\n\n出发当天起，提醒值机和登机口变化",
+      ),
+    ).toEqual({ startLine: 3, endLine: 5 });
   });
 
-  it("starts on a new line after an existing draft and ignores blank selections", () => {
-    expect(markdownSelectionQuoteToAppend("改一下", { path: "a.md", text: "x" })).toBe(
-      "\n`a.md` 里这段：\n> x\n\n",
-    );
-    expect(markdownSelectionQuoteToAppend("", { path: "a.md", text: " \n " })).toBeNull();
+  it("covers every source line of a wrapped paragraph and part of one line", () => {
+    expect(markdownSelectionLineRange(DRAFT, "结尾段落第一行 接着第二行。")).toEqual({
+      startLine: 8,
+      endLine: 9,
+    });
+    expect(markdownSelectionLineRange(DRAFT, "延误时")).toEqual({ startLine: 6, endLine: 6 });
+  });
+});
+
+describe("buildMarkdownSelectionExcerpt", () => {
+  it("builds a file excerpt carrying the path and the source lines", () => {
+    const excerpt = buildMarkdownSelectionExcerpt({
+      id: "file-comment-1",
+      filePath: "docs/draft.md",
+      contents: DRAFT,
+      selectedText: "替用户办到拿到回执。",
+    });
+    expect(excerpt).toMatchObject({
+      filePath: "docs/draft.md",
+      rangeLabel: "L3",
+      diff: "行程中盯着，替用户**办到拿到回执**。",
+    });
+    expect(excerpt && isFileQuoteReviewComment(excerpt)).toBe(true);
+  });
+
+  it("sends text it cannot place as selected, without a line range", () => {
+    expect(
+      buildMarkdownSelectionExcerpt({
+        id: "file-comment-2",
+        filePath: "docs/draft.md",
+        contents: DRAFT,
+        selectedText: "渲染出来才有的文字",
+      }),
+    ).toMatchObject({ rangeLabel: "", diff: "渲染出来才有的文字" });
+    expect(
+      buildMarkdownSelectionExcerpt({
+        id: "x",
+        filePath: "a.md",
+        contents: DRAFT,
+        selectedText: " ",
+      }),
+    ).toBeNull();
   });
 });

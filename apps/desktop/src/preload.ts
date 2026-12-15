@@ -16,6 +16,23 @@ import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
 
+// VibeBoss: every window answers the context-menu query, so main never waits on one without handlers.
+let contextMenuExtraHandlers:
+  | Parameters<NonNullable<DesktopBridge["setVibeBossContextMenuExtra"]>>[0]
+  | null = null;
+ipcRenderer.on(IpcChannels.VIBEBOSS_CONTEXT_MENU_EXTRA_QUERY_CHANNEL, (_event, requestId) => {
+  let extra: { id: number; label: string } | null = null;
+  try {
+    extra = contextMenuExtraHandlers?.take() ?? null;
+  } catch {
+    extra = null;
+  }
+  ipcRenderer.send(IpcChannels.VIBEBOSS_CONTEXT_MENU_EXTRA_REPLY_CHANNEL, { requestId, extra });
+});
+ipcRenderer.on(IpcChannels.VIBEBOSS_CONTEXT_MENU_EXTRA_ACCEPT_CHANNEL, (_event, id) => {
+  if (typeof id === "number") contextMenuExtraHandlers?.accept(id);
+});
+
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
   "started",
@@ -141,6 +158,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       listener(action as Parameters<typeof listener>[0]);
     ipcRenderer.on(IpcChannels.VIBEBOSS_HUD_ACTION_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.VIBEBOSS_HUD_ACTION_CHANNEL, handler);
+  },
+  setVibeBossContextMenuExtra: (handlers) => {
+    contextMenuExtraHandlers = handlers;
+    return () => {
+      if (contextMenuExtraHandlers === handlers) contextMenuExtraHandlers = null;
+    };
   },
   onNotificationBadgeClear: (listener) => {
     const handler = () => listener();

@@ -1155,6 +1155,14 @@ export interface DesktopBridge {
   /** The release notes to show once after an upgrade, or null when there is nothing to show. */
   getVibeBossWhatsNew?: () => Promise<VibeBossWhatsNew | null>;
   markVibeBossWhatsNewSeen?: (version: string) => Promise<void>;
+  /**
+   * VibeBoss: lets the app add one item above the native context menu. `take` runs once per menu
+   * and hands over the current offer; `accept` receives the id of an offer the user clicked.
+   */
+  setVibeBossContextMenuExtra?: (handlers: {
+    readonly take: () => { readonly id: number; readonly label: string } | null;
+    readonly accept: (id: number) => void;
+  }) => () => void;
   onSystemResume: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
