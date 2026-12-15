@@ -10,7 +10,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
-  demoTabForSlot,
+  demoTabFor,
   isOpenedDemoTab,
   rememberDemoTab,
 } from "./components/vibeboss/VibeBossDemoTabs";
@@ -20,9 +20,13 @@ import {
   clearThreadPreviewState,
 } from "./previewStateStore";
 import {
+  clearDemoSlot,
+  demoLayoutOf,
   demoPollInterval,
+  hasUnseenDemoVersion,
   isFreshDemoPanelOpenCall,
   latestDemoPanelOpenCall,
+  placeDemoVersion,
 } from "./vibebossDemos";
 
 it("reads an agent's status file", () => {
@@ -112,12 +116,14 @@ it("keeps a thread's demo folder name valid on Windows", () => {
   );
 });
 
-it("forgets closed demo tabs and tracks a reopened slot independently", () => {
+it("forgets closed demo tabs and shares one tab per version", () => {
   using stack = new DisposableStack();
   const environment = EnvironmentId.make("demo-test");
   const thread = scopeThreadRef(environment, ThreadId.make("demo-tabs"));
   stack.defer(() => clearThreadPreviewState(thread));
-  const open = (tabId: string, version: string) => {
+  const slot = { kind: "slot", slot: 1 } as const;
+  const version = { kind: "version", versionId: "a" } as const;
+  const open = (tabId: string, target: typeof slot | typeof version, revision: string) => {
     applyPreviewServerSnapshot(thread, {
       threadId: thread.threadId,
       tabId,
@@ -126,14 +132,45 @@ it("forgets closed demo tabs and tracks a reopened slot independently", () => {
       canGoForward: false,
       updatedAt: "2026-12-12T00:00:00.000Z",
     });
-    rememberDemoTab(thread, thread, 1, { tabId, version, workspaceRoot: "/test/demo" });
+    rememberDemoTab(thread, thread, "/test/demo", target, { tabId, version: revision });
   };
-  open("demo-first", "v1");
-  expect(demoTabForSlot(thread, 1)?.tabId).toBe("demo-first");
+  open("demo-first", slot, "v1");
+  expect(demoTabFor(thread, "/test/demo", slot)?.tabId).toBe("demo-first");
   beginPreviewSessionClose(thread, "demo-first");
-  expect(demoTabForSlot(thread, 1)).toBeUndefined();
+  expect(demoTabFor(thread, "/test/demo", slot)).toBeUndefined();
   expect(isOpenedDemoTab(thread, "demo-first")).toBe(false);
-  open("demo-new", "v2");
-  expect(demoTabForSlot(thread, 1)?.version).toBe("v2");
+  open("demo-new", slot, "v2");
+  expect(demoTabFor(thread, "/test/demo", slot)?.version).toBe("v2");
   expect(isOpenedDemoTab(thread, "demo-new")).toBe(true);
+
+  open("demo-version", version, "a");
+  expect(demoTabFor(thread, "/test/demo", version)?.tabId).toBe("demo-version");
+  expect(demoTabFor(thread, "/other/checkout", version)).toBeUndefined();
+});
+
+const A = "00000000-0000-4000-8000-00000000000a";
+const B = "00000000-0000-4000-8000-00000000000b";
+const C = "00000000-0000-4000-8000-00000000000c";
+
+it("places, swaps and clears versions across the three slots", () => {
+  const status = parseDemoStatus('{"agent":"codex","progress":100}')!;
+  const layout = demoLayoutOf([
+    { slot: 1, status, versionId: A },
+    { slot: 2, status: { ...status, progress: 40 }, versionId: null },
+    { slot: 3, status, versionId: B },
+  ]);
+  expect(layout).toEqual([A, null, B]);
+  expect(placeDemoVersion(layout, C, 2)).toEqual([A, C, B]);
+  expect(placeDemoVersion(layout, B, 1)).toEqual([B, null, A]);
+  expect(placeDemoVersion(layout, A, 2)).toEqual([null, A, B]);
+  expect(placeDemoVersion(layout, A, 1)).toEqual(layout);
+  expect(clearDemoSlot(layout, 3)).toEqual([A, null, null]);
+});
+
+it("flags only new versions that no slot shows", () => {
+  const versions = [{ id: C }, { id: B }, { id: A }];
+  expect(hasUnseenDemoVersion(versions, 3, 2, [C, null, null])).toBe(false);
+  expect(hasUnseenDemoVersion(versions, 3, 2, [A, B, null])).toBe(true);
+  expect(hasUnseenDemoVersion(versions, 3, 3, [null, null, null])).toBe(false);
+  expect(hasUnseenDemoVersion(versions, 3, 0, [C, B, null])).toBe(true);
 });

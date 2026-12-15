@@ -1,23 +1,39 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { DemoSlot, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { previewStateAtom } from "~/previewStateStore";
 import { rightPanelHostRef } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
+/**
+ * What a preview tab shows: one stored version, so a slot and the library share its tab, or on
+ * servers without versions a slot's current page, replaced when the slot's demo changes.
+ */
+export type DemoTabTarget =
+  | { readonly kind: "version"; readonly versionId: string }
+  | { readonly kind: "slot"; readonly slot: number };
+
 interface DemoTab {
   readonly tabId: string;
   readonly version: string;
-  readonly workspaceRoot: string;
 }
 
 const tabsByHost = new Map<string, Map<string, DemoTab>>();
 const hostKeyOf = (threadRef: ScopedThreadRef) => scopedThreadKey(rightPanelHostRef(threadRef));
-const slotKeyOf = (threadRef: ScopedThreadRef, slot: DemoSlot) =>
-  `${scopedThreadKey(threadRef)}:${slot}`;
+const tabKeyOf = (threadRef: ScopedThreadRef, workspaceRoot: string, target: DemoTabTarget) =>
+  JSON.stringify([
+    scopedThreadKey(threadRef),
+    workspaceRoot,
+    target.kind,
+    target.kind === "version" ? target.versionId : target.slot,
+  ]);
 
-export function demoTabForSlot(threadRef: ScopedThreadRef, slot: DemoSlot) {
-  return tabsByHost.get(hostKeyOf(threadRef))?.get(slotKeyOf(threadRef, slot));
+export function demoTabFor(
+  threadRef: ScopedThreadRef,
+  workspaceRoot: string,
+  target: DemoTabTarget,
+) {
+  return tabsByHost.get(hostKeyOf(threadRef))?.get(tabKeyOf(threadRef, workspaceRoot, target));
 }
 
 export function isOpenedDemoTab(threadRef: ScopedThreadRef, tabId: string) {
@@ -30,7 +46,8 @@ export function isOpenedDemoTab(threadRef: ScopedThreadRef, tabId: string) {
 export function rememberDemoTab(
   threadRef: ScopedThreadRef,
   hostRef: ScopedThreadRef,
-  slot: DemoSlot,
+  workspaceRoot: string,
+  target: DemoTabTarget,
   tab: DemoTab,
 ) {
   const hostKey = scopedThreadKey(hostRef);
@@ -39,18 +56,18 @@ export function rememberDemoTab(
   if (!Object.hasOwn(state.sessions, tab.tabId)) return;
   let tracked = tabsByHost.get(hostKey);
   if (tracked === undefined) {
-    const slots = new Map<string, DemoTab>();
+    const tabs = new Map<string, DemoTab>();
     const unsubscribe = appAtomRegistry.subscribe(preview, (next) => {
-      for (const [key, opened] of slots) {
-        if (!Object.hasOwn(next.sessions, opened.tabId)) slots.delete(key);
+      for (const [key, opened] of tabs) {
+        if (!Object.hasOwn(next.sessions, opened.tabId)) tabs.delete(key);
       }
-      if (slots.size === 0) {
+      if (tabs.size === 0) {
         tabsByHost.delete(hostKey);
         unsubscribe();
       }
     });
-    tracked = slots;
+    tracked = tabs;
     tabsByHost.set(hostKey, tracked);
   }
-  tracked.set(slotKeyOf(threadRef, slot), tab);
+  tracked.set(tabKeyOf(threadRef, workspaceRoot, target), tab);
 }
