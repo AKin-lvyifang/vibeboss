@@ -4769,15 +4769,14 @@ export default function ChatView(props: ChatViewProps) {
           keybindings={keybindings}
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
+          tabRowEnd={
+            rightPanelOpen && renderedRightPanelSurface?.kind === "demo" ? (
+              <DemoVersionsButton threadRef={activeThreadRef} workspaceRoot={activeWorkspaceRoot} />
+            ) : null
+          }
           layoutControls={
             rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">
-                {renderedRightPanelSurface?.kind === "demo" ? (
-                  <DemoVersionsButton
-                    threadRef={activeThreadRef}
-                    workspaceRoot={activeWorkspaceRoot}
-                  />
-                ) : null}
                 <RightPanelMaximizeControl
                   maximized={rightPanelMaximized}
                   onToggle={toggleRightPanelMaximizedStable}

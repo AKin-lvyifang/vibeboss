@@ -5,6 +5,7 @@ import {
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
+  type VibeBossDemoSnapshot,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -1064,4 +1065,44 @@ it("a delegated thread names its source by the environment's current name in bot
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
+});
+
+// VibeBoss: the Demo panel's version library toggle sits in the tab row in every layout.
+it("shows the version library toggle beside a wide inline Demo panel", async () => {
+  const thread = threadWithHistory("thread-demo-versions", 1);
+  using _environment = installFakeEnvironment([thread], {
+    capabilities: { vibebossDemoStatus: true, vibebossDemoVersions: true },
+  });
+  const snapshot: VibeBossDemoSnapshot = {
+    layoutRevision: 1,
+    libraryRevision: 2,
+    versionCount: 2,
+    slots: [],
+  };
+  using _demos = answerRpc(WS_METHODS.vibebossDemoSubscribe, () =>
+    Stream.concat(Stream.make(snapshot), Stream.never),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  // Wider than the 980px breakpoint, where the panel sits inline instead of in a sheet.
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+
+  act(() => useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "demo"));
+
+  const toggle = page.getByRole("button", { name: "Demo versions, 2 total" });
+  await expect.element(toggle).toBeVisible();
+  // Clicking checks that the titlebar's fixed controls do not cover it.
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("data-pressed");
 });

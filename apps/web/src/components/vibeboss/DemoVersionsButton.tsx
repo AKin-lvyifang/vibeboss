@@ -19,6 +19,8 @@ export function DemoVersionsButton(props: {
     <SharedTooltipTrigger
       render={
         <Toggle
+          // The desktop tab row is a window drag region.
+          className="shrink-0 [-webkit-app-region:no-drag]"
           variant="ghost"
           size="sm"
           pressed={library.open}

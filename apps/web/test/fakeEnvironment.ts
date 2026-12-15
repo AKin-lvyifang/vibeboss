@@ -612,6 +612,8 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    /** VibeBoss: extra capability flags the environment advertises. */
+    readonly capabilities?: Partial<ServerConfig["environment"]["capabilities"]>;
   },
 ): Disposable {
   threads = fixtures;
@@ -624,6 +626,16 @@ export function installFakeEnvironment(
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
+  if (options?.capabilities) {
+    const { environment } = baseServerConfig;
+    baseServerConfig = {
+      ...baseServerConfig,
+      environment: {
+        ...environment,
+        capabilities: { ...environment.capabilities, ...options.capabilities },
+      },
+    };
+  }
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
