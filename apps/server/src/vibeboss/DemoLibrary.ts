@@ -392,7 +392,14 @@ export const submit = Effect.fn("DemoLibrary.submit")(function* (
     state.libraryRevision + 1,
   );
   const prior = previous ? state.slots.indexOf(previous.id) : -1;
-  const index = prior >= 0 ? prior : state.slots.indexOf(null);
+  const own = state.progress.find((step) => step.draftId === draft.id);
+  // Prefer this draft's own progress slot so other members still writing keep theirs.
+  const index =
+    prior >= 0
+      ? prior
+      : own && state.slots[own.slot - 1] === null
+        ? own.slot - 1
+        : state.slots.indexOf(null);
   const slot = VIBEBOSS_DEMO_SLOTS[index] ?? null;
   const slots: [...DemoLayout] = [...state.slots];
   if (slot) slots[slot - 1] = version.id;

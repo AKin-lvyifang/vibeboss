@@ -234,7 +234,7 @@ it.effect(
         yield* asLead.call(asLead.toolkit.handle("demo_progress", { ...ref, progress: 40 })),
       ).toEqual({ slot: 2, progress: 40 });
       const first = yield* submit(asLead, ref);
-      expect(first).toMatchObject({ slot: 1, seq: 1, draftPage: opened.page });
+      expect(first).toMatchObject({ slot: 2, seq: 1, draftPage: opened.page });
       expect(first.page).toBe(path.join(root, demoVersionPagePath(lead, first.versionId)));
       expect(yield* fs.readFileString(path.join(path.dirname(first.page), "assets/a.png"))).toBe(
         "image",
@@ -246,7 +246,7 @@ it.effect(
         yield* asLead.call(
           asLead.toolkit.handle("demo_progress", { draftId: parentDraft.draftId, progress: 20 }),
         ),
-      ).toEqual({ slot: null, progress: 20 });
+      ).toEqual({ slot: 1, progress: 20 });
       const task = yield* Slots.binding(db, owner.id);
       if (!task) throw new Error("Missing task");
       const run = {
@@ -262,8 +262,8 @@ it.effect(
       });
       yield* fs.writeFileString(opened.page, "<title>Revised</title>");
       yield* fs.remove(path.join(dir, "other.html"));
-      const revised = yield* submit(followUp, { slot: 1 });
-      expect(revised).toMatchObject({ slot: 1, seq: 2 });
+      const revised = yield* submit(followUp, { slot: 2 });
+      expect(revised).toMatchObject({ slot: 2, seq: 2 });
       expect(yield* fs.exists(path.join(path.dirname(revised.page), "other.html"))).toBe(false);
       expect(yield* fs.readFileString(first.page)).toContain("First");
       const other = yield* assign("independent", codex);
@@ -275,7 +275,7 @@ it.effect(
       ).toMatchObject({ code: "invalid_request" });
       const own = yield* open(other);
       yield* fs.writeFileString(own.page, "<title>Independent</title>");
-      expect(yield* submit(other, { slot: 1 })).toMatchObject({ slot: 2, seq: 1 });
+      expect(yield* submit(other, { slot: 1 })).toMatchObject({ slot: 3, seq: 1 });
       const versions = yield* Library.versions(panel);
       expect(versions.map((v) => [v.authorId, v.seq, v.agent])).toEqual([
         [other.id, 1, "codex"],
@@ -408,7 +408,7 @@ it.effect(
       });
       expect(yield* submit(asLead, { slot: 2 })).toMatchObject({
         draftPage: null,
-        slot: 1,
+        slot: 2,
         seq: 1,
       });
       for (const slot of [1, 2])
@@ -418,7 +418,7 @@ it.effect(
       const newDraft = yield* open(other);
       yield* fs.writeFileString(newDraft.page, "another");
       expect(yield* submit(other, { draftId: newDraft.draftId })).toMatchObject({
-        slot: 2,
+        slot: 1,
         seq: 1,
       });
     }).pipe(Effect.scoped, Effect.provide(demoTest)),

@@ -149,6 +149,21 @@ it.effect("allocates draft hints concurrently and clears only a failed task's pr
   }).pipe(Effect.scoped, Effect.provide(demoTest)),
 );
 
+it.effect("places a submission in its own progress slot and keeps other drafts' progress", () =>
+  Effect.gen(function* () {
+    const { fs, path, child, panel, reserve } = yield* design;
+    const first = yield* reserve("first");
+    const second = yield* reserve("second");
+    const out = path.join(child, ".vibeboss/demo-out/second");
+    yield* fs.makeDirectory(out, { recursive: true });
+    yield* fs.writeFileString(path.join(out, "index.html"), "<title>Second</title>");
+    const result = yield* submit(panel, second, child);
+    expect(result.slot).toBe(second.slot);
+    const state = yield* Library.load(panel);
+    expect(state.progress.map((step) => step.slot)).toEqual([first.slot]);
+  }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
 it.effect("restores preassigned progress on database failure or uncommitted dispatch", () =>
   Effect.gen(function* () {
     const { panel, root, parent, lead, fs, db } = yield* design;
