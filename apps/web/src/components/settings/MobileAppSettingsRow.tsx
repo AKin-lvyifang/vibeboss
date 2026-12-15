@@ -21,7 +21,7 @@ export function MobileAppSettingsRow() {
           </PopoverTrigger>
           <PopoverPopup align="end">
             <div className="flex flex-col items-center gap-3">
-              <PopoverTitle>{gt`Download VibeBoss for mobile`}</PopoverTitle>
+              <PopoverTitle>{gt`VibeBoss mobile app`}</PopoverTitle>
               <div className="rounded-lg bg-white p-1.5">
                 <QRCodeSvg
                   value={VIBEBOSS_MOBILE_DOWNLOAD_URL}

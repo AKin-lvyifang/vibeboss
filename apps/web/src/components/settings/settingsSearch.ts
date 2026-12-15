@@ -1267,7 +1267,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "mobile-app",
-    title: msg("Download VibeBoss for mobile"),
+    title: msg("VibeBoss mobile app"),
     to: "/settings/access",
     desktopOnly: true,
     primaryEnvironmentOnly: true,
@@ -1822,7 +1822,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "preview-tunnel",
-    title: msg("Preview tunnel"),
+    title: msg("Local service access"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [

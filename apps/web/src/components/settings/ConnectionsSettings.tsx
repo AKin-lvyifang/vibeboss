@@ -1508,7 +1508,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   <Switch
                     checked={allowsPreviewTunnel(accessServerConfig)}
                     disabled={!canWriteAccess}
-                    aria-label={gt`Allow the preview tunnel`}
+                    aria-label={gt`Allow other devices to access local services`}
                     onCheckedChange={(enabled) =>
                       void updateAccessSettings({ enablePreviewTunnel: enabled })
                     }
@@ -1616,8 +1616,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 </AlertDialogTitle>
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
-                    ? gt`Let other devices connect to VibeBoss over the local network. Pair devices to give them access. VibeBoss will restart.`
-                    : gt`Local network connections will close. VibeBoss will restart and reconnect enabled tunnels.`}
+                    ? gt`Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.`
+                    : gt`Local network connections will close. VibeBoss will restart and restore enabled remote connections.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

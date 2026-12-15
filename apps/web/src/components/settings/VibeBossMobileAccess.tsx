@@ -71,7 +71,7 @@ export function useMobileAccess(visible: boolean) {
     execute && !failed && !busy && state?.phase === "online"
       ? createAdvertisedEndpoint({
           id: "vibeboss-mobile",
-          label: gt`VibeBoss HTTPS`,
+          label: gt`Phone access (Cloudflare)`,
           provider: { id: "vibeboss-mobile", kind: "tunnel", isAddon: true, label: gt`Cloudflare` },
           source: "desktop-addon",
           httpBaseUrl: "https://" + state.domain,
@@ -98,12 +98,12 @@ export function VibeBossMobileAccess({
   const [open, setOpen] = useState(false);
   const [domain, setDomain] = useState("");
   const [token, setToken] = useState("");
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [failedAction, setFailedAction] = useState<"save" | "delete" | null>(null);
   const edit = (next: boolean) => {
     setOpen(next);
     setToken("");
     setDomain(state?.domain ?? "");
-    setSaveFailed(false);
+    setFailedAction(null);
   };
   const save = async () => {
     const ok = await send({
@@ -113,24 +113,26 @@ export function VibeBossMobileAccess({
     });
     setToken("");
     if (ok) edit(false);
-    else setSaveFailed(true);
+    else setFailedAction("save");
   };
   const status = {
-    off: gt`Off`,
-    blocked: gt`Your organization does not allow remote access.`,
+    off: gt({ context: "phone access state" })`Off`,
+    blocked: gt`Organization policy does not allow remote access. Contact an administrator about phone access.`,
     starting: gt`Connecting…`,
-    installing: gt`Installing cloudflared…`,
+    installing: gt`Installing Cloudflare connector…`,
     online: gt`Online`,
-    offline: gt`Offline. Check the domain and service URL in Cloudflare.`,
-    "wrong-server": gt`This domain points to another computer. Check your Cloudflare route.`,
-    "port-changed": gt`The local port changed. Update the service URL in Cloudflare, then save again.`,
-    "storage-error": gt`Could not read or save the tunnel. Check your system keychain.`,
-    "install-error": gt`Could not install cloudflared. Check the network or install it manually.`,
-    "process-error": gt`The tunnel stopped. Check the token and try again.`,
-    invalid: gt`Enter a domain and a tunnel token.`,
+    offline: gt`Could not reach this domain. Check the domain and service URL in Cloudflare.`,
+    "wrong-server": gt`This domain points to another computer. Check the service URL in Cloudflare.`,
+    "port-changed": gt`The local service URL changed. Update it in Cloudflare, then click “Edit” to save again.`,
+    "storage-error": gt`Could not read or save phone access settings. Check system keychain access and try again.`,
+    "install-error": gt`Could not install the Cloudflare connector. Check the network connection and try again.`,
+    "process-error": gt`Remote connection stopped. Click “Edit” to check the configuration and try again.`,
+    invalid: state?.domain
+      ? gt`Connection settings are invalid. Click “Edit” to update them.`
+      : gt`Connection settings are invalid. Click “Configure” to enter them again.`,
   };
   const message = failed
-    ? gt`Could not load phone access.`
+    ? gt`Could not load phone access status. Try again later.`
     : state
       ? status[state.phase]
       : gt`Loading…`;
@@ -158,10 +160,10 @@ export function VibeBossMobileAccess({
       {children}
       <MobileAppSettingsRow />
       <SettingsRow
-        title={gt`Advanced · Your Cloudflare tunnel`}
+        title={gt`Advanced · Cloudflare tunnel`}
         control={
           <Button variant="outline" size="sm" disabled={busy || !state} onClick={() => edit(true)}>
-            {state?.domain ? gt`Edit` : gt`Set up`}
+            {state?.domain ? gt`Edit` : gt`Configure`}
           </Button>
         }
       />
@@ -169,21 +171,21 @@ export function VibeBossMobileAccess({
         <DialogPopup className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              <T>Your Cloudflare tunnel</T>
+              <T>Cloudflare tunnel</T>
             </DialogTitle>
             <DialogDescription>
-              {gt`In Cloudflare, route your domain to ${{ origin: state?.localUrl ?? "" }}. VibeBoss runs the tunnel while this computer is on.`}
+              {gt`In Cloudflare, set the domain’s service URL to ${{ origin: state?.localUrl ?? "" }}. While this computer is on, keep VibeBoss running to connect the tunnel automatically.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="space-y-4">
               <label className="block">
                 <span className="mb-1.5 block text-sm">
-                  <T>Public domain</T>
+                  <T>Domain</T>
                 </span>
                 <Input
                   value={domain}
-                  placeholder="phone.example.com"
+                  placeholder={gt`e.g. phone.example.com`}
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(event) => setDomain(event.target.value)}
@@ -199,23 +201,22 @@ export function VibeBossMobileAccess({
                   value={token}
                   placeholder={
                     state?.domain
-                      ? gt`Leave blank to keep the saved token`
-                      : gt`Paste only the token`
+                      ? gt`Leave blank to keep saved token`
+                      : gt`Paste token only (no command)`
                   }
                   onChange={(event) => setToken(event.target.value)}
                 />
               </label>
               <p className="text-xs text-muted-foreground">
-                <T>
-                  Cloudflare handles HTTPS traffic for this domain. Use a dedicated tunnel and only
-                  pair devices you trust.
-                </T>
+                <T>Traffic passes through Cloudflare. Use a dedicated tunnel.</T>
               </p>
-              {saveFailed ? (
+              {failedAction ? (
                 <p role="alert" className="text-sm text-destructive">
-                  {failed
-                    ? message
-                    : gt`Check your domain, token and system keychain, then try again.`}
+                  {failedAction === "delete"
+                    ? gt`Could not delete the configuration. Check file permissions on this computer and try again.`
+                    : state?.phase === "blocked"
+                      ? status.blocked
+                      : gt`Could not save tunnel settings. Check the domain, token, and system keychain, then try again.`}
                 </p>
               ) : null}
             </div>
@@ -228,10 +229,10 @@ export function VibeBossMobileAccess({
                 disabled={busy}
                 onClick={async () => {
                   if (await send({ action: "forget" })) edit(false);
-                  else setSaveFailed(true);
+                  else setFailedAction("delete");
                 }}
               >
-                <T>Forget tunnel</T>
+                <T>Delete configuration</T>
               </Button>
             ) : null}
             <Button variant="outline" size="sm" disabled={busy} onClick={() => edit(false)}>
