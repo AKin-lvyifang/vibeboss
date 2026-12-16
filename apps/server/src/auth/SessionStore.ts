@@ -22,6 +22,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
+import type { HttpServerRequest } from "effect/http";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { requestUrl } from "../requestUrl.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
@@ -402,6 +405,10 @@ export class SessionStore extends Context.Service<
   SessionStore,
   {
     readonly cookieName: string;
+    readonly cookieNameFor: (request: HttpServerRequest.HttpServerRequest) => string;
+    readonly legacyCookieNameFor: (
+      request: HttpServerRequest.HttpServerRequest,
+    ) => string | undefined;
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
       readonly ttl?: Duration.Duration;
@@ -579,6 +586,23 @@ const make = Effect.gen(function* () {
   } as const;
   const cookieName = resolveSessionCookieName(cookieInput);
   const legacyCookieName = resolveLegacySessionCookieName(cookieInput);
+  const secureName = resolveSessionCookieName({ ...cookieInput, publicHttps: true });
+  const cookieNameFor = (request: HttpServerRequest.HttpServerRequest) => {
+    if (
+      serverConfig.mode !== "desktop" ||
+      (request.headers["x-forwarded-proto"] !== "https" && request.protocol !== "https")
+    )
+      return cookieName;
+    const url = Option.getOrUndefined(requestUrl(request));
+    return url?.protocol === "https:" &&
+      !url.port &&
+      url.hostname.includes(".") &&
+      !isLocalLoopbackHost(url.hostname)
+      ? secureName
+      : cookieName;
+  };
+  const legacyCookieNameFor = (request: HttpServerRequest.HttpServerRequest) =>
+    cookieNameFor(request) !== cookieName ? cookieName : legacyCookieName;
   const devAuth = resolveReusableDevAuth(serverConfig);
   if (devAuth) {
     yield* authSessions
@@ -1337,6 +1361,8 @@ const make = Effect.gen(function* () {
 
   return SessionStore.of({
     cookieName,
+    cookieNameFor,
+    legacyCookieNameFor,
     legacyCookieName,
     issue,
     renew,

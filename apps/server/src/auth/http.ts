@@ -307,8 +307,8 @@ export const layer = HttpApiBuilder.group(
             const result = yield* serverAuth.getSessionState(request);
             const credential = EnvironmentAuth.selectRequestCredential(
               request,
-              sessions.cookieName,
-              sessions.legacyCookieName,
+              sessions.cookieNameFor(request),
+              sessions.legacyCookieNameFor(request),
             );
             if (
               credential?.source === "legacy-cookie" &&
@@ -318,7 +318,7 @@ export const layer = HttpApiBuilder.group(
             ) {
               yield* appendSessionCookie(
                 request,
-                sessions.cookieName,
+                sessions.cookieNameFor(request),
                 credential.token,
                 result.expiresAt,
               );
@@ -339,8 +339,8 @@ export const layer = HttpApiBuilder.group(
             const request = yield* HttpServerRequest.HttpServerRequest;
             const previousCredential = EnvironmentAuth.selectRequestCredential(
               request,
-              sessions.cookieName,
-              sessions.legacyCookieName,
+              sessions.cookieNameFor(request),
+              sessions.legacyCookieNameFor(request),
             );
             const result = yield* serverAuth.createBrowserSession(
               args.payload.credential,
@@ -350,7 +350,7 @@ export const layer = HttpApiBuilder.group(
                 ? previousCredential.token
                 : undefined,
             );
-            const cookieName = result.cookieName ?? sessions.cookieName;
+            const cookieName = result.cookieName ?? sessions.cookieNameFor(request);
             const selectedCookie = yield* Effect.fromResult(
               Cookies.set(Cookies.empty, cookieName, result.sessionToken, {
                 ...sessionCookieOptions(request),
@@ -361,7 +361,7 @@ export const layer = HttpApiBuilder.group(
               ? yield* Effect.fromResult(
                   Cookies.expireCookie(
                     selectedCookie,
-                    sessions.cookieName,
+                    sessions.cookieNameFor(request),
                     sessionCookieOptions(request),
                   ),
                 ).pipe(Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")))

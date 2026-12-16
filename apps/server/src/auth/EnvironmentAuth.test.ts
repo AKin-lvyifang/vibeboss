@@ -851,6 +851,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect("revokes a public desktop session for HTTP and WebSocket upgrades together", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const pair = yield* auth.issuePairingCredential();
+        const browser = yield* auth.createBrowserSession(pair.credential, requestMetadata);
+        const url = "https://phone.example.org";
+        const base = {
+          url: "/ws",
+          protocol: "https",
+          headers: { host: "phone.example.org", origin: url },
+        };
+        const name = sessions.cookieNameFor(base as never);
+        expect(name.startsWith("__Host-")).toBe(true);
+        const req = { ...base, cookies: { [name]: browser.sessionToken } } as never;
+        const state = yield* auth.getSessionState(req);
+        expect(state.authenticated).toBe(true);
+        expect(state.auth.sessionCookieName === name).toBe(true);
+        const session = yield* auth.authenticateHttpRequest(req);
+        yield* auth.authenticateWebSocketUpgrade(req, "rpc");
+        yield* auth.revokeSession(session.sessionId);
+        expect((yield* auth.getSessionState(req)).authenticated).toBe(false);
+        expect(yield* Effect.isFailure(auth.authenticateWebSocketUpgrade(req, "rpc"))).toBe(true);
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "desktop" }))),
+    );
+
     it.effect("accepts cookie sessions on socket upgrades only from the app's own origins", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
