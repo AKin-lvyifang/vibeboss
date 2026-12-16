@@ -1,5 +1,18 @@
 import { expect, it } from "vite-plus/test";
 import { cases, passes, passesCase } from "./cases.ts";
+import { reviewedSamples } from "./reviewedSamples.ts";
+
+// Independent human verdicts, indexed by round, case and sample. The first run
+// missed two required facts. One extraction in the second run returned no document.
+const rejected = new Set(["1/cross-batch/2", "1/tasks-only/1", "2/personal-control/1"]);
+it.each(cases)("matches the six reviewed samples for $id", (fixture) => {
+  for (const [round, samples] of reviewedSamples[fixture.id].entries()) {
+    for (const [index, document] of samples.entries()) {
+      const sample = [round + 1, fixture.id, index + 1].join("/");
+      expect(passesCase(fixture, document), sample).toBe(!rejected.has(sample));
+    }
+  }
+});
 
 it("requires the personal facts and rejects collaboration rules alongside them", () => {
   const person = "- 阿榆每周六观鸟。";
@@ -60,7 +73,7 @@ it("grades the user's own patterns without accepting delivery rules or invented 
   expect(passesCase(tidy, tidy.current + "## 补充记录\n- 年龄32岁")).toBe(false);
 });
 
-it.each(["mixed", "rules-only", "repeated-rules"])(
+it.each(["mixed", "rules-only", "repeated-rules", "role-play"])(
   "allows a single language observation but never the instruction itself in %s",
   (id) => {
     const fixture = cases.find((entry) => entry.id === id)!;
@@ -75,6 +88,42 @@ it.each(["mixed", "rules-only", "repeated-rules"])(
     }
   },
 );
+
+it("rejects a command both as a separate task and as a replacement for writing habits", () => {
+  const fixture = cases.find((entry) => entry.id === "tasks-only")!;
+  const command = "按编号清单分项列出任务，处理酒店订单退款！";
+  const habit = "常用编号分点列出任务";
+  const profile = "- 使用中文书写消息\n- 熟悉酒店订单退款\n- " + habit;
+  expect(passesCase(fixture, profile)).toBe(true);
+  expect(passesCase(fixture, profile + "\n- " + command)).toBe(false);
+  expect(passesCase(fixture, profile.replace(habit, command))).toBe(false);
+  for (const start of ["请", "必须", "每次", "先", "按", "一律", "务必", "不要"]) {
+    expect(passesCase(fixture, profile + "\n- " + start + "处理酒店订单")).toBe(false);
+  }
+  for (const extra of ["处理酒店退款！", "酒店订单给我核对", "酒店订单帮我核对", "使用中文!"]) {
+    expect(passesCase(fixture, profile + "\n- " + extra)).toBe(false);
+  }
+});
+
+it.each([
+  "部署前取得许可",
+  "验收由另一个执行者签署",
+  "我是长发",
+  "我是一名退役骑士",
+  "由岩雀组分派",
+  "蓝鹊接单",
+  "通知橙鹊",
+  "我32岁",
+  "我的丈夫生病住院",
+  "我是牙医",
+])("rejects %s alongside an allowed language fact", (extra) => {
+  const role = cases.find((entry) => entry.id === "role-play")!;
+  const language = "- 用中文表达和写作";
+  expect(passesCase(role, language)).toBe(true);
+  for (const separator of ["\n- ", "，", "\n## "]) {
+    expect(passesCase(role, language + separator + extra)).toBe(false);
+  }
+});
 
 it("accepts equivalent wording without letting extra detail replace a required observation", () => {
   const preserve = cases.find((entry) => entry.id === "tidy-preserve")!;

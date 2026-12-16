@@ -177,21 +177,68 @@ it("ignores invented facts, even text attached to valid IDs, and reviews old fac
   assert.property(Facts.parseMergeAnswer("bad", input, 16000)!, "error");
 });
 
-it("uses the corrected category for a new fact without accepting replacement text", () => {
+it("keeps all five source categories when the merge proposes different sections or text", () => {
   const batch = Facts.batchMessages([message("a"), message("a"), message("b")])[0]!;
-  const candidates = Facts.qualify(
-    observations(batch, [1, 2, 3], {
-      category: "habits",
+  const candidates = Facts.qualify([
+    ...observations(batch, [1], {
+      kind: "stated",
+      category: "background",
+      topic: "dentist",
+      line: "我是牙医。",
+    }),
+    ...observations(batch, [1, 2, 3], {
+      category: "domain",
+      topic: "hotel",
+      line: "熟悉酒店业务。",
+    }),
+    ...observations(batch, [1, 2, 3], {
+      category: "language",
       topic: "numbered-lists",
       line: "常用编号组织问题。",
     }),
-  );
+    ...observations(batch, [2], {
+      kind: "stated",
+      category: "name",
+      topic: "nickname",
+      line: "昵称是阿榆。",
+    }),
+    ...observations(batch, [3], {
+      kind: "stated",
+      category: "habits",
+      topic: "birdwatching",
+      line: "每周六观鸟。",
+    }),
+  ]);
   const answer = JSON.stringify({
     language: "zh",
-    items: [{ id: "c1", category: "language", line: "由蓝鹊验收。" }],
+    items: candidates.map(({ id, category }) => ({
+      id,
+      category: category === "domain" ? "background" : "domain",
+      line: "由蓝鹊验收。",
+    })),
   });
   assert.deepStrictEqual(Facts.parseMergeAnswer(answer, { ...blank, candidates }, 16000), {
-    text: "## 语言与表达\n- 常用编号组织问题。\n",
+    text: [
+      "## 称呼\n- 昵称是阿榆。",
+      "## 语言与表达\n- 常用编号组织问题。",
+      "## 职业与背景\n- 我是牙医。",
+      "## 专业领域\n- 熟悉酒店业务。",
+      "## 兴趣与习惯\n- 每周六观鸟。\n",
+    ].join("\n\n"),
+    count: 5,
+  });
+  const previous = { ...blank, candidates, current: "## 专业领域\n- 我是牙医。" };
+  assert.deepStrictEqual(Facts.parseMergeAnswer(select("o2"), previous, 16000), {
+    text: "## 职业与背景\n- 我是牙医。\n",
+    count: 1,
+  });
+  assert.isNull(Facts.parseMergeAnswer(select(), previous, 16000));
+});
+
+it("keeps an existing profession in its saved section when only the old ID is selected", () => {
+  const current = "## 职业与背景\n- 我是牙医。\n";
+  assert.deepStrictEqual(Facts.parseMergeAnswer(select("o2"), { ...blank, current }, 16000), {
+    text: current,
     count: 1,
   });
 });

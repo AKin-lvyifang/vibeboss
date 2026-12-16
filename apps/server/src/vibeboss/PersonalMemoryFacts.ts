@@ -176,9 +176,14 @@ function usable(line: string) {
 
 function oldFacts(input: MergeInput) {
   const protectedKeys = new Set(input.protectedLines.map(key));
+  let section: Category | undefined;
   return input.current
     .split("\n")
-    .map((text, i) => ({ id: "o" + (i + 1), line: strip(text) }))
+    .map((text, i) => {
+      const line = strip(text);
+      if (line.startsWith("#")) section = categoryByHeading.get(line);
+      return { id: "o" + (i + 1), line, section };
+    })
     .filter(({ line }) => usable(line) && !protectedKeys.has(key(line)));
 }
 
@@ -196,7 +201,7 @@ export function mergePrompt(input: MergeInput) {
     "Protected lines kept separately:",
     JSON.stringify(input.protectedLines),
     "Old facts to review:",
-    JSON.stringify(oldFacts(input)),
+    JSON.stringify(oldFacts(input).map(({ id, line }) => ({ id, line }))),
     "Already written elsewhere:",
     input.exclusions,
     "New observations:",
@@ -274,6 +279,12 @@ const labels = {
   ],
 } as const;
 
+const categoryByHeading = new Map(
+  Object.values(labels).flatMap((headings) =>
+    categories.map((category, i) => ["## " + headings[i], category] as const),
+  ),
+);
+
 const decodeSelection = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -328,11 +339,18 @@ export function parseMergeAnswer(
     known.add(key(line));
     count++;
   }
+  // The merge selects IDs. A candidate's category stays with its source, even
+  // when the merge selects the same fact by its old profile ID.
+  const sourceCategories = new Map<string, Category>();
   for (const item of input.candidates) {
-    if (ids.has(item.id)) include(ids.get(item.id) ?? item.category, item.line);
+    const normalized = key(item.line);
+    if (!sourceCategories.has(normalized)) sourceCategories.set(normalized, item.category);
+    if (ids.has(item.id)) include(item.category, item.line);
   }
   for (const old of oldFacts(input)) {
-    const category = ids.get(old.id);
+    if (!ids.has(old.id)) continue;
+    // Legacy free-form lines and tidy additions may have no source category or section.
+    const category = sourceCategories.get(key(old.line)) ?? old.section ?? ids.get(old.id);
     if (category) include(category, old.line);
   }
   if (!count) return null;
