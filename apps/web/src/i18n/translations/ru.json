@@ -26756,6 +26756,23 @@
   "312f410abd0341c3": "Из беседы:",
   "02691f5fe14ee0e7": ["Next thread waiting on you, ", ["count"], " waiting"],
   "90f8899e6c1c42cc": "Next waiting",
+  "5403e4fce1b3c0e5": "Can’t reach VibeBoss on this computer",
+  "7dcdf0be2a3bd3df": "The VibeBoss service on this computer isn’t answering. It may still be starting, or it may have failed to start.",
+  "a2e4dfe0b084148d": [
+    "Still stuck? Send the logs in",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "to whoever helps you."
+  ],
+  "ea351f852e61905e": "Connecting to the VibeBoss service on this computer…",
   "90201f2048a59e2a": [["agent"], " is off"],
   "9aa983c6fcb375ac": ["Updated to ", ["version"]],
   "025b6c29fa4cb716": [
