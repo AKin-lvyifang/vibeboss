@@ -1,5 +1,9 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
+import {
+  resolveProjectProviderInstanceEnabled,
+  type EnvironmentId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 
@@ -13,8 +17,8 @@ import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
 import { toastManager } from "../ui/toast";
 
 /**
- * Opens a new draft on this agent: in the computer's most recent project, else in a scratch
- * workspace. The draft gets the agent's default model as an explicit pick, so neither the last
+ * Opens a new draft on this agent: in the computer's most recent project that allows it, else in
+ * a scratch workspace. The draft gets the agent's default model as an explicit pick, so neither the last
  * project's default nor the sticky model replaces it.
  */
 export function useVibeBossStartChat(environmentId: EnvironmentId) {
@@ -25,7 +29,10 @@ export function useVibeBossStartChat(environmentId: EnvironmentId) {
 
   return async (provider: ServerProvider, providers: ReadonlyArray<ServerProvider>) => {
     const projects = readProjects().filter(
-      (project) => project.environmentId === environmentId && project.archivedAt == null,
+      (project) =>
+        project.environmentId === environmentId &&
+        project.archivedAt == null &&
+        resolveProjectProviderInstanceEnabled(settings, project.id, provider.instanceId),
     );
     const recent = sortScopedProjectsForSidebar(projects, readThreadShells(), "updated_at")[0];
     const project =
