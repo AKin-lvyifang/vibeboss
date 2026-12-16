@@ -1026,6 +1026,8 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
      * only when it changed. The other fields are ignored and the config stream carries the result.
      */
     modelCatalogOnly: Schema.optional(Schema.Boolean),
+    /** Inspect only local preset executables, including those without an instance. */
+    acpPresetsOnly: Schema.optional(Schema.Boolean),
     /**
      * Usage limits view refreshed: refresh usage limit sources and provider usage limits in
      * parallel without full provider health checks, PATH/maintenance lookups, or model discovery.

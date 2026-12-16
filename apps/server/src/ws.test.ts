@@ -110,6 +110,7 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
+import * as TestProviderInstallation from "./provider/testUtils/providerInstallation.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -433,6 +434,7 @@ const makeLayerConfigSources = () => {
     EventLoopMonitor.layer,
     Keybindings.layer,
     EnvironmentTheme.layer,
+    TestProviderInstallation.layer([{ id: "trae", installed: true }]),
     ProviderInstanceRegistry.layerEmpty,
     ExternalLauncher.layer,
     SessionStore.layer,
@@ -2389,6 +2391,17 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
     const refreshed = (yield* Queue.take(responses)) as {
       readonly providers: ReadonlyArray<ServerProvider>;
     };
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("preset-detection"),
+      tag: WS_METHODS.serverRefreshProviders,
+      payload: { acpPresetsOnly: true, omitProviders: true },
+      headers: Headers.empty,
+    });
+    assert.deepEqual(yield* Queue.take(responses), {
+      providers: [],
+      acpPresets: [{ id: "trae", installed: true }],
+    });
     assert.deepEqual(
       refreshed.providers.map((entry) => [entry.workspaceSnapshots, entry.slashCommands]),
       [[[snapshotFor("/b", "2026-10-25T00:00:00.000Z")], []]],

@@ -86,6 +86,7 @@ import * as T3ProjectFileLoader from "../src/project/T3ProjectFileLoader.ts";
 import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
 import * as DocumentText from "../src/provider/DocumentText.ts";
 import * as ProviderInstallationGate from "../src/provider/ProviderInstallationGate.ts";
+import * as TestProviderInstallation from "../src/provider/testUtils/providerInstallation.ts";
 import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as PullRequestProviderRegistry from "../src/pullRequest/PullRequestProviderRegistry.ts";
@@ -282,6 +283,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
         recordOwners: Effect.fn("wireBench.AnalyticsService.recordOwners")(() => Effect.void),
       }),
     ),
+    TestProviderInstallation.layer(),
     Layer.effect(
       ProviderRegistry.ProviderRegistry,
       Effect.map(ProviderRegistry.ProviderRegistry, (base) =>
