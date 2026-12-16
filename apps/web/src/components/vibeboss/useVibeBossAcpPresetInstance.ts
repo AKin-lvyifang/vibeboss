@@ -18,13 +18,11 @@ import {
   acpLocalPresetInstanceId,
   type AcpLocalPreset,
 } from "../settings/acpLocalPresets";
+import { createdPresetInstance, rememberCreatedPresetInstance } from "./acpPresetCreations";
 
 const ACP_REGISTRY = ProviderDriverKind.make("acpRegistry");
 
-// Settings arrive on the config stream after the create returns; a retry in between must not add a
-// second instance for the same preset.
 const pendingByPreset = new Map<string, Promise<ProviderInstanceId | null>>();
-const createdByPreset = new Map<string, ProviderInstanceId>();
 
 /**
  * Returns the local ACP instance that launches a preset, adding it (or turning it back on) first.
@@ -40,7 +38,10 @@ export function useEnsureAcpPresetInstance(environmentId: EnvironmentId) {
     if (!config) return null;
     const instances = config.settings.providerInstances ?? {};
     const key = `${environmentId}:${preset.id}`;
-    const existingId = acpLocalPresetInstanceId(instances, preset.id) ?? createdByPreset.get(key);
+    const created = createdPresetInstance(key);
+    const existingId =
+      acpLocalPresetInstanceId(instances, preset.id) ??
+      (created === undefined ? undefined : ProviderInstanceId.make(created));
     const existing = existingId ? instances[existingId] : undefined;
     if (existingId && (existing === undefined || existing.enabled !== false)) return existingId;
     if (existingId && existing) {
@@ -74,7 +75,13 @@ export function useEnsureAcpPresetInstance(environmentId: EnvironmentId) {
       },
     });
     if (result._tag !== "Success") return null;
-    createdByPreset.set(key, instanceId);
+    rememberCreatedPresetInstance(key, instanceId, (onInstances) =>
+      appAtomRegistry.subscribe(
+        serverEnvironment.configValueAtom(environmentId),
+        (next) => onInstances(next?.settings.providerInstances),
+        { immediate: true },
+      ),
+    );
     return instanceId;
   };
 
