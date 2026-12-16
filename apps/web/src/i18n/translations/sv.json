@@ -51,7 +51,7 @@
     ["organization"],
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
-  "b13dfb8a465528df": [
+  "635aaa88695b599b": [
     "Förbered kontexten medan agenten arbetar med ",
     ["providers"],
     ". För ",
@@ -1347,6 +1347,46 @@
       {
         "one": ["Försökte skicka ", ["count"], " meddelande"],
         "other": ["Försökte skicka ", ["count"], " meddelanden"]
+      }
+    ]
+  ],
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skrev ", ["count"], " VibeBoss-feedbackrapport"],
+        "other": ["Skrev ", ["count"], " VibeBoss-feedbackrapporter"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapport"],
+        "other": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapporter"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sökte bland VibeBoss-verktyg ", ["count"], " gång"],
+        "other": ["Sökte bland VibeBoss-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gång"],
+        "other": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gånger"]
       }
     ]
   ],
@@ -5371,6 +5411,34 @@
         "inProgress": "Skickar ett meddelande",
         "other": "Skickar ett meddelande",
         "stopped": "Slutade skicka ett meddelande"
+      }
+    ]
+  ],
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev VibeBoss-feedback",
+        "declined": "Avböjde att skriva VibeBoss-feedback",
+        "failed": "Kunde inte skriva VibeBoss-feedback",
+        "inProgress": "Skriver VibeBoss-feedback",
+        "other": "Skriver VibeBoss-feedback",
+        "stopped": "Slutade skriva VibeBoss-feedback"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sökte bland VibeBoss-verktyg",
+        "declined": "Avböjde att söka bland VibeBoss-verktyg",
+        "failed": "Kunde inte söka bland VibeBoss-verktyg",
+        "inProgress": "Söker bland VibeBoss-verktyg",
+        "other": "Söker bland VibeBoss-verktyg",
+        "stopped": "Slutade söka bland VibeBoss-verktyg"
       }
     ]
   ],
@@ -17543,7 +17611,6 @@
   "e466d65f3252de93": ["Kunde inte uppdatera ", ["provider"]],
   "f3d22b20bb1626fd": "Leverantörens uppdateringskommando kunde inte startas.",
   "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
-  "16cd2351d95d9dbc": "Den här inställningen finns inte längre i den VibeBoss-version som den här miljön kör.",
   "169deb753849aaea": ["Ta bort leverantörsinstansen ", ["provider"], "?"],
   "c7cbf68c5346e288": "Kunde inte ta bort leverantörsinstansen",
   "e2b388715f77b641": "Leverantören togs bort, men hanterade filer finns kvar",
@@ -20253,6 +20320,7 @@
   "12036a935185b94f": "Anslut en miljö för att spara inställningen.",
   "a13bf104e9658b64": "Anslut de valda utcheckningarna, eller uppdatera deras miljöer, för att återställa åsidosättningen.",
   "ccbf9b85953438d9": "Anslut miljöerna för att återställa åsidosättningarna.",
+  "d4d4c40e249a6254": "Den här inställningen finns inte längre i den VibeBoss-version som den här miljön kör.",
   "bb07d11abf370eed": "Detaljer om bakgrundspolicy",
   "0a8e9faa011e7f80": ["Återställ ", ["title"], " till standard"],
   "c0b6755ebd063022": "Återställ åsidosättning till standard",
@@ -21222,41 +21290,9 @@
   "82f94ffdb2c10992": "Använda en återställningskredit?",
   "2ddc8e12899a5f25": "Använd kredit",
   "41f3328940bf1211": ["Konto ", ["initials"]],
-  "21fbd82ecb2862c7": "Abonnemang",
-  "542b6cc324265cb6": "Via",
   "b542cf2e60ab1a0a": "Kvar",
-  "d842db45f35ec58e": "Återställs",
-  "e686e0ac1986b577": "Jämn takt",
-  "9915572f1f5d2fac": [["timeLeft"], " % kvar vid det här laget"],
-  "1c882890d60a10ff": "Återställer",
-  "978ddc74c8ebe025": ["+", ["percent"], " % av poolen"],
-  "1d276746d73a51bd": "Använder återställningskredit…",
-  "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], " % kvar"],
-  "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Tak på 0 $",
   "809a44f7d19a7a67": "Hantera användning",
-  "a00e74aaa421c524": "kvar",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "om ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "d57eef71f53204b9": "Kostnad",
   "794c799ae95f95cd": "Utan pris",
   "f22f04439026c7a9": "Token",
@@ -21289,7 +21325,6 @@
   "956bbf714c7aa12a": "Uppdatera användning",
   "d2da9b34a4ad54f6": "Anslut en miljö för att se gränser.",
   "7c77c69eb7aa0d05": "Anslut en miljö för att se användning.",
-  "748868c96e771b99": "Välj en miljö för att se gränser.",
   "9f69134e21a5865e": "Välj en miljö för att se användning.",
   "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "fb8d1b27c581abb5": [
@@ -22373,7 +22408,6 @@
   "c3a48b9bbe9004ae": "Visa förbrukad användning",
   "3c6389b97a0c96f7": "Fyll gränsstaplarna från 0 % till 100 % använt i stället för att tömma den återstående kvoten.",
   "c63e9a5eafa16acb": "användning gränser staplar riktning använt återstående kvot procent",
-  "8df7cab528d61531": "använt",
   "e0baa87d79ec7ed5": [["label"], ": ", ["used"], " % använt, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], ": ", ["used"], " % använt"],
   "cdf3d054142d3cdc": [
@@ -22394,11 +22428,9 @@
     " % av fönstret kvar"
   ],
   "1ce8ed8a85af072d": [["used"], " % använt · ", ["timeLeft"], " % av fönstret kvar"],
-  "aaece382549a115a": [["name"], ": ", ["used"], " % använt"],
   "ca834f7ebabb9f37": [["label"], ": ", ["used"], " % använt över ", ["accounts"], " konton"],
   "39b83a62239554fc": "Återställ riktning för användningsgränsstaplar till standard",
   "1d28859f957f9a4b": "Använt",
-  "4817dcff4ca87b3a": [["elapsed"], " % använt vid det här laget"],
   "291741e84bb0c0fd": "Ändra storlek på bifogade bilder",
   "0385e3e3daecde0e": "Skala bifogade bilder till högst 2000px på den längsta sidan. Stäng av för att behålla originalmåtten upp till 10 MB; vissa leverantörer avvisar för stora bilder i långa trådar. Sparas på den här enheten.",
   "1665f300c7036112": "Återställ storleksändring av bifogade bilder till standard",

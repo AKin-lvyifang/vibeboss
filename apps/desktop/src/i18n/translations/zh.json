@@ -192,14 +192,6 @@
   "223c282df00c9763": "VibeBoss 启动失败",
   "e00269f4ac805f54": "此 VibeBoss 主目录不可用",
   "66c339d831c44a4f": "请输入正在此设备、局域网或 Tailscale 网络上运行的 VibeBoss 开发服务器的根 URL。",
-  "388bd73e09436bd8": ["正在下载 ", ["version"], "。下载完成后 VibeBoss 将重启。"],
-  "eee26c9ced64fc67": [
-    "正在下载 ",
-    ["version"],
-    "（",
-    ["percent"],
-    "%）。下载完成后 VibeBoss 将重启。"
-  ],
   "da837126044eaf15": "你的组织托管策略阻止了 VibeBoss 启动。请将以下详细信息发送给你的 IT 管理员。",
   "f53a019dd2864793": "VibeBoss 无法启动",
   "56a550e8c0460f97": ["版本 ", ["version"], "。VibeBoss 会在后台重试。日志：", ["logDir"]],

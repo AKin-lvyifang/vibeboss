@@ -191,18 +191,6 @@
   "223c282df00c9763": "VibeBoss failed to start",
   "e00269f4ac805f54": "This VibeBoss home is unavailable",
   "66c339d831c44a4f": "Enter the root URL of a running VibeBoss development server on this device, your LAN or your tailnet.",
-  "388bd73e09436bd8": [
-    "Downloading ",
-    ["version"],
-    ". VibeBoss restarts when the download is done."
-  ],
-  "eee26c9ced64fc67": [
-    "Downloading ",
-    ["version"],
-    " (",
-    ["percent"],
-    "%). VibeBoss restarts when the download is done."
-  ],
   "da837126044eaf15": "Your organization's managed policy stopped VibeBoss from starting. Send the details below to your IT administrator.",
   "f53a019dd2864793": "VibeBoss could not start",
   "56a550e8c0460f97": [

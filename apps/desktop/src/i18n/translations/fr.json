@@ -199,18 +199,6 @@
   "223c282df00c9763": "Échec du démarrage de VibeBoss",
   "e00269f4ac805f54": "Ce home VibeBoss n’est pas disponible",
   "66c339d831c44a4f": "Saisissez l’URL racine d’un serveur de développement VibeBoss actif sur cet appareil, votre réseau local ou votre tailnet.",
-  "388bd73e09436bd8": [
-    "Téléchargement de ",
-    ["version"],
-    ". VibeBoss redémarrera une fois le téléchargement terminé."
-  ],
-  "eee26c9ced64fc67": [
-    "Téléchargement de ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). VibeBoss redémarrera une fois le téléchargement terminé."
-  ],
   "da837126044eaf15": "La politique gérée de votre organisation a empêché VibeBoss de démarrer. Envoyez les détails ci-dessous à votre administrateur informatique.",
   "f53a019dd2864793": "VibeBoss n’a pas pu démarrer",
   "56a550e8c0460f97": [
