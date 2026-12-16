@@ -1,4 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import * as Option from "effect/Option";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -6,6 +9,7 @@ import {
   ProviderInstanceId,
   type ProviderInstallState,
 } from "@t3tools/contracts";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -65,6 +69,9 @@ function instance(kind = driver, id = instanceId): ProviderInstance {
 const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function* (
   input: {
     instance?: ProviderInstance;
+    otherInstance?: ProviderInstance;
+    vendorResult?: { id: string; state: ProviderInstallState };
+    actualVendor?: VendorCliInstallation.VendorCliInstallation["Service"];
     settings?: Parameters<typeof ServerSettings.layerTest>[0];
     /** The states an install passes through, whoever started it. */
     installStates?: ReadonlyArray<ProviderInstallState>;
@@ -81,6 +88,7 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
   const calls: string[] = [];
   const vendorStarts: VendorCliInstallation.VendorCliInstallInput[] = [];
   const observed = yield* Deferred.make<void>();
+  const refreshed = yield* Deferred.make<void>();
   let protectedPaths: ReadonlyArray<string> = [];
   const configured = input.instance ?? instance();
   const installationInfra = Layer.mergeAll(
@@ -95,6 +103,10 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
   );
   const dependencies = Layer.mergeAll(
     ServerSettings.layerTest(input.settings),
+    AcpRegistrySupport.layerFromHost.pipe(
+      Layer.provide(TestProviderHost.layer()),
+      Layer.provide(installationInfra),
+    ),
     Layer.effect(
       ProviderInstanceRegistry.ProviderInstanceRegistry,
       Effect.gen(function* () {
@@ -102,7 +114,9 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
         return ProviderInstanceRegistry.ProviderInstanceRegistry.of({
           getInstance: (id) =>
             Effect.succeed(id === configured.instanceId ? configured : undefined),
-          listInstances: Effect.succeed([configured]),
+          listInstances: Effect.succeed(
+            input.otherInstance ? [configured, input.otherInstance] : [configured],
+          ),
           listUnavailable: Effect.succeed([]),
           streamChanges: Stream.fromPubSub(changes),
           subscribeChanges: PubSub.subscribe(changes),
@@ -115,45 +129,50 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
         const registry = yield* ProviderRegistry.ProviderRegistry;
         return ProviderRegistry.ProviderRegistry.of({
           ...registry,
-          refreshInstance: () =>
+          refreshInstance: (id) =>
             Effect.sync(() => {
-              calls.push("refresh");
+              calls.push(id === configured.instanceId ? "refresh" : "other-refresh");
               return [];
-            }),
+            }).pipe(Effect.tap(() => Deferred.succeed(refreshed, undefined))),
         });
       }),
     ).pipe(Layer.provide(ProviderRegistryMock.layer())),
     Layer.succeed(
       VendorCliInstallation.VendorCliInstallation,
-      VendorCliInstallation.VendorCliInstallation.of({
-        start: (installInput) =>
-          Effect.sync(() => {
-            calls.push(`vendor-start:${installInput.driver}`);
-            vendorStarts.push(installInput);
-            return { ...state, driver: ProviderDriverKind.make(installInput.driver) };
-          }),
-        cancel: (vendorDriver, operationId) =>
-          input.vendorOperations?.includes(operationId)
-            ? Effect.sync(() => {
-                calls.push(`vendor-cancel:${vendorDriver}`);
-                return { ...state, driver: ProviderDriverKind.make(vendorDriver) };
-              })
-            : Effect.fail(
-                new VendorCliInstallation.VendorCliInstallationError({
-                  driver: vendorDriver,
-                  operation: "cancel",
-                  detail: "This installation is no longer current.",
-                }),
-              ),
-        state: (vendorDriver) =>
-          Effect.succeed({
-            ...state,
-            driver: ProviderDriverKind.make(vendorDriver),
-            phase: input.vendorPhase ?? "idle",
-          }),
-        changes: (vendorDriver) =>
-          Stream.succeed({ ...state, driver: ProviderDriverKind.make(vendorDriver) }),
-      }),
+      input.actualVendor ??
+        VendorCliInstallation.VendorCliInstallation.of({
+          start: (installInput) =>
+            Effect.sync(() => {
+              calls.push(`vendor-start:${installInput.driver}`);
+              vendorStarts.push(installInput);
+              return { ...state, driver: ProviderDriverKind.make(installInput.driver) };
+            }),
+          cancel: (vendorDriver, operationId) =>
+            input.vendorOperations?.includes(operationId)
+              ? Effect.sync(() => {
+                  calls.push(`vendor-cancel:${vendorDriver}`);
+                  return { ...state, driver: ProviderDriverKind.make(vendorDriver) };
+                })
+              : Effect.fail(
+                  new VendorCliInstallation.VendorCliInstallationError({
+                    driver: vendorDriver,
+                    operation: "cancel",
+                    detail: "This installation is no longer current.",
+                  }),
+                ),
+          state: (vendorDriver) =>
+            Effect.succeed({
+              ...state,
+              driver: ProviderDriverKind.make(vendorDriver),
+              phase: input.vendorPhase ?? "idle",
+            }),
+          changes: (vendorDriver) =>
+            Stream.succeed(
+              input.vendorResult?.id === vendorDriver
+                ? input.vendorResult.state
+                : { ...state, driver: ProviderDriverKind.make(vendorDriver) },
+            ),
+        }),
     ),
     Layer.effect(
       CodexInstallation.CodexInstallation,
@@ -225,6 +244,7 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
     calls,
     vendorStarts,
     observed,
+    refreshed,
     protectedPaths: () => protectedPaths,
   };
 });
@@ -237,6 +257,174 @@ const installed = (operationId: string, phase: ProviderInstallState["phase"]) =>
 });
 
 describe("provider installation routing", () => {
+  const acp = ProviderDriverKind.make("acpRegistry");
+  const presetId = ProviderInstanceId.make("my-agent");
+  const otherId = ProviderInstanceId.make("other-agent");
+  const trae = {
+    source: "local",
+    commandPath: "~/.local/bin/traecli",
+    commandArgs: ["acp", "serve"],
+  };
+  const deepseek = { source: "local", commandPath: "dsh", commandArgs: ["--profile", "acp"] };
+
+  it.effect.each([
+    { ...deepseek, commandPath: "/custom/bin/dsh" },
+    { ...deepseek, commandArgs: ["web"] },
+    { ...deepseek, source: "registry" },
+  ])("rejects non-preset ACP installs for $commandPath $commandArgs ($source)", (config) =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        instance: Object.assign(instance(acp, presetId), { enabled: true }),
+        settings: { providerInstances: { [presetId]: { driver: acp, config } } },
+      });
+      const error = yield* Effect.flip(harness.router.start({ instanceId: presetId }));
+      assert.include(error.detail, "not available");
+      assert.deepEqual(harness.calls, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "routes a Windows WorkBuddy install to its expanded executable and keeps the host npm path",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const home = path.resolve("Windows Profile");
+        const executable = path.join(home, "AppData/Local/codebuddy/bin/codebuddy.exe");
+        const config = {
+          source: "local",
+          commandPath: "~/AppData/Local/codebuddy/bin/codebuddy.exe",
+          commandArgs: ["--acp"],
+        };
+        const harness = yield* makeHarness({
+          instance: Object.assign(instance(acp, presetId), { enabled: true }),
+          settings: { providerInstances: { [presetId]: { driver: acp, config } } },
+        }).pipe(
+          Effect.provideService(SpawnExecutableResolution, (command) =>
+            command === executable ? executable : undefined,
+          ),
+        );
+        yield* harness.router.start({ instanceId: presetId }).pipe(
+          Effect.provideService(HostProcess.Environment, {
+            UserProfile: home,
+            Path: "D:\\tools",
+            AppData: "D:\\Roaming",
+          }),
+        );
+        const request = harness.vendorStarts[0]!;
+        assert.strictEqual(request.driver, "workbuddy");
+        assert.include(request.env.PATH, "D:\\tools;D:\\Roaming\\npm");
+        assert.isUndefined(request.env.Path);
+        assert.deepInclude(yield* request.resolveVersionCommand!, {
+          command: executable,
+          args: ["--version"],
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "detects existing local CLIs without creating or running an instance",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped();
+        yield* fs.makeDirectory(home + "/.local/bin", { recursive: true });
+        for (const file of ["/.local/bin/traecli", "/codebuddy", "/dsh"]) {
+          yield* fs.writeFileString(home + file, '#!/bin/sh\n/usr/bin/touch "$HOME/ran"\n', {
+            mode: 0o755,
+          });
+        }
+        const { router, calls } = yield* makeHarness();
+        const result = yield* router.detectAcpPresets.pipe(
+          Effect.provideService(HostProcess.Environment, { HOME: home, PATH: home }),
+        );
+        assert.deepEqual(result, {
+          providers: [],
+          acpPresets: [
+            { id: "trae", installed: true },
+            { id: "workbuddy", installed: true },
+            { id: "deepseek", installed: true },
+          ],
+        });
+        assert.isFalse(yield* fs.exists(home + "/ran"));
+        assert.deepEqual(calls, []);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "checks the installed TRAE executable and refreshes only TRAE without a subscriber",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const script =
+          "mkdir -p $HOME/.local/bin && printf '#!/bin/sh\\necho 1.2.3\\n' > $HOME/.local/bin/traecli && chmod +x $HOME/.local/bin/traecli";
+        const vendor = yield* VendorCliInstallation.make({
+          scriptCommand: () => ({ command: "/bin/sh", args: ["-c", script] }),
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        const harness = yield* makeHarness({
+          actualVendor: vendor,
+          instance: Object.assign(instance(acp, presetId), { enabled: true }),
+          otherInstance: Object.assign(instance(acp, otherId), { enabled: true }),
+          settings: {
+            providerInstances: {
+              [presetId]: { driver: acp, config: trae },
+              [otherId]: { driver: acp, config: deepseek },
+            },
+          },
+        });
+        const started = yield* harness.router
+          .start({ instanceId: presetId })
+          .pipe(
+            Effect.provideService(HostProcess.Environment, { HOME: home, PATH: "/bin:/usr/bin" }),
+          );
+        assert.strictEqual(started.driver, acp);
+        yield* Deferred.await(harness.refreshed);
+        assert.deepEqual(harness.calls, ["refresh"]);
+        assert.deepInclude(yield* vendor.state("trae"), {
+          phase: "succeeded",
+          installedVersion: "1.2.3",
+          operationId: started.operationId,
+        });
+        assert.strictEqual((yield* vendor.state("deepseek")).phase, "idle");
+        assert.strictEqual((yield* vendor.state("workbuddy")).phase, "idle");
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("only sends the install log to provider managers", () =>
+    Effect.gen(function* () {
+      const { router } = yield* makeHarness({
+        instance: Object.assign(instance(acp, presetId), { enabled: true }),
+        settings: { providerInstances: { [presetId]: { driver: acp, config: deepseek } } },
+        vendorResult: {
+          id: "deepseek",
+          state: {
+            ...state,
+            driver: acp,
+            phase: "failed",
+            failureReason: "other",
+            logTail: "installer output",
+          },
+        },
+      });
+      const read = (manage: boolean) =>
+        router
+          .subscribe({ instanceId: presetId }, manage)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      assert.strictEqual((yield* read(true)).logTail, "installer output");
+      const viewer = yield* read(false);
+      assert.strictEqual(viewer.failureReason, "other");
+      assert.isUndefined(viewer.logTail);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect.each([
     { phase: "succeeded", checkFails: false, expectedChecks: 1 },
     { phase: "succeeded", checkFails: true, expectedChecks: 1 },

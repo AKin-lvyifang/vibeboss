@@ -196,18 +196,6 @@
   "223c282df00c9763": "VibeBoss no pudo iniciarse",
   "e00269f4ac805f54": "Este directorio de VibeBoss no está disponible",
   "66c339d831c44a4f": "Introduce la URL raíz de un servidor de desarrollo de VibeBoss activo en este dispositivo, en tu LAN o en tu tailnet.",
-  "388bd73e09436bd8": [
-    "Descargando ",
-    ["version"],
-    ". VibeBoss se reiniciará cuando termine la descarga."
-  ],
-  "eee26c9ced64fc67": [
-    "Descargando ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). VibeBoss se reiniciará cuando termine la descarga."
-  ],
   "da837126044eaf15": "La política gestionada de tu organización impidió que VibeBoss se iniciara. Envía los detalles de abajo a tu administrador de TI.",
   "f53a019dd2864793": "VibeBoss no pudo iniciarse",
   "56a550e8c0460f97": [

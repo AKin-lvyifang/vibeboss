@@ -3,14 +3,17 @@ import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStr
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CommandResolutionCache,
+  SpawnExecutableResolution,
   resolveCommandPath,
   resolveSpawnCommand,
 } from "@t3tools/shared/shell";
 import {
   type VendorCliInstallDriver,
+  isAcpCliPreset,
   vendorCliBinary,
   vendorCliInstallCommand,
 } from "@t3tools/shared/vendorCliInstall";
+import { installDiagnostics } from "./VibeBossInstallDiagnostics.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -20,6 +23,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -61,6 +65,15 @@ export interface VendorCliInstallInput {
   readonly env: NodeJS.ProcessEnv;
   /** Finds a usable CLI, or fails. It runs before the script too, so a usable CLI is never reinstalled. */
   readonly verify?: Effect.Effect<VendorCliExecutable, VendorCliInstallationError>;
+  readonly resolveVersionCommand?:
+    | Effect.Effect<
+        | {
+            readonly command: string;
+            readonly args: ReadonlyArray<string>;
+          }
+        | undefined
+      >
+    | undefined;
   readonly fallback?: VendorCliFallback;
 }
 
@@ -83,6 +96,9 @@ const DISPLAY_NAMES: Record<VendorCliInstallDriver, string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
   antigravity: "Antigravity",
+  trae: "TRAE CLI",
+  workbuddy: "WorkBuddy",
+  deepseek: "DeepSeek Harness",
 };
 const SCRIPT_TIMEOUT = "15 minutes";
 const VERSION_TIMEOUT = "30 seconds";
@@ -121,7 +137,11 @@ function defaultScriptCommand(driver: VendorCliInstallDriver, platform: NodeJS.P
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        vendorCliInstallCommand(driver, "windows"),
+        isAcpCliPreset(driver)
+          ? "$ErrorActionPreference='Stop'; " +
+            vendorCliInstallCommand(driver, "windows") +
+            "; if (-not $?) { exit 1 }"
+          : vendorCliInstallCommand(driver, "windows"),
       ],
     };
   }
@@ -143,9 +163,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const serviceScope = yield* Effect.scope;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const gate = yield* Semaphore.make(1);
+  const resolveExecutable = yield* SpawnExecutableResolution;
 
   const idle = (driver: VendorCliInstallDriver): ProviderInstallState => ({
-    driver: ProviderDriverKind.make(driver),
+    driver: ProviderDriverKind.make(isAcpCliPreset(driver) ? "acpRegistry" : driver),
     operationId: null,
     phase: "idle",
     downloadedBytes: 0,
@@ -159,6 +180,9 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     claudeAgent: yield* SubscriptionRef.make(idle("claudeAgent")),
     codex: yield* SubscriptionRef.make(idle("codex")),
     antigravity: yield* SubscriptionRef.make(idle("antigravity")),
+    trae: yield* SubscriptionRef.make(idle("trae")),
+    workbuddy: yield* SubscriptionRef.make(idle("workbuddy")),
+    deepseek: yield* SubscriptionRef.make(idle("deepseek")),
   } satisfies Record<VendorCliInstallDriver, SubscriptionRef.SubscriptionRef<ProviderInstallState>>;
   // The one install running per driver. While it runs, its operation is the driver's state.
   const running = new Map<
@@ -181,24 +205,45 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
       ...(cause === undefined ? {} : { cause }),
     });
 
-  /** Default check: the CLI resolves by name on the instance's PATH and prints a version. */
-  const probeBinary = Effect.fn("VendorCliInstallation.probeBinary")(function* (
-    driver: VendorCliInstallDriver,
-    env: NodeJS.ProcessEnv,
+  const resolveVersion = Effect.fn("VendorCliInstallation.resolveVersion")(function* (
+    input: VendorCliInstallInput,
   ) {
-    const name = DISPLAY_NAMES[driver];
-    const missing = () =>
-      failure(
-        driver,
-        "verify",
-        `The ${name} installer finished, but VibeBoss cannot find the CLI.`,
-      );
+    if (input.resolveVersionCommand) {
+      const spawn = yield* input.resolveVersionCommand;
+      if (!spawn) return undefined;
+      // Windows npm shim resolution returns node <script> --version.
+      return {
+        ...spawn,
+        executablePath: spawn.args.length > 1 ? spawn.args[0]! : spawn.command,
+        shell: false,
+      };
+    }
+    const { driver, env } = input;
     const executablePath = yield* resolveCommandPath(vendorCliBinary(driver), { env }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
     );
-    if (executablePath === null) return yield* missing();
-    const spawn = yield* resolveSpawnCommand(executablePath, ["--version"], { env });
+    if (executablePath === null) return undefined;
+    return {
+      ...(yield* resolveSpawnCommand(executablePath, ["--version"], { env })),
+      executablePath,
+    };
+  });
+
+  const probeBinary = Effect.fn("VendorCliInstallation.probeBinary")(function* (
+    input: VendorCliInstallInput,
+    append: (chunk: string) => void,
+  ) {
+    const { driver, env } = input;
+    const name = DISPLAY_NAMES[driver];
+    const spawn = yield* resolveVersion(input);
+    if (!spawn)
+      return yield* failure(
+        driver,
+        "verify",
+        `The ${name} installer finished, but VibeBoss cannot find the CLI.`,
+      );
+    const { executablePath } = spawn;
     const output = yield* Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(spawn.command, spawn.args, {
@@ -214,7 +259,9 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         [collectUint8StreamText({ stream: child.all, maxBytes: 4_096 }), child.exitCode],
         { concurrency: "unbounded" },
       );
-      return Number(exitCode) === 0 ? text.text : null;
+      if (Number(exitCode) === 0) return text.text;
+      append(text.text);
+      return null;
     }).pipe(
       Effect.scoped,
       Effect.timeoutOption(VERSION_TIMEOUT),
@@ -230,13 +277,10 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     } satisfies VendorCliExecutable;
   });
 
-  /**
-   * Runs the vendor script to the end and returns its exit code. The script's output is read and
-   * dropped: install status reaches every subscriber, so it never carries script text.
-   */
   const runScript = Effect.fn("VendorCliInstallation.runScript")(function* (
     driver: VendorCliInstallDriver,
     env: NodeJS.ProcessEnv,
+    append: (chunk: string) => void,
   ) {
     const script = scriptCommand(driver, platform);
     return yield* Effect.gen(function* () {
@@ -251,8 +295,18 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           forceKillAfter: "5 seconds",
         }),
       );
-      yield* child.all.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
-      return Number(yield* child.exitCode);
+      const [exitCode] = yield* Effect.all(
+        [
+          child.exitCode,
+          child.all.pipe(
+            Stream.decodeText(),
+            Stream.runForEach((chunk) => Effect.sync(() => append(chunk))),
+            Effect.ignore,
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+      return Number(exitCode);
     }).pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -261,7 +315,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           Effect.fail(
             failure(
               driver,
-              "install",
+              "timeout",
               `The ${DISPLAY_NAMES[driver]} installer took too long and was stopped.`,
             ),
           ),
@@ -283,7 +337,11 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     const { driver } = input;
     const state = states[driver];
     const name = DISPLAY_NAMES[driver];
-    const verify = input.verify ?? probeBinary(driver, input.env);
+    let output = "";
+    const append = (chunk: string) => {
+      if (isAcpCliPreset(driver)) output = (output + chunk).slice(-8192);
+    };
+    const verify = input.verify ?? probeBinary(input, append);
     return yield* gate.withPermit(
       Effect.gen(function* () {
         const active = running.get(driver);
@@ -388,7 +446,23 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           const existing = yield* verify.pipe(Effect.option);
           if (Option.isSome(existing)) return yield* succeed(existing.value);
           yield* update({ phase: "downloading", message: `Running the ${name} installer.` });
-          const script = yield* runScript(driver, input.env).pipe(Effect.result);
+          output = "";
+          if (driver === "deepseek" || (driver === "workbuddy" && platform !== "win32")) {
+            for (const command of ["node", "npm"]) {
+              if (
+                !(yield* Effect.promise(async () =>
+                  resolveExecutable(command, platform, input.env),
+                ))
+              ) {
+                return yield* failure(
+                  driver,
+                  "dependency",
+                  "Install Node.js and npm, then try again.",
+                );
+              }
+            }
+          }
+          const script = yield* runScript(driver, input.env, append).pipe(Effect.result);
           const scriptFailure =
             script._tag === "Failure"
               ? script.failure
@@ -421,19 +495,29 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         // Uninterruptible outside `run`, so the bookkeeping always finishes.
         const fiber = yield* Effect.forkIn(
           Effect.interruptible(run).pipe(
-            Effect.onError((cause) =>
-              settle(
-                Cause.hasInterruptsOnly(cause)
-                  ? { phase: "cancelled", message: "Installation cancelled." }
-                  : {
-                      phase: "failed",
-                      message: Option.match(Cause.findErrorOption(cause), {
-                        onNone: () => `Could not install ${name}.`,
-                        onSome: (error) => error.detail,
-                      }),
-                    },
-              ),
-            ),
+            Effect.onError((cause) => {
+              if (Cause.hasInterruptsOnly(cause)) {
+                return settle({ phase: "cancelled", message: "Installation cancelled." });
+              }
+              const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+              const underlying = error?.cause;
+              const platformFailure = PlatformError.isPlatformError(underlying)
+                ? underlying.reason._tag
+                : undefined;
+              const reason =
+                platformFailure === "PermissionDenied"
+                  ? "permission_denied"
+                  : error?.operation === "dependency"
+                    ? "missing_node_or_npm"
+                    : error?.operation === "timeout" || platformFailure === "TimedOut"
+                      ? "network_timeout"
+                      : undefined;
+              return settle({
+                phase: "failed",
+                message: error?.detail ?? `Could not install ${name}.`,
+                ...(isAcpCliPreset(driver) ? installDiagnostics(output, input.env, reason) : {}),
+              });
+            }),
             Effect.ignoreCause,
             Effect.ensuring(
               Effect.gen(function* () {

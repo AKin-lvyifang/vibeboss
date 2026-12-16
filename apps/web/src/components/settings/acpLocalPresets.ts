@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { DOUBAO_MAC_COMMAND, DOUBAO_WINDOWS_COMMAND } from "@t3tools/shared/VibeBossDoubao";
+import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
@@ -96,8 +97,8 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
       kind: "deepseek",
       installUrl: "https://www.npmjs.com/package/@deepseek-ai/dsh",
       signInUrl: "https://github.com/deepseek-ai/deepseek-harness",
-      posixInstall: "npm install -g @deepseek-ai/dsh",
-      windowsInstall: "npm install -g @deepseek-ai/dsh",
+      posixInstall: vendorCliInstallCommand("deepseek", "darwin"),
+      windowsInstall: vendorCliInstallCommand("deepseek", "windows"),
       windowsInstallPath: "dsh",
       // dsh has no CLI sign-in; its web UI signs in and saves credentials the ACP profile reads.
       signInArgs: "web",

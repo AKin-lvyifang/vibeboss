@@ -8,9 +8,22 @@ import {
   type ProviderInstanceId,
   ProviderSetupError,
   type ProviderSetupInput,
+  type ServerProviderUpdatedPayload,
+  resolveProviderInstanceEnabled,
 } from "@t3tools/contracts";
 import { resolveCommandPath } from "@t3tools/shared/shell";
-import type { VendorCliInstallDriver } from "@t3tools/shared/vendorCliInstall";
+import {
+  isAcpCliPreset,
+  acpCliPresetIds,
+  acpCliPresetConfig,
+  matchAcpCliPreset,
+  type AcpCliPresetId,
+  type VendorCliInstallDriver,
+} from "@t3tools/shared/vendorCliInstall";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
+import { presetHostEnvironment } from "./Drivers/VibeBossAcpRegistryDriver.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -32,6 +45,8 @@ import {
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
 
+const ACP = ProviderDriverKind.make("acpRegistry");
+const decodeAcpSettings = Schema.decodeSync(AcpRegistrySettings);
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
 const CODEX = ProviderDriverKind.make("codex");
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
@@ -45,6 +60,7 @@ const isTerminal = (state: ProviderInstallState) =>
 export class ProviderInstallation extends Context.Service<
   ProviderInstallation,
   {
+    readonly detectAcpPresets: Effect.Effect<ServerProviderUpdatedPayload>;
     readonly start: (
       input: ProviderSetupInput,
     ) => Effect.Effect<ProviderInstallState, ProviderSetupError>;
@@ -53,6 +69,7 @@ export class ProviderInstallation extends Context.Service<
     ) => Effect.Effect<ProviderInstallState, ProviderSetupError>;
     readonly subscribe: (
       input: ProviderSetupInput,
+      includeLogs?: boolean,
     ) => Stream.Stream<ProviderInstallState, ProviderSetupError>;
     readonly remove: (
       input: ProviderSetupInput,
@@ -88,6 +105,20 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const scope = yield* Effect.scope;
+  const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+  const platform = yield* HostProcess.Platform;
+  const home = yield* HostProcess.HomeDirectory;
+  const detectAcpPresets = Effect.fn("ProviderInstallation.detectAcpPresets")(function* () {
+    const env = yield* presetHostEnvironment();
+    const acpPresets = yield* Effect.forEach(acpCliPresetIds, (id) =>
+      catalog.inspect(decodeAcpSettings(acpCliPresetConfig(id, platform)), env).pipe(
+        Effect.map((inspection) => inspection.status === "ready"),
+        Effect.orElseSucceed(() => false),
+        Effect.map((installed) => ({ id, installed })),
+      ),
+    );
+    return { providers: [], acpPresets };
+  });
 
   const readEntries = Effect.fn("ProviderInstallation.readEntries")(function* (
     instanceId: ProviderInstanceId,
@@ -123,8 +154,12 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       installation.remove(protectedPaths).pipe(Effect.andThen(installation.state)),
   });
 
-  const vendorRoute = (driver: VendorCliInstallDriver, env: NodeJS.ProcessEnv): InstallRoute => ({
-    start: vendorInstallation.start({ driver, env }),
+  const vendorRoute = (
+    driver: VendorCliInstallDriver,
+    env: NodeJS.ProcessEnv,
+    resolveVersionCommand?: VendorCliInstallation.VendorCliInstallInput["resolveVersionCommand"],
+  ): InstallRoute => ({
+    start: vendorInstallation.start({ driver, env, resolveVersionCommand }),
     cancel: (operationId) => vendorInstallation.cancel(driver, operationId),
     changes: vendorInstallation.changes(driver),
     checkForUpdate: Effect.void,
@@ -201,6 +236,28 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   ) {
     const instance = yield* instances.getInstance(instanceId);
     const driver = instance?.driverKind;
+    if (driver === ACP && instance?.enabled) {
+      const entry = (yield* readEntries(instanceId, operation))[instanceId];
+      const preset =
+        entry?.driver === ACP && resolveProviderInstanceEnabled(entry)
+          ? matchAcpCliPreset(entry.config, platform)
+          : undefined;
+      if (preset) {
+        // The script receives no instance secrets or user-supplied commands. Resolve --version
+        // through the local ACP launcher, including Windows npm shims, just like a real session.
+        const env = yield* presetHostEnvironment();
+        const config = decodeAcpSettings({
+          ...acpCliPresetConfig(preset, platform),
+          commandArgs: ["--version"],
+        });
+        const resolveVersionCommand = catalog.resolve(config, home, env).pipe(
+          Effect.scoped,
+          Effect.map(({ spawn }) => spawn),
+          Effect.orElseSucceed(() => undefined),
+        );
+        return { driver, route: vendorRoute(preset, env, resolveVersionCommand) };
+      }
+    }
     if (driver !== ANTIGRAVITY && driver !== CODEX && driver !== CLAUDE) {
       return yield* new ProviderSetupError({
         instanceId,
@@ -280,10 +337,22 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   });
 
   const refreshDriverInstances = Effect.fn("ProviderInstallation.refreshDriverInstances")(
-    function* (driver: ProviderDriverKind) {
+    function* (driver: ProviderDriverKind, preset?: AcpCliPresetId) {
       const all = yield* instances.listInstances;
+      const entries = preset
+        ? yield* settings.getSettings.pipe(
+            Effect.map(deriveProviderInstanceConfigMap),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
       yield* Effect.forEach(
-        all.filter((instance) => instance.driverKind === driver),
+        all.filter(
+          (instance) =>
+            instance.driverKind === driver &&
+            (!preset ||
+              (instance.enabled &&
+                matchAcpCliPreset(entries?.[instance.instanceId]?.config, platform) === preset)),
+        ),
         (instance) => providers.refreshInstance(instance.instanceId),
         { discard: true },
       );
@@ -314,10 +383,16 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   for (const [vendorDriver, driver] of [
     ["claudeAgent", CLAUDE],
     ["codex", CODEX],
+    ...acpCliPresetIds.map((id) => [id, ACP] as const),
   ] as const) {
     yield* vendorInstallation.changes(vendorDriver).pipe(
       succeededOnce,
-      Stream.runForEach(() => refreshDriverInstances(driver).pipe(Effect.ignore({ log: true }))),
+      Stream.runForEach(() =>
+        refreshDriverInstances(
+          driver,
+          isAcpCliPreset(vendorDriver) ? vendorDriver : undefined,
+        ).pipe(Effect.ignore({ log: true })),
+      ),
       Effect.forkIn(scope),
     );
   }
@@ -336,7 +411,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
 
   // Watching an installation is when its owner can act on an update, so the
   // lookup runs then, in the background, unless update checks are off.
-  const subscribe = (input: ProviderSetupInput) =>
+  const subscribe = (input: ProviderSetupInput, includeLogs = false) =>
     Stream.unwrap(
       requireRoute(input.instanceId, "observe-install").pipe(
         Effect.tap(({ route }) =>
@@ -349,7 +424,11 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
             Effect.ignore,
           ),
         ),
-        Effect.map(({ route }) => route.changes),
+        Effect.map(({ route }) =>
+          includeLogs
+            ? route.changes
+            : route.changes.pipe(Stream.map(({ logTail: _privateLog, ...state }) => state)),
+        ),
       ),
     );
 
@@ -387,7 +466,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     return state;
   });
 
-  return { start, cancel, subscribe, remove };
+  return { start, cancel, subscribe, remove, detectAcpPresets: detectAcpPresets() };
 });
 
 export const layer = Layer.effect(ProviderInstallation, make());

@@ -1372,6 +1372,13 @@ const SETTINGS_SEARCH_ITEMS = [
       ),
     ],
   },
+  // VibeBoss: the setup guide's entry on the Providers page.
+  {
+    id: "setup-guide",
+    title: msg("Setup guide"),
+    to: "/settings/providers",
+    searchTerms: [msg("welcome onboarding first run install sign in agents get started")],
+  },
   {
     id: "usage-providers",
     title: msg("Usage providers"),

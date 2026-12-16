@@ -1,12 +1,13 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
-import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
+import { CompassIcon, MessageSquareDashedIcon, PlusIcon } from "lucide-react";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { Button } from "./ui/button";
+import { openSetupGuide } from "./vibeboss/VibeBossSetupGuideStore";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
@@ -53,6 +54,16 @@ export function NoProjectsHero() {
                     <T>Start without a project</T>
                   </Button>
                 )}
+              </div>
+              <div className="mt-3 flex justify-center">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => openSetupGuide({ environmentId: primaryEnvironmentId })}
+                >
+                  <CompassIcon className="size-4" />
+                  <T>Open setup guide</T>
+                </Button>
               </div>
             </EmptyHeader>
           </div>

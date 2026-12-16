@@ -7,7 +7,6 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  ANTIGRAVITY_AUTH_METHODS,
   type AntigravityAuthMethod,
   type EnvironmentId,
   type ProviderInstanceId,
@@ -42,16 +41,6 @@ interface ProviderSetupSectionProps {
   readonly displayName: string;
   // Antigravity can also download a runtime T3 Code manages, next to a CLI on PATH.
   readonly managedRuntime?: boolean;
-}
-
-export function readAntigravityAuthMethod(config: unknown): AntigravityAuthMethod {
-  const value =
-    config !== null && typeof config === "object" && "authMethod" in config
-      ? config.authMethod
-      : undefined;
-  return (
-    ANTIGRAVITY_AUTH_METHODS.find((method) => method.value === value)?.value ?? "oauth-personal"
-  );
 }
 
 /** Install and sign-in for a provider that reports it can install itself, as Antigravity does. */

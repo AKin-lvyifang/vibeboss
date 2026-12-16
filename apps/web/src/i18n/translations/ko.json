@@ -42,7 +42,7 @@
     ["organization"],
     "의 정책상 프로젝트의 워크트리 레이아웃 명령을 사용할 수 없습니다."
   ],
-  "b13dfb8a465528df": [
+  "635aaa88695b599b": [
     "에이전트가 ",
     ["providers"],
     " 사용 중에 컨텍스트를 준비합니다. ",
@@ -1221,6 +1221,42 @@
       "plural",
       {
         "other": ["메시지 ", ["count"], "개 보내기 시도함"]
+      }
+    ]
+  ],
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 피드백 ", ["count"], "건을 작성함"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 피드백 ", ["count"], "건 작성 시도"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 도구 ", ["count"], "회 검색함"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 도구 검색 ", ["count"], "회 시도"]
       }
     ]
   ],
@@ -4996,6 +5032,34 @@
         "inProgress": "메시지 보내기 중",
         "other": "메시지 보내기 중",
         "stopped": "메시지 보내기 중지됨"
+      }
+    ]
+  ],
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss 피드백 작성 완료",
+        "declined": "VibeBoss 피드백 작성 거부됨",
+        "failed": "VibeBoss 피드백 작성 실패",
+        "inProgress": "VibeBoss 피드백 작성 중",
+        "other": "VibeBoss 피드백 작성 중",
+        "stopped": "VibeBoss 피드백 작성 중지됨"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss 도구 검색 완료",
+        "declined": "VibeBoss 도구 검색 거부됨",
+        "failed": "VibeBoss 도구 검색 실패",
+        "inProgress": "VibeBoss 도구 검색 중",
+        "other": "VibeBoss 도구 검색 중",
+        "stopped": "VibeBoss 도구 검색 중지됨"
       }
     ]
   ],
@@ -16688,7 +16752,6 @@
   "e466d65f3252de93": [["provider"], "을(를) 업데이트할 수 없습니다"],
   "f3d22b20bb1626fd": "제공자 업데이트 명령을 시작할 수 없습니다.",
   "bf8dc75bfb03ff52": "제공자 인스턴스를 업데이트할 수 없습니다",
-  "16cd2351d95d9dbc": "이 설정은 이 환경에서 실행 중인 VibeBoss 버전에 더 이상 없습니다.",
   "169deb753849aaea": [["provider"], " 제공자 인스턴스를 제거할까요?"],
   "c7cbf68c5346e288": "제공자 인스턴스를 삭제할 수 없습니다",
   "e2b388715f77b641": "제공자는 삭제되었지만 관리 파일이 남아 있습니다",
@@ -19331,6 +19394,7 @@
   "12036a935185b94f": "이 설정을 저장하려면 환경을 연결하세요.",
   "a13bf104e9658b64": "이 재정의를 재설정하려면 선택한 체크아웃을 연결하거나 해당 환경을 업데이트하세요.",
   "ccbf9b85953438d9": "이 재정의를 재설정하려면 환경을 연결하세요.",
+  "d4d4c40e249a6254": "이 설정은 이 환경에서 실행 중인 VibeBoss 버전에 더 이상 없습니다.",
   "bb07d11abf370eed": "백그라운드 정책 세부 정보",
   "0a8e9faa011e7f80": [["title"], " 기본값으로 재설정"],
   "c0b6755ebd063022": "재정의 기본값으로 재설정",
@@ -20247,41 +20311,9 @@
   "82f94ffdb2c10992": "초기화 크레딧을 사용할까요?",
   "2ddc8e12899a5f25": "크레딧 사용",
   "41f3328940bf1211": ["계정 ", ["initials"]],
-  "21fbd82ecb2862c7": "요금제",
-  "542b6cc324265cb6": "경유",
   "b542cf2e60ab1a0a": "남음",
-  "d842db45f35ec58e": "초기화",
-  "e686e0ac1986b577": "균등 속도",
-  "9915572f1f5d2fac": ["지금까지 ", ["timeLeft"], "% 남음"],
-  "1c882890d60a10ff": "복원",
-  "978ddc74c8ebe025": ["풀의 +", ["percent"], "%"],
-  "1d276746d73a51bd": "초기화 크레딧 사용 중…",
-  "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% 남음"],
-  "a8a79aa2f38c0d46": "구간",
   "6bbf019322d4310a": "$0 한도",
   "809a44f7d19a7a67": "사용량 관리",
-  "a00e74aaa421c524": "남음",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    " 후"
-  ],
-  "8bd6f07136317c8f": "선택한 환경에 구독 한도를 보고하는 제공자가 없습니다.",
   "d57eef71f53204b9": "비용",
   "794c799ae95f95cd": "가격 없음",
   "f22f04439026c7a9": "토큰",
@@ -20314,7 +20346,6 @@
   "956bbf714c7aa12a": "사용량 새로 고침",
   "d2da9b34a4ad54f6": "한도를 보려면 환경을 연결하세요.",
   "7c77c69eb7aa0d05": "사용량을 보려면 환경을 연결하세요.",
-  "748868c96e771b99": "한도를 보려면 환경을 선택하세요.",
   "9f69134e21a5865e": "사용량을 보려면 환경을 선택하세요.",
   "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "fb8d1b27c581abb5": [
@@ -21350,7 +21381,6 @@
   "c3a48b9bbe9004ae": "사용한 비율 표시",
   "3c6389b97a0c96f7": "남은 할당량을 줄이는 대신 사용량에 따라 제한 막대를 0%에서 100%까지 채웁니다.",
   "c63e9a5eafa16acb": "사용량 한도 막대 방향 사용 남음 할당량 백분율",
-  "8df7cab528d61531": "사용",
   "e0baa87d79ec7ed5": [["label"], ": ", ["used"], "% 사용, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], ": ", ["used"], "% 사용"],
   "cdf3d054142d3cdc": [
@@ -21364,11 +21394,9 @@
   ],
   "10751469b037b920": [["label"], ": ", ["used"], "% 사용, 기간 ", ["timeLeft"], "% 남음"],
   "1ce8ed8a85af072d": [["used"], "% 사용 · 기간 ", ["timeLeft"], "% 남음"],
-  "aaece382549a115a": [["name"], ": ", ["used"], "% 사용"],
   "ca834f7ebabb9f37": [["label"], ": 계정 ", ["accounts"], "개에서 ", ["used"], "% 사용"],
   "39b83a62239554fc": "사용량 한도 막대 방향을 기본값으로 재설정",
   "1d28859f957f9a4b": "사용",
-  "4817dcff4ca87b3a": ["지금까지 ", ["elapsed"], "% 사용"],
   "291741e84bb0c0fd": "첨부 이미지 크기 조정",
   "0385e3e3daecde0e": "첨부된 이미지의 긴 변을 최대 2000px로 축소합니다. 끄면 최대 10 MB까지 원본 크기를 유지하지만, 긴 스레드에서는 일부 공급자가 큰 이미지를 거부할 수 있습니다. 이 기기에 저장됩니다.",
   "1665f300c7036112": "첨부 이미지 크기 조정을 기본값으로 재설정",
@@ -21517,70 +21545,6 @@
   "f98a3eced4876b0c": "취미와 생활",
   "99787fcc8906b220": "이모지",
   "9f218771174cc38d": "모노그램",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 피드백 ", ["count"], "건을 작성함"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 피드백 ", ["count"], "건 작성 시도"]
-      }
-    ]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "T3 피드백 작성 완료",
-        "declined": "T3 피드백 작성 거부됨",
-        "failed": "T3 피드백 작성 실패",
-        "inProgress": "T3 피드백 작성 중",
-        "other": "T3 피드백 작성 중",
-        "stopped": "T3 피드백 작성 중지됨"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 도구 ", ["count"], "회 검색함"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 도구 검색 ", ["count"], "회 시도"]
-      }
-    ]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "T3 도구 검색 완료",
-        "declined": "T3 도구 검색 거부됨",
-        "failed": "T3 도구 검색 실패",
-        "inProgress": "T3 도구 검색 중",
-        "other": "T3 도구 검색 중",
-        "stopped": "T3 도구 검색 중지됨"
-      }
-    ]
-  ],
   "b4ed5e8267765416": [
     [
       "count",
@@ -21640,8 +21604,21 @@
   "a0a40e4f3b7652dd": [["label"], " 항목"],
   "6bfbb7478e35f0f6": "사전",
   "08af79b31299d04c": [
-    { "t": "span", "i": 2, "c": [{ "i": 3, "v": "v" }, "을(를) 통한 "] },
-    { "i": 1, "v": "v" }
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "을(를) 통한 "
+      ]
+    },
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "bdb7c4a9d5519580": [["organization"], "에서 VibeBoss 업데이트를 관리합니다."],
   "1803f8669316db86": [
@@ -24028,6 +24005,23 @@
   "312f410abd0341c3": "대화에서:",
   "02691f5fe14ee0e7": ["Next thread waiting on you, ", ["count"], " waiting"],
   "90f8899e6c1c42cc": "Next waiting",
+  "5403e4fce1b3c0e5": "Can’t reach VibeBoss on this computer",
+  "7dcdf0be2a3bd3df": "The VibeBoss service on this computer isn’t answering. It may still be starting, or it may have failed to start.",
+  "a2e4dfe0b084148d": [
+    "Still stuck? Send the logs in",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "to whoever helps you."
+  ],
+  "ea351f852e61905e": "Connecting to the VibeBoss service on this computer…",
   "90201f2048a59e2a": [["agent"], " is off"],
   "9aa983c6fcb375ac": ["Updated to ", ["version"]],
   "025b6c29fa4cb716": [
@@ -24144,5 +24138,92 @@
   "650f5b574f97aaab": ["Demo versions, ", ["count"], " total"],
   "876929d8db32b77b": "Versions",
   "11199500095f74fe": "Close the version library",
-  "a22e05a5ffdc5659": "Open the version library"
+  "a22e05a5ffdc5659": "Open the version library",
+  "8814a1aa62db432c": "Open setup guide",
+  "52975a2cb2949d1c": "Setup guide",
+  "a7db3b8ba07ff15b": "welcome onboarding first run install sign in agents get started",
+  "f3253f49c6af5925": "Install on this computer",
+  "3c28fc8fd84c9549": "Sign in or add an API key",
+  "23f83747b27b66c5": [
+    "Remove the downloaded ",
+    ["name"],
+    " runtime from ",
+    ["environment"],
+    "? Sign-in and thread history are kept."
+  ],
+  "8c48f5e86fe1c859": [["name"], " ", ["version"], " is installed."],
+  "f20b4d89b9e39185": [["name"], " is installed."],
+  "f2ce857e18274011": "This connection cannot install agents. Ask the computer's owner, or install it there.",
+  "1c2f22e4471e3cbd": "Automatic installation unavailable. Set a binary path or use another environment.",
+  "9f96d44711aa7a1b": ["Downloading ", ["name"], "…"],
+  "7c7943c4c625d19c": ["Extracting ", ["name"], "…"],
+  "f7a114ee27c1d80c": ["Checking ", ["name"], "…"],
+  "b0bf82b5e9c4b828": "The installation did not finish.",
+  "e28bdf9fa7f1b1b4": ["VibeBoss downloads and installs ", ["name"], " for you."],
+  "548be97a3c646ec1": "VibeBoss installs it for you, about 50 MB. The sign-in code shows up next.",
+  "5b6fb237a7bd4528": "Install it first, then sign in here.",
+  "465c1e4f7417c486": ["Start chatting: ", ["agent"]],
+  "b8359033607f929c": "Install",
+  "5f3e673cfda53e98": "Sign in",
+  "60f9202b042866ad": "Details",
+  "84e2f41097791694": "Installed on this computer",
+  "69fd348112068a44": "Choose an agent you have an account for",
+  "4c653f5ec276ea2d": "Install",
+  "c8c19487c6d826af": "Sign in",
+  "6ed4e713091795d7": "Start chatting",
+  "a63e7423fbd0df12": ["Checking ", ["agent"], "…"],
+  "9621d5df193bb8c0": "Looking for what changed in Settings.",
+  "a433457373def91b": [["agent"], " is available"],
+  "a2e4dd7c3edac7fd": [["agent"], " is ready"],
+  "51226121eeedf2da": "You can start a conversation now.",
+  "14484546861ff149": [["agent"], " is installed"],
+  "630a2a38af36e797": "Sign in or add an API key, then you can start chatting.",
+  "20247082e14cc1fa": [["agent"], " isn't installed yet"],
+  "0b4560f17dc5be54": "Open Settings and install it there.",
+  "39ef644f1b3c93cd": [["agent"], " is turned off"],
+  "02f965a1cde86ef9": "Turn it on in Settings.",
+  "f08d96c594e781be": [["agent"], " needs a look"],
+  "d6463090697048e7": "Add another agent",
+  "c3440441b0e21a67": "Skip this agent",
+  "84fd406d7a9049a4": "Available",
+  "3db84e4b31c6c2bb": "Ready",
+  "2da10feda785e931": "Not signed in",
+  "1c02facb4f754b14": "Turned off",
+  "b97fd58686a4efc7": "Start chatting",
+  "3dbeddf1b1b1dcfc": "This connection cannot manage agents.",
+  "0be7f1ad388358d6": [
+    "On ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d68fd2711ed3d5d1": "Checking the agents on this computer…",
+  "6ec2c56c1b725716": "No agents on this computer yet. Pick one to install.",
+  "7f8b86725f590593": "Connect one agent and you can start chatting.",
+  "b01548b6df32b8b5": "Maybe later",
+  "7d39be4e752ee73d": "Install or sign in here, then go back to the setup guide.",
+  "ddce427b676186ac": "New here? The setup guide checks which agents are ready.",
+  "fb9f0012cc773418": "Back to setup guide",
+  "6e8ad3eebb64714d": "Verifying the API key…",
+  "e6a3fa92798d438f": "API key verified",
+  "35d59c349915bc11": "API key saved. Could not verify it right now; check again later.",
+  "7c8e494b03e07faf": "DeepSeek rejected this API key. Check it and save again.",
+  "a26d250ec9f8418a": "Installation cancelled.",
+  "adb57f2a5777db68": "The download timed out. Check the network or proxy, then try again.",
+  "da5c5a35f24280d3": "This computer needs Node.js (with npm) first. Install Node.js, then try again.",
+  "eec568f2bfac531d": "The installer was not allowed to write its files. Check the folder permissions, then try again.",
+  "ab670836704db2c2": "The installation did not finish. Try again, or open the log below.",
+  "991eb23445d12056": "Show installer log",
+  "0b79f0975caa1826": ["Could not add ", ["agent"], ". Try again, or set it up in Settings."],
+  "9dfb88408ab239d2": ["Add: ", ["agent"]],
+  "3f4ef6fe8fc49a22": "Add",
+  "e7f209295450989a": ["Install: ", ["agent"]],
+  "a73bb5df0347f632": ["Preparing ", ["agent"], "…"],
+  "189eb37a7ab71af8": "Adding it to VibeBoss before installing.",
+  "54ca3e5a8cdc03ac": [["agent"], " is on this computer"],
+  "7e283803dacfdc2f": "Add it to VibeBoss, then sign in.",
+  "902c91572bd9dfa8": "VibeBoss installs it on this computer for you.",
+  "b4a6857165fdd2d2": "On this computer, not added yet",
+  "39e696dc33641184": "Open in Settings"
 }

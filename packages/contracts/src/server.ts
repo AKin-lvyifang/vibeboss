@@ -1505,6 +1505,14 @@ export type ServerLifecycleStreamEvent = typeof ServerLifecycleStreamEvent.Type;
 
 export const ServerProviderUpdatedPayload = Schema.Struct({
   providers: ServerProviders,
+  acpPresets: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.Literals(["trae", "workbuddy", "deepseek"]),
+        installed: Schema.Boolean,
+      }),
+    ),
+  ),
 });
 export type ServerProviderUpdatedPayload = typeof ServerProviderUpdatedPayload.Type;
 

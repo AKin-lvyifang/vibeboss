@@ -2453,6 +2453,7 @@ export function createServerEnvironmentAtoms<R, E>(
             input.fresh ?? false,
             input.refreshModels ?? false,
             input.modelCatalogOnly ?? false,
+            input.acpPresetsOnly ?? false,
             input.limitsOnly ?? false,
           ]),
       },

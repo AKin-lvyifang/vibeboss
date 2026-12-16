@@ -55,7 +55,7 @@
     ["organization"],
     " n’autorise pas les commandes de disposition des worktrees des projets."
   ],
-  "b13dfb8a465528df": [
+  "635aaa88695b599b": [
     "Prépare le contexte pendant que l’agent travaille avec ",
     ["providers"],
     ". Pour ",
@@ -1357,6 +1357,46 @@
       {
         "one": ["Tentative d’envoi de ", ["count"], " message"],
         "other": ["Tentative d’envoi de ", ["count"], " messages"]
+      }
+    ]
+  ],
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rapport de retour VibeBoss rédigé"],
+        "other": [["count"], " rapports de retour VibeBoss rédigés"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de rédaction de ", ["count"], " rapport de retour VibeBoss"],
+        "other": ["Tentative de rédaction de ", ["count"], " rapports de retour VibeBoss"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Outils VibeBoss recherchés ", ["count"], " fois"],
+        "other": ["Outils VibeBoss recherchés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de recherche d’outils VibeBoss ", ["count"], " fois"],
+        "other": ["Tentative de recherche d’outils VibeBoss ", ["count"], " fois"]
       }
     ]
   ],
@@ -5429,6 +5469,34 @@
         "inProgress": "Envoi d’un message",
         "other": "Envoi d’un message",
         "stopped": "Arrêt de l’envoi d’un message"
+      }
+    ]
+  ],
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Retour VibeBoss rédigé",
+        "declined": "Refus de rédiger un retour VibeBoss",
+        "failed": "Impossible de rédiger un retour VibeBoss",
+        "inProgress": "Rédaction d’un retour VibeBoss",
+        "other": "Rédaction d’un retour VibeBoss",
+        "stopped": "Arrêt de la rédaction d’un retour VibeBoss"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Outils VibeBoss recherchés",
+        "declined": "Refus de rechercher des outils VibeBoss",
+        "failed": "Impossible de rechercher des outils VibeBoss",
+        "inProgress": "Recherche d’outils VibeBoss",
+        "other": "Recherche d’outils VibeBoss",
+        "stopped": "Arrêt de la recherche d’outils VibeBoss"
       }
     ]
   ],
@@ -17725,7 +17793,6 @@
   "e466d65f3252de93": ["Impossible de mettre à jour ", ["provider"]],
   "f3d22b20bb1626fd": "La commande de mise à jour du fournisseur n’a pas pu démarrer.",
   "bf8dc75bfb03ff52": "Impossible de mettre à jour l’instance du fournisseur",
-  "16cd2351d95d9dbc": "Ce paramètre n'existe plus dans la version de VibeBoss de cet environnement.",
   "169deb753849aaea": ["Supprimer l’instance du fournisseur ", ["provider"], " ?"],
   "c7cbf68c5346e288": "Impossible de supprimer l’instance du fournisseur",
   "e2b388715f77b641": "Fournisseur supprimé, mais des fichiers gérés restent",
@@ -20470,6 +20537,7 @@
   "12036a935185b94f": "Connectez un environnement pour enregistrer ce paramètre.",
   "a13bf104e9658b64": "Connectez les checkouts sélectionnés, ou mettez à jour leurs environnements, pour réinitialiser ce remplacement.",
   "ccbf9b85953438d9": "Connectez les environnements pour réinitialiser ces remplacements.",
+  "d4d4c40e249a6254": "Ce paramètre n'existe plus dans la version de VibeBoss de cet environnement.",
   "bb07d11abf370eed": "Détails de la règle d’arrière-plan",
   "0a8e9faa011e7f80": ["Réinitialiser ", ["title"], " à la valeur par défaut"],
   "c0b6755ebd063022": "Réinitialiser le remplacement à la valeur par défaut",
@@ -21443,41 +21511,9 @@
   "82f94ffdb2c10992": "Utiliser un crédit de réinitialisation ?",
   "2ddc8e12899a5f25": "Utiliser le crédit",
   "41f3328940bf1211": ["Compte ", ["initials"]],
-  "21fbd82ecb2862c7": "Forfait",
-  "542b6cc324265cb6": "Via",
   "b542cf2e60ab1a0a": "Restant",
-  "d842db45f35ec58e": "Réinitialisation",
-  "e686e0ac1986b577": "Rythme régulier",
-  "9915572f1f5d2fac": [["timeLeft"], " % restant à ce stade"],
-  "1c882890d60a10ff": "Restaure",
-  "978ddc74c8ebe025": ["+", ["percent"], " % du quota"],
-  "1d276746d73a51bd": "Utilisation du crédit de réinitialisation…",
-  "06ec0d8964fa64d8": [["name"], " : ", ["remaining"], " % restant"],
-  "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Plafond de 0 $",
   "809a44f7d19a7a67": "Gérer l’utilisation",
-  "a00e74aaa421c524": "restant",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "dans ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
   "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",
   "f22f04439026c7a9": "Tokens",
@@ -21519,7 +21555,6 @@
   "956bbf714c7aa12a": "Actualiser l’utilisation",
   "d2da9b34a4ad54f6": "Connectez un environnement pour voir les limites.",
   "7c77c69eb7aa0d05": "Connectez un environnement pour voir l’utilisation.",
-  "748868c96e771b99": "Sélectionnez un environnement pour voir les limites.",
   "9f69134e21a5865e": "Sélectionnez un environnement pour voir l’utilisation.",
   "451292eabe8e5d5a": [["environment"], " : ", ["error"]],
   "fb8d1b27c581abb5": [
@@ -22626,7 +22661,6 @@
   "c3a48b9bbe9004ae": "Afficher la consommation",
   "3c6389b97a0c96f7": "Remplir les barres de limites de 0 % à 100 % utilisés au lieu de vider le quota restant.",
   "c63e9a5eafa16acb": "utilisation limites barres sens utilisé restant quota pourcentage",
-  "8df7cab528d61531": "utilisés",
   "e0baa87d79ec7ed5": [["label"], " : ", ["used"], " % utilisé, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], " : ", ["used"], " % utilisé"],
   "cdf3d054142d3cdc": [
@@ -22647,11 +22681,9 @@
     " % de la fenêtre restant"
   ],
   "1ce8ed8a85af072d": [["used"], " % utilisé · ", ["timeLeft"], " % de la fenêtre restant"],
-  "aaece382549a115a": [["name"], " : ", ["used"], " % utilisé"],
   "ca834f7ebabb9f37": [["label"], " : ", ["used"], " % utilisé sur ", ["accounts"], " comptes"],
   "39b83a62239554fc": "Réinitialiser le sens des barres de limite d’utilisation à la valeur par défaut",
   "1d28859f957f9a4b": "Utilisé",
-  "4817dcff4ca87b3a": [["elapsed"], " % utilisé à ce stade"],
   "291741e84bb0c0fd": "Redimensionner les images jointes",
   "0385e3e3daecde0e": "Redimensionne les images jointes à 2000px maximum sur le côté le plus long. Désactivez pour conserver les dimensions d’origine jusqu’à 10 Mo ; certains fournisseurs refusent les images trop grandes dans les longs fils. Enregistré sur cet appareil.",
   "1665f300c7036112": "Réinitialiser le redimensionnement des images jointes par défaut",
@@ -22802,74 +22834,6 @@
   "f98a3eced4876b0c": "Loisirs et vie",
   "99787fcc8906b220": "Emoji",
   "9f218771174cc38d": "Monogramme",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " rapport de retour VibeBoss rédigé"],
-        "other": [["count"], " rapports de retour VibeBoss rédigés"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentative de rédaction de ", ["count"], " rapport de retour T3"],
-        "other": ["Tentative de rédaction de ", ["count"], " rapports de retour T3"]
-      }
-    ]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Retour VibeBoss rédigé",
-        "declined": "Refus de rédiger un retour T3",
-        "failed": "Impossible de rédiger un retour T3",
-        "inProgress": "Rédaction d’un retour T3",
-        "other": "Rédaction d’un retour T3",
-        "stopped": "Arrêt de la rédaction d’un retour T3"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Outils VibeBoss recherchés ", ["count"], " fois"],
-        "other": ["Outils VibeBoss recherchés ", ["count"], " fois"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentative de recherche d’outils T3 ", ["count"], " fois"],
-        "other": ["Tentative de recherche d’outils T3 ", ["count"], " fois"]
-      }
-    ]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Outils VibeBoss recherchés",
-        "declined": "Refus de rechercher des outils T3",
-        "failed": "Impossible de rechercher des outils T3",
-        "inProgress": "Recherche d’outils T3",
-        "other": "Recherche d’outils T3",
-        "stopped": "Arrêt de la recherche d’outils T3"
-      }
-    ]
-  ],
   "b4ed5e8267765416": [
     [
       "count",
@@ -22935,8 +22899,21 @@
   "a0a40e4f3b7652dd": ["Entrées du ", ["label"]],
   "6bfbb7478e35f0f6": "dictionnaire",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "bdb7c4a9d5519580": [["organization"], " gère les mises à jour de VibeBoss."],
   "1803f8669316db86": [
@@ -25358,6 +25335,23 @@
   "312f410abd0341c3": "Depuis la conversation :",
   "02691f5fe14ee0e7": ["Next thread waiting on you, ", ["count"], " waiting"],
   "90f8899e6c1c42cc": "Next waiting",
+  "5403e4fce1b3c0e5": "Can’t reach VibeBoss on this computer",
+  "7dcdf0be2a3bd3df": "The VibeBoss service on this computer isn’t answering. It may still be starting, or it may have failed to start.",
+  "a2e4dfe0b084148d": [
+    "Still stuck? Send the logs in",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "to whoever helps you."
+  ],
+  "ea351f852e61905e": "Connecting to the VibeBoss service on this computer…",
   "90201f2048a59e2a": [["agent"], " is off"],
   "9aa983c6fcb375ac": ["Updated to ", ["version"]],
   "025b6c29fa4cb716": [
@@ -25474,5 +25468,92 @@
   "650f5b574f97aaab": ["Demo versions, ", ["count"], " total"],
   "876929d8db32b77b": "Versions",
   "11199500095f74fe": "Close the version library",
-  "a22e05a5ffdc5659": "Open the version library"
+  "a22e05a5ffdc5659": "Open the version library",
+  "8814a1aa62db432c": "Open setup guide",
+  "52975a2cb2949d1c": "Setup guide",
+  "a7db3b8ba07ff15b": "welcome onboarding first run install sign in agents get started",
+  "f3253f49c6af5925": "Install on this computer",
+  "3c28fc8fd84c9549": "Sign in or add an API key",
+  "23f83747b27b66c5": [
+    "Remove the downloaded ",
+    ["name"],
+    " runtime from ",
+    ["environment"],
+    "? Sign-in and thread history are kept."
+  ],
+  "8c48f5e86fe1c859": [["name"], " ", ["version"], " is installed."],
+  "f20b4d89b9e39185": [["name"], " is installed."],
+  "f2ce857e18274011": "This connection cannot install agents. Ask the computer's owner, or install it there.",
+  "1c2f22e4471e3cbd": "Automatic installation unavailable. Set a binary path or use another environment.",
+  "9f96d44711aa7a1b": ["Downloading ", ["name"], "…"],
+  "7c7943c4c625d19c": ["Extracting ", ["name"], "…"],
+  "f7a114ee27c1d80c": ["Checking ", ["name"], "…"],
+  "b0bf82b5e9c4b828": "The installation did not finish.",
+  "e28bdf9fa7f1b1b4": ["VibeBoss downloads and installs ", ["name"], " for you."],
+  "548be97a3c646ec1": "VibeBoss installs it for you, about 50 MB. The sign-in code shows up next.",
+  "5b6fb237a7bd4528": "Install it first, then sign in here.",
+  "465c1e4f7417c486": ["Start chatting: ", ["agent"]],
+  "b8359033607f929c": "Install",
+  "5f3e673cfda53e98": "Sign in",
+  "60f9202b042866ad": "Details",
+  "84e2f41097791694": "Installed on this computer",
+  "69fd348112068a44": "Choose an agent you have an account for",
+  "4c653f5ec276ea2d": "Install",
+  "c8c19487c6d826af": "Sign in",
+  "6ed4e713091795d7": "Start chatting",
+  "a63e7423fbd0df12": ["Checking ", ["agent"], "…"],
+  "9621d5df193bb8c0": "Looking for what changed in Settings.",
+  "a433457373def91b": [["agent"], " is available"],
+  "a2e4dd7c3edac7fd": [["agent"], " is ready"],
+  "51226121eeedf2da": "You can start a conversation now.",
+  "14484546861ff149": [["agent"], " is installed"],
+  "630a2a38af36e797": "Sign in or add an API key, then you can start chatting.",
+  "20247082e14cc1fa": [["agent"], " isn't installed yet"],
+  "0b4560f17dc5be54": "Open Settings and install it there.",
+  "39ef644f1b3c93cd": [["agent"], " is turned off"],
+  "02f965a1cde86ef9": "Turn it on in Settings.",
+  "f08d96c594e781be": [["agent"], " needs a look"],
+  "d6463090697048e7": "Add another agent",
+  "c3440441b0e21a67": "Skip this agent",
+  "84fd406d7a9049a4": "Available",
+  "3db84e4b31c6c2bb": "Ready",
+  "2da10feda785e931": "Not signed in",
+  "1c02facb4f754b14": "Turned off",
+  "b97fd58686a4efc7": "Start chatting",
+  "3dbeddf1b1b1dcfc": "This connection cannot manage agents.",
+  "0be7f1ad388358d6": [
+    "On ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d68fd2711ed3d5d1": "Checking the agents on this computer…",
+  "6ec2c56c1b725716": "No agents on this computer yet. Pick one to install.",
+  "7f8b86725f590593": "Connect one agent and you can start chatting.",
+  "b01548b6df32b8b5": "Maybe later",
+  "7d39be4e752ee73d": "Install or sign in here, then go back to the setup guide.",
+  "ddce427b676186ac": "New here? The setup guide checks which agents are ready.",
+  "fb9f0012cc773418": "Back to setup guide",
+  "6e8ad3eebb64714d": "Verifying the API key…",
+  "e6a3fa92798d438f": "API key verified",
+  "35d59c349915bc11": "API key saved. Could not verify it right now; check again later.",
+  "7c8e494b03e07faf": "DeepSeek rejected this API key. Check it and save again.",
+  "a26d250ec9f8418a": "Installation cancelled.",
+  "adb57f2a5777db68": "The download timed out. Check the network or proxy, then try again.",
+  "da5c5a35f24280d3": "This computer needs Node.js (with npm) first. Install Node.js, then try again.",
+  "eec568f2bfac531d": "The installer was not allowed to write its files. Check the folder permissions, then try again.",
+  "ab670836704db2c2": "The installation did not finish. Try again, or open the log below.",
+  "991eb23445d12056": "Show installer log",
+  "0b79f0975caa1826": ["Could not add ", ["agent"], ". Try again, or set it up in Settings."],
+  "9dfb88408ab239d2": ["Add: ", ["agent"]],
+  "3f4ef6fe8fc49a22": "Add",
+  "e7f209295450989a": ["Install: ", ["agent"]],
+  "a73bb5df0347f632": ["Preparing ", ["agent"], "…"],
+  "189eb37a7ab71af8": "Adding it to VibeBoss before installing.",
+  "54ca3e5a8cdc03ac": [["agent"], " is on this computer"],
+  "7e283803dacfdc2f": "Add it to VibeBoss, then sign in.",
+  "902c91572bd9dfa8": "VibeBoss installs it on this computer for you.",
+  "b4a6857165fdd2d2": "On this computer, not added yet",
+  "39e696dc33641184": "Open in Settings"
 }

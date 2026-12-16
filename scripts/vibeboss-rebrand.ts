@@ -23,7 +23,7 @@ const roots = [
   "apps/server/src",
   "apps/desktop/src",
   "apps/web/src/i18n/translations",
-  "apps/mobile/src/i18n/translations",
+  // Not apps/mobile catalogs: VibeBoss ships no mobile app, so they stay generated from upstream source.
   ...readdirSync("packages").map((name) => join("packages", name, "src")),
 ];
 // Packaging scripts write text users see (macOS permission prompts, app description). Only their
@@ -160,10 +160,7 @@ roots.forEach(walk);
 [...mobileCopyFiles, ...webCopyFiles].forEach((path) =>
   apply(path, (text) => text.replaceAll("T3 Code", "VibeBoss")),
 );
-// German compounds join the product name to nouns such as "Server" with hyphens.
-apply("apps/mobile/src/i18n/translations/de.json", (text) =>
-  text.replaceAll("T3-Code-", "VibeBoss-"),
-);
+// German compounds join the product name to nouns such as "Tools" with hyphens.
 apply("apps/web/src/i18n/translations/de.json", (text) =>
   text.replace(/\bT3-(?=Tools|Feedback)/g, "VibeBoss-"),
 );

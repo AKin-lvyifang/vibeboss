@@ -109,8 +109,67 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       const started = yield* service.start({ driver: "codex", env });
       const done = yield* finished("codex", started.operationId);
       assert.strictEqual(done.phase, "failed");
+      assert.isUndefined(done.logTail);
       // Every subscriber sees this message, so it names the CLI and the exit code only.
       assert.strictEqual(done.message, "The Codex installer failed (exit code 3).");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live.each([
+    { output: "curl: (28) Failed to connect", reason: "network_timeout" },
+    { output: "npm error code EACCES", reason: "permission_denied" },
+    { output: "npm: command not found", reason: "missing_node_or_npm" },
+    { output: "npm error 404 Not Found", reason: "other" },
+  ])("returns $reason with a bounded sanitized diagnostic tail", ({ output, reason }) =>
+    Effect.gen(function* () {
+      const { service, env, finished } = yield* makeHarness(
+        `printf '%2200s' x >&2\necho 'https://alice:hunter2@example.com/?token=hidden' >&2\necho "Authorization: Bearer abc123" >&2\necho "${output}" >&2\nexit 1\n`,
+      );
+      const started = yield* service.start({ driver: "trae", env });
+      const done = yield* finished("trae", started.operationId);
+      assert.strictEqual(done.phase, "failed");
+      assert.strictEqual(done.failureReason, reason);
+      assert.include(done.logTail, output);
+      assert.isAtMost(done.logTail!.length, 2000);
+      assert.notMatch(JSON.stringify(done), /hunter2|hidden|abc123/);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live.each([
+    "apiKey",
+    "token",
+    "API_KEY",
+    "X-Api-Key",
+    "accessToken",
+    "refresh_token",
+    "clientSecret",
+    "Authorization",
+  ])("redacts quoted JSON credentials in %s without losing the error", (key) =>
+    Effect.gen(function* () {
+      const output = JSON.stringify({
+        credentials: { [key]: 'qaOnlyUnknown12345"stillPrivate' },
+        message: "Failed to fetch package",
+      });
+      const { service, env, finished } = yield* makeHarness(
+        `printf '%s\\n' '${output}' >&2\nexit 1\n`,
+      );
+      const started = yield* service.start({ driver: "trae", env });
+      const done = yield* finished("trae", started.operationId);
+      assert.strictEqual(done.phase, "failed");
+      assert.notMatch(done.logTail!, /qaOnlyUnknown12345|stillPrivate/);
+      assert.include(done.logTail, "Failed to fetch package");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("fails before running npm when the host lacks Node or npm", () =>
+    Effect.gen(function* () {
+      const { service, env, finished, fs, home } = yield* makeHarness('touch "$HOME/ran"');
+      const started = yield* service.start({ driver: "deepseek", env });
+      assert.deepInclude(yield* finished("deepseek", started.operationId), {
+        phase: "failed",
+        failureReason: "missing_node_or_npm",
+      });
+      assert.isFalse(yield* fs.exists(home + "/ran"));
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

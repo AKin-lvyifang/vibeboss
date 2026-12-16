@@ -196,16 +196,6 @@
   "223c282df00c9763": "VibeBoss konnte nicht gestartet werden",
   "e00269f4ac805f54": "Dieses VibeBoss-Home ist nicht verfügbar",
   "66c339d831c44a4f": "Gib die Basis-URL eines laufenden VibeBoss-Entwicklungsservers auf diesem Gerät, im LAN oder im Tailnet ein.",
-  "388bd73e09436bd8": [
-    ["version"],
-    " wird heruntergeladen. VibeBoss startet neu, wenn der Download fertig ist."
-  ],
-  "eee26c9ced64fc67": [
-    ["version"],
-    " wird heruntergeladen (",
-    ["percent"],
-    " %). VibeBoss startet neu, wenn der Download fertig ist."
-  ],
   "da837126044eaf15": "Die verwaltete Richtlinie deiner Organisation hat den Start von VibeBoss verhindert. Sende die folgenden Details an deinen IT-Administrator.",
   "f53a019dd2864793": "VibeBoss konnte nicht starten",
   "56a550e8c0460f97": [

@@ -1,7 +1,5 @@
-import {
-  AcpRegistryDriver,
-  type AcpRegistryDriverEnv,
-} from "@t3tools/provider-acp-registry/server";
+import { VibeBossAcpRegistryDriver } from "./Drivers/VibeBossAcpRegistryDriver.ts";
+import type { AcpRegistryDriverEnv } from "@t3tools/provider-acp-registry/server";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
@@ -47,7 +45,7 @@ const ALL_BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> 
   KiroDriver,
   PiDriver,
   MuseDriver,
-  AcpRegistryDriver,
+  VibeBossAcpRegistryDriver,
 ];
 
 export const BUILT_IN_DRIVERS = ALL_BUILT_IN_DRIVERS.filter((driver) =>

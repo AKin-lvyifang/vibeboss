@@ -196,18 +196,6 @@
   "223c282df00c9763": "VibeBoss kunde inte starta",
   "e00269f4ac805f54": "Den här VibeBoss-hemkatalogen är inte tillgänglig",
   "66c339d831c44a4f": "Ange rotadressen till en aktiv VibeBoss-utvecklingsserver på den här enheten, i ditt lokala nätverk eller i ditt tailnet.",
-  "388bd73e09436bd8": [
-    "Laddar ner ",
-    ["version"],
-    ". VibeBoss startar om när nedladdningen är klar."
-  ],
-  "eee26c9ced64fc67": [
-    "Laddar ner ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). VibeBoss startar om när nedladdningen är klar."
-  ],
   "da837126044eaf15": "Din organisations hanterade policy hindrade VibeBoss från att starta. Skicka informationen nedan till din IT-administratör.",
   "f53a019dd2864793": "VibeBoss kunde inte starta",
   "56a550e8c0460f97": [

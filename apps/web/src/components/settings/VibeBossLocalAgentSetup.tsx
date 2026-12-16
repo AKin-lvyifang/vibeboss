@@ -8,6 +8,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -37,6 +38,7 @@ import {
 } from "./ProviderInstanceCard";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { SettingsRow } from "./settingsLayout";
+import { VibeBossProviderSteps } from "../vibeboss/VibeBossProviderSteps";
 
 const LocalAgentTerminal = lazy(() =>
   import("./VibeBossLocalAgentTerminal").then(({ VibeBossLocalAgentTerminal }) => ({
@@ -188,7 +190,7 @@ export function VibeBossLocalAgentSetup({
     );
   }
 
-  return (
+  const installRow = (
     <>
       <SettingsRow
         title={gt`Installation`}
@@ -237,7 +239,10 @@ export function VibeBossLocalAgentSetup({
           ) : null}
         </div>
       </SettingsRow>
-
+    </>
+  );
+  const signInRows = (
+    <>
       {onExecutableChange ? (
         <SettingsRow
           title={
@@ -269,6 +274,7 @@ export function VibeBossLocalAgentSetup({
 
       {setup.apiKey ? (
         <LocalAgentApiKey
+          provider={provider}
           environmentId={environmentId}
           instanceId={instanceId}
           variableName={setup.apiKey.environmentVariable}
@@ -383,9 +389,33 @@ export function VibeBossLocalAgentSetup({
       />
     </>
   );
+
+  // Servers that can install this preset get the shared two-step card; others keep the terminal.
+  if (provider?.setup?.canInstall === true) {
+    return (
+      <VibeBossProviderSteps
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={provider}
+        displayName={name}
+        enabled={enabled}
+        readOnly={false}
+        onEnable={onEnable}
+        signIn={signInRows}
+      />
+    );
+  }
+  return (
+    <>
+      {installRow}
+      {signInRows}
+    </>
+  );
 }
 
 function LocalAgentApiKey({
+  provider,
   environmentId,
   instanceId,
   variableName,
@@ -395,6 +425,7 @@ function LocalAgentApiKey({
   readonly instanceId: ProviderInstanceId;
   readonly variableName: string;
   readonly keysUrl: string;
+  readonly provider: ServerProvider | undefined;
 }) {
   const gt = useGT();
   const inputId = useId();
@@ -407,6 +438,8 @@ function LocalAgentApiKey({
   const sources = useSecretSources(environmentId);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
   const field = { name: variableName, label: gt`DeepSeek API key`, sensitive: true };
   const variable = instance?.environment?.find((candidate) => candidate.name === variableName);
   const saved = variable !== undefined;
@@ -421,7 +454,14 @@ function LocalAgentApiKey({
     const result = await persist({ operation: "upsert", instanceId, instance: next });
     setSaving(false);
     setFailed(result._tag !== "Success");
+    if (result._tag !== "Success" || environment.length === 0) return;
+    // Saving only writes the key; the server checks it against DeepSeek on the next probe.
+    setVerifying(true);
+    await refresh({ environmentId, input: { instanceId, fresh: true } });
+    setVerifying(false);
   }
+
+  const verdict = !saved || !provider?.installed ? null : provider.auth.status;
 
   return (
     <SettingsRow
@@ -447,8 +487,25 @@ function LocalAgentApiKey({
           <span role="alert" className="text-destructive">
             <T>Could not save the API key. Try again.</T>
           </span>
+        ) : verdict === "unauthenticated" && !verifying ? (
+          <span role="alert" className="text-destructive">
+            <T>DeepSeek rejected this API key. Check it and save again.</T>
+          </span>
         ) : (
-          <span role="status">{saved ? gt`API key saved` : gt`API key not set`}</span>
+          <span
+            role="status"
+            className={verdict === "authenticated" && !verifying ? "text-success-foreground" : ""}
+          >
+            {verifying
+              ? gt`Verifying the API key…`
+              : verdict === "authenticated"
+                ? gt`API key verified`
+                : verdict === "unknown"
+                  ? gt`API key saved. Could not verify it right now; check again later.`
+                  : saved
+                    ? gt`API key saved`
+                    : gt`API key not set`}
+          </span>
         )
       }
       control={

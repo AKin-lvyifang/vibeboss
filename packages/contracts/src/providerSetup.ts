@@ -172,6 +172,10 @@ export const ProviderInstallState = Schema.Struct({
   executablePath: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   source: Schema.optionalKey(Schema.NullOr(Schema.Literals(["managed", "local"]))),
   canRemove: Schema.Boolean,
+  failureReason: Schema.optionalKey(
+    Schema.Literals(["network_timeout", "missing_node_or_npm", "permission_denied", "other"]),
+  ),
+  logTail: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))),
   message: Schema.NullOr(Schema.String),
 });
 export type ProviderInstallState = typeof ProviderInstallState.Type;
