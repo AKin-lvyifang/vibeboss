@@ -25,6 +25,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { DoubaoAccountRow } from "./DoubaoAccountRow";
 import { TodayLoginDialog } from "./TodayLoginDialog";
+import { useSetupGuideStore } from "./VibeBossSetupGuideStore";
 
 interface ProviderStepsProps {
   readonly environmentId: EnvironmentId;
@@ -42,6 +43,16 @@ interface ProviderStepsProps {
   readonly signIn?: ReactNode;
 }
 
+// Opened from the setup guide on a narrow window, the agent list stacks above these steps.
+function revealFromSetupGuide(node: HTMLElement | null) {
+  if (!node || !useSetupGuideStore.getState().awaitingSettings) return;
+  const frame = requestAnimationFrame(() => {
+    const top = node.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight * 0.6) node.scrollIntoView({ block: "start" });
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 /**
  * Settings › Providers for agents VibeBoss can install: ① install on this computer, ② sign in or
  * add an API key. Sign-in reuses the provider's own section, so every method it offers stays.
@@ -51,6 +62,7 @@ export function VibeBossProviderSteps(props: ProviderStepsProps) {
   const installed = props.provider?.installed === true;
   return (
     <section
+      ref={revealFromSetupGuide}
       aria-label={gt`${{ name: props.displayName }} setup`}
       className="divide-y divide-border/50 text-xs"
     >

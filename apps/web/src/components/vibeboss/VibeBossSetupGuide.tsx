@@ -325,11 +325,12 @@ function SetupGuideDialog({ environmentId }: { readonly environmentId: Environme
     }
     if (entry.state === "checking") return null;
     if (!canManage) {
-      return (
+      // The overview says this once above the lists; repeating it per row crowds out the names.
+      return inFocus ? (
         <span className="text-xs text-muted-foreground">
           <T>This connection cannot manage agents.</T>
         </span>
-      );
+      ) : null;
     }
     if (entry.state === "add") {
       return (
@@ -464,6 +465,12 @@ function SetupGuideDialog({ environmentId }: { readonly environmentId: Environme
             )}
             <DialogPanel>
               <div className="space-y-6">
+                {canManage ? null : (
+                  <p className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+                    <CircleAlertIcon className="size-3.5 shrink-0" />
+                    <T>This connection cannot manage agents.</T>
+                  </p>
+                )}
                 {data.installed.length > 0 ? (
                   <GuideSection
                     title={gt`Installed on this computer`}
