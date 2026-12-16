@@ -23477,6 +23477,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "a624c34b2b426032": "このプレビューは古くなっています。もう一度生成してください。",
+  "e03f0557e9557267": "個人メモリを更新できませんでした",
+  "f44b56315ac1c396": ["生成した項目 · ", ["count"]],
   "80630d60c6bdb41d": "About me",
   "48954e5b27114c2f": "履歴開始時の内容",
   "a58d576f0690187d": "主担当が変更",
@@ -23493,7 +23496,8 @@
     }
   ],
   "3dd851a00da6bde2": "Not tidied yet",
-  "92e2f9cb98b4211f": "Writing personal memory",
+  "7d6df48b9d4e601f": "個人メモリを生成中",
+  "f34249e8c11b8b43": "個人メモリを整理中",
   "c6e0e40589de3b2b": [
     {
       "i": 1,
@@ -23512,6 +23516,9 @@
     },
     ")"
   ],
+  "7edab155ee0f74f7": "個人メモリのプレビュー",
+  "f6873f8068be784f": "書き込む",
+  "df616cf79890ef57": "現在の個人メモリ",
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
   "99d06644946a920f": "履歴",
@@ -23528,6 +23535,7 @@
     " ",
     "characters"
   ],
+  "ec9af102a5875023": "再生成",
   "e52c2c3732120fcb": "個人メモリの履歴",
   "e8e589e38f263767": "以前の記録を読み込む",
   "f9039535129177a3": "Current state",

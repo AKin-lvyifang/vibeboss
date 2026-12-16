@@ -24535,6 +24535,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "a624c34b2b426032": "Esta vista previa está desactualizada. Genera otra.",
+  "e03f0557e9557267": "No se pudo actualizar la memoria personal",
+  "f44b56315ac1c396": ["Datos generados · ", ["count"]],
   "80630d60c6bdb41d": "About me",
   "48954e5b27114c2f": "Al empezar el historial",
   "a58d576f0690187d": "Cambiado por el coordinador",
@@ -24551,7 +24554,8 @@
     }
   ],
   "3dd851a00da6bde2": "Not tidied yet",
-  "92e2f9cb98b4211f": "Writing personal memory",
+  "7d6df48b9d4e601f": "Generando memoria personal",
+  "f34249e8c11b8b43": "Organizando la memoria personal",
   "c6e0e40589de3b2b": [
     "Leyendo ",
     {
@@ -24571,6 +24575,9 @@
     },
     ")"
   ],
+  "7edab155ee0f74f7": "Vista previa de la memoria personal",
+  "f6873f8068be784f": "Guardar en la memoria",
+  "df616cf79890ef57": "Memoria personal actual",
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
   "99d06644946a920f": "Historial",
@@ -24587,6 +24594,7 @@
     " ",
     "characters"
   ],
+  "ec9af102a5875023": "Volver a generar",
   "e52c2c3732120fcb": "Historial de la memoria personal",
   "e8e589e38f263767": "Cargar entradas anteriores",
   "f9039535129177a3": "Current state",

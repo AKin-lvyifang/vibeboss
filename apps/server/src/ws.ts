@@ -3855,6 +3855,10 @@ const layerWsRpc = (
                 Effect.flatMap((providers) => VibeBossPersonalMemory.restore(input, providers)),
               ),
             ),
+          [WS_METHODS.vibebossPersonalMemoryResolvePreview]: (input) =>
+            withVibeBossServices(
+              VibeBossPersonalMemory.resolvePreview(input, providerRegistry.getProviders),
+            ),
           [WS_METHODS.vibebossPersonalMemoryRun]: (input) =>
             withVibeBossServices(
               Effect.gen(function* () {

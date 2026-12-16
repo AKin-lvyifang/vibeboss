@@ -1,5 +1,5 @@
 // VibeBoss: runs the daily personal memory tidy, and builds the model call that generate and tidy
-// share. Only an API model picked on the Rules page runs them.
+// share. Only an API model picked in memory settings runs them.
 import { textGeneratorForSelection, VibeBossError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,7 +23,9 @@ export const REPLY_FORMAT = [
   "Wire format: return exactly one JSON object. Its transcription field must be a STRING containing your complete answer. Escape every double quote and newline inside the string. Do not put an object in transcription.",
   "Example envelopes for the different tasks:",
   JSON.stringify({ transcription: JSON.stringify({ items: [] }) }),
-  JSON.stringify({ transcription: "# About me\n- A fact about the person." }),
+  JSON.stringify({
+    transcription: JSON.stringify({ language: "zh", items: [{ id: "c1", category: "domain" }] }),
+  }),
 ].join("\n");
 
 export const runDeps = Effect.fn("VibeBossPersonalMemoryWorker.runDeps")(function* (services: {

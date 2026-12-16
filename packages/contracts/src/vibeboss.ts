@@ -1,4 +1,4 @@
-import { HistoryChanges } from "./vibebossHistory.ts";
+import { HistoryChanges, HistoryId } from "./vibebossHistory.ts";
 import * as Schema from "effect/Schema";
 
 import type { ProviderOptionDescriptor, ProviderOptionSelection } from "./model.ts";
@@ -362,7 +362,21 @@ export const VibeBossPersonalMemoryRun = Schema.Struct({
 });
 export type VibeBossPersonalMemoryRun = typeof VibeBossPersonalMemoryRun.Type;
 
+export const VibeBossPersonalMemoryResolvePreviewInput = Schema.Struct({
+  previewId: HistoryId,
+  expectedRevision: HistoryId,
+  action: Schema.Literals(["apply", "discard"]),
+});
+
 export const VibeBossPersonalMemoryState = Schema.Struct({
+  preview: Schema.optionalKey(
+    Schema.Struct({
+      id: HistoryId,
+      text: Schema.String,
+      count: Schema.Int,
+      baseRevision: HistoryId,
+    }),
+  ),
   revision: Schema.String,
   restorePreview: Schema.optionalKey(HistoryChanges),
   log: Schema.Array(VibeBossPersonalMemoryLogEntry),

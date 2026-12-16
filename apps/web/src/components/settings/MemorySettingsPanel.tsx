@@ -580,9 +580,19 @@ function ProjectFileCount(props: {
   return null;
 }
 
+/** Changing the confirmation mode invalidates the server's preview, even if the body stayed the same. */
+function useSaveMemoryConfirmation(rules: RulesConfig) {
+  const { refresh } = usePersonalMemoryState(rules.environmentId ?? ("" as EnvironmentId));
+  return async (manual: boolean) => {
+    if (await rules.saveSettings({ personalMemoryWriteMode: manual ? "manual" : "auto" }))
+      refresh();
+  };
+}
+
 /** The personal memory model and switches as settings rows. */
 function PersonalMemorySettingRows({ rules }: { readonly rules: RulesConfig }) {
   const setting = useSearchableSetting();
+  const saveConfirmation = useSaveMemoryConfirmation(rules);
   const ready = usePersonalMemoryApiReady(
     rules.environmentId ?? ("" as EnvironmentId),
     rules.config?.memoryApi,
@@ -619,9 +629,7 @@ function PersonalMemorySettingRows({ rules }: { readonly rules: RulesConfig }) {
         control={
           <Switch
             checked={config.personalMemoryWriteMode === "manual"}
-            onCheckedChange={(manual) =>
-              void rules.saveSettings({ personalMemoryWriteMode: manual ? "manual" : "auto" })
-            }
+            onCheckedChange={(manual) => void saveConfirmation(manual)}
             aria-label={setting("personal-memory-confirm").title}
           />
         }
@@ -715,6 +723,7 @@ function PersonalTab(props: {
 }) {
   const { rules } = props;
   const save = usePersonalMemorySave(rules);
+  const saveConfirmation = useSaveMemoryConfirmation(rules);
   const personalModel = usePersonalModelLabel(
     rules.environmentId ?? ("" as EnvironmentId),
     rules.config,
@@ -743,9 +752,7 @@ function PersonalTab(props: {
               id="memory-page-confirm"
               label={<T>Confirm memory changes</T>}
               checked={config.personalMemoryWriteMode === "manual"}
-              onCheckedChange={(manual) =>
-                void rules.saveSettings({ personalMemoryWriteMode: manual ? "manual" : "auto" })
-              }
+              onCheckedChange={(manual) => void saveConfirmation(manual)}
             />
           </>
         }

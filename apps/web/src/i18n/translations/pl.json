@@ -26222,6 +26222,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "a624c34b2b426032": "Ten podgląd jest nieaktualny. Wygeneruj nowy.",
+  "e03f0557e9557267": "Nie udało się zaktualizować pamięci osobistej",
+  "f44b56315ac1c396": ["Wygenerowane wpisy · ", ["count"]],
   "80630d60c6bdb41d": "About me",
   "48954e5b27114c2f": "Stan z początku historii",
   "a58d576f0690187d": "Zmienione przez koordynatora",
@@ -26238,7 +26241,8 @@
     }
   ],
   "3dd851a00da6bde2": "Not tidied yet",
-  "92e2f9cb98b4211f": "Writing personal memory",
+  "7d6df48b9d4e601f": "Generowanie pamięci osobistej",
+  "f34249e8c11b8b43": "Porządkowanie pamięci osobistej",
   "c6e0e40589de3b2b": [
     "Odczytywanie rozmów: ",
     {
@@ -26258,6 +26262,9 @@
     },
     ")"
   ],
+  "7edab155ee0f74f7": "Podgląd pamięci osobistej",
+  "f6873f8068be784f": "Zapisz w pamięci",
+  "df616cf79890ef57": "Bieżąca pamięć osobista",
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
   "99d06644946a920f": "Historia",
@@ -26274,6 +26281,7 @@
     " ",
     "characters"
   ],
+  "ec9af102a5875023": "Wygeneruj ponownie",
   "e52c2c3732120fcb": "Historia pamięci osobistej",
   "e8e589e38f263767": "Wczytaj starsze wpisy",
   "f9039535129177a3": "Current state",

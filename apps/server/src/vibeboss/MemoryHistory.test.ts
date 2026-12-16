@@ -8,6 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as Config from "../config.ts";
 import * as Personal from "./PersonalMemory.ts";
 import * as History from "./PersonalMemoryHistory.ts";
@@ -421,8 +422,20 @@ it.effect(
             return { state: yield* Personal.getState(), prompts };
           });
         const weekly = "I read weekly.";
-        const items = JSON.stringify({ items: [{ line: weekly }] });
-        const add = JSON.stringify({ add: [weekly] });
+        const extract = (line: string) =>
+          JSON.stringify({
+            items: [
+              {
+                kind: "stated",
+                category: "habits",
+                topic: "reading",
+                line,
+                evidence: [1],
+              },
+            ],
+          });
+        const items = extract(weekly);
+        const add = JSON.stringify({ language: "en", items: [{ id: "c1", category: "habits" }] });
         yield* Rules.persistConfig({
           ...initial,
           memoryAutoTidy: true,
@@ -431,20 +444,50 @@ it.effect(
         });
         for (const id of ["1", "2", "3"]) yield* addMessage(id, weekly);
         expect(yield* Personal.tidyDue(sql)).toBe(true);
+        const previewed = (yield* run("generate", "user", [items, add])).state;
+        expect(previewed.preview).toMatchObject({
+          text: "## Interests and habits\n- I read weekly.\n",
+          count: 1,
+        });
+        expect(previewed.log).toEqual([]);
+        expect(previewed.lastTidyAt).toBeNull();
+        expect((yield* Rules.readConfig()).sharedRules).toBe(initial.sharedRules);
+        expect(yield* Personal.tidyDue(sql)).toBe(false);
+        const resolve = (state: typeof previewed, action: "apply" | "discard") =>
+          Personal.resolvePreview(
+            { previewId: state.preview!.id, expectedRevision: state.preview!.baseRevision, action },
+            Effect.succeed(providers),
+          );
+        const metaPath = (yield* Path.Path).join(
+          (yield* Rules.resolvePaths).dir,
+          "personal-memory.meta.json",
+        );
+        const fs = yield* FileSystem.FileSystem;
+        expect(yield* fs.exists(metaPath)).toBe(false);
+        const discarded = yield* resolve(previewed, "discard");
+        expect(discarded.preview).toBeUndefined();
+        expect(discarded.log).toEqual([]);
+        expect(discarded.revision).toBe(previewed.revision);
+        expect((yield* Rules.readConfig()).sharedRules).toBe(initial.sharedRules);
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toEqual({ watermark: "3" });
+        expect((yield* Effect.result(resolve(previewed, "apply")))._tag).toBe("Failure");
+        for (const id of ["31", "32", "33"]) yield* addMessage(id, weekly);
+        expect(yield* Personal.tidyDue(sql)).toBe(true);
         const daily = yield* run("tidy", "daily", [items, add]);
         expect(daily.state.log[0]?.author).toBe("tidy");
         expect((yield* Rules.readConfig()).sharedRules).toBe(
-          initial.sharedRules + "- I read weekly.\n",
+          initial.sharedRules + "\n## Additional notes\n- I read weekly.\n",
         );
         yield* addMessage("4", "I now read daily, not weekly.");
-        const newer = JSON.stringify({ items: [{ line: "I read daily." }] });
+        const newer = extract("I read daily.");
         const correct = JSON.stringify({
+          items: [],
           correct: [{ old: "- I read weekly.", replacement: "I read daily." }],
         });
         const manual = yield* run("tidy", "user", [newer, correct]);
         expect(manual.prompts[0]).not.toContain("I read weekly.");
         expect((yield* Rules.readConfig()).sharedRules).toBe(
-          initial.sharedRules + "- I read weekly.\n",
+          initial.sharedRules + "\n## Additional notes\n- I read weekly.\n",
         );
         expect(manual.state.log).toEqual(daily.state.log);
         yield* addMessage("5", "Handle the task.");
@@ -454,24 +497,116 @@ it.effect(
         const conflict = yield* run("tidy", "user", [items, add], true);
         expect(conflict.state.lastError).toContain("已更新");
         expect((yield* Rules.readConfig()).sharedRules).toBe("Manual edit");
-        const fs = yield* FileSystem.FileSystem;
+        const stale = (yield* run("generate", "user", [items, add])).state;
+        expect(stale.preview?.text).toContain("Manual edit");
+        for (const mode of ["manual", "auto"] as const) {
+          yield* Rules.persistConfig({
+            ...(yield* Rules.readConfig()),
+            personalMemoryWriteMode: mode,
+          });
+        }
+        expect((yield* Effect.result(resolve(stale, "apply")))._tag).toBe("Failure");
+        expect((yield* Personal.getState()).preview).toBeUndefined();
+        expect((yield* Rules.readConfig()).sharedRules).toBe("Manual edit");
         const blocked = (yield* Rules.resolvePaths).target("codex");
         yield* fs.remove(blocked);
         yield* fs.makeDirectory(blocked);
-        const generated = yield* run("generate", "user", [
-          items,
-          "# Profile\n- Manual edit\n- A generated fact\n",
-        ]);
-        expect(generated.state.lastError).toBeTruthy();
+        const generated = (yield* run("generate", "user", [items, add])).state;
+        expect(generated.preview?.text).toBe(
+          "Manual edit\n\n## Interests and habits\n- I read weekly.\n",
+        );
+        expect((yield* Effect.result(resolve(stale, "discard")))._tag).toBe("Failure");
+        expect((yield* Effect.result(resolve(generated, "apply")))._tag).toBe("Failure");
+        const afterWrite = yield* Personal.getState();
+        expect(afterWrite.log[0]).toMatchObject({
+          author: "generate",
+          canRestore: true,
+          source: "test",
+        });
         yield* fs.remove(blocked);
-        const retry = yield* run("generate", "user", []);
-        expect(retry.state.lastError).toBeNull();
-        expect(retry.state.log).toEqual(generated.state.log);
-        expect(retry.prompts).toEqual([]);
-        expect(generated.state.log[0]).toMatchObject({ author: "generate", canRestore: true });
-        expect(
-          yield* History.body((yield* Rules.resolvePaths).dir, generated.state.log[0]!.id),
-        ).toContain("A generated fact");
+        const retry = yield* resolve(generated, "apply");
+        expect(retry.preview).toBeUndefined();
+        expect(retry.log).toEqual(afterWrite.log);
+        expect(yield* History.body((yield* Rules.resolvePaths).dir, retry.log[0]!.id)).toBe(
+          generated.preview?.text,
+        );
+        expect((yield* Rules.readConfig()).sharedRules).toBe(generated.preview?.text);
+        expect(yield* fs.readFileString(blocked)).toContain("I read weekly.");
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "6" });
+        expect((yield* Effect.result(resolve(generated, "apply")))._tag).toBe("Failure");
+        const unchanged = (yield* run("generate", "user", [items, add])).state;
+        expect(unchanged.preview).toBeUndefined();
+        expect(unchanged.log).toEqual(retry.log);
+
+        // A first profile with several facts must not bypass review.
+        yield* Personal.saveUserConfig(
+          {
+            patch: { sharedRules: "" },
+            expectedVersion: (yield* Rules.getState([])).configVersion,
+          },
+          [],
+        );
+        yield* addMessage("7", "I am Sam, a dentist. I take a pottery class every week.");
+        const profile = [
+          { category: "name", topic: "sam", line: "I am Sam." },
+          { category: "background", topic: "dentist", line: "I am a dentist." },
+          { category: "habits", topic: "pottery", line: "I take a pottery class every week." },
+        ];
+        const source = JSON.stringify({
+          items: profile.map((fact) => ({ ...fact, kind: "stated", evidence: [10] })),
+        });
+        const choice = JSON.stringify({
+          language: "en",
+          items: profile.map(({ category }, i) => ({ category, id: "c" + (i + 1) })),
+        });
+        const first = (yield* run("generate", "user", [source, choice])).state;
+        expect(first.preview?.count).toBe(3);
+        expect((yield* Rules.readConfig()).sharedRules).toBe("");
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "6" });
+        const declined = yield* resolve(first, "discard");
+        expect(declined.log).toEqual(first.log);
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "6" });
+        const second = (yield* run("generate", "user", [source, choice])).state;
+        expect((yield* Effect.result(resolve(first, "apply")))._tag).toBe("Failure");
+        const saved = yield* resolve(second, "apply");
+        expect(saved.preview).toBeUndefined();
+        expect(saved.log[0]).toMatchObject({
+          author: "generate",
+          conversations: 10,
+          source: "test",
+        });
+        expect((yield* Rules.readConfig()).sharedRules).toBe(second.preview?.text);
+        expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "7" });
+
+        // A no-op build must leave unread messages for the next incremental tidy.
+        yield* TestClock.adjust("1 hour");
+        const empty = '{"items":[]}';
+        for (const [id, answers, trigger] of [
+          ["8", [empty, empty], "user"],
+          ["9", [source, choice], "daily"],
+        ] as const) {
+          const before = yield* fs.readFileString(metaPath);
+          const message = "Unread for tidy " + id;
+          yield* addMessage(id, message);
+          const built = (yield* run("generate", "user", [...answers])).state;
+          expect(built.lastError).toBeNull();
+          expect(built.preview).toBeUndefined();
+          expect(built.log).toEqual(saved.log);
+          expect(built.lastTidyAt).toBe(saved.lastTidyAt);
+          expect(yield* fs.readFileString(metaPath)).toBe(before);
+          const tidy = yield* run("tidy", trigger, [empty]);
+          expect(tidy.prompts[0]).toContain(message);
+          expect(tidy.prompts[0]).not.toContain("I am Sam");
+          expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: id });
+        }
+        yield* Rules.persistConfig({ ...(yield* Rules.readConfig()), memoryAutoTidy: false });
+        yield* addMessage("91", "I enjoy hiking.");
+        const beforeDiscard = yield* fs.readFileString(metaPath);
+        const pending = (yield* run("generate", "user", [items, add])).state;
+        const kept = yield* resolve(pending, "discard");
+        expect(kept.log).toEqual(saved.log);
+        expect(yield* fs.readFileString(metaPath)).toBe(beforeDiscard);
+        expect((yield* run("tidy", "user", [empty])).prompts[0]).toContain("I enjoy hiking.");
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
     ),
 );
