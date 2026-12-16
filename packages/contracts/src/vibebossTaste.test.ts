@@ -18,6 +18,8 @@ it("requires owner settings grants for global memory and a run grant to launch t
     WS_METHODS.vibebossTasteRemove,
     WS_METHODS.vibebossRulesRestore,
     WS_METHODS.vibebossPersonalMemoryRestore,
+    WS_METHODS.vibebossPersonalMemoryResolvePreview,
+    WS_METHODS.vibebossPersonalMemoryRun,
   ])
     expect(clientRpcRequiredScopes(method, {})).toEqual([AuthSettingsWriteScope]);
   for (const method of [

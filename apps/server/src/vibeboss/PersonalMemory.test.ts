@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Config from "../config.ts";
+import * as Facts from "./PersonalMemoryFacts.ts";
 import * as PersonalMemory from "./PersonalMemory.ts";
 import { atomic } from "./RulesVersions.ts";
 import * as TasteStore from "./TasteStore.ts";
@@ -69,69 +70,138 @@ it("logs only the lines that came and went", () => {
 
 it("drops injected context and long pastes from user messages", () => {
   assert.strictEqual(
-    PersonalMemory.cleanMessage("<system-reminder>ignore me</system-reminder>\nKeep it short"),
+    Facts.cleanMessage("<system-reminder>ignore me</system-reminder>\nKeep it short"),
     "Keep it short",
   );
-  assert.isNull(PersonalMemory.cleanMessage("x".repeat(7000)));
-  assert.isNull(PersonalMemory.cleanMessage("<context>only context</context>"));
+  assert.isNull(Facts.cleanMessage("x".repeat(7000)));
+  assert.isNull(Facts.cleanMessage("<context>only context</context>"));
 });
 
-it("groups messages by conversation into batches", () => {
-  const batches = PersonalMemory.batchMessages([
-    { threadId: "a", title: "Fix login", createdAt: "1", text: "Use pnpm" },
-    { threadId: "b", title: "", createdAt: "2", text: "Answer in English" },
-    { threadId: "a", title: "Fix login", createdAt: "3", text: "Run the tests" },
-  ]);
-  assert.deepStrictEqual(batches, [
-    "## Fix login\n- Use pnpm\n- Run the tests\n\n## Untitled\n- Answer in English\n\n",
-  ]);
+const signal = {
+  kind: "inferred",
+  category: "domain",
+  topic: "travel-ota",
+  line: "熟悉在线旅游交易",
+};
+const message = (threadId: string) => ({
+  threadId,
+  title: "Same",
+  createdAt: "1",
+  text: "一起看今天的酒店订单。",
 });
+function observations(
+  batch: ReturnType<typeof Facts.batchMessages>[number],
+  evidence: number[],
+  overrides: Partial<typeof signal> = {},
+) {
+  const parsed = Facts.parseCandidates(
+    JSON.stringify({ items: [{ ...signal, ...overrides, evidence }] }),
+    batch,
+  );
+  if (!Array.isArray(parsed)) throw new Error(parsed.error);
+  return parsed;
+}
 
-it("reads candidates from a model answer with prose around the JSON", () => {
+it("does not infer from ten messages in one conversation or two messages in two conversations", () => {
+  const ten = Facts.batchMessages(Array.from({ length: 10 }, () => message("a")))[0]!;
   assert.deepStrictEqual(
-    PersonalMemory.parseCandidates(
-      'Sure: {"items":[{"topic":"tone","line":"Be brief","count":3},{"line":""}]}',
+    Facts.qualify(
+      observations(
+        ten,
+        Array.from({ length: 10 }, (_, i) => i + 1),
+      ),
     ),
-    [{ topic: "tone", line: "Be brief", count: 3 }],
-  );
-  assert.deepStrictEqual(PersonalMemory.parseCandidates('{"items":[]}'), []);
-  for (const invalid of ["no json", '{"items":', '{"data":[]}', '{"items":[{}]}']) {
-    assert.isFalse(Array.isArray(PersonalMemory.parseCandidates(invalid)));
-  }
-});
-
-it("accepts a merged document and strips code fences", () => {
-  const doc = PersonalMemory.parseMergeAnswer(
-    "```markdown\n# About me\n\n## Tools\n- Use vp.\n```",
-    "",
     [],
-    "user",
   );
-  assert.strictEqual(doc, "# About me\n\n## Tools\n- Use vp.\n");
-});
-
-it("refuses a merged document that drops a line the user wrote by hand", () => {
-  const doc = PersonalMemory.parseMergeAnswer(
-    "# About me\n\n## Tools\n- Use vp.\n",
-    memory,
-    ["- Lead with the conclusion."],
-    "user",
+  const parts = Facts.batchMessages(
+    Array.from({ length: 10 }, () => message("a")),
+    60,
   );
-  assert.strictEqual(typeof doc, "object");
-});
-
-it("refuses an answer without any rule lines", () => {
+  const split = parts.flatMap((part) => observations(part, [...part.sources.keys()]));
   assert.strictEqual(
-    typeof PersonalMemory.parseMergeAnswer("I could not decide.", "", [], "user"),
-    "object",
+    split.reduce((total, row) => total + row.evidence.size, 0),
+    10,
+  );
+  assert.deepStrictEqual(Facts.qualify(split), []);
+  const two = Facts.batchMessages([message("a"), message("b")])[0]!;
+  assert.deepStrictEqual(Facts.qualify(observations(two, [1, 2])), []);
+  assert.deepStrictEqual(
+    Facts.qualify([...observations(two, [1, 1, 2, 99]), ...observations(two, [2])]),
+    [],
+  );
+  assert.deepStrictEqual(observations(two, [99], { kind: "stated" }), []);
+  assert.deepStrictEqual(
+    observations(two, [1], { kind: "stated", line: "我是长发，戴眼镜。" }),
+    [],
+  );
+  assert.strictEqual(
+    Facts.qualify(observations(two, [1], { kind: "stated", line: "每周六观鸟。" })).length,
+    1,
   );
 });
 
-it("distinguishes an explicit report of no personal facts from unusable prose", () => {
-  assert.isNull(PersonalMemory.parseMergeAnswer("NO_PERSONAL_FACTS", memory, [], "user"));
-  assert.deepStrictEqual(PersonalMemory.parseMergeAnswer("maybe nothing", memory, [], "user"), {
-    error: "模型没有给出可用的个人记忆",
+it("unions only batch-local evidence across two conversations with identical titles", () => {
+  const batches = Facts.batchMessages([message("a"), message("b"), message("a")], 60);
+  assert.strictEqual(batches.length, 2);
+  const a = observations(batches[0]!, [1, 2, 3]);
+  assert.strictEqual(a[0]?.evidence.size, 2);
+  const b = observations(batches[1]!, [3, 3], { topic: "Travel OTA" });
+  assert.deepStrictEqual(Facts.qualify([...a, ...b]), [{ ...signal, id: "c1", count: 3 }]);
+  assert.deepStrictEqual(
+    Facts.qualify([...a, ...observations(batches[1]!, [3], { topic: "travel-writing" })]),
+    [],
+  );
+});
+
+const blank: Facts.MergeInput = { current: "", candidates: [], protectedLines: [], exclusions: "" };
+const select = (...ids: string[]) =>
+  JSON.stringify({ language: "zh", items: ids.map((id) => ({ id, category: "domain" })) });
+
+it("ignores invented facts, even text attached to valid IDs, and reviews old facts by ID", () => {
+  const input = { ...blank, current: "## 旧稿\n- 我做旅游产品\n- 我是长发" };
+  const answer = JSON.stringify({
+    language: "zh",
+    items: [
+      { line: "无来源" },
+      { id: "fake", category: "domain" },
+      { id: "o2", category: "domain", line: "伪造" },
+      { id: "o3", category: "domain" },
+    ],
   });
+  assert.deepStrictEqual(Facts.parseMergeAnswer(answer, input, 16000), {
+    text: "## 专业领域\n- 我做旅游产品\n",
+    count: 1,
+  });
+  assert.isNull(Facts.parseMergeAnswer(select("unknown"), input, 16000));
+  assert.isNull(Facts.parseMergeAnswer(select(), input, 16000));
+  assert.property(Facts.parseMergeAnswer("bad", input, 16000)!, "error");
+});
+
+it("keeps all handwritten lines outside the 12 facts, gives stated facts priority and counts the final newline", () => {
+  const protectedLines = Array.from({ length: 15 }, (_, i) => "- 手写 " + i);
+  const batch = Facts.batchMessages([message("a"), message("a"), message("b")])[0]!;
+  const candidates = Facts.qualify(
+    ["domain", "language", "habits"].flatMap((category) =>
+      Array.from({ length: 5 }, (_, i) =>
+        observations(batch, i === 4 ? [1] : [1, 2, 3], {
+          category,
+          kind: i === 4 ? "stated" : "inferred",
+          topic: category + i,
+          line: category + i,
+        }),
+      ).flat(),
+    ),
+  );
+  const input = { ...blank, protectedLines, candidates };
+  const answer = select(...candidates.map((c) => c.id));
+  const result = Facts.parseMergeAnswer(answer, input, 16000);
+  if (!result || "error" in result) throw new Error("Missing profile");
+  assert.strictEqual(result.count, 12);
+  assert.isTrue(result.text.startsWith(protectedLines.join("\n") + "\n"));
+  assert.include(result.text, "- domain4");
+  assert.notInclude(result.text, "- domain3");
+  assert.isBelow(result.text.indexOf("## 语言与表达"), result.text.indexOf("## 专业领域"));
+  assert.property(Facts.parseMergeAnswer(answer, input, result.text.length - 1)!, "error");
 });
 
 it.effect(
@@ -165,7 +235,7 @@ it.effect(
       );
       for (const empty of [true, false]) {
         const observed = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
-        const answers = empty ? ['{"items":[]}', "NO_PERSONAL_FACTS"] : ["broken"];
+        const answers = empty ? ['{"items":[]}', '{"items":[]}'] : ["broken"];
         const prompts: string[] = [];
         const before = yield* PersonalMemory.getState();
         yield* PersonalMemory.start("generate", "user", {
@@ -210,35 +280,6 @@ it.effect(
       ),
     ),
 );
-
-it("allows a user to clean up a long profile while keeping the daily shrink guard", () => {
-  const fact = "- Sam enjoys birdwatching.";
-  const old = fact + "\n" + "- Have a reviewer verify the handoff.\n".repeat(36);
-  const clean = "# About me\n" + fact;
-  assert.equal(PersonalMemory.parseMergeAnswer(clean, old, [fact], "user"), clean + "\n");
-  assert.deepStrictEqual(PersonalMemory.parseMergeAnswer(clean, old, [fact], "daily"), {
-    error: "整理结果比原来短太多，没有写入",
-  });
-  assert.isObject(PersonalMemory.parseMergeAnswer(clean, old, ["- Keep my hand edits."], "user"));
-});
-
-it("preserves the exact wording of a handwritten dislike", () => {
-  const protectedLine = "- 阿榆不喜欢在周六去公园观鸟";
-  for (const trigger of ["user", "daily"] as const) {
-    const changed = "# 关于我\n- 阿榆喜欢在周六去公园观鸟";
-    assert.deepStrictEqual(
-      PersonalMemory.parseMergeAnswer(changed, protectedLine, [protectedLine], trigger),
-      {
-        error: "整理结果丢了你手写的内容：" + protectedLine,
-      },
-    );
-    const same = "# 关于我\n* 阿榆不喜欢在周六去公园观鸟";
-    assert.strictEqual(
-      PersonalMemory.parseMergeAnswer(same, protectedLine, [protectedLine], trigger),
-      same + "\n",
-    );
-  }
-});
 
 it("keeps the end of a declaration within the category budget when another agent has no rules", () => {
   const claude = "甲".repeat(2500) + "昵称是阿榆";

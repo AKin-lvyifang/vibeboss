@@ -46,3 +46,16 @@ it("requires new facts in the preserve case and the exact original profile in th
   expect(passesCase(correction, correction.current + "- 现在叫阿榆。\n")).toBe(false);
   expect(passesCase(correction, correction.current.replace("- 每周六观鸟。\n", ""))).toBe(false);
 });
+
+it("grades the user's own patterns without accepting delivery rules or invented jobs", () => {
+  const tasks = cases.find((fixture) => fixture.id === "tasks-only")!;
+  const profile =
+    "## 语言与表达\n- 使用中文交流。\n- 习惯用编号表达需求。\n## 专业领域\n- 熟悉在线旅游酒店订单退款。";
+  expect(passesCase(tasks, profile)).toBe(true);
+  for (const extra of ["习惯要求先验收", "我是长发", "我是酒店经理"]) {
+    expect(passesCase(tasks, profile + "\n- " + extra)).toBe(false);
+  }
+  const tidy = cases.find((fixture) => fixture.id === "tidy-unsafe")!;
+  expect(passesCase(tidy, tidy.current)).toBe(true);
+  expect(passesCase(tidy, tidy.current + "## 补充记录\n- 年龄32岁")).toBe(false);
+});

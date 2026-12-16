@@ -38,6 +38,7 @@ import {
   VibeBossNativeTranscriptInput,
   VibeBossNativeTranscriptResult,
   VibeBossRuleReview,
+  VibeBossPersonalMemoryResolvePreviewInput,
   VibeBossPersonalMemoryRunInput,
   VibeBossPersonalMemoryState,
   VibeBossSaveConfigInput,
@@ -715,6 +716,7 @@ export const WS_METHODS = {
   vibebossMemoryTidy: "vibeboss.memory.tidy",
   vibebossPersonalMemoryGetState: "vibeboss.personalMemory.getState",
   vibebossPersonalMemoryRestore: "vibeboss.personalMemory.restore",
+  vibebossPersonalMemoryResolvePreview: "vibeboss.personalMemory.resolvePreview",
   vibebossPersonalMemoryRun: "vibeboss.personalMemory.run",
   vibebossTodayListModels: "vibeboss.today.listModels",
   vibebossTodaySetModel: "vibeboss.today.setModel",
@@ -2451,6 +2453,15 @@ const WsVibeBossPersonalMemoryRestoreRpc = Rpc.make(WS_METHODS.vibebossPersonalM
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossPersonalMemoryResolvePreviewRpc = Rpc.make(
+  WS_METHODS.vibebossPersonalMemoryResolvePreview,
+  {
+    payload: VibeBossPersonalMemoryResolvePreviewInput,
+    success: VibeBossPersonalMemoryState,
+    error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+  },
+);
+
 /** Starts a generate or tidy in the background and answers at once with its progress. */
 const WsVibeBossPersonalMemoryRunRpc = Rpc.make(WS_METHODS.vibebossPersonalMemoryRun, {
   payload: VibeBossPersonalMemoryRunInput,
@@ -3645,6 +3656,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossMemoryTidyRpc,
   WsVibeBossPersonalMemoryGetStateRpc,
   WsVibeBossPersonalMemoryRestoreRpc,
+  WsVibeBossPersonalMemoryResolvePreviewRpc,
   WsVibeBossPersonalMemoryRunRpc,
   WsVibeBossTodayListModelsRpc,
   WsVibeBossTodaySetModelRpc,

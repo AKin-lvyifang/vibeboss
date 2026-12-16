@@ -12,6 +12,7 @@ import {
 import * as Memory from "../../apps/server/src/vibeboss/PersonalMemory.ts";
 import { REPLY_FORMAT } from "../../apps/server/src/vibeboss/PersonalMemoryWorker.ts";
 import { TEXT_GENERATOR_DRIVERS } from "../../apps/server/src/textGeneration/textGeneratorDrivers.ts";
+import * as Facts from "../../apps/server/src/vibeboss/PersonalMemoryFacts.ts";
 import * as Tidy from "../../apps/server/src/vibeboss/PersonalMemoryTidy.ts";
 import { cases, passesCase } from "./cases.ts";
 
@@ -82,52 +83,40 @@ async function ask(prompt: string, modelId: string) {
 
 async function sampleCase(fixture: (typeof cases)[number], modelId: string) {
   const tidy = fixture.id.startsWith("tidy-");
-  const batches = Memory.batchMessages(
-    fixture.messages.map((text, i) => ({
-      threadId: String(i),
-      title: "合成对话",
-      createdAt: String(i),
-      text,
-    })),
+  const batches = Facts.batchMessages(
+    fixture.conversations.flatMap((messages, i) =>
+      messages.map((text, j) => ({
+        threadId: String(i),
+        title: "合成对话",
+        createdAt: i + "-" + j,
+        text,
+      })),
+    ),
+    "batchChars" in fixture ? fixture.batchChars : undefined,
   );
-  const candidates: Memory.Candidate[] = [];
+  const observations: Facts.Observation[] = [];
   for (const batch of batches) {
-    const parsed = Memory.parseCandidates(await ask(Memory.extractPrompt(batch), modelId));
+    const parsed = Facts.parseCandidates(await ask(Facts.extractPrompt(batch), modelId), batch);
     if (!Array.isArray(parsed)) throw new Error(parsed.error);
-    candidates.push(...parsed);
+    observations.push(...parsed);
   }
-  if (tidy) {
-    if (!candidates.length) return fixture.current;
-    const answer = await ask(
-      Tidy.tidyPrompt(
-        fixture.current,
-        candidates,
-        Memory.exclusions(
-          { leadRules: "", members: [], perAgent: { agent: fixture.declarations } },
-          [],
-        ),
-      ),
-      modelId,
-    );
-    const doc = Tidy.applyTidyAnswer(answer, fixture.current, Memory.HARD_LIMIT);
-    if (doc !== null && typeof doc !== "string") throw new Error(doc.error);
-    return doc ?? fixture.current;
-  }
-  const answer = await ask(
-    Memory.mergePrompt({
-      current: fixture.current,
-      protectedLines: [],
-      candidates,
-      exclusions: Memory.exclusions(
-        { leadRules: "", members: [], perAgent: { agent: fixture.declarations } },
-        [],
-      ),
-    }),
-    modelId,
-  );
-  const doc = Memory.parseMergeAnswer(answer, fixture.current, [], "user");
-  if (doc !== null && typeof doc !== "string") throw new Error(doc.error);
-  return doc;
+  const candidates = Facts.qualify(observations);
+  const input = {
+    current: fixture.current,
+    protectedLines: [],
+    candidates,
+    exclusions: Memory.exclusions(
+      { leadRules: "", members: [], perAgent: { agent: fixture.declarations } },
+      [],
+    ),
+  };
+  if (tidy && !candidates.length) return fixture.current;
+  const answer = await ask(tidy ? Tidy.tidyPrompt(input) : Facts.mergePrompt(input), modelId);
+  const doc = tidy
+    ? Tidy.applyTidyAnswer(answer, input, Memory.HARD_LIMIT)
+    : Facts.parseMergeAnswer(answer, input, Memory.HARD_LIMIT);
+  if (doc !== null && "error" in doc) throw new Error(doc.error);
+  return doc?.text ?? (tidy ? fixture.current : null);
 }
 
 const rows: Row[] = [];

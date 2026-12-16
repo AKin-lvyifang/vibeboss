@@ -1,4 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ThreadId,
@@ -20,6 +24,7 @@ import { vibeBossEnvironment } from "../../state/vibeboss";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { isConfigConflict } from "../../vibebossConfigEdits";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
@@ -96,6 +101,17 @@ export function PersonalMemoryCard(props: {
   const gt = useGT();
   const state = usePersonalMemoryState(props.environmentId);
   const run = useAtomCommand(vibeBossEnvironment.runPersonalMemory);
+  const canRun = useAtomValue(
+    vibeBossEnvironment.runPersonalMemory.permissionAtom(props.environmentId),
+  );
+  const resolve = useAtomCommand(vibeBossEnvironment.resolvePersonalMemoryPreview, {
+    reportFailure: false,
+  });
+  const canResolve = useAtomValue(
+    vibeBossEnvironment.resolvePersonalMemoryPreview.permissionAtom(props.environmentId),
+  );
+  const preview = state.data?.preview;
+  const [resolving, setResolving] = useState(false);
   const [starting, setStarting] = useState(false);
   const running = state.data?.running ?? null;
   const text = props.config.sharedRules ?? "";
@@ -125,7 +141,33 @@ export function PersonalMemoryCard(props: {
     setStarting(false);
   };
 
-  const busy = starting || running !== null;
+  const busy = starting || running !== null || resolving;
+  const decide = async (action: "apply" | "discard") => {
+    if (!preview || !canResolve || busy || props.dirty) return;
+    setResolving(true);
+    const result = await resolve({
+      environmentId: props.environmentId,
+      input: { previewId: preview.id, expectedRevision: preview.baseRevision, action },
+    });
+    refresh();
+    props.onChanged();
+    setResolving(false);
+    if (result._tag === "Success") {
+      if (action === "apply")
+        toastManager.add({ type: "success", title: gt`Personal memory saved` });
+    } else if (!isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        isConfigConflict(error)
+          ? { type: "warning", title: gt`This preview is out of date. Generate a new one.` }
+          : {
+              type: "error",
+              title: gt`Could not update personal memory`,
+              description: error instanceof Error ? error.message : undefined,
+            },
+      );
+    }
+  };
   // An agent may have changed it since the page read the list.
   const openHistory = () => {
     if (!props.historyOpen) refresh();
@@ -133,13 +175,59 @@ export function PersonalMemoryCard(props: {
   };
   const progress =
     running === null ? null : running.phase === "merging" ? (
-      <T>Writing personal memory</T>
+      running.mode === "generate" ? (
+        <T>Generating personal memory</T>
+      ) : (
+        <T>Tidying personal memory</T>
+      )
     ) : (
       <T>
         Reading <Var>{running.conversations}</Var> conversations (batch <Var>{running.done}</Var> /{" "}
         <Var>{running.total}</Var>)
       </T>
     );
+
+  if (preview && !props.dirty) {
+    return (
+      <div className="overflow-hidden rounded-xl border">
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
+          <h2 className="font-medium text-sm">
+            <T>Personal memory preview</T>
+          </h2>
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {gt`Generated facts · ${{ count: preview.count }}`}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {resolving ? <Spinner /> : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy || !canResolve}
+              onClick={() => void decide("discard")}
+            >
+              <T>Discard</T>
+            </Button>
+            <Button size="sm" disabled={busy || !canResolve} onClick={() => void decide("apply")}>
+              <T>Write to memory</T>
+            </Button>
+          </div>
+        </div>
+        <div className="max-h-96 overflow-auto whitespace-pre-wrap px-4 py-3 text-sm leading-6 wrap-anywhere">
+          {preview.text}
+        </div>
+        {text.trim() ? (
+          <details className="border-t px-4 py-3 text-sm">
+            <summary className="cursor-pointer text-muted-foreground">
+              <T>Current personal memory</T>
+            </summary>
+            <div className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap leading-6 wrap-anywhere">
+              {text}
+            </div>
+          </details>
+        ) : null}
+      </div>
+    );
+  }
 
   if (text.trim() === "" && running === null && !props.dirty) {
     return (
@@ -149,7 +237,7 @@ export function PersonalMemoryCard(props: {
           <T>No personal memory yet</T>
         </h2>
         <div className="flex items-center gap-2">
-          <Button disabled={busy} onClick={() => void start("generate")}>
+          <Button disabled={busy || !canRun} onClick={() => void start("generate")}>
             <MessagesSquareIcon />
             <T>Build from past conversations</T>
           </Button>
@@ -174,7 +262,7 @@ export function PersonalMemoryCard(props: {
 
   return (
     <div className="overflow-hidden rounded-xl border">
-      <div className="flex min-h-11 items-center gap-2 border-b bg-muted/40 py-1.5 pr-2 pl-4 text-muted-foreground text-xs">
+      <div className="flex min-h-11 flex-wrap items-center gap-2 border-b bg-muted/40 py-1.5 pr-2 pl-4 text-muted-foreground text-xs">
         <span className={text.length > SOFT_LIMIT ? "text-warning tabular-nums" : "tabular-nums"}>
           <T>
             <Var>{text.length.toLocaleString()}</Var> / <Var>{SOFT_LIMIT.toLocaleString()}</Var>{" "}
@@ -207,7 +295,21 @@ export function PersonalMemoryCard(props: {
           <HistoryIcon />
           <T context="version history of personal memory">History</T>
         </Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void start("tidy")}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !canRun || !!preview}
+          onClick={() => void start("generate")}
+        >
+          <MessagesSquareIcon />
+          <T context="rebuild personal memory from conversations">Regenerate</T>
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !canRun || !!preview}
+          onClick={() => void start("tidy")}
+        >
           <MoonIcon />
           <T>Tidy</T>
         </Button>
@@ -227,6 +329,7 @@ export function PersonalMemoryCard(props: {
           aria-label={gt`Personal memory`}
           fill
           className="h-96"
+          readOnly={busy}
           value={text}
           onChange={(event) => props.onChange(event.target.value)}
         />

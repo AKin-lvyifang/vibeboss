@@ -23309,6 +23309,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "a624c34b2b426032": "미리 보기가 만료되었습니다. 다시 생성하세요.",
+  "e03f0557e9557267": "개인 메모리를 업데이트하지 못했습니다",
+  "f44b56315ac1c396": ["생성된 항목 · ", ["count"]],
   "80630d60c6bdb41d": "About me",
   "48954e5b27114c2f": "기록 시작 시 내용",
   "a58d576f0690187d": "주 에이전트가 수정",
@@ -23325,7 +23328,8 @@
     }
   ],
   "3dd851a00da6bde2": "Not tidied yet",
-  "92e2f9cb98b4211f": "Writing personal memory",
+  "7d6df48b9d4e601f": "개인 메모리 생성 중",
+  "f34249e8c11b8b43": "개인 메모리 정리 중",
   "c6e0e40589de3b2b": [
     "대화 ",
     {
@@ -23345,6 +23349,9 @@
     },
     ")"
   ],
+  "7edab155ee0f74f7": "개인 메모리 미리 보기",
+  "f6873f8068be784f": "메모리에 저장",
+  "df616cf79890ef57": "현재 개인 메모리",
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
   "99d06644946a920f": "기록",
@@ -23361,6 +23368,7 @@
     " ",
     "characters"
   ],
+  "ec9af102a5875023": "다시 생성",
   "e52c2c3732120fcb": "개인 메모리 기록",
   "e8e589e38f263767": "이전 기록 더 보기",
   "f9039535129177a3": "Current state",

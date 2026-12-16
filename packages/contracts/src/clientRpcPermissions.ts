@@ -40,6 +40,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossMemoryProposalRedo]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesConfirmDraft]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossPersonalMemoryRestore]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossPersonalMemoryResolvePreview]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossPersonalMemoryRun]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesRestore]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossRulesWorkflowRedraw]: AuthSettingsWriteScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,

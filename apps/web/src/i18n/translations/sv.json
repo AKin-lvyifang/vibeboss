@@ -24372,6 +24372,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "a624c34b2b426032": "Förhandsvisningen är inaktuell. Skapa en ny.",
+  "e03f0557e9557267": "Det gick inte att uppdatera det personliga minnet",
+  "f44b56315ac1c396": ["Skapade poster · ", ["count"]],
   "80630d60c6bdb41d": "About me",
   "48954e5b27114c2f": "När historiken började",
   "a58d576f0690187d": "Ändrat av ledaren",
@@ -24388,7 +24391,8 @@
     }
   ],
   "3dd851a00da6bde2": "Not tidied yet",
-  "92e2f9cb98b4211f": "Writing personal memory",
+  "7d6df48b9d4e601f": "Skapar personligt minne",
+  "f34249e8c11b8b43": "Ordnar personligt minne",
   "c6e0e40589de3b2b": [
     "Läser ",
     {
@@ -24408,6 +24412,9 @@
     },
     ")"
   ],
+  "7edab155ee0f74f7": "Förhandsvisning av personligt minne",
+  "f6873f8068be784f": "Spara i minnet",
+  "df616cf79890ef57": "Nuvarande personligt minne",
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
   "99d06644946a920f": "Historik",
@@ -24424,6 +24431,7 @@
     " ",
     "characters"
   ],
+  "ec9af102a5875023": "Skapa på nytt",
   "e52c2c3732120fcb": "Historik för personligt minne",
   "e8e589e38f263767": "Läs in äldre poster",
   "f9039535129177a3": "Current state",

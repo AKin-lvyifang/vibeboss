@@ -54,6 +54,8 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.vibebossTasteTurnInjections,
       WS_METHODS.vibebossRulesHistory,
       WS_METHODS.vibebossPersonalMemoryRestore,
+      WS_METHODS.vibebossPersonalMemoryResolvePreview,
+      WS_METHODS.vibebossPersonalMemoryRun,
       WS_METHODS.vibebossRulesWorkflow,
     ])
       expect(requiredScopeForRpcMethod(tag)).toBe(AuthSettingsWriteScope);

@@ -291,6 +291,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossMemoryTidy]: "server",
   [WS_METHODS.vibebossPersonalMemoryGetState]: "server",
   [WS_METHODS.vibebossPersonalMemoryRestore]: "server",
+  [WS_METHODS.vibebossPersonalMemoryResolvePreview]: "server",
   [WS_METHODS.vibebossPersonalMemoryRun]: "server",
   [WS_METHODS.vibebossTodayListModels]: "server",
   [WS_METHODS.vibebossTodaySetModel]: "server",

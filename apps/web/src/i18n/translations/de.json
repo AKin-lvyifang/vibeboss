@@ -24599,6 +24599,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "a624c34b2b426032": "Diese Vorschau ist veraltet. Erstelle eine neue.",
+  "e03f0557e9557267": "Persönliche Erinnerungen konnten nicht aktualisiert werden",
+  "f44b56315ac1c396": ["Erstellte Einträge · ", ["count"]],
   "80630d60c6bdb41d": "About me",
   "48954e5b27114c2f": "Stand bei Beginn des Verlaufs",
   "a58d576f0690187d": "Vom Koordinator geändert",
@@ -24615,7 +24618,8 @@
     }
   ],
   "3dd851a00da6bde2": "Not tidied yet",
-  "92e2f9cb98b4211f": "Writing personal memory",
+  "7d6df48b9d4e601f": "Persönliche Erinnerungen werden erstellt",
+  "f34249e8c11b8b43": "Persönliche Erinnerungen werden geordnet",
   "c6e0e40589de3b2b": [
     {
       "i": 1,
@@ -24634,6 +24638,9 @@
     },
     ")"
   ],
+  "7edab155ee0f74f7": "Vorschau der persönlichen Erinnerungen",
+  "f6873f8068be784f": "Speichern",
+  "df616cf79890ef57": "Aktuelle persönliche Erinnerungen",
   "f58b616a0fd1696c": "Build from past conversations",
   "b334707061e436f6": "Write it myself",
   "99d06644946a920f": "Verlauf",
@@ -24650,6 +24657,7 @@
     " ",
     "characters"
   ],
+  "ec9af102a5875023": "Neu erstellen",
   "e52c2c3732120fcb": "Verlauf des persönlichen Gedächtnisses",
   "e8e589e38f263767": "Ältere Einträge laden",
   "f9039535129177a3": "Current state",
