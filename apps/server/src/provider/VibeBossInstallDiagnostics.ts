@@ -38,6 +38,11 @@ export function installDiagnostics(output: string, env: NodeJS.ProcessEnv, reaso
     }
   }
   const logTail = text
+    // Match credential suffixes (e.g. accessToken) and escaped quotes without hiding adjacent errors.
+    .replace(
+      /((?:authorization|bearer|password|token|auth|api[ _-]?key|secret)"\s*:\s*)"(?:\\.|[^"\\\r\n])*"/giu,
+      '$1"[redacted]"',
+    )
     .replace(/https?:\/\/[^\s]+/giu, "[url]")
     .replace(
       /(?:authorization|bearer|password|token|_auth|api[_-]?key|secret)\s*[:= ]\s*[^\r\n]+/giu,

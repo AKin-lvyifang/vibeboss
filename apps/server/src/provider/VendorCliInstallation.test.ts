@@ -135,6 +135,32 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.live.each([
+    "apiKey",
+    "token",
+    "API_KEY",
+    "X-Api-Key",
+    "accessToken",
+    "refresh_token",
+    "clientSecret",
+    "Authorization",
+  ])("redacts quoted JSON credentials in %s without losing the error", (key) =>
+    Effect.gen(function* () {
+      const output = JSON.stringify({
+        credentials: { [key]: 'qaOnlyUnknown12345"stillPrivate' },
+        message: "Failed to fetch package",
+      });
+      const { service, env, finished } = yield* makeHarness(
+        `printf '%s\\n' '${output}' >&2\nexit 1\n`,
+      );
+      const started = yield* service.start({ driver: "trae", env });
+      const done = yield* finished("trae", started.operationId);
+      assert.strictEqual(done.phase, "failed");
+      assert.notMatch(done.logTail!, /qaOnlyUnknown12345|stillPrivate/);
+      assert.include(done.logTail, "Failed to fetch package");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live("fails before running npm when the host lacks Node or npm", () =>
     Effect.gen(function* () {
       const { service, env, finished, fs, home } = yield* makeHarness('touch "$HOME/ran"');
