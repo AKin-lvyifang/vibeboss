@@ -18,17 +18,8 @@ export function VibeBossSetupGuideSettingsBar({
   const awaitingSettings = useSetupGuideStore((state) => state.awaitingSettings);
   const closeAppModal = useCloseAppModal();
   return (
-    <div
-      id="setup-guide"
-      className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-2"
-    >
-      <p className="min-w-0 truncate text-xs text-muted-foreground">
-        {awaitingSettings ? (
-          <T>Install or sign in here, then go back to the setup guide.</T>
-        ) : (
-          <T>New here? The setup guide checks which agents are ready.</T>
-        )}
-      </p>
+    // The button leads: Settings' close tooltip opens below the top-right corner and would cover it.
+    <div id="setup-guide" className="flex shrink-0 items-center gap-3 border-b px-5 py-2">
       {awaitingSettings ? (
         <Button size="xs" onClick={() => void closeAppModal()}>
           <ArrowLeftIcon />
@@ -47,6 +38,13 @@ export function VibeBossSetupGuideSettingsBar({
           <T>Open setup guide</T>
         </Button>
       )}
+      <p className="min-w-0 truncate text-xs text-muted-foreground">
+        {awaitingSettings ? (
+          <T>Install or sign in here, then go back to the setup guide.</T>
+        ) : (
+          <T>New here? The setup guide checks which agents are ready.</T>
+        )}
+      </p>
     </div>
   );
 }
