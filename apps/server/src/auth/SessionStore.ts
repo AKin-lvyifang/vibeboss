@@ -23,8 +23,7 @@ import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
 import type { HttpServerRequest } from "effect/http";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import { requestUrl } from "../requestUrl.ts";
+import { makeMobileIngress } from "../vibeboss/MobileIngress.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
@@ -406,6 +405,7 @@ export class SessionStore extends Context.Service<
   {
     readonly cookieName: string;
     readonly publicCookieName?: string;
+    readonly mobileAccess?: ReturnType<typeof makeMobileIngress>;
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
       readonly ttl?: Duration.Duration;
@@ -1342,7 +1342,9 @@ const make = Effect.gen(function* () {
 
   return SessionStore.of({
     cookieName,
-    ...(secureName !== cookieName ? { publicCookieName: secureName } : {}),
+    ...(secureName !== cookieName
+      ? { publicCookieName: secureName, mobileAccess: makeMobileIngress() }
+      : {}),
     legacyCookieName,
     issue,
     renew,
@@ -1370,16 +1372,7 @@ export function browserCookieName(
   sessions: SessionStore["Service"],
   request: HttpServerRequest.HttpServerRequest,
 ) {
-  if (
-    !sessions.publicCookieName ||
-    (request.headers["x-forwarded-proto"] !== "https" && request.protocol !== "https")
-  )
-    return sessions.cookieName;
-  const url = Option.getOrUndefined(requestUrl(request));
-  return url?.protocol === "https:" &&
-    !url.port &&
-    url.hostname.includes(".") &&
-    !isLocalLoopbackHost(url.hostname)
+  return sessions.publicCookieName && sessions.mobileAccess?.accepts(request)
     ? sessions.publicCookieName
     : sessions.cookieName;
 }
@@ -1388,7 +1381,13 @@ export function previousCookieName(
   sessions: SessionStore["Service"],
   request: HttpServerRequest.HttpServerRequest,
 ) {
-  return browserCookieName(sessions, request) !== sessions.cookieName
-    ? sessions.cookieName
-    : sessions.legacyCookieName;
+  if (browserCookieName(sessions, request) === sessions.cookieName)
+    return sessions.legacyCookieName;
+  if (request.cookies[sessions.cookieName]) return sessions.cookieName;
+  // Only upgrade the old desktop format on this exact phone origin. Ambiguous profiles must re-pair.
+  const candidates = Object.keys(request.cookies).filter(
+    (name) =>
+      /^t3_session_[1-9]\d{0,4}$/.test(name) && Number(name.slice("t3_session_".length)) <= 65535,
+  );
+  return candidates.length === 1 ? candidates[0] : undefined;
 }

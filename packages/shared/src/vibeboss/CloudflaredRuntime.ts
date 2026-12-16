@@ -49,6 +49,7 @@ export interface ConnectorFacts {
   readonly readyConnections: number | null;
   /** The public tunnel hostname from the remote config cloudflared receives once it connects. */
   readonly hostname: string | null;
+  readonly exclusiveIngress?: boolean;
   /** The local origin that remote config routes the public hostname to. */
   readonly origin: string | null;
   readonly protocol: string | null;
@@ -58,6 +59,7 @@ interface RuntimeOptions<StorageError> {
   readonly track?: (pid: number) => Effect.Effect<Effect.Effect<void>>;
   readonly shuttingDown?: () => boolean;
   readonly requestRecovery?: (config: RelayManagedEndpointRuntimeConfig) => Effect.Effect<void>;
+  readonly beforeSpawn?: Effect.Effect<boolean>;
   readonly onProcessChange?: (running: boolean) => Effect.Effect<void>;
   readonly logger?: Logger.Logger<unknown, void> | undefined;
   readonly fallbackStore?: {
@@ -109,6 +111,7 @@ const ConnectorConfigBody = Schema.Struct({
         Schema.Array(
           Schema.Struct({
             hostname: Schema.optional(Schema.String),
+            path: Schema.optional(Schema.String),
             service: Schema.optional(Schema.String),
           }),
         ),
@@ -829,6 +832,15 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       } satisfies RuntimeStatus;
     }
 
+    if (options.beforeSpawn && !(yield* options.beforeSpawn)) {
+      return {
+        status: "failed",
+        providerKind: "cloudflare_tunnel",
+        failure: "spawn-failed",
+        reason: "The local endpoint could not be closed before connector startup.",
+      } satisfies RuntimeStatus;
+    }
+
     const http2 = yield* Ref.get(http2Ref);
     const connectorScope = yield* Scope.make("sequential");
     // Added before the spawn so it runs after the spawner's finalizer has stopped the client.
@@ -972,6 +984,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
 
   const readMetrics = <S extends Schema.Decoder<unknown>>(url: string, schema: S) =>
     httpClient.get(url).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
       Effect.scoped,
       Effect.withTracerEnabled(false),
@@ -1004,11 +1017,20 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       ],
       { concurrency: 2 },
     );
-    const hostnameRule = config?.config.ingress?.find((rule) => rule.hostname);
+    const rules = config?.config.ingress;
+    const hostnameRule = rules?.find((rule) => rule.hostname);
+    const exclusiveIngress =
+      rules?.length === 2 &&
+      !!rules[0]?.hostname &&
+      !rules[0].path &&
+      rules[1]?.service === "http_status:404" &&
+      !rules[1].hostname &&
+      !rules[1].path;
     return {
       pid,
       readyConnections: ready?.readyConnections ?? null,
       hostname: hostnameRule?.hostname ?? null,
+      exclusiveIngress,
       origin: hostnameRule?.service ?? null,
       protocol,
     } satisfies ConnectorFacts;

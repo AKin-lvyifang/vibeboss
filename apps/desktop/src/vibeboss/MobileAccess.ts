@@ -25,6 +25,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import { makeIngressClient } from "./FreeTunnelClient.ts";
 import { makeLease } from "./FreeTunnelLease.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
@@ -103,6 +104,8 @@ const make = Effect.gen(function* () {
   const lock = (yield* Semaphore.make(1)).withPermits(1);
   const phase = yield* Ref.make<Phase>("off");
   const set = (value: Phase) => Ref.set(phase, value).pipe(Effect.asVoid);
+  const updateIngress = yield* makeIngressClient();
+  let backendSecret: string | undefined;
   let localUrl = "";
   let saved: SavedTunnel | undefined;
 
@@ -128,10 +131,21 @@ const make = Effect.gen(function* () {
           ? binary
           : yield* binaries.install.pipe(Effect.orElseSucceed(() => null));
       if (!executable) return yield* set("install-error");
+      const secret = backendSecret;
+      const admission = (hostname: string | null) =>
+        secret ? updateIngress(config.localUrl, secret, hostname) : Effect.succeed(!managed);
+      yield* Effect.addFinalizer(() => admission(null).pipe(Effect.asVoid));
       yield* set("starting");
       const running = yield* SubscriptionRef.make(false);
       const runtime = yield* CloudflaredRuntime.make({
-        onProcessChange: (active) => SubscriptionRef.set(running, active),
+        beforeSpawn: admission(null),
+        onProcessChange: (active) =>
+          active
+            ? SubscriptionRef.set(running, true)
+            : SubscriptionRef.set(running, false).pipe(
+                Effect.andThen(admission(null)),
+                Effect.asVoid,
+              ),
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(HttpClient.HttpClient, client),
@@ -146,6 +160,7 @@ const make = Effect.gen(function* () {
       // A running connector may still be waiting for DNS or pointing at a different computer.
       const probe = Effect.gen(function* () {
         yield* set("starting");
+        let admitted = false;
         while (true) {
           if (managed) {
             const info = yield* runtime.inspectConnector;
@@ -156,11 +171,29 @@ const make = Effect.gen(function* () {
               yield* set("wrong-server");
               return true;
             }
-            if (!info?.readyConnections || !info.hostname || !info.origin) {
+            if (
+              !info?.readyConnections ||
+              info.readyConnections < 1 ||
+              !info.hostname ||
+              !info.origin ||
+              !info.exclusiveIngress
+            ) {
+              if (admitted && !(yield* admission(null))) {
+                yield* set("process-error");
+                return true;
+              }
+              admitted = false;
               yield* set("starting");
               yield* Effect.sleep("2 seconds");
               continue;
             }
+          }
+          if (!admitted) {
+            if (!(yield* admission(config.domain))) {
+              yield* set("process-error");
+              return true;
+            }
+            admitted = true;
           }
           const result = yield* probeMobileEndpoint(config.localUrl, config.domain).pipe(
             Effect.provideService(HttpClient.HttpClient, client),
@@ -223,6 +256,7 @@ const make = Effect.gen(function* () {
       yield* FiberHandle.clear(handle);
       localUrl = url?.origin ?? "";
       yield* free.load(localUrl, secret);
+      backendSecret = secret;
       if (!url) return yield* set("off");
       saved = yield* fs.readFileString(filePath).pipe(
         Effect.flatMap(decodeTunnel),

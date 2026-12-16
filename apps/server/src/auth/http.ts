@@ -226,25 +226,32 @@ const sessionCookieOptions = (request: HttpServerRequest.HttpServerRequest) => (
   secure: Option.exists(requestUrl(request), (url) => url.protocol === "https:"),
 });
 
-const appendSessionCookie = (
-  request: HttpServerRequest.HttpServerRequest,
-  cookieName: string,
-  token: string,
-  expiresAt: DateTime.DateTime,
-) =>
-  Effect.fromResult(
-    Cookies.set(Cookies.empty, cookieName, token, {
-      ...sessionCookieOptions(request),
-      expires: DateTime.toDate(expiresAt),
-    }),
-  ).pipe(
-    Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")),
-    Effect.flatMap((cookies) =>
-      HttpEffect.appendPreResponseHandler((_request, response) =>
-        Effect.succeed(HttpServerResponse.mergeCookies(response, cookies)),
-      ),
+const appendSessionCookie = Effect.fn("environment.auth.upgradeCookie")(
+  function* (
+    request: HttpServerRequest.HttpServerRequest,
+    cookieName: string,
+    token: string,
+    expiresAt: DateTime.DateTime,
+    previousName?: string,
+  ) {
+    const options = sessionCookieOptions(request);
+    const cookies = yield* Effect.fromResult(
+      Cookies.set(Cookies.empty, cookieName, token, {
+        ...options,
+        expires: DateTime.toDate(expiresAt),
+      }),
+    );
+    if (previousName)
+      return yield* Effect.fromResult(Cookies.expireCookie(cookies, previousName, options));
+    return cookies;
+  },
+  Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")),
+  Effect.flatMap((cookies) =>
+    HttpEffect.appendPreResponseHandler((_request, response) =>
+      Effect.succeed(HttpServerResponse.mergeCookies(response, cookies)),
     ),
-  );
+  ),
+);
 
 export const requireEnvironmentScope = Effect.fn("environment.auth.requireScope")(function* (
   scope: AuthEnvironmentScope,
@@ -321,6 +328,9 @@ export const layer = HttpApiBuilder.group(
                 SessionStore.browserCookieName(sessions, request),
                 credential.token,
                 result.expiresAt,
+                sessions.mobileAccess?.accepts(request)
+                  ? SessionStore.previousCookieName(sessions, request)
+                  : undefined,
               );
               yield* appendCredentialResponseHeaders;
             }

@@ -9,3 +9,7 @@ export const localTunnelMac = Effect.fnUntraced(function* (secret: string, body:
   const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(secret));
   return Base64Url.encode(yield* mac.sign(key, encoder.encode("vibeboss-tunnel-v1\n" + body)));
 }, Effect.orDie);
+
+export const mobileIngressPath = "/api/vibeboss/desktop/mobile-ingress";
+export const mobileIngressMac = (secret: string, body: string) =>
+  localTunnelMac(secret, "ingress\n" + body);

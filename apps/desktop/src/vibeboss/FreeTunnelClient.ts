@@ -1,5 +1,10 @@
 import { tunnelPaths, type TunnelAction } from "@t3tools/contracts";
-import { localTunnelMac, tunnelProofPath } from "@t3tools/shared/VibeBossTunnelProof";
+import {
+  localTunnelMac,
+  tunnelProofPath,
+  mobileIngressMac,
+  mobileIngressPath,
+} from "@t3tools/shared/VibeBossTunnelProof";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Mac from "effect/crypto/Mac";
@@ -86,5 +91,30 @@ export const makeClient = Effect.fnUntraced(function* () {
     Effect.timeout("30 seconds"),
     Effect.withTracerEnabled(false),
     Effect.orElseSucceed(() => ({ status: "failed" as const, error: "offline", delay: 5 })),
+  );
+});
+
+export const makeIngressClient = Effect.fnUntraced(function* () {
+  const client = yield* HttpClient.HttpClient;
+  const mac = yield* Mac.Mac;
+  let revision = 0;
+  return Effect.fnUntraced(
+    function* (local: string, secret: string, hostname: string | null) {
+      const body = yield* encode({ revision: ++revision, hostname });
+      const signature = yield* mobileIngressMac(secret, body).pipe(
+        Effect.provideService(Mac.Mac, mac),
+      );
+      const response = yield* client.execute(
+        HttpClientRequest.post(local + mobileIngressPath).pipe(
+          HttpClientRequest.bodyText(body, "application/json"),
+          HttpClientRequest.setHeader("x-vibeboss-local", signature),
+        ),
+      );
+      return response.status === 204;
+    },
+    Effect.scoped,
+    Effect.timeout("3 seconds"),
+    Effect.withTracerEnabled(false),
+    Effect.orElseSucceed(() => false),
   );
 });

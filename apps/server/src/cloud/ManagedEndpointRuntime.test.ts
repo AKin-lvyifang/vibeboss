@@ -244,8 +244,14 @@ describe("CloudManagedEndpointRuntime", () => {
       expect(yield* runtime.inspectConnector).toMatchObject({
         readyConnections: 4,
         hostname: "env.example.t3.codes",
+        exclusiveIngress: true,
         origin: "http://127.0.0.1:3773",
       });
+      ingress = [
+        { service: "http_status:404" },
+        { hostname: "env.example.t3.codes", service: "http://127.0.0.1:3773" },
+      ];
+      expect((yield* runtime.inspectConnector)?.exclusiveIngress).toBe(false);
       // Before the edge pushes a config, the origin is unknown rather than wrong.
       for (const missing of [null, undefined]) {
         ingress = missing;
