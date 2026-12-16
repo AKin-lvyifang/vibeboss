@@ -14,6 +14,7 @@ import {
   ArrowUpRightIcon,
   BrainIcon,
   ChevronRightIcon,
+  CircleArrowUpIcon,
   FolderIcon,
   LibraryIcon,
   MoonIcon,
@@ -178,6 +179,7 @@ function MemoryPage(props: {
           readOnly={readOnly}
           searchable={false}
           hideTitle
+          suggestSystemOne
         />
       </VibeBossAside>
     ) : aside.kind === "personal-model" ? (
@@ -300,14 +302,21 @@ function ModelChip(props: {
   readonly purpose: ReactNode;
   readonly model: string;
   readonly onClick: () => void;
+  /** Nothing better than the fallback is set up: invite an upgrade. */
+  readonly upgrade?: boolean;
 }) {
+  const gt = useGT();
   return (
     <Button size="xs" variant="outline" onClick={props.onClick}>
       {props.icon}
       <span className="max-w-72 truncate">
         {props.purpose} · {props.model}
       </span>
-      <ChevronRightIcon />
+      {props.upgrade ? (
+        <CircleArrowUpIcon className="text-info" aria-label={gt`Upgrade`} />
+      ) : (
+        <ChevronRightIcon />
+      )}
     </Button>
   );
 }
@@ -795,6 +804,10 @@ function TasteTab(props: {
   const taste = useTasteSwitch(props.environmentId);
   const memoryModel = useMemoryModelLabel();
   const judgeModel = useJudgeModelLabel(props.environmentId);
+  const judgeUnset = useEnvironmentSettings(
+    props.environmentId,
+    (settings) => settings.judgeModel === null,
+  );
   return (
     <>
       <ConfigBar
@@ -810,6 +823,7 @@ function TasteTab(props: {
               icon={<SlidersHorizontalIcon />}
               purpose={<PickPurpose />}
               model={judgeModel}
+              upgrade={judgeUnset}
               onClick={() => props.onOpenAside({ kind: "judge-model" })}
             />
           </>

@@ -351,6 +351,11 @@ describe("Memory settings page", () => {
     await userEvent.click(page.getByRole("button", { name: "Pick · Matched by keywords" }));
     const aside = page.getByRole("complementary");
     await expect.element(aside.getByRole("group", { name: "Judge model protocol" })).toBeVisible();
+    // Opened to set one up, it starts on the recommended SystemOne with the sign-up offer.
+    await expect
+      .element(aside.getByRole("button", { name: "SystemOne" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(aside.getByRole("button", { name: "Sign up" })).toBeVisible();
     await userEvent.click(aside.getByRole("button", { name: "Close" }));
     await expect.element(aside).not.toBeInTheDocument();
   });
@@ -379,13 +384,13 @@ describe("Memory settings page", () => {
         judgeModel: {
           protocol: "systemone",
           baseUrl: "https://console.nace.ai",
-          model: "drex-latest",
+          model: "drex-max-v1.2",
           apiKey: "sk-test",
         },
       }),
     );
     await expect
-      .element(page.getByRole("button", { name: "Pick · drex-latest" }).first())
+      .element(page.getByRole("button", { name: "Pick · drex-max-v1.2" }).first())
       .toBeVisible();
   });
 
