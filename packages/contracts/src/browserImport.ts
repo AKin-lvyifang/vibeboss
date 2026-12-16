@@ -11,6 +11,7 @@ const BROWSER_IMPORT_SOURCE_IDS = [
   "opera",
   "arc",
   "helium",
+  "ego",
   "firefox",
   "zen",
   "safari",
