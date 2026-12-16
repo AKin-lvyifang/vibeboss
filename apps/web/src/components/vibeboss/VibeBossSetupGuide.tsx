@@ -46,6 +46,7 @@ import { Spinner } from "../ui/spinner";
 import {
   buildSetupGuide,
   findSetupGuideEntry,
+  isAvailableUnconfirmed,
   setupGuideStep,
   type SetupGuideEntry,
 } from "./VibeBossSetupGuide.logic";
@@ -165,10 +166,12 @@ function StartupCheck({ environmentId }: { readonly environmentId: EnvironmentId
   return null;
 }
 
-function stateLabel(state: SetupGuideEntry["state"], gt: ReturnType<typeof useGT>) {
-  switch (state) {
+function stateLabel(entry: SetupGuideEntry, gt: ReturnType<typeof useGT>) {
+  switch (entry.state) {
     case "ready":
-      return gt({ context: "agent status" })`Ready`;
+      return isAvailableUnconfirmed(entry)
+        ? gt({ context: "agent status" })`Available`
+        : gt({ context: "agent status" })`Ready`;
     case "signIn":
       return gt`Not signed in`;
     case "install":
@@ -471,7 +474,7 @@ function SetupGuideDialog({ environmentId }: { readonly environmentId: Environme
                         <GuideRow
                           key={entry.key}
                           entry={entry}
-                          status={stateLabel(entry.state, gt)}
+                          status={stateLabel(entry, gt)}
                           action={actionFor(entry, index === 0)}
                         />
                       ))}
@@ -539,6 +542,7 @@ function GuideRow(props: {
   readonly action: ReactNode;
 }) {
   const ready = props.entry.state === "ready";
+  const confirmed = ready && !isAvailableUnconfirmed(props.entry);
   return (
     <div className="flex min-h-14 items-center gap-3 px-3 py-2">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -549,7 +553,7 @@ function GuideRow(props: {
         <div
           className={cn(
             "inline-flex items-center gap-1 text-xs",
-            ready ? "text-success-foreground" : "text-muted-foreground",
+            confirmed ? "text-success-foreground" : "text-muted-foreground",
           )}
         >
           {ready ? (
@@ -618,7 +622,9 @@ function FocusView(props: {
     : props.refreshing
       ? [gt`Checking ${{ agent: name }}…`, gt`Looking for what changed in Settings.`, "checking"]
       : props.entry.state === "ready"
-        ? [gt`${{ agent: name }} is ready`, gt`You can start a conversation now.`, "ok"]
+        ? isAvailableUnconfirmed(props.entry)
+          ? [gt`${{ agent: name }} is available`, gt`You can start a conversation now.`, "neutral"]
+          : [gt`${{ agent: name }} is ready`, gt`You can start a conversation now.`, "ok"]
         : props.entry.state === "signIn"
           ? [
               gt`${{ agent: name }} is installed`,
@@ -701,6 +707,8 @@ function FocusView(props: {
               <CircleAlertIcon className="mt-0.5 size-4 text-warning-foreground" />
             ) : tone === "ok" ? (
               <CircleCheckIcon className="mt-0.5 size-4 text-success-foreground" />
+            ) : tone === "neutral" ? (
+              <CircleCheckIcon className="mt-0.5 size-4 text-muted-foreground" />
             ) : (
               <DownloadIcon className="mt-0.5 size-4 text-muted-foreground" />
             )}

@@ -113,6 +113,19 @@ export function buildSetupGuide(input: {
   };
 }
 
+/**
+ * An ACP agent the server could start but whose sign-in it cannot see: its probe reports auth
+ * "unknown" for good, so the guide says "available" rather than "ready". Chat stays offered.
+ */
+export function isAvailableUnconfirmed(entry: SetupGuideEntry): boolean {
+  return (
+    entry.kind === "instance" &&
+    entry.state === "ready" &&
+    entry.provider.driver === "acpRegistry" &&
+    entry.provider.auth.status === "unknown"
+  );
+}
+
 /** Finds the guide's focused agent again after Settings; a preset added there becomes its instance. */
 export function findSetupGuideEntry(
   entries: ReadonlyArray<SetupGuideEntry>,

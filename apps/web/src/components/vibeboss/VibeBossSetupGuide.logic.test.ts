@@ -6,7 +6,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildSetupGuide, findSetupGuideEntry, presetGuideKey } from "./VibeBossSetupGuide.logic";
+import {
+  buildSetupGuide,
+  findSetupGuideEntry,
+  isAvailableUnconfirmed,
+  presetGuideKey,
+} from "./VibeBossSetupGuide.logic";
 
 function provider(id: string, driver: string, overrides: Partial<ServerProvider> = {}) {
   return {
@@ -93,5 +98,39 @@ describe("buildSetupGuide", () => {
     });
     const entries = [...guide.installed, ...guide.notInstalled];
     expect(findSetupGuideEntry(entries, presetGuideKey("trae"))?.key).toBe("trae_1");
+  });
+
+  it("calls a started ACP agent available, not ready, while its sign-in is unknown", () => {
+    const unknown = { auth: { status: "unknown" } } as const;
+    const guide = buildSetupGuide({
+      providers: [
+        provider("codex", "codex", unknown),
+        provider("doubao", "acpRegistry", unknown),
+        provider("trae", "acpRegistry"),
+      ],
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [ProviderInstanceId.make("doubao")]: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            config: { source: "local", commandPath: "doubao" },
+          },
+          [ProviderInstanceId.make("trae")]: {
+            driver: ProviderDriverKind.make("acpRegistry"),
+            config: { source: "local", commandPath: "~/.local/bin/traecli" },
+          },
+        },
+      },
+      nameOf: (entry) => entry.instanceId,
+      isAllowed: () => true,
+      presets: [],
+    });
+    expect(
+      guide.installed.map((entry) => [entry.key, entry.state, isAvailableUnconfirmed(entry)]),
+    ).toEqual([
+      ["codex", "ready", false],
+      ["doubao", "ready", true],
+      ["trae", "ready", false],
+    ]);
   });
 });
