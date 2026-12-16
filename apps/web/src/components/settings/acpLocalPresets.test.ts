@@ -43,8 +43,8 @@ describe("acpLocalPresets", () => {
     expect(acpLocalPresetForCommand("/usr/local/bin/dsh")).toBe(dsh);
     expect(acpLocalPresetForCommand("C:\\Users\\me\\AppData\\Roaming\\npm\\dsh.cmd")).toBe(dsh);
     expect(acpLocalPresetCommand(dsh, "windows")).toBe("dsh");
-    expect(dsh.setup?.posixInstall).toBe("npm install -g @deepseek-ai/dsh");
-    expect(dsh.setup?.windowsInstall).toBe("npm install -g @deepseek-ai/dsh");
+    expect(dsh.setup?.posixInstall).toBe("npm install -g @deepseek-ai/dsh@latest");
+    expect(dsh.setup?.windowsInstall).toBe("npm install -g @deepseek-ai/dsh@latest");
     for (const query of ["dsh", "DeepSeek", "深度求索"]) {
       expect(matchesAcpLocalPreset(dsh, query)).toBe(true);
     }

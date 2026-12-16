@@ -36,8 +36,9 @@ const ACP_CLI_PRESETS = {
     binary: "dsh",
     windowsBinary: "dsh",
     args: ["--profile", "acp"],
-    posix: "npm install -g @deepseek-ai/dsh",
-    windows: "npm install -g @deepseek-ai/dsh",
+    // A bare npm spec can exclude prereleases even when latest points to one.
+    posix: "npm install -g @deepseek-ai/dsh@latest",
+    windows: "npm install -g @deepseek-ai/dsh@latest",
   },
 } as const;
 
