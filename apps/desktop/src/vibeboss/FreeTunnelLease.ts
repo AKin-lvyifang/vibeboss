@@ -66,15 +66,8 @@ export const makeLease = Effect.fnUntraced(function* (options: {
     let backoff = 5;
     while (state.pendingRelease) {
       const result = yield* request(local, key, issuer, "release", state.generation);
-      if (
-        result.status === "released" ||
-        (result.status === "failed" && result.error === "stale-generation")
-      ) {
-        yield* save({
-          ...state,
-          pendingRelease: false,
-          generation: result.status === "released" ? result.generation : state.generation,
-        });
+      if (result.status === "released") {
+        yield* save({ ...state, pendingRelease: false, generation: result.generation });
         return;
       }
       yield* Effect.sleep(Math.max(backoff, result.status === "failed" ? result.delay : 0) * 1000);

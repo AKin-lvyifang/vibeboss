@@ -15,6 +15,7 @@ type Allocation = {
   port: number;
   renewed: number;
   step: number;
+  pending_from: number | null;
 };
 function json(body: TunnelReply | { error: string }, status = 200, retry = 0) {
   return Response.json(body, {
@@ -70,7 +71,7 @@ async function update(
 ) {
   const next = { ...row, ...patch };
   const result = await db
-    .prepare(`UPDATE allocations SET generation=?,state=?,hostname=?,tunnel=?,dns=?,port=?,renewed=?,step=?
+    .prepare(`UPDATE allocations SET generation=?,state=?,hostname=?,tunnel=?,dns=?,port=?,renewed=?,step=?,pending_from=?
  WHERE environment=? AND generation=? AND state=? AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)
  AND (?=0 OR renewed<?)`)
     .bind(
@@ -82,6 +83,7 @@ async function update(
       next.port,
       next.renewed,
       next.step,
+      next.pending_from,
       row.environment,
       row.generation,
       row.state,
@@ -131,7 +133,7 @@ async function claim(
       .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed)
     SELECT ?,?,'pending',?,?,?,? WHERE EXISTS(SELECT 1 FROM gate WHERE owner=? AND deadline>?)
     ON CONFLICT(environment) DO UPDATE SET state='pending',hostname=excluded.hostname,name=excluded.name,
-    port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0
+    port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0,pending_from=NULL,reap_after=0
     WHERE allocations.state='released' AND allocations.generation=excluded.generation RETURNING *`)
       .bind(environment, generation, host, "vb-" + random(), port, now(), owner, now())
       .first<Allocation>();
@@ -141,6 +143,7 @@ async function claim(
     row = await update(db, row, owner, {
       state: "pending",
       generation: row.generation + (port === row.port ? 0 : 1),
+      pending_from: port === row.port ? null : row.generation,
       port,
       renewed: now(),
     });
@@ -168,7 +171,7 @@ async function claim(
   if (!dns) dns = await api.publish(row.hostname, tunnel.id, row.name);
   if (row.dns !== dns) row = await update(db, row, owner, { dns });
   const connectorToken = await api.token(tunnel.id);
-  row = await update(db, row, owner, { state: "ready", renewed: now() });
+  row = await update(db, row, owner, { state: "ready", pending_from: null, renewed: now() });
   return { status: "ready", generation: row.generation, hostname: row.hostname, connectorToken };
 }
 async function release(
@@ -182,7 +185,12 @@ async function release(
   let row = await read(db, environment);
   if (!row || row.state === "released")
     return { status: "released", generation: row?.generation ?? 0 };
-  if (row.generation !== generation) throw conflict();
+  // A failed change has no ready response. Only that in-flight change still accepts its prior version.
+  const closingPending =
+    !expired &&
+    (row.state === "pending" || row.state === "releasing") &&
+    row.pending_from === generation;
+  if (row.generation !== generation && !closingPending) throw conflict();
   if (row.state !== "releasing")
     row = await update(db, row, owner, { state: "releasing" }, expired);
   if (row.step < 3) {
@@ -205,7 +213,12 @@ async function release(
   }
   const records = await api.findRecords(row.hostname);
   for (const record of records) if (owns(record, row)) await api.unpublish(record.id);
-  row = await update(db, row, owner, { state: "released", generation: generation + 1, step: 4 });
+  row = await update(db, row, owner, {
+    state: "released",
+    pending_from: null,
+    generation: row.generation + 1,
+    step: 4,
+  });
   return { status: "released", generation: row.generation };
 }
 
@@ -256,9 +269,9 @@ export default {
     const db = env.DB;
     await db.prepare("DELETE FROM proofs WHERE expires<?").bind(now()).run();
     const { results } = await db
-      .prepare(`SELECT environment,generation FROM allocations WHERE state='releasing'
-    OR (state IN ('pending','ready') AND renewed<?) ORDER BY renewed LIMIT 2`)
-      .bind(now() - lease)
+      .prepare(`SELECT environment,generation FROM allocations WHERE reap_after<=? AND (state='releasing'
+    OR (state IN ('pending','ready') AND renewed<?)) ORDER BY reap_after,renewed LIMIT 2`)
+      .bind(now(), now() - lease)
       .all<Allocation>();
     for (const row of results) {
       try {
@@ -266,7 +279,13 @@ export default {
           release(db, api, owner, row.environment, row.generation, true),
         );
       } catch (error) {
-        if (!(error instanceof Failure)) throw error;
+        const retry = error instanceof Failure ? error.retry : 0;
+        await db
+          .prepare(
+            "UPDATE allocations SET reap_after=? WHERE environment=? AND generation=? AND state!='released'",
+          )
+          .bind(now() + Math.max(600, retry), row.environment, row.generation)
+          .run();
       }
     }
   },

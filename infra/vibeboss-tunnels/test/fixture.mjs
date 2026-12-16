@@ -11,7 +11,15 @@ const { outputFiles } = await build({
   format: "esm",
   write: false,
 });
-const sql = await NodeFSP.readFile(import.meta.dirname + "/../migrations/0001_tunnels.sql", "utf8");
+const directory = import.meta.dirname + "/../migrations";
+const sql = (
+  await Promise.all(
+    (await NodeFSP.readdir(directory))
+      .filter((name) => name.endsWith(".sql"))
+      .sort()
+      .map((name) => NodeFSP.readFile(directory + "/" + name, "utf8")),
+  )
+).join("\n");
 const digest = (value) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const audience = "https://issuer.test";

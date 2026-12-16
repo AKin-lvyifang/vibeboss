@@ -231,3 +231,46 @@ run(
     NodeAssert.equal(api.writes.length, n);
   },
 );
+
+run(
+  "close after failed port readback releases the same pending allocation but not its replacement",
+  async ({ call, api }) => {
+    const first = await call("claim");
+    api.wrong = true;
+    NodeAssert.equal((await call("claim", 0, 4020)).status, "configuration-mismatch");
+    const closed = await call("release", 0);
+    NodeAssert.equal(closed.status, "released");
+    NodeAssert.equal(api.tunnels.size + api.records.size, 0);
+    api.wrong = false;
+    const next = await call("claim", closed.generation, 4020);
+    NodeAssert.equal(next.status, "ready");
+    NodeAssert.notEqual(next.hostname, first.hostname);
+    NodeAssert.equal((await call("release", 0)).code, 409);
+    NodeAssert.equal(api.tunnels.size, 1);
+  },
+);
+run(
+  "two foreign expired tunnels cannot starve a third valid reclamation",
+  async ({ db, a, register, send, api, cron }) => {
+    const owners = [a, await register(), await register()];
+    for (const [index, m] of owners.entries()) {
+      NodeAssert.equal((await send(m.request(request("claim", 0, 4773 + index)))).status, "ready");
+      await db
+        .prepare("UPDATE allocations SET renewed=? WHERE environment=?")
+        .bind(index + 1, m.environmentId)
+        .run();
+    }
+    const [first, second, last] = api.tunnels.values();
+    first.name = "foreign-a";
+    second.name = "foreign-b";
+    await cron();
+    await cron();
+    NodeAssert.equal(api.tunnels.has(last.id), false);
+    NodeAssert.deepEqual([...api.tunnels.keys()], [first.id, second.id]);
+    NodeAssert.equal(api.records.size, 2);
+    NodeAssert.equal(
+      await db.prepare("SELECT state FROM allocations WHERE port=4775").first("state"),
+      "released",
+    );
+  },
+);
