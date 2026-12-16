@@ -1,7 +1,7 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
@@ -26,6 +26,7 @@ import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/s
 import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { Button } from "../ui/button";
+import { openSetupGuide } from "../vibeboss/VibeBossSetupGuideStore";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
 
@@ -115,7 +116,6 @@ export function FirstRunGate({
   readonly hostedStatic: boolean;
   readonly children: React.ReactNode;
 }) {
-  const navigate = useNavigate();
   const hydrationStatus = useClientSettingsHydrationStatus();
   const hydrated = hydrationStatus === "ready";
   const onboardingCompletedAt = useClientSettings((settings) => settings.onboardingCompletedAt);
@@ -211,17 +211,18 @@ export function FirstRunGate({
     return () => window.clearTimeout(timer);
   }, [decision, enabled, hydrated]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates from the home route to /welcome when the gate decides on the wizard
+  // VibeBoss: a fresh workspace gets the setup guide over the app instead of the /welcome page.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the session-wide setup guide when the gate decides on the wizard from the home route
   useEffect(() => {
     if (decision === "wizard" && wizardOwnsRoute) {
-      void navigate({ to: "/welcome", replace: true });
+      openSetupGuide({ environmentId: primaryEnvironmentId, firstRun: true });
     }
-  }, [decision, navigate, wizardOwnsRoute]);
+  }, [decision, primaryEnvironmentId, wizardOwnsRoute]);
 
   if (settingsReadFailed) {
     return <FirstRunRecovery reason="settings" retrying={hydrationStatus === "retrying"} />;
   }
-  if (decision === "wizard" && !wizardOwnsRoute) {
+  if (decision === "wizard") {
     return children;
   }
   if (decision !== "app") {

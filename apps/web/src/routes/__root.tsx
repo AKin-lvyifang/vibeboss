@@ -49,6 +49,7 @@ import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
 import { VibeBossWhatsNewDialog } from "../components/vibeboss/VibeBossWhatsNewDialog";
+import { VibeBossSetupGuideHost } from "../components/vibeboss/VibeBossSetupGuide";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -222,6 +223,7 @@ function RootRouteBranch() {
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
+      <VibeBossSetupGuideHost enabled={primaryEnvironmentAuthenticated} />
     </>
   );
   const appShell = (

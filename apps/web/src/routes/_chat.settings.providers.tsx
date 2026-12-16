@@ -12,6 +12,7 @@ import {
   acpLocalPresetInstanceId,
 } from "../components/settings/acpLocalPresets";
 import { useEnvironmentSettings } from "../hooks/useSettings";
+import { VibeBossSetupGuideSettingsBar } from "../components/vibeboss/VibeBossSetupGuideSettingsBar";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
@@ -75,6 +76,7 @@ function EnvironmentProviders(props: {
     });
   return (
     <>
+      <VibeBossSetupGuideSettingsBar environmentId={props.environmentId} />
       <ProviderSettingsPanel
         environmentId={props.environmentId}
         {...(instanceId ? { instanceId } : {})}

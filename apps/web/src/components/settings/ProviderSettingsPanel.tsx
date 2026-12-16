@@ -108,11 +108,11 @@ import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { ImageGeneratorsSettings } from "./ImageGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
-import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { acpLocalPresetForInstance } from "./acpLocalPresets";
 import { VibeBossLocalAgentSetup } from "./VibeBossLocalAgentSetup";
-import { DoubaoAccountRow, isDoubaoInstance } from "../vibeboss/DoubaoAccountRow";
+import { isDoubaoInstance } from "../vibeboss/DoubaoAccountRow";
+import { VibeBossProviderSteps } from "../vibeboss/VibeBossProviderSteps";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
@@ -1442,18 +1442,17 @@ function ProviderInstanceRow({
       canWriteSettings={canWriteSettings}
       setup={
         mode === "editor" && driver === "antigravity" ? (
-          <ProviderSetupSection
+          // VibeBoss: install and sign-in as two steps; see VibeBossProviderSteps.
+          <VibeBossProviderSteps
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={instanceId}
             provider={liveProvider}
             binaryPath={configuredBinaryPath(instance.config)}
-            authMethod={readAntigravityAuthMethod(instance.config)}
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
             onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
             displayName={driverOption?.label ?? "Antigravity"}
-            managedRuntime
           />
         ) : mode === "editor" && codexSetupMode === "managed" ? (
           <CodexSetupSection
@@ -1489,10 +1488,20 @@ function ProviderInstanceRow({
             onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
           />
         ) : mode === "editor" && !readOnly && liveProvider && isDoubaoInstance(instance) ? (
-          <DoubaoAccountRow environmentId={environmentId} environmentLabel={environmentLabel} />
+          <VibeBossProviderSteps
+            environmentId={environmentId}
+            environmentLabel={environmentLabel}
+            instanceId={instanceId}
+            provider={liveProvider}
+            enabled={resolveProviderInstanceEnabled(instance)}
+            readOnly={readOnly}
+            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+            displayName={liveProvider.displayName ?? "Doubao Work"}
+            doubao
+          />
         ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
           // The server offers install only for the default command, so no binary path is custom here.
-          <ProviderSetupSection
+          <VibeBossProviderSteps
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={instanceId}
