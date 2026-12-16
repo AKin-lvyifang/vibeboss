@@ -26,7 +26,7 @@ export function useMobileAccess(visible: boolean) {
   const [state, setState] = useState<VibeBossMobileAccessState | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const polling = state?.enabled || failed;
+  const polling = state?.enabled || state?.phase === "pending-release" || failed;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop supervises the connector even with settings closed.
   useEffect(() => {
     if (!execute || busy) return;
@@ -96,6 +96,18 @@ export function VibeBossMobileAccess({
   const { state, busy, failed, send, endpoint } = access;
   const gt = useGT();
   const searchable = useSearchableSetting();
+  const [inviting, setInviting] = useState(false);
+  const [invite, setInvite] = useState("");
+  const customDomain =
+    state?.customDomain ?? (state?.route === "free" ? "" : (state?.domain ?? ""));
+  const custom = state?.route === "custom" || (!state?.route && !!customDomain);
+  const chooseFree = () => {
+    if (state?.enrolled) void send({ action: "free" });
+    else {
+      setInvite("");
+      setInviting(true);
+    }
+  };
   const [open, setOpen] = useState(false);
   const [domain, setDomain] = useState("");
   const [token, setToken] = useState("");
@@ -103,7 +115,7 @@ export function VibeBossMobileAccess({
   const edit = (next: boolean) => {
     setOpen(next);
     setToken("");
-    setDomain(state?.domain ?? "");
+    setDomain(customDomain);
     setFailedAction(null);
   };
   const save = async () => {
@@ -117,17 +129,26 @@ export function VibeBossMobileAccess({
     else setFailedAction("save");
   };
   const status = {
+    "invite-required": gt`Check your invitation code or try again later.`,
+    full: gt`All free connections are taken. Try again later.`,
+    retrying: gt`Reconnecting to the free service…`,
+    "pending-release": gt`Disconnecting the free service. VibeBoss will retry when online.`,
+    unconfigured: gt`The free service is not configured on this computer.`,
     off: gt({ context: "phone access state" })`Off`,
     blocked: gt`Organization policy does not allow remote access. Contact an administrator about phone access.`,
     starting: gt`Connecting…`,
     installing: gt`Installing Cloudflare connector…`,
     online: gt`Online`,
-    offline: gt`Could not reach this domain. Check the domain and service URL in Cloudflare.`,
+    offline: !custom
+      ? gt`Waiting for the public address to become available…`
+      : gt`Could not reach this domain. Check the domain and service URL in Cloudflare.`,
     "wrong-server": gt`This domain points to another computer. Check the service URL in Cloudflare.`,
     "port-changed": gt`The local service URL changed. Update it in Cloudflare, then click “Edit” to save again.`,
     "storage-error": gt`Could not read or save phone access settings. Check system keychain access and try again.`,
     "install-error": gt`Could not install the Cloudflare connector. Check the network connection and try again.`,
-    "process-error": gt`Remote connection stopped. Click “Edit” to check the configuration and try again.`,
+    "process-error": !custom
+      ? gt`Reconnecting to the free service…`
+      : gt`Remote connection stopped. Click “Edit” to check the configuration and try again.`,
     invalid: state?.domain
       ? gt`Connection settings are invalid. Click “Edit” to update them.`
       : gt`Connection settings are invalid. Click “Configure” to enter them again.`,
@@ -147,16 +168,40 @@ export function VibeBossMobileAccess({
           checked={state?.enabled ?? false}
           disabled={!state || busy || (state.phase === "blocked" && !state.enabled)}
           onCheckedChange={(checked) => {
-            if (checked) edit(true);
-            else void send({ action: "disable" });
+            if (!checked) void send({ action: "disable" });
+            else if (custom) edit(true);
+            else chooseFree();
           }}
         />
       }
     >
       <SettingsRow
-        title={<span role="status">{message}</span>}
-        description={state?.domain ? "https://" + state.domain : undefined}
-        control={endpoint ? pairing : null}
+        title={
+          <span role="status">
+            {custom ? gt`Your Cloudflare tunnel` : gt`VibeBoss free connection`} · {message}
+          </span>
+        }
+        description={
+          <>
+            {state?.domain ? (
+              <span className="block break-all">{"https://" + state.domain}</span>
+            ) : null}
+            {gt`Cloudflare decrypts traffic before forwarding it to your computer.`}
+          </>
+        }
+        control={
+          <div className="flex flex-wrap items-center gap-2">
+            {endpoint ? pairing : null}
+            {custom ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !state}
+                onClick={chooseFree}
+              >{gt`Use free connection`}</Button>
+            ) : null}
+          </div>
+        }
       />
       {children}
       <MobileAppSettingsRow />
@@ -164,10 +209,58 @@ export function VibeBossMobileAccess({
         title={gt`Advanced · Cloudflare tunnel`}
         control={
           <Button variant="outline" size="sm" disabled={busy || !state} onClick={() => edit(true)}>
-            {state?.domain ? gt`Edit` : gt`Configure`}
+            {customDomain ? gt`Edit` : gt`Configure`}
           </Button>
         }
       />
+      <Dialog
+        open={inviting}
+        onOpenChange={(next) => {
+          setInviting(next);
+          if (!next) setInvite("");
+        }}
+      >
+        <DialogPopup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{gt`VibeBoss free connection`}</DialogTitle>
+            <DialogDescription>{gt`Enter your invitation code once to connect this computer.`}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <label className="block">
+              <span className="mb-1.5 block text-sm">{gt`Invitation code`}</span>
+              <Input
+                value={invite}
+                type="password"
+                autoComplete="new-password"
+                spellCheck={false}
+                onChange={(event) => setInvite(event.target.value)}
+              />
+            </label>
+          </DialogPanel>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setInviting(false);
+                setInvite("");
+              }}
+            >
+              <T>Cancel</T>
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy || !invite.trim()}
+              onClick={async () => {
+                const ok = await send({ action: "free", invite: invite.trim() });
+                setInvite("");
+                if (ok) setInviting(false);
+              }}
+            >{gt`Connect this computer`}</Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
       <Dialog open={open} onOpenChange={edit}>
         <DialogPopup className="max-w-md">
           <DialogHeader>
@@ -201,7 +294,7 @@ export function VibeBossMobileAccess({
                   autoComplete="new-password"
                   value={token}
                   placeholder={
-                    state?.domain
+                    customDomain
                       ? gt`Leave blank to keep saved token`
                       : gt`Paste token only (no command)`
                   }
@@ -223,7 +316,7 @@ export function VibeBossMobileAccess({
             </div>
           </DialogPanel>
           <DialogFooter>
-            {state?.domain || state?.phase === "storage-error" ? (
+            {customDomain || state?.phase === "storage-error" ? (
               <Button
                 variant="destructive-outline"
                 size="sm"
@@ -244,7 +337,7 @@ export function VibeBossMobileAccess({
               disabled={
                 busy ||
                 !domain.trim() ||
-                (!state?.domain && !token.trim()) ||
+                (!customDomain && !token.trim()) ||
                 !state?.localUrl ||
                 state?.phase === "blocked"
               }
