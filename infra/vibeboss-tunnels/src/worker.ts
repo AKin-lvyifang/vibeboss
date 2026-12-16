@@ -1,0 +1,273 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { tunnelPaths, type TunnelReply } from "../../../packages/contracts/src/vibebossTunnel.ts";
+import { authenticate, Failure, now, type Settings } from "./auth.ts";
+import { cloudflare, type Provider } from "./cloudflare.ts";
+
+const lease = 14 * 86400;
+type Allocation = {
+  environment: string;
+  generation: number;
+  state: "pending" | "ready" | "releasing" | "released";
+  hostname: string;
+  name: string;
+  tunnel: string | null;
+  dns: string | null;
+  port: number;
+  renewed: number;
+  step: number;
+};
+function json(body: TunnelReply | { error: string }, status = 200, retry = 0) {
+  return Response.json(body, {
+    status,
+    headers: { "cache-control": "no-store", ...(retry ? { "retry-after": String(retry) } : {}) },
+  });
+}
+const conflict = () => new Failure(409, "stale-generation");
+const read = (db: D1Database, environment: string) =>
+  db.prepare("SELECT * FROM allocations WHERE environment=?").bind(environment).first<Allocation>();
+const random = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+async function reserveHost(env: Settings) {
+  const hostname = "vb-" + random() + "." + env.DOMAIN;
+  await env.DB.prepare("INSERT INTO reserved_hosts VALUES(?)").bind(hostname).run();
+  return hostname;
+}
+
+// Serialize scarce-resource mutations across isolates. Renewals never wait for provider I/O.
+async function exclusive<T>(env: Settings, run: (api: Provider, owner: string) => Promise<T>) {
+  const owner = random(),
+    time = now();
+  const acquired = await env.DB.prepare(
+    "UPDATE gate SET owner=?,deadline=? WHERE id=1 AND deadline<=? AND resume<=?",
+  )
+    .bind(owner, time + 45, time, time)
+    .run();
+  if (!acquired.meta.changes) {
+    const resume = await env.DB.prepare("SELECT resume FROM gate").first<number>("resume");
+    throw new Failure(503, "busy", Math.max(2, (resume ?? 0) - time));
+  }
+  let resume = 0;
+  try {
+    return await run(cloudflare(env, owner), owner);
+  } catch (error) {
+    if (error instanceof Failure && error.message === "upstream-unavailable")
+      resume = now() + error.retry;
+    throw error;
+  } finally {
+    await env.DB.prepare("UPDATE gate SET deadline=0,owner=NULL,resume=? WHERE owner=?")
+      .bind(resume, owner)
+      .run();
+  }
+}
+async function update(
+  db: D1Database,
+  row: Allocation,
+  owner: string,
+  patch: Partial<Allocation>,
+  expired = false,
+) {
+  const next = { ...row, ...patch };
+  const result = await db
+    .prepare(`UPDATE allocations SET generation=?,state=?,hostname=?,tunnel=?,dns=?,port=?,renewed=?,step=?
+ WHERE environment=? AND generation=? AND state=? AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)
+ AND (?=0 OR renewed<?)`)
+    .bind(
+      next.generation,
+      next.state,
+      next.hostname,
+      next.tunnel,
+      next.dns,
+      next.port,
+      next.renewed,
+      next.step,
+      row.environment,
+      row.generation,
+      row.state,
+      owner,
+      now(),
+      expired ? 1 : 0,
+      now() - lease,
+    )
+    .run();
+  if (!result.meta.changes) throw conflict();
+  return next;
+}
+
+function owns(
+  record: { id: string; name: string; type: string; content: string; comment?: string },
+  row: Allocation,
+) {
+  return (
+    record.name === row.hostname &&
+    record.type === "CNAME" &&
+    record.content === row.tunnel + ".cfargotunnel.com" &&
+    record.comment === row.name &&
+    (!row.dns || row.dns === record.id)
+  );
+}
+
+async function claim(
+  env: Settings,
+  api: Provider,
+  owner: string,
+  environment: string,
+  generation: number,
+  port: number,
+): Promise<TunnelReply> {
+  const db = env.DB;
+  let row = await read(db, environment);
+  if ((row?.generation ?? 0) !== generation) throw conflict();
+  if (row?.state === "releasing") throw new Failure(503, "busy", 10);
+  if (!row || row.state === "released") {
+    const count = await db
+      .prepare("SELECT count(*) AS n FROM allocations WHERE state!='released'")
+      .first<number>("n");
+    if (count === null || count >= 150) throw new Failure(409, "full");
+    await api.capacity();
+    const host = await reserveHost(env);
+    const inserted = await db
+      .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed)
+    SELECT ?,?,'pending',?,?,?,? WHERE EXISTS(SELECT 1 FROM gate WHERE owner=? AND deadline>?)
+    ON CONFLICT(environment) DO UPDATE SET state='pending',hostname=excluded.hostname,name=excluded.name,
+    port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0
+    WHERE allocations.state='released' AND allocations.generation=excluded.generation RETURNING *`)
+      .bind(environment, generation, host, "vb-" + random(), port, now(), owner, now())
+      .first<Allocation>();
+    if (!inserted) throw conflict();
+    row = inserted;
+  } else if (row.state === "ready" || row.port !== port) {
+    row = await update(db, row, owner, {
+      state: "pending",
+      generation: row.generation + (port === row.port ? 0 : 1),
+      port,
+      renewed: now(),
+    });
+  }
+  const tunnel = row.tunnel
+    ? await api.getTunnel(row.tunnel)
+    : ((await api.findTunnel(row.name)) ?? (await api.create(row.name)));
+  if (
+    !tunnel ||
+    tunnel.deleted_at ||
+    tunnel.name !== row.name ||
+    (row.tunnel && row.tunnel !== tunnel.id)
+  )
+    throw new Failure(409, "ownership-mismatch");
+  if (!row.tunnel) row = await update(db, row, owner, { tunnel: tunnel.id });
+  const records = await api.findRecords(row.hostname);
+  const existing = records[0];
+  let dns = existing?.id;
+  if (existing && (records.length !== 1 || !owns(existing, row) || !existing.proxied)) {
+    row = await update(db, row, owner, { hostname: await reserveHost(env), dns: null });
+    dns = undefined;
+    if ((await api.findRecords(row.hostname)).length) throw new Failure(503, "dns-conflict", 3);
+  }
+  await api.configure(tunnel.id, row.hostname, port);
+  if (!dns) dns = await api.publish(row.hostname, tunnel.id, row.name);
+  if (row.dns !== dns) row = await update(db, row, owner, { dns });
+  const connectorToken = await api.token(tunnel.id);
+  row = await update(db, row, owner, { state: "ready", renewed: now() });
+  return { status: "ready", generation: row.generation, hostname: row.hostname, connectorToken };
+}
+async function release(
+  db: D1Database,
+  api: Provider,
+  owner: string,
+  environment: string,
+  generation: number,
+  expired = false,
+): Promise<TunnelReply> {
+  let row = await read(db, environment);
+  if (!row || row.state === "released")
+    return { status: "released", generation: row?.generation ?? 0 };
+  if (row.generation !== generation) throw conflict();
+  if (row.state !== "releasing")
+    row = await update(db, row, owner, { state: "releasing" }, expired);
+  if (row.step < 3) {
+    const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
+    if (tunnel && !tunnel.deleted_at) {
+      if (tunnel.name !== row.name || (row.tunnel && row.tunnel !== tunnel.id))
+        throw new Failure(409, "ownership-mismatch");
+      if (!row.tunnel) row = await update(db, row, owner, { tunnel: tunnel.id });
+      if (row.step < 1) {
+        await api.rotate(tunnel.id);
+        row = await update(db, row, owner, { step: 1 });
+      }
+      if (row.step < 2) {
+        await api.disconnect(tunnel.id);
+        row = await update(db, row, owner, { step: 2 });
+      }
+      await api.remove(tunnel.id);
+    }
+    row = await update(db, row, owner, { step: 3 });
+  }
+  const records = await api.findRecords(row.hostname);
+  for (const record of records) if (owns(record, row)) await api.unpublish(record.id);
+  row = await update(db, row, owner, { state: "released", generation: generation + 1, step: 4 });
+  return { status: "released", generation: row.generation };
+}
+
+async function handle(req: Request, env: Settings): Promise<TunnelReply> {
+  const url = new URL(req.url);
+  if (
+    req.method !== "POST" ||
+    url.search ||
+    !Object.values<string>(tunnelPaths).includes(url.pathname)
+  )
+    throw new Failure(404, "not-found");
+  const { environment, input } = await authenticate(req, env);
+  const db = env.DB;
+  switch (input.action) {
+    case "register":
+      return { status: "registered", generation: (await read(db, environment))?.generation ?? 0 };
+    case "renew": {
+      const result = await db
+        .prepare(
+          "UPDATE allocations SET renewed=? WHERE environment=? AND state='ready' AND generation=?",
+        )
+        .bind(now(), environment, input.generation)
+        .run();
+      if (!result.meta.changes) throw conflict();
+      return { status: "renewed", generation: input.generation };
+    }
+    case "claim":
+      return exclusive(env, (api, owner) =>
+        claim(env, api, owner, environment, input.generation, input.port),
+      );
+    case "release":
+      return exclusive(env, (api, owner) => release(db, api, owner, environment, input.generation));
+  }
+}
+
+export default {
+  async fetch(req: Request, env: Settings) {
+    try {
+      return json(await handle(req, env));
+    } catch (error) {
+      if (error instanceof Failure)
+        return json({ error: error.message }, error.status, error.retry);
+      if (error instanceof SyntaxError) return json({ error: "invalid-request" }, 400);
+      return json({ error: "unavailable" }, 503, 10);
+    }
+  },
+  async scheduled(_event: unknown, env: Settings) {
+    const db = env.DB;
+    await db.prepare("DELETE FROM proofs WHERE expires<?").bind(now()).run();
+    const { results } = await db
+      .prepare(`SELECT environment,generation FROM allocations WHERE state='releasing'
+    OR (state IN ('pending','ready') AND renewed<?) ORDER BY renewed LIMIT 2`)
+      .bind(now() - lease)
+      .all<Allocation>();
+    for (const row of results) {
+      try {
+        await exclusive(env, (api, owner) =>
+          release(db, api, owner, row.environment, row.generation, true),
+        );
+      } catch (error) {
+        if (!(error instanceof Failure)) throw error;
+      }
+    }
+  },
+};

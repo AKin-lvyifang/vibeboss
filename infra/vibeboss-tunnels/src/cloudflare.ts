@@ -1,0 +1,150 @@
+import { Failure, now, type Settings } from "./auth.ts";
+
+interface Tunnel {
+  id: string;
+  name: string;
+  deleted_at?: string | null;
+}
+interface RecordInfo {
+  id: string;
+  name: string;
+  type: string;
+  content: string;
+  proxied: boolean;
+  comment?: string;
+}
+interface Page<T> {
+  success: boolean;
+  result: T;
+  result_info?: { total_count: number };
+}
+export function cloudflare(env: Settings, owner: string) {
+  const tunnels = "/accounts/" + env.ACCOUNT + "/cfd_tunnel";
+  const records = "/zones/" + env.ZONE + "/dns_records";
+  async function call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    allowMissing = false,
+  ): Promise<Page<T>> {
+    const time = now();
+    const locked = await env.DB.prepare(
+      "UPDATE gate SET deadline=? WHERE id=1 AND owner=? AND deadline>?",
+    )
+      .bind(time + 45, owner, time)
+      .run();
+    if (!locked.meta.changes) throw new Failure(409, "busy", 2);
+    // @effect-diagnostics-next-line globalFetch:off -- workerd routes this through the Worker outbound binding, including offline tests.
+    const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
+      method,
+      headers: {
+        authorization: "Bearer " + env.TUNNEL_API_TOKEN,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => {
+      throw new Failure(503, "upstream-unavailable", 5);
+    });
+    if (response.status === 404 && allowMissing) return { success: true, result: null as T };
+    if (response.status === 429 || response.status >= 500) {
+      const raw = response.headers.get("retry-after");
+      const retry =
+        raw && /^\d+$/.test(raw)
+          ? Number(raw)
+          : raw && Number.isFinite(Date.parse(raw))
+            ? Math.ceil(Date.parse(raw) / 1000) - time
+            : 5;
+      throw new Failure(503, "upstream-unavailable", Math.max(1, retry));
+    }
+    if (!response.ok) throw new Failure(502, "upstream-rejected", 15);
+    const page = (await response.json()) as Page<T>;
+    if (!page.success) throw new Failure(502, "upstream-rejected", 15);
+    return page;
+  }
+  const getTunnel = async (id: string) =>
+    (await call<Tunnel | null>("GET", tunnels + "/" + id, undefined, true)).result;
+  const findTunnel = async (name: string) => {
+    const page = await call<Tunnel[]>("GET", tunnels + "?is_deleted=false&name=" + name);
+    return page.result.find((t) => t.name === name && !t.deleted_at);
+  };
+  const findRecords = async (host: string) =>
+    (await call<RecordInfo[]>("GET", records + "?name=" + host)).result;
+  return {
+    async capacity() {
+      for (const [path, limit] of [
+        [records + "?per_page=5", env.DNS_LIMIT],
+        [tunnels + "?is_deleted=false&per_page=5", env.TUNNEL_LIMIT],
+      ] as const) {
+        const page = await call<unknown[]>("GET", path);
+        const count = page.result_info?.total_count;
+        if (count === undefined || !Number.isSafeInteger(count) || !(Number(limit) > 0))
+          throw new Failure(503, "capacity-unknown", 30);
+        if (count >= Number(limit)) throw new Failure(409, "full");
+      }
+    },
+    findTunnel,
+    getTunnel,
+    findRecords,
+    async create(name: string) {
+      const item = (await call<Tunnel>("POST", tunnels, { name, config_src: "cloudflare" })).result;
+      if (!item?.id || item.name !== name) throw new Failure(502, "tunnel-mismatch");
+      return item;
+    },
+    async configure(id: string, hostname: string, port: number) {
+      const service = "http://127.0.0.1:" + port;
+      const path = tunnels + "/" + id + "/configurations";
+      const config = { ingress: [{ hostname, service }, { service: "http_status:404" }] };
+      await call("PUT", path, { config });
+      const actual = (
+        await call<{
+          config: { ingress: { hostname?: string; service: string; path?: string }[] };
+        }>("GET", path)
+      ).result.config.ingress;
+      const [rule, otherwise] = actual;
+      if (
+        actual.length !== 2 ||
+        rule?.hostname !== hostname ||
+        rule.service !== service ||
+        rule.path ||
+        otherwise?.service !== "http_status:404" ||
+        otherwise.hostname ||
+        otherwise.path
+      )
+        throw new Failure(502, "configuration-mismatch", 5);
+    },
+    async token(id: string) {
+      const value = (await call<string>("GET", tunnels + "/" + id + "/token")).result;
+      if (typeof value !== "string" || !value) throw new Failure(502, "token-unavailable", 5);
+      return value;
+    },
+    async publish(hostname: string, id: string, name: string) {
+      const record = {
+        name: hostname,
+        type: "CNAME",
+        content: id + ".cfargotunnel.com",
+        proxied: true,
+        comment: name,
+      };
+      const result = (await call<RecordInfo>("POST", records, record)).result;
+      if (
+        !result?.id ||
+        result.name !== hostname ||
+        result.content !== record.content ||
+        !result.proxied
+      )
+        throw new Failure(502, "dns-mismatch");
+      return result.id;
+    },
+    rotate: (id: string) =>
+      call("PATCH", tunnels + "/" + id, {
+        tunnel_secret: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
+      }),
+    disconnect: (id: string) =>
+      call("DELETE", tunnels + "/" + id + "/connections", undefined, true),
+    remove: (id: string) => call("DELETE", tunnels + "/" + id, undefined, true),
+    unpublish: (id: string) => call("DELETE", records + "/" + id, undefined, true),
+  };
+}
+export type Provider = ReturnType<typeof cloudflare>;
