@@ -156,6 +156,13 @@ export const BROWSER_IMPORT_SOURCES: ReadonlyArray<BrowserImportSourceDefinition
     // Helium retains Chromium's libsecret application name on Linux.
     linuxSecretApplication: "chromium",
   }),
+  chromiumSource({
+    id: "ego",
+    name: "ego lite",
+    keychainService: "ego safe storage",
+    keychainAccount: "ego",
+    macSegments: ["Citro Labs", "ego lite"],
+  }),
   {
     id: "safari",
     name: "Safari",
