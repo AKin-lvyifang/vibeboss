@@ -16,6 +16,8 @@ interface SetupGuideState {
   readonly pendingRecheck: boolean;
   /** The first-run gate or the startup check opened it; finishing marks onboarding complete. */
   readonly firstRun: boolean;
+  /** A focus key whose install starts by itself once the server can install it. */
+  readonly autoInstall: string | null;
 }
 
 export const useSetupGuideStore = create<SetupGuideState>(() => ({
@@ -25,27 +27,45 @@ export const useSetupGuideStore = create<SetupGuideState>(() => ({
   awaitingSettings: false,
   pendingRecheck: false,
   firstRun: false,
+  autoInstall: null,
 }));
 
 export function openSetupGuide(options: {
   readonly environmentId?: EnvironmentId | null;
   readonly firstRun?: boolean;
 }) {
-  useSetupGuideStore.setState((state) => ({
-    open: true,
-    focusKey: null,
-    awaitingSettings: false,
-    environmentId: options.environmentId ?? state.environmentId,
-    firstRun: state.firstRun || options.firstRun === true,
-  }));
+  useSetupGuideStore.setState((state) =>
+    // Opening it again (the first-run gate re-runs as settings change) must not drop the user's place.
+    state.open
+      ? { firstRun: state.firstRun || options.firstRun === true }
+      : {
+          open: true,
+          focusKey: null,
+          awaitingSettings: false,
+          environmentId: options.environmentId ?? state.environmentId,
+          firstRun: state.firstRun || options.firstRun === true,
+        },
+  );
 }
 
 export function closeSetupGuide() {
-  useSetupGuideStore.setState({ open: false, focusKey: null, awaitingSettings: false });
+  useSetupGuideStore.setState({
+    open: false,
+    focusKey: null,
+    awaitingSettings: false,
+    autoInstall: null,
+  });
 }
 
-export function focusSetupGuide(focusKey: string | null) {
-  useSetupGuideStore.setState({ focusKey });
+export function focusSetupGuide(focusKey: string | null, options: { autoInstall?: boolean } = {}) {
+  useSetupGuideStore.setState({
+    focusKey,
+    autoInstall: options.autoInstall === true ? focusKey : null,
+  });
+}
+
+export function clearSetupGuideAutoInstall() {
+  useSetupGuideStore.setState({ autoInstall: null });
 }
 
 /** Hides the guide while Settings shows one agent; `returnFromSettings` brings it back there. */

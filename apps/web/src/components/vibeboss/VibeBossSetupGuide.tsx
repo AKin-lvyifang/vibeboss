@@ -49,7 +49,10 @@ import {
   setupGuideStep,
   type SetupGuideEntry,
 } from "./VibeBossSetupGuide.logic";
+import { useEnsureAcpPresetInstance } from "./useVibeBossAcpPresetInstance";
+import { VibeBossInstallControl } from "./VibeBossProviderSteps";
 import {
+  clearSetupGuideAutoInstall,
   closeSetupGuide,
   finishRecheck,
   focusSetupGuide,
@@ -62,7 +65,23 @@ import { useVibeBossStartChat } from "./useVibeBossStartChat";
 
 const GUIDE_PRESETS = ACP_LOCAL_PRESETS.map((preset) => ({ id: preset.id, name: preset.name }));
 
-function useSetupGuideData(environmentId: EnvironmentId) {
+/**
+ * Which preset CLIs the computer has, from the server's preset-only check; null before it answers.
+ * An older server leaves acpPresets out, so its presets keep the terminal setup in Settings.
+ */
+type PresetScan = {
+  readonly supported: boolean;
+  readonly installed: ReadonlyMap<string, boolean>;
+} | null;
+
+const presetScanOf = (
+  presets: ReadonlyArray<{ readonly id: string; readonly installed: boolean }> | undefined,
+): PresetScan => ({
+  supported: presets !== undefined,
+  installed: new Map((presets ?? []).map((item) => [item.id, item.installed])),
+});
+
+function useSetupGuideData(environmentId: EnvironmentId, presetScan: PresetScan = null) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   return {
@@ -74,6 +93,7 @@ function useSetupGuideData(environmentId: EnvironmentId) {
       nameOf: agentName,
       isAllowed: (provider) => isManagedDriverAllowed(serverConfig?.managedPolicy, provider.driver),
       presets: GUIDE_PRESETS,
+      presetInstalled: (id) => presetScan?.installed.get(id),
     }),
   };
 }
@@ -153,6 +173,8 @@ function stateLabel(state: SetupGuideEntry["state"], gt: ReturnType<typeof useGT
       return gt`Not signed in`;
     case "install":
       return gt`Not installed`;
+    case "add":
+      return gt`On this computer, not added yet`;
     case "disabled":
       return gt({ context: "agent status" })`Turned off`;
     case "checking":
@@ -184,8 +206,9 @@ const entryName = (entry: SetupGuideEntry) =>
 function SetupGuideDialog({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const { focusKey, pendingRecheck, firstRun } = useSetupGuideStore();
-  const data = useSetupGuideData(environmentId);
+  const { focusKey, pendingRecheck, firstRun, autoInstall } = useSetupGuideStore();
+  const [presetScan, setPresetScan] = useState<PresetScan>(null);
+  const data = useSetupGuideData(environmentId, presetScan);
   const { environments } = useEnvironments();
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const environmentLabel =
@@ -195,16 +218,36 @@ function SetupGuideDialog({ environmentId }: { readonly environmentId: Environme
     reportFailure: false,
   });
   const startChat = useVibeBossStartChat(environmentId);
+  const ensurePresetInstance = useEnsureAcpPresetInstance(environmentId);
+  const [presetError, setPresetError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [starting, setStarting] = useState(false);
   const entries = [...data.installed, ...data.notInstalled];
   const focused = focusKey === null ? undefined : findSetupGuideEntry(entries, focusKey);
 
+  const scanPresets = () =>
+    refreshProviders({ environmentId, input: { acpPresetsOnly: true } }).then((result) => {
+      if (result._tag === "Success") setPresetScan(presetScanOf(result.value.acpPresets));
+    });
+
   const recheck = async () => {
     setRefreshing(true);
-    await refreshProviders({ environmentId, input: {} });
+    await Promise.all([refreshProviders({ environmentId, input: {} }), scanPresets()]);
     setRefreshing(false);
   };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the computer which preset CLIs it has each time the guide mounts, including its return from Settings
+  useEffect(() => {
+    let cancelled = false;
+    void refreshProviders({ environmentId, input: { acpPresetsOnly: true } }).then((result) => {
+      if (!cancelled && result._tag === "Success") {
+        setPresetScan(presetScanOf(result.value.acpPresets));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [environmentId, refreshProviders]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each return from Settings re-checks the agent the user just set up
   useEffect(() => {
@@ -231,6 +274,26 @@ function SetupGuideDialog({ environmentId }: { readonly environmentId: Environme
           ? { environmentId, add: entry.presetId }
           : { environmentId, instanceId: entry.provider.instanceId },
     });
+  };
+
+  /** Installs inside the guide when the server can; otherwise Settings keeps the old setup. */
+  const installInGuide = (entry: SetupGuideEntry) =>
+    entry.kind === "instance"
+      ? entry.provider.setup?.canInstall === true && !entry.provider.installed
+      : presetScan?.supported === true && presetScan.installed.has(entry.presetId);
+
+  const addPreset = async (entry: SetupGuideEntry, install: boolean) => {
+    const preset = ACP_LOCAL_PRESETS.find((item) => item.id === entry.presetId);
+    if (entry.kind !== "preset" || !preset) return;
+    setPresetError(null);
+    focusSetupGuide(entry.key, { autoInstall: install });
+    const instanceId = await ensurePresetInstance(preset);
+    if (instanceId === null) {
+      clearSetupGuideAutoInstall();
+      setPresetError(
+        gt`Could not add ${{ agent: preset.name }}. Try again, or set it up in Settings.`,
+      );
+    }
   };
 
   const chat = async (entry: SetupGuideEntry) => {
@@ -263,6 +326,45 @@ function SetupGuideDialog({ environmentId }: { readonly environmentId: Environme
         <span className="text-xs text-muted-foreground">
           <T>This connection cannot manage agents.</T>
         </span>
+      );
+    }
+    if (entry.state === "add") {
+      return (
+        <Button
+          size="sm"
+          variant={inFocus ? "default" : "outline"}
+          aria-label={gt`Add: ${{ agent: name }}`}
+          onClick={() => void addPreset(entry, false)}
+        >
+          <PlusIcon />
+          {gt({ context: "setup guide action, adds an installed agent" })`Add`}
+        </Button>
+      );
+    }
+    if (entry.state === "install" && installInGuide(entry)) {
+      if (inFocus) {
+        // The install control in the focused view owns the button; Settings stays one click away.
+        return (
+          <Button size="sm" variant="outline" onClick={() => openSettings(entry)}>
+            <T>Open in Settings</T>
+            <ChevronRightIcon />
+          </Button>
+        );
+      }
+      return (
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={gt`Install: ${{ agent: name }}`}
+          onClick={() =>
+            entry.kind === "preset"
+              ? void addPreset(entry, true)
+              : focusSetupGuide(entry.key, { autoInstall: true })
+          }
+        >
+          <DownloadIcon />
+          {gt({ context: "setup guide action, installs an agent" })`Install`}
+        </Button>
       );
     }
     const label =
@@ -318,8 +420,28 @@ function SetupGuideDialog({ environmentId }: { readonly environmentId: Environme
             refreshing={refreshing || pendingRecheck}
             header={header}
             action={actionFor(focused, true, true)}
-            onBack={() => focusSetupGuide(null)}
+            onBack={() => {
+              setPresetError(null);
+              focusSetupGuide(null);
+            }}
             onLater={finish}
+            preparing={focused.kind === "preset" && autoInstall === focusKey}
+            error={presetError}
+            install={
+              focused.kind === "instance" && installInGuide(focused) && canManage ? (
+                <VibeBossInstallControl
+                  environmentId={environmentId}
+                  environmentLabel={environmentLabel ?? ""}
+                  instanceId={focused.provider.instanceId}
+                  provider={focused.provider}
+                  displayName={entryName(focused)}
+                  readOnly={false}
+                  installed={false}
+                  autoStart={autoInstall !== null && autoInstall === focusKey}
+                  onAutoStarted={clearSetupGuideAutoInstall}
+                />
+              ) : null
+            }
           />
         ) : (
           <>
@@ -473,6 +595,10 @@ function FocusView(props: {
   readonly action: ReactNode;
   readonly onBack: () => void;
   readonly onLater: () => void;
+  /** The guide is adding the preset's instance before installing it. */
+  readonly preparing: boolean;
+  readonly error: string | null;
+  readonly install: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -487,25 +613,35 @@ function FocusView(props: {
     props.entry.kind === "instance"
       ? (props.entry.provider.message ?? getProviderSummary(props.entry.provider, m).headline)
       : null;
-  const [title, description, tone] = props.refreshing
-    ? [gt`Checking ${{ agent: name }}…`, gt`Looking for what changed in Settings.`, "checking"]
-    : props.entry.state === "ready"
-      ? [gt`${{ agent: name }} is ready`, gt`You can start a conversation now.`, "ok"]
-      : props.entry.state === "signIn"
-        ? [
-            gt`${{ agent: name }} is installed`,
-            gt`Sign in or add an API key, then you can start chatting.`,
-            "ok",
-          ]
-        : props.entry.state === "install" || props.entry.state === "checking"
+  const [title, description, tone] = props.preparing
+    ? [gt`Preparing ${{ agent: name }}…`, gt`Adding it to VibeBoss before installing.`, "checking"]
+    : props.refreshing
+      ? [gt`Checking ${{ agent: name }}…`, gt`Looking for what changed in Settings.`, "checking"]
+      : props.entry.state === "ready"
+        ? [gt`${{ agent: name }} is ready`, gt`You can start a conversation now.`, "ok"]
+        : props.entry.state === "signIn"
           ? [
-              gt`${{ agent: name }} isn't installed yet`,
-              gt`Open Settings and install it there.`,
-              "idle",
+              gt`${{ agent: name }} is installed`,
+              gt`Sign in or add an API key, then you can start chatting.`,
+              "ok",
             ]
-          : props.entry.state === "disabled"
-            ? [gt`${{ agent: name }} is turned off`, gt`Turn it on in Settings.`, "attention"]
-            : [gt`${{ agent: name }} needs a look`, attentionDetail ?? "", "attention"];
+          : props.entry.state === "add"
+            ? [
+                gt`${{ agent: name }} is on this computer`,
+                gt`Add it to VibeBoss, then sign in.`,
+                "ok",
+              ]
+            : props.entry.state === "install" || props.entry.state === "checking"
+              ? [
+                  gt`${{ agent: name }} isn't installed yet`,
+                  props.install
+                    ? gt`VibeBoss installs it on this computer for you.`
+                    : gt`Open Settings and install it there.`,
+                  "idle",
+                ]
+              : props.entry.state === "disabled"
+                ? [gt`${{ agent: name }} is turned off`, gt`Turn it on in Settings.`, "attention"]
+                : [gt`${{ agent: name }} needs a look`, attentionDetail ?? "", "attention"];
   return (
     <>
       <div className="flex items-center justify-between px-4 pt-4">
@@ -577,6 +713,14 @@ function FocusView(props: {
               ) : null}
             </div>
           </div>
+          {props.error ? (
+            <p role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">
+              {props.error}
+            </p>
+          ) : null}
+          {props.install && !props.refreshing ? (
+            <div className="-mx-3 text-xs sm:-mx-4">{props.install}</div>
+          ) : null}
         </div>
       </DialogPanel>
       <DialogFooter className="sm:justify-between">

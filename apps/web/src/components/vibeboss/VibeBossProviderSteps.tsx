@@ -5,13 +5,14 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
+  ProviderInstallState,
   ProviderInstanceId,
   ServerProvider,
   VibeBossTodayLogin,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, DownloadIcon, LaptopIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ensureLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -33,10 +34,12 @@ interface ProviderStepsProps {
   readonly displayName: string;
   readonly enabled: boolean;
   readonly readOnly: boolean;
-  readonly onEnable: () => void;
+  readonly onEnable?: (() => void) | undefined;
   readonly binaryPath?: string | undefined;
   /** Doubao Work installs and signs in through its own QR login, not provider setup. */
   readonly doubao?: boolean;
+  /** Replaces step 2, for agents that sign in through their own terminal flow. */
+  readonly signIn?: ReactNode;
 }
 
 /**
@@ -56,7 +59,7 @@ export function VibeBossProviderSteps(props: ProviderStepsProps) {
           <LaptopIcon className="size-3.5 shrink-0" />
           <span className="truncate">{props.environmentLabel}</span>
         </span>
-        {!props.enabled && !props.readOnly ? (
+        {!props.enabled && !props.readOnly && props.onEnable ? (
           <Button size="sm" variant="outline" onClick={props.onEnable}>
             {gt`Enable ${{ name: props.displayName }}`}
           </Button>
@@ -70,7 +73,7 @@ export function VibeBossProviderSteps(props: ProviderStepsProps) {
           props.doubao ? (
             <DoubaoInstall {...props} installed={installed} />
           ) : (
-            <InstallControl {...props} installed={installed} />
+            <VibeBossInstallControl {...props} installed={installed} />
           )
         }
       />
@@ -81,9 +84,11 @@ export function VibeBossProviderSteps(props: ProviderStepsProps) {
         title={gt`Sign in or add an API key`}
         body={
           !installed || props.provider === undefined ? (
-            <p className="text-muted-foreground">
+            <p className="px-3 text-muted-foreground sm:px-4">
               <T>Install it first, then sign in here.</T>
             </p>
+          ) : props.signIn ? (
+            props.signIn
           ) : props.doubao ? (
             <DoubaoAccountRow
               environmentId={props.environmentId}
@@ -130,8 +135,42 @@ function SetupStep(props: {
   );
 }
 
-/** Install, progress, cancel and retry for any provider that reports `setup.canInstall`. */
-function InstallControl(props: ProviderStepsProps & { readonly installed: boolean }) {
+type InstallFailureReason = NonNullable<ProviderInstallState["failureReason"]>;
+
+function installFailureText(
+  reason: InstallFailureReason | undefined,
+  message: string | null,
+  gt: ReturnType<typeof useGT>,
+) {
+  switch (reason) {
+    case "network_timeout":
+      return gt`The download timed out. Check the network or proxy, then try again.`;
+    case "missing_node_or_npm":
+      return gt`This computer needs Node.js (with npm) first. Install Node.js, then try again.`;
+    case "permission_denied":
+      return gt`The installer was not allowed to write its files. Check the folder permissions, then try again.`;
+    case "other":
+      return gt`The installation did not finish. Try again, or open the log below.`;
+    default:
+      return message ?? gt`The installation did not finish.`;
+  }
+}
+
+/**
+ * Install, progress, cancel and retry for any provider that reports `setup.canInstall`.
+ * `autoStart` starts it once as soon as the server can install, for the guide's one-click install.
+ */
+export function VibeBossInstallControl(
+  props: Pick<
+    ProviderStepsProps,
+    "environmentId" | "environmentLabel" | "instanceId" | "provider" | "displayName" | "readOnly"
+  > & {
+    readonly installed: boolean;
+    readonly binaryPath?: string | undefined;
+    readonly autoStart?: boolean;
+    readonly onAutoStarted?: () => void;
+  },
+) {
   const gt = useGT();
   const m = useMessages();
   const name = props.displayName;
@@ -152,6 +191,7 @@ function InstallControl(props: ProviderStepsProps & { readonly installed: boolea
     installation?.phase === "extracting" ||
     installation?.phase === "verifying";
   const failed = installation?.phase === "failed" || installation?.phase === "cancelled";
+  const autoStartRef = useRef(false);
   const customBinary = Boolean(props.binaryPath?.trim());
   const canInstall = props.provider?.setup?.canInstall === true && !customBinary;
   const version = props.provider?.installedVersion ?? props.provider?.version ?? null;
@@ -171,6 +211,21 @@ function InstallControl(props: ProviderStepsProps & { readonly installed: boolea
       );
     }
   };
+
+  const canAutoStart =
+    props.autoStart === true &&
+    !props.installed &&
+    !props.readOnly &&
+    canInstall &&
+    installation !== undefined &&
+    !active;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server reports canInstall only after it probes the new instance; start once it does
+  useEffect(() => {
+    if (!canAutoStart || autoStartRef.current) return;
+    autoStartRef.current = true;
+    props.onAutoStarted?.();
+    void run(() => startInstall(target));
+  });
 
   const removeRuntime = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
@@ -214,9 +269,11 @@ function InstallControl(props: ProviderStepsProps & { readonly installed: boolea
               : installation.phase === "extracting"
                 ? gt`Extracting ${{ name }}…`
                 : gt`Checking ${{ name }}…`
-            : failed
-              ? (installation.message ?? gt`The installation did not finish.`)
-              : gt`VibeBoss downloads and installs ${{ name }} for you.`;
+            : installation?.phase === "cancelled"
+              ? gt`Installation cancelled.`
+              : failed
+                ? installFailureText(installation.failureReason, installation.message, gt)
+                : gt`VibeBoss downloads and installs ${{ name }} for you.`;
 
   return (
     <div className="space-y-2 px-3 sm:px-4">
@@ -241,7 +298,18 @@ function InstallControl(props: ProviderStepsProps & { readonly installed: boolea
           max={installation.totalBytes}
         />
       ) : null}
-      {error ? (
+      {installation?.phase === "failed" && installation.logTail ? (
+        <details className="text-muted-foreground">
+          <summary className="cursor-pointer select-none">
+            <T>Show installer log</T>
+          </summary>
+          <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {installation.logTail}
+          </pre>
+        </details>
+      ) : null}
+      {/* A start that raced a running install is moot while the progress shows. */}
+      {error && !active ? (
         <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
           {error}
         </p>

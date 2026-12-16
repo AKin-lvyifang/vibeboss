@@ -22,12 +22,19 @@ export type SetupGuideEntry =
       readonly key: string;
       readonly presetId: string;
       readonly name: string;
-      readonly state: "install";
+      /** "add": the computer has the CLI but VibeBoss has no instance for it yet. */
+      readonly state: "install" | "add";
     };
 
 export const presetGuideKey = (presetId: string) => `preset:${presetId}`;
 
-const INSTALLED_ORDER: Record<string, number> = { ready: 0, signIn: 1, attention: 2, disabled: 3 };
+const INSTALLED_ORDER: Record<string, number> = {
+  ready: 0,
+  signIn: 1,
+  add: 2,
+  attention: 3,
+  disabled: 4,
+};
 
 /**
  * The guide's two groups. It reuses the Welcome page's grouping, so turned-off, broken and
@@ -41,6 +48,8 @@ export function buildSetupGuide(input: {
   readonly nameOf: GroupInput[2];
   readonly isAllowed: GroupInput[3];
   readonly presets: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  /** Whether the computer has a preset's CLI, for presets without an instance; unknown when absent. */
+  readonly presetInstalled?: (presetId: string) => boolean | undefined;
 }) {
   const grouped = groupWelcomeAgents(
     input.providers,
@@ -86,12 +95,13 @@ export function buildSetupGuide(input: {
   }
   for (const preset of input.presets) {
     if (seenPresets.has(preset.id)) continue;
-    notInstalled.push({
+    const found = input.presetInstalled?.(preset.id) === true;
+    (found ? installed : notInstalled).push({
       kind: "preset",
       key: presetGuideKey(preset.id),
       presetId: preset.id,
       name: preset.name,
-      state: "install",
+      state: found ? "add" : "install",
     });
   }
   installed.sort((a, b) => (INSTALLED_ORDER[a.state] ?? 9) - (INSTALLED_ORDER[b.state] ?? 9));
@@ -116,7 +126,7 @@ export function findSetupGuideEntry(
 }
 
 /** 0 install, 1 sign in, 2 chat: the three steps the focused view shows. */
-export function setupGuideStep(state: SetupGuideState): 0 | 1 | 2 {
+export function setupGuideStep(state: SetupGuideEntry["state"]): 0 | 1 | 2 {
   if (state === "ready") return 2;
   if (state === "install" || state === "checking") return 0;
   return 1;

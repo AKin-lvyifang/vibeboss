@@ -30,6 +30,7 @@ const missing = { installed: false, status: "error", auth: { status: "unknown" }
 const presets = [
   { id: "doubao", name: "Doubao Work" },
   { id: "trae", name: "TRAE CLI" },
+  { id: "workbuddy", name: "WorkBuddy" },
 ];
 
 describe("buildSetupGuide", () => {
@@ -57,11 +58,14 @@ describe("buildSetupGuide", () => {
       nameOf: (entry) => entry.displayName ?? entry.driver,
       isAllowed: () => true,
       presets,
+      // The computer has WorkBuddy's CLI but nobody added it: listed as installed, ready to add.
+      presetInstalled: (id) => id === "workbuddy",
     });
 
     expect(guide.installed.map((entry) => [entry.key, entry.state])).toEqual([
       ["antigravity", "ready"],
       ["claudeAgent", "signIn"],
+      [presetGuideKey("workbuddy"), "add"],
     ]);
     expect(guide.notInstalled.map((entry) => entry.key)).toEqual([
       "codex",
