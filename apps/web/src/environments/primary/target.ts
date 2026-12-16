@@ -108,17 +108,17 @@ function parseTargetUrl(input: {
   }
 }
 
-function normalizeBaseUrl(
+function parseBaseUrl(
   rawValue: string,
   source: PrimaryEnvironmentTargetSource,
   urlKind: PrimaryEnvironmentUrlKind,
-): string {
+): URL {
   return parseTargetUrl({
     rawValue,
     baseUrl: window.location.origin,
     source,
     urlKind,
-  }).toString();
+  });
 }
 
 function swapBaseUrlProtocol(
@@ -126,12 +126,7 @@ function swapBaseUrlProtocol(
   nextProtocol: "http:" | "https:" | "ws:" | "wss:",
   urlKind: PrimaryEnvironmentUrlKind,
 ): string {
-  const url = parseTargetUrl({
-    rawValue,
-    baseUrl: window.location.origin,
-    source: "configured",
-    urlKind,
-  });
+  const url = parseBaseUrl(rawValue, "configured", urlKind);
   url.protocol = nextProtocol;
   return url.toString();
 }
@@ -207,12 +202,22 @@ function resolveConfiguredPrimaryTarget(): PrimaryEnvironmentTarget | null {
       ? swapBaseUrlProtocol(configuredHttpBaseUrl, "wss:", "http-base-url")
       : swapBaseUrlProtocol(configuredHttpBaseUrl!, "ws:", "http-base-url"));
 
+  const http = parseBaseUrl(resolvedHttpBaseUrl, "configured", "http-base-url");
+  const ws = parseBaseUrl(resolvedWsBaseUrl, "configured", "websocket-base-url");
+  // Desktop dev also serves this bundle to remote browsers, where loopback is the visitor's device.
+  if (
+    !window.desktopBridge &&
+    (window.location.protocol === "http:" || window.location.protocol === "https:") &&
+    !isLoopbackHostname(window.location.hostname) &&
+    isLoopbackHostname(http.hostname) &&
+    isLoopbackHostname(ws.hostname)
+  ) {
+    return null;
+  }
+
   return {
     source: "configured",
-    target: {
-      httpBaseUrl: normalizeBaseUrl(resolvedHttpBaseUrl, "configured", "http-base-url"),
-      wsBaseUrl: normalizeBaseUrl(resolvedWsBaseUrl, "configured", "websocket-base-url"),
-    },
+    target: { httpBaseUrl: http.href, wsBaseUrl: ws.href },
   };
 }
 
@@ -261,16 +266,10 @@ function resolveDesktopPrimaryTarget(
   return {
     source: "desktop-managed",
     target: {
-      httpBaseUrl: normalizeBaseUrl(
-        desktopBootstrap.httpBaseUrl,
-        "desktop-managed",
-        "http-base-url",
-      ),
-      wsBaseUrl: normalizeBaseUrl(
-        desktopBootstrap.wsBaseUrl,
-        "desktop-managed",
-        "websocket-base-url",
-      ),
+      httpBaseUrl: parseBaseUrl(desktopBootstrap.httpBaseUrl, "desktop-managed", "http-base-url")
+        .href,
+      wsBaseUrl: parseBaseUrl(desktopBootstrap.wsBaseUrl, "desktop-managed", "websocket-base-url")
+        .href,
     },
   };
 }
