@@ -4,16 +4,14 @@ The Worker handles enrollment and leases only. Browsers connect to the assigned 
 
 ## Offline verification
 
-The harness uses Miniflare with a local D1 binding. Its outbound service intercepts **all** fetches, including retries. Supply the following tools from an isolated local prefix, outside the workspace dependency graph. The versions tested are Wrangler 4.92.0, Miniflare 4.20260515.0 and esbuild 0.27.3. To populate a new tools directory when package downloads are allowed, run the first command from the repository root.
+Install workspace dependencies with `vp i` from the repository root. Run the suite with either command below. Both use the package's declared dependencies. Miniflare runs workerd with local D1 and intercepts all outbound requests, including retries. No external account or tokens are needed.
 
 ```sh
-npm install --prefix .t3/tools --no-save wrangler@4.92.0 miniflare@4.20260515.0 esbuild@0.27.3
-export NODE_PATH="$PWD/.t3/tools/node_modules"
-export PATH="$NODE_PATH/.bin:$PATH"
-node --test infra/vibeboss-tunnels/test/worker.node.mjs
-cd infra/vibeboss-tunnels
-wrangler d1 migrations apply vibeboss-tunnels --local
+vp test run infra/vibeboss-tunnels/test/worker.test.mjs
+vp run --filter @t3tools/vibeboss-tunnels test
 ```
+
+To check the migrations separately with Wrangler installed, run `wrangler d1 migrations apply vibeboss-tunnels --local` from this package directory.
 
 A local Wrangler process can still make real outbound requests. Use the Miniflare fixture for integration tests. Never supply production credentials locally.
 

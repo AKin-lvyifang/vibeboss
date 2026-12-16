@@ -1,5 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
-import * as NodeTest from "node:test";
+import { test } from "vite-plus/test";
 import { fixture, machine } from "./fixture.mjs";
 
 const request = (action, generation = 0, port = 3773) => ({
@@ -8,9 +8,9 @@ const request = (action, generation = 0, port = 3773) => ({
   ...(action === "claim" ? { port } : {}),
 });
 const run = (name, fn) =>
-  NodeTest.test(name, async (t) => {
+  test(name, async (t) => {
     const f = await fixture();
-    t.after(() => f.mf.dispose());
+    t.onTestFinished(() => f.mf.dispose());
     const a = await f.register();
     await fn({ ...f, a, call: (...args) => f.send(a.request(request(...args))) });
   });
