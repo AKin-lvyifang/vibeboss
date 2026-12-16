@@ -26,5 +26,6 @@ export interface TunnelProof {
 }
 
 export type TunnelReply =
-  | { status: "registered" | "renewed" | "released"; generation: number }
+  | { status: "registered"; generation: number; leaseId?: string }
+  | { status: "renewed" | "released"; generation: number }
   | { status: "ready"; generation: number; hostname: string; connectorToken: string };

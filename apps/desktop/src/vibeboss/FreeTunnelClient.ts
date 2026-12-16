@@ -22,6 +22,7 @@ const Ready = Schema.Struct({
 });
 const Receipt = Schema.Struct({
   status: Schema.Literals(["registered", "released", "renewed"]),
+  leaseId: Schema.optionalKey(Schema.NonEmptyString),
   generation: Schema.Int,
 });
 const Failure = Schema.Struct({ error: Schema.String });

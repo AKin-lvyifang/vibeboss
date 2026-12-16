@@ -274,3 +274,53 @@ run(
     );
   },
 );
+
+run(
+  "an owner can reconcile a lost port-change response without retargeting a delayed release",
+  async ({ a, api, send, call, db }) => {
+    const first = await call("claim");
+    const before = await send(a.request({ action: "register" }));
+    const delayed = a.request(request("release", before.generation));
+    // The old client never receives the committed claim response.
+    await call("claim", before.generation, 4020);
+    NodeAssert.equal(
+      await db.prepare("SELECT state FROM allocations WHERE port=4020").first("state"),
+      "ready",
+    );
+    NodeAssert.equal((await call("release", before.generation)).code, 409);
+    const current = await send(a.request({ action: "register" }));
+    NodeAssert.ok(before.leaseId);
+    NodeAssert.equal(current.leaseId, before.leaseId);
+    NodeAssert.equal(current.generation, before.generation + 1);
+    const closed = await call("release", current.generation);
+    NodeAssert.equal(closed.status, "released");
+    NodeAssert.equal(api.records.size + api.tunnels.size, 0);
+    const replacement = await call("claim", closed.generation, 4020);
+    NodeAssert.equal(replacement.status, "ready");
+    NodeAssert.notEqual(replacement.hostname, first.hostname);
+    NodeAssert.notEqual((await send(a.request({ action: "register" }))).leaseId, before.leaseId);
+    const writes = api.writes.length;
+    NodeAssert.equal((await send(delayed)).code, 409);
+    NodeAssert.equal((await call("release", current.generation)).code, 409);
+    NodeAssert.equal(api.writes.length, writes);
+  },
+);
+
+run(
+  "a sweep selected before a generation change cannot use the owner's pending release exception",
+  async ({ call, api, db, cron }) => {
+    await call("claim");
+    await db.prepare("UPDATE allocations SET renewed=0").run();
+    // Advance between the sweep's candidate read and its lock acquisition.
+    await db
+      .prepare(`CREATE TRIGGER advance_lease AFTER UPDATE OF owner ON gate WHEN NEW.owner IS NOT NULL
+ BEGIN UPDATE allocations SET pending_from=generation,generation=generation+1,state='pending'; END`)
+      .run();
+    const writes = api.writes.length;
+    await cron();
+    NodeAssert.equal(await db.prepare("SELECT generation FROM allocations").first("generation"), 1);
+    NodeAssert.equal(api.writes.length, writes);
+    NodeAssert.equal(api.records.size, 1);
+    NodeAssert.equal(api.tunnels.size, 1);
+  },
+);

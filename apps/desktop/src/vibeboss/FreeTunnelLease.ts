@@ -17,6 +17,7 @@ const Saved = Schema.fromJsonString(
     enrolled: Schema.Boolean,
     pendingRelease: Schema.Boolean,
     generation: Schema.Int,
+    pendingClaimLease: Schema.optional(Schema.NonEmptyString),
     encryptedDomain: Schema.optionalKey(Schema.String),
     encryptedToken: Schema.optionalKey(Schema.String),
   }),
@@ -67,8 +68,29 @@ export const makeLease = Effect.fnUntraced(function* (options: {
     while (state.pendingRelease) {
       const result = yield* request(local, key, issuer, "release", state.generation);
       if (result.status === "released") {
-        yield* save({ ...state, pendingRelease: false, generation: result.generation });
+        yield* save({
+          ...state,
+          pendingRelease: false,
+          generation: result.generation,
+          pendingClaimLease: undefined,
+        });
         return;
+      }
+      // A lost claim response can hide one committed port change. Never follow a replacement lease.
+      if (
+        result.status === "failed" &&
+        result.error === "stale-generation" &&
+        state.pendingClaimLease
+      ) {
+        const current = yield* request(local, key, issuer, "register", state.generation);
+        if (
+          current.status === "registered" &&
+          current.leaseId === state.pendingClaimLease &&
+          current.generation === state.generation + 1
+        ) {
+          yield* save({ ...state, generation: current.generation, pendingClaimLease: undefined });
+          continue;
+        }
       }
       yield* Effect.sleep(Math.max(backoff, result.status === "failed" ? result.delay : 0) * 1000);
       backoff = Math.min(3600, backoff * 2);
@@ -83,6 +105,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         enrolled: state.enrolled,
         pendingRelease: state.enrolled,
         generation: state.generation,
+        pendingClaimLease: state.pendingClaimLease,
       });
     if (state.pendingRelease) yield* FiberHandle.run(work, release);
   });
@@ -105,7 +128,12 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         const registered = yield* request(local, key, issuer, "register", state.generation, invite);
         if (registered.status === "registered") {
           invite = undefined;
-          yield* save({ ...state, enrolled: true, generation: registered.generation });
+          yield* save({
+            ...state,
+            enrolled: true,
+            generation: registered.generation,
+            pendingClaimLease: registered.leaseId,
+          });
         }
         const result =
           registered.status === "registered"
@@ -118,6 +146,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
           yield* save({
             ...state,
             generation: result.generation,
+            pendingClaimLease: undefined,
             encryptedDomain: encrypted,
             encryptedToken,
           });

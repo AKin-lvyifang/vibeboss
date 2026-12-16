@@ -165,6 +165,7 @@ export async function fixture(issuer = audience) {
       code: response.status,
       status: data.status ?? data.error,
       generation: data.generation,
+      leaseId: data.leaseId,
       hostname: data.hostname,
       retry: response.headers.get("retry-after"),
     };

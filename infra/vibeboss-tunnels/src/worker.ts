@@ -233,8 +233,15 @@ async function handle(req: Request, env: Settings): Promise<TunnelReply> {
   const { environment, input } = await authenticate(req, env);
   const db = env.DB;
   switch (input.action) {
-    case "register":
-      return { status: "registered", generation: (await read(db, environment))?.generation ?? 0 };
+    case "register": {
+      const row = await read(db, environment);
+      // The issuer generates a new random name per allocation and keeps it across port changes.
+      return {
+        status: "registered",
+        generation: row?.generation ?? 0,
+        ...(row && row.state !== "released" ? { leaseId: row.name } : {}),
+      };
+    }
     case "renew": {
       const result = await db
         .prepare(

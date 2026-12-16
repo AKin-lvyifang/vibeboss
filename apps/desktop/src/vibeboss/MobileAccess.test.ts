@@ -9,6 +9,9 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import * as Schema from "effect/Schema";
+import { makeLease } from "./FreeTunnelLease.ts";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -193,4 +196,83 @@ it.effect(
         assert.isFalse(yield* fs.exists(file));
       }).pipe(Effect.provide(MobileAccess.layer.pipe(Layer.provideMerge(deps))));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const readGeneration = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ generation: Schema.Int })),
+);
+
+it.effect(
+  "recovers an unacknowledged port change across restart without releasing a replacement",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      for (const sameLease of [true, false]) {
+        const stateDir = yield* fs.makeTempDirectoryScoped();
+        const retrying = yield* Deferred.make<void>();
+        const sent = yield* Queue.unbounded<number>();
+        let committed = false;
+        const http = HttpClient.make((req) =>
+          Effect.gen(function* () {
+            const reply = (data: unknown, status = 200) =>
+              HttpClientResponse.fromWeb(req, Response.json(data, { status }));
+            const path = new URL(req.url).pathname;
+            const body =
+              req.body._tag === "Uint8Array" ? new TextDecoder().decode(req.body.body) : "";
+            if (path.endsWith("/tunnel-proof")) return reply({ body, proof: "test-only" });
+            if (path === "/v1/machines")
+              return reply({
+                status: "registered",
+                generation: committed ? 4 : 3,
+                leaseId: committed && !sameLease ? "replacement" : "original",
+              });
+            if (path.endsWith("/claim")) {
+              committed = true;
+              return HttpClientResponse.fromWeb(req, new Response(null, { status: 200 }));
+            }
+            const { generation } = readGeneration(body);
+            yield* Queue.offer(sent, generation);
+            if (generation === 4) return reply({ status: "released", generation: 5 });
+            return reply({ error: "stale-generation" }, 409);
+          }),
+        );
+        const open = makeLease({
+          stateDir,
+          packaged: false,
+          set: (phase) =>
+            phase === "retrying"
+              ? Deferred.succeed(retrying, undefined).pipe(Effect.asVoid)
+              : Effect.void,
+          run: () => Effect.die("lost reply cannot start a connector"),
+        }).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.provide(
+            Layer.mergeAll(
+              DesktopConfig.layerTest({ VIBEBOSS_TUNNEL_ISSUER: "http://127.0.0.1:48454" }),
+              Layer.mock(ElectronSafeStorage.ElectronSafeStorage)({
+                isEncryptionAvailable: Effect.succeed(true),
+                selectedStorageBackend: Effect.succeedNone,
+              }),
+            ),
+          ),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const lease = yield* open;
+            yield* lease.load(local.origin, "test-only");
+            yield* lease.start("invite");
+            yield* Deferred.await(retrying);
+            yield* lease.load("");
+            yield* lease.stop;
+            assert.isTrue(lease.snapshot().pendingRelease);
+          }),
+        );
+        const restarted = yield* open;
+        yield* restarted.load(local.origin, "test-only");
+        assert.equal(yield* Queue.take(sent), 3);
+        yield* TestClock.adjust("5 seconds");
+        assert.equal(yield* Queue.take(sent), sameLease ? 4 : 3);
+        if (!sameLease) assert.isTrue(restarted.snapshot().pendingRelease);
+      }
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
