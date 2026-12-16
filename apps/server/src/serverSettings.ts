@@ -155,6 +155,13 @@ const normalizeProviderInstances = (settings: ServerSettings, windows: boolean):
   };
 };
 
+// SystemOne stopped serving "drex-latest"; a judge model saved with it moves to the pinned model.
+function migrateRetiredJudgeModel(settings: ServerSettings): ServerSettings {
+  const judge = settings.judgeModel;
+  if (judge?.protocol !== "systemone" || judge.model !== "drex-latest") return settings;
+  return { ...settings, judgeModel: { ...judge, model: "drex-max-v1.2" } };
+}
+
 // Older builds named these providers "Cursor" and "Grok". The flag is saved with the next write,
 // so the rename happens once and users can pick those names again.
 function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
@@ -1166,12 +1173,14 @@ const make = Effect.gen(function* () {
             ),
           );
 
-    const loaded = migrateProviderDisplayNames(
-      normalizeProviderInstances(
-        legacyProviders === undefined
-          ? settings
-          : migrateLegacyProviderSettings(settings, legacyProviders, yield* readProviderHistory),
-        yield* HostProcess.isWindows,
+    const loaded = migrateRetiredJudgeModel(
+      migrateProviderDisplayNames(
+        normalizeProviderInstances(
+          legacyProviders === undefined
+            ? settings
+            : migrateLegacyProviderSettings(settings, legacyProviders, yield* readProviderHistory),
+          yield* HostProcess.isWindows,
+        ),
       ),
     );
     const folded = settingsFileTrusted

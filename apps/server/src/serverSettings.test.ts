@@ -348,6 +348,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("moves a judge model saved on the retired drex-latest to drex-max-v1.2", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fs.writeFileString(
+        config.settingsPath,
+        `{ "judgeModel": { "protocol": "systemone", "baseUrl": "https://console.nace.ai", "model": "drex-latest" } }`,
+      );
+
+      assert.deepInclude((yield* service.getSettings).judgeModel, {
+        protocol: "systemone",
+        model: "drex-max-v1.2",
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("stores no secret provider of an unloaded kind or with a config its kind rejects", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
