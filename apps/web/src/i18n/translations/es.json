@@ -22731,74 +22731,6 @@
   "f98a3eced4876b0c": "Ocio y vida",
   "99787fcc8906b220": "Emoji",
   "9f218771174cc38d": "Monograma",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Redactó ", ["count"], " informe de comentarios de T3"],
-        "other": ["Redactó ", ["count"], " informes de comentarios de T3"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó redactar ", ["count"], " informe de comentarios de T3"],
-        "other": ["Intentó redactar ", ["count"], " informes de comentarios de T3"]
-      }
-    ]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Redactó comentarios de T3",
-        "declined": "Se rechazó redactar comentarios de T3",
-        "failed": "No se pudieron redactar comentarios de T3",
-        "inProgress": "Redactando comentarios de T3",
-        "other": "Redactando comentarios de T3",
-        "stopped": "Se dejó de redactar comentarios de T3"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Buscó herramientas de T3 ", ["count"], " vez"],
-        "other": ["Buscó herramientas de T3 ", ["count"], " veces"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó buscar herramientas de T3 ", ["count"], " vez"],
-        "other": ["Intentó buscar herramientas de T3 ", ["count"], " veces"]
-      }
-    ]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Buscó herramientas de T3",
-        "declined": "Se rechazó buscar herramientas de T3",
-        "failed": "No se pudieron buscar herramientas de T3",
-        "inProgress": "Buscando herramientas de T3",
-        "other": "Buscando herramientas de T3",
-        "stopped": "Se dejó de buscar herramientas de T3"
-      }
-    ]
-  ],
   "b4ed5e8267765416": [
     [
       "count",
@@ -22864,8 +22796,21 @@
   "a0a40e4f3b7652dd": ["Entradas del ", ["label"]],
   "6bfbb7478e35f0f6": "diccionario",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" a través de ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " a través de ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "bdb7c4a9d5519580": [["organization"], " gestiona las actualizaciones de VibeBoss."],
   "1803f8669316db86": [

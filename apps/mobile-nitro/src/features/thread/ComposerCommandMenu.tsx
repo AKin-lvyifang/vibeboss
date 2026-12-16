@@ -111,7 +111,7 @@ type CommandItem =
     }
   | {
       readonly id: string;
-      /** VibeBoss's own commands, which the composer runs rather than sends. */
+      /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
       readonly command: "side" | "btw" | "clear" | "usage";
       readonly label: string;
@@ -255,7 +255,7 @@ const PULL_REQUEST_STATE_LABELS = {
   merged: msg({ context: "pull request state" })`merged`,
 } as const;
 
-/** `/`: apps/mobile's VibeBoss and provider commands, then skills. */
+/** `/`: apps/mobile's T3 and provider commands, then skills. */
 function slashItems(input: {
   readonly trigger: ComposerTrigger;
   readonly atPromptStart: boolean;
@@ -290,7 +290,7 @@ function slashItems(input: {
       });
     }
   };
-  // Providers expand commands only at the start of a message, and VibeBoss's own run only there too.
+  // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {
     local("side", resolve(msg("Ask a side question in a new side chat")));
     local("btw", resolve(msg("Same as /side")));

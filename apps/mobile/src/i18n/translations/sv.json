@@ -281,8 +281,13 @@
     ["reason"],
     " Du kan fortfarande använda den strömmade webbläsaren för den här fliken."
   ],
+  "dfeb121b3d5b58c6": ["Uppdatera VibeBoss på ", ["environment"]],
   "75468727bc97f171": ["Inte ansluten till ", ["environment"]],
   "ef0966762e0bc8a2": ["Kan inte nå ", ["host"]],
+  "af5b12bdf2165f3d": [
+    ["environment"],
+    " kör en version av VibeBoss som inte kan öppna sina localhost-sidor på den här enheten. Uppdatera den där och försök sedan igen."
+  ],
   "e0024a2eaf9b5531": [
     "Sidor på localhost i ",
     ["environment"],
@@ -337,6 +342,44 @@
         "other": [["count"], " miljöer"]
       }
     ]
+  ],
+  "dc169b011b0738a6": [
+    ["device"],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i VibeBoss på den datorn."
+  ],
+  "c8b9648b261cadc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " enhet"],
+        "other": [["count"], " enheter"]
+      }
+    ],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i VibeBoss på den datorn."
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i VibeBoss på varje dator."
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " enhet"],
+        "other": [["count"], " enheter"]
+      }
+    ],
+    " anslöt via ",
+    ["product"],
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i VibeBoss på varje dator."
   ],
   "1b724aa461039271": "Neka",
   "24cb27df6ff1c9fc": "Godkänn",
@@ -594,6 +637,10 @@
   "20de429f218cecde": [["name"], " är överbelastad"],
   "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
   "86bfd4007360f1b2": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
+  "54088d2b7b56b87b": [
+    ["free"],
+    " kvar där VibeBoss sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
+  ],
   "79c1175191d93fb9": "Arbetet väntar på en ledig processor större delen av tiden, så agenter och byggen går långsamt.",
   "a6932d527b6e3772": "Arbetet väntar på läsningar och skrivningar till disken större delen av tiden, så agenterna går långsamt.",
   "8331636ba4228be0": [["agent"], " (delad)"],
@@ -842,6 +889,7 @@
   "06f372b474ad4cc7": "Miljön är offline",
   "d499607681259951": "Anslut igen för att läsa in ärenden.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
+  "129754340233135d": "Uppdatera miljöns VibeBoss-server för att bläddra bland ärenden.",
   "a20baba0c6f9c47f": "Anslut en miljö",
   "6302509a41c43566": "Lägg till en miljö i Inställningar för att bläddra bland dess ärenden.",
   "ee07a37a7d4fa36f": "Nästa sida misslyckades.",
@@ -2271,6 +2319,7 @@
   "4453bd64f3953ed4": ["Konfigurationsmapp, t.ex. ", ["path"]],
   "200b118f02777c45": "Lägg till",
   "a7ddc2e3231f2462": "Uppdatera miljöer",
+  "b7a9f45c51f95881": ["Logga in på ditt T3-konto för att konfigurera ", ["product"], "."],
   "ec88a8212d95fe67": "Visa inte det här igen",
   "f340e3b7ed882d90": [
     "Den finns kvar på ditt ",
@@ -2360,13 +2409,16 @@
   "27c4ea0622dd8d08": "Inga miljöer anslutna än.",
   "20fb17df3ae85930": "Tryck på + för att lägga till en.",
   "30744965b7824336": "Av",
+  "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",
   "67b629d0f2dcabdb": "När jag ber om det",
   "0c642bfe7530bfda": "När du ber om det visas en kort rapport som du kan godkänna och skicka.",
   "7649181bd2173f19": "Automatisk",
+  "1c3550ca6f3e631a": "Agenter rapporterar även problem med VibeBoss som de själva stöter på.",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
+  "852caba091be79ab": "På en Mac klonas nya worktrees från en utcheckning som cachas i T3-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",
-  "8ea199c7f4cdc0af": "Rapporter skickas till VibeBoss-teamet. En rapport du ber om visas för dig först i ett kort med en översikt över de senaste omgångarna. Slå på Ta med konversationen där för att lägga till meddelandena från de omgångar rapporten gäller.",
+  "6bcab932555ed08c": "Rapporter skickas till T3-teamet. En rapport du ber om visas för dig först i ett kort med en översikt över de senaste omgångarna. Slå på Ta med konversationen där för att lägga till meddelandena från de omgångar rapporten gäller.",
   "e16a9dad2a2b646f": "Anslut en miljö för att prova dess betafunktioner.",
   "115808deb6cce3ae": "Beta: återkoppling från agenter",
   "0679c5c182b11ff5": ["Beta: återkoppling från agenter · ", ["label"]],
@@ -2804,6 +2856,7 @@
   "ed2b58aa84b4ca1c": "Håll vaken medan agenter arbetar",
   "6422aaf10e826a7a": "Hindra datorn från att gå i viloläge medan agenter arbetar. Att stänga locket på en bärbar dator försätter den ändå i viloläge.",
   "b35682794f0edef1": "Anslutningar",
+  "e629567149ce1724": "T3-konto",
   "d29aa6295b2ed960": "logga in",
   "15368ca423bc9cd5": "logga ut",
   "d84e696bb1658803": "inloggning",
@@ -3415,6 +3468,8 @@
   "334d39ccc4da3883": "Ange värden säkert",
   "60bdf5a1798475b3": "Ange säkert",
   "11635de46626cc0f": "Avböj",
+  "40a7e6fe2f6fce24": "Återkoppling till T3-teamet",
+  "04c01f2b2fd9f85e": "Skicka den här rapporten till T3-teamet?",
   "b8cf226928423636": "Det här är allt som lämnar din dator. Inget skickas förrän du trycker på Skicka.",
   "840a2c62208b6191": "Ta med konversationen",
   "3edaf4f782a485b3": "Bara den som kan köra agenter på den här datorn kan skicka eller avböja rapporten.",
@@ -3578,6 +3633,7 @@
   "08ace06c89b1257e": "Slutför inloggningen",
   "702686f194689cec": "Fråga inte igen",
   "688280f8a1e75025": "Stäng av",
+  "6a8ce5846e51d3bd": ["Stäng av ", ["server"], " för agenter i VibeBoss"],
   "2f534072153fe558": "Avstängd",
   "a10f79215faceff5": [["preview"], ", avstängd"],
   "9fe86c1eda93d28b": ["Bilden är inte tillgänglig. ", ["detail"]],
@@ -3601,6 +3657,7 @@
   "6d49600afc9dede2": "Inga meddelanden väntar i kön.",
   "509a461bc24d0107": "Bilagor",
   "7ac271fd763812bc": "Köat meddelande",
+  "202218c66cf95127": "Skickat av VibeBoss",
   "79dc8f0e03d92a29": "Redigeras",
   "a4a5a4c55a65e00d": ["Åtgärder för köat meddelande ", ["number"]],
   "30acc752519ca54c": "Skicka nu",
@@ -4432,7 +4489,7 @@
     ["organization"],
     " tillåter inte anslutning från andra enheter."
   ],
-  "05616291551ce4e0": ["Policyn för ", ["organization"], " tillåter inte Remote Access."],
+  "05616291551ce4e0": [["organization"], "'s policy does not allow Remote Access."],
   "ce3cd163937e0408": ["Policyn för ", ["organization"], " tillåter inte webhook-uppgifter."],
   "dd55ffa14363ed2b": [
     "Policyn för ",
@@ -4449,11 +4506,11 @@
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
   "635aaa88695b599b": [
-    "Förbered kontexten medan agenten arbetar med ",
+    "Prepare context while the agent works with ",
     ["providers"],
-    ". För ",
+    ". For ",
     ["openCode"],
-    " börjar ändringarna gälla nästa gång VibeBoss startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+    ", changes apply the next time VibeBoss starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
   ],
   "5d32a2f2dc3fa825": "Använd standard",
   "9166fb07e13f1ba7": "När du kommer tillbaka",
@@ -5744,8 +5801,8 @@
       "count",
       "plural",
       {
-        "one": ["Skrev ", ["count"], " VibeBoss-feedbackrapport"],
-        "other": ["Skrev ", ["count"], " VibeBoss-feedbackrapporter"]
+        "one": ["Wrote ", ["count"], " VibeBoss feedback report"],
+        "other": ["Wrote ", ["count"], " VibeBoss feedback reports"]
       }
     ]
   ],
@@ -5754,8 +5811,8 @@
       "count",
       "plural",
       {
-        "one": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapport"],
-        "other": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapporter"]
+        "one": ["Tried to write ", ["count"], " VibeBoss feedback report"],
+        "other": ["Tried to write ", ["count"], " VibeBoss feedback reports"]
       }
     ]
   ],
@@ -5764,8 +5821,8 @@
       "count",
       "plural",
       {
-        "one": ["Sökte bland VibeBoss-verktyg ", ["count"], " gång"],
-        "other": ["Sökte bland VibeBoss-verktyg ", ["count"], " gånger"]
+        "one": ["Searched VibeBoss tools ", ["count"], " time"],
+        "other": ["Searched VibeBoss tools ", ["count"], " times"]
       }
     ]
   ],
@@ -5774,8 +5831,8 @@
       "count",
       "plural",
       {
-        "one": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gång"],
-        "other": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gånger"]
+        "one": ["Tried to search VibeBoss tools ", ["count"], " time"],
+        "other": ["Tried to search VibeBoss tools ", ["count"], " times"]
       }
     ]
   ],
@@ -7093,9 +7150,9 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
-  "0fee4fca2bba5d4d": "Länka den här miljön till Remote Access för en publik URL.",
-  "5e16042ef88d0761": "Bara den här datorn kan anropa den här adressen. Länka Remote Access för en publik URL.",
-  "56f73199c5024801": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka Remote Access för en publik URL.",
+  "0fee4fca2bba5d4d": "Link this environment to Remote Access for a public URL.",
+  "5e16042ef88d0761": "Only this computer can call this address. Link Remote Access for a public URL.",
+  "56f73199c5024801": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Remote Access for a public URL.",
   "50bf2c8a1914d74d": "Inte längre registrerat på den här servern",
   "ff740b9a85183f7a": "Körs som en del av andra arbetsflöden",
   "3a22d6e521b377c5": "Startas manuellt",
@@ -7131,7 +7188,7 @@
   ],
   "f2364cf2e915fb11": "Kunde inte skapa auktoriseringsbeviset för websocket.",
   "fa218ed09d743bea": "Din molninloggning har ändrats. Logga in igen för att auktorisera miljön.",
-  "55ac89cc7e180b96": "Väntar på att inloggningen till Remote Access ska laddas.",
+  "55ac89cc7e180b96": "Waiting for the Remote Access sign-in to load.",
   "84d2e00915e85ac4": "Kunde inte skapa miljöns auktoriseringsbevis.",
   "bb92b468263bf828": "Kunde inte läsa in miljöns auktoriseringsnyckel.",
   "10a08bee0ec77b65": "Tidsgränsen nåddes när miljöns autentiseringsuppgift skulle förnyas.",
@@ -7141,21 +7198,21 @@
     "."
   ],
   "061db4286660c980": "Den här enheten är offline",
-  "3dabd937efbeb555": "Den här enheten läser fortfarande in sin Remote Access-inloggning",
+  "3dabd937efbeb555": "This device is still loading its Remote Access sign-in",
   "bc1e9f13486ec3a5": [["host"], " väntar på att någon ska godkänna den här enheten"],
   "1264a8595d7f54c0": "Den här enhetens klocka går fel",
   "9cb566bb725d2984": ["Tunneln för ", ["host"], " håller fortfarande på att konfigureras"],
-  "565938bea10565dc": ["Remote Access är inte aktiverat för ", ["host"]],
+  "565938bea10565dc": ["Remote Access is not turned on for ", ["host"]],
   "ec84381209552a7a": ["Tunneln för ", ["host"], " är offline"],
   "1eaee247ae41504e": ["Tunneladressen för ", ["host"], " kunde inte slås upp"],
   "e10f24b8aaffb6cc": ["Den säkra anslutningen till tunneln för ", ["host"], " misslyckades"],
   "89afd6fd3f7e1da0": ["Tunneln för ", ["host"], " nekade anslutningen"],
   "b55a208cde6310e5": [["host"], " svarade inte i tid"],
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
-  "375eacbfd58af79d": "Remote Access godtog inte den här enhetens inloggning",
-  "f3afd74595dda694": "Den här enheten når inte Remote Access",
+  "375eacbfd58af79d": "Remote Access did not accept this device's sign-in",
+  "f3afd74595dda694": "This device can't reach Remote Access",
   "8f820ec6dbabefd2": ["Den här enheten når inte tunneln för ", ["host"]],
-  "f7cbf40872dcbd9e": ["Remote Access kunde inte nå tunneln för ", ["host"]],
+  "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
   "bb54c41bcdcd711b": [
     "Öppna Inställningar > Delning och åtkomst på ",
     ["host"],
@@ -7186,9 +7243,9 @@
     " och försök sedan igen."
   ],
   "247e083600b63c6b": [
-    "Den här enhetens session på ",
+    "This device's session on ",
     ["host"],
-    " har gått ut. Försök igen, eller logga ut från Remote Access och logga in igen."
+    " expired. Retry, or sign out of Remote Access and sign in again."
   ],
   "e3f82d69d5f4af68": "Om det fortsätter att misslyckas, kopiera diagnostiken och rapportera det.",
   "39eb7a38b5f05efa": [
@@ -7202,15 +7259,15 @@
     ["host"],
     " från den här enheten och lägg till den igen."
   ],
-  "40d0e00edb233865": "Logga ut från Remote Access och logga in igen.",
+  "40d0e00edb233865": "Sign out of Remote Access and sign in again.",
   "e074b845dd506894": "Kontrollera den här enhetens internetanslutning.",
-  "9a350913ac62ce84": "Ett VPN, en brandvägg eller en annonsblockerare på den här enheten kan blockera Remote Access.",
+  "9a350913ac62ce84": "A VPN, firewall, or ad blocker on this device can block Remote Access.",
   "78e71c35396e1200": "Ett VPN, en brandvägg eller ett DNS-filter på den här enheten kan blockera tunneln.",
   "1a91e028fcc66d25": "Prova ett annat nätverk eller lägg till en direkt rutt, till exempel en Tailscale-adress.",
   "10b2aad4524be179": [
-    "Den här enhetens inloggning till ",
+    "This device's sign-in to ",
     ["host"],
-    " ger inte den åtkomst som krävs. Försök igen, eller logga ut från Remote Access och logga in igen."
+    " does not grant the required access. Retry, or sign out of Remote Access and sign in again."
   ],
   "a13e24621d73dee1": [
     "Den här enhetens inloggning till ",
@@ -7265,7 +7322,7 @@
     ["host"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
   ],
-  "2149eb283c78e9da": "Bara en adress som Remote Access hittat kan parkopplas direkt.",
+  "2149eb283c78e9da": "Only an address Remote Access found can be paired directly.",
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
@@ -7324,7 +7381,7 @@
   "4f334daae8d6f5fd": "Den här webbläsaren kan inte ta emot enhetens WebRTC-ström.",
   "f1b60a28c714227b": "Den här webbläsaren kan inte avkoda Android-strömmen (WebCodecs är inte tillgängligt).",
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
-  "8b9961149d43b0d5": "Din DNS eller brandvägg kanske blockerar Remote Access. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
+  "8b9961149d43b0d5": "Your DNS or firewall may be blocking Remote Access. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
@@ -7359,9 +7416,9 @@
   "c0f95819f7b40c4a": "Reläet avvisade den autentiserade begäran.",
   "d97bd3895f42af39": "Reläet avvisade ett utgånget bevis för miljölänken.",
   "ef1c3cc4ca798ef0": ["Reläet avvisade beviset för miljölänken (", ["reason"], ")."],
-  "30b8c8aef39a68c2": "Reläet har ingen aktiv länk för den här miljön. Om den avregistrerades från Remote Access, länka den igen på den datorn.",
-  "8a5696c82120a990": "Miljöns Remote Access-tunnel håller fortfarande på att konfigureras.",
-  "65d8208824c498dc": "Den här miljön är bara länkad för att publicera agentaktivitet, så den kan inte ta emot anslutningar. Öppna Inställningar > Delning och åtkomst på den datorn och aktivera Remote Access.",
+  "30b8c8aef39a68c2": "Relay has no active link for this environment. If it was deregistered from Remote Access, link it again on that machine.",
+  "8a5696c82120a990": "The environment's Remote Access tunnel is still being set up.",
+  "65d8208824c498dc": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Remote Access on.",
   "0185144978496216": ["Reläet avvisade miljöns anslutningsbegäran (", ["reason"], ")."],
   "7862e9408c2e2094": "Reläet avvisade miljöns anslutningsbegäran.",
   "a7ae4d73f8f95762": ["Reläet kunde inte nå miljöns slutpunkt (", ["reason"], ")."],
@@ -7376,11 +7433,11 @@
   ],
   "0eb6b4d6d8d550e8": ["Reläet kan inte etablera den hanterade slutpunkten (", ["reason"], ")."],
   "35f7616bf45e9302": [
-    "Reläet nekade länken: kontot har redan sitt maximala antal på ",
+    "Relay refused the link: this account already has its maximum of ",
     ["maxTunnels"],
-    " hanterade tunnlar. Ta bort länken till en miljö, eller länka ett betalt Chat-konto i kontoinställningarna för Remote Access på webben eller i skrivbordsappen. Pro höjer standardgränsen till ",
+    " managed tunnels. Unlink an environment, or link a paid Chat account in your Remote Access account settings on web or desktop. Pro raises the default limit to ",
     ["pro"],
-    " och Premier till ",
+    " and Premier to ",
     ["premier"],
     "."
   ],
@@ -7398,7 +7455,7 @@
   "95690dfe04bff138": ["Reläet råkade ut för ett internt fel (", ["reason"], ")."],
   "451052f59781a678": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "cd1b7f7fe4209f60": ["Reläet returnerade en oväntad HTTP ", ["status"], "."],
-  "29e1798112f5b1bb": "Har varit offline ett tag, så dess Remote Access-tunnel togs bort. Starta VibeBoss på den datorn och uppdatera till den senaste versionen för att återansluta.",
+  "29e1798112f5b1bb": "Offline for a while, so its Remote Access tunnel was removed. Start VibeBoss on that computer and update it to the latest version to reconnect.",
   "2047a3b7ca77f365": "Kunde inte läsa in reläets DPoP-bevisnyckel.",
   "9516251633488486": "Tidsgränsen nåddes vid utbyte av reläets DPoP-åtkomsttoken.",
   "1860144bdea16f13": "Tidsgränsen nåddes vid listning av reläets miljöer.",
@@ -7412,9 +7469,9 @@
   "fb761922741fe1c4": "Tidsgränsen nåddes vid avregistrering av mobil enhet hos reläet.",
   "3f2f592f75954336": "Tidsgränsen nåddes vid registrering av liveaktivitet hos reläet.",
   "0cf612f686bb2491": "Tidsgränsen nåddes för reläets ögonblicksbild av agentaktivitet.",
-  "da31f0513463fc6e": "Tidsgränsen nåddes vid uppslag av Chat-länk hos reläet.",
-  "5f45997e84315a6c": "Tidsgränsen nåddes för begäran om Chat-länk hos reläet.",
-  "0320a729e332b9ff": "Tidsgränsen nåddes vid borttagning av Chat-länk hos reläet.",
+  "da31f0513463fc6e": "Relay Chat link lookup timed out.",
+  "5f45997e84315a6c": "Relay Chat link request timed out.",
+  "0320a729e332b9ff": "Relay Chat unlinking timed out.",
   "3972e190f347696f": "Reläets URL måste vara ett säkert, absolut HTTPS-ursprung.",
   "ea5ada135b0ccf17": "Kunde inte byta ut reläets DPoP-åtkomsttoken.",
   "737d3906ffff5cc6": "Kunde inte byta ut reläets DPoP-åtkomsttoken:",
@@ -7440,24 +7497,24 @@
   "ec24a20f52d9a3a9": "Kunde inte registrera liveaktivitet hos reläet:",
   "3b970dd08cd01ad7": "Kunde inte läsa reläets ögonblicksbild av agentaktivitet.",
   "07e22f29bc10acdc": "Kunde inte läsa reläets ögonblicksbild av agentaktivitet:",
-  "4f1284ea59055e5b": "Kunde inte läsa länkat Chat-konto.",
-  "0549a5e88d3368f7": "Kunde inte läsa länkat Chat-konto:",
-  "ad344986166cfef7": "Kunde inte starta länkning av Chat.",
-  "936d7996bbdfdca9": "Kunde inte starta länkning av Chat:",
-  "92fc252c4195f055": "Kunde inte ta bort länken till Chat-kontot.",
-  "bb487b6c17623fbe": "Kunde inte ta bort länken till Chat-kontot:",
+  "4f1284ea59055e5b": "Could not read linked Chat account.",
+  "0549a5e88d3368f7": "Could not read linked Chat account:",
+  "ad344986166cfef7": "Could not start Chat linking.",
+  "936d7996bbdfdca9": "Could not start Chat linking:",
+  "92fc252c4195f055": "Could not unlink Chat account.",
+  "bb487b6c17623fbe": "Could not unlink Chat account:",
   "732a89aba392f0e2": "Reläet beviljade oväntade omfång för DPoP-åtkomsttoken.",
   "5f452876d6f22e93": "Kunde inte skapa DPoP-bevis för relätoken.",
   "5ccb5d6ac62fb4c4": "Kunde inte skapa DPoP-bevis för relä-begäran.",
-  "4d04c3c46902f25f": "Kunde inte hämta sessionstoken för Remote Access.",
-  "091471d3f21f43da": "Tidsgränsen nåddes när sessionstoken för Remote Access skulle hämtas.",
-  "5510ddf6f1f3ce42": "Sessionstoken för Remote Access är inte tillgänglig.",
-  "2c166e7b80373b6a": "Logga in på Remote Access innan du avregistrerar en miljö.",
-  "a88f3e16e0c47ec8": "Logga in på Remote Access innan du länkar Chat.",
-  "0d7a30e2aac637fd": "Logga in på Remote Access innan du tar bort länken till Chat.",
-  "cc8d04f0bccc807c": "Logga in på Remote Access innan du lägger till eller avvisar en dator.",
-  "86017b7b588af6b9": "Logga in på Remote Access innan du läser in reläets data.",
-  "37ffd185e5561e0e": "Kunde inte läsa in data från Remote Access.",
+  "4d04c3c46902f25f": "Could not obtain the Remote Access session token.",
+  "091471d3f21f43da": "Timed out obtaining the Remote Access session token.",
+  "5510ddf6f1f3ce42": "The Remote Access session token is unavailable.",
+  "2c166e7b80373b6a": "Sign in to Remote Access before deregistering an environment.",
+  "a88f3e16e0c47ec8": "Sign in to Remote Access before linking Chat.",
+  "0d7a30e2aac637fd": "Sign in to Remote Access before unlinking Chat.",
+  "cc8d04f0bccc807c": "Sign in to Remote Access before adding or rejecting a machine.",
+  "86017b7b588af6b9": "Sign in to Remote Access before loading relay data.",
+  "37ffd185e5561e0e": "Could not load Remote Access data.",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " är inte ansluten."],
   "0521142bfed308ba": [
@@ -7502,7 +7559,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["”", ["name"], "” överskrider gränsen på ", ["size"], " för bilagor."],
-  "a03884836f0ef87f": "Kunde inte nå den miljön via Remote Access med det här kontot.",
+  "a03884836f0ef87f": "Could not reach that environment through Remote Access with this account.",
   "2cab5cc58b8bf952": "Versionerna av enhetsverktygen har inte kontrollerats.",
   "faf9a54c3da0cfa0": "Enhetshubb",
   "dd60f32ec278b01d": "Agentverktyg",
@@ -9885,12 +9942,12 @@
       "status",
       "select",
       {
-        "completed": "Skrev VibeBoss-feedback",
-        "declined": "Avböjde att skriva VibeBoss-feedback",
-        "failed": "Kunde inte skriva VibeBoss-feedback",
-        "inProgress": "Skriver VibeBoss-feedback",
-        "other": "Skriver VibeBoss-feedback",
-        "stopped": "Slutade skriva VibeBoss-feedback"
+        "completed": "Wrote VibeBoss feedback",
+        "declined": "Declined to write VibeBoss feedback",
+        "failed": "Failed to write VibeBoss feedback",
+        "inProgress": "Writing VibeBoss feedback",
+        "other": "Writing VibeBoss feedback",
+        "stopped": "Stopped writing VibeBoss feedback"
       }
     ]
   ],
@@ -9899,12 +9956,12 @@
       "status",
       "select",
       {
-        "completed": "Sökte bland VibeBoss-verktyg",
-        "declined": "Avböjde att söka bland VibeBoss-verktyg",
-        "failed": "Kunde inte söka bland VibeBoss-verktyg",
-        "inProgress": "Söker bland VibeBoss-verktyg",
-        "other": "Söker bland VibeBoss-verktyg",
-        "stopped": "Slutade söka bland VibeBoss-verktyg"
+        "completed": "Searched VibeBoss tools",
+        "declined": "Declined to search VibeBoss tools",
+        "failed": "Failed to search VibeBoss tools",
+        "inProgress": "Searching VibeBoss tools",
+        "other": "Searching VibeBoss tools",
+        "stopped": "Stopped searching VibeBoss tools"
       }
     ]
   ],
@@ -9987,9 +10044,9 @@
   "db5c97ba37b447fc": "Visa relä",
   "ab1791be94df42b5": "Granska anslutningen för det hanterade reläet.",
   "c4753af3e09f2b90": "Hantera relä",
-  "e92798f1e60b76cc": "Ändra reläinställningar eller koppla från Remote Access.",
+  "e92798f1e60b76cc": "Update relay preferences or unlink Remote Access.",
   "131302c65dab486f": "Konfigurera relä (admin)",
-  "12bc97c5b65d1f08": "Konfigurera eller ersätt Remote Access, inklusive dess betrodda utfärdare av parkopplingsuppgifter.",
+  "12bc97c5b65d1f08": "Set up or replace Remote Access, including its trusted pairing credential issuer.",
   "b71c623f6b725126": "Anslut till den här miljön för att se den här sessionens behörigheter.",
   "e15223b5e89cdd51": "Den här miljön godtog inte din session. Anslut igen för att försöka på nytt.",
   "599f8a0035749616": "Kunde inte verifiera dina behörigheter. Försöker igen automatiskt.",
@@ -10237,36 +10294,36 @@
   "83f1507db48c66df": "återställs nu",
   "39adbae8d6cc5a6e": ["om ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
-  "b3f11f03195b5d6b": "Per vecka",
+  "b3f11f03195b5d6b": "Weekly",
   "e55b6868eba798d4": "Session",
-  "9cdef6d684681d39": "Per månad",
-  "bc16681dd895f297": [["ready"], " av ", ["total"], " tillgängliga nu"],
-  "1d3c43da6f19c73b": "Uppdatering behövs",
-  "e3850871b1b234e2": "Ofullständig avläsning",
-  "fc18083961f52b71": "Vissa modeller är tillgängliga",
-  "2b6ecc8373491465": ["Gränsen för ", ["limit"], " har nåtts"],
-  "9977241166f6d901": "Tillgängligt nu",
-  "8d5e528dbc9f8bd6": [["percent"], " % låst"],
-  "6fbe3421e2527dd8": "Okänd återställningstid",
-  "c869bd16674a6906": [["ready"], " tillgängliga · ", ["blocked"], " spärrade"],
-  "c56ece1ac6850be6": [["current"], " av ", ["accounts"], " rapporterar"],
-  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " tillgängliga"],
-  "c89b3fb569acc63f": [["current"], " av ", ["accounts"], " aktuella"],
-  "d6139ba34dc6f626": [["percent"], " % tillgängligt"],
-  "ccef55b7b4072319": [["amount"], " av ", ["capacity"], " motsvarande ", ["plan"], "-konton"],
-  "de16fd676666f667": [["amount"], "× ett helt kontos kvot"],
-  "306dd5e42c1a131d": "Viktat efter abonnemang",
-  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " aktuella"],
-  "97c571f70aed6998": "Senast rapporterat",
-  "0f0acb687c7477c6": ["Låses upp ", ["time"]],
-  "5fa0a44d11531c75": "Okänd upplåsningstid",
-  "4bf6211e5871f29b": ["Fylls på ", ["time"]],
-  "6bbf019322d4310a": "Tak på 0 $",
-  "bb6aa9672acc773d": "Återställs senare än vanligt",
-  "864a3c4e018e6a72": "Lite kvar",
-  "ee52e0a89639448b": "För hög takt",
-  "5cbeab7bc06cd98b": "Låser upp",
-  "9119efe941b9fc8c": "Låst",
+  "9cdef6d684681d39": "Monthly",
+  "bc16681dd895f297": [["ready"], " of ", ["total"], " ready now"],
+  "1d3c43da6f19c73b": "Refresh needed",
+  "e3850871b1b234e2": "Incomplete reading",
+  "fc18083961f52b71": "Some models available",
+  "2b6ecc8373491465": [["limit"], " limit reached"],
+  "9977241166f6d901": "Ready now",
+  "8d5e528dbc9f8bd6": [["percent"], "% locked"],
+  "6fbe3421e2527dd8": "Reset time unknown",
+  "c869bd16674a6906": [["ready"], " ready · ", ["blocked"], " blocked"],
+  "c56ece1ac6850be6": [["current"], " of ", ["accounts"], " reporting"],
+  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " ready"],
+  "c89b3fb569acc63f": [["current"], " of ", ["accounts"], " current"],
+  "d6139ba34dc6f626": [["percent"], "% available"],
+  "ccef55b7b4072319": [["amount"], " of ", ["capacity"], " ", ["plan"], " equivalents"],
+  "de16fd676666f667": [["amount"], "× a full account"],
+  "306dd5e42c1a131d": "Weighted by plan",
+  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " current"],
+  "97c571f70aed6998": "Last reported",
+  "0f0acb687c7477c6": ["Unlocks ", ["time"]],
+  "5fa0a44d11531c75": "Unlock time unknown",
+  "4bf6211e5871f29b": ["Refills ", ["time"]],
+  "6bbf019322d4310a": "$0 cap",
+  "bb6aa9672acc773d": "Reset later than usual",
+  "864a3c4e018e6a72": "Low",
+  "ee52e0a89639448b": "Over pace",
+  "5cbeab7bc06cd98b": "Unlocks",
+  "9119efe941b9fc8c": "Locked",
   "816a5b426cba009e": "Arkiv",
   "16da8b4d8924a6a2": "Chatt",
   "e16a5f04ad34bea6": "Redigera schemalagd uppgift",
@@ -10940,11 +10997,6 @@
   "f85063dff043ecce": ["Adress ", ["url"], ". Visa webbläsarens kontroller"],
   "c2e9b932ea44799a": "Avsluta bild-i-bild",
   "ae2afe28c1d8d481": "Bild-i-bild",
-  "2872adc345e0b361": ["Uppdatera VibeBoss på ", ["environment"]],
-  "0911ec1c9127509b": [
-    ["environment"],
-    " kör en version av VibeBoss som inte kan öppna sina localhost-sidor på den här enheten. Uppdatera den där och försök sedan igen."
-  ],
   "ca6caf15eddf0fb3": "Uppladdningen nekades.",
   "1e1462aa94650d01": "Kunde inte spara nedladdningen",
   "e0dba26c06830eb7": "Välj filer",
@@ -10973,8 +11025,7 @@
       "t": "s"
     }
   },
-  "32cc126935034da3": ["Logga in på ditt VibeBoss-konto för att konfigurera ", ["product"], "."],
-  "059c25f8bfbe3001": "Hjälper VibeBoss-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om VibeBoss > Diagnostik.",
+  "bb42e5259b4a0da4": "Hjälper VibeBoss-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om VibeBoss > Diagnostik.",
   "303f9e0e53a6ce33": ["Åtgärder för ", ["environment"]],
   "380ac33a4ff9f22e": "Läser in miljöer",
   "5db99c0d6e154509": "Anslutningar på den här enheten hanteras i Inställningar.",
@@ -11011,44 +11062,6 @@
   "607d719bf7cd6933": ["Aktivera ", ["environment"]],
   "a35685d9ad9de747": "Läser in länkade molnmiljöer.",
   "91ca3ba7b2f9d6b6": "Inga ytterligare länkade molnmiljöer.",
-  "8ef95b5d1a044871": [
-    ["device"],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i VibeBoss på den datorn."
-  ],
-  "519e71c4b11cb7c3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " enhet"],
-        "other": [["count"], " enheter"]
-      }
-    ],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i VibeBoss på den datorn."
-  ],
-  "3875f625e047aeb9": [
-    ["device"],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i VibeBoss på varje dator."
-  ],
-  "667533fd4fd8f419": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " enhet"],
-        "other": [["count"], " enheter"]
-      }
-    ],
-    " anslöt via ",
-    ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i VibeBoss på varje dator."
-  ],
   "30da3cd3e5597bc9": "Vad du kan prova",
   "561f8e3097bf9636": ["Fäll ihop detaljer för ", ["environment"]],
   "e3bd74271920fc48": ["Fäll ut detaljer för ", ["environment"]],
@@ -11172,14 +11185,14 @@
   "7464b878a45eda77": "Poster om krascher vid start sparas bara i App Store- och TestFlight-versioner.",
   "b769ecfb64585798": "Kraschrapporter",
   "dc7bb245682702c3": "Skicka kraschrapporter",
-  "9e50047cd0b89866": [
+  "e98d7b1583b5057c": [
     "När appen ansluter till en dator via ",
     ["product"],
     " skickar den hur lång tid varje steg tog, feltypen, ett ID för den här appsessionen och appversionen till VibeBoss-teamet. Spårningar innehåller aldrig dina trådar, prompter eller din kod."
   ],
   "93eb8ae0bf209025": "Läser kraschloggen…",
   "4429ccae147b2b2f": "Klistra in rapporten i ett GitHub-ärende. Den innehåller appversionen, JavaScript-felmeddelandet och komponentstacken. Felmeddelanden kan citera värden från appen, så läs igenom den innan du delar den.",
-  "4a63b981400747b8": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, appversionen samt enhetsmodell och OS-version till VibeBoss-teamet. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
+  "58df920ec2681250": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, appversionen samt enhetsmodell och OS-version till VibeBoss-teamet. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
   "1dd993097b000338": "Kunde inte visa diffen",
   "9f5803fbf9c4c9f2": "Försök läsa in diff-vyn igen.",
   "6303d25312581389": "Försök med diffen igen",
@@ -11271,10 +11284,6 @@
     }
   ],
   "da26d922c7e1895b": ["Tvångsstoppa ", ["name"]],
-  "2bb5893061f0d1b8": [
-    ["free"],
-    " kvar där VibeBoss sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
-  ],
   "c4664e872a13bbbb": "Filtrera trådar efter miljö",
   "52df2c66071357de": "Filtrera trådar efter projekt",
   "e0b74d6b4e32d3af": "Återställ trådfilter",
@@ -11334,7 +11343,6 @@
   "6fe4f3dc8564a2e4": "Läser in fler ärenden",
   "916ef61df1b2381a": "Försök läsa in fler ärenden igen",
   "ceb3277ddbff1866": "Läs in fler ärenden",
-  "9ca106561b8fd5b3": "Uppdatera miljöns VibeBoss-server för att bläddra bland ärenden.",
   "c0a2d58ea50122a3": "Ärendehanteraren nekade.",
   "f101ed3586e8039c": "Stäng kommandopaletten",
   "fc080539514cc277": "Sök kommandon, projekt och trådar",
@@ -12015,7 +12023,6 @@
     " på inloggningssidan."
   ],
   "b10ae6065e6c2f3f": "Inte tillgängligt på den här plattformen",
-  "40456a8a36eab1a3": "VibeBoss-konto",
   "2c4a1f91841daf05": "En tråd, samma konversation",
   "f6073c3a3b8a7b7a": "En tråd, ny session",
   "767c5d67fe1a1da5": [["label"], ", ", ["value"]],
@@ -12116,12 +12123,10 @@
   "1c86fec6cd534e04": ["Flytta ", ["item"], " senare"],
   "7a9aecbb0df4bf6b": ["Flytta ", ["item"], " till ", ["line"]],
   "2c1b72057929c0eb": ["Ta bort ", ["item"]],
-  "c58a9c19b616bbea": "På en Mac klonas nya worktrees från en utcheckning som cachas i VibeBoss-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
-  "40e19e17055f03c6": "Agenter skickar ingen återkoppling till VibeBoss-teamet.",
   "c8c52fccfab3ed12": "Inaktiva dagar",
   "bd1801b4c1402c9f": "Standardvärdena för automatisk markering som klar skiljer sig åt",
   "a39859173ceced06": "Fäll in arbetande och övervakande trådar i avsnittet Arbetar. De återvänder överst i listan när de behöver dig. När detta är på sorteras aktiva trådar efter tid och kan inte flyttas.",
-  "0aa2813591580650": "Rapporter skickas till VibeBoss-teamet. En rapport du ber om visas för dig först i ett kort med en översikt över de senaste omgångarna. Slå på Ta med konversationen där för att lägga till meddelandena från de omgångar rapporten gäller.",
+  "3a260203f2c67208": "Rapporter skickas till T3-teamet. En rapport du ber om visas för dig först i ett kort med en översikt över de senaste omgångarna. Slå på Ta med konversationen där för att lägga till meddelandena från de omgångar rapporten gäller.",
   "dd96626316161779": ["Ladda ned ", ["model"], "?"],
   "99efdf5c165f63db": [
     ["environment"],
@@ -12287,7 +12292,7 @@
   ],
   "cd33167e7c49cac0": "Åtgärden kräver en sparad tråd.",
   "bd011a70a5d3a000": "Kunde inte pulla",
-  "6eed848eabf4fe7d": "Skicka den här rapporten till VibeBoss-teamet?",
+  "4e0710d19dfc2e7e": "Skicka den här rapporten till T3-teamet?",
   "bddfc683c21e1362": "Det här är allt som lämnar din dator. Inget skickas förrän du trycker på Skicka.",
   "bf19826f81484328": "Ta med konversationen",
   "ddb7e6f8ce99e657": "Bara den som kan köra agenter på den här datorn kan skicka eller avböja rapporten.",
@@ -12433,7 +12438,6 @@
     }
   ],
   "22061afc7cad5f74": "Adressen till sidan som webbläsaren öppnade",
-  "1a9cc049273928a6": ["Stäng av ", ["server"], " för agenter i VibeBoss"],
   "8aecbd38f1facf71": "Godkänn åtkomsten i webbläsaren. Den öppnar sedan en sida som kanske inte laddas: kopiera sidans adress och klistra in den här.",
   "4740c38b2edd194d": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "5a0125dd9241cdec": "Läser in…",
@@ -13015,7 +13019,7 @@
   ],
   "1f8486f9b5a75976": "Kunde inte spara användningsåtkomst",
   "411d9136c9e0dae3": "Visa agenternas användning?",
-  "d6541b032e202571": "VibeBoss läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
+  "b8621dc367f22530": "VibeBoss läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "16d1331d666983ae": "Du kan ändra detta för varje agent under Inställningar → Leverantörer på webben eller i skrivbordsappen.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Tillåt",
@@ -13167,7 +13171,7 @@
   "7b24d6356be51736": "Starta diktering",
   "6cd19936ba9f9f89": "Försök diktera igen",
   "136e886dfbe5951a": "Röstinspelaren är inte redo. Försök igen.",
-  "a1b67f87ee815b19": "Uppdatera VibeBoss för att transkribera i en miljö.",
+  "8aa3e3ac3bbc5255": "Uppdatera VibeBoss för att transkribera i en miljö.",
   "60fbd9ca94b40a70": ["Skäl för ", ["title"]],
   "5609160185fd6322": [
     "frågade",
@@ -13537,7 +13541,7 @@
     ["host"],
     "."
   ],
-  "4f347a13d83e1c6b": "Försök igen. Om det fortsätter att misslyckas, logga ut från Remote Access och logga in igen.",
+  "4f347a13d83e1c6b": "Retry. If it keeps failing, sign out of Remote Access and sign in again.",
   "16c7db717f07a9cc": [
     "Kontrollera om en omvänd proxy framför ",
     ["host"],
@@ -13550,11 +13554,11 @@
     ["host"],
     ", eller parkoppla den här enheten igen."
   ],
-  "117de2caf0bc25d4": "Kontrollera att den här enheten är inloggad på samma Remote Access-konto som värden.",
+  "117de2caf0bc25d4": "Check that this device is signed in to the same Remote Access account as the host.",
   "36192f0896b90a43": [
-    "Öppna Inställningar > Delning och åtkomst på ",
+    "On ",
     ["host"],
-    " och aktivera Remote Access."
+    ", open Settings > Sharing & access and turn Remote Access on."
   ],
   "be9c037310085460": [
     "Den här enhetens inloggning till ",
@@ -13564,9 +13568,9 @@
     " som ger de behörigheter som behövs."
   ],
   "0c86174a3bbfa99c": [
-    "VibeBoss på ",
+    "VibeBoss on ",
     ["host"],
-    " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från Remote Access och logga in igen."
+    " did not accept this device's sign-in. Retry, or sign out of Remote Access and sign in again."
   ],
   "57b997ea239b01eb": "Miljön tog inte emot några autentiseringsuppgifter för den här begäran.",
   "4e35f20768655e8d": "Miljösessionen har gått ut.",
@@ -13874,11 +13878,11 @@
   "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
   "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
   "3706b4712aa54731": "Anslut till den här miljön innan du parkopplar direkt.",
-  "864bdbf653dcd616": "Anslut till den här miljön via Remote Access innan du parkopplar direkt.",
+  "864bdbf653dcd616": "Connect to this environment through Remote Access before pairing directly.",
   "2f27f3ecb9bf8c15": ["Miljön kunde inte utfärda en parkopplingskod: ", ["cause"]],
   "fdf05ae83a79abfe": "Den här miljön är inte längre sparad.",
   "515cd49a93147b17": "Den här enheten kunde inte signera parkopplingsbegäran.",
-  "0331fc7d9d590c54": "Du loggade ut från Remote Access under parkopplingen.",
+  "0331fc7d9d590c54": "You signed out of Remote Access while pairing.",
   "e0714695efb14842": "hittades automatiskt",
   "ef47854ab3206640": "Parkopplar…",
   "38d7dab5d4d934bd": "Parkoppla direkt",
@@ -14059,74 +14063,6 @@
   "025dcc42eb22e58a": "Öppna trådar vid ditt senaste meddelande",
   "3b2d9ef9d4799c03": "Öppna trådar",
   "a4b4399b75cd2179": "Visar ditt senaste meddelande överst med svaret under, i stället för att hoppa till slutet.",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Skrev ", ["count"], " T3-feedbackrapport"],
-        "other": ["Skrev ", ["count"], " T3-feedbackrapporter"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte skriva ", ["count"], " T3-feedbackrapport"],
-        "other": ["Försökte skriva ", ["count"], " T3-feedbackrapporter"]
-      }
-    ]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skrev T3-feedback",
-        "declined": "Avböjde att skriva T3-feedback",
-        "failed": "Kunde inte skriva T3-feedback",
-        "inProgress": "Skriver T3-feedback",
-        "other": "Skriver T3-feedback",
-        "stopped": "Slutade skriva T3-feedback"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Sökte bland T3-verktyg ", ["count"], " gång"],
-        "other": ["Sökte bland T3-verktyg ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte söka bland T3-verktyg ", ["count"], " gång"],
-        "other": ["Försökte söka bland T3-verktyg ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Sökte bland T3-verktyg",
-        "declined": "Avböjde att söka bland T3-verktyg",
-        "failed": "Kunde inte söka bland T3-verktyg",
-        "inProgress": "Söker bland T3-verktyg",
-        "other": "Söker bland T3-verktyg",
-        "stopped": "Slutade söka bland T3-verktyg"
-      }
-    ]
-  ],
   "5743338afcf5b9ca": "Be en agent i VibeBoss att skapa en widget",
   "16c8e9fab922a117": "Den här widgeten har tagits bort",
   "78ec8705c8d14b46": "Uppdaterad {time}",
@@ -14227,10 +14163,10 @@
     "”."
   ],
   "8f1beaf9d124fcfd": ["VibeBoss på ", ["host"], " tog inte emot den här enhetens inloggning"],
-  "292bb0fdc0e76dd1": "Remote Access avvisade den här enhetens inloggningsbevis",
+  "292bb0fdc0e76dd1": "Remote Access rejected this device's sign-in proof",
   "690df6986a48084c": ["VibeBoss på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
-  "198441ca6b72d64a": [["host"], " är inte länkad till ditt Remote Access-konto"],
-  "d79123bd06afff9a": "Remote Access returnerade ett fel",
+  "198441ca6b72d64a": [["host"], " is not linked to your Remote Access account"],
+  "d79123bd06afff9a": "Remote Access returned an error",
   "bdb7c4a9d5519580": [["organization"], " manages VibeBoss updates."],
   "1803f8669316db86": [
     ["organization"],
@@ -14503,7 +14439,6 @@
   "45b1aa568fd0906b": "Tillåt VibeBoss att lägga till bilder i Inställningar.",
   "4a7bee49d3518e96": "Starta VibeBoss där och återanslut sedan för att länka utan parkopplingskod.",
   "7622e97b4147321b": "Återkoppling till T3-teamet",
-  "6d9cd0edee989a34": "Skicka den här rapporten till VibeBoss-teamet?",
   "8c0876d3f41bd26f": [["target"], " är inte online i VibeBoss."],
   "fac6f266d03bb545": [
     "Lokala agenter och deras verktyg använder cirka ",

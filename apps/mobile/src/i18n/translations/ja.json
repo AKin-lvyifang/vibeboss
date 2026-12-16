@@ -276,8 +276,13 @@
   "82bcca755b3375da": "そちらではプレビュートンネルがオフのため、ローカルサーバーはストリーミングブラウザでのみ開けます。",
   "02149a5e94cf92b9": "このデバイスでは localhost のページを開けません",
   "01e9eeba94f16e47": [["reason"], " このタブではストリーミングブラウザを引き続き使えます。"],
+  "dfeb121b3d5b58c6": [["environment"], " の VibeBoss を更新してください"],
   "75468727bc97f171": [["environment"], " に接続されていません"],
   "ef0966762e0bc8a2": [["host"], " に到達できません"],
+  "af5b12bdf2165f3d": [
+    ["environment"],
+    " で実行中の VibeBoss は、この端末で localhost ページを開けないバージョンです。そちらで更新してから、もう一度お試しください。"
+  ],
   "e0024a2eaf9b5531": [
     ["environment"],
     " の localhost のページは、その接続を通じて読み込まれます。再接続されたらもう一度お試しください。"
@@ -329,6 +334,42 @@
       }
     ],
     "に新しいデバイスがサインインしました"
+  ],
+  "dc169b011b0738a6": [
+    ["device"],
+    " が ",
+    ["product"],
+    " 経由で接続しました。心当たりがない場合は、そのコンピューターの VibeBoss で 設定 → アクセス から削除してください。"
+  ],
+  "c8b9648b261cadc6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 台のデバイス"]
+      }
+    ],
+    "が ",
+    ["product"],
+    " 経由で接続しました。心当たりがない場合は、そのコンピューターの VibeBoss で 設定 → アクセス から削除してください。"
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " が ",
+    ["product"],
+    " 経由で接続しました。心当たりがない場合は、各コンピューターの VibeBoss で 設定 → アクセス から削除してください。"
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 台のデバイス"]
+      }
+    ],
+    "が ",
+    ["product"],
+    " 経由で接続しました。心当たりがない場合は、各コンピューターの VibeBoss で 設定 → アクセス から削除してください。"
   ],
   "1b724aa461039271": "拒否",
   "24cb27df6ff1c9fc": "承認",
@@ -581,6 +622,11 @@
   "20de429f218cecde": [["name"], " が過負荷です"],
   "cc68f10e6c5a1150": "システムがメモリを解放する間、エージェントが待たされ続けるため、応答しなくなる可能性があります。最も大きいエージェントを停止すると、他のエージェントが楽になります。",
   "86bfd4007360f1b2": "ディスクがいっぱいになるとエージェントは失敗します。不要になったワークツリーを削除してください。",
+  "54088d2b7b56b87b": [
+    "VibeBoss がデータとワークツリーを保存している場所の残りは ",
+    ["free"],
+    " です。いっぱいになるとエージェントは失敗します。不要になったワークツリーを削除してください。"
+  ],
   "79c1175191d93fb9": "ほとんどの時間、処理が空き CPU を待っているため、エージェントとビルドの動作が遅くなっています。",
   "a6932d527b6e3772": "ほとんどの時間、処理がディスクの読み書きを待っているため、エージェントの動作が遅くなっています。",
   "8331636ba4228be0": [["agent"], "（共有）"],
@@ -825,6 +871,7 @@
   "06f372b474ad4cc7": "環境はオフラインです",
   "d499607681259951": "Issue を読み込むには再接続してください。",
   "9d4dd7d1d3c2c1bf": "Issue を利用できません",
+  "129754340233135d": "Issue を参照するには、環境の VibeBoss サーバーを更新してください。",
   "a20baba0c6f9c47f": "環境を接続",
   "6302509a41c43566": "Issue を参照するには、設定で環境を追加してください。",
   "ee07a37a7d4fa36f": "次のページを読み込めませんでした。",
@@ -2183,6 +2230,10 @@
   "4453bd64f3953ed4": ["設定フォルダー (例: ", ["path"], ")"],
   "200b118f02777c45": "追加",
   "a7ddc2e3231f2462": "環境を更新",
+  "b7a9f45c51f95881": [
+    ["product"],
+    " をセットアップするには T3 アカウントにサインインしてください。"
+  ],
   "ec88a8212d95fe67": "今後表示しない",
   "f340e3b7ed882d90": [
     ["connect"],
@@ -2277,13 +2328,16 @@
   "27c4ea0622dd8d08": "まだ接続されている環境はありません。",
   "20fb17df3ae85930": "+ をタップして追加します。",
   "30744965b7824336": "オフ",
+  "a0027242afc82925": "エージェントは T3 チームにフィードバックを送信しません。",
   "67b629d0f2dcabdb": "依頼したとき",
   "0c642bfe7530bfda": "依頼すると短いレポートが表示され、承認した場合に送信します。",
   "7649181bd2173f19": "自動",
+  "1c3550ca6f3e631a": "エージェントが自ら遭遇した VibeBoss の問題も報告します。",
   "7f4410b72f4ab572": ["ベータ: ", ["feature"]],
   "eaa192350a5a77de": "高速ワークツリーチェックアウト",
+  "852caba091be79ab": "Mac では、すべてのファイルを書き込む代わりに、T3 ホームフォルダーにキャッシュしたチェックアウトから新しいワークツリーを複製します。できない場合は Git の通常のチェックアウトを使います。オフにするとキャッシュは削除されます。",
   "bfe8496c33b2169d": "バックグラウンド圧縮",
-  "8ea199c7f4cdc0af": "レポートは VibeBoss チームに送信されます。依頼したレポートは、最近のターンの概要とともに、まずカードで表示されます。レポートの対象となるターンのメッセージ本文を加えるには、そこで「会話を含める」をオンにします。",
+  "6bcab932555ed08c": "レポートは T3 チームに送信されます。依頼したレポートは、最近のターンの概要とともに、まずカードで表示されます。レポートの対象となるターンのメッセージ本文を加えるには、そこで「会話を含める」をオンにします。",
   "e16a9dad2a2b646f": "ベータ機能を試すには環境を接続してください。",
   "115808deb6cce3ae": "ベータ: エージェントのフィードバック",
   "0679c5c182b11ff5": ["ベータ: エージェントのフィードバック · ", ["label"]],
@@ -2711,6 +2765,7 @@
   "ed2b58aa84b4ca1c": "エージェントの作業中はスリープしない",
   "6422aaf10e826a7a": "エージェントの作業中はコンピューターがスリープしないようにします。ノートパソコンの蓋を閉じた場合はスリープします。",
   "b35682794f0edef1": "接続",
+  "e629567149ce1724": "T3 アカウント",
   "d29aa6295b2ed960": "サインイン",
   "15368ca423bc9cd5": "サインアウト",
   "d84e696bb1658803": "ログイン",
@@ -3316,6 +3371,8 @@
   "334d39ccc4da3883": "値を安全に入力",
   "60bdf5a1798475b3": "安全に入力",
   "11635de46626cc0f": "拒否",
+  "40a7e6fe2f6fce24": "T3 チームへのフィードバック",
+  "04c01f2b2fd9f85e": "このレポートを T3 チームに送信しますか？",
   "b8cf226928423636": "この内容だけがこのマシンから送信されます。「送信」をタップするまで何も送信されません。",
   "840a2c62208b6191": "会話を含める",
   "3edaf4f782a485b3": "このマシンでエージェントを実行できる人だけが、送信または拒否できます。",
@@ -3477,6 +3534,7 @@
   "08ace06c89b1257e": "サインインを完了",
   "702686f194689cec": "今後表示しない",
   "688280f8a1e75025": "オフにする",
+  "6a8ce5846e51d3bd": ["VibeBoss のエージェントで ", ["server"], " をオフにする"],
   "2f534072153fe558": "オフ",
   "a10f79215faceff5": [["preview"], "、オフ"],
   "9fe86c1eda93d28b": ["画像を利用できません。", ["detail"]],
@@ -3497,6 +3555,7 @@
   "6d49600afc9dede2": "このキューで待機中のメッセージはありません。",
   "509a461bc24d0107": "添付ファイル",
   "7ac271fd763812bc": "キュー内のメッセージ",
+  "202218c66cf95127": "VibeBoss から送信",
   "79dc8f0e03d92a29": "編集中",
   "a4a5a4c55a65e00d": ["キュー内のメッセージ ", ["number"], " の操作"],
   "30acc752519ca54c": "今すぐ送信",
@@ -4325,7 +4384,7 @@
     ["organization"],
     " のポリシーでは、他のデバイスからの接続は許可されていません。"
   ],
-  "05616291551ce4e0": [["organization"], " のポリシーでは、Remote Access は許可されていません。"],
+  "05616291551ce4e0": [["organization"], "'s policy does not allow Remote Access."],
   "ce3cd163937e0408": [["organization"], " のポリシーでは、Webhook タスクは許可されていません。"],
   "dd55ffa14363ed2b": [
     ["organization"],
@@ -4340,11 +4399,11 @@
     " のポリシーでは、プロジェクトのワークツリーレイアウトコマンドは許可されていません。"
   ],
   "635aaa88695b599b": [
-    "エージェントが ",
+    "Prepare context while the agent works with ",
     ["providers"],
-    " で作業中にコンテキストを準備します。",
+    ". For ",
     ["openCode"],
-    " では、次に VibeBoss がサーバーを起動したときに変更が反映されます。Codex のテストでは待ち時間が 7～8 秒から 約 20 ミリ秒に短縮されました。Codex にはリモート圧縮 v2 が必要で、変更は次のターンで反映されます。"
+    ", changes apply the next time VibeBoss starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
   ],
   "5d32a2f2dc3fa825": "デフォルトを使用",
   "9166fb07e13f1ba7": "戻ってきたとき",
@@ -5545,7 +5604,8 @@
       "count",
       "plural",
       {
-        "other": [["count"], " 件の VibeBoss フィードバックを作成しました"]
+        "one": ["Wrote ", ["count"], " VibeBoss feedback report"],
+        "other": ["Wrote ", ["count"], " VibeBoss feedback reports"]
       }
     ]
   ],
@@ -5554,7 +5614,8 @@
       "count",
       "plural",
       {
-        "other": [["count"], " 件の VibeBoss フィードバックの作成を試みました"]
+        "one": ["Tried to write ", ["count"], " VibeBoss feedback report"],
+        "other": ["Tried to write ", ["count"], " VibeBoss feedback reports"]
       }
     ]
   ],
@@ -5563,7 +5624,8 @@
       "count",
       "plural",
       {
-        "other": ["VibeBoss ツールを ", ["count"], " 回検索しました"]
+        "one": ["Searched VibeBoss tools ", ["count"], " time"],
+        "other": ["Searched VibeBoss tools ", ["count"], " times"]
       }
     ]
   ],
@@ -5572,7 +5634,8 @@
       "count",
       "plural",
       {
-        "other": ["VibeBoss ツールの検索を ", ["count"], " 回試みました"]
+        "one": ["Tried to search VibeBoss tools ", ["count"], " time"],
+        "other": ["Tried to search VibeBoss tools ", ["count"], " times"]
       }
     ]
   ],
@@ -6701,9 +6764,9 @@
   "01072a167f10eb08": "圧縮しています…",
   "cd7b04b6cf312a8e": "キャッシュの期限切れ前に自動圧縮しました",
   "29996e99c60908c9": "送信前にコンテキストを圧縮しました",
-  "0fee4fca2bba5d4d": "公開 URL を使うには、この環境を Remote Access にリンクしてください。",
-  "5e16042ef88d0761": "このアドレスを呼び出せるのはこのコンピューターだけです。公開 URL を使うには Remote Access をリンクしてください。",
-  "56f73199c5024801": "この環境のアドレスに到達できる場所ならどこでも動作します (Tailscale や独自のプロキシ経由など)。公開 URL を使うには Remote Access をリンクしてください。",
+  "0fee4fca2bba5d4d": "Link this environment to Remote Access for a public URL.",
+  "5e16042ef88d0761": "Only this computer can call this address. Link Remote Access for a public URL.",
+  "56f73199c5024801": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Remote Access for a public URL.",
   "50bf2c8a1914d74d": "このサーバーにはもう登録されていません",
   "ff740b9a85183f7a": "他のワークフローの一部として実行",
   "3a22d6e521b377c5": "手動で開始",
@@ -6738,7 +6801,7 @@
   ],
   "f2364cf2e915fb11": "WebSocket の認可証明を作成できませんでした。",
   "fa218ed09d743bea": "クラウドのサインインが変更されました。環境を認可するには、もう一度サインインしてください。",
-  "55ac89cc7e180b96": "Remote Access のサインインが読み込まれるのを待っています。",
+  "55ac89cc7e180b96": "Waiting for the Remote Access sign-in to load.",
   "84d2e00915e85ac4": "環境の認可証明を作成できませんでした。",
   "bb92b468263bf828": "環境の認可キーを読み込めませんでした。",
   "10a08bee0ec77b65": "環境の資格情報の更新がタイムアウトしました。",
@@ -6748,21 +6811,21 @@
     " に接続するには、アプリを更新するか、互換性のあるリリースを使用してください。"
   ],
   "061db4286660c980": "このデバイスはオフラインです",
-  "3dabd937efbeb555": "このデバイスは Remote Access のサインイン情報を読み込み中です",
+  "3dabd937efbeb555": "This device is still loading its Remote Access sign-in",
   "bc1e9f13486ec3a5": [["host"], " はこのデバイスの承認を待っています"],
   "1264a8595d7f54c0": "このデバイスの時計がずれています",
   "9cb566bb725d2984": [["host"], " のトンネルはまだ設定中です"],
-  "565938bea10565dc": [["host"], " で Remote Access が有効になっていません"],
+  "565938bea10565dc": ["Remote Access is not turned on for ", ["host"]],
   "ec84381209552a7a": [["host"], " のトンネルはオフラインです"],
   "1eaee247ae41504e": [["host"], " のトンネルアドレスを解決できませんでした"],
   "e10f24b8aaffb6cc": [["host"], " のトンネルへの安全な接続に失敗しました"],
   "89afd6fd3f7e1da0": [["host"], " のトンネルが接続を拒否しました"],
   "b55a208cde6310e5": [["host"], " が時間内に応答しませんでした"],
   "0e7c41f9168ff3d4": "このデバイスは接続を準備できませんでした",
-  "375eacbfd58af79d": "Remote Access がこのデバイスのサインインを受け付けませんでした",
-  "f3afd74595dda694": "このデバイスから Remote Access に接続できません",
+  "375eacbfd58af79d": "Remote Access did not accept this device's sign-in",
+  "f3afd74595dda694": "This device can't reach Remote Access",
   "8f820ec6dbabefd2": ["このデバイスから ", ["host"], " のトンネルに接続できません"],
-  "f7cbf40872dcbd9e": ["Remote Access が ", ["host"], " のトンネルに接続できませんでした"],
+  "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
   "bb54c41bcdcd711b": [
     ["host"],
     " で [設定] > [共有とアクセス] を確認するか、`t3 connect status` を実行してください。"
@@ -6790,9 +6853,9 @@
     " で日付と時刻の自動設定をオンにしてから、再試行してください。"
   ],
   "247e083600b63c6b": [
-    "このデバイスの ",
+    "This device's session on ",
     ["host"],
-    " でのセッションが期限切れになりました。再試行するか、Remote Access からサインアウトして再度サインインしてください。"
+    " expired. Retry, or sign out of Remote Access and sign in again."
   ],
   "e3f82d69d5f4af68": "失敗が続く場合は、診断情報をコピーして報告してください。",
   "39eb7a38b5f05efa": [
@@ -6805,15 +6868,15 @@
     ["host"],
     " を削除して追加し直してください。"
   ],
-  "40d0e00edb233865": "Remote Access からサインアウトして、もう一度サインインしてください。",
+  "40d0e00edb233865": "Sign out of Remote Access and sign in again.",
   "e074b845dd506894": "このデバイスのインターネット接続を確認してください。",
-  "9a350913ac62ce84": "このデバイスの VPN、ファイアウォール、広告ブロッカーが Remote Access をブロックしている可能性があります。",
+  "9a350913ac62ce84": "A VPN, firewall, or ad blocker on this device can block Remote Access.",
   "78e71c35396e1200": "このデバイスの VPN、ファイアウォール、DNS フィルターがトンネルをブロックしている可能性があります。",
   "1a91e028fcc66d25": "別のネットワークを試すか、Tailscale アドレスなどの直接ルートを追加してください。",
   "10b2aad4524be179": [
-    "このデバイスの ",
+    "This device's sign-in to ",
     ["host"],
-    " へのサインインに必要なアクセス権がありません。再試行するか、Remote Access からサインアウトして再度サインインしてください。"
+    " does not grant the required access. Retry, or sign out of Remote Access and sign in again."
   ],
   "a13e24621d73dee1": [
     "このデバイスの ",
@@ -6851,7 +6914,7 @@
     ["host"],
     " につながります。代わりに独立した環境として追加してください。"
   ],
-  "2149eb283c78e9da": "直接ペアリングできるのは Remote Access が見つけたアドレスだけです。",
+  "2149eb283c78e9da": "Only an address Remote Access found can be paired directly.",
   "9e0bfb0117e752dd": "環境の URL が無効です。",
   "78b74c9039fcde9a": "編集できるのは保存済みのベアラー環境のみです。",
   "3aebd53b885b54da": "保存済みのベアラー資格情報は利用できません。",
@@ -6922,7 +6985,7 @@
   "4f334daae8d6f5fd": "このブラウザーはデバイスの WebRTC ストリームを受信できません。",
   "f1b60a28c714227b": "このブラウザーは Android のストリームをデコードできません (WebCodecs が利用できません)。",
   "65dacd78e64ee408": "このブラウザーはこのデバイスのストリームをデコードできません (WebCodecs が利用できません)。",
-  "8b9961149d43b0d5": "DNS またはファイアウォールが Remote Access をブロックしている可能性があります。別の Wi-Fi やモバイルデータなど、別のネットワークをお試しください。",
+  "8b9961149d43b0d5": "Your DNS or firewall may be blocking Remote Access. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "過負荷、スリープ中、またはネットワークから切断されている可能性があります。",
   "94bf1f38fc8b649e": [["host"], " は 60 秒以内にメッセージを確認しませんでした。"],
   "43f8b64a91308514": "Git URL",
@@ -6957,9 +7020,9 @@
   "c0f95819f7b40c4a": "リレーが認証済みリクエストを拒否しました。",
   "d97bd3895f42af39": "リレーが期限切れの環境リンク証明を拒否しました。",
   "ef1c3cc4ca798ef0": ["リレーが環境リンク証明を拒否しました (", ["reason"], ")。"],
-  "30b8c8aef39a68c2": "リレーにこの環境の有効なリンクがありません。Remote Access から登録解除された場合は、そのマシンで再度リンクしてください。",
-  "8a5696c82120a990": "この環境の Remote Access トンネルはまだ設定中です。",
-  "65d8208824c498dc": "この環境はエージェントのアクティビティを公開するためだけにリンクされているため、接続を受け付けられません。そのコンピューターで [設定] > [共有とアクセス] を開き、Remote Access をオンにしてください。",
+  "30b8c8aef39a68c2": "Relay has no active link for this environment. If it was deregistered from Remote Access, link it again on that machine.",
+  "8a5696c82120a990": "The environment's Remote Access tunnel is still being set up.",
+  "65d8208824c498dc": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Remote Access on.",
   "0185144978496216": ["リレーが環境への接続リクエストを拒否しました (", ["reason"], ")。"],
   "7862e9408c2e2094": "リレーが環境への接続リクエストを拒否しました。",
   "a7ae4d73f8f95762": ["リレーが環境のエンドポイントに到達できませんでした (", ["reason"], ")。"],
@@ -6978,13 +7041,13 @@
     ")。"
   ],
   "35f7616bf45e9302": [
-    "リレーがリンクを拒否しました: このアカウントのマネージドトンネルはすでに上限の ",
+    "Relay refused the link: this account already has its maximum of ",
     ["maxTunnels"],
-    " 個に達しています。環境のリンクを解除するか、Web 版またはデスクトップ版の Remote Access アカウント設定で有料の Chat アカウントをリンクしてください。Pro ではデフォルトの上限が ",
+    " managed tunnels. Unlink an environment, or link a paid Chat account in your Remote Access account settings on web or desktop. Pro raises the default limit to ",
     ["pro"],
-    " 個、Premier では ",
+    " and Premier to ",
     ["premier"],
-    " 個に増えます。"
+    "."
   ],
   "393dd3ea657c1ffd": [
     "リレーがリンクを拒否しました: このアカウントのマネージドトンネルはすでに上限の ",
@@ -7000,7 +7063,7 @@
   "95690dfe04bff138": ["リレーで内部エラーが発生しました (", ["reason"], ")。"],
   "451052f59781a678": "リレーがリクエストを完了する前にタイムアウトしました (HTTP 504)。数分後にもう一度お試しください。失敗が続く場合は、報告時にトレース ID をコピーしてください。",
   "cd1b7f7fe4209f60": ["リレーが予期しない HTTP ", ["status"], " を返しました。"],
-  "29e1798112f5b1bb": "しばらくオフラインだったため、Remote Access トンネルが削除されました。再接続するには、そのコンピューターで VibeBoss を起動し、最新バージョンに更新してください。",
+  "29e1798112f5b1bb": "Offline for a while, so its Remote Access tunnel was removed. Start VibeBoss on that computer and update it to the latest version to reconnect.",
   "2047a3b7ca77f365": "リレーの DPoP 証明キーを読み込めませんでした。",
   "9516251633488486": "リレーの DPoP アクセストークンの交換がタイムアウトしました。",
   "1860144bdea16f13": "リレーの環境一覧の取得がタイムアウトしました。",
@@ -7014,9 +7077,9 @@
   "fb761922741fe1c4": "リレーのモバイルデバイス登録解除がタイムアウトしました。",
   "3f2f592f75954336": "リレーのライブアクティビティ登録がタイムアウトしました。",
   "0cf612f686bb2491": "リレーのエージェントアクティビティのスナップショットがタイムアウトしました。",
-  "da31f0513463fc6e": "リレーの Chat リンクの検索がタイムアウトしました。",
-  "5f45997e84315a6c": "リレーの Chat リンクのリクエストがタイムアウトしました。",
-  "0320a729e332b9ff": "リレーの Chat リンク解除がタイムアウトしました。",
+  "da31f0513463fc6e": "Relay Chat link lookup timed out.",
+  "5f45997e84315a6c": "Relay Chat link request timed out.",
+  "0320a729e332b9ff": "Relay Chat unlinking timed out.",
   "3972e190f347696f": "リレーの URL は安全な絶対 HTTPS オリジンである必要があります。",
   "ea5ada135b0ccf17": "リレーの DPoP アクセストークンを交換できませんでした。",
   "737d3906ffff5cc6": "リレーの DPoP アクセストークンを交換できませんでした:",
@@ -7042,24 +7105,24 @@
   "ec24a20f52d9a3a9": "リレーにライブアクティビティを登録できませんでした:",
   "3b970dd08cd01ad7": "リレーのエージェントアクティビティのスナップショットを読み取れませんでした。",
   "07e22f29bc10acdc": "リレーのエージェントアクティビティのスナップショットを読み取れませんでした:",
-  "4f1284ea59055e5b": "リンクされた Chat アカウントを読み取れませんでした。",
-  "0549a5e88d3368f7": "リンクされた Chat アカウントを読み取れませんでした:",
-  "ad344986166cfef7": "Chat のリンクを開始できませんでした。",
-  "936d7996bbdfdca9": "Chat のリンクを開始できませんでした:",
-  "92fc252c4195f055": "Chat アカウントのリンクを解除できませんでした。",
-  "bb487b6c17623fbe": "Chat アカウントのリンクを解除できませんでした:",
+  "4f1284ea59055e5b": "Could not read linked Chat account.",
+  "0549a5e88d3368f7": "Could not read linked Chat account:",
+  "ad344986166cfef7": "Could not start Chat linking.",
+  "936d7996bbdfdca9": "Could not start Chat linking:",
+  "92fc252c4195f055": "Could not unlink Chat account.",
+  "bb487b6c17623fbe": "Could not unlink Chat account:",
   "732a89aba392f0e2": "リレーが予期しない DPoP アクセストークンのスコープを付与しました。",
   "5f452876d6f22e93": "リレートークンの DPoP 証明を作成できませんでした。",
   "5ccb5d6ac62fb4c4": "リレーリクエストの DPoP 証明を作成できませんでした。",
-  "4d04c3c46902f25f": "Remote Access のセッショントークンを取得できませんでした。",
-  "091471d3f21f43da": "Remote Access のセッショントークンの取得がタイムアウトしました。",
-  "5510ddf6f1f3ce42": "Remote Access のセッショントークンは利用できません。",
-  "2c166e7b80373b6a": "環境の登録を解除する前に Remote Access にサインインしてください。",
-  "a88f3e16e0c47ec8": "Chat をリンクする前に Remote Access にサインインしてください。",
-  "0d7a30e2aac637fd": "Chat のリンクを解除する前に Remote Access にサインインしてください。",
-  "cc8d04f0bccc807c": "マシンを追加または拒否する前に Remote Access にサインインしてください。",
-  "86017b7b588af6b9": "リレーのデータを読み込む前に Remote Access にサインインしてください。",
-  "37ffd185e5561e0e": "Remote Access のデータを読み込めませんでした。",
+  "4d04c3c46902f25f": "Could not obtain the Remote Access session token.",
+  "091471d3f21f43da": "Timed out obtaining the Remote Access session token.",
+  "5510ddf6f1f3ce42": "The Remote Access session token is unavailable.",
+  "2c166e7b80373b6a": "Sign in to Remote Access before deregistering an environment.",
+  "a88f3e16e0c47ec8": "Sign in to Remote Access before linking Chat.",
+  "0d7a30e2aac637fd": "Sign in to Remote Access before unlinking Chat.",
+  "cc8d04f0bccc807c": "Sign in to Remote Access before adding or rejecting a machine.",
+  "86017b7b588af6b9": "Sign in to Remote Access before loading relay data.",
+  "37ffd185e5561e0e": "Could not load Remote Access data.",
   "3d04fa76db44a4c8": ["この接続には ", ["scope"], " が必要です。"],
   "849d98121b8e81c5": [["host"], " は接続されていません。"],
   "0521142bfed308ba": [
@@ -7113,7 +7176,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["「", ["name"], "」は添付ファイルの上限 ", ["size"], " を超えています。"],
-  "a03884836f0ef87f": "このアカウントでは Remote Access 経由でその環境に到達できませんでした。",
+  "a03884836f0ef87f": "Could not reach that environment through Remote Access with this account.",
   "2cab5cc58b8bf952": "デバイスツールのバージョンはまだ確認されていません。",
   "faf9a54c3da0cfa0": "デバイスハブ",
   "dd60f32ec278b01d": "エージェントツール",
@@ -9488,12 +9551,12 @@
       "status",
       "select",
       {
-        "completed": "VibeBoss フィードバックを作成しました",
-        "declined": "VibeBoss フィードバックの作成は拒否されました",
-        "failed": "VibeBoss フィードバックを作成できませんでした",
-        "inProgress": "VibeBoss フィードバックを作成しています",
-        "other": "VibeBoss フィードバックを作成しています",
-        "stopped": "VibeBoss フィードバックの作成を中止しました"
+        "completed": "Wrote VibeBoss feedback",
+        "declined": "Declined to write VibeBoss feedback",
+        "failed": "Failed to write VibeBoss feedback",
+        "inProgress": "Writing VibeBoss feedback",
+        "other": "Writing VibeBoss feedback",
+        "stopped": "Stopped writing VibeBoss feedback"
       }
     ]
   ],
@@ -9502,12 +9565,12 @@
       "status",
       "select",
       {
-        "completed": "VibeBoss ツールを検索しました",
-        "declined": "VibeBoss ツールの検索は拒否されました",
-        "failed": "VibeBoss ツールを検索できませんでした",
-        "inProgress": "VibeBoss ツールを検索しています",
-        "other": "VibeBoss ツールを検索しています",
-        "stopped": "VibeBoss ツールの検索を中止しました"
+        "completed": "Searched VibeBoss tools",
+        "declined": "Declined to search VibeBoss tools",
+        "failed": "Failed to search VibeBoss tools",
+        "inProgress": "Searching VibeBoss tools",
+        "other": "Searching VibeBoss tools",
+        "stopped": "Stopped searching VibeBoss tools"
       }
     ]
   ],
@@ -9590,9 +9653,9 @@
   "db5c97ba37b447fc": "リレーの表示",
   "ab1791be94df42b5": "マネージドリレーの接続状態を確認します。",
   "c4753af3e09f2b90": "リレーの管理",
-  "e92798f1e60b76cc": "リレー設定を更新するか、Remote Access のリンクを解除します。",
+  "e92798f1e60b76cc": "Update relay preferences or unlink Remote Access.",
   "131302c65dab486f": "リレーを設定（管理者）",
-  "12bc97c5b65d1f08": "Remote Access と、信頼できるペアリング認証情報の発行元を設定または変更します。",
+  "12bc97c5b65d1f08": "Set up or replace Remote Access, including its trusted pairing credential issuer.",
   "b71c623f6b725126": "このセッションの権限を表示するには、この環境に接続してください。",
   "e15223b5e89cdd51": "この環境はセッションを受け付けませんでした。再接続してもう一度お試しください。",
   "599f8a0035749616": "権限を確認できませんでした。自動的に再試行しています。",
@@ -9835,36 +9898,36 @@
   "83f1507db48c66df": "今すぐリセット",
   "39adbae8d6cc5a6e": [["duration"], "後"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
-  "b3f11f03195b5d6b": "週間",
-  "e55b6868eba798d4": "セッション",
-  "9cdef6d684681d39": "月間",
-  "bc16681dd895f297": [["total"], " 件中 ", ["ready"], " 件が利用可能"],
-  "1d3c43da6f19c73b": "更新が必要",
-  "e3850871b1b234e2": "データが不完全です",
-  "fc18083961f52b71": "一部のモデルが利用可能",
-  "2b6ecc8373491465": [["limit"], " の上限に到達"],
-  "9977241166f6d901": "利用可能",
-  "8d5e528dbc9f8bd6": [["percent"], "% ロック中"],
-  "6fbe3421e2527dd8": "リセット時刻不明",
-  "c869bd16674a6906": ["利用可能 ", ["ready"], " · ブロック中 ", ["blocked"]],
-  "c56ece1ac6850be6": [["accounts"], " 件中 ", ["current"], " 件から報告あり"],
-  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " 利用可能"],
-  "c89b3fb569acc63f": [["accounts"], " 件中 ", ["current"], " 件が最新"],
-  "d6139ba34dc6f626": [["percent"], "% 利用可能"],
-  "ccef55b7b4072319": [["plan"], " 換算で ", ["capacity"], " 件中 ", ["amount"], " 件分"],
-  "de16fd676666f667": ["1 アカウント分の ", ["amount"], " 倍"],
-  "306dd5e42c1a131d": "プラン別の加重平均",
-  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " 最新"],
-  "97c571f70aed6998": "前回の値",
-  "0f0acb687c7477c6": [["time"], "にロック解除"],
-  "5fa0a44d11531c75": "ロック解除時刻不明",
-  "4bf6211e5871f29b": [["time"], "に回復"],
-  "6bbf019322d4310a": "上限 $0",
-  "bb6aa9672acc773d": "リセットが通常より遅れます",
-  "864a3c4e018e6a72": "残りわずか",
-  "ee52e0a89639448b": "消費が速すぎます",
-  "5cbeab7bc06cd98b": "ロック解除",
-  "9119efe941b9fc8c": "ロック中",
+  "b3f11f03195b5d6b": "Weekly",
+  "e55b6868eba798d4": "Session",
+  "9cdef6d684681d39": "Monthly",
+  "bc16681dd895f297": [["ready"], " of ", ["total"], " ready now"],
+  "1d3c43da6f19c73b": "Refresh needed",
+  "e3850871b1b234e2": "Incomplete reading",
+  "fc18083961f52b71": "Some models available",
+  "2b6ecc8373491465": [["limit"], " limit reached"],
+  "9977241166f6d901": "Ready now",
+  "8d5e528dbc9f8bd6": [["percent"], "% locked"],
+  "6fbe3421e2527dd8": "Reset time unknown",
+  "c869bd16674a6906": [["ready"], " ready · ", ["blocked"], " blocked"],
+  "c56ece1ac6850be6": [["current"], " of ", ["accounts"], " reporting"],
+  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " ready"],
+  "c89b3fb569acc63f": [["current"], " of ", ["accounts"], " current"],
+  "d6139ba34dc6f626": [["percent"], "% available"],
+  "ccef55b7b4072319": [["amount"], " of ", ["capacity"], " ", ["plan"], " equivalents"],
+  "de16fd676666f667": [["amount"], "× a full account"],
+  "306dd5e42c1a131d": "Weighted by plan",
+  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " current"],
+  "97c571f70aed6998": "Last reported",
+  "0f0acb687c7477c6": ["Unlocks ", ["time"]],
+  "5fa0a44d11531c75": "Unlock time unknown",
+  "4bf6211e5871f29b": ["Refills ", ["time"]],
+  "6bbf019322d4310a": "$0 cap",
+  "bb6aa9672acc773d": "Reset later than usual",
+  "864a3c4e018e6a72": "Low",
+  "ee52e0a89639448b": "Over pace",
+  "5cbeab7bc06cd98b": "Unlocks",
+  "9119efe941b9fc8c": "Locked",
   "816a5b426cba009e": "アーカイブ",
   "16da8b4d8924a6a2": "チャット",
   "e16a5f04ad34bea6": "スケジュールタスクを編集",
@@ -10443,11 +10506,6 @@
   "f85063dff043ecce": ["アドレス ", ["url"], "。ブラウザのコントロールを表示"],
   "c2e9b932ea44799a": "ピクチャ・イン・ピクチャを終了",
   "ae2afe28c1d8d481": "ピクチャ・イン・ピクチャ",
-  "2872adc345e0b361": [["environment"], " の VibeBoss を更新してください"],
-  "0911ec1c9127509b": [
-    ["environment"],
-    " で実行中の VibeBoss は、この端末で localhost ページを開けないバージョンです。そちらで更新してから、もう一度お試しください。"
-  ],
   "ca6caf15eddf0fb3": "アップロードは拒否されました。",
   "1e1462aa94650d01": "ダウンロードを保存できませんでした",
   "e0dba26c06830eb7": "ファイルを選択",
@@ -10476,11 +10534,7 @@
       "t": "s"
     }
   },
-  "32cc126935034da3": [
-    ["product"],
-    " をセットアップするには VibeBoss アカウントにサインインしてください。"
-  ],
-  "059c25f8bfbe3001": "VibeBoss チームが接続の問題を修正するのに役立ちます。トレースには所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンが含まれ、スレッド、プロンプト、コードは含まれません。設定 > VibeBoss について > 診断 で変更できます。",
+  "bb42e5259b4a0da4": "VibeBoss チームが接続の問題を修正するのに役立ちます。トレースには所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンが含まれ、スレッド、プロンプト、コードは含まれません。設定 > VibeBoss について > 診断 で変更できます。",
   "303f9e0e53a6ce33": [["environment"], " の操作"],
   "380ac33a4ff9f22e": "環境を読み込んでいます",
   "5db99c0d6e154509": "このデバイスの接続は設定で管理します。",
@@ -10516,42 +10570,6 @@
   "607d719bf7cd6933": [["environment"], " を有効にする"],
   "a35685d9ad9de747": "リンクされたクラウド環境を読み込んでいます。",
   "91ca3ba7b2f9d6b6": "他にリンクされたクラウド環境はありません。",
-  "8ef95b5d1a044871": [
-    ["device"],
-    " が ",
-    ["product"],
-    " 経由で接続しました。心当たりがない場合は、そのコンピューターの VibeBoss で 設定 → アクセス から削除してください。"
-  ],
-  "519e71c4b11cb7c3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 台のデバイス"]
-      }
-    ],
-    "が ",
-    ["product"],
-    " 経由で接続しました。心当たりがない場合は、そのコンピューターの VibeBoss で 設定 → アクセス から削除してください。"
-  ],
-  "3875f625e047aeb9": [
-    ["device"],
-    " が ",
-    ["product"],
-    " 経由で接続しました。心当たりがない場合は、各コンピューターの VibeBoss で 設定 → アクセス から削除してください。"
-  ],
-  "667533fd4fd8f419": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 台のデバイス"]
-      }
-    ],
-    "が ",
-    ["product"],
-    " 経由で接続しました。心当たりがない場合は、各コンピューターの VibeBoss で 設定 → アクセス から削除してください。"
-  ],
   "30da3cd3e5597bc9": "試すこと",
   "561f8e3097bf9636": [["environment"], " の詳細を折りたたむ"],
   "e3bd74271920fc48": [["environment"], " の詳細を展開"],
@@ -10669,14 +10687,14 @@
   "7464b878a45eda77": "起動時のクラッシュの記録は、ストア版と TestFlight 版のビルドでのみ保存されます。",
   "b769ecfb64585798": "クラッシュレポート",
   "dc7bb245682702c3": "クラッシュレポートを送信",
-  "9e50047cd0b89866": [
+  "e98d7b1583b5057c": [
     "アプリが ",
     ["product"],
     " 経由でコンピューターに接続すると、各ステップの所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンを VibeBoss チームに送信します。トレースにスレッド、プロンプト、コードは含まれません。"
   ],
   "93eb8ae0bf209025": "クラッシュログを読み込んでいます…",
   "4429ccae147b2b2f": "レポートを GitHub の Issue に貼り付けてください。アプリのバージョン、JavaScript のエラーメッセージ、コンポーネントスタックが含まれます。エラーメッセージにはアプリ内の値が含まれる場合があるため、共有する前に内容を確認してください。",
-  "4a63b981400747b8": "アプリがクラッシュしたりエラーが発生したりすると、エラーメッセージ、スタックトレース、アプリのバージョン、デバイスのモデルと OS のバージョンを VibeBoss チームに送信します。起動のたびに起動時間も送信します。レポートにはこのインストール固有のランダムな ID が含まれます。",
+  "58df920ec2681250": "アプリがクラッシュしたりエラーが発生したりすると、エラーメッセージ、スタックトレース、アプリのバージョン、デバイスのモデルと OS のバージョンを VibeBoss チームに送信します。起動のたびに起動時間も送信します。レポートにはこのインストール固有のランダムな ID が含まれます。",
   "1dd993097b000338": "差分を表示できませんでした",
   "9f5803fbf9c4c9f2": "差分ビューをもう一度読み込んでください。",
   "6303d25312581389": "差分を再試行",
@@ -10767,11 +10785,6 @@
     }
   ],
   "da26d922c7e1895b": [["name"], " を強制停止"],
-  "2bb5893061f0d1b8": [
-    "VibeBoss がデータとワークツリーを保存している場所の残りは ",
-    ["free"],
-    " です。いっぱいになるとエージェントは失敗します。不要になったワークツリーを削除してください。"
-  ],
   "c4664e872a13bbbb": "環境でスレッドを絞り込む",
   "52df2c66071357de": "プロジェクトでスレッドを絞り込み",
   "e0b74d6b4e32d3af": "スレッドのフィルターをリセット",
@@ -10825,7 +10838,6 @@
   "6fe4f3dc8564a2e4": "さらに Issue を読み込んでいます",
   "916ef61df1b2381a": "Issue の追加読み込みを再試行",
   "ceb3277ddbff1866": "さらに Issue を読み込む",
-  "9ca106561b8fd5b3": "Issue を参照するには、環境の VibeBoss サーバーを更新してください。",
   "c0a2d58ea50122a3": "トラッカーが拒否しました。",
   "f101ed3586e8039c": "コマンドパレットを閉じる",
   "fc080539514cc277": "コマンド、プロジェクト、スレッドを検索",
@@ -11456,7 +11468,6 @@
     " を入力してください。"
   ],
   "b10ae6065e6c2f3f": "このプラットフォームでは利用できません",
-  "40456a8a36eab1a3": "VibeBoss アカウント",
   "2c4a1f91841daf05": "1 つのスレッド、同じ会話",
   "f6073c3a3b8a7b7a": "1 つのスレッド、新しいセッション",
   "767c5d67fe1a1da5": [["label"], "、", ["value"]],
@@ -11557,12 +11568,10 @@
   "1c86fec6cd534e04": [["item"], " を後ろへ移動"],
   "7a9aecbb0df4bf6b": [["item"], "を", ["line"], "へ移動"],
   "2c1b72057929c0eb": [["item"], "を削除"],
-  "c58a9c19b616bbea": "Mac では、すべてのファイルを書き込む代わりに、VibeBoss ホームフォルダーにキャッシュしたチェックアウトから新しいワークツリーを複製します。できない場合は Git の通常のチェックアウトを使います。オフにするとキャッシュは削除されます。",
-  "40e19e17055f03c6": "エージェントは VibeBoss チームにフィードバックを送信しません。",
   "c8c52fccfab3ed12": "非アクティブ日数",
   "bd1801b4c1402c9f": "自動で対応済みにするデフォルトが異なります",
   "a39859173ceced06": "作業中と監視中のスレッドを「作業中」セクションにまとめます。対応が必要になると一覧の先頭に戻ります。オンの間、アクティブなスレッドは時刻順に並び、移動できません。",
-  "0aa2813591580650": "レポートは VibeBoss チームに送信されます。依頼したレポートは、最近のターンの概要とともに、まずカードで表示されます。レポートの対象となるターンのメッセージ本文を加えるには、そこで「会話を含める」をオンにします。",
+  "3a260203f2c67208": "レポートは T3 チームに送信されます。依頼したレポートは、最近のターンの概要とともに、まずカードで表示されます。レポートの対象となるターンのメッセージ本文を加えるには、そこで「会話を含める」をオンにします。",
   "dd96626316161779": [["model"], " をダウンロードしますか？"],
   "99efdf5c165f63db": [
     ["environment"],
@@ -11730,7 +11739,7 @@
   ],
   "cd33167e7c49cac0": "この操作には保存済みのスレッドが必要です。",
   "bd011a70a5d3a000": "プルできませんでした",
-  "6eed848eabf4fe7d": "このレポートを VibeBoss チームに送信しますか？",
+  "4e0710d19dfc2e7e": "このレポートを T3 チームに送信しますか？",
   "bddfc683c21e1362": "この内容だけがこのマシンから送信されます。「送信」をタップするまで何も送信されません。",
   "bf19826f81484328": "会話を含める",
   "ddb7e6f8ce99e657": "このマシンでエージェントを実行できる人だけが、送信または拒否できます。",
@@ -11870,7 +11879,6 @@
     " アプリを読み込めません"
   ],
   "22061afc7cad5f74": "ブラウザーが開いたページのアドレス",
-  "1a9cc049273928a6": ["VibeBoss のエージェントで ", ["server"], " をオフにする"],
   "8aecbd38f1facf71": "ブラウザーでアクセスを許可してください。その後、読み込まれない場合があるページが開きます。そのページのアドレスをコピーして、ここに貼り付けてください。",
   "4740c38b2edd194d": "読み取り専用です。これらのサブエージェントはメッセージを受け付けません。",
   "5a0125dd9241cdec": "読み込んでいます…",
@@ -12440,7 +12448,7 @@
   ],
   "1f8486f9b5a75976": "使用状況へのアクセスを保存できませんでした",
   "411d9136c9e0dae3": "エージェントの使用状況を表示しますか？",
-  "d6541b032e202571": "VibeBoss はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
+  "b8621dc367f22530": "VibeBoss はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
   "16d1331d666983ae": "エージェントごとに、Web 版またはデスクトップ版の「設定」→「プロバイダー」で変更できます。",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "許可",
@@ -12582,7 +12590,7 @@
   "7b24d6356be51736": "音声入力を開始",
   "6cd19936ba9f9f89": "音声入力を再試行",
   "136e886dfbe5951a": "ボイスレコーダーの準備ができていません。もう一度お試しください。",
-  "a1b67f87ee815b19": "環境で文字起こしするには VibeBoss を更新してください。",
+  "8aa3e3ac3bbc5255": "環境で文字起こしするには VibeBoss を更新してください。",
   "60fbd9ca94b40a70": [["title"], " の理由"],
   "5609160185fd6322": [
     {
@@ -12935,7 +12943,7 @@
     ["host"],
     " の新しいペアリングリンクでもう一度ペアリングしてください。"
   ],
-  "4f347a13d83e1c6b": "再試行してください。失敗が続く場合は、Remote Access からサインアウトして再度サインインしてください。",
+  "4f347a13d83e1c6b": "Retry. If it keeps failing, sign out of Remote Access and sign in again.",
   "16c7db717f07a9cc": [
     ["host"],
     " の前にあるリバースプロキシが Authorization ヘッダーを削除していないか確認するか、",
@@ -12947,10 +12955,11 @@
     ["host"],
     " の間にあるプロキシを確認するか、このデバイスをもう一度ペアリングしてください。"
   ],
-  "117de2caf0bc25d4": "このデバイスがホストと同じ Remote Access アカウントにサインインしているか確認してください。",
+  "117de2caf0bc25d4": "Check that this device is signed in to the same Remote Access account as the host.",
   "36192f0896b90a43": [
+    "On ",
     ["host"],
-    " で [設定] > [共有とアクセス] を開き、Remote Access をオンにしてください。"
+    ", open Settings > Sharing & access and turn Remote Access on."
   ],
   "be9c037310085460": [
     "このデバイスの ",
@@ -12960,8 +12969,9 @@
     " のペアリングリンクでもう一度ペアリングしてください。"
   ],
   "0c86174a3bbfa99c": [
+    "VibeBoss on ",
     ["host"],
-    " の VibeBoss がこのデバイスのサインインを受け付けませんでした。再試行するか、Remote Access からサインアウトして再度サインインしてください。"
+    " did not accept this device's sign-in. Retry, or sign out of Remote Access and sign in again."
   ],
   "57b997ea239b01eb": "環境はこのリクエストの資格情報を受け取りませんでした。",
   "4e35f20768655e8d": "環境のセッションが期限切れになりました。",
@@ -13251,11 +13261,11 @@
   "9cbfb8fc9be6b579": ["プルリクエスト ", ["references"], " を監視中"],
   "8aa9ad39cfb09049": "リレーがこの環境からのエージェントアクティビティの更新を制限しています。",
   "3706b4712aa54731": "直接ペアリングする前に、この環境に接続してください。",
-  "864bdbf653dcd616": "直接ペアリングする前に、Remote Access 経由でこの環境に接続してください。",
+  "864bdbf653dcd616": "Connect to this environment through Remote Access before pairing directly.",
   "2f27f3ecb9bf8c15": ["環境がペアリングコードを発行できませんでした: ", ["cause"]],
   "fdf05ae83a79abfe": "この環境はもう保存されていません。",
   "515cd49a93147b17": "このデバイスはペアリング要求に署名できませんでした。",
-  "0331fc7d9d590c54": "ペアリング中に Remote Access からサインアウトしました。",
+  "0331fc7d9d590c54": "You signed out of Remote Access while pairing.",
   "e0714695efb14842": "自動検出",
   "ef47854ab3206640": "ペアリング中…",
   "38d7dab5d4d934bd": "直接ペアリング",
@@ -13434,46 +13444,6 @@
   "025dcc42eb22e58a": "スレッドを最後のメッセージから開く",
   "3b2d9ef9d4799c03": "スレッドを開くとき",
   "a4b4399b75cd2179": "末尾に移動する代わりに、最後に送ったメッセージを上部に表示し、その下に返信を表示します。",
-  "d181b3bad4079daa": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]
-  ],
-  "e7c9da1231bedb7a": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "T3 フィードバックを作成しました",
-        "declined": "T3 フィードバックの作成は拒否されました",
-        "failed": "T3 フィードバックを作成できませんでした",
-        "inProgress": "T3 フィードバックを作成しています",
-        "other": "T3 フィードバックを作成しています",
-        "stopped": "T3 フィードバックの作成を中止しました"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    ["count", "plural", { "other": ["T3 ツールを ", ["count"], " 回検索しました"] }]
-  ],
-  "8da6d26f2524bdc3": [
-    ["count", "plural", { "other": ["T3 ツールの検索を ", ["count"], " 回試みました"] }]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "T3 ツールを検索しました",
-        "declined": "T3 ツールの検索は拒否されました",
-        "failed": "T3 ツールを検索できませんでした",
-        "inProgress": "T3 ツールを検索しています",
-        "other": "T3 ツールを検索しています",
-        "stopped": "T3 ツールの検索を中止しました"
-      }
-    ]
-  ],
   "5743338afcf5b9ca": "VibeBoss でエージェントにウィジェットの作成を依頼してください",
   "16c8e9fab922a117": "このウィジェットは削除されました",
   "78ec8705c8d14b46": "更新: {time}",
@@ -13568,10 +13538,10 @@
     "」を選びます。"
   ],
   "8f1beaf9d124fcfd": [["host"], " の VibeBoss がこのデバイスのサインインを受け取れませんでした"],
-  "292bb0fdc0e76dd1": "Remote Access がこのデバイスのサインイン証明を拒否しました",
+  "292bb0fdc0e76dd1": "Remote Access rejected this device's sign-in proof",
   "690df6986a48084c": [["host"], " の VibeBoss がこのデバイスのサインイン証明を拒否しました"],
-  "198441ca6b72d64a": [["host"], " はあなたの Remote Access アカウントにリンクされていません"],
-  "d79123bd06afff9a": "Remote Access がエラーを返しました",
+  "198441ca6b72d64a": [["host"], " is not linked to your Remote Access account"],
+  "d79123bd06afff9a": "Remote Access returned an error",
   "bdb7c4a9d5519580": [["organization"], " manages VibeBoss updates."],
   "1803f8669316db86": [
     ["organization"],
@@ -13844,7 +13814,6 @@
   "45b1aa568fd0906b": "設定で VibeBoss に写真の追加を許可してください。",
   "4a7bee49d3518e96": "そちらで VibeBoss を起動して再接続すると、ペアリングコードなしでリンクできます。",
   "7622e97b4147321b": "T3 チームへのフィードバック",
-  "6d9cd0edee989a34": "このレポートを VibeBoss チームに送信しますか？",
   "8c0876d3f41bd26f": [["target"], " は VibeBoss でオンラインではありません。"],
   "fac6f266d03bb545": [
     "ローカルエージェントとそのツールは約 ",

@@ -21187,70 +21187,6 @@
   "f98a3eced4876b0c": "娱乐与生活",
   "99787fcc8906b220": "表情",
   "9f218771174cc38d": "字母图标",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已撰写 ", ["count"], " 份 VibeBoss 反馈"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["尝试撰写 ", ["count"], " 份 VibeBoss 反馈"]
-      }
-    ]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "已撰写 VibeBoss 反馈",
-        "declined": "已拒绝撰写 VibeBoss 反馈",
-        "failed": "撰写 VibeBoss 反馈失败",
-        "inProgress": "正在撰写 VibeBoss 反馈",
-        "other": "正在撰写 VibeBoss 反馈",
-        "stopped": "已停止撰写 VibeBoss 反馈"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已搜索 VibeBoss 工具 ", ["count"], " 次"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["尝试搜索 VibeBoss 工具 ", ["count"], " 次"]
-      }
-    ]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "已搜索 VibeBoss 工具",
-        "declined": "已拒绝搜索 VibeBoss 工具",
-        "failed": "搜索 VibeBoss 工具失败",
-        "inProgress": "正在搜索 VibeBoss 工具",
-        "other": "正在搜索 VibeBoss 工具",
-        "stopped": "已停止搜索 VibeBoss 工具"
-      }
-    ]
-  ],
   "b4ed5e8267765416": [
     [
       "count",
@@ -21310,8 +21246,22 @@
   "a0a40e4f3b7652dd": [["label"], "条目"],
   "6bfbb7478e35f0f6": "词典",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": ["（经由 ", { "i": 3, "v": "v" }, "）"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        "（经由 ",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "）"
+      ]
+    }
   ],
   "bdb7c4a9d5519580": [["organization"], " 管理 VibeBoss 更新。"],
   "1803f8669316db86": [["organization"], " 管理 VibeBoss 更新。只能安装稳定版。"],

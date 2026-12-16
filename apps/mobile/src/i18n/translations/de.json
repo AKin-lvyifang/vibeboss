@@ -288,8 +288,14 @@
     ["reason"],
     " Für diesen Tab kannst du weiterhin den gestreamten Browser verwenden."
   ],
+  "dfeb121b3d5b58c6": ["VibeBoss auf ", ["environment"], " aktualisieren"],
   "75468727bc97f171": ["Keine Verbindung zu ", ["environment"]],
   "ef0966762e0bc8a2": [["host"], " nicht erreichbar"],
+  "af5b12bdf2165f3d": [
+    "Auf ",
+    ["environment"],
+    " läuft eine VibeBoss-Version, die ihre localhost-Seiten nicht auf diesem Gerät öffnen kann. Aktualisiere sie dort und versuche es dann erneut."
+  ],
   "e0024a2eaf9b5531": [
     "Seiten auf dem localhost von ",
     ["environment"],
@@ -345,6 +351,44 @@
       }
     ],
     " angemeldet"
+  ],
+  "dc169b011b0738a6": [
+    ["device"],
+    " hat sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne es in VibeBoss auf diesem Computer unter Einstellungen → Zugriff."
+  ],
+  "c8b9648b261cadc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gerät hat"],
+        "other": [["count"], " Geräte haben"]
+      }
+    ],
+    " sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne sie in VibeBoss auf diesem Computer unter Einstellungen → Zugriff."
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " hat sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne es in VibeBoss auf jedem Computer unter Einstellungen → Zugriff."
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gerät hat"],
+        "other": [["count"], " Geräte haben"]
+      }
+    ],
+    " sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne sie in VibeBoss auf jedem Computer unter Einstellungen → Zugriff."
   ],
   "1b724aa461039271": "Ablehnen",
   "24cb27df6ff1c9fc": "Genehmigen",
@@ -605,6 +649,11 @@
   "20de429f218cecde": [["name"], " ist überlastet"],
   "cc68f10e6c5a1150": "Agents warten immer wieder, während das System Arbeitsspeicher freigibt, und reagieren eventuell nicht mehr. Den größten Agent zu stoppen hilft den übrigen.",
   "86bfd4007360f1b2": "Agents schlagen fehl, sobald die Festplatte voll ist. Entferne Worktrees, die du nicht mehr brauchst.",
+  "54088d2b7b56b87b": [
+    "Noch ",
+    ["free"],
+    " frei, wo VibeBoss seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
+  ],
   "79c1175191d93fb9": "Die Arbeit wartet die meiste Zeit auf eine freie CPU, daher laufen Agents und Builds langsam.",
   "a6932d527b6e3772": "Die Arbeit wartet die meiste Zeit auf Lese- und Schreibzugriffe der Festplatte, daher laufen Agents langsam.",
   "8331636ba4228be0": [["agent"], " (geteilt)"],
@@ -861,6 +910,7 @@
   "06f372b474ad4cc7": "Umgebung offline",
   "d499607681259951": "Verbinde dich erneut, um Issues zu laden.",
   "9d4dd7d1d3c2c1bf": "Issues nicht verfügbar",
+  "129754340233135d": "Aktualisiere den VibeBoss-Server der Umgebung, um Issues zu durchsuchen.",
   "a20baba0c6f9c47f": "Umgebung verbinden",
   "6302509a41c43566": "Füge in den Einstellungen eine Umgebung hinzu, um ihre Issues zu durchsuchen.",
   "ee07a37a7d4fa36f": "Die nächste Seite konnte nicht geladen werden.",
@@ -2247,6 +2297,7 @@
   "4453bd64f3953ed4": ["Konfigurationsordner, z. B. ", ["path"]],
   "200b118f02777c45": "Hinzufügen",
   "a7ddc2e3231f2462": "Umgebungen aktualisieren",
+  "b7a9f45c51f95881": ["Melde dich bei deinem T3-Konto an, um ", ["product"], " einzurichten."],
   "ec88a8212d95fe67": "Nicht mehr anzeigen",
   "f340e3b7ed882d90": [
     "Er bleibt in deinem ",
@@ -2346,13 +2397,16 @@
   "27c4ea0622dd8d08": "Noch keine Umgebungen verbunden.",
   "20fb17df3ae85930": "Tippe auf +, um eine hinzuzufügen.",
   "30744965b7824336": "Aus",
+  "a0027242afc82925": "Agenten senden kein Feedback an das T3-Team.",
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
   "0c642bfe7530bfda": "Wenn du darum bittest, siehst du einen kurzen Bericht und sendest ihn, wenn du zustimmst.",
   "7649181bd2173f19": "Automatisch",
+  "1c3550ca6f3e631a": "Agenten melden auch selbstständig Probleme mit VibeBoss, auf die sie stoßen.",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
+  "852caba091be79ab": "Auf einem Mac neue Worktrees aus einem im T3-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "bfe8496c33b2169d": "Komprimierung im Hintergrund",
-  "8ea199c7f4cdc0af": "Berichte gehen an das VibeBoss-Team. Ein von dir angeforderter Bericht wird dir zuerst in einer Karte mit einer Übersicht der letzten Runden angezeigt. Aktiviere dort „Unterhaltung mitsenden“, um die Nachrichten der Runden hinzuzufügen, um die es im Bericht geht.",
+  "6bcab932555ed08c": "Berichte gehen an das T3-Team. Ein von dir angeforderter Bericht wird dir zuerst in einer Karte mit einer Übersicht der letzten Runden angezeigt. Aktiviere dort „Unterhaltung mitsenden“, um die Nachrichten der Runden hinzuzufügen, um die es im Bericht geht.",
   "e16a9dad2a2b646f": "Verbinde eine Umgebung, um ihre Betas auszuprobieren.",
   "115808deb6cce3ae": "Beta: Agenten-Feedback",
   "0679c5c182b11ff5": ["Beta: Agenten-Feedback · ", ["label"]],
@@ -2798,6 +2852,7 @@
   "ed2b58aa84b4ca1c": "Wach halten, während Agenten arbeiten",
   "6422aaf10e826a7a": "Verhindern, dass der Computer in den Ruhezustand wechselt, während Agenten arbeiten. Das Zuklappen eines Laptops versetzt ihn trotzdem in den Ruhezustand.",
   "b35682794f0edef1": "Verbindungen",
+  "e629567149ce1724": "T3-Konto",
   "d29aa6295b2ed960": "anmelden",
   "15368ca423bc9cd5": "abmelden",
   "d84e696bb1658803": "login",
@@ -3418,6 +3473,8 @@
   "334d39ccc4da3883": "Werte sicher eingeben",
   "60bdf5a1798475b3": "Sicher eingeben",
   "11635de46626cc0f": "Ablehnen",
+  "40a7e6fe2f6fce24": "Feedback für das T3-Team",
+  "04c01f2b2fd9f85e": "Diesen Bericht an das T3-Team senden?",
   "b8cf226928423636": "Das ist alles, was deinen Rechner verlässt. Erst wenn du auf Senden tippst, wird etwas gesendet.",
   "840a2c62208b6191": "Unterhaltung mitsenden",
   "3edaf4f782a485b3": "Nur wer auf diesem Rechner Agenten ausführen kann, kann den Bericht senden oder ablehnen.",
@@ -3581,6 +3638,7 @@
   "08ace06c89b1257e": "Anmeldung abschließen",
   "702686f194689cec": "Nicht mehr fragen",
   "688280f8a1e75025": "Deaktivieren",
+  "6a8ce5846e51d3bd": [["server"], " für Agenten in VibeBoss deaktivieren"],
   "2f534072153fe558": "Deaktiviert",
   "a10f79215faceff5": [["preview"], ", deaktiviert"],
   "9fe86c1eda93d28b": ["Bild nicht verfügbar. ", ["detail"]],
@@ -3604,6 +3662,7 @@
   "6d49600afc9dede2": "Keine wartenden Nachrichten in dieser Warteschlange.",
   "509a461bc24d0107": "Anhänge",
   "7ac271fd763812bc": "Eingereihte Nachricht",
+  "202218c66cf95127": "Von VibeBoss gesendet",
   "79dc8f0e03d92a29": "Wird bearbeitet",
   "a4a5a4c55a65e00d": ["Aktionen für eingereihte Nachricht ", ["number"]],
   "30acc752519ca54c": "Jetzt senden",
@@ -4452,7 +4511,7 @@
     ["organization"],
     " erlaubt keine Verbindungen von anderen Geräten."
   ],
-  "05616291551ce4e0": ["Die Richtlinie von ", ["organization"], " erlaubt Remote Access nicht."],
+  "05616291551ce4e0": [["organization"], "'s policy does not allow Remote Access."],
   "ce3cd163937e0408": ["Die Richtlinie von ", ["organization"], " erlaubt keine Webhook-Aufgaben."],
   "dd55ffa14363ed2b": [
     "Die Richtlinie von ",
@@ -4470,11 +4529,11 @@
     " erlaubt keine Worktree-Layout-Befehle von Projekten."
   ],
   "635aaa88695b599b": [
-    "Kontext vorbereiten, während der Agent mit ",
+    "Prepare context while the agent works with ",
     ["providers"],
-    " arbeitet. Für ",
+    ". For ",
     ["openCode"],
-    " werden Änderungen beim nächsten Start des Servers durch VibeBoss wirksam. In Codex-Tests sanken Pausen von 7–8 Sekunden auf etwa 20 ms. Codex benötigt Remote-Kompaktierung v2 und übernimmt Änderungen im nächsten Zug."
+    ", changes apply the next time VibeBoss starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
   ],
   "5d32a2f2dc3fa825": "Standard verwenden",
   "9166fb07e13f1ba7": "Wenn du zurückkommst",
@@ -5771,8 +5830,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " VibeBoss-Feedbackbericht verfasst"],
-        "other": [["count"], " VibeBoss-Feedbackberichte verfasst"]
+        "one": ["Wrote ", ["count"], " VibeBoss feedback report"],
+        "other": ["Wrote ", ["count"], " VibeBoss feedback reports"]
       }
     ]
   ],
@@ -5781,8 +5840,8 @@
       "count",
       "plural",
       {
-        "one": ["Versucht, ", ["count"], " VibeBoss-Feedbackbericht zu verfassen"],
-        "other": ["Versucht, ", ["count"], " VibeBoss-Feedbackberichte zu verfassen"]
+        "one": ["Tried to write ", ["count"], " VibeBoss feedback report"],
+        "other": ["Tried to write ", ["count"], " VibeBoss feedback reports"]
       }
     ]
   ],
@@ -5791,8 +5850,8 @@
       "count",
       "plural",
       {
-        "one": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"],
-        "other": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"]
+        "one": ["Searched VibeBoss tools ", ["count"], " time"],
+        "other": ["Searched VibeBoss tools ", ["count"], " times"]
       }
     ]
   ],
@@ -5801,8 +5860,8 @@
       "count",
       "plural",
       {
-        "one": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"],
-        "other": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"]
+        "one": ["Tried to search VibeBoss tools ", ["count"], " time"],
+        "other": ["Tried to search VibeBoss tools ", ["count"], " times"]
       }
     ]
   ],
@@ -7124,9 +7183,9 @@
   "01072a167f10eb08": "Wird komprimiert…",
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
-  "0fee4fca2bba5d4d": "Verknüpfe diese Umgebung mit Remote Access, um eine öffentliche URL zu erhalten.",
-  "5e16042ef88d0761": "Nur dieser Computer kann diese Adresse aufrufen. Verknüpfe Remote Access für eine öffentliche URL.",
-  "56f73199c5024801": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy. Verknüpfe Remote Access für eine öffentliche URL.",
+  "0fee4fca2bba5d4d": "Link this environment to Remote Access for a public URL.",
+  "5e16042ef88d0761": "Only this computer can call this address. Link Remote Access for a public URL.",
+  "56f73199c5024801": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Remote Access for a public URL.",
   "50bf2c8a1914d74d": "Auf diesem Server nicht mehr registriert",
   "ff740b9a85183f7a": "Läuft als Teil anderer Workflows",
   "3a22d6e521b377c5": "Wird von Hand gestartet",
@@ -7162,7 +7221,7 @@
   ],
   "f2364cf2e915fb11": "Der Autorisierungsnachweis für die WebSocket-Verbindung konnte nicht erstellt werden.",
   "fa218ed09d743bea": "Deine Cloud-Anmeldung hat sich geändert. Melde dich erneut an, um die Umgebung zu autorisieren.",
-  "55ac89cc7e180b96": "Warte, bis die Anmeldung bei Remote Access geladen ist.",
+  "55ac89cc7e180b96": "Waiting for the Remote Access sign-in to load.",
   "84d2e00915e85ac4": "Der Autorisierungsnachweis für die Umgebung konnte nicht erstellt werden.",
   "bb92b468263bf828": "Der Autorisierungsschlüssel der Umgebung konnte nicht geladen werden.",
   "10a08bee0ec77b65": "Zeitüberschreitung beim Erneuern der Zugangsdaten der Umgebung.",
@@ -7172,21 +7231,21 @@
     " zu verbinden."
   ],
   "061db4286660c980": "Dieses Gerät ist offline",
-  "3dabd937efbeb555": "Dieses Gerät lädt noch seine VibeBoss-Connect-Anmeldung",
+  "3dabd937efbeb555": "This device is still loading its Remote Access sign-in",
   "bc1e9f13486ec3a5": [["host"], " wartet darauf, dass jemand dieses Gerät genehmigt"],
   "1264a8595d7f54c0": "Die Uhr dieses Geräts geht falsch",
   "9cb566bb725d2984": ["Der Tunnel von ", ["host"], " wird noch eingerichtet"],
-  "565938bea10565dc": ["Remote Access ist für ", ["host"], " nicht aktiviert"],
+  "565938bea10565dc": ["Remote Access is not turned on for ", ["host"]],
   "ec84381209552a7a": ["Der Tunnel von ", ["host"], " ist offline"],
   "1eaee247ae41504e": ["Die Tunneladresse von ", ["host"], " konnte nicht aufgelöst werden"],
   "e10f24b8aaffb6cc": ["Sichere Verbindung zum Tunnel von ", ["host"], " fehlgeschlagen"],
   "89afd6fd3f7e1da0": ["Der Tunnel von ", ["host"], " hat die Verbindung abgelehnt"],
   "b55a208cde6310e5": [["host"], " hat nicht rechtzeitig geantwortet"],
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
-  "375eacbfd58af79d": "Remote Access hat die Anmeldung dieses Geräts nicht akzeptiert",
-  "f3afd74595dda694": "Dieses Gerät kann Remote Access nicht erreichen",
+  "375eacbfd58af79d": "Remote Access did not accept this device's sign-in",
+  "f3afd74595dda694": "This device can't reach Remote Access",
   "8f820ec6dbabefd2": ["Dieses Gerät kann den Tunnel von ", ["host"], " nicht erreichen"],
-  "f7cbf40872dcbd9e": ["Remote Access konnte den Tunnel von ", ["host"], " nicht erreichen"],
+  "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
   "bb54c41bcdcd711b": [
     "Prüfe auf ",
     ["host"],
@@ -7217,9 +7276,9 @@
     " und versuche es dann erneut."
   ],
   "247e083600b63c6b": [
-    "Die Sitzung dieses Geräts auf ",
+    "This device's session on ",
     ["host"],
-    " ist abgelaufen. Versuche es erneut oder melde dich bei Remote Access ab und wieder an."
+    " expired. Retry, or sign out of Remote Access and sign in again."
   ],
   "e3f82d69d5f4af68": "Wenn es weiter fehlschlägt, kopiere die Diagnosedaten und melde den Fehler.",
   "39eb7a38b5f05efa": [
@@ -7233,15 +7292,15 @@
     ["host"],
     " von diesem Gerät und füge es erneut hinzu."
   ],
-  "40d0e00edb233865": "Melde dich bei Remote Access ab und wieder an.",
+  "40d0e00edb233865": "Sign out of Remote Access and sign in again.",
   "e074b845dd506894": "Prüfe die Internetverbindung dieses Geräts.",
-  "9a350913ac62ce84": "Ein VPN, eine Firewall oder ein Werbeblocker auf diesem Gerät kann Remote Access blockieren.",
+  "9a350913ac62ce84": "A VPN, firewall, or ad blocker on this device can block Remote Access.",
   "78e71c35396e1200": "Ein VPN, eine Firewall oder ein DNS-Filter auf diesem Gerät kann den Tunnel blockieren.",
   "1a91e028fcc66d25": "Versuche ein anderes Netzwerk oder füge eine direkte Route hinzu, etwa eine Tailscale-Adresse.",
   "10b2aad4524be179": [
-    "Die Anmeldung dieses Geräts bei ",
+    "This device's sign-in to ",
     ["host"],
-    " gewährt nicht den erforderlichen Zugriff. Versuche es erneut oder melde dich bei Remote Access ab und wieder an."
+    " does not grant the required access. Retry, or sign out of Remote Access and sign in again."
   ],
   "a13e24621d73dee1": [
     "Die Anmeldung dieses Geräts bei ",
@@ -7292,7 +7351,7 @@
     ["host"],
     ", einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu."
   ],
-  "2149eb283c78e9da": "Nur eine Adresse, die Remote Access gefunden hat, kann direkt gekoppelt werden.",
+  "2149eb283c78e9da": "Only an address Remote Access found can be paired directly.",
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
@@ -7359,7 +7418,7 @@
   "4f334daae8d6f5fd": "Dieser Browser kann den WebRTC-Stream des Geräts nicht empfangen.",
   "f1b60a28c714227b": "Dieser Browser kann den Android-Stream nicht decodieren (WebCodecs nicht verfügbar).",
   "65dacd78e64ee408": "Dieser Browser kann den Stream dieses Geräts nicht decodieren (WebCodecs nicht verfügbar).",
-  "8b9961149d43b0d5": "Dein DNS oder deine Firewall blockiert möglicherweise Remote Access. Versuche ein anderes Netzwerk, etwa ein anderes WLAN oder mobile Daten.",
+  "8b9961149d43b0d5": "Your DNS or firewall may be blocking Remote Access. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
   "94bf1f38fc8b649e": [["host"], " hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt."],
   "43f8b64a91308514": "Git-URL",
@@ -7398,9 +7457,9 @@
     ["reason"],
     ")."
   ],
-  "30b8c8aef39a68c2": "Das Relay hat keine aktive Verknüpfung für diese Umgebung. Falls sie bei Remote Access abgemeldet wurde, verknüpfe sie auf diesem Rechner erneut.",
-  "8a5696c82120a990": "Der VibeBoss-Connect-Tunnel der Umgebung wird noch eingerichtet.",
-  "65d8208824c498dc": "Diese Umgebung ist nur zum Veröffentlichen von Agentenaktivität verknüpft und kann daher keine Verbindungen annehmen. Öffne auf diesem Computer Einstellungen > Freigabe & Zugriff und aktiviere Remote Access.",
+  "30b8c8aef39a68c2": "Relay has no active link for this environment. If it was deregistered from Remote Access, link it again on that machine.",
+  "8a5696c82120a990": "The environment's Remote Access tunnel is still being set up.",
+  "65d8208824c498dc": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Remote Access on.",
   "0185144978496216": [
     "Das Relay hat die Verbindungsanfrage der Umgebung abgelehnt (",
     ["reason"],
@@ -7427,11 +7486,11 @@
     ")."
   ],
   "35f7616bf45e9302": [
-    "Das Relay hat die Verknüpfung abgelehnt: Dieses Konto hat bereits das Maximum von ",
+    "Relay refused the link: this account already has its maximum of ",
     ["maxTunnels"],
-    " verwalteten Tunneln. Löse eine Umgebung oder verknüpfe ein kostenpflichtiges VibeBoss-Chat-Konto in deinen VibeBoss-Connect-Kontoeinstellungen im Web oder auf dem Desktop. Pro hebt das Standardlimit auf ",
+    " managed tunnels. Unlink an environment, or link a paid Chat account in your Remote Access account settings on web or desktop. Pro raises the default limit to ",
     ["pro"],
-    " an, Premier auf ",
+    " and Premier to ",
     ["premier"],
     "."
   ],
@@ -7449,7 +7508,7 @@
   "95690dfe04bff138": ["Im Relay ist ein interner Fehler aufgetreten (", ["reason"], ")."],
   "451052f59781a678": "Zeitüberschreitung des Relays vor Abschluss der Anfrage (HTTP 504). Versuche es in ein paar Minuten erneut. Wenn es weiter fehlschlägt, kopiere beim Melden die Trace-ID.",
   "cd1b7f7fe4209f60": ["Das Relay hat unerwartet HTTP ", ["status"], " zurückgegeben."],
-  "29e1798112f5b1bb": "Eine Weile offline, daher wurde der VibeBoss-Connect-Tunnel entfernt. Starte VibeBoss auf diesem Computer und aktualisiere es auf die neueste Version, um die Verbindung wiederherzustellen.",
+  "29e1798112f5b1bb": "Offline for a while, so its Remote Access tunnel was removed. Start VibeBoss on that computer and update it to the latest version to reconnect.",
   "2047a3b7ca77f365": "Der DPoP-Nachweisschlüssel des Relays konnte nicht geladen werden.",
   "9516251633488486": "Zeitüberschreitung beim Austausch des DPoP-Zugriffstokens des Relays.",
   "1860144bdea16f13": "Zeitüberschreitung beim Auflisten der Relay-Umgebungen.",
@@ -7463,9 +7522,9 @@
   "fb761922741fe1c4": "Zeitüberschreitung beim Abmelden des Mobilgeräts vom Relay.",
   "3f2f592f75954336": "Zeitüberschreitung bei der Registrierung der Live-Aktivität beim Relay.",
   "0cf612f686bb2491": "Zeitüberschreitung beim Abruf des Agentenaktivitäts-Snapshots vom Relay.",
-  "da31f0513463fc6e": "Zeitüberschreitung bei der Suche nach der VibeBoss-Chat-Verknüpfung über das Relay.",
-  "5f45997e84315a6c": "Zeitüberschreitung bei der VibeBoss-Chat-Verknüpfungsanfrage über das Relay.",
-  "0320a729e332b9ff": "Zeitüberschreitung beim Trennen von Chat über das Relay.",
+  "da31f0513463fc6e": "Relay Chat link lookup timed out.",
+  "5f45997e84315a6c": "Relay Chat link request timed out.",
+  "0320a729e332b9ff": "Relay Chat unlinking timed out.",
   "3972e190f347696f": "Die Relay-URL muss ein sicherer, absoluter HTTPS-Origin sein.",
   "ea5ada135b0ccf17": "Das DPoP-Zugriffstoken des Relays konnte nicht ausgetauscht werden.",
   "737d3906ffff5cc6": "Das DPoP-Zugriffstoken des Relays konnte nicht ausgetauscht werden:",
@@ -7491,24 +7550,24 @@
   "ec24a20f52d9a3a9": "Die Live-Aktivität konnte nicht beim Relay registriert werden:",
   "3b970dd08cd01ad7": "Der Agentenaktivitäts-Snapshot des Relays konnte nicht gelesen werden.",
   "07e22f29bc10acdc": "Der Agentenaktivitäts-Snapshot des Relays konnte nicht gelesen werden:",
-  "4f1284ea59055e5b": "Das verknüpfte VibeBoss-Chat-Konto konnte nicht gelesen werden.",
-  "0549a5e88d3368f7": "Das verknüpfte VibeBoss-Chat-Konto konnte nicht gelesen werden:",
-  "ad344986166cfef7": "Die Verknüpfung mit Chat konnte nicht gestartet werden.",
-  "936d7996bbdfdca9": "Die Verknüpfung mit Chat konnte nicht gestartet werden:",
-  "92fc252c4195f055": "Das VibeBoss-Chat-Konto konnte nicht getrennt werden.",
-  "bb487b6c17623fbe": "Das VibeBoss-Chat-Konto konnte nicht getrennt werden:",
+  "4f1284ea59055e5b": "Could not read linked Chat account.",
+  "0549a5e88d3368f7": "Could not read linked Chat account:",
+  "ad344986166cfef7": "Could not start Chat linking.",
+  "936d7996bbdfdca9": "Could not start Chat linking:",
+  "92fc252c4195f055": "Could not unlink Chat account.",
+  "bb487b6c17623fbe": "Could not unlink Chat account:",
   "732a89aba392f0e2": "Das Relay hat unerwartete Berechtigungen für das DPoP-Zugriffstoken gewährt.",
   "5f452876d6f22e93": "Der DPoP-Nachweis für das Relay-Token konnte nicht erstellt werden.",
   "5ccb5d6ac62fb4c4": "Der DPoP-Nachweis für die Relay-Anfrage konnte nicht erstellt werden.",
-  "4d04c3c46902f25f": "Das Sitzungstoken für Remote Access konnte nicht abgerufen werden.",
-  "091471d3f21f43da": "Zeitüberschreitung beim Abrufen des Sitzungstokens für Remote Access.",
-  "5510ddf6f1f3ce42": "Das Sitzungstoken für Remote Access ist nicht verfügbar.",
-  "2c166e7b80373b6a": "Melde dich bei Remote Access an, bevor du eine Umgebung abmeldest.",
-  "a88f3e16e0c47ec8": "Melde dich bei Remote Access an, bevor du Chat verknüpfst.",
-  "0d7a30e2aac637fd": "Melde dich bei Remote Access an, bevor du Chat trennst.",
-  "cc8d04f0bccc807c": "Melde dich bei Remote Access an, bevor du einen Rechner hinzufügst oder ablehnst.",
-  "86017b7b588af6b9": "Melde dich bei Remote Access an, bevor du Relay-Daten lädst.",
-  "37ffd185e5561e0e": "VibeBoss-Connect-Daten konnten nicht geladen werden.",
+  "4d04c3c46902f25f": "Could not obtain the Remote Access session token.",
+  "091471d3f21f43da": "Timed out obtaining the Remote Access session token.",
+  "5510ddf6f1f3ce42": "The Remote Access session token is unavailable.",
+  "2c166e7b80373b6a": "Sign in to Remote Access before deregistering an environment.",
+  "a88f3e16e0c47ec8": "Sign in to Remote Access before linking Chat.",
+  "0d7a30e2aac637fd": "Sign in to Remote Access before unlinking Chat.",
+  "cc8d04f0bccc807c": "Sign in to Remote Access before adding or rejecting a machine.",
+  "86017b7b588af6b9": "Sign in to Remote Access before loading relay data.",
+  "37ffd185e5561e0e": "Could not load Remote Access data.",
   "3d04fa76db44a4c8": ["Diese Verbindung erfordert ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " ist nicht verbunden."],
   "0521142bfed308ba": [
@@ -7563,7 +7622,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["„", ["name"], "“ überschreitet das Anhanglimit von ", ["size"], "."],
-  "a03884836f0ef87f": "Diese Umgebung war mit diesem Konto über Remote Access nicht erreichbar.",
+  "a03884836f0ef87f": "Could not reach that environment through Remote Access with this account.",
   "2cab5cc58b8bf952": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
   "faf9a54c3da0cfa0": "Geräte-Hub",
   "dd60f32ec278b01d": "Agenten-Tools",
@@ -9985,12 +10044,12 @@
       "status",
       "select",
       {
-        "completed": "VibeBoss-Feedback verfasst",
-        "declined": "Verfassen von VibeBoss-Feedback abgelehnt",
-        "failed": "VibeBoss-Feedback konnte nicht verfasst werden",
-        "inProgress": "VibeBoss-Feedback wird verfasst",
-        "other": "VibeBoss-Feedback wird verfasst",
-        "stopped": "Verfassen von VibeBoss-Feedback abgebrochen"
+        "completed": "Wrote VibeBoss feedback",
+        "declined": "Declined to write VibeBoss feedback",
+        "failed": "Failed to write VibeBoss feedback",
+        "inProgress": "Writing VibeBoss feedback",
+        "other": "Writing VibeBoss feedback",
+        "stopped": "Stopped writing VibeBoss feedback"
       }
     ]
   ],
@@ -9999,12 +10058,12 @@
       "status",
       "select",
       {
-        "completed": "VibeBoss-Tools durchsucht",
-        "declined": "Durchsuchen von VibeBoss-Tools abgelehnt",
-        "failed": "VibeBoss-Tools konnten nicht durchsucht werden",
-        "inProgress": "VibeBoss-Tools werden durchsucht",
-        "other": "VibeBoss-Tools werden durchsucht",
-        "stopped": "Durchsuchen von VibeBoss-Tools abgebrochen"
+        "completed": "Searched VibeBoss tools",
+        "declined": "Declined to search VibeBoss tools",
+        "failed": "Failed to search VibeBoss tools",
+        "inProgress": "Searching VibeBoss tools",
+        "other": "Searching VibeBoss tools",
+        "stopped": "Stopped searching VibeBoss tools"
       }
     ]
   ],
@@ -10087,9 +10146,9 @@
   "db5c97ba37b447fc": "Relay ansehen",
   "ab1791be94df42b5": "Die Konnektivität des verwalteten Relays prüfen.",
   "c4753af3e09f2b90": "Relay verwalten",
-  "e92798f1e60b76cc": "Relay-Einstellungen ändern oder Remote Access trennen.",
+  "e92798f1e60b76cc": "Update relay preferences or unlink Remote Access.",
   "131302c65dab486f": "Relay konfigurieren (Admin)",
-  "12bc97c5b65d1f08": "Remote Access einrichten oder ersetzen, einschließlich der vertrauenswürdigen Stelle, die Kopplungsdaten ausstellt.",
+  "12bc97c5b65d1f08": "Set up or replace Remote Access, including its trusted pairing credential issuer.",
   "b71c623f6b725126": "Verbinde dich mit dieser Umgebung, um die Berechtigungen dieser Sitzung zu sehen.",
   "e15223b5e89cdd51": "Diese Umgebung hat deine Sitzung nicht akzeptiert. Verbinde dich erneut, um es noch einmal zu versuchen.",
   "599f8a0035749616": "Deine Berechtigungen konnten nicht überprüft werden. Wird automatisch erneut versucht.",
@@ -10342,36 +10401,36 @@
   "83f1507db48c66df": "wird jetzt zurückgesetzt",
   "39adbae8d6cc5a6e": ["in ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
-  "b3f11f03195b5d6b": "Wöchentlich",
-  "e55b6868eba798d4": "Sitzung",
-  "9cdef6d684681d39": "Monatlich",
-  "bc16681dd895f297": [["ready"], " von ", ["total"], " jetzt bereit"],
-  "1d3c43da6f19c73b": "Aktualisierung nötig",
-  "e3850871b1b234e2": "Unvollständige Daten",
-  "fc18083961f52b71": "Einige Modelle verfügbar",
-  "2b6ecc8373491465": ["Limit für ", ["limit"], " erreicht"],
-  "9977241166f6d901": "Jetzt bereit",
-  "8d5e528dbc9f8bd6": [["percent"], " % gesperrt"],
-  "6fbe3421e2527dd8": "Zeitpunkt der Rücksetzung unbekannt",
-  "c869bd16674a6906": [["ready"], " bereit · ", ["blocked"], " gesperrt"],
-  "c56ece1ac6850be6": [["current"], " von ", ["accounts"], " melden Daten"],
-  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " bereit"],
-  "c89b3fb569acc63f": [["current"], " von ", ["accounts"], " aktuell"],
-  "d6139ba34dc6f626": [["percent"], " % verfügbar"],
-  "ccef55b7b4072319": [["amount"], " von ", ["capacity"], " ", ["plan"], "-Einheiten"],
-  "de16fd676666f667": [["amount"], "× das volle Kontingent"],
-  "306dd5e42c1a131d": "Nach Tarif gewichtet",
-  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " aktuell"],
-  "97c571f70aed6998": "Letzte Meldung",
-  "0f0acb687c7477c6": ["Freigabe ", ["time"]],
-  "5fa0a44d11531c75": "Freigabezeit unbekannt",
-  "4bf6211e5871f29b": ["Auffüllung ", ["time"]],
-  "6bbf019322d4310a": "0-$-Limit",
-  "bb6aa9672acc773d": "Rücksetzung später als üblich",
-  "864a3c4e018e6a72": "Wenig übrig",
-  "ee52e0a89639448b": "Verbrauch zu hoch",
-  "5cbeab7bc06cd98b": "Freigabe",
-  "9119efe941b9fc8c": "Gesperrt",
+  "b3f11f03195b5d6b": "Weekly",
+  "e55b6868eba798d4": "Session",
+  "9cdef6d684681d39": "Monthly",
+  "bc16681dd895f297": [["ready"], " of ", ["total"], " ready now"],
+  "1d3c43da6f19c73b": "Refresh needed",
+  "e3850871b1b234e2": "Incomplete reading",
+  "fc18083961f52b71": "Some models available",
+  "2b6ecc8373491465": [["limit"], " limit reached"],
+  "9977241166f6d901": "Ready now",
+  "8d5e528dbc9f8bd6": [["percent"], "% locked"],
+  "6fbe3421e2527dd8": "Reset time unknown",
+  "c869bd16674a6906": [["ready"], " ready · ", ["blocked"], " blocked"],
+  "c56ece1ac6850be6": [["current"], " of ", ["accounts"], " reporting"],
+  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " ready"],
+  "c89b3fb569acc63f": [["current"], " of ", ["accounts"], " current"],
+  "d6139ba34dc6f626": [["percent"], "% available"],
+  "ccef55b7b4072319": [["amount"], " of ", ["capacity"], " ", ["plan"], " equivalents"],
+  "de16fd676666f667": [["amount"], "× a full account"],
+  "306dd5e42c1a131d": "Weighted by plan",
+  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " current"],
+  "97c571f70aed6998": "Last reported",
+  "0f0acb687c7477c6": ["Unlocks ", ["time"]],
+  "5fa0a44d11531c75": "Unlock time unknown",
+  "4bf6211e5871f29b": ["Refills ", ["time"]],
+  "6bbf019322d4310a": "$0 cap",
+  "bb6aa9672acc773d": "Reset later than usual",
+  "864a3c4e018e6a72": "Low",
+  "ee52e0a89639448b": "Over pace",
+  "5cbeab7bc06cd98b": "Unlocks",
+  "9119efe941b9fc8c": "Locked",
   "816a5b426cba009e": "Archiv",
   "16da8b4d8924a6a2": "Chat",
   "e16a5f04ad34bea6": "Geplante Aufgabe bearbeiten",
@@ -11048,12 +11107,6 @@
   "f85063dff043ecce": ["Adresse ", ["url"], ". Browser-Steuerelemente anzeigen"],
   "c2e9b932ea44799a": "Bild-in-Bild beenden",
   "ae2afe28c1d8d481": "Bild-in-Bild",
-  "2872adc345e0b361": ["VibeBoss auf ", ["environment"], " aktualisieren"],
-  "0911ec1c9127509b": [
-    "Auf ",
-    ["environment"],
-    " läuft eine VibeBoss-Version, die ihre localhost-Seiten nicht auf diesem Gerät öffnen kann. Aktualisiere sie dort und versuche es dann erneut."
-  ],
   "ca6caf15eddf0fb3": "Der Upload wurde abgelehnt.",
   "1e1462aa94650d01": "Der Download konnte nicht gespeichert werden",
   "e0dba26c06830eb7": "Dateien auswählen",
@@ -11082,12 +11135,7 @@
       "t": "s"
     }
   },
-  "32cc126935034da3": [
-    "Melde dich bei deinem VibeBoss-Konto an, um ",
-    ["product"],
-    " einzurichten."
-  ],
-  "059c25f8bfbe3001": "Hilft dem VibeBoss-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über VibeBoss > Diagnose ändern.",
+  "bb42e5259b4a0da4": "Hilft dem VibeBoss-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über VibeBoss > Diagnose ändern.",
   "303f9e0e53a6ce33": ["Aktionen für ", ["environment"]],
   "380ac33a4ff9f22e": "Umgebungen werden geladen",
   "5db99c0d6e154509": "Verbindungen auf diesem Gerät werden in den Einstellungen verwaltet.",
@@ -11128,44 +11176,6 @@
   "607d719bf7cd6933": [["environment"], " aktivieren"],
   "a35685d9ad9de747": "Verknüpfte Cloud-Umgebungen werden geladen.",
   "91ca3ba7b2f9d6b6": "Keine weiteren verknüpften Cloud-Umgebungen.",
-  "8ef95b5d1a044871": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in VibeBoss auf diesem Computer unter Einstellungen → Zugriff."
-  ],
-  "519e71c4b11cb7c3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in VibeBoss auf diesem Computer unter Einstellungen → Zugriff."
-  ],
-  "3875f625e047aeb9": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in VibeBoss auf jedem Computer unter Einstellungen → Zugriff."
-  ],
-  "667533fd4fd8f419": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in VibeBoss auf jedem Computer unter Einstellungen → Zugriff."
-  ],
   "30da3cd3e5597bc9": "Was du versuchen kannst",
   "561f8e3097bf9636": ["Details für ", ["environment"], " einklappen"],
   "e3bd74271920fc48": ["Details für ", ["environment"], " ausklappen"],
@@ -11288,14 +11298,14 @@
   "7464b878a45eda77": "Aufzeichnungen über Abstürze beim Start werden nur in Store- und TestFlight-Builds gespeichert.",
   "b769ecfb64585798": "Absturzberichte",
   "dc7bb245682702c3": "Absturzberichte senden",
-  "9e50047cd0b89866": [
+  "e98d7b1583b5057c": [
     "Wenn die App über ",
     ["product"],
     " eine Verbindung zu einem Computer herstellt, sendet sie dem VibeBoss-Team, wie lange jeder Schritt gedauert hat, den Fehlertyp, eine ID für diese App-Sitzung und die App-Version. Traces enthalten nie deine Threads, Prompts oder deinen Code."
   ],
   "93eb8ae0bf209025": "Absturzprotokoll wird gelesen…",
   "4429ccae147b2b2f": "Füge den Bericht in ein GitHub-Issue ein. Er enthält die App-Version, die JavaScript-Fehlermeldung und den Komponenten-Stack. Fehlermeldungen können Werte aus der App zitieren, also lies ihn vor dem Teilen durch.",
-  "4a63b981400747b8": "Wenn die App abstürzt oder auf einen Fehler stößt, sendet sie die Fehlermeldung, den Stacktrace, die App-Version sowie Gerätemodell und Betriebssystemversion an das VibeBoss-Team. Jeder Start sendet außerdem Startzeiten. Berichte tragen eine zufällige ID für diese Installation.",
+  "58df920ec2681250": "Wenn die App abstürzt oder auf einen Fehler stößt, sendet sie die Fehlermeldung, den Stacktrace, die App-Version sowie Gerätemodell und Betriebssystemversion an das VibeBoss-Team. Jeder Start sendet außerdem Startzeiten. Berichte tragen eine zufällige ID für diese Installation.",
   "1dd993097b000338": "Diff konnte nicht angezeigt werden",
   "9f5803fbf9c4c9f2": "Versuch, die Diff-Ansicht erneut zu laden.",
   "6303d25312581389": "Diff erneut laden",
@@ -11387,11 +11397,6 @@
     }
   ],
   "da26d922c7e1895b": ["Stopp für ", ["name"], " erzwingen"],
-  "2bb5893061f0d1b8": [
-    "Noch ",
-    ["free"],
-    " frei, wo VibeBoss seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
-  ],
   "c4664e872a13bbbb": "Threads nach Umgebung filtern",
   "52df2c66071357de": "Threads nach Projekt filtern",
   "e0b74d6b4e32d3af": "Thread-Filter zurücksetzen",
@@ -11451,7 +11456,6 @@
   "6fe4f3dc8564a2e4": "Weitere Issues werden geladen",
   "916ef61df1b2381a": "Laden weiterer Issues wiederholen",
   "ceb3277ddbff1866": "Weitere Issues laden",
-  "9ca106561b8fd5b3": "Aktualisiere den VibeBoss-Server der Umgebung, um Issues zu durchsuchen.",
   "c0a2d58ea50122a3": "Der Tracker hat es abgelehnt.",
   "f101ed3586e8039c": "Befehlspalette schließen",
   "fc080539514cc277": "Befehle, Projekte und Threads durchsuchen",
@@ -12142,7 +12146,6 @@
     " auf der Anmeldeseite ein."
   ],
   "b10ae6065e6c2f3f": "Auf dieser Plattform nicht verfügbar",
-  "40456a8a36eab1a3": "VibeBoss-Konto",
   "2c4a1f91841daf05": "Ein Thread, gleiche Unterhaltung",
   "f6073c3a3b8a7b7a": "Ein Thread, neue Sitzung",
   "767c5d67fe1a1da5": [["label"], ", ", ["value"]],
@@ -12243,12 +12246,10 @@
   "1c86fec6cd534e04": [["item"], " nach hinten verschieben"],
   "7a9aecbb0df4bf6b": [["item"], " nach ", ["line"], " verschieben"],
   "2c1b72057929c0eb": [["item"], " entfernen"],
-  "c58a9c19b616bbea": "Auf einem Mac neue Worktrees aus einem im VibeBoss-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
-  "40e19e17055f03c6": "Agenten senden kein Feedback an das VibeBoss-Team.",
   "c8c52fccfab3ed12": "Inaktive Tage",
   "bd1801b4c1402c9f": "Standards für automatisches Erledigen unterscheiden sich",
   "a39859173ceced06": "Laufende und überwachende Threads im Bereich „In Arbeit“ bündeln. Sie rücken in der Liste wieder nach oben, sobald sie dich brauchen. Solange das aktiv ist, werden aktive Threads nach Zeit sortiert und können nicht verschoben werden.",
-  "0aa2813591580650": "Berichte gehen an das VibeBoss-Team. Ein von dir angeforderter Bericht wird dir zuerst in einer Karte mit einer Übersicht der letzten Runden angezeigt. Aktiviere dort „Unterhaltung mitsenden“, um die Nachrichten der Runden hinzuzufügen, um die es im Bericht geht.",
+  "3a260203f2c67208": "Berichte gehen an das T3-Team. Ein von dir angeforderter Bericht wird dir zuerst in einer Karte mit einer Übersicht der letzten Runden angezeigt. Aktiviere dort „Unterhaltung mitsenden“, um die Nachrichten der Runden hinzuzufügen, um die es im Bericht geht.",
   "dd96626316161779": [["model"], " herunterladen?"],
   "99efdf5c165f63db": [
     ["environment"],
@@ -12418,7 +12419,7 @@
   ],
   "cd33167e7c49cac0": "Diese Aktion braucht einen gespeicherten Thread.",
   "bd011a70a5d3a000": "Pullen fehlgeschlagen",
-  "6eed848eabf4fe7d": "Diesen Bericht an das VibeBoss-Team senden?",
+  "4e0710d19dfc2e7e": "Diesen Bericht an das T3-Team senden?",
   "bddfc683c21e1362": "Das ist alles, was deinen Rechner verlässt. Erst wenn du auf Senden tippst, wird etwas gesendet.",
   "bf19826f81484328": "Unterhaltung mitsenden",
   "ddb7e6f8ce99e657": "Nur wer auf diesem Rechner Agenten ausführen kann, kann den Bericht senden oder ablehnen.",
@@ -12565,7 +12566,6 @@
     " kann nicht geladen werden"
   ],
   "22061afc7cad5f74": "Adresse der Seite, die dein Browser geöffnet hat",
-  "1a9cc049273928a6": [["server"], " für Agenten in VibeBoss deaktivieren"],
   "8aecbd38f1facf71": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
   "4740c38b2edd194d": "Nur lesen. Diese Subagenten können keine Nachrichten annehmen.",
   "5a0125dd9241cdec": "Wird geladen…",
@@ -13173,7 +13173,7 @@
   ],
   "1f8486f9b5a75976": "Nutzungszugriff konnte nicht gespeichert werden",
   "411d9136c9e0dae3": "Agenten-Nutzung anzeigen?",
-  "d6541b032e202571": "VibeBoss liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
+  "b8621dc367f22530": "VibeBoss liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "16d1331d666983ae": "Du kannst das für jeden Agenten in den Web- oder Desktop-Einstellungen unter Anbieter ändern.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Erlauben",
@@ -13325,7 +13325,7 @@
   "7b24d6356be51736": "Diktieren starten",
   "6cd19936ba9f9f89": "Diktieren wiederholen",
   "136e886dfbe5951a": "Die Sprachaufnahme ist nicht bereit. Versuch es erneut.",
-  "a1b67f87ee815b19": "Aktualisiere VibeBoss, um in einer Umgebung zu transkribieren.",
+  "8aa3e3ac3bbc5255": "Aktualisiere VibeBoss, um in einer Umgebung zu transkribieren.",
   "60fbd9ca94b40a70": ["Begründung für ", ["title"]],
   "5609160185fd6322": [
     "gefragt",
@@ -13698,7 +13698,7 @@
     ["host"],
     "."
   ],
-  "4f347a13d83e1c6b": "Versuche es erneut. Wenn es weiterhin fehlschlägt, melde dich bei Remote Access ab und wieder an.",
+  "4f347a13d83e1c6b": "Retry. If it keeps failing, sign out of Remote Access and sign in again.",
   "16c7db717f07a9cc": [
     "Prüfe, ob ein Reverse-Proxy vor ",
     ["host"],
@@ -13711,11 +13711,11 @@
     ["host"],
     " oder kopple dieses Gerät erneut."
   ],
-  "117de2caf0bc25d4": "Prüfe, ob dieses Gerät beim selben VibeBoss-Connect-Konto angemeldet ist wie der Host.",
+  "117de2caf0bc25d4": "Check that this device is signed in to the same Remote Access account as the host.",
   "36192f0896b90a43": [
-    "Öffne auf ",
+    "On ",
     ["host"],
-    " Einstellungen > Freigabe & Zugriff und aktiviere Remote Access."
+    ", open Settings > Sharing & access and turn Remote Access on."
   ],
   "be9c037310085460": [
     "Die Anmeldung dieses Geräts bei ",
@@ -13725,9 +13725,9 @@
     ", der die benötigten Berechtigungen enthält."
   ],
   "0c86174a3bbfa99c": [
-    "VibeBoss auf ",
+    "VibeBoss on ",
     ["host"],
-    " hat die Anmeldung dieses Geräts nicht akzeptiert. Versuche es erneut oder melde dich bei Remote Access ab und wieder an."
+    " did not accept this device's sign-in. Retry, or sign out of Remote Access and sign in again."
   ],
   "57b997ea239b01eb": "Die Umgebung hat keine Zugangsdaten für diese Anfrage erhalten.",
   "4e35f20768655e8d": "Die Umgebungssitzung ist abgelaufen.",
@@ -14043,11 +14043,11 @@
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
   "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
   "3706b4712aa54731": "Verbinde dich mit dieser Umgebung, bevor du direkt koppelst.",
-  "864bdbf653dcd616": "Verbinde dich über Remote Access mit dieser Umgebung, bevor du direkt koppelst.",
+  "864bdbf653dcd616": "Connect to this environment through Remote Access before pairing directly.",
   "2f27f3ecb9bf8c15": ["Die Umgebung konnte keinen Kopplungscode ausstellen: ", ["cause"]],
   "fdf05ae83a79abfe": "Diese Umgebung ist nicht mehr gespeichert.",
   "515cd49a93147b17": "Dieses Gerät konnte die Kopplungsanfrage nicht signieren.",
-  "0331fc7d9d590c54": "Du hast dich während der Kopplung von Remote Access abgemeldet.",
+  "0331fc7d9d590c54": "You signed out of Remote Access while pairing.",
   "e0714695efb14842": "automatisch gefunden",
   "ef47854ab3206640": "Wird gekoppelt…",
   "38d7dab5d4d934bd": "Direkt koppeln",
@@ -14232,74 +14232,6 @@
   "025dcc42eb22e58a": "Threads bei deiner letzten Nachricht öffnen",
   "3b2d9ef9d4799c03": "Threads öffnen",
   "a4b4399b75cd2179": "Zeigt deine letzte Nachricht oben und die Antwort darunter, statt ans Ende zu springen.",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " T3-Feedbackbericht verfasst"],
-        "other": [["count"], " T3-Feedbackberichte verfasst"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " T3-Feedbackbericht zu verfassen"],
-        "other": ["Versucht, ", ["count"], " T3-Feedbackberichte zu verfassen"]
-      }
-    ]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "T3-Feedback verfasst",
-        "declined": "Verfassen von T3-Feedback abgelehnt",
-        "failed": "T3-Feedback konnte nicht verfasst werden",
-        "inProgress": "T3-Feedback wird verfasst",
-        "other": "T3-Feedback wird verfasst",
-        "stopped": "Verfassen von T3-Feedback abgebrochen"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["T3-Tools ", ["count"], "-mal durchsucht"],
-        "other": ["T3-Tools ", ["count"], "-mal durchsucht"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, T3-Tools ", ["count"], "-mal zu durchsuchen"],
-        "other": ["Versucht, T3-Tools ", ["count"], "-mal zu durchsuchen"]
-      }
-    ]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "T3-Tools durchsucht",
-        "declined": "Durchsuchen von T3-Tools abgelehnt",
-        "failed": "T3-Tools konnten nicht durchsucht werden",
-        "inProgress": "T3-Tools werden durchsucht",
-        "other": "T3-Tools werden durchsucht",
-        "stopped": "Durchsuchen von T3-Tools abgebrochen"
-      }
-    ]
-  ],
   "5743338afcf5b9ca": "Bitte einen Agenten in VibeBoss, ein Widget zu erstellen",
   "16c8e9fab922a117": "Dieses Widget wurde gelöscht",
   "78ec8705c8d14b46": "Aktualisiert {time}",
@@ -14408,14 +14340,14 @@
     ["host"],
     " hat die Anmeldung dieses Geräts nicht erhalten"
   ],
-  "292bb0fdc0e76dd1": "Remote Access hat den Anmeldenachweis dieses Geräts abgelehnt",
+  "292bb0fdc0e76dd1": "Remote Access rejected this device's sign-in proof",
   "690df6986a48084c": [
     "VibeBoss auf ",
     ["host"],
     " hat den Anmeldenachweis dieses Geräts abgelehnt"
   ],
-  "198441ca6b72d64a": [["host"], " ist nicht mit deinem VibeBoss-Connect-Konto verknüpft"],
-  "d79123bd06afff9a": "Remote Access hat einen Fehler zurückgegeben",
+  "198441ca6b72d64a": [["host"], " is not linked to your Remote Access account"],
+  "d79123bd06afff9a": "Remote Access returned an error",
   "bdb7c4a9d5519580": [["organization"], " manages VibeBoss updates."],
   "1803f8669316db86": [
     ["organization"],
@@ -14688,7 +14620,6 @@
   "45b1aa568fd0906b": "Erlaube VibeBoss in den Einstellungen, Fotos hinzuzufügen.",
   "4a7bee49d3518e96": "Starte VibeBoss dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
   "7622e97b4147321b": "Feedback für das T3-Team",
-  "6d9cd0edee989a34": "Diesen Bericht an das VibeBoss-Team senden?",
   "8c0876d3f41bd26f": [["target"], " ist in VibeBoss nicht online."],
   "fac6f266d03bb545": [
     "Lokale Agenten und ihre Tools nutzen etwa ",

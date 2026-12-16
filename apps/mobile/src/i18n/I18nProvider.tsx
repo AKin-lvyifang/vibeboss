@@ -30,7 +30,7 @@ export function I18nProvider(props: { readonly children: ReactNode }) {
   const [displayedFormat, setDisplayedFormat] = useState<string>();
   const started = useRef(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- GT's native store can start with a different language from the saved VibeBoss preference.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- GT's native store can start with a different language from the saved T3 preference.
   useEffect(() => {
     if (waiting) return;
     let cancelled = false;

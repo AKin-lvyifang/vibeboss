@@ -22787,74 +22787,6 @@
   "f98a3eced4876b0c": "Freizeit und Leben",
   "99787fcc8906b220": "Emoji",
   "9f218771174cc38d": "Monogramm",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " VibeBoss-Feedbackbericht verfasst"],
-        "other": [["count"], " VibeBoss-Feedbackberichte verfasst"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " VibeBoss-Feedbackbericht zu verfassen"],
-        "other": ["Versucht, ", ["count"], " VibeBoss-Feedbackberichte zu verfassen"]
-      }
-    ]
-  ],
-  "99d5c1ebf7b55fa5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Feedback verfasst",
-        "declined": "Verfassen von VibeBoss-Feedback abgelehnt",
-        "failed": "VibeBoss-Feedback konnte nicht verfasst werden",
-        "inProgress": "VibeBoss-Feedback wird verfasst",
-        "other": "VibeBoss-Feedback wird verfasst",
-        "stopped": "Verfassen von VibeBoss-Feedback abgebrochen"
-      }
-    ]
-  ],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"],
-        "other": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"],
-        "other": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"]
-      }
-    ]
-  ],
-  "0bbbf11cb77ddc50": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Tools durchsucht",
-        "declined": "Durchsuchen von VibeBoss-Tools abgelehnt",
-        "failed": "VibeBoss-Tools konnten nicht durchsucht werden",
-        "inProgress": "VibeBoss-Tools werden durchsucht",
-        "other": "VibeBoss-Tools werden durchsucht",
-        "stopped": "Durchsuchen von VibeBoss-Tools abgebrochen"
-      }
-    ]
-  ],
   "b4ed5e8267765416": [
     [
       "count",
@@ -22920,8 +22852,21 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "bdb7c4a9d5519580": [["organization"], " verwaltet die Updates von VibeBoss."],
   "1803f8669316db86": [

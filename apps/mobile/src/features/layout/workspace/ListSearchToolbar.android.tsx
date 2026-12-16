@@ -61,7 +61,7 @@ export function ListSearchToolbar(props: {
   }, [searching, closeSearch, navigation, isTabActive, section]);
   return (
     <AppBar
-      title="VibeBoss"
+      title="T3 Code"
       titleContent={
         <WorkspaceConnectionTitle
           grow

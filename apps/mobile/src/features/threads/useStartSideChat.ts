@@ -172,7 +172,7 @@ export function useStartSideChat() {
       threadTitle: titleSeed || sideChat.title,
       projectTitle:
         appAtomRegistry.get(environmentServerConfigsAtom).get(source.environmentId)?.environment
-          .label ?? "VibeBoss",
+          .label ?? "T3 Code",
     });
     openLinkedThread({ environmentId: source.environmentId, threadId: targetThreadId });
     return true;
