@@ -30,6 +30,31 @@
   "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
+  "7dee2ea817ffd57e": [
+    "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `",
+    ["flag"],
+    "` to each command. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "2fe1c02ff94d0443": [
+    "The VibeBoss background service is using this VibeBoss home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Stop it with `",
+    ["command"],
+    "` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "2cc4384c026f0668": [
+    "The VibeBoss background service is using this VibeBoss home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Stop it with `",
+    ["command"],
+    "` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
   "8d0e24a49eef1cd1": "Check the dev server, then try again.",
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
   "248cca9d2ff58753": "Custom frontend unavailable",
@@ -190,26 +215,6 @@
   "8601dc6e87145473": "Falling back to the Windows backend so VibeBoss can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "9d70e2de0af0a11c": [
     "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate ",
-    ["homeVariable"],
-    " and pair with the running server."
-  ],
-  "2748463175d2efd8": [
-    "The VibeBoss background service is using this VibeBoss home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate ",
-    ["homeVariable"],
-    " and pair with the running server."
-  ],
-  "380da3428816d4f7": [
-    "The VibeBoss background service is using this VibeBoss home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this VibeBoss home, and reopen VibeBoss. You can also set a separate ",
     ["homeVariable"],
     " and pair with the running server."
   ],

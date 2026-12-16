@@ -31,6 +31,31 @@
   "4b99117c06a10209": ["版本 ", ["version"], "。日志：", ["logDir"]],
   "4f12f349194f1c68": "WSL 后端仍不可用",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
+  "7dee2ea817ffd57e": [
+    "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中传入 `",
+    ["flag"],
+    "`。然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
+  ],
+  "2fe1c02ff94d0443": [
+    "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
+    ["pid"],
+    "，端口 ",
+    ["port"],
+    "，版本 ",
+    ["version"],
+    "）。请使用 `",
+    ["command"],
+    "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+  ],
+  "2cc4384c026f0668": [
+    "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
+    ["pid"],
+    "，端口 ",
+    ["port"],
+    "）。请使用 `",
+    ["command"],
+    "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
+  ],
   "8d0e24a49eef1cd1": "请检查开发服务器，然后重试。",
   "84da4a267b180590": "将 Web 应用构建到此文件夹。出现 index.html 后窗口会重新加载。",
   "248cca9d2ff58753": "自定义前端不可用",
@@ -184,26 +209,6 @@
     "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 VibeBoss 主目录。然后重新打开 VibeBoss。你也可以设置单独的 ",
     ["homeVariable"],
     "，并与正在运行的服务器配对。"
-  ],
-  "2748463175d2efd8": [
-    "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
-    ["pid"],
-    "，端口 ",
-    ["port"],
-    "，版本 ",
-    ["version"],
-    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 VibeBoss 主目录，然后重新打开 VibeBoss。你也可以设置单独的 ",
-    ["homeVariable"],
-    " 并与正在运行的服务器配对。"
-  ],
-  "380da3428816d4f7": [
-    "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
-    ["pid"],
-    "，端口 ",
-    ["port"],
-    "）。请使用 `t3 service uninstall` 停止它，并通过 `--base-dir` 传入此 VibeBoss 主目录，然后重新打开 VibeBoss。你也可以设置单独的 ",
-    ["homeVariable"],
-    " 并与正在运行的服务器配对。"
   ],
   "b77514356818b743": [
     "另一个 VibeBoss 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 VibeBoss 主目录（PID ",

@@ -59,6 +59,7 @@ const webCopyFiles = [
   "apps/web/src/components/usage/UsageLimitsPooled.tsx",
   "apps/web/vite/desktopFrontend.ts",
   "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+  "apps/web/src/components/chat/TimelineAssistantRows.tsx",
   "apps/web/src/components/cloud/HostRequests.tsx",
   "apps/web/src/components/onboarding/WelcomePage.tsx",
   "apps/web/src/components/onboarding/FirstRunGate.tsx",

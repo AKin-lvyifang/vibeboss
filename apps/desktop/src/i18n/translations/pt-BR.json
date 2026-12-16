@@ -31,6 +31,31 @@
   "4b99117c06a10209": ["Versão ", ["version"], ". Logs: ", ["logDir"]],
   "4f12f349194f1c68": "O backend do WSL continua indisponível",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",
+  "7dee2ea817ffd57e": [
+    "Outro servidor do VibeBoss, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `t3 update`. Se o inicializador mais antigo não conseguir atualizar, execute `t3 service uninstall` e, se quiser, reinstale com `t3 service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `",
+    ["flag"],
+    "` em cada comando. Depois, reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+  ],
+  "2fe1c02ff94d0443": [
+    "O serviço em segundo plano do VibeBoss está usando este VibeBoss home (PID ",
+    ["pid"],
+    ", porta ",
+    ["port"],
+    ", versão ",
+    ["version"],
+    "). Pare-o com `",
+    ["command"],
+    "` e reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+  ],
+  "2cc4384c026f0668": [
+    "O serviço em segundo plano do VibeBoss está usando este VibeBoss home (PID ",
+    ["pid"],
+    ", porta ",
+    ["port"],
+    "). Pare-o com `",
+    ["command"],
+    "` e reabra o VibeBoss. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+  ],
   "8d0e24a49eef1cd1": "Verifique o servidor de desenvolvimento e tente novamente.",
   "84da4a267b180590": "Compile o app web nesta pasta. A janela recarrega quando o index.html aparecer.",
   "248cca9d2ff58753": "Frontend personalizado indisponível",
@@ -194,26 +219,6 @@
   "8601dc6e87145473": "Usando o backend do Windows para que o VibeBoss possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
   "9d70e2de0af0a11c": [
     "Outro servidor do VibeBoss, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `t3 update`. Se o inicializador mais antigo não conseguir atualizar, execute `t3 service uninstall` e, se quiser, reinstale com `t3 service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o VibeBoss home do serviço em cada comando. Depois, reabra o VibeBoss. Você também pode definir um ",
-    ["homeVariable"],
-    " separado e parear com o servidor em execução."
-  ],
-  "2748463175d2efd8": [
-    "O serviço em segundo plano do VibeBoss está usando este VibeBoss home (PID ",
-    ["pid"],
-    ", porta ",
-    ["port"],
-    ", versão ",
-    ["version"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este VibeBoss home, e reabra o VibeBoss. Você também pode definir um ",
-    ["homeVariable"],
-    " separado e parear com o servidor em execução."
-  ],
-  "380da3428816d4f7": [
-    "O serviço em segundo plano do VibeBoss está usando este VibeBoss home (PID ",
-    ["pid"],
-    ", porta ",
-    ["port"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este VibeBoss home, e reabra o VibeBoss. Você também pode definir um ",
     ["homeVariable"],
     " separado e parear com o servidor em execução."
   ],

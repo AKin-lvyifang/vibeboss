@@ -18,10 +18,20 @@ function sidebarRowRouting(themeRouting: boolean): string {
 `;
 }
 
+// Without it Haiku wrote WidgetKit code into an empty project. Only servers with the
+// `home_widgets` feature flag serve `t3_widget_set`, so only they carry it.
+const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_widget_set\`, never widget code. Code only for a widget their project's app ships.
+`;
+
+export interface T3CodeOrchestrationOptions {
+  readonly themeRouting?: boolean;
+  readonly widgetRouting?: boolean;
+}
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
-  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
+  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## VibeBoss orchestration
 
@@ -43,7 +53,7 @@ Ordinary coding tasks need no VibeBoss tools.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for VibeBoss's agents: \`t3_mcp_server_update\`, never settings.json.
-${themeRouting ? THEME_ROUTING : ""}${sidebarRowRouting(themeRouting)}- VibeBoss tools may load late. Try the name once before you call it absent.`,
+${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}${sidebarRowRouting(themeRouting)}- VibeBoss tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
@@ -51,10 +61,12 @@ ${themeRouting ? THEME_ROUTING : ""}${sidebarRowRouting(themeRouting)}- VibeBoss
 - Use the Demo panel for demos, prototypes and design options. Parents call \`demo_open(newRound:true)\` to clear the three displays only for a new design request. Omit newRound for revisions and additions. Local \`delegate_task(role:"design")\` assigns a draft even when full. Write the draft page, report real steps with \`demo_progress\`, and \`demo_submit\` each version. Edit drafts only. Copy an older version into a draft before revising.`,
 ];
 
-export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
+export const t3CodeOrchestrationInstructions = (options: T3CodeOrchestrationOptions = {}) => `
 
-${t3CodeOrchestrationSections().join("\n\n")}
+${t3CodeOrchestrationSections(true, options).join("\n\n")}
 `;
+
+export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = t3CodeOrchestrationInstructions();
 
 export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 

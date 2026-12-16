@@ -35,6 +35,31 @@
   "4b99117c06a10209": ["Version ", ["version"], ". Loggar: ", ["logDir"]],
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
+  "7dee2ea817ffd57e": [
+    "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `",
+    ["flag"],
+    "` till varje kommando. Öppna sedan VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "2fe1c02ff94d0443": [
+    "VibeBoss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Stoppa den med `",
+    ["command"],
+    "` och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "2cc4384c026f0668": [
+    "VibeBoss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Stoppa den med `",
+    ["command"],
+    "` och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
   "8d0e24a49eef1cd1": "Kontrollera utvecklingsservern och försök igen.",
   "84da4a267b180590": "Bygg webbappen till den här mappen. Fönstret laddas om när index.html dyker upp.",
   "248cca9d2ff58753": "Eget gränssnitt är inte tillgängligt",
@@ -195,26 +220,6 @@
   "8601dc6e87145473": "Faller tillbaka på Windows-backend så att VibeBoss kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
   "9d70e2de0af0a11c": [
     "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens VibeBoss-hemkatalog till varje kommando. Öppna sedan VibeBoss igen. Du kan också ange en separat ",
-    ["homeVariable"],
-    " och parkoppla med servern som körs."
-  ],
-  "2748463175d2efd8": [
-    "VibeBosss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här VibeBoss-hemkatalogen, och öppna VibeBoss igen. Du kan också ange en separat ",
-    ["homeVariable"],
-    " och parkoppla med servern som körs."
-  ],
-  "380da3428816d4f7": [
-    "VibeBosss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stoppa den med `t3 service uninstall`, med `--base-dir` satt till den här VibeBoss-hemkatalogen, och öppna VibeBoss igen. Du kan också ange en separat ",
     ["homeVariable"],
     " och parkoppla med servern som körs."
   ],
