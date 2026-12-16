@@ -863,7 +863,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           protocol: "https",
           headers: { host: "phone.example.org", origin: url },
         };
-        const name = sessions.cookieNameFor(base as never);
+        const name = SessionStore.browserCookieName(sessions, base as never);
         expect(name.startsWith("__Host-")).toBe(true);
         const req = { ...base, cookies: { [name]: browser.sessionToken } } as never;
         const state = yield* auth.getSessionState(req);

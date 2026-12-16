@@ -25,6 +25,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import { makeLease } from "./FreeTunnelLease.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
 const SavedTunnel = Schema.fromJsonString(
@@ -33,6 +34,7 @@ const SavedTunnel = Schema.fromJsonString(
     domain: Schema.String,
     localUrl: Schema.String,
     encryptedToken: Schema.String,
+    preferFree: Schema.optionalKey(Schema.Boolean),
   }),
 );
 type SavedTunnel = typeof SavedTunnel.Type;
@@ -43,7 +45,7 @@ type Phase = VibeBossMobileAccessState["phase"];
 export class MobileAccess extends Context.Service<
   MobileAccess,
   {
-    readonly backendChanged: (url: URL | null) => Effect.Effect<void>;
+    readonly backendChanged: (url: URL | null, secret?: string) => Effect.Effect<void>;
     readonly execute: (
       command: VibeBossMobileAccessCommand,
     ) => Effect.Effect<VibeBossMobileAccessState>;
@@ -85,7 +87,7 @@ export const probeMobileEndpoint = Effect.fn("MobileAccess.probe")(
 );
 
 const make = Effect.gen(function* () {
-  const { stateDir, baseDir } = yield* DesktopEnvironment.DesktopEnvironment;
+  const { stateDir, baseDir, isPackaged } = yield* DesktopEnvironment.DesktopEnvironment;
   const policy = yield* DesktopManagedPolicy.DesktopManagedPolicy;
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
   const path = yield* Path.Path;
@@ -104,15 +106,6 @@ const make = Effect.gen(function* () {
   let localUrl = "";
   let saved: SavedTunnel | undefined;
 
-  const snapshot = Effect.gen(function* () {
-    return {
-      enabled: saved?.enabled ?? false,
-      domain: saved?.domain ?? "",
-      localUrl,
-      phase: yield* Ref.get(phase),
-    } satisfies VibeBossMobileAccessState;
-  });
-
   const encryptionAvailable = Effect.gen(function* () {
     return (
       (yield* safe.isEncryptionAvailable) &&
@@ -120,7 +113,7 @@ const make = Effect.gen(function* () {
     );
   });
   const run = Effect.fnUntraced(
-    function* (config: SavedTunnel) {
+    function* (config: SavedTunnel, managed = false) {
       if (!(yield* encryptionAvailable)) {
         return yield* set("storage-error");
       }
@@ -154,6 +147,21 @@ const make = Effect.gen(function* () {
       const probe = Effect.gen(function* () {
         yield* set("starting");
         while (true) {
+          if (managed) {
+            const info = yield* runtime.inspectConnector;
+            if (
+              (info?.hostname && info.hostname !== config.domain) ||
+              (info?.origin && info.origin !== config.localUrl)
+            ) {
+              yield* set("wrong-server");
+              return true;
+            }
+            if (!info?.readyConnections || !info.hostname || !info.origin) {
+              yield* set("starting");
+              yield* Effect.sleep("2 seconds");
+              continue;
+            }
+          }
           const result = yield* probeMobileEndpoint(config.localUrl, config.domain).pipe(
             Effect.provideService(HttpClient.HttpClient, client),
           );
@@ -176,6 +184,27 @@ const make = Effect.gen(function* () {
     Effect.catch(() => set("storage-error")),
   );
 
+  const free = yield* makeLease({ stateDir, packaged: isPackaged, run, set });
+  const snapshot = Effect.gen(function* () {
+    const lease = free.snapshot();
+    const enabled = lease.enabled || !!saved?.enabled;
+    const phaseValue = yield* Ref.get(phase);
+    const useFree = lease.enabled || !saved || saved.preferFree;
+    return {
+      enabled,
+      route: useFree ? ("free" as const) : ("custom" as const),
+      enrolled: lease.enrolled,
+      customDomain: saved?.domain ?? "",
+      domain: useFree ? lease.domain : (saved?.domain ?? ""),
+      localUrl,
+      phase:
+        !enabled && lease.pendingRelease
+          ? ("pending-release" as const)
+          : phaseValue === "pending-release" && !lease.pendingRelease
+            ? ("off" as const)
+            : phaseValue,
+    } satisfies VibeBossMobileAccessState;
+  });
   const allowed = policy.read.pipe(
     Effect.map((found) => found?.document.limits?.clients?.includes("remote") ?? true),
     Effect.orElseSucceed(() => false),
@@ -190,9 +219,10 @@ const make = Effect.gen(function* () {
   });
 
   const backendChanged = Effect.fn("MobileAccess.backendChanged")(
-    function* (url: URL | null) {
+    function* (url: URL | null, secret?: string) {
       yield* FiberHandle.clear(handle);
       localUrl = url?.origin ?? "";
+      yield* free.load(localUrl, secret);
       if (!url) return yield* set("off");
       saved = yield* fs.readFileString(filePath).pipe(
         Effect.flatMap(decodeTunnel),
@@ -201,6 +231,11 @@ const make = Effect.gen(function* () {
           () => Effect.undefined,
         ),
       );
+      if (free.snapshot().enabled) {
+        if (!(yield* allowed)) return yield* set("blocked");
+        if (!(yield* encryptionAvailable)) return yield* set("storage-error");
+        return yield* free.start();
+      }
       yield* start;
     },
     Effect.catch(() => set("storage-error")),
@@ -220,7 +255,13 @@ const make = Effect.gen(function* () {
   const change = Effect.fnUntraced(function* (command: VibeBossMobileAccessCommand) {
     if (command.action === "status") return;
     if (command.action === "forget" || command.action === "disable") {
+      if (command.action === "forget" && free.snapshot().enabled) {
+        yield* fs.remove(filePath, { force: true });
+        saved = undefined;
+        return;
+      }
       yield* FiberHandle.clear(handle);
+      if (free.snapshot().enabled) yield* free.stop;
       yield* set("storage-error");
       if (command.action === "forget") {
         yield* fs.remove(filePath, { force: true });
@@ -231,6 +272,19 @@ const make = Effect.gen(function* () {
       return yield* set("off");
     }
     if (!(yield* allowed)) return yield* set("blocked");
+    if (command.action === "free") {
+      if (!localUrl || !(yield* encryptionAvailable)) return "storage-error" as const;
+      const lease = free.snapshot();
+      if (lease.enabled) return;
+      if (!free.available()) return "unconfigured" as const;
+      if (lease.pendingRelease) return "pending-release" as const;
+      if (!lease.enrolled && !/^[\w-]{24,128}$/.test(command.invite?.trim() ?? ""))
+        return "invite-required" as const;
+      yield* FiberHandle.clear(handle);
+      if (saved) yield* persist({ ...saved, enabled: false, preferFree: true });
+      yield* free.start(command.invite?.trim());
+      return;
+    }
     const domain = publicDomain(command.domain);
     const token = command.token?.trim();
     if (!domain || !localUrl || (!token && !saved) || (token && /\s/.test(token)))
@@ -240,6 +294,7 @@ const make = Effect.gen(function* () {
       ? Base64.encode(yield* safe.encryptString(token))
       : saved?.encryptedToken;
     if (!encryptedToken) return "invalid" as const;
+    if (free.snapshot().enabled) yield* free.stop;
     yield* persist({ enabled: true, domain, localUrl, encryptedToken });
     yield* FiberHandle.clear(handle);
     yield* start;

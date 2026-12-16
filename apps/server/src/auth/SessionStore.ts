@@ -405,10 +405,7 @@ export class SessionStore extends Context.Service<
   SessionStore,
   {
     readonly cookieName: string;
-    readonly cookieNameFor: (request: HttpServerRequest.HttpServerRequest) => string;
-    readonly legacyCookieNameFor: (
-      request: HttpServerRequest.HttpServerRequest,
-    ) => string | undefined;
+    readonly publicCookieName?: string;
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
       readonly ttl?: Duration.Duration;
@@ -587,22 +584,6 @@ const make = Effect.gen(function* () {
   const cookieName = resolveSessionCookieName(cookieInput);
   const legacyCookieName = resolveLegacySessionCookieName(cookieInput);
   const secureName = resolveSessionCookieName({ ...cookieInput, publicHttps: true });
-  const cookieNameFor = (request: HttpServerRequest.HttpServerRequest) => {
-    if (
-      serverConfig.mode !== "desktop" ||
-      (request.headers["x-forwarded-proto"] !== "https" && request.protocol !== "https")
-    )
-      return cookieName;
-    const url = Option.getOrUndefined(requestUrl(request));
-    return url?.protocol === "https:" &&
-      !url.port &&
-      url.hostname.includes(".") &&
-      !isLocalLoopbackHost(url.hostname)
-      ? secureName
-      : cookieName;
-  };
-  const legacyCookieNameFor = (request: HttpServerRequest.HttpServerRequest) =>
-    cookieNameFor(request) !== cookieName ? cookieName : legacyCookieName;
   const devAuth = resolveReusableDevAuth(serverConfig);
   if (devAuth) {
     yield* authSessions
@@ -1361,8 +1342,7 @@ const make = Effect.gen(function* () {
 
   return SessionStore.of({
     cookieName,
-    cookieNameFor,
-    legacyCookieNameFor,
+    ...(secureName !== cookieName ? { publicCookieName: secureName } : {}),
     legacyCookieName,
     issue,
     renew,
@@ -1385,3 +1365,30 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+
+export function browserCookieName(
+  sessions: SessionStore["Service"],
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  if (
+    !sessions.publicCookieName ||
+    (request.headers["x-forwarded-proto"] !== "https" && request.protocol !== "https")
+  )
+    return sessions.cookieName;
+  const url = Option.getOrUndefined(requestUrl(request));
+  return url?.protocol === "https:" &&
+    !url.port &&
+    url.hostname.includes(".") &&
+    !isLocalLoopbackHost(url.hostname)
+    ? sessions.publicCookieName
+    : sessions.cookieName;
+}
+
+export function previousCookieName(
+  sessions: SessionStore["Service"],
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  return browserCookieName(sessions, request) !== sessions.cookieName
+    ? sessions.cookieName
+    : sessions.legacyCookieName;
+}

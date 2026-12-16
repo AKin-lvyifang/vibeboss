@@ -267,9 +267,9 @@ export const layer = Layer.effect(
               ),
           }),
       // Absorb window errors so readiness can reset restartAttempt.
-      onReady: (httpBaseUrl, pid) =>
+      onReady: (httpBaseUrl, pid, bootstrapSecret) =>
         FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid)).pipe(
-          Effect.andThen(mobileAccess.backendChanged(httpBaseUrl)),
+          Effect.andThen(mobileAccess.backendChanged(httpBaseUrl, bootstrapSecret)),
           Effect.andThen(reloadStaleMain),
           Effect.andThen(desktopWindow.handleBackendReady(httpBaseUrl)),
           // Only once the main window exists, so the recovery window never closes into nothing.

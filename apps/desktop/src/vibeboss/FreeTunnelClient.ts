@@ -1,0 +1,90 @@
+import { tunnelPaths, type TunnelAction } from "@t3tools/contracts";
+import { localTunnelMac, tunnelProofPath } from "@t3tools/shared/VibeBossTunnelProof";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Mac from "effect/crypto/Mac";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const Signed = Schema.Struct({ body: Schema.String, proof: Schema.String });
+const Ready = Schema.Struct({
+  status: Schema.Literal("ready"),
+  hostname: Schema.String,
+  connectorToken: Schema.NonEmptyString,
+  generation: Schema.Int,
+});
+const Receipt = Schema.Struct({
+  status: Schema.Literals(["registered", "released", "renewed"]),
+  generation: Schema.Int,
+});
+const Failure = Schema.Struct({ error: Schema.String });
+
+export const makeClient = Effect.fnUntraced(function* () {
+  const client = yield* HttpClient.HttpClient;
+  const mac = yield* Mac.Mac;
+  const random = yield* SecureRandom.SecureRandom;
+  const post = (url: string, body: string, header: string, value: string) =>
+    client.execute(
+      HttpClientRequest.post(url).pipe(
+        HttpClientRequest.bodyText(body, "application/json"),
+        HttpClientRequest.setHeader(header, value),
+      ),
+    );
+  return Effect.fnUntraced(
+    function* (
+      local: string,
+      secret: string,
+      aud: string,
+      action: TunnelAction,
+      generation: number,
+      invite?: string,
+    ) {
+      const data = yield* encode({
+        aud,
+        action,
+        generation,
+        invite,
+        jti: yield* random.uuidV4(),
+        iat: Math.floor((yield* Clock.currentTimeMillis) / 1000),
+      });
+      const signature = yield* localTunnelMac(secret, data).pipe(
+        Effect.provideService(Mac.Mac, mac),
+      );
+      const signed = yield* post(local + tunnelProofPath, data, "x-vibeboss-local", signature).pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(Signed)),
+      );
+      const response = yield* post(
+        aud + tunnelPaths[action],
+        signed.body,
+        "x-vibeboss-proof",
+        signed.proof,
+      );
+      if (response.status !== 200) {
+        const { error } = yield* HttpClientResponse.schemaBodyJson(Failure)(response);
+        return {
+          status: "failed" as const,
+          error: action === "register" && error === "invalid-request" ? "invite-required" : error,
+          delay: Math.max(2, Number(response.headers["retry-after"]) || 5),
+        };
+      }
+      if (action === "claim") {
+        const value = yield* HttpClientResponse.schemaBodyJson(Ready)(response);
+        const suffix = aud.startsWith("http://127.0.0.1:") ? ".tunnel.test" : ".vibeboss.io";
+        if (
+          !/^vb-[a-f0-9]{32}$/.test(value.hostname.slice(0, -suffix.length)) ||
+          !value.hostname.endsWith(suffix)
+        )
+          return { status: "failed" as const, error: "invalid", delay: 5 };
+        return value;
+      }
+      return yield* HttpClientResponse.schemaBodyJson(Receipt)(response);
+    },
+    Effect.scoped,
+    Effect.timeout("30 seconds"),
+    Effect.withTracerEnabled(false),
+    Effect.orElseSucceed(() => ({ status: "failed" as const, error: "offline", delay: 5 })),
+  );
+});

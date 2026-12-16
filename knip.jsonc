@@ -153,6 +153,9 @@
       // React Native codegen discovers component specifications by filename.
       "entry": ["src/*NativeComponent.ts!"],
     },
+    "infra/vibeboss-tunnels": {
+      "entry": ["src/worker.ts!", "test/worker.node.mjs"],
+    },
     "infra/task-cache": {
       "ignore": ["vendor/**"],
       // The bootstrap and Vite+ hook are loaded by shell/package configuration.

@@ -120,7 +120,7 @@ export function provider() {
   };
   return state;
 }
-export async function fixture() {
+export async function fixture(issuer = audience) {
   const api = provider();
   const mf = new Miniflare({
     modules: true,
@@ -131,7 +131,7 @@ export async function fixture() {
       ACCOUNT: "local",
       ZONE: "local",
       DOMAIN: "tunnel.test",
-      AUDIENCE: audience,
+      AUDIENCE: issuer,
       DNS_LIMIT: "200",
       TUNNEL_LIMIT: "1000",
       TUNNEL_API_TOKEN: NodeCrypto.randomUUID(),

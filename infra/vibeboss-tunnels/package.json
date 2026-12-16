@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
     "invite": "node scripts/invite.ts",
-    "test:local": "node --test test/worker.test.mjs"
+    "test:local": "node --test test/worker.node.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260601.1",

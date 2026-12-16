@@ -276,6 +276,10 @@
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"
     },
+    "./VibeBossTunnelProof": {
+      "types": "./src/vibeboss/TunnelProof.ts",
+      "import": "./src/vibeboss/TunnelProof.ts"
+    },
     "./desktopBootstrapToken": {
       "types": "./src/desktopBootstrapToken.ts",
       "import": "./src/desktopBootstrapToken.ts"
