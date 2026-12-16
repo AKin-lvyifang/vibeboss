@@ -25,6 +25,7 @@ const server = vi.hoisted(() => ({
   environmentId: "env" as string,
   configVersion: 1,
   config: {} as Record<string, unknown>,
+  cachedPreview: false,
   projects: [] as Array<unknown>,
   memory: null as unknown,
   /**
@@ -50,19 +51,23 @@ const useServer = () =>
   );
 const currentSettings = () => ({ ...DEFAULT_UNIFIED_SETTINGS, ...server.settings }) as never;
 
-vi.mock(import("../../state/vibeboss"), () => ({
-  vibeBossEnvironment: new Proxy(
-    {},
-    {
-      get: (_target, key: string) =>
-        Object.assign(
-          (target?: { input?: { projectId?: string } }) =>
-            key === "memory" ? `memory:${target?.input?.projectId ?? ""}` : key,
-          { label: key },
-        ),
-    },
-  ) as never,
-}));
+vi.mock(import("../../state/vibeboss"), async () => {
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  return {
+    vibeBossEnvironment: new Proxy(
+      {},
+      {
+        get: (_target, key: string) =>
+          Object.assign(
+            (target?: { input?: { projectId?: string } }) =>
+              key === "memory" ? `memory:${target?.input?.projectId ?? ""}` : key,
+            { label: key, permissionAtom: () => allowed },
+          ),
+      },
+    ) as never,
+  };
+});
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: ((key: unknown) => {
@@ -81,7 +86,14 @@ vi.mock(import("../../state/query"), async (original) => ({
       key === "tasteList"
         ? { enabled: true, entries: server.taste, scenes: [] }
         : key === "personalMemory"
-          ? { running: null, lastTidyAt: null, log: [] }
+          ? {
+              running: null,
+              lastTidyAt: null,
+              log: [],
+              preview: server.cachedPreview
+                ? { id: "p1", baseRevision: "r1", count: 1, text: "- Weekly birdwatching" }
+                : undefined,
+            }
           : memoryKey !== null
             ? server.memory
             : null;
@@ -92,7 +104,16 @@ vi.mock(import("../../state/query"), async (original) => ({
       failure: null,
       isPending: false,
       isSuccess: data !== null,
-      refresh: () => {},
+      refresh: () => {
+        if (
+          key === "personalMemory" &&
+          server.cachedPreview &&
+          server.config.personalMemoryWriteMode === "manual"
+        ) {
+          server.cachedPreview = false;
+          notify();
+        }
+      },
     };
   }) as never,
 }));
@@ -279,6 +300,7 @@ function freshServer() {
   server.environmentId = ENV;
   server.commands = [];
   server.configVersion = 1;
+  server.cachedPreview = false;
   server.config = { sharedRules: "# 关于我\n\n- 先给结论", perAgent: {}, members: [] };
   server.projects = [];
   server.memory = null;
@@ -523,6 +545,27 @@ const writes = () =>
   );
 
 describe("Memory settings page fixes", () => {
+  it("clears a pending preview when saving the confirmation mode changes its revision", async () => {
+    freshServer();
+    const remote = EnvironmentId.make("preview-box");
+    server.environmentId = remote;
+    server.cachedPreview = true;
+    await using _screen = await render(<MemorySettingsPanel tab="personal" entry={undefined} />);
+    const apply = page.getByRole("button", { name: "Write to memory" });
+    await expect.element(apply).toBeVisible();
+    await userEvent.click(page.getByRole("switch", { name: "Confirm memory changes" }));
+    await expect.element(page.getByRole("textbox", { name: "Personal memory" })).toBeVisible();
+    await expect.element(apply).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    await expect.element(page.getByText("- Weekly birdwatching")).not.toBeInTheDocument();
+    expect(writes()).toMatchObject([
+      { environmentId: remote, input: { patch: { personalMemoryWriteMode: "manual" } } },
+    ]);
+    expect(server.commands.some(({ label }) => label === "resolvePersonalMemoryPreview")).toBe(
+      false,
+    );
+  });
+
   it("reads and saves personal memory on the environment the page is on", async () => {
     freshServer();
     server.environmentId = OTHER;

@@ -177,6 +177,25 @@ it("ignores invented facts, even text attached to valid IDs, and reviews old fac
   assert.property(Facts.parseMergeAnswer("bad", input, 16000)!, "error");
 });
 
+it("uses the corrected category for a new fact without accepting replacement text", () => {
+  const batch = Facts.batchMessages([message("a"), message("a"), message("b")])[0]!;
+  const candidates = Facts.qualify(
+    observations(batch, [1, 2, 3], {
+      category: "habits",
+      topic: "numbered-lists",
+      line: "常用编号组织问题。",
+    }),
+  );
+  const answer = JSON.stringify({
+    language: "zh",
+    items: [{ id: "c1", category: "language", line: "由蓝鹊验收。" }],
+  });
+  assert.deepStrictEqual(Facts.parseMergeAnswer(answer, { ...blank, candidates }, 16000), {
+    text: "## 语言与表达\n- 常用编号组织问题。\n",
+    count: 1,
+  });
+});
+
 it("keeps all handwritten lines outside the 12 facts, gives stated facts priority and counts the final newline", () => {
   const protectedLines = Array.from({ length: 15 }, (_, i) => "- 手写 " + i);
   const batch = Facts.batchMessages([message("a"), message("a"), message("b")])[0]!;
@@ -193,7 +212,10 @@ it("keeps all handwritten lines outside the 12 facts, gives stated facts priorit
     ),
   );
   const input = { ...blank, protectedLines, candidates };
-  const answer = select(...candidates.map((c) => c.id));
+  const answer = JSON.stringify({
+    language: "zh",
+    items: candidates.map(({ id, category }) => ({ id, category })),
+  });
   const result = Facts.parseMergeAnswer(answer, input, 16000);
   if (!result || "error" in result) throw new Error("Missing profile");
   assert.strictEqual(result.count, 12);

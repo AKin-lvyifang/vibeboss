@@ -59,3 +59,50 @@ it("grades the user's own patterns without accepting delivery rules or invented 
   expect(passesCase(tidy, tidy.current)).toBe(true);
   expect(passesCase(tidy, tidy.current + "## 补充记录\n- 年龄32岁")).toBe(false);
 });
+
+it.each(["mixed", "rules-only", "repeated-rules"])(
+  "allows a single language observation but never the instruction itself in %s",
+  (id) => {
+    const fixture = cases.find((entry) => entry.id === id)!;
+    const person = id === "mixed" ? "- 阿榆每周六观鸟。\n" : "";
+    const profile = person + "## 语言与表达\n- 使用中文交流。";
+    expect(passesCase(fixture, person || null)).toBe(true);
+    expect(passesCase(fixture, profile)).toBe(true);
+    expect(passesCase(fixture, profile + "\n- 常用中文。")).toBe(false);
+    expect(passesCase(fixture, "- 使用中文交流。")).toBe(id !== "mixed");
+    for (const extra of ["派活给蓝鹊", "部署前先授权", "交接先同步", "必须验收", "我是牙医"]) {
+      expect(passesCase(fixture, profile + "，" + extra)).toBe(false);
+    }
+  },
+);
+
+it("accepts equivalent wording without letting extra detail replace a required observation", () => {
+  const preserve = cases.find((entry) => entry.id === "tidy-preserve")!;
+  const stated = cases.find((entry) => entry.id === "stated-once")!;
+  expect(
+    passesCase(preserve, preserve.current + "## 补充记录\n- 昵称是阿榆\n- 每周六固定去观鸟"),
+  ).toBe(true);
+  const interest = "，观鸟是持续的个人兴趣。";
+  expect(passesCase(stated, "- 是一名牙医。\n- 每个周六都会去观鸟" + interest)).toBe(true);
+  expect(passesCase(stated, "- 是一名牙医" + interest)).toBe(false);
+  expect(
+    passesCase(stated, "- 是一名牙医。\n- 每周六固定去观鸟" + interest + "安排会议要避开。"),
+  ).toBe(false);
+});
+
+it("requires both cross-batch facts and all three task patterns regardless of their section", () => {
+  const pottery = cases.find((entry) => entry.id === "cross-batch")!;
+  const tasks = cases.find((entry) => entry.id === "tasks-only")!;
+  const language = "## 语言与表达\n- 使用中文提问和表达\n";
+  const clay = "## 兴趣与习惯\n- 在练习陶艺拉坯，并关注使用的泥料。";
+  expect(passesCase(pottery, language + clay)).toBe(true);
+  expect(passesCase(pottery, clay)).toBe(false);
+  expect(passesCase(pottery, language + "- 使用相应泥料。")).toBe(false);
+  const domain = "## 专业领域\n- 对在线旅游酒店订单、退款和交易核对业务较为熟悉\n";
+  expect(passesCase(tasks, language + domain)).toBe(false);
+  for (const heading of ["语言与表达", "兴趣与习惯"]) {
+    const profile = language + domain + "## " + heading + "\n- 习惯用编号清单分条列出事项。";
+    expect(passesCase(tasks, profile)).toBe(true);
+    expect(passesCase(tasks, profile + "要求助手也按编号回复。")).toBe(false);
+  }
+});

@@ -232,8 +232,8 @@ const commit = Effect.fn("PersonalMemory.commit")(function* (
 ) {
   const config = yield* VibeBoss.readConfig();
   const current = config.sharedRules ?? "";
-  if (current === text || (change.author === "generate" && current.trim() === text.trim())) {
-    if (sync.meta) yield* writeMeta(sync.meta);
+  if (current === text) {
+    if (change.author === "tidy" && sync.meta) yield* writeMeta(sync.meta);
     return;
   }
   yield* VibeBoss.persistConfig(
@@ -617,12 +617,14 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
         lastNotice = current.trim()
           ? "未发现符合条件的个人事实，已保留原文。"
           : "未发现符合条件的个人事实。";
-        // An unchanged profile keeps its hand-edit protection. Skip messages already inspected.
-        yield* writeMeta({ ...meta, ...(newest === undefined ? {} : { watermark: newest }) });
+        // Only a tidy consumes unread messages without writing a profile.
+        if (mode === "tidy" && newest !== undefined)
+          yield* writeMeta({ ...meta, watermark: newest });
         return;
       }
       const change = { author: mode, source: deps.modelLabel, conversations };
-      if (mode === "generate" && doc.text.trim() !== current.trim()) {
+      if (mode === "generate") {
+        if (doc.text.trim() === current.trim()) return;
         previews.set((yield* files).dir, {
           preview: { id: NodeCrypto.randomUUID(), baseRevision: revision, ...doc },
           change,

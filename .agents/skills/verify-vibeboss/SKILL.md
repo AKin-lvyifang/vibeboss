@@ -1,6 +1,6 @@
 ---
 name: verify-vibeboss
-description: VibeBoss 本地验收，适用于首次启动安装引导、ACP 内置工具、豆包账户、今天页和 Markdown 预览选中加入对话。在待验工作副本执行，使用临时数据。
+description: VibeBoss 本地验收，适用于首次启动安装引导、ACP 内置工具、豆包账户、今天页、Markdown 预览选中加入对话和个人记忆生成与整理。在待验工作副本执行，使用临时数据。
 ---
 
 ## 1. 启动

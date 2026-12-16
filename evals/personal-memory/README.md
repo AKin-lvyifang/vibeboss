@@ -1,6 +1,6 @@
 # Personal memory
 
-The eval sends synthetic conversations through the production extraction, evidence aggregation, selection and Markdown assembly code. It covers explicit facts, inference across batches, repeated instructions, creative roles, exclusions, and incremental tidy. Each inner array in a case is one conversation. Use a smaller `batchChars` for a cross-batch case. The grader checks every statement against that case's allowed facts and requires all of them. Tidy must preserve the original text verbatim.
+The eval sends synthetic conversations through the production extraction, evidence aggregation, selection and Markdown assembly code. It covers explicit facts, inference across batches, repeated instructions, creative roles, exclusions, and incremental tidy. Each inner array in a case is one conversation. Use a smaller `batchChars` for a cross-batch case. The grader checks every statement against that case's required and optional facts. Mixed and rule-only conversations can include one observation about the writer's language. Instructions about an agent's work always fail. Tidy must preserve the original text verbatim.
 
 Run the offline grader with `vp test run evals/personal-memory/run.test.ts` from the repository root.
 

@@ -8,6 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as Config from "../config.ts";
 import * as Personal from "./PersonalMemory.ts";
 import * as History from "./PersonalMemoryHistory.ts";
@@ -576,6 +577,36 @@ it.effect(
         });
         expect((yield* Rules.readConfig()).sharedRules).toBe(second.preview?.text);
         expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: "7" });
+
+        // A no-op build must leave unread messages for the next incremental tidy.
+        yield* TestClock.adjust("1 hour");
+        const empty = '{"items":[]}';
+        for (const [id, answers, trigger] of [
+          ["8", [empty, empty], "user"],
+          ["9", [source, choice], "daily"],
+        ] as const) {
+          const before = yield* fs.readFileString(metaPath);
+          const message = "Unread for tidy " + id;
+          yield* addMessage(id, message);
+          const built = (yield* run("generate", "user", [...answers])).state;
+          expect(built.lastError).toBeNull();
+          expect(built.preview).toBeUndefined();
+          expect(built.log).toEqual(saved.log);
+          expect(built.lastTidyAt).toBe(saved.lastTidyAt);
+          expect(yield* fs.readFileString(metaPath)).toBe(before);
+          const tidy = yield* run("tidy", trigger, [empty]);
+          expect(tidy.prompts[0]).toContain(message);
+          expect(tidy.prompts[0]).not.toContain("I am Sam");
+          expect(JSON.parse(yield* fs.readFileString(metaPath))).toMatchObject({ watermark: id });
+        }
+        yield* Rules.persistConfig({ ...(yield* Rules.readConfig()), memoryAutoTidy: false });
+        yield* addMessage("91", "I enjoy hiking.");
+        const beforeDiscard = yield* fs.readFileString(metaPath);
+        const pending = (yield* run("generate", "user", [items, add])).state;
+        const kept = yield* resolve(pending, "discard");
+        expect(kept.log).toEqual(saved.log);
+        expect(yield* fs.readFileString(metaPath)).toBe(beforeDiscard);
+        expect((yield* run("tidy", "user", [empty])).prompts[0]).toContain("I enjoy hiking.");
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
     ),
 );

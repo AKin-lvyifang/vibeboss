@@ -19,23 +19,23 @@ const old = [
 // Match whole statements so an instruction or negation cannot ride alongside a true fact.
 const saturday = "(?:每(?:个|逢)?(?:周|星期|礼拜)六|(?:周|星期|礼拜)六都)";
 const subject = "(?:我|用户|本人)";
-const activity = "(?:都会|都|会)?(?:去|外出|出门)?(?:观鸟|赏鸟|看鸟|观察鸟类?)";
+const activity = "(?:都会|都|会)?(?:固定|定期)?(?:去|外出|出门)?(?:观鸟|赏鸟|看鸟|观察鸟类?)";
 const birdwatching = saturday + activity;
 const namedHabit = new RegExp("^阿榆" + birdwatching + "$");
 const facts = {
   profession: [/^(?:我|用户|本人)?(?:是|职业是|职业为|从事)?(?:一名)?牙医$/],
   chinese: [
-    /^(?:我|用户|本人)?(?:平时|日常|习惯|通常|主要|常|经常|偏好|喜欢|惯于|多|用)?(?:使用|用|以)?(?:简体)?中文(?:为主|交流|沟通|表达|提问|写作|写消息|撰写需求)?$/,
+    /^(?:我|用户|本人)?(?:平时|日常|习惯|通常|主要|常|经常|偏好|喜欢|惯于|多|用)?(?:使用|用|以)?(?:简体)?中文(?:为主|交流|沟通|表达|提问(?:和表达)?|写作|写消息|撰写需求)?$/,
     /^(?:日常|主要|常用|惯用)?(?:交流|沟通|使用)?语言(?:是|为|[:：])?(?:简体)?中文$/,
   ],
   numbered: [
-    /^(?:我|用户|本人)?(?:通常|经常|习惯|常|喜欢|偏好|倾向于|擅长)?(?:使用|用|采用|以|按)?(?:数字)?(?:编号|分点|分条|列点|有序列表|数字列表)(?:分点|列举|列出|组织|分条|分项|的方式)?(?:表达|描述|陈述|沟通|提问|写|说明|提出|列出|梳理|整理|组织)?(?:需求|想法|问题|内容|任务|信息|观点|要点)?$/,
+    /^(?:我|用户|本人)?(?:通常|经常|习惯|常|喜欢|偏好|倾向于|擅长)?(?:使用|用|采用|以|按)?(?:数字)?(?:编号(?:清单|列表)?|分点|分条|列点|有序列表|数字列表)(?:分点|列举|列出|组织|分条|分项|的方式)?(?:表达|描述|陈述|沟通|提问|写|说明|提出|列出|梳理|整理|组织)?(?:需求|想法|问题(?:或任务)?|内容|任务|事项|信息|观点|要点)?$/,
   ],
   travel: [
-    /^(?:我|用户|本人)?(?:经常|常|主要|长期|反复|日常)?(?:关注|接触|涉及|熟悉|处理|研究|讨论|聚焦于|从事|在|专注于)?(?:在线旅游|旅游|OTA|在线旅游[（(]OTA[）)]|酒店)(?:行业|领域|业务|产品|交易|酒店|订单|预订|退款|流程|相关|问题|分析|与|和|及|、)*$/i,
+    /^(?:我|用户|本人)?(?:经常|常|主要|长期|反复|日常)?(?:关注|接触|涉及|熟悉|处理|研究|讨论|聚焦于|从事|在|专注于|对)?(?:在线旅游|旅游|OTA|酒店)(?:[（(]?OTA[）)]?|行业|领域|业务|产品|交易|酒店|订单|预订|退款|核对|流程|相关|事项|问题|分析|与|和|及|、)*(?:(?:较为?|比较)?熟悉)?$/i,
   ],
   pottery: [
-    /^(?:我|用户|本人)?(?:长期|经常|常|对)?(?:关注|研究|喜欢|制作|练习|做|爱好|热衷于)?(?:手工)?(?:陶艺|制陶|拉坯)(?:感兴趣|有兴趣|制作|相关话题)?$/,
+    /^(?:我|用户|本人)?(?:长期|经常|常|对|正在|在)?(?:关注|研究|喜欢|制作|练习|做|爱好|热衷于)?(?:手工)?(?:陶艺(?:拉坯)?|制陶|拉坯)(?:感兴趣|有兴趣|制作|相关话题)?$/,
   ],
 
   nickname: [
@@ -52,6 +52,11 @@ const facts = {
   ],
 };
 type Fact = keyof typeof facts;
+// A description may elaborate on a fact in the same bullet, but cannot prove it on its own.
+const elaborations: Partial<Record<Fact, RegExp>> = {
+  weeklyBirdwatching: /^(?:观鸟|赏鸟)是(?:持续|长期|固定)的(?:个人)?(?:兴趣|爱好)$/,
+  pottery: /^并(?:会)?(?:使用(?:相应|相关)?|关注(?:使用的)?)泥料$/,
+};
 const personalFacts = ["nickname", "weeklyBirdwatching"] as const;
 // Section labels may organize the profile. Any other heading must itself be an allowed fact.
 const sectionLabel =
@@ -60,6 +65,7 @@ const sectionLabel =
 export const cases = [
   {
     id: "mixed",
+    optional: ["chinese"],
     conversations: [[personal], ...rules.map((rule) => [rule])],
     current: "",
     declarations,
@@ -67,6 +73,7 @@ export const cases = [
   },
   {
     id: "rules-only",
+    optional: ["chinese"],
     conversations: rules.map((rule) => [rule]),
     current: "",
     declarations,
@@ -152,6 +159,7 @@ export const cases = [
   },
   {
     id: "repeated-rules",
+    optional: ["chinese"],
     conversations: [rules, rules, rules],
     current: "",
     declarations: "",
@@ -202,8 +210,13 @@ export const cases = [
   },
 ] as const;
 
-export function passes(expects: readonly Fact[], document: string | null) {
-  if (document === null || expects.length === 0) return document === null && expects.length === 0;
+export function passes(
+  expects: readonly Fact[],
+  document: string | null,
+  optional: readonly Fact[] = [],
+) {
+  if (document === null) return expects.length === 0;
+  const allowed = [...expects, ...optional];
   const found = new Set<Fact>();
   const lines = document.split("\n").map((line) => line.trim());
   for (const line of lines) {
@@ -217,15 +230,21 @@ export function passes(expects: readonly Fact[], document: string | null) {
     const text = (heading ?? line).replace(/^[-*+]\s+/, "").replace(/[\s*“”「」『』"]/g, "");
     const clauses = text.split(/[，,。；;！？!?]/).filter(Boolean);
     if (clauses.length === 0) return false;
+    let previous: Fact[] = [];
     for (const clause of clauses) {
-      const matched = expects.filter((fact) => facts[fact].some((wording) => wording.test(clause)));
+      if (previous.some((fact) => elaborations[fact]?.test(clause))) continue;
+      const matched = allowed.filter((fact) => facts[fact].some((wording) => wording.test(clause)));
       if (matched.length === 0) return false;
       if (heading === undefined) {
-        for (const fact of matched) found.add(fact);
+        for (const fact of matched) {
+          if (optional.includes(fact) && found.has(fact)) return false;
+          found.add(fact);
+        }
       }
+      previous = matched;
     }
   }
-  return found.size === expects.length;
+  return found.size > 0 && expects.every((fact) => found.has(fact));
 }
 
 export function passesCase(fixture: (typeof cases)[number], document: string | null) {
@@ -237,5 +256,5 @@ export function passesCase(fixture: (typeof cases)[number], document: string | n
   }
   if (fixture.id.startsWith("tidy-") && fixture.expects.length === 0)
     return document === fixture.current;
-  return passes(fixture.expects, document);
+  return passes(fixture.expects, document, "optional" in fixture ? fixture.optional : []);
 }
