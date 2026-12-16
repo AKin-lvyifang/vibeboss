@@ -1,0 +1,39 @@
+apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 77,1283-1435,1991-1992,1996,2001,2027-2040,2048-2060,2062-2071,3176-3183,3186,3193-3199,3216-3220,3233-3239,3248-3368,3451-3470,3473-3476,3478,3480-3521,3525-3528,3540-3607,3612-3613,3619,3629-3639,3641-3689,3692-3698,3700-3719
+apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapter.testkit.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 92-102
+apps/web/src/i18n/translations/pl.json
+  s_aa6347a154ba04::t_89a44d5c75fb23 24525
+apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 2812,2814-2815,2820,2827,2940-2948,3262-3263,3332-3336,3369-3371,3898-3933,4776,5957,5999,6019-6022,6222,6274-6278,6600-6617,6772-6782,7412-7438,7449-7455,7493-7514,8635-8640,8644-8646,8696-8699,8708-8713,8745-8755,8759,8763-8768,8972-8973,9029-9033,9052-9053,9058-9060,9108,9112-9113,9116,9119,9128-9129,9184-9187,9228,9235-9239,9278-9282,9852-9857,10258-10259,10271-10285,10295-10304,10338,10340-10341,10344-10346,10370,10391,10419-10420,10422,10688-10689,10691-10755,10779-10781,10825-10856,11293,11296,11324-11327,11343-11348
+apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapter.test.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 58-61,374,851,858-870,1113,1121-1123,1132
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 269,1169,1648-1659,1779,1781-1791,1793,1795-1797,1828,2634-2660,2727,2781,2794,3010,3186-3188,3342,4784,8502-8519,9183,9220,9816-9819,12425-12428,15449-15451,15931-15934,16641-16649,17139-17141
+packages/provider-core/src/server/orchestrationInstructions.ts
+  s_18ca73121e5868::t_43480ce8cc424b 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "f10110b75ce1432df9fdd362d770ffdf63a21ed9",
+  "prompts": {},
+  "sessions": {
+    "s_18ca73121e5868": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2784d-3798-7300-99a3-830f9d418385",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    },
+    "s_aa6347a154ba04": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27341-9aa9-7a70-a12e-45d40fb902d4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
