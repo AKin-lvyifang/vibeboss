@@ -26,6 +26,7 @@ import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/s
 import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { Button } from "../ui/button";
+import { VibeBossAppConnecting } from "../vibeboss/VibeBossHomeConnecting";
 import { openSetupGuide } from "../vibeboss/VibeBossSetupGuideStore";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
@@ -147,7 +148,7 @@ export function FirstRunGate({
     decision: settled ? "app" : "pending",
     stalled: false,
   }));
-  const { decision, stalled } = gateState;
+  const { decision } = gateState;
   const settingsReadFailed = hydrationStatus === "failed" || hydrationStatus === "retrying";
   // The server's sole cwd-bootstrap project/thread still counts as fresh so npx t3 users see onboarding.
   const serverCwd = serverConfig?.cwd ?? null;
@@ -226,7 +227,8 @@ export function FirstRunGate({
     return children;
   }
   if (decision !== "app") {
-    return stalled ? <FirstRunRecovery reason="connection" /> : null;
+    // VibeBoss: waiting for this computer's server shows the home connecting/failed states, not a blank page.
+    return <VibeBossAppConnecting />;
   }
   return children;
 }
