@@ -57,7 +57,8 @@ export function packets(data: Dataset, dir: string) {
   };
 }
 
-function validate(data: Dataset, sheet: Sheet) {
+type Packet = { cases: { id: string }[]; memories: Dataset["memories"]; fingerprint: string };
+function validate(data: Packet, sheet: Sheet) {
   if (Object.keys(sheet).length !== data.cases.length) throw Error("Unexpected number of answers.");
   for (const { id } of data.cases) {
     const answer = sheet[id];
@@ -116,7 +117,7 @@ function compare(data: Dataset, { a, b }: Freeze) {
   };
 }
 
-function checkPacket(data: Dataset, fingerprint: string) {
+function checkPacket(data: Packet, fingerprint: string) {
   if (fingerprint !== data.fingerprint)
     throw Error("Inputs or memory versions changed since packet creation.");
 }
@@ -139,9 +140,16 @@ export function freeze(data: Dataset, dir: string) {
   return { disputedTurns: Object.keys(conflicts).length, agreement };
 }
 
-export function adjudicated(data: Dataset, dir: string) {
+export function frozenReviews(data: Packet, dir: string) {
   const frozen = read<Freeze>(dir, "frozen.json");
   checkPacket(data, frozen.fingerprint);
+  validate(data, frozen.a);
+  validate(data, frozen.b);
+  return frozen;
+}
+
+export function adjudicated(data: Dataset, dir: string) {
+  const frozen = frozenReviews(data, dir);
   const { conflicts, agreement } = compare(data, frozen);
   const decisions = read<Record<string, Decision>>(dir, "arbitration.json");
   const answers = validate(data, {

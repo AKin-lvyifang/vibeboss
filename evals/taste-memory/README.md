@@ -80,11 +80,29 @@ The following fixed instruction produces each prepared question independently. K
 pnpm taste-memory replay --out pilot --arms V4 --conditions conditions-v2.json
 pnpm taste-memory replay --out pilot --arms V0+,V4 --dual --conditions conditions-v2.json
 # After collecting both arms in a single scores.json and freezing labels
-pnpm taste-memory score --out pilot --scene-gate off --union V0+,V4 --item-thresholds V0+=0.65,V4=0.6
-pnpm taste-memory score --out pilot --scene-gate off --union V0+,V4 --item-threshold 0.6 --signals
+pnpm taste-memory score --out pilot --union V0+,V4 --item-thresholds V0+=0.4,V4=0.6
+# Add signal-rules.json as described below before enabling design signals
+pnpm taste-memory score --out pilot --union V0+,V4 --signals
 ```
 
-Scoring uses only recorded responses. `--item-threshold` sets a common cutoff. Values in `--item-thresholds` override it per arm. `--scene-gate off` disables the category check for V0, V0+, V3a and V3b. The default is `on`. The two legacy arms still select up to eight items individually. V1 and V2 require category scores. V4 has no category accuracy denominator. A union adds a separate result, taking an item once if any member arm reaches its own item cutoff in either order, before category checks or selection limits. Use arms that score every candidate individually. The union counts all their calls. Threshold and signal combinations get distinct report filenames.
+Scoring uses only recorded responses. `--item-threshold` sets a common cutoff. Values in `--item-thresholds` override it per arm. `--scene-gate off` disables the category check for V0, V0+, V3a and V3b. The default is `on`. The two legacy arms still select up to eight items individually. V1 and V2 require category scores. V4 has no category accuracy denominator. A union adds a separate result. Average the two orders within each arm and question first, then include an item once if either arm reaches its own cutoff. For a V0+ and V4 union the default item cutoffs are 0.4 and 0.6. Category checks and the eight-item limit do not apply to the union. A single-order experiment uses its one score. For a dual-order union or standalone V4, an incomplete pair contributes no picks from that arm. The union counts all their calls. Threshold and signal combinations get distinct report filenames.
+
+### Reproducing a frozen comparison
+
+From `evals/`, give the archived run name as `--baseline` and a separate output name as `--out`. This command reads private files only. It never opens the current database, replays a request or writes to the original run. It prints a JSON summary and saves `acceptance.json` in the output directory.
+
+```sh
+node taste-memory/run.ts acceptance --baseline archived --out comparison
+# Optional retrospective estimates. Prepare comparison-design/signal-rules.json first.
+node taste-memory/run.ts acceptance --baseline archived --out comparison-design --signals
+```
+
+Keep `sample.json`, `labels.json`, `a/material.json`, `frozen.json`, `scores.json` and the matching private conditions file. The archived run must have complete forward and reverse responses for V0, V0+ and V4. The command checks packet fingerprints, question catalog hash, entry versions and case coverage. It reads the original grades directly, independent of arbitration.
+
+1. Exclude an entire turn when either reviewer marked it insufficient. Count a required item only if both reviewers required it. Count an error only if both rejected it. Disagreements remain in the denominator when selected.
+2. **Historical V0** uses separate means for the category and item scores, with inclusive cutoffs of 0.90 and 0.85. This is a fixed offline reference. Production defaults to one order. The production selector and ordinary standalone V0 score require both cutoffs in the same response and keep at most eight entries.
+3. **Union** takes the mean per item and arm, then combines V0+ ≥ 0.4 and V4 ≥ 0.6. Count a given turn and entry once. Apply no category requirement, top-eight limit, character budget or context suppression. `overEight` counts turns above eight selections.
+4. **Read counts before rates.** Each stage reports `hits`, `required`, `wrong`, `selected` and differences in wrong and selected counts from the previous stage. `recall` and `wrongShare` show the raw fractions. `raw` uses those counts. `weighted` applies sampling weights separately. If more harmless entries raise the denominator, a lower error fraction can coexist with the same error count. A zero denominator gives a null rate.
 
 ### Offline signal simulation
 
@@ -92,16 +110,25 @@ The first replay stores `signals.json` beside the sample. It uses hashed case ID
 
 - `designMember` requires the first run of a local child with a matching parent and Demo draft reservation. `demoOpenSelf` requires a successful personal open or the first successful personal progress report in that thread. A progress call needs a matching member binding or an earlier personal open in this thread. An explicit draft ID takes priority over a slot. Unknown drafts, reservations for others, progress on another member’s draft, submissions, waiting, nested calls and failed receipts are excluded.
 - `netOp` detects external Git operations with a network address in the command or its From/To output, curl or wget with an external URL, remote GitHub CLI operations and evaluation scripts using `--online`. This conservative command heuristic ignores quoted text across lines, comments, heredoc data, help or version flags and unsupported conditional branches. It can miss real work inside complex shell expressions or scripts. Incomplete command records can still produce false positives. Silent aliases or dynamic URLs can escape detection.
-- Add an optional `"signal": "design"` to designated general UI entries or `"signal": "netOp"` to operation entries in the private catalog. These explicit mappings form the fixed lists. `--signals` adds matching items once to each result. `sources.model` includes overlaps. Read design additions under `sources.design` and network additions under `sources.netOp.knownAtStart` and `sources.netOp.observedLater`. Each source reports raw selections, required hits, strict and broad hits and strict errors. `sources.overlap` counts duplicates. `sources.signalOnly` retains the combined count for reconciliation. The combined metrics have scope `retrospective_upper_bound` and cannot establish a production gain.
-- Treat same-turn actions as a retrospective upper bound. Only the draft assignment is known at turn start. `netOpKnownAtStart` counts current network turns with a network command already observed in the immediately preceding run of the same thread, even when that run was outside the sample. The denominator is all current network turns. No command bodies, outputs, local paths or draft IDs are persisted in the snapshot.
+  For `--signals`, keep the frozen `signals.json` with the source run and place a private `signal-rules.json` in the output directory. Set `fingerprint` to the input fingerprint in the frozen scores. List only the UI entries chosen for the experiment under `design`. Each must already have `"scope": "general"` and `"signal": "design"` in the original conditions file. This separate list lets you narrow eligibility without editing the frozen catalog. Example with synthetic IDs:
 
-With `score --signals`, `signalItemsFile` names a private `signal-items-<configuration>.json` next to the report. Each row represents one addition beyond the model for one arm or union. Fields are `arm`, hashed `turnId`, `entryId`, `signal`, `knownAtStart`, original grades `a` and `b`, and the final grade `final`. A qualifying assignment takes priority when the same turn also opened a draft. A tool receipt alone always counts as later. Network predictability uses the previous run's observed activity as a proxy. Keep these records with the confidential labels and out of source control.
+```json
+{
+  "fingerprint": "<input fingerprint>",
+  "design": ["colors", "layout"],
+  "related": ["colors", "layout", "spacing", "contrast"]
+}
+```
+
+- Supplement only a V0+ result or a union containing V0+ when its mean UI score is at least 0.9. A first design assignment is known at turn start. A personal open or first progress receipt is observed later. Count network activity only as a diagnostic. It never adds entries.
+- `acceptance --signals` reports the union unchanged, then `atStart` with eligible assignments, then `retrospective` with later actions. The optional `related` list adds one historical comparison, `manualGroup`. Any hit in that group includes the remaining members once. This post-hoc comparison cannot establish the effect of automatically discovered relationships.
+- Ordinary `score --signals` saves `signal-items-<configuration>.json` with each new entry, hashed turn ID, arm, timing and grades. Model hits take precedence over supplements. A qualifying assignment takes precedence over a later action. The signal counts include observations without a qualifying UI score. Only actual additions appear in `sources.design` and `sources.signalOnly`. Keep the list and reports private.
 
 ### Reading a report
 
-- Raw numerators and denominators accompany estimates weighted by the population-to-sample ratio of each stratum in its split. The 95% percentile intervals resample complete root conversations 1,000 times. Fewer than two contributing roots give a null interval. Small or unanimous samples provide little evidence even with a narrow interval.
+- In ordinary score reports, `rawValue` divides the raw numerator by its denominator. `value` uses the population-to-sample ratio of each stratum in its split. The 95% percentile intervals resample complete root conversations 1,000 times. Fewer than two contributing roots give a null interval. Small or unanimous samples provide little evidence even with a narrow interval.
 - Recall is required items selected divided by required items, overall and by category. Wrong share is conflicting or irrelevant items divided by graded selections. Unknown judgments are separate. A failed turn has no selections and cannot earn a correct category prediction.
-- Three additional measures use the two original sheets in `frozen.json`, overall and by category. `strictRecall` counts hits among items both reviewers required. `broadRecall` counts hits among items either required. `strictWrongShare` counts items both rejected among **all** selections, including ungraded ones in the denominator. An unknown grade alone never establishes a requirement or rejection. Arbitration affects none of these three measures.
+- Three additional measures use the two original sheets in `frozen.json`, overall and by category. `strictRecall` counts hits among items both reviewers required. `broadRecall` counts hits among items either required. `strictWrongShare` counts items both rejected among **all** selections, including item-level disagreements in the denominator. Entire turns marked insufficient by either reviewer are excluded from grading. Request diagnostics still include them. An unknown grade alone never establishes a requirement or rejection. Arbitration affects none of these three measures.
 - Harmless load includes item and character counts per turn and shares. Character counts use JavaScript string length, including the header and separators for the entire note. Each harmless line includes its newline. The zero-required metric counts turns with any selection among fully graded turns with no required items.
 - Exact category-set accuracy and per-category accuracy cover only categories with entries in the catalog. `uncoveredSceneTurns` separately counts graded turns with one or more additional human-labeled categories. The report also includes actual dispatched calls, failure counts, mean calls and mean note size. V0 and V0+ use production notes. Other arms measure a conditional-use preface plus the condition and positive instruction for each item.
 - Repeats count sampled injections of the same version into a matching accepted native provider context after the last known reset or successful compaction. Unresolved contexts are reported separately. Sparse sampling and unrecorded provider resets limit this diagnostic. There is no deduplication in these arms. Actual misuse requires a separate execution study.

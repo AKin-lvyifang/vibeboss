@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { selectJudged } from "../../apps/server/src/vibeboss/TasteSelection.ts";
+import { gradeAcceptance } from "./acceptance.ts";
 import type { Answer } from "./label.ts";
 import {
   prepare,
@@ -133,7 +134,9 @@ it("scores joint passes by order, weights root clusters and leaves unknown label
   });
   expect(strict.metrics.wrongShare?.denominator).toBe(1);
   expect(strict.metrics.injectedOnZeroRequired?.value).toBeNull();
-  expect(strict.duplicates).toBe(1);
+  expect(strict.duplicates).toBe(0);
+  expect(strict.metrics.strictWrongShare?.denominator).toBe(1);
+  expect(strict.metrics.strictRecall?.rawValue).toBe(0.5);
   expect(strict.calls).toBe(6);
   expect(
     evaluate(data, "V0", rows, answers, { scene: 0.9, item: 0.8 }, frozen).metrics.recall?.value,
@@ -365,13 +368,19 @@ it("unions raw scores with independent thresholds, then attributes only new sign
   const b: Record<string, Answer> = {
     "1": { ...a["1"]!, grades: { ...a["1"]!.grades, design: "该带" } },
   };
-  const combined = evaluate(fixture, union, saved.rows, a, cut, { a, b }, flags, items);
-  expect(combined.metrics.entriesPerTurn?.value).toBe(5);
+  const signals = { rows: flags, design: ["design", "both"] };
+  const low = evaluate(fixture, union, saved.rows, a, cut, { a, b }, signals, items);
+  expect(low.sources.signalOnly.count).toBe(0);
+  saved.rows[0]!.observations[0]!.scores = {
+    ...saved.rows[0]!.observations[0]!.scores,
+    "scene:ui": 0.9,
+  };
+  const combined = evaluate(fixture, union, saved.rows, a, cut, { a, b }, signals, items);
+  expect(combined.metrics.entriesPerTurn?.value).toBe(4);
   expect(combined.sources).toMatchObject({
     model: { count: 3 },
     design: { count: 1, broadRequired: 1 },
-    netOp: { knownAtStart: { count: 0 }, observedLater: { count: 1, strictWrong: 1 } },
-    signalOnly: { count: 2, strictWrong: 1 },
+    signalOnly: { count: 1, strictWrong: 0 },
     overlap: 1,
   });
   expect(items).toEqual([
@@ -385,16 +394,6 @@ it("unions raw scores with independent thresholds, then attributes only new sign
       b: "该带",
       final: "无害",
     },
-    {
-      arm: "V0+∪V4",
-      turnId: "1",
-      entryId: "network",
-      signal: "netOp",
-      knownAtStart: false,
-      a: "不该带",
-      b: "不该带",
-      final: "不该带",
-    },
   ]);
   const later: typeof items = [];
   const repeated = evaluate(
@@ -404,14 +403,10 @@ it("unions raw scores with independent thresholds, then attributes only new sign
     a,
     cut,
     { a, b },
-    { "1": { ...flags["1"], designMember: false, previousNetOp: true } },
+    { ...signals, rows: { "1": { ...flags["1"], designMember: false, previousNetOp: true } } },
     later,
   );
-  expect(repeated.sources.netOp.knownAtStart.count).toBe(1);
-  expect(later).toMatchObject([
-    { signal: "demoOpenSelf", knownAtStart: false },
-    { signal: "netOp", knownAtStart: true },
-  ]);
+  expect(later).toMatchObject([{ signal: "demoOpenSelf", knownAtStart: false }]);
   expect(repeated.metrics).toEqual(combined.metrics);
   const v4 = evaluate(fixture, "V4", saved.rows, a, cut, { a, b: a });
   expect(v4.metrics.exactSceneSet?.value).toBeNull();
@@ -420,6 +415,111 @@ it("unions raw scores with independent thresholds, then attributes only new sign
     numerator: 0,
     denominator: 1,
   });
+});
+
+it("averages each question before the union and drops a turn rejected by either reviewer", () => {
+  const answers: Record<string, Answer> = Object.fromEntries(
+    data.cases.map(({ id }) => [
+      id,
+      { insufficient: false, scenes: ["diagram"], grades: { map: "该带" } },
+    ]),
+  );
+  const b = { ...answers, "2": { insufficient: true, scenes: null, grades: {} } };
+  const rows = data.cases.flatMap(({ id }) =>
+    (["V0+", "V4"] as const).map((version) => {
+      const row = replayRow(version, { "entry:map": version === "V4" ? 1 : 0.7 });
+      const pass = id !== "3";
+      row.observations.push({
+        ...row.observations[0]!,
+        order: "reverse",
+        scores: { "entry:map": pass ? (version === "V4" ? 0.2 : 0.11) : 0 },
+      });
+      return { ...row, id };
+    }),
+  );
+  const report = evaluate(
+    data,
+    ["V0+", "V4"],
+    rows,
+    answers,
+    { scene: 0.9, item: 0.4, items: { V4: 0.6 } },
+    { a: answers, b },
+  );
+  expect(report.metrics.strictRecall).toMatchObject({
+    numerator: 1,
+    denominator: 2,
+    rawValue: 0.5,
+    value: 1 / 3,
+  });
+  expect(report.metrics.strictWrongShare?.denominator).toBe(1);
+  expect(report.sources.model.count).toBe(1);
+  expect(report.insufficientTurns).toBe(1);
+});
+
+it("separates the frozen baseline from production, and reports dilution and signal timing", () => {
+  const memories = ["must", "wrong", "design", "extra"].map((id) => ({
+    ...entry,
+    id,
+    scene: "ui" as const,
+  }));
+  const answers: Record<string, Answer> = {
+    "1": {
+      insufficient: false,
+      scenes: ["ui"],
+      grades: { must: "该带", wrong: "不该带", design: "无害", extra: "无害" },
+    },
+  };
+  const pair = (version: Version, front: number, back: number) => {
+    const row = replayRow(version, {});
+    const scores = (value: number, ui: number) => ({
+      "scene:ui": ui,
+      "entry:must": value,
+      "entry:wrong": version === "V4" ? 0.6 : 0,
+      "entry:design": 0,
+      "entry:extra": 0,
+    });
+    const first = row.observations[0]!;
+    row.observations = [
+      { ...first, scores: scores(front, 1) },
+      { ...first, order: "reverse", scores: scores(back, 0.8) },
+    ];
+    return row;
+  };
+  const rows = [pair("V0", 1, 0), pair("V0+", 0.8, 0), pair("V4", 1, 0.2)];
+  const fixture = {
+    turns: [turn],
+    memories,
+    frozen: { a: answers, b: answers },
+    rows,
+    signals: {
+      design: ["design"],
+      related: ["design", "extra"],
+      snapshot: {
+        schemaVersion: 2 as const,
+        fingerprint: "test",
+        rows: {
+          "1": { designMember: false, demoOpenSelf: true, netOp: true, previousNetOp: true },
+        },
+      },
+    },
+  };
+  const production = prepare({ ...data, entries: memories }, turn, "V0").pool;
+  expect(
+    selectJudged(
+      production,
+      rows[0]!.observations.map((o) => o.scores!),
+      0.85,
+    ).selected,
+  ).toEqual(["must"]);
+  expect(gradeAcceptance(fixture).comparisons).toMatchObject({
+    V0: { recall: "0/1", selected: 0, raw: { wrongShare: null } },
+    union: { recall: "1/1", wrongShare: "1/2" },
+    atStart: { wrongShare: "1/2", delta: { wrong: 0, selected: 0 } },
+    retrospective: { wrongShare: "1/3", delta: { wrong: 0, selected: 1 } },
+    manualGroup: { wrongShare: "1/4", delta: { wrong: 0, selected: 1 } },
+  });
+  rows[1]!.observations[1]!.scores = null;
+  expect(() => gradeAcceptance(fixture)).toThrow("forward and reverse");
 });
 
 it("uses successful personal opens and only the first personal progress receipt", () => {

@@ -22,6 +22,7 @@ import {
 } from "./replay.ts";
 import { packets, freeze } from "./label.ts";
 import { score } from "./score.ts";
+import { acceptance } from "./acceptance.ts";
 import { cases } from "./cases.ts";
 const encodeResults = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeSettings = Schema.decodeEffect(CodexSettings);
@@ -68,9 +69,16 @@ async function recall(command: string) {
   const dir = directory(values.out);
   if (
     positionals.length !== 1 ||
-    !["sample", "replay", "label", "freeze", "score"].includes(command)
+    !["sample", "replay", "label", "freeze", "score", "acceptance"].includes(command)
   )
     throw Error("Unknown recall command.");
+  if (command === "acceptance") {
+    if (Object.keys(values).some((key) => !["out", "baseline", "signals"].includes(key)))
+      throw Error(
+        "Acceptance uses fixed settings. Supply --baseline, --out and optionally --signals.",
+      );
+    return acceptance(directory(values.baseline), dir, !!values.signals);
+  }
   if (command === "sample") {
     const db = database();
     try {
