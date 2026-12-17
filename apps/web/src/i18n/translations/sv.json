@@ -16918,6 +16918,7 @@
   "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",
+  "852ebe984f8fd78c": "Illustrera komplexa svar",
   "889c35cc22f62748": "MCP-gateway",
   "a9a30551ce8c448f": "Simlock-enhetsvärdar",
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
@@ -20439,6 +20440,7 @@
   "ab8f35e31aabf233": "beta komprimera komprimering kontext kontextfönster sammanfatta paus codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autokomplettering komplettering förutsäg nästa prompt meddelande claude codex spöktext",
   "c6fcc247fc1ddb08": "Återställ förslag på nästa prompt till standard",
+  "7e334ba01cb542c9": "beta automatiska illustrationer rita diagram grafer komplexa svar",
   "68cb5aca87d53d1d": "beta mcp server gateway logga in oauth token claude codex anslutning proxy",
   "6c09c8eca7fa5da8": "Simlock-enhetsvärdar (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
@@ -23646,6 +23648,7 @@
   "faed8e63bdf1c2d4": "Agenter rapporterar även problem med VibeBoss som de själva stöter på, till exempel ett VibeBoss-verktyg som misslyckats.",
   "a8fbdcd03ab7f6b7": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på Fjärråtkomst för att använda gästlänkar.",
   "4fe6da5bab98ae8d": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns VibeBoss-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
+  "b13c12faa3f91d31": "Agenter förklarar komplexa frågor med en bild direkt i chatten på eget initiativ. När funktionen är avstängd ritar de fortfarande på begäran eller visar datatrender och jämförelser i diagram. Gäller nya chattar.",
   "e5ca59583f879bd2": "Agenter når HTTP MCP-servrar via VibeBoss, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
   "c58a9c19b616bbea": "På en Mac klonas nya worktrees från en utcheckning som cachas i VibeBoss-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "6e918e6a959da693": [

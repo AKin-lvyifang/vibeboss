@@ -717,6 +717,7 @@ const imgAttach = (hex: string, name: string, mimeType = "image/png") =>
 const setMcpSession = (
   mcp: McpProviderSessions.McpProviderSessions["Service"],
   tools?: Parameters<typeof mcp.set>[0]["tools"],
+  proactiveVisuals = true,
 ) =>
   mcp.set({
     environmentId: EnvironmentId.make("environment:opencode2-adapter"),
@@ -726,6 +727,7 @@ const setMcpSession = (
     endpoint: "http://127.0.0.1:3773/mcp",
     authorizationHeader: "Bearer thread-credential",
     browserToolsAvailable: false,
+    proactiveVisuals,
     ...(tools ? { tools } : {}),
   });
 
@@ -2899,7 +2901,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
   );
 
   it.effect(
-    "re-registers VibeBoss MCP each turn, drops instructions on failure, and names servers within limits",
+    "re-registers VibeBoss MCP, updates proactive visuals, drops instructions on failure, and limits names",
     () =>
       Effect.gen(function* () {
         const mcp = yield* McpProviderSessions.McpProviderSessions;
@@ -2917,10 +2919,20 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           },
         });
         const prompts: Array<unknown> = [];
+        const instructions: Array<string> = [];
         const { thread } = yield* openResumed(
           [
             addT3,
             reply("mcp.add", null),
+            ...promptSeq(),
+            execOk(),
+            addT3,
+            reply("mcp.add", null),
+            ...req("session.instructions.entry.put", {
+              sessionID: SESSION,
+              key: "t3-code",
+              value: "<any>",
+            }),
             ...promptSeq(),
             execOk(),
             addT3,
@@ -2934,9 +2946,10 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             execOk(),
             ...req("mcp.remove", { server, "location[directory]": WORK }),
           ],
-          { onPrompt: (i) => prompts.push(i) },
+          { onPrompt: (i) => prompts.push(i), onInstructions: (value) => instructions.push(value) },
         );
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < 3; i++) {
+          if (i === 1) yield* setMcpSession(mcp, undefined, false);
           const started = yield* thread.startTurn("hi").pipe(Effect.forkScoped);
           if (i === 0) {
             yield* TestClock.adjust("249 millis");
@@ -2945,6 +2958,12 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           }
           assert.equal((yield* (yield* Fiber.join(started)).awaitTerminal()).status, "completed");
         }
+        assert.include(instructions[0]!, "Explain visually, unasked");
+        assert.equal(
+          instructions[1],
+          instructions[0]!.replace(/^- Explain visually, unasked,.*\n/m, ""),
+        );
+        assert.include(instructions[1]!, "Answer data with a trend or comparison with a chart");
         const ids = [
           "thread:project:ce04e4e2-6c29-4ff0-a1d7-b089dd63e258:d3b2d715-c4a1-4b63-bb65-1634c3a3a8c4",
           "thread:project:ce04e4e2-6c29-4ff0-a1d7-b089dd63e258:d3b2d715-c4a1-4b63-bb65-1634c3a3a8c5",

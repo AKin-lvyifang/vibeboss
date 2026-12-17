@@ -4,6 +4,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 import {
   T3_MCP_BEARER_ENV,
   T3_MCP_BROWSER_TOOLS_ENV,
+  T3_MCP_PROACTIVE_VISUALS_ENV,
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
@@ -68,6 +69,14 @@ describe("pi VibeBoss MCP injection", () => {
     assert.notInclude(launch.args, "--no-extensions");
     assert.equal(launch.env[T3_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
     assert.equal(launch.env[T3_MCP_BEARER_ENV], "secret-pi-token");
+    assert.equal(launch.env[T3_MCP_PROACTIVE_VISUALS_ENV], "1");
+    const disabled = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { [T3_MCP_PROACTIVE_VISUALS_ENV]: "1" },
+      extensionPath: "/tmp/extension.ts",
+      mcpSession: { ...mcpSession, proactiveVisuals: false },
+    });
+    assert.equal(disabled.env[T3_MCP_PROACTIVE_VISUALS_ENV], "0");
     for (const preview of [false, true]) {
       const gated = buildPiRpcLaunch({
         launchArgs: [],
@@ -86,6 +95,7 @@ describe("pi VibeBoss MCP injection", () => {
         [T3_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
         [T3_MCP_BEARER_ENV]: "stale-token",
         [T3_MCP_BROWSER_TOOLS_ENV]: "1",
+        [T3_MCP_PROACTIVE_VISUALS_ENV]: "0",
         [T3_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
       },
       mcpSession: undefined,
@@ -101,6 +111,7 @@ describe("pi VibeBoss MCP injection", () => {
     assert.isUndefined(permissionOnly.env[T3_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[T3_MCP_BEARER_ENV]);
     assert.isUndefined(permissionOnly.env[T3_MCP_BROWSER_TOOLS_ENV]);
+    assert.isUndefined(permissionOnly.env[T3_MCP_PROACTIVE_VISUALS_ENV]);
     assert.equal(permissionOnly.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
     assert.equal(
       permissionOnly.env[T3_PI_MCP_EXTENSION_PATH_ENV],

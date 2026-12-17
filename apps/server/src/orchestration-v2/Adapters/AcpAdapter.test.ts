@@ -271,6 +271,7 @@ const setMcpSession = Effect.fn("setMcpSession")(function* (opts: {
   readonly endpoint?: string;
   readonly token?: string;
   readonly browserToolsAvailable?: boolean;
+  readonly proactiveVisuals?: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly tools?: Parameters<
     McpProviderSessions.McpProviderSessions["Service"]["set"]
@@ -284,6 +285,7 @@ const setMcpSession = Effect.fn("setMcpSession")(function* (opts: {
     endpoint: opts.endpoint ?? "http://127.0.0.1:43123/mcp",
     authorizationHeader: opts.token ?? `Bearer ${opts.id}-token`,
     browserToolsAvailable: opts.browserToolsAvailable ?? true,
+    proactiveVisuals: opts.proactiveVisuals ?? true,
     ...(opts.capabilities === undefined ? {} : { capabilities: opts.capabilities }),
     ...(opts.tools === undefined ? {} : { tools: opts.tools }),
   });
@@ -997,6 +999,23 @@ describe("AcpAdapter", () => {
         assert.equal(switched.textBlockCount, 2);
         assert.include(switched.prompt, "as composer-2");
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("refreshes ACP instructions when only proactive visuals change", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("acp-visuals");
+      const threadId = ThreadId.make("thread-acp-visuals");
+      const session = { id: "visuals", instanceId, threadId };
+      yield* setMcpSession(session);
+      const acp = yield* openAcpHarness({ instanceId, threadId });
+      for (const proactiveVisuals of [true, false, true]) {
+        yield* setMcpSession({ ...session, proactiveVisuals });
+        yield* acp.thread.turn("Explain how this works.");
+        const text = promptText(acp.controller().prompts().at(-1));
+        assert.equal(text.includes("Explain visually, unasked"), proactiveVisuals);
+        assert.include(text, "Answer data with a trend or comparison with a chart");
+      }
+    }).pipe(Effect.provide(layerTest)),
   );
 
   const assertReinjectedInstructions = (

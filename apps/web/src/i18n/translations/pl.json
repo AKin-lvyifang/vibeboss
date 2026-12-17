@@ -18459,6 +18459,7 @@
   "8c876bf61f962449": "Pokazuj przewidywaną następną wiadomość w pustym composerze po turze, u dostawców, którzy to obsługują. W przeglądarce i na komputerze wpisuje ją Tab, na telefonie spacja. Każda to dodatkowe zapisane żądanie w ramach Twojego planu. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "ab8c13ed56c1c28b": "Proponuj następny prompt",
   "bfe8496c33b2169d": "Kompaktowanie w tle",
+  "852ebe984f8fd78c": "Ilustruj złożone odpowiedzi",
   "889c35cc22f62748": "Brama MCP",
   "a9a30551ce8c448f": "Hosty urządzeń Simlock",
   "eaa192350a5a77de": "Szybki checkout worktree",
@@ -22084,6 +22085,7 @@
   "ab8f35e31aabf233": "beta kompaktuj kompaktowanie kontekst okno kontekstu podsumowanie przerwa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autouzupełnianie uzupełnianie przewiduj następny prompt wiadomość claude codex tekst widmo",
   "c6fcc247fc1ddb08": "Przywróć domyślne ustawienie sugerowania następnego promptu",
+  "7e334ba01cb542c9": "beta automatyczne ilustracje rysowanie diagramy wykresy złożone odpowiedzi",
   "68cb5aca87d53d1d": "beta mcp serwer brama gateway logowanie oauth token claude codex konektor proxy",
   "6c09c8eca7fa5da8": "Host urządzeń Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack symulator emulator ios android pula dzierżawa brama",
@@ -25493,6 +25495,7 @@
   "faed8e63bdf1c2d4": "Agenci zgłaszają też samodzielnie napotkane problemy z VibeBoss, na przykład narzędzie VibeBoss, które zawiodło.",
   "a8fbdcd03ab7f6b7": "Udostępnij wątek gościowi, który ogląda go na żywo w przeglądarce i wysyła wiadomości przez Ciebie zatwierdzane. Zaloguj się do Dostęp zdalny, aby korzystać z linków gości.",
   "4fe6da5bab98ae8d": "Uruchamiaj wieloetapowe przepływy pracy z plików w folderze workflows w katalogu domowym VibeBoss tego serwera. Otwieraj je z palety poleceń. Gdy wyłączone, nic w tym folderze się nie uruchamia; uruchomienia czekają, aż zostanie włączone ponownie.",
+  "b13c12faa3f91d31": "Agenci z własnej inicjatywy wyjaśniają złożone kwestie za pomocą ilustracji w rozmowie. Po wyłączeniu nadal rysują na prośbę lub pokazują trendy i porównania danych na wykresach. Dotyczy nowych rozmów.",
   "e5ca59583f879bd2": "Agenci łączą się z serwerami HTTP MCP przez VibeBoss, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
   "c58a9c19b616bbea": "Na Macu nowe worktree są klonowane z checkoutu przechowywanego w folderze katalogu domowego VibeBoss, zamiast zapisywać każdy plik po kolei. Gdy nie jest to możliwe, używany jest zwykły checkout gita. Wyłączenie usuwa ten cache.",
   "6e918e6a959da693": [

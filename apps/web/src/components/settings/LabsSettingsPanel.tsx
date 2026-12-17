@@ -44,6 +44,7 @@ import {
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { ProactiveVisualsRow } from "../vibeboss/ProactiveVisualsRow";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -135,6 +136,7 @@ function LabsSettings() {
           <WorkflowSkippedRunsRow />
         )}
         <BackgroundCompactionRow />
+        <ProactiveVisualsRow />
         <McpGatewayRow />
         {VIBEBOSS_HIDDEN_SETTING_ROWS.has("simlock-hosts") ? null : <SimlockHostsRow />}
         <FastWorktreeCheckoutRow />

@@ -750,6 +750,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "proactive-visuals-beta",
+    title: msg("Draw complex answers"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta proactive visuals draw diagrams charts complex answers")],
+  },
+  {
     id: "mcp-gateway-beta",
     title: msg("MCP gateway"),
     to: "/settings/labs",

@@ -17087,6 +17087,7 @@
   "8c876bf61f962449": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour, pour les fournisseurs qui le prennent en charge. Tab l’utilise sur le web et le bureau, Espace sur mobile. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Les fils ouverts peuvent nécessiter un redémarrage pour appliquer un changement.",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
   "bfe8496c33b2169d": "Compactage en arrière-plan",
+  "852ebe984f8fd78c": "Illustrer les réponses complexes",
   "889c35cc22f62748": "Passerelle MCP",
   "a9a30551ce8c448f": "Hôtes d’appareils Simlock",
   "eaa192350a5a77de": "Checkout rapide des worktrees",
@@ -20656,6 +20657,7 @@
   "ab8f35e31aabf233": "bêta compacter compactage contexte fenêtre de contexte résumer pause codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocomplétion complétion prédire prochain prompt message claude codex texte fantôme",
   "c6fcc247fc1ddb08": "Réinitialiser la suggestion du prochain prompt à la valeur par défaut",
+  "7e334ba01cb542c9": "bêta illustration automatique dessin schémas graphiques réponses complexes",
   "68cb5aca87d53d1d": "bêta mcp serveur passerelle gateway connexion oauth jeton claude codex connecteur proxy",
   "6c09c8eca7fa5da8": "Hôtes d’appareils Simlock (alpha)",
   "f64cfb78d6194173": "bêta alpha simlock callstack simulateur émulateur ios android pool bail passerelle",
@@ -23907,6 +23909,7 @@
   "faed8e63bdf1c2d4": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans VibeBoss, comme un outil VibeBoss qui échoue.",
   "a8fbdcd03ab7f6b7": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à accès à distance pour utiliser les liens invités.",
   "4fe6da5bab98ae8d": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire VibeBoss de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
+  "b13c12faa3f91d31": "Les agents illustrent spontanément leurs explications dans la conversation pour les questions complexes. Si cette option est désactivée, ils continuent de dessiner sur demande ou de présenter les tendances et les comparaisons de données sous forme de graphiques. S’applique aux nouvelles conversations.",
   "e5ca59583f879bd2": "Les agents accèdent aux serveurs MCP HTTP via VibeBoss, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
   "c58a9c19b616bbea": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier VibeBoss home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
   "6e918e6a959da693": [

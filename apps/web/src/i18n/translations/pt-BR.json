@@ -17030,6 +17030,7 @@
   "8c876bf61f962449": "Mostra uma próxima mensagem prevista no editor vazio após um turno, nos provedores que oferecem suporte. Tab a usa na web e no desktop, Espaço no celular. Cada uma é uma requisição extra em cache no seu plano. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
   "ab8c13ed56c1c28b": "Sugerir próximo prompt",
   "bfe8496c33b2169d": "Compactação em segundo plano",
+  "852ebe984f8fd78c": "Ilustrar respostas complexas",
   "889c35cc22f62748": "Gateway MCP",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "eaa192350a5a77de": "Checkout rápido de worktree",
@@ -20556,6 +20557,7 @@
   "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocompletar completar prever próximo prompt mensagem claude codex texto fantasma",
   "c6fcc247fc1ddb08": "Redefinir a sugestão do próximo prompt para o padrão",
+  "7e334ba01cb542c9": "beta ilustração automática desenhar diagramas gráficos respostas complexas",
   "68cb5aca87d53d1d": "beta mcp servidor gateway login entrar oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulador emulador ios android pool lease gateway",
@@ -23804,6 +23806,7 @@
   "faed8e63bdf1c2d4": "Os agentes também relatam por conta própria os problemas que encontram no VibeBoss, como uma ferramenta do VibeBoss que falhou.",
   "a8fbdcd03ab7f6b7": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no Acesso remoto para usar links de convidado.",
   "4fe6da5bab98ae8d": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta VibeBoss deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
+  "b13c12faa3f91d31": "Os agentes ilustram por conta própria as explicações de questões complexas na conversa. Com a opção desativada, eles ainda desenham quando você pede ou mostram tendências e comparações de dados em gráficos. Vale para novas conversas.",
   "e5ca59583f879bd2": "Os agentes acessam servidores MCP HTTP pelo VibeBoss, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "c58a9c19b616bbea": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta VibeBoss home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "6e918e6a959da693": [

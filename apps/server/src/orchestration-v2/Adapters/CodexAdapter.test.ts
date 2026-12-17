@@ -1950,6 +1950,35 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("reads proactive visuals from the MCP session on each Codex turn", () =>
+    Effect.gen(function* () {
+      const scenario = "proactive-visuals";
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const config = {
+        environmentId: EnvironmentId.make("test"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer test",
+        browserToolsAvailable: true,
+      };
+      yield* sessions.set(config);
+      const { thread, controller } = yield* openCodexHarness({ scenario });
+      for (const proactiveVisuals of [true, false, true]) {
+        yield* sessions.set({ ...config, proactiveVisuals });
+        yield* thread.turn("Explain how this works.");
+        const start = controller.requests().findLast((request) => request.method === "turn/start");
+        const params = start?.params as { additionalContext: Record<string, { value: string }> };
+        const text = Object.values(params.additionalContext)
+          .map((entry) => entry.value)
+          .join("\n");
+        assert.equal(text.includes("Explain visually, unasked"), proactiveVisuals);
+        assert.include(text, "Answer data with a trend or comparison with a chart");
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("adds session MCP servers, stdio thread ids, user MCP servers and skill switches", () =>
     Effect.gen(function* () {
       const scenario = "launch-mcp-servers";

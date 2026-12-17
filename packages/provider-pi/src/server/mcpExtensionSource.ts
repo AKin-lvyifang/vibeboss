@@ -10,6 +10,7 @@ import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
+export const T3_MCP_PROACTIVE_VISUALS_ENV = "T3_MCP_PROACTIVE_VISUALS";
 export const T3_MCP_BROWSER_TOOLS_ENV = "T3_MCP_BROWSER_TOOLS";
 
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
@@ -113,8 +114,13 @@ const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const BROWSER_TOOLS_ENV = ${JSON.stringify(T3_MCP_BROWSER_TOOLS_ENV)};
 const BROWSER_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim())};
-const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
-const DELEGATE_ONLY_INSTRUCTIONS = ${JSON.stringify(t3CodeOrchestrationSections(false).join("\n\n"))};
+const PROACTIVE_VISUALS = env(${JSON.stringify(T3_MCP_PROACTIVE_VISUALS_ENV)}) !== "0";
+const ORCHESTRATION_INSTRUCTIONS = PROACTIVE_VISUALS
+  ? ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())}
+  : ${JSON.stringify(t3CodeOrchestrationSections(true, { proactiveVisuals: false }).join("\n\n"))};
+const DELEGATE_ONLY_INSTRUCTIONS = PROACTIVE_VISUALS
+  ? ${JSON.stringify(t3CodeOrchestrationSections(false).join("\n\n"))}
+  : ${JSON.stringify(t3CodeOrchestrationSections(false, { proactiveVisuals: false }).join("\n\n"))};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PREPARED_COMPACTION_COMMAND = ${JSON.stringify(PI_T3_PREPARED_COMPACTION_COMMAND)};

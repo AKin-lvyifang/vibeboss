@@ -38,6 +38,16 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+it("defaults proactive visuals on and preserves both choices through settings and patch encoding", () => {
+  expect(decodeServerSettings({}).proactiveVisualsEnabled).toBe(true);
+  for (const proactiveVisualsEnabled of [false, true]) {
+    const patch = { proactiveVisualsEnabled };
+    expect(decodeServerSettingsPatch(encodeServerSettingsPatch(patch))).toEqual(patch);
+    const settings = { ...DEFAULT_SERVER_SETTINGS, proactiveVisualsEnabled };
+    expect(decodeServerSettings(encodeServerSettings(settings))).toMatchObject(patch);
+  }
+});
+
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();

@@ -17002,6 +17002,7 @@
   "8c876bf61f962449": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno, en los proveedores que lo admiten. Tab lo usa en la web y el escritorio, y Espacio en el móvil. Cada uno es una solicitud extra en caché de tu plan. Los hilos abiertos pueden necesitar reiniciarse para aplicar un cambio.",
   "ab8c13ed56c1c28b": "Sugerir el siguiente prompt",
   "bfe8496c33b2169d": "Compactación en segundo plano",
+  "852ebe984f8fd78c": "Ilustrar respuestas complejas",
   "889c35cc22f62748": "Pasarela MCP",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "eaa192350a5a77de": "Checkout rápido de worktrees",
@@ -20534,6 +20535,7 @@
   "ab8f35e31aabf233": "beta compactar compactación contexto ventana de contexto resumir pausa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocompletar completado predecir siguiente prompt mensaje claude codex texto fantasma",
   "c6fcc247fc1ddb08": "Restablecer la sugerencia del siguiente prompt al valor predeterminado",
+  "7e334ba01cb542c9": "beta ilustrar automáticamente dibujar diagramas gráficos respuestas complejas",
   "68cb5aca87d53d1d": "beta mcp servidor pasarela gateway iniciar sesión oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack simulador emulador ios android grupo préstamo gateway",
@@ -23804,6 +23806,7 @@
   "faed8e63bdf1c2d4": "Los agentes también informan por su cuenta de los problemas que encuentran en VibeBoss, como una herramienta de VibeBoss que falla.",
   "a8fbdcd03ab7f6b7": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en acceso remoto para usar enlaces de invitado.",
   "4fe6da5bab98ae8d": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio VibeBoss de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
+  "b13c12faa3f91d31": "Los agentes explican preguntas complejas con ilustraciones en el chat por iniciativa propia. Si desactivas esta opción, seguirán dibujando cuando se lo pidas o mostrando tendencias y comparaciones de datos con gráficos. Se aplica a las conversaciones nuevas.",
   "e5ca59583f879bd2": "Los agentes acceden a los servidores MCP HTTP a través de VibeBoss, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
   "c58a9c19b616bbea": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de VibeBoss en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
   "6e918e6a959da693": [

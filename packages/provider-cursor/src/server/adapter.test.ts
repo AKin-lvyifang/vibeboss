@@ -116,6 +116,7 @@ const seedMcpSession = Effect.fn("CursorTest.seedMcpSession")(function* (
   threadId: ThreadId,
   options: {
     readonly browserToolsAvailable?: boolean;
+    readonly proactiveVisuals?: boolean;
     readonly capabilities?: ReadonlyArray<string>;
   } = {},
 ) {
@@ -128,6 +129,7 @@ const seedMcpSession = Effect.fn("CursorTest.seedMcpSession")(function* (
     endpoint: "http://127.0.0.1:43123/mcp",
     authorizationHeader: "Bearer synthetic-cursor-token",
     browserToolsAvailable: options.browserToolsAvailable ?? true,
+    proactiveVisuals: options.proactiveVisuals ?? true,
     ...(options.capabilities === undefined
       ? {}
       : { capabilities: new Set(options.capabilities as ReadonlyArray<"device" | "preview">) }),
@@ -615,6 +617,7 @@ describe("CursorAdapter", () => {
       assert.deepEqual(yield* send(), told(false, false, false));
       yield* send(true);
       assert.deepEqual(yield* send(), told(true, true, true), "compaction drops instructions");
+      assert.include(sentMessages.at(-1)!, "Explain visually, unasked");
       yield* setDeviceAccess(false);
       assert.deepEqual(yield* send(), told(false, false, false));
       yield* setDeviceAccess(true);
@@ -659,11 +662,17 @@ describe("CursorAdapter", () => {
         told(false, false, false),
         "a failed auto-compaction keeps delivered instructions",
       );
+      yield* seedMcpSession(threadId, {
+        capabilities: ["device", "preview"],
+        proactiveVisuals: false,
+      });
       assert.deepEqual(
         yield* send(false, undefined, { model: "gemini-4-neon" }),
         told(true, true, true),
         "auto-compaction drops what the conversation was told",
       );
+      assert.notInclude(sentMessages.at(-1)!, "Explain visually, unasked");
+      assert.include(sentMessages.at(-1)!, "Answer data with a trend or comparison with a chart");
       assert.deepEqual(
         yield* send(false, undefined, { model: "gemini-4-neon" }),
         told(false, false, false),

@@ -16802,6 +16802,7 @@
   "8c876bf61f962449": "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "bfe8496c33b2169d": "Background compaction",
+  "852ebe984f8fd78c": "Draw complex answers",
   "889c35cc22f62748": "MCP gateway",
   "a9a30551ce8c448f": "Simlock device hosts",
   "eaa192350a5a77de": "Fast worktree checkout",
@@ -20284,6 +20285,7 @@
   "ab8f35e31aabf233": "beta compact compaction context window summarize pause codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocomplete completion predict next prompt message claude codex ghost text",
   "c6fcc247fc1ddb08": "Reset suggest next prompt to default",
+  "7e334ba01cb542c9": "beta proactive visuals draw diagrams charts complex answers",
   "68cb5aca87d53d1d": "beta mcp server gateway sign in oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock device hosts (alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
@@ -23503,6 +23505,7 @@
   "faed8e63bdf1c2d4": "Agents also report VibeBoss problems they hit on their own, such as a VibeBoss tool that failed.",
   "a8fbdcd03ab7f6b7": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to Remote Access to use guest links.",
   "4fe6da5bab98ae8d": "Run multi-step workflows from files in the workflows folder of this server's VibeBoss home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
+  "b13c12faa3f91d31": "Agents explain complex questions with an inline visual on their own. When off, they still draw when you ask or chart data trends and comparisons. Applies to new threads.",
   "e5ca59583f879bd2": "Agents reach HTTP MCP servers through VibeBoss, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
   "c58a9c19b616bbea": "On a Mac, clone new worktrees from a checkout cached in the VibeBoss home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "6e918e6a959da693": [

@@ -898,6 +898,26 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.notEqual(clearedKey, initialKey);
   });
 
+  it.effect("changes only the proactive visuals line between new Claude threads", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const open = Effect.fnUntraced(function* (id: string, proactiveVisuals: boolean) {
+        const threadId = ThreadId.make(id);
+        yield* sessions.set(makeMcpSession(threadId, { proactiveVisuals }));
+        const h = yield* makeClaudeHarness({ threadId });
+        yield* h.startTurn("Explain how this works.");
+        const prompt = h.claude.latestOptions()?.systemPrompt;
+        assert.isObject(prompt);
+        return (prompt as { readonly append: string }).append;
+      });
+      const first = yield* Effect.scoped(open("claude-visuals-a", true));
+      const second = yield* Effect.scoped(open("claude-visuals-b", false));
+      assert.include(first, "Explain visually, unasked");
+      assert.equal(second, first.replace(/^- Explain visually, unasked,.*\n/m, ""));
+      assert.include(second, "Answer data with a trend or comparison with a chart");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it("redacts MCP credentials and --settings values in logged query options", () => {
     const overrides = ClaudeAdapter.claudeMcpQueryOverrides({
       mcpSession: makeMcpSession(ThreadId.make("thread-claude-mcp")),

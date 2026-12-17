@@ -198,17 +198,34 @@ describe("searchSettings", () => {
     });
   });
 
-  it("finds pitfall memory by its new name only, in English and Chinese", () => {
+  function translateToChinese() {
     const keyOf = new Map(
       Object.entries(en).flatMap(([key, value]) =>
         typeof value === "string" ? [[value, key] as const] : [],
       ),
     );
-    const chinese = (message: string | Msg) => {
+    return (message: string | Msg) => {
       const english = mSource(message);
       const value = (zh as Record<string, unknown>)[keyOf.get(english) ?? ""];
       return typeof value === "string" ? value : english;
     };
+  }
+
+  it("finds the environment-wide proactive visuals switch in Labs in English and Chinese", () => {
+    const chinese = translateToChinese();
+    for (const query of ["draw complex answers", "主动图解", "画图", "图表", "复杂回答"]) {
+      expect(searchSettings(query, undefined, chinese), query).toContainEqual(
+        expect.objectContaining({
+          id: "proactive-visuals-beta",
+          to: "/settings/labs",
+          scope: "environment-defaults",
+        }),
+      );
+    }
+  });
+
+  it("finds pitfall memory by its new name only, in English and Chinese", () => {
+    const chinese = translateToChinese();
     const ids = (query: string, translate?: (message: string | Msg) => string) =>
       searchSettings(query, undefined, translate).map((item) => item.id);
 
