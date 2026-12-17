@@ -216,6 +216,7 @@ export function validate(answer: string, seeds: Seed[], known: Known[]) {
       body: [fields.body, ...(existing?.links ?? [])].join("\n\n"),
       aliases: [...new Set([...fields.aliases, ...(existing?.aliases ?? [])])],
       target: existing ? { id: existing.id, digest: existing.digest } : null,
+      seedIds: sources.map((s) => s.seq),
       sources: [quotes[0]!, ...quotes.slice(1)],
       relations: [],
     });

@@ -236,6 +236,49 @@ it.effect(
       );
       assert.isEmpty((yield* updates).updates[0]!.items);
       assert.isEmpty((yield* run(searchPassages("退订比例", 5, null))).results);
+      const exception = "取消率不计入免费订单。";
+      yield* send("取消率改按入住日计算。" + exception);
+      const mixed = yield* run(
+        organizeNow(scope, (prompt) => {
+          const data = input(prompt);
+          return Effect.succeed(
+            answer(
+              data,
+              [
+                {
+                  ...rate,
+                  body: "取消率按入住日计算，不计入免费订单。",
+                  seeds: data.seeds.slice(1).map((s) => s.id),
+                },
+              ],
+              ["deferred", "business", "business"],
+            ),
+          );
+        }),
+      );
+      assert.strictEqual(mixed.pendingCount, 1);
+      assert.isEmpty((yield* run(searchPassages("退订比例", 5, null))).results);
+      const retry = yield* run(
+        organizeNow(scope, (prompt) => {
+          const data = input(prompt);
+          assert.deepStrictEqual(
+            data.seeds.map((s) => s.text),
+            ["免费单还在讨论。", exception],
+          );
+          return Effect.succeed(
+            answer(
+              data,
+              [{ ...rate, body: exception, seeds: [data.seeds[1]!.id] }],
+              ["deferred", "business"],
+            ),
+          );
+        }),
+      );
+      assert.strictEqual(retry.pendingCount, 0);
+      assert.strictEqual(
+        (yield* run(searchPassages("退订比例", 5, null))).results[0]?.text,
+        exception,
+      );
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
@@ -417,6 +460,37 @@ it.effect.each(["undo", "replacement", "another correction"])(
         assert.lengthOf(active, 1);
         assert.strictEqual(active[0]!.items[0]!.corrections[0]!.replacement, last);
         assert.strictEqual((yield* run(getChange(changed))).corrections[0]!.replacement, rate.body);
+        const restored = yield* run(undoChange(active[0]!.items[0]!));
+        assert.deepStrictEqual(restored.corrections, changed.corrections);
+        const current = (yield* run(listUpdates({ originalPath: doc, ...scope }))).updates;
+        assert.lengthOf(current, 1);
+        assert.strictEqual(current[0]!.source, "manual");
+        assert.strictEqual(current[0]!.notice, null);
+        assert.strictEqual(current[0]!.id, restored.updateId);
+        assert.strictEqual((yield* run(getOverview(scope))).totals.points, 1);
+        const next = "取消率按支付日计算。";
+        yield* send(next);
+        const again = yield* run(
+          organizeNow(scope, (prompt) => {
+            const data = input(prompt);
+            assert.deepStrictEqual(data.known[0]!.originals, [original]);
+            return Effect.succeed(
+              answer(data, [
+                {
+                  ...rate,
+                  body: next,
+                  seeds: [data.seeds[0]!.id],
+                  target: changed.entryId,
+                  conflict: true,
+                },
+              ]),
+            );
+          }),
+        );
+        assert.strictEqual(again.status, "committed");
+        const latest = (yield* run(listUpdates({ originalPath: doc }))).updates;
+        assert.lengthOf(latest, 1);
+        assert.strictEqual(latest[0]!.items[0]!.corrections[0]!.replacement, next);
         assert.strictEqual(yield* fs.readFileString(path.join(folder, doc)), original);
         return;
       }

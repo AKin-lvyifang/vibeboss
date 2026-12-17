@@ -182,10 +182,10 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
       const added = visible.filter((i) => i.action === "add").length;
       const revised = visible.filter((i) => i.action === "revise" || i.action === "edit").length;
       const changed = added + revised;
-      const source = row.thread_id
-        ? ("conversation" as const)
-        : visible.some((i) => i.action === "edit" || i.action === "undo")
-          ? ("manual" as const)
+      const source = visible.some((i) => i.action === "edit" || i.action === "undo")
+        ? ("manual" as const)
+        : row.thread_id
+          ? ("conversation" as const)
           : ("document" as const);
       return {
         id: row.id,
@@ -259,6 +259,7 @@ const change = Effect.fn("KnowledgePoints.change")(
     )
       return yield* invalid("文件已在其他编辑器修改或移走，未覆盖当前内容。");
     let next: string | null = null;
+    let restoredFrom: string | undefined;
     let manual = !!edit;
     if (edit && [edit.title, edit.scope, edit.body, ...edit.aliases].some((value) => !value.trim()))
       return yield* invalid("名称、适用条件、正文或别名不能为空。");
@@ -283,11 +284,15 @@ const change = Effect.fn("KnowledgePoints.change")(
         body,
       ).text;
       if (!edit) {
-        const [previous] = yield* sql<{ manual: number }>`SELECT c.manual FROM vibeboss_kb_changes c
+        const [previous] = yield* sql<{
+          manual: number;
+          update_id: string;
+        }>`SELECT c.manual,c.update_id FROM vibeboss_kb_changes c
         JOIN vibeboss_kb_updates u ON u.library=c.library AND u.id=c.update_id
         WHERE c.library=${lib.key} AND c.entry_id=${input.entryId} AND u.status='committed'
           AND c.after_digest=${digest(row.before_text!)} ORDER BY u.seq DESC LIMIT 1`;
         manual = previous?.manual !== 0;
+        restoredFrom = previous?.update_id;
       }
     }
     const updateId = yield* publish(lib, [
@@ -298,6 +303,7 @@ const change = Effect.fn("KnowledgePoints.change")(
         after: next,
         manual,
         ...(edit ? {} : { undoOf: input.updateId }),
+        ...(restoredFrom ? { restoredFrom } : {}),
       },
     ]);
     return yield* detail(lib, { updateId, entryId: input.entryId });

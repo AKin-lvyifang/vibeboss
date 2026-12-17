@@ -79,7 +79,8 @@ export const settle = Effect.fn("KnowledgeSchedule.settle")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     thread_id: string;
-  }>`SELECT thread_id FROM vibeboss_kb_conversations WHERE library=${library} AND update_id=${update}`;
+  }>`SELECT thread_id FROM vibeboss_kb_conversations WHERE library=${library} AND update_id=${update}
+      AND EXISTS(SELECT 1 FROM vibeboss_kb_seed_receipts WHERE library=${library} AND update_id=${update})`;
   if (!row) return;
   const thread = row.thread_id;
   yield* sql`DELETE FROM vibeboss_kb_seeds WHERE library=${library} AND thread_id=${thread} AND seq IN (

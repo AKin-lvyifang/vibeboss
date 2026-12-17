@@ -24,6 +24,7 @@ export type Change = {
   after: string | null;
   manual?: boolean;
   undoOf?: string;
+  restoredFrom?: string;
   skip?: string;
 };
 export type ConversationRun = {
@@ -268,6 +269,16 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
         yield* sql`INSERT INTO vibeboss_kb_changes(library,update_id,entry_id,path,before_text,after_text,after_digest,manual,undo_of)
           VALUES(${key},${update},${item.id},${item.path},${item.before},${item.after},
             ${item.after === null ? null : digest(item.after)},${item.manual ? 1 : 0},${item.undoOf ?? null})`;
+        // The restored body has a new revision and digest. Attach the exact prior
+        // evidence to that revision without replaying the old batch's other items.
+        if (item.restoredFrom) {
+          yield* sql`INSERT INTO vibeboss_kb_conversations(library,update_id,thread_id,thread_title,project_id,project_title,deferred,reworded)
+            SELECT library,${update},thread_id,thread_title,project_id,project_title,0,0
+            FROM vibeboss_kb_conversations WHERE library=${key} AND update_id=${item.restoredFrom}`;
+          yield* sql`INSERT INTO vibeboss_kb_corrections(library,update_id,entry_id,path,revision,original,replacement,changed_at)
+            SELECT library,${update},entry_id,path,revision,original,replacement,changed_at
+            FROM vibeboss_kb_corrections WHERE library=${key} AND update_id=${item.restoredFrom} AND entry_id=${item.id}`;
+        }
         yield* sql`DELETE FROM vibeboss_kb_terms WHERE library=${key} AND entry_id=${item.id}`;
         yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${key} AND entry_id=${item.id}`;
         yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${key} AND entry_id=${item.id}`;

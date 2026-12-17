@@ -136,7 +136,7 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
   return yield* exclusive(
     Effect.gen(function* () {
       yield* resume(lib);
-      const changes = parsed.points.length ? yield* plan(lib, parsed.points) : [];
+      const { changes, retained } = yield* plan(lib, parsed.points);
       const corrections: Array<ConversationRun["corrections"][number]> = [];
       for (const change of changes) {
         const correction = parsed.conflicts.get(change.id);
@@ -166,7 +166,7 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
             projectTitle: first.project_title,
             reworded: parsed.reworded,
             deferred: parsed.deferred,
-            completed: parsed.completed,
+            completed: parsed.completed.filter((seq) => !retained.has(seq)),
             corrections,
           });
         }),
