@@ -1,0 +1,31 @@
+apps/web/src/components/Sidebar.tsx
+  s_be5d7e5b8f364d::t_339b6ba5ee0dfb 4169
+apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 954
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 1872-1924,1928-1932,1934-1941,1943-2004,2006-2010,2012-2042,2044-2073,2075,2080-2081,2083-2093,2096-2120,2124-2129,2131-2156,2160-2170,2173-2176,2178-2186,2189-2192,2194-2202,2205-2208,2215-2216,2221-2231,2237-2238,2243-2398,2400-2430,2432-2451,2453-2456,2458-2465
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "a88fbbb0e02e4cac317097503b4a39f974b3777c",
+  "prompts": {},
+  "sessions": {
+    "s_18ca73121e5868": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2784d-3798-7300-99a3-830f9d418385",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    },
+    "s_be5d7e5b8f364d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25968-a905-7342-b6d0-c940851a5f59",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
