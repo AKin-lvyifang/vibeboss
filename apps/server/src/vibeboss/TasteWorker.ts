@@ -391,6 +391,7 @@ export const start = Effect.fn("TasteWorker.start")(function* () {
       yield* db`DELETE FROM vibeboss_taste_retries WHERE retry_at<${cutoff} OR message_id IN (SELECT message_id FROM vibeboss_taste_messages)`;
       yield* db`DELETE FROM vibeboss_taste_messages WHERE at<${cutoff}`;
       yield* db`DELETE FROM vibeboss_taste_runs WHERE at<${cutoff}`;
+      yield* db`DELETE FROM vibeboss_taste_design_attempts WHERE at<${cutoff}`;
       yield* db`DELETE FROM vibeboss_taste_settlements WHERE week<${cutoff.slice(0, 10)}`;
       yield* Recall.refresh(root, false);
       if (rows.length === 32) yield* Queue.offer(wake, undefined);

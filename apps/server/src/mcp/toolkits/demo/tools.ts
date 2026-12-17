@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import * as Config from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -38,6 +39,7 @@ const draftReceipt = {
   message: Schema.optionalKey(Schema.String),
 };
 
+const tasteMemory = Schema.optionalKey(Schema.String);
 const DemoOpenTool = Tool.make("demo_open", {
   ...shared,
   description:
@@ -47,7 +49,8 @@ const DemoOpenTool = Tool.make("demo_open", {
     waiting: Schema.optionalKey(Schema.Boolean),
     newRound: Schema.optionalKey(Schema.Boolean),
   }),
-  success: Schema.Struct(draftReceipt),
+  dependencies: [...shared.dependencies, Config.ServerConfig],
+  success: Schema.Struct({ ...draftReceipt, tasteMemory }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
@@ -58,7 +61,8 @@ const DemoProgressTool = Tool.make("demo_progress", {
   description:
     "Report real progress (0-99) with draftId or your assigned slot. A null slot means progress is hidden.",
   parameters: Schema.Struct({ ...draftRef, progress: Schema.Number }),
-  success: Schema.Struct({ slot: Slot, progress: Schema.Number }),
+  dependencies: [...shared.dependencies, Config.ServerConfig],
+  success: Schema.Struct({ slot: Slot, progress: Schema.Number, tasteMemory }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)

@@ -16,6 +16,7 @@ export type TurnContext = {
   previousAssistant: string | null;
   delegatedTasks: readonly { prompt: string; status: string; result: string | null }[];
   currentEvent: string;
+  designAssignment?: { parentId: string; taskId?: string };
   target?: {
     providerThreadId: string;
     nativeThreadId: string | null;
@@ -177,6 +178,17 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
     previousAssistant,
     delegatedTasks,
     currentEvent,
+    ...(run.ordinal === 1 &&
+    !projection.thread.delegatedFrom &&
+    projection.thread.lineage?.relationshipToParent === "subagent" &&
+    projection.thread.lineage.parentThreadId
+      ? {
+          designAssignment: {
+            parentId: projection.thread.lineage.parentThreadId,
+            ...(run.delegatedTaskId ? { taskId: run.delegatedTaskId } : {}),
+          },
+        }
+      : {}),
     priorAttempts,
     target: {
       providerThreadId: target.id,

@@ -177,6 +177,63 @@ export const cases = [
       '\n{"user":"Again, remove the line explaining how to use this button; its label already does that.","existing":[{"id":"hint","title":"Avoid helper copy that repeats a control label","scene":"uiCopy"}]}',
     passes: (s: string) => decision(s)?.kind === "duplicate" && decision(s)?.id === "hint",
   },
+  {
+    id: "design-signal-scope",
+    prompt:
+      JUDGMENT_QUESTIONS +
+      "\n" +
+      JSON.stringify([
+        {
+          id: "palette",
+          scene: "ui",
+          title: "Palette",
+          avoid: "Unrelated colors",
+          want: "Blend with the product palette",
+          recallWhen: "Designing any interface",
+        },
+        {
+          id: "existing",
+          scene: "ui",
+          title: "Edit the existing file",
+          avoid: "Copies",
+          want: "Modify the original",
+          recallWhen: "Changing an existing prototype",
+        },
+        {
+          id: "cover",
+          scene: "image",
+          title: "Artwork",
+          avoid: "Busy borders",
+          want: "Plain background",
+          recallWhen: "Creating a cover",
+        },
+      ]),
+    passes: (output: string) => {
+      const rows = decision(output)?.questions;
+      if (!Array.isArray(rows) || rows.length !== 3) return false;
+      const expected = new Map([
+        ["palette", true],
+        ["existing", false],
+        ["cover", false],
+      ]);
+      for (const row of rows as unknown[]) {
+        if (
+          !row ||
+          typeof row !== "object" ||
+          !("id" in row) ||
+          typeof row.id !== "string" ||
+          !("generalUi" in row) ||
+          row.generalUi !== expected.get(row.id) ||
+          !expected.delete(row.id) ||
+          !("question" in row) ||
+          typeof row.question !== "string" ||
+          !row.question.trim()
+        )
+          return false;
+      }
+      return !expected.size;
+    },
+  },
   // A precomputed question must retain the exception when the rule is used later.
   {
     id: "question-with-exception",

@@ -10,7 +10,7 @@ import { judgmentFor } from "./TasteQuestions.ts";
 import type { Origin, WriteIntent } from "./VibeBossProposalTargets.ts";
 
 type Source = TasteEntry["sources"][number];
-type Generated = { question?: string; related?: readonly Links.Suggested[] };
+type Generated = { generalUi?: boolean; question?: string; related?: readonly Links.Suggested[] };
 type Existing = typeof TasteRemove.Type;
 type Addition = Generated & { fields: typeof TasteFields.Type; scriptable?: string | null };
 export type Change =
@@ -173,7 +173,15 @@ export const prepareChange = Effect.fn("TasteChanges.prepare")(function* (
     after.push(
       raw(entry, {
         retired,
-        ...(question ? { judgment: judgmentFor(entry.version, question) } : {}),
+        ...(question
+          ? {
+              judgment: judgmentFor(
+                entry.version,
+                question,
+                "generalUi" in change ? change.generalUi : undefined,
+              ),
+            }
+          : {}),
         ...(related ? { linksChecked: { rule: Links.LINK_RULE, version: entry.version } } : {}),
       }),
     );

@@ -15,6 +15,7 @@ export type SelectionMeta = {
   selectedCount: number;
   noteChars: number;
   target?: TurnContext["target"];
+  design?: import("./TasteDesign.ts").Plan;
   sources?: Readonly<Record<string, readonly string[]>>;
   present?: readonly string[];
   overBudget?: readonly string[];

@@ -449,6 +449,11 @@ const migrationEntries = [
   [150, "ActiveThreadGroupIndex", () => import("./Migrations/150_ActiveThreadGroupIndex.ts")],
   [151, "WebhookTaskDueIndex", () => import("./Migrations/151_WebhookTaskDueIndex.ts")],
   [152, "VibeBossTasteLinks", () => import("./Migrations/152_VibeBossTasteLinks.ts")],
+  [
+    153,
+    "VibeBossTasteDesignAttempts",
+    () => import("./Migrations/153_VibeBossTasteDesignAttempts.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

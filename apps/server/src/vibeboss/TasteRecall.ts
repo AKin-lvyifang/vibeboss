@@ -10,7 +10,8 @@ import * as Schema from "effect/Schema";
 import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore.ts";
 import type { TurnContext } from "./TasteContext.ts";
 import { preparedQuestions } from "./TasteQuestions.ts";
-import { averageScores, packPicks, sensitive, unionPicks } from "./TastePicks.ts";
+import * as Design from "./TasteDesign.ts";
+import { averageScores, packPicks, qualifiesDesign, sensitive, unionPicks } from "./TastePicks.ts";
 import { delivery, presentEntries } from "./TasteDelivery.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
@@ -140,6 +141,8 @@ const select = Effect.fn("TasteRecall.select")(
     const pool = SelectionLogic.prepareCandidates(entries, query, !model);
     const outcomes: Record<string, readonly string[]> = {};
     let picks: { entry: TasteEntry; sources: string[] }[];
+    let toolCandidates: TasteEntry[] = [];
+    let ui = 0;
     let validJudgments = 0;
     let timedOut = false;
     if (model) {
@@ -175,7 +178,38 @@ const select = Effect.fn("TasteRecall.select")(
       outcomes.prepared = b.outcomes;
       validJudgments = (a.scores ? 2 : 0) + (b.scores ? 2 : 0);
       timedOut = !validJudgments && [...a.outcomes, ...b.outcomes].includes("timeout");
-      picks = unionPicks(entries, a.scores ?? {}, b.scores ?? {});
+      const prepared = b.scores ?? {};
+      // A prepared conflict question exists only for a verified, versioned general UI rule.
+      // No category threshold is applied to direct hits.
+      const checked = new Set(questions.map(([id]) => id));
+      const veto = (entry: TasteEntry) => {
+        const id = "conflict:" + entry.id;
+        return (
+          (prepared[id] ?? 0) >= 0.5 ||
+          (!returned && checked.has(id) && Design.conflicts(text, entry))
+        );
+      };
+      picks = unionPicks(entries, a.scores ?? {}, prepared).filter(({ entry }) => !veto(entry));
+      ui = a.scores?.["scene:ui"] ?? 0;
+      if (qualifiesDesign(ui) && context.target && b.scores) {
+        const direct = new Set(picks.map(({ entry }) => entry.id));
+        const extra = entries
+          .filter(
+            (entry) =>
+              entry.scene === "ui" &&
+              !entry.exception?.trim() &&
+              !direct.has(entry.id) &&
+              Object.hasOwn(prepared, "conflict:" + entry.id) &&
+              !veto(entry),
+          )
+          .sort((left, right) => left.id.localeCompare(right.id));
+        if (
+          extra.length &&
+          (yield* Design.assigned(state.db, threadId, context.designAssignment))
+        ) {
+          for (const entry of extra) picks.push({ entry, sources: ["designMember"] });
+        } else toolCandidates = extra;
+      }
     } else {
       timedOut = (yield* DateTime.now).epochMilliseconds >= deadline;
       picks = timedOut
@@ -190,9 +224,20 @@ const select = Effect.fn("TasteRecall.select")(
         ),
       );
     const entryVersions = Object.fromEntries(picks.map(({ entry }) => [entry.id, entry.version]));
-    const { present, retired } = picks.length
-      ? yield* presentEntries(state.db, threadId, context, entryVersions)
-      : { present: new Set<string>(), retired: new Map<string, string[]>() };
+    // Potential later tool supplements do not count as matches, tasks or injections.
+    const allVersions = {
+      ...entryVersions,
+      ...Object.fromEntries(toolCandidates.map((e) => [e.id, e.version])),
+    };
+    const { present, retired, retiredIds } =
+      picks.length || toolCandidates.length
+        ? yield* presentEntries(state.db, threadId, context, allVersions)
+        : {
+            present: new Set<string>(),
+            retired: new Map<string, string[]>(),
+            retiredIds: new Set<string>(),
+          };
+    const design = Design.forTools(state.stop, ui, toolCandidates, present, retiredIds);
     if (!current()) return null;
     const { note, selected, overBudget } = packPicks(picks, present, undefined, retired);
     const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
@@ -227,7 +272,8 @@ const select = Effect.fn("TasteRecall.select")(
           ...meta,
           entryVersions,
           target: context.target,
-          present: [...present],
+          present: [...present].filter((id) => Object.hasOwn(entryVersions, id)),
+          ...(design ? { design } : {}),
           overBudget,
           outcomes,
           sources: Object.fromEntries(picks.map(({ entry, sources }) => [entry.id, sources])),

@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import ensureTasteDesignAttempts from "../persistence/Migrations/153_VibeBossTasteDesignAttempts.ts";
 import ensureTasteLinks from "../persistence/Migrations/152_VibeBossTasteLinks.ts";
 
 // Older VibeBoss tables predate the shared migration ledger.
@@ -45,6 +46,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         'vibeboss_demo_reservations',
         'vibeboss_taste_entries',
         'vibeboss_taste_links',
+        'vibeboss_taste_design_attempts',
         'vibeboss_taste_runs',
         'vibeboss_taste_messages',
         'vibeboss_taste_retries',
@@ -59,7 +61,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         AS hasSceneChecked
   `;
   return (
-    schema?.tableCount !== 11 ||
+    schema?.tableCount !== 12 ||
     schema.hasDeliveryId !== 1 ||
     schema.hasSelectionMeta !== 1 ||
     schema.hasSceneChecked !== 1
@@ -84,6 +86,8 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_settlements (entry_id TEXT NOT NULL, week TEXT NOT NULL, rewritten INTEGER NOT NULL, PRIMARY KEY(entry_id, week))`;
       // Repair a missing table even when the ledger already includes migration 152.
       yield* ensureTasteLinks;
+
+      yield* ensureTasteDesignAttempts;
 
       const entryColumns = yield* sql<{
         readonly name: string;

@@ -37,13 +37,16 @@ export function unionPicks<T extends Memory>(
     .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id));
 }
 
+export const NOTE_BUDGET = 2_000;
+export const qualifiesDesign = (ui: number | undefined) => ui !== undefined && meets(ui, 0.9);
+
 const header =
   "## 避坑记忆（本轮相关）\n以下是这类产出的过往纠正。适用时才用，当前任务的明确要求和项目规范优先。";
 
 export function packPicks(
   picks: readonly { entry: Memory }[],
   present: ReadonlySet<string>,
-  budget = 2_000,
+  budget = NOTE_BUDGET,
   retired?: ReadonlyMap<string, readonly string[]>,
 ) {
   let note = "";

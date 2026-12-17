@@ -115,8 +115,9 @@ export const presentEntries = Effect.fn("TasteDelivery.present")(
   ) {
     const present = new Set<string>();
     const retired = new Map<string, string[]>();
+    const retiredIds = new Set<string>();
     if (!target?.nativeThreadId || !priorAttempts || !Object.keys(priorAttempts).length)
-      return { present, retired };
+      return { present, retired, retiredIds };
     const rows = yield* db<{ entry_id: string; version: number }>`
     SELECT sent.value AS entry_id, v.value AS version
     FROM json_each(${encodeMeta(priorAttempts)}) AS prior
@@ -138,13 +139,17 @@ export const presentEntries = Effect.fn("TasteDelivery.present")(
         FROM vibeboss_taste_entries e JOIN json_each(e.body,'$.retired') o
         WHERE e.id IN ${db.in(Object.keys(versions))}`;
       for (const row of obsolete) {
-        if (sent.has(row.old_id)) retired.set(row.id, [...(retired.get(row.id) ?? []), row.title]);
+        if (sent.has(row.old_id)) {
+          retired.set(row.id, [...(retired.get(row.id) ?? []), row.title]);
+          retiredIds.add(row.old_id);
+        }
       }
     }
-    return { present, retired };
+    return { present, retired, retiredIds };
   },
   Effect.orElseSucceed(() => ({
     present: new Set<string>(),
     retired: new Map<string, string[]>(),
+    retiredIds: new Set<string>(),
   })),
 );

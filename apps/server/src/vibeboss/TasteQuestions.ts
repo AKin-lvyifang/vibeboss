@@ -1,4 +1,4 @@
-import { isTasteScene, type VibeBossError } from "@t3tools/contracts";
+import { isTasteScene, type TasteEntry, type VibeBossError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -7,7 +7,8 @@ import * as Store from "./TasteEntries.ts";
 import { JUDGMENT_QUESTIONS } from "./TastePrompts.ts";
 
 const RULE_VERSION = 1;
-export const judgmentFor = (entryVersion: number, question: string) => ({
+export const judgmentFor = (entryVersion: number, question: string, generalUi?: boolean) => ({
+  ...(generalUi === undefined ? {} : { generalUi }),
   entryVersion,
   ruleVersion: RULE_VERSION,
   question,
@@ -23,6 +24,7 @@ const decode = Schema.decodeEffect(
 const readQuestion = Schema.decodeUnknownOption(
   Schema.Struct({
     id: Schema.NonEmptyString,
+    generalUi: Schema.optionalKey(Schema.Boolean),
     question: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(600)),
   }),
 );
@@ -37,6 +39,7 @@ export const backfillQuestions = Effect.fn("TasteQuestions.backfill")(function* 
     WHERE scene_checked=1 AND json_extract(body,'$.supersededBy') IS NULL AND json_extract(body,'$.scene') IS NOT NULL AND (
       json_extract(body,'$.judgment.entryVersion') IS NOT json_extract(body,'$.version')
       OR json_extract(body,'$.judgment.ruleVersion') IS NOT ${RULE_VERSION}
+      OR (json_extract(body,'$.scene')='ui' AND json_type(body,'$.judgment.generalUi') IS NULL)
       OR coalesce(length(trim(json_extract(body,'$.judgment.question'))),0)=0
     ) ORDER BY rowid DESC`;
   const entries = yield* Effect.forEach(rows, (row) => Store.readLegacy(row.body));
@@ -61,7 +64,9 @@ export const backfillQuestions = Effect.fn("TasteQuestions.backfill")(function* 
         for (const entry of batch) {
           const valid = answers.filter((a) => a.id === entry.id);
           if (valid.length !== 1) continue;
-          const judgment = encode(judgmentFor(entry.version, valid[0]!.question));
+          const judgment = encode(
+            judgmentFor(entry.version, valid[0]!.question, valid[0]!.generalUi ?? false),
+          );
           yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment',json(${judgment}))
           WHERE id=${entry.id} AND scene_checked=1 AND json_extract(body,'$.version')=${entry.version}`;
         }
@@ -73,22 +78,37 @@ export const backfillQuestions = Effect.fn("TasteQuestions.backfill")(function* 
 // Read the private cache separately. A backfill neither changes the public version nor refreshes it.
 export const preparedQuestions = Effect.fn("TasteQuestions.prepared")(function* (
   db: SqlClient.SqlClient,
-  entries: readonly { id: string; version: number }[],
+  entries: readonly TasteEntry[],
 ) {
-  const rows = yield* db<{ id: string; version: number; question: string }>`SELECT id,
-    json_extract(body,'$.version') AS version, json_extract(body,'$.judgment.question') AS question
+  const rows = yield* db<{
+    id: string;
+    version: number;
+    question: string;
+    general: number;
+  }>`SELECT id,
+    json_extract(body,'$.version') AS version, json_extract(body,'$.judgment.question') AS question,
+    json_type(body,'$.judgment.generalUi')='true' AS general
     FROM vibeboss_taste_entries WHERE scene_checked=1 AND json_extract(body,'$.supersededBy') IS NULL
     AND json_extract(body,'$.judgment.entryVersion')=json_extract(body,'$.version')
     AND json_extract(body,'$.judgment.ruleVersion')=${RULE_VERSION}`;
   const byId = new Map(rows.map((row) => [row.id, row]));
-  return entries.flatMap((entry) => {
+  const questions: (readonly [string, string])[] = [];
+  for (const entry of entries) {
     const row = byId.get(entry.id);
-    if (!row || row.version !== entry.version || Option.isNone(readQuestion(row))) return [];
-    return [
-      [
-        `entry:${entry.id}`,
-        "只考虑当前智能体这一轮的工作，排除仅在引用或成员交回中出现的内容。" + row.question,
-      ] as const,
-    ];
-  });
+    if (!row || row.version !== entry.version || Option.isNone(readQuestion(row))) continue;
+    questions.push([
+      `entry:${entry.id}`,
+      "只考虑当前智能体这一轮的工作，排除仅在引用或成员交回中出现的内容。" + row.question,
+    ]);
+    // Keep applicability and explicit contradictions separate. A low applicability
+    // score is exactly the case where a genuine design assignment can help.
+    if (row.general === 1 && entry.scene === "ui" && !entry.exception?.trim()) {
+      questions.push([
+        `conflict:${entry.id}`,
+        "用户本轮是否明确要求违反下列要求，或明确排除这类设计工作？仅引用、未提及或未说明做法都答否。要求仅供判断：" +
+          encode({ when: entry.recallWhen, want: entry.want, avoid: entry.avoid }),
+      ]);
+    }
+  }
+  return questions;
 });

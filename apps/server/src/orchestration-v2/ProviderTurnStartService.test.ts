@@ -1281,6 +1281,34 @@ effectIt.effect(
     }),
 );
 
+effectIt.effect("checks a local design assignment only on the child's first run", () =>
+  Effect.gen(function* () {
+    const h = makeLocalCommandHarness({ text: "做页面" });
+    const p = h.projection();
+    const parent = ThreadId.make("assignment-parent");
+    const lineage = {
+      parentThreadId: parent,
+      relationshipToParent: "subagent" as const,
+      rootThreadId: parent,
+    };
+    const taskId = NodeId.make("design-task");
+    const read = (ordinal: number, thread: typeof p.thread) =>
+      readTurnContext(
+        h,
+        { ...p, thread },
+        { ...p.runs[0]!, ordinal, delegatedTaskId: taskId },
+        p.messages[0]!,
+        p.providerThreads[0]!,
+        new Set(),
+        0,
+      );
+    const child = { ...p.thread, lineage };
+    expect((yield* read(1, child)).designAssignment).toEqual({ parentId: parent, taskId });
+    expect((yield* read(2, child)).designAssignment).toBeUndefined();
+    expect((yield* read(1, p.thread)).designAssignment).toBeUndefined();
+  }),
+);
+
 effectIt.effect("sends taste alone without another pending handoff", () =>
   Effect.gen(function* () {
     const root = "/tmp/provider-turn-start-state";

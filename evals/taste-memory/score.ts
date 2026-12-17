@@ -1,4 +1,8 @@
-import { averageScores, meets } from "../../apps/server/src/vibeboss/TastePicks.ts";
+import {
+  averageScores,
+  meets,
+  qualifiesDesign,
+} from "../../apps/server/src/vibeboss/TastePicks.ts";
 import type { TasteEntry, TasteScene } from "@t3tools/contracts";
 import * as Selection from "../../apps/server/src/vibeboss/TasteSelection.ts";
 import { adjudicated, grade, type Answer, type Reviews } from "./label.ts";
@@ -119,7 +123,7 @@ export function passingItems(
 }
 
 export function designSignal(flags: Signals | undefined, ui: number): Signal | null {
-  if (!flags || !meets(ui, 0.9)) return null;
+  if (!flags || !qualifiesDesign(ui)) return null;
   return flags.designMember ? "designMember" : flags.demoOpenSelf ? "demoOpenSelf" : null;
 }
 

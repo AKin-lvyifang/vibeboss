@@ -3246,6 +3246,8 @@ export const layer: Layer.Layer<
               slashCommand ||
               turnInput.resume ||
               noteContinuation ||
+              // A remote assignment must never receive this machine’s local preferences.
+              !!projection.thread.delegatedFrom ||
               isReceipt(providerMessage)
                 ? null
                 : {

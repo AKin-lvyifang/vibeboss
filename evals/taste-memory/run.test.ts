@@ -744,3 +744,21 @@ it("rejects a fabricated reversal scope and a link justified only by category", 
   expect(grade("border")).toBe(true);
   expect(grade("pagination")).toBe(false);
 });
+
+it("reserves the general UI signal for unconditional interface design work", () => {
+  const example = cases.find((c) => c.id === "design-signal-scope")!;
+  const grade = (flags: boolean[]) =>
+    example.passes(
+      JSON.stringify({
+        questions: ["palette", "existing", "cover"].map((id, i) => ({
+          id,
+          question: "In scope?",
+          generalUi: flags[i],
+        })),
+      }),
+    );
+  expect(grade([true, false, false])).toBe(true);
+  expect(grade([true, true, false])).toBe(false);
+  expect(grade([true, false, true])).toBe(false);
+  expect(grade([])).toBe(false);
+});

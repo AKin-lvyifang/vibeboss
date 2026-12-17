@@ -7,6 +7,7 @@ const short = (limit: number) => Schema.Trim.check(Schema.isNonEmpty(), Schema.i
 const quote = short(300);
 const extractedFields = TasteFields.mapFields(({ scene: _scene, ...fields }) => fields);
 const generated = {
+  generalUi: Schema.optionalKey(Schema.Boolean),
   question: Schema.optionalKey(short(600)),
   related: Schema.optionalKey(Schema.Array(suggestion)),
 };
@@ -219,6 +220,7 @@ export function resolveChange(
       proposed.findIndex((s) => s.id === r.id) === i,
   );
   const extra = {
+    ...("generalUi" in decision ? { generalUi: decision.generalUi } : {}),
     ...("question" in decision && decision.question ? { question: decision.question } : {}),
     ...(related && related.length === proposed?.length ? { related } : {}),
   };
