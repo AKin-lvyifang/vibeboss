@@ -28,6 +28,7 @@ import {
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
 import { useComposerMenuProps } from "./composerEventScope";
 import { toastManager } from "../ui/toast";
+import { bumpKnowledgeUpdates } from "../../vibebossKnowledgeStore";
 import {
   useKnowledgeOverview,
   useOrganizeKnowledgeNow,
@@ -166,6 +167,7 @@ export function VibeBossKnowledgeControl(props: {
     }
     base.refresh();
     if (menu.data !== null) menu.refresh();
+    if (saved) bumpKnowledgeUpdates();
   };
 
   return (

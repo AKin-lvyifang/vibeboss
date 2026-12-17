@@ -48,6 +48,8 @@ export function useRefreshOnKnowledgeUpdates(refresh: () => void) {
   }, [version, refresh]);
 }
 const ALL_THREADS = "\0all";
+const TRAILING_PUNCTUATION = /[\s。．.，,、；;：:！!？?]+$/u;
+const WALK_PAGE_SIZE = 50;
 
 function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
@@ -60,13 +62,43 @@ function monthDay(iso: string): string {
     : new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric" }).format(date);
 }
 
-/** Conversation batches name their conversation; a document batch names the file it read. */
+/**
+ * Conversation batches name their conversation and manual ones their point. A document batch
+ * names the original it read; item paths are generated files, so without a call-limit record the
+ * original is read from the first item's sources (see `UpdateName`).
+ */
 export function updateName(update: KnowledgeUpdate): string {
   if (update.threadTitle) return update.threadTitle;
   if (update.threadId) return update.threadId;
   if (update.source === "manual" && update.items[0]) return update.items[0].title;
-  const path = update.limits[0]?.path ?? update.items[0]?.path;
+  const path = update.limits[0]?.path;
   return path ? fileName(path) : "-";
+}
+
+function documentSource(detail: KnowledgeChangeDetail | null | undefined): string | null {
+  const sources = [...(detail?.after?.sources ?? []), ...(detail?.before?.sources ?? [])];
+  const source = sources.find((entry) => entry.kind === "document");
+  return source?.kind === "document" ? source.path : null;
+}
+
+function UpdateName(props: {
+  readonly environmentId: EnvironmentId;
+  readonly update: KnowledgeUpdate;
+}) {
+  const { update } = props;
+  const first = update.items.find((item) => item.action !== "skipped") ?? update.items[0];
+  const needsLookup =
+    update.source === "document" && update.limits.length === 0 && first !== undefined;
+  const detail = useEnvironmentQuery(
+    needsLookup
+      ? vibeBossEnvironment.knowledgeChange({
+          environmentId: props.environmentId,
+          input: { updateId: update.id, entryId: first.entryId },
+        })
+      : null,
+  );
+  const path = needsLookup ? documentSource(detail.data) : null;
+  return path ? fileName(path) : updateName(update);
 }
 
 function useActionLabel() {
@@ -93,7 +125,8 @@ function useSourceLabel() {
 
 function Correction(props: { readonly correction: KnowledgeItem["corrections"][number] }) {
   const gt = useGT();
-  const { original, replacement } = props.correction;
+  const { replacement } = props.correction;
+  const original = props.correction.original.replace(TRAILING_PUNCTUATION, "");
   const date = monthDay(props.correction.changedAt);
   return (
     <p className="rounded-lg border border-warning/30 bg-warning/8 px-3 py-2 text-sm">
@@ -140,6 +173,34 @@ export function KnowledgeUpdatesTable(props: {
     setThreads(next);
   }
   const remarks = { reworded: gt`Reworded`, limit: gt`Call limit reached` };
+  const readUpdates = useAtomCommand(vibeBossEnvironment.readKnowledgeUpdates);
+  const [walk, setWalk] = useState<"idle" | "loading" | "done">("idle");
+  // The filter lists every conversation with a batch, not only those on pages already viewed.
+  const loadAllThreads = async () => {
+    if (walk !== "idle") return;
+    setWalk("loading");
+    const found = new Map<string, string>();
+    let cursor: number | undefined;
+    for (;;) {
+      const result = await readUpdates({
+        environmentId: props.environmentId,
+        input: { limit: WALK_PAGE_SIZE, ...(cursor === undefined ? {} : { before: cursor }) },
+      });
+      if (result._tag !== "Success") {
+        setWalk("idle");
+        return;
+      }
+      for (const update of result.value.updates) {
+        if (update.threadId !== null && !found.has(update.threadId)) {
+          found.set(update.threadId, updateName(update));
+        }
+      }
+      if (result.value.nextBefore === null) break;
+      cursor = result.value.nextBefore;
+    }
+    setThreads((current) => new Map([...current, ...found]));
+    setWalk("done");
+  };
 
   return (
     <section className="flex flex-col gap-2">
@@ -147,6 +208,9 @@ export function KnowledgeUpdatesTable(props: {
         <div className="w-56 max-w-full">
           <Select
             value={thread}
+            onOpenChange={(open) => {
+              if (open) void loadAllThreads();
+            }}
             onValueChange={(next) => {
               if (typeof next !== "string") return;
               setThread(next);
@@ -171,6 +235,11 @@ export function KnowledgeUpdatesTable(props: {
                   {title}
                 </SelectItem>
               ))}
+              {walk === "loading" ? (
+                <div className="flex justify-center py-1.5">
+                  <Spinner />
+                </div>
+              ) : null}
             </SelectPopup>
           </Select>
         </div>
@@ -199,7 +268,7 @@ export function KnowledgeUpdatesTable(props: {
         </Button>
       </div>
       {page.error ? <p className="text-destructive text-sm">{page.error}</p> : null}
-      <div className="overflow-hidden rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border">
         <table className={TABLE} aria-label={gt`Update records`}>
           <thead className="border-b">
             <tr className={ROW}>
@@ -251,7 +320,9 @@ export function KnowledgeUpdatesTable(props: {
                 </td>
                 <td className={TD}>{sourceLabel(update.source)}</td>
                 <td className={`${TD} max-w-40 truncate`}>{update.projectTitle ?? "-"}</td>
-                <td className={`${TD} max-w-64 truncate font-medium`}>{updateName(update)}</td>
+                <td className={`${TD} max-w-64 truncate font-medium`}>
+                  <UpdateName environmentId={props.environmentId} update={update} />
+                </td>
                 <td className={`${TD} text-right tabular-nums`}>{update.counts.added}</td>
                 <td className={`${TD} text-right tabular-nums`}>{update.counts.revised}</td>
                 <td className={`${TD} text-right tabular-nums`}>{update.counts.conflicts}</td>
@@ -484,7 +555,8 @@ function ChangeView(props: {
             <h3 className="font-medium text-base">{data.title}</h3>
             <p className="text-muted-foreground text-xs">
               {actionLabel(data.action)}
-              {data.current ? null : ` · ${gt`Superseded`}`} · {data.path}
+              {data.current || data.action === "skipped" ? null : ` · ${gt`Superseded`}`} ·{" "}
+              {data.path}
             </p>
           </div>
           {data.corrections.map((correction) => (
@@ -612,40 +684,24 @@ function BatchView(props: {
           <T>No knowledge changed in this update</T>
         </p>
       )}
-      {update.limits.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border">
-          <table className={TABLE} aria-label={gt`Call limits`}>
-            <thead className="border-b">
-              <tr className={ROW}>
-                <th className={TH}>
-                  <T>Document</T>
-                </th>
-                <th className={`${TH} text-right`}>
-                  <T>Calls</T>
-                </th>
-                <th className={`${TH} text-right`}>
-                  <T>Characters covered</T>
-                </th>
-                <th className={TH}>
-                  <T>Stopped because</T>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {update.limits.map((limit) => (
-                <tr key={limit.path} className={ROW}>
-                  <td className={`${TD} max-w-48 truncate`}>{fileName(limit.path)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{limit.calls}</td>
-                  <td className={`${TD} text-right tabular-nums`}>
-                    {limit.processed.toLocaleString()} / {limit.total.toLocaleString()}
-                  </td>
-                  <td className={`${TD} whitespace-normal`}>{limit.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+      {update.limits.map((limit) => (
+        <section
+          key={limit.path}
+          aria-label={gt`Call limits`}
+          className="flex flex-col gap-2 rounded-xl border px-4 py-3"
+        >
+          <h3 className="break-all font-medium text-sm">{fileName(limit.path)}</h3>
+          <Field label={<T>Calls</T>}>
+            <span className="tabular-nums">{limit.calls}</span>
+          </Field>
+          <Field label={<T>Characters covered</T>}>
+            <span className="tabular-nums">
+              {limit.processed.toLocaleString()} / {limit.total.toLocaleString()}
+            </span>
+          </Field>
+          <Field label={<T>Stopped because</T>}>{limit.reason}</Field>
+        </section>
+      ))}
     </div>
   );
 }
@@ -690,7 +746,13 @@ export function KnowledgeUpdateSheet(props: {
       <SheetPopup className="max-w-xl">
         <SheetHeader>
           <div className="pe-8">
-            <SheetTitle>{update ? updateName(update) : gt`Update record`}</SheetTitle>
+            <SheetTitle>
+              {update ? (
+                <UpdateName environmentId={props.environmentId} update={update} />
+              ) : (
+                gt`Update record`
+              )}
+            </SheetTitle>
           </div>
           {update ? (
             <p className="text-muted-foreground text-xs">

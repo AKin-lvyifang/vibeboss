@@ -177,6 +177,11 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       tag: WS_METHODS.vibebossKnowledgeListUpdates,
       staleTimeMs: 0,
     }),
+    // The same list read on demand, to walk every page (for example to collect all conversations).
+    readKnowledgeUpdates: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-read-updates",
+      tag: WS_METHODS.vibebossKnowledgeListUpdates,
+    }),
     knowledgeChange: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:knowledge-change",
       tag: WS_METHODS.vibebossKnowledgeGetChange,
