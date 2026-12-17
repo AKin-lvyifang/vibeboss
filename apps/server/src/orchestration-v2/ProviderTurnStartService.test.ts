@@ -1,4 +1,5 @@
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
@@ -7,6 +8,7 @@ import {
   ContextHandoffId,
   ContextTransferId,
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -74,13 +76,16 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
+const layerWorktreeLocation = (
+  worktreesDir = managedWorktreesDir,
+  stateDir = "/tmp/provider-turn-start-state",
+) =>
   Layer.mergeAll(
     Path.layer,
     NodeCrypto.layer,
     Layer.mock(ServerConfig.ServerConfig)({
       worktreesDir,
-      stateDir: "/tmp/provider-turn-start-state",
+      stateDir,
     } as ServerConfig.ServerConfig["Service"]),
     ServerSettings.layerTest(),
   );
@@ -96,6 +101,7 @@ function makeLocalCommandHarness(input: {
   readonly goalDriver?: "opencode" | "antigravity";
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
+  readonly stateDir?: string;
   readonly workspaceRoot?: string;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
   readonly fileSystem?: FileSystem.FileSystem;
@@ -1028,7 +1034,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(input.worktreesDir, input.stateDir),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1529,40 +1535,122 @@ effectIt.effect.each(["open failure", "stop while opening", "replaced attempt"] 
     }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
 );
 
-effectIt.effect("sends taste alone without another pending handoff", () =>
-  Effect.gen(function* () {
-    const root = "/tmp/provider-turn-start-state";
-    const db = yield* SqlClient.SqlClient;
-    const entry = yield* TasteStore.create(db, {
-      scene: "ui",
-      title: "按钮",
-      recallWhen: "界面",
-      want: "清晰",
-      avoid: "重复",
-    });
-    TasteRecall.activate(root, {
-      db,
-      resolver: yield* SecretResolver.SecretResolver,
-      entries: [entry],
-      stop: yield* Deferred.make<void>(),
-      settings: DEFAULT_SERVER_SETTINGS,
-    });
-    yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
-    const harness = makeLocalCommandHarness({
-      text: "设计界面按钮",
-      sideChat: { contextRun: "delivered" },
-    });
-    yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain(entry.want);
-    expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual([
-      { selected: JSON.stringify([entry.id]) },
-    ]);
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      Layer.merge(SqlitePersistence.layerMemory, Layer.mock(SecretResolver.SecretResolver)({})),
-    ),
-  ),
+effectIt.effect.each(["resume", "command", "compact", "receipt", "remote"] as const)(
+  "does not send %s input for scoring or inject a memory in the prompt",
+  (mode) =>
+    Effect.gen(function* () {
+      const { root, state, db } = yield* scoringState;
+      TasteRecall.activate(root, state);
+      const h = makeLocalCommandHarness({
+        text:
+          mode === "command" ? "/preview 设计界面" : mode === "compact" ? "/compact" : "设计界面",
+        manualContinuation: mode === "resume",
+        previousMessages: mode === "compact" ? ["上一轮"] : [],
+        sideChat: { contextRun: "delivered" },
+      });
+      // These slash commands reach the provider, unlike the local sign-out command.
+      h.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+      const p = h.projection();
+      if (mode === "remote")
+        h.setProjection({
+          ...p,
+          thread: {
+            ...p.thread,
+            delegatedFrom: {
+              environmentId: EnvironmentId.make("remote"),
+              threadId: ThreadId.make("parent"),
+              title: "Linked parent",
+            },
+          },
+        });
+      if (mode === "receipt") {
+        const id = MessageId.make("memory-auto-abc-1-receipt");
+        h.setProjection({
+          ...p,
+          runs: p.runs.map((r) => ({ ...r, userMessageId: id })),
+          messages: [
+            {
+              ...p.messages[0]!,
+              id,
+              notification: { source: { kind: "system" }, outcome: "completed", summary: "已保存" },
+            },
+          ],
+        });
+      }
+      const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+      yield* h.start.pipe(Effect.provideService(FetchHttpClient.Fetch, send));
+      expect(send).not.toHaveBeenCalled();
+      const input = h.startTurn.mock.calls[0]![0];
+      if (mode === "resume") expect(input.resume).toBe(true);
+      expect(input.message.text).not.toContain("避坑记忆");
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
+);
+
+// Exercise the real session wrapper without a pending handoff. The knowledge
+// usage note is distinct from a point or its delivery receipt.
+effectIt.effect.each([
+  { taste: true, knowledge: false },
+  { taste: false, knowledge: true },
+  { taste: true, knowledge: true },
+  { taste: false, knowledge: false },
+])(
+  "sends independent notes (taste=$taste, knowledge=$knowledge) and retracts the dropped attempt",
+  ({ taste, knowledge }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "turn-memory-" });
+      const db = yield* SqlClient.SqlClient;
+      const entry = yield* TasteStore.create(db, {
+        scene: "ui",
+        title: "按钮",
+        recallWhen: "界面",
+        want: "清晰",
+        avoid: "重复",
+      });
+      if (taste) {
+        TasteRecall.activate(root, {
+          db,
+          resolver: yield* SecretResolver.SecretResolver,
+          entries: [entry],
+          stop: yield* Deferred.make<void>(),
+          settings: DEFAULT_SERVER_SETTINGS,
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
+      }
+      const harness = makeLocalCommandHarness({
+        text: "设计界面按钮",
+        sideChat: { contextRun: "delivered" },
+        workspaceRoot: root,
+        stateDir: root,
+        fileSystem: fs,
+      });
+      const { id, projectId } = harness.projection().thread;
+      yield* fs.makeDirectory(root + "/vibeboss");
+      yield* fs.writeFileString(
+        root + "/vibeboss/knowledge.json",
+        JSON.stringify({ version: 1, folder: root + "/library" }),
+      );
+      // A conversation's explicit choice overrides the opposite project default.
+      yield* fs.writeFileString(
+        root + "/vibeboss/knowledge-selections.json",
+        JSON.stringify({
+          version: 1,
+          threads: { [id]: { enabled: knowledge, categories: null } },
+          projects: { [projectId]: { enabled: !knowledge, categories: null } },
+        }),
+      );
+      yield* harness.start;
+      const text = harness.startTurn.mock.calls[0]![0].message.text;
+      expect(text.includes(entry.want)).toBe(taste);
+      expect(text.includes("<knowledge_base>")).toBe(knowledge);
+      expect(text.endsWith("设计界面按钮")).toBe(true);
+      expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual(
+        taste ? [{ selected: JSON.stringify([entry.id]) }] : [],
+      );
+      yield* harness.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!();
+      expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
 );
 
 effectIt.effect.each(["stop event", "judge response"] as const)(

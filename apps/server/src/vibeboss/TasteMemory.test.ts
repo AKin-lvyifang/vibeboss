@@ -36,6 +36,7 @@ import * as Invocation from "../mcp/McpInvocationContext.ts";
 import * as TasteHandlers from "../mcp/toolkits/taste/handlers.ts";
 import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
 import type { TurnContext } from "./TasteContext.ts";
+import * as TurnMemory from "./TurnMemory.ts";
 import { packPicks, packWithRelations } from "./TastePicks.ts";
 import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Judge from "./JudgeModel.ts";
@@ -706,6 +707,81 @@ it.effect("deduplicates confirmed sends only in their receiving context and vers
     yield* first!.dropped;
     expect((yield* pick("three", {}, { one: "a-one", two: "a-two" }))?.note).toContain(entry.want);
   }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "keeps whole memory blocks within the remaining space and records only what was sent",
+  () =>
+    Effect.gen(function* () {
+      const { state, entry, thread, run } = yield* recallFixture;
+      const preferences = { ...state, settings: DEFAULT_SERVER_SETTINGS };
+      const select = (remainingChars: number) =>
+        Recall.forTurn(
+          preferences,
+          thread,
+          run,
+          fields.recallWhen,
+          Effect.succeed({
+            previousUser: null,
+            previousAssistant: null,
+            currentEvent: "user",
+            delegatedTasks: [],
+            remainingChars,
+          }),
+        );
+      const taste = (yield* select(2000))!;
+      expect(taste.note).toContain(entry.want);
+      let allowed = true;
+      const receipts = new Set<string>();
+      const points = {
+        current: () => allowed,
+        note: "## 知识点\n- 取消率。例外见合同附件。（来源 A）",
+        accepted: Effect.sync(() => {
+          receipts.add("point");
+        }),
+        dropped: Effect.sync(() => {
+          receipts.delete("point");
+        }),
+      } satisfies TurnMemory.Selection;
+      const limit = taste.note.length + 2 + points.note.length;
+      const exact = TurnMemory.budget(limit);
+      const joined = exact.finalize(taste, points)!;
+      expect(joined.note).toBe(taste.note + "\n\n" + points.note);
+      expect(receipts.size).toBe(0);
+      expect(yield* state.db`SELECT selected FROM vibeboss_taste_runs`).toEqual([]);
+      yield* joined.accepted;
+      expect(receipts.has("point")).toBe(true);
+      expect(yield* state.db`SELECT selected FROM vibeboss_taste_runs`).toEqual([
+        { selected: JSON.stringify([entry.id]) },
+      ]);
+      allowed = false;
+      // The old send still owns both rollbacks even after a toggle.
+      yield* joined.dropped;
+      expect(receipts.size).toBe(0);
+      expect(yield* state.db`SELECT selected FROM vibeboss_taste_runs`).toEqual([]);
+      expect(exact.finalize(taste, points)?.note).toBe(taste.note);
+      allowed = true;
+      const smaller = TurnMemory.budget(limit - 1);
+      const retry = smaller.finalize(yield* select(limit - 1), points)!;
+      expect(retry.note).toBe(taste.note);
+      yield* retry.accepted;
+      expect(receipts.size).toBe(0);
+      const noRoom = yield* select(taste.note.length - 1);
+      expect(noRoom?.note).toBe("");
+      expect(smaller.finalize(noRoom, points)?.note).toBe(points.note);
+      const full = TurnMemory.budget();
+      expect(full.knowledge("甲".repeat(2000))).toBe(1598);
+      expect(full.finalize(null, { ...points, note: "乙".repeat(1601) })).toBeNull();
+      yield* Deferred.succeed(state.stop, undefined);
+      const knowledgeOnly = full.finalize(taste, points)!;
+      expect(knowledgeOnly.note).toBe(points.note);
+      yield* knowledgeOnly.accepted;
+      expect(receipts.has("point")).toBe(true);
+      yield* knowledgeOnly.dropped;
+      expect(yield* state.db`SELECT selected FROM vibeboss_taste_runs`).toEqual([
+        { selected: JSON.stringify([entry.id]) },
+      ]);
+    }).pipe(Effect.provide(services)),
 );
 
 it.effect("limits keyword seeds to five and skips a whole oversized entry before the next", () =>

@@ -10,6 +10,7 @@ import { SecretResolver as SecretResolverTag } from "@t3tools/secret-provider-co
 import * as Schema from "effect/Schema";
 import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore.ts";
 import type { TurnContext } from "./TasteContext.ts";
+import * as TurnMemory from "./TurnMemory.ts";
 import { preparedQuestions } from "./TasteQuestions.ts";
 import * as Design from "./TasteDesign.ts";
 import { neighbors } from "./TasteLinks.ts";
@@ -27,12 +28,6 @@ import * as Store from "./TasteStore.ts";
 export { rank, SCENE_THRESHOLD } from "./TasteSelection.ts";
 type Db = SqlClient.SqlClient;
 type Resolver = SecretResolver.SecretResolver["Service"];
-type Selection = {
-  current: () => boolean;
-  note: string;
-  accepted: Effect.Effect<void>;
-  dropped: Effect.Effect<void>;
-};
 interface Active {
   db: Db;
   resolver: Resolver;
@@ -359,7 +354,7 @@ const select = Effect.fn("TasteRecall.select")(
           prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
         return conflict !== undefined && conflict < 0.5;
       },
-      undefined,
+      TurnMemory.budget(context.remainingChars).taste,
       (peers) => Design.supplements(peers, specific, score),
     );
     const current = () =>
@@ -424,7 +419,7 @@ const select = Effect.fn("TasteRecall.select")(
           sources: Object.fromEntries(matched.map(({ entry, sources }) => [entry.id, sources])),
         },
       ),
-    } satisfies Selection;
+    } satisfies TurnMemory.Selection;
   },
   Effect.onInterrupt(() => Effect.annotateCurrentSpan("status", "cancelled")),
 );
