@@ -22,7 +22,8 @@ export type Answer = {
   grades: Record<string, Grade | null>;
 };
 type Sheet = Record<string, Answer>;
-type Freeze = { fingerprint: string; a: Sheet; b: Sheet };
+export type Reviews = { a: Sheet; b: Sheet };
+type Freeze = Reviews & { fingerprint: string };
 type Decision = { final: Answer; reason: string };
 
 export function packets(data: Dataset, dir: string) {
@@ -160,5 +161,5 @@ export function adjudicated(data: Dataset, dir: string) {
     )
       throw Error("Arbitration changed an agreed answer: " + id);
   }
-  return { answers, agreement };
+  return { answers, agreement, frozen };
 }

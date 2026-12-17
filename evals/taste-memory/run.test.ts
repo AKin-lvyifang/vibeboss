@@ -1,4 +1,6 @@
 import { expect, it } from "@effect/vitest";
+import { selectJudged } from "../../apps/server/src/vibeboss/TasteSelection.ts";
+import type { Answer } from "./label.ts";
 import { prepare, sensitive, taskAt, type Dataset, type Replay } from "./replay.ts";
 import { evaluate } from "./score.ts";
 
@@ -110,7 +112,8 @@ it("scores joint passes by order, weights root clusters and leaves unknown label
     "2": { scenes: null, insufficient: true, grades: {} },
     "3": required,
   };
-  const strict = evaluate(data, "V0", rows, answers, { scene: 0.9, item: 0.85 });
+  const frozen = { a: answers, b: answers };
+  const strict = evaluate(data, "V0", rows, answers, { scene: 0.9, item: 0.85 }, frozen);
   expect(strict.metrics.recall).toMatchObject({
     value: 1 / 3,
     numerator: 1,
@@ -122,7 +125,130 @@ it("scores joint passes by order, weights root clusters and leaves unknown label
   expect(strict.metrics.injectedOnZeroRequired?.value).toBeNull();
   expect(strict.duplicates).toBe(1);
   expect(strict.calls).toBe(6);
-  expect(evaluate(data, "V0", rows, answers, { scene: 0.9, item: 0.8 }).metrics.recall?.value).toBe(
-    1,
+  expect(
+    evaluate(data, "V0", rows, answers, { scene: 0.9, item: 0.8 }, frozen).metrics.recall?.value,
+  ).toBe(1);
+});
+
+it("keeps V0+ questions, order and tied selections identical to V0 on every turn", () => {
+  for (const size of [9, 81]) {
+    const entries = Array.from({ length: size }, (_, i) => ({
+      ...entry,
+      id: String(i).padStart(3, "0"),
+      title: i === size - 1 ? "design" : "neutral",
+      recallWhen: i === size - 1 ? "layout" : "other",
+    }));
+    const fixture = { ...data, entries };
+    for (const text of ["design layout", " ".repeat(2050) + "design layout", "neutral other"]) {
+      const current = {
+        ...turn,
+        legacy: { text, recent: [] },
+        input: { ...turn.input, currentMessage: text },
+      };
+      const a = prepare(fixture, current, "V0");
+      const b = prepare(fixture, current, "V0+");
+      const fixed = Object.fromEntries(a.questions.map(([id]) => [id, 1]));
+      expect(b.questions).toEqual(a.questions);
+      expect(selectJudged(b.pool, [fixed], 0.85).selected).toEqual(
+        selectJudged(a.pool, [fixed], 0.85).selected,
+      );
+    }
+  }
+});
+
+it("checks only covered scenes and counts turns with unasked labels separately", () => {
+  const cases = data.cases;
+  const rows: Replay["rows"] = cases.map(({ id }) => ({
+    id,
+    version: "V0",
+    observations: [
+      {
+        order: "forward",
+        sent: true,
+        elapsedMs: 1,
+        status: "success",
+        scores: { "scene:diagram": id === "1" ? 1 : 0, "entry:map": 0 },
+      },
+    ],
+  }));
+  const answers: Record<string, Answer> = {
+    "1": { scenes: ["diagram", "message"], insufficient: false, grades: { map: "无害" } },
+    "2": { scenes: ["message", "uiCopy"], insufficient: false, grades: { map: "不该带" } },
+    "3": { scenes: ["diagram"], insufficient: false, grades: { map: "该带" } },
+  };
+  const report = evaluate(
+    data,
+    "V0",
+    rows,
+    answers,
+    { scene: 0.9, item: 0.85 },
+    { a: answers, b: answers },
   );
+  expect(report.metrics.exactSceneSet).toMatchObject({ numerator: 2, denominator: 3 });
+  expect(report.uncoveredSceneTurns).toBe(2);
+});
+
+it("scores strict and broad recall and strict wrong share from both frozen sheets by scene", () => {
+  const entries = ["both", "left", "right", "wrong", "unknown"].map((id, i) => ({
+    ...entry,
+    id,
+    scene: i < 2 ? entry.scene : ("uiCopy" as const),
+  }));
+  const fixture = { ...data, entries, cases: [turn] };
+  const sheet = (grades: Answer["grades"]) => ({
+    "1": { scenes: [entry.scene], insufficient: false, grades },
+  });
+  const a = sheet({
+    both: "该带",
+    left: "该带",
+    right: "无害",
+    wrong: "不该带",
+    unknown: "证据不足",
+  });
+  const b = sheet({
+    both: "该带",
+    left: "无害",
+    right: "该带",
+    wrong: "不该带",
+    unknown: "不该带",
+  });
+  const final = sheet({
+    both: "该带",
+    left: "该带",
+    right: "无害",
+    wrong: "不该带",
+    unknown: "证据不足",
+  });
+  const scores = {
+    "scene:diagram": 1,
+    "scene:uiCopy": 1,
+    "entry:both": 1,
+    "entry:left": 0,
+    "entry:right": 1,
+    "entry:wrong": 1,
+    "entry:unknown": 1,
+  };
+  const rows: Replay["rows"] = [
+    {
+      id: turn.id,
+      version: "V3b",
+      observations: [{ order: "forward", sent: true, elapsedMs: 1, status: "success", scores }],
+    },
+  ];
+  const { metrics } = evaluate(fixture, "V3b", rows, final, { scene: 0.9, item: 0.85 }, { a, b });
+  expect(metrics.recall).toMatchObject({ numerator: 1, denominator: 2 });
+  expect(metrics.wrongShare).toMatchObject({ numerator: 1, denominator: 3 });
+  expect(metrics.strictRecall).toMatchObject({ numerator: 1, denominator: 1 });
+  expect(metrics.broadRecall).toMatchObject({ numerator: 2, denominator: 3 });
+  expect(metrics.strictWrongShare).toMatchObject({ numerator: 1, denominator: 4 });
+  expect(metrics["strictRecall.diagram"]).toMatchObject({ numerator: 1, denominator: 1 });
+  expect(metrics["strictRecall.uiCopy"]).toMatchObject({
+    numerator: 0,
+    denominator: 0,
+    value: null,
+  });
+  expect(metrics["broadRecall.diagram"]).toMatchObject({ numerator: 1, denominator: 2 });
+  expect(metrics["broadRecall.uiCopy"]).toMatchObject({ numerator: 1, denominator: 1 });
+  expect(metrics["strictWrongShare.diagram"]).toMatchObject({ numerator: 0, denominator: 1 });
+  expect(metrics["strictWrongShare.uiCopy"]).toMatchObject({ numerator: 1, denominator: 3 });
 });

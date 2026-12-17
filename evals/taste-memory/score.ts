@@ -1,7 +1,14 @@
 import type { TasteEntry } from "@t3tools/contracts";
 import * as Selection from "../../apps/server/src/vibeboss/TasteSelection.ts";
-import { adjudicated, grade, type Answer } from "./label.ts";
-import { versions, type Dataset, type Replay, type Version, type Observation } from "./replay.ts";
+import { adjudicated, grade, type Answer, type Reviews } from "./label.ts";
+import {
+  candidatesFor,
+  versions,
+  type Dataset,
+  type Replay,
+  type Version,
+  type Observation,
+} from "./replay.ts";
 import { hash, read, save } from "./sample.ts";
 
 type Totals = { group: string; weight: number; num: number; den: number };
@@ -65,6 +72,7 @@ export function evaluate(
   rows: Replay["rows"],
   answers: Record<string, Answer>,
   cut: Cut,
+  frozen: Reviews,
 ) {
   const legacy = version === "V0" || version === "V0+";
   const results = new Map(
@@ -78,6 +86,7 @@ export function evaluate(
     unavailable = 0,
     duplicates = 0,
     unknownContext = 0,
+    uncoveredSceneTurns = 0,
     insufficientTurns = 0,
     insufficientItems = 0;
   for (const t of data.cases) {
@@ -90,7 +99,7 @@ export function evaluate(
       if (obs.sent) calls++;
       if (!obs.scores) failures[obs.status] = (failures[obs.status] ?? 0) + 1;
     }
-    const pool = Selection.prepareCandidates(data.entries, t.legacy.text, version !== "V0");
+    const pool = candidatesFor(data, t, version);
     const predicted = scenes.filter((scene) =>
       good.some((scores) => (scores[`scene:${scene}`] ?? 0) >= cut.scene),
     );
@@ -148,16 +157,41 @@ export function evaluate(
     record("harmlessCharShare", harmlessChars, answer.insufficient ? 0 : chars);
     const none = !needed.length && !unknown.length;
     record("injectedOnZeroRequired", Number(none && selected.length > 0), Number(none));
+    const labeledScenes = answer.insufficient ? [] : answer.scenes!;
+    const expected = labeledScenes.filter((s) => scenes.includes(s));
+    if (expected.length !== labeledScenes.length) uncoveredSceneTurns++;
     const exact =
       good.length > 0 &&
-      answer.scenes?.length === predicted.length &&
-      predicted.every((s) => answer.scenes?.includes(s));
+      expected.length === predicted.length &&
+      predicted.every((s) => expected.includes(s));
     record("exactSceneSet", Number(!answer.insufficient && exact), Number(!answer.insufficient));
+    const reviews = data.entries.map((entry) => ({
+      scene: entry.scene,
+      a: grade(frozen.a[t.id]!, entry.id),
+      b: grade(frozen.b[t.id]!, entry.id),
+      selected: hit(entry),
+    }));
+    const recordReviews = (items: typeof reviews, suffix: string) => {
+      const both = items.filter((r) => r.a === "该带" && r.b === "该带");
+      const either = items.filter((r) => r.a === "该带" || r.b === "该带");
+      const picked = items.filter((r) => r.selected);
+      record("strictRecall" + suffix, both.filter((r) => r.selected).length, both.length);
+      record("broadRecall" + suffix, either.filter((r) => r.selected).length, either.length);
+      record(
+        "strictWrongShare" + suffix,
+        picked.filter((r) => r.a === "不该带" && r.b === "不该带").length,
+        picked.length,
+      );
+    };
+    recordReviews(reviews, "");
     for (const scene of scenes) {
+      recordReviews(
+        reviews.filter((r) => r.scene === scene),
+        "." + scene,
+      );
       const relevant = needed.filter((e) => e.scene === scene);
       record("recall." + scene, relevant.filter(hit).length, relevant.length);
-      const correct =
-        good.length > 0 && predicted.includes(scene) === answer.scenes?.includes(scene);
+      const correct = good.length > 0 && predicted.includes(scene) === expected.includes(scene);
       record(
         "accuracy." + scene,
         Number(!answer.insufficient && correct),
@@ -171,6 +205,7 @@ export function evaluate(
     unavailable,
     duplicates,
     unknownContext,
+    uncoveredSceneTurns,
     insufficientTurns,
     insufficientItems,
     metrics: Object.fromEntries([...metrics].map(([key, rows]) => [key, ratio(rows)])),
@@ -186,7 +221,7 @@ function complete(observations: Observation[], dual: boolean) {
 }
 
 export function score(data: Dataset, dir: string, scene?: string, item?: string) {
-  const { answers, agreement } = adjudicated(data, dir);
+  const { answers, agreement, frozen } = adjudicated(data, dir);
   const saved = read<Replay>(dir, "scores.json");
   if (
     saved.fingerprint !== data.fingerprint ||
@@ -205,7 +240,7 @@ export function score(data: Dataset, dir: string, scene?: string, item?: string)
   if (!Object.values(cut).every((n) => n > 0 && n <= 1))
     throw Error("Thresholds must be in (0,1].");
   const results = Object.fromEntries(
-    versions.map((v) => [v, evaluate(data, v, saved.rows, answers, cut)]),
+    versions.map((v) => [v, evaluate(data, v, saved.rows, answers, cut, frozen)]),
   );
   const report = {
     cut,

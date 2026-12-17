@@ -323,6 +323,15 @@ function fullState(input: Input["input"], limit?: number) {
 }
 
 type Source = "template" | "prepared";
+// V0+ changes only the judge input. Candidate order breaks ties at the selection limit.
+export function candidatesFor(data: Dataset, t: Input, version: Version) {
+  return Selection.prepareCandidates(
+    data.entries,
+    t.legacy.text,
+    version !== "V0" && version !== "V0+",
+  );
+}
+
 export function prepare(
   data: Dataset,
   t: Input,
@@ -331,7 +340,7 @@ export function prepare(
   v2Source: Source = "prepared",
 ) {
   const baseline = version === "V0";
-  const pool = Selection.prepareCandidates(data.entries, t.legacy.text, !baseline);
+  const pool = candidatesFor(data, t, version);
   const state = baseline
     ? Selection.legacyState(t.legacy.text, t.legacy.recent)
     : fullState(t.input, limit);

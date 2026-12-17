@@ -997,3 +997,50 @@ it.effect(
       expect(sends).toBe(6);
     }).pipe(Effect.provide(services)),
 );
+
+it.effect.each(["systemone", "openaiCompatible"] as const)(
+  "distinguishes disconnects before and after HTTP 200 from malformed JSON on %s",
+  (protocol) =>
+    Effect.gen(function* () {
+      const id = ProviderInstanceId.make("saved");
+      const generator = yield* decodeGenerator({
+        kind: "openaiCompatible",
+        enabled: true,
+        baseUrl: "https://openai.test/v1",
+        apiKey: "example",
+      });
+      const cfg =
+        protocol === "systemone"
+          ? settings
+          : {
+              ...DEFAULT_SERVER_SETTINGS,
+              textGenerators: { [id]: generator },
+              judgeModel: { protocol, generatorId: id, model: "judge" },
+            };
+      const { tracer, requests } = captureRequests();
+      for (const [failure, status] of [
+        ["connect", "network"],
+        ["invalid-json", "format"],
+        ["reset", "network"],
+      ] as const) {
+        const result = yield* Judge.judge(cfg, "test", { q: "test" }).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, async () => {
+            if (failure === "connect") throw new Error("offline");
+            if (failure === "invalid-json") return new Response("{");
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new TypeError("terminated", { cause: new Error("ECONNRESET") }));
+                },
+              }),
+              { status: 200 },
+            );
+          }),
+          Effect.withTracer(tracer),
+        );
+        const error = protocol === "systemone" && failure !== "connect" ? "invalid" : "unavailable";
+        expect(result).toEqual({ error });
+        expect(requests().at(-1)).toMatchObject({ protocol, sent: true, status });
+      }
+    }).pipe(Effect.provide(services)),
+);
