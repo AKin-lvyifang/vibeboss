@@ -19,6 +19,7 @@ interface Active {
   settings: ServerSettings;
   entries: ReadonlyArray<TasteEntry>;
   stop: Deferred.Deferred<void>;
+  wake?: Effect.Effect<void>;
 }
 const states = new Map<string, Active>();
 export const active = (root: string) => states.get(root);
@@ -33,9 +34,14 @@ export function deactivate(root: string) {
   for (const entry of active(root)?.entries ?? []) SelectionLogic.forgetWords(entry);
   states.delete(root);
 }
-export const refresh = Effect.fn("TasteRecall.refresh")(function* (root: string) {
+export const refresh = Effect.fn("TasteRecall.refresh")(function* (
+  root: string,
+  wakeWorker = true,
+) {
   const state = active(root);
-  if (state) state.entries = yield* Store.entries(state.db);
+  if (!state) return;
+  state.entries = yield* Store.entries(state.db);
+  if (wakeWorker && state.wake) yield* state.wake;
 });
 export function prepareTurn(
   root: string,

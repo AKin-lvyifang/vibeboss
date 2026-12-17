@@ -26,7 +26,6 @@ import * as Drafts from "./RuleDrafts.ts";
 import { historyChanges } from "./HistoryChanges.ts";
 import * as History from "./PersonalMemoryHistory.ts";
 import type { Change } from "./PersonalMemoryHistory.ts";
-export { cleanMessage } from "./PersonalMemoryFacts.ts";
 export { diffLines } from "./PersonalMemoryHistory.ts";
 import { configVersion, restoreRevision, serialized } from "./RulesVersions.ts";
 import * as FileSystem from "effect/FileSystem";

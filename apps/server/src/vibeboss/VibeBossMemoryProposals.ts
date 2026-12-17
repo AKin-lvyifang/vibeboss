@@ -202,6 +202,7 @@ const execute = Effect.fn("MemoryProposal.execute")(function* (r: Request, recor
           (r.kind === "accept" ? yield* Targets.plan(record.origin, target) : target.delta);
         if (!original) return yield* Targets.fail("找不到这次写入的撤销凭据。");
         const delta: Targets.Delta = { ...original };
+        if (original.patch) delta.patch = { ...original.patch };
         if (!resume && delta.epoch) {
           if (r.kind === "undo") delta.reverseToken = NodeCrypto.randomUUID();
           if (r.kind === "redo" && delta.reverseToken) {
@@ -213,13 +214,11 @@ const execute = Effect.fn("MemoryProposal.execute")(function* (r: Request, recor
           delta.savedAt = DateTime.formatIso(yield* DateTime.now);
         r.intent = delta;
         yield* saveRequest(r);
-        const written = yield* Targets.apply(
-          record.origin,
-          target,
-          delta,
-          r.kind === "undo",
+        const written = yield* Targets.apply(record.origin, target, delta, {
+          action: r.kind,
           resume,
-        );
+          saveIntent: saveRequest(r),
+        });
         const { savedAt: _previousWrite, ...display } = target.display;
         target.display = {
           ...display,
@@ -394,7 +393,7 @@ export const automaticPitfall = Effect.fn("MemoryProposal.automaticPitfall")(fun
       }>`SELECT json_extract(body,'$.card.items[0].viewTarget.id') entryId FROM vibeboss_memory_proposals WHERE id=${id}`;
       if (existing) return existing.entryId;
       const d = yield* Pitfall.prepareChange(origin, change);
-      yield* Pitfall.commit(d.patch, false, false);
+      yield* Pitfall.commit(d.patch);
       const text = change.kind === "remove" ? d.before : d.after;
       const target: Targets.Target = {
         op: { kind: "pitfall_change", change },

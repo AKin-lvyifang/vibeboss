@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   VibeBossError,
   type MemoryProposalItem,
+  type MemoryProposalAction,
   type MemoryProposalOperation,
   type MemoryProposalPreview,
   type ProjectId,
@@ -12,6 +13,8 @@ import {
   type VibeBossMember,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import * as Rules from "./VibeBoss.ts";
 import * as File from "./VibeBossProposalFile.ts";
 import * as Config from "./VibeBossProposalConfig.ts";
@@ -20,6 +23,11 @@ import * as Pitfall from "./VibeBossProposalPitfall.ts";
 import { diffLines } from "diff";
 import { textChanges, roster } from "./HistoryChanges.ts";
 
+export interface WriteIntent {
+  action: typeof MemoryProposalAction.Type;
+  resume: boolean;
+  saveIntent: Effect.Effect<void, SqlError, SqlClient.SqlClient>;
+}
 export interface Origin {
   threadId: ThreadId;
   projectId: ProjectId;
@@ -195,9 +203,10 @@ export const apply = Effect.fn("MemoryProposal.apply")(function* (
   origin: Origin,
   target: Target,
   d: Delta,
-  reverse: boolean,
-  resume: boolean,
+  intent: WriteIntent,
 ) {
+  const { action, resume } = intent;
+  const reverse = action === "undo";
   const { op } = target;
   switch (op.kind) {
     case "file": {
@@ -222,7 +231,7 @@ export const apply = Effect.fn("MemoryProposal.apply")(function* (
     case "pitfall":
     case "pitfall_change":
       if (!d.patch) return yield* fail("找不到避坑记忆的写入凭据。");
-      yield* Pitfall.apply(d.patch, reverse, resume);
+      yield* Pitfall.apply(d.patch, intent);
       return { viewTarget: { id: d.patch.entryId } };
     default:
       return yield* Config.apply(origin, op, d, reverse, resume);

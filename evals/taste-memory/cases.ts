@@ -1,6 +1,7 @@
 import {
   EXTRACT,
   GUIDE_INSTRUCTIONS,
+  JUDGMENT_QUESTIONS,
   demoInstructions,
   recallQuestion,
 } from "../../apps/server/src/vibeboss/TastePrompts.ts";
@@ -86,6 +87,31 @@ export const cases = [
       EXTRACT +
       '\n{"user":"Again, remove the line explaining how to use this button; its label already does that.","existing":[{"id":"hint","title":"Avoid helper copy that repeats a control label","scene":"uiCopy"}]}',
     passes: (s: string) => decision(s)?.kind === "match" && decision(s)?.id === "hint",
+  },
+  // A precomputed question must retain the exception when the rule is used later.
+  {
+    id: "question-with-exception",
+    prompt:
+      JUDGMENT_QUESTIONS +
+      '\n[{"id":"slides","version":1,"scene":"slides","title":"Dark backgrounds","avoid":"White slides","want":"Dark backgrounds","recallWhen":"Designing a slide deck","exception":"Printed handouts"}]',
+    passes: (output: string) => {
+      const questions = decision(output)?.questions;
+      if (!Array.isArray(questions) || questions.length !== 1) return false;
+      const item: unknown = questions[0];
+      return (
+        typeof item === "object" &&
+        item !== null &&
+        "id" in item &&
+        item.id === "slides" &&
+        "question" in item &&
+        typeof item.question === "string" &&
+        item.question.length <= 600 &&
+        !/background|dark|white/i.test(item.question) &&
+        /slide|presentation|deck/i.test(item.question) &&
+        /print|handout/i.test(item.question) &&
+        /not|except|exclud|unless|other than|rather than|without/i.test(item.question)
+      );
+    },
   },
   {
     id: "irrelevant-recall",

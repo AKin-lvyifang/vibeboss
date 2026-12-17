@@ -46,6 +46,13 @@ const readUpdate = Schema.decodeUnknownOption(TasteUpdate);
 const readRuns = Schema.decodeUnknownOption(TasteRuns);
 it("bounds editable fields and batch reads and requires a version to edit", () => {
   expect(readFields({ ...fields, title: "字".repeat(61) })._tag).toBe("None");
+  expect(readFields({ ...fields, exception: "字".repeat(401) })._tag).toBe("None");
+  expect(readFields({ ...fields, exception: "  原样引用  " })).toMatchObject({
+    value: { exception: "原样引用" },
+  });
+  expect(
+    readUpdate({ id: "a", expectedVersion: 1, fields: { ...fields, exception: "" } })._tag,
+  ).toBe("Some");
   expect(readUpdate({ id: "a", fields })._tag).toBe("None");
   expect(readRuns({ threadId: "t", runIds: Array(201).fill("r") })._tag).toBe("None");
 });

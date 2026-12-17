@@ -83,7 +83,7 @@ export const layer = Access.toLayer(TasteToolkit, {
       return {
         entries: hits
           .slice(0, 30)
-          .map(({ id, version, scene, title, avoid, want, recallWhen }) => ({
+          .map(({ id, version, scene, title, avoid, want, recallWhen, exception }) => ({
             id,
             version,
             scene,
@@ -91,6 +91,7 @@ export const layer = Access.toLayer(TasteToolkit, {
             avoid,
             want,
             recallWhen,
+            ...(exception !== undefined ? { exception } : {}),
           })),
       };
     }),

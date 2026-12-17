@@ -8,6 +8,7 @@ import {
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
+  TrimmedString,
 } from "./baseSchemas.ts";
 
 const short = (limit: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(limit));
@@ -32,6 +33,8 @@ export const TasteFields = Schema.Struct({
   avoid: short(400),
   want: short(400),
   recallWhen: short(240),
+  // An older client can omit this on update. Send an empty string to clear it.
+  exception: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(400))),
 });
 export const TasteSource = Schema.Struct({
   quote: short(300),

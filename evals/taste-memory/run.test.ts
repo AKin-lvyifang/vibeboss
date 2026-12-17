@@ -2,6 +2,7 @@ import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { selectJudged } from "../../apps/server/src/vibeboss/TasteSelection.ts";
 import { gradeAcceptance } from "./acceptance.ts";
+import { cases } from "./cases.ts";
 import type { Answer } from "./label.ts";
 import {
   prepare,
@@ -702,4 +703,16 @@ it("excludes a late Git receipt and a parent reporting on a child's draft", () =
   } finally {
     db.close();
   }
+});
+
+it("checks that a generated question excludes the exception instead of silently including it", () => {
+  const fixture = cases.find((c) => c.id === "question-with-exception")!;
+  const evaluateQuestion = (question: string) =>
+    fixture.passes(JSON.stringify({ questions: [{ id: "slides", question }] }));
+  expect(evaluateQuestion("Are you creating slides?")).toBe(false);
+  expect(
+    evaluateQuestion("Will you make slides, excluding printed handouts, using dark backgrounds?"),
+  ).toBe(false);
+  expect(evaluateQuestion("Are you designing slides for a printed handout?")).toBe(false);
+  expect(evaluateQuestion("Will you make slides, excluding printed handouts?")).toBe(true);
 });

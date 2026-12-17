@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { DEFAULT_SERVER_SETTINGS, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import { delivery } from "./TasteDelivery.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -241,10 +243,10 @@ it.effect("restores initial empty personal memory, rules, pitfall IDs and projec
         },
       });
       yield* edit.undo;
-      expect((yield* Store.get(db, entryId))?.title).toBe("Buttons");
+      expect(yield* Store.get(db, entryId)).toMatchObject({ title: "Buttons", version: 3 });
       const removed = yield* roundTrip({
         kind: "pitfall_change",
-        change: { kind: "remove", id: entryId, expectedVersion: 1 },
+        change: { kind: "remove", id: entryId, expectedVersion: 3 },
       });
       expect(yield* Store.get(db, entryId)).toBeNull();
       yield* removed.undo;
@@ -1000,6 +1002,146 @@ it.effect(
           );
           expect(detail.savedAt).toBe(second);
         }
+      }),
+    ),
+);
+
+it.effect("undo after delivery preserves counts on redo and protects a later edit", () =>
+  fixture(() =>
+    Effect.gen(function* () {
+      const db = yield* SqlClient.SqlClient;
+      const fields = {
+        scene: "code" as const,
+        title: "Types",
+        avoid: "Unclear types",
+        want: "Clear types",
+        recallWhen: "Review",
+      };
+      const id = yield* Proposals.automaticPitfall(origin, { kind: "add", fields }, "message");
+      const [card] = yield* Proposals.listForThread(origin.threadId);
+      const ref = {
+        threadId: origin.threadId,
+        proposalId: card!.proposalId,
+        itemId: card!.items[0]!.itemId,
+      };
+      const delivered = Store.counted((yield* Store.get(db, id))!, "2026-11-30", {
+        tasks: 1,
+        injections: 1,
+      });
+      yield* Store.save(db, delivered);
+      yield* Proposals.mutate(
+        { ...ref, expectedItemRevision: 0, clientRequestId: "undo" },
+        "undo",
+        [],
+      );
+      expect(yield* Store.get(db, id)).toBeNull();
+      yield* Proposals.mutate(
+        { ...ref, expectedItemRevision: 1, clientRequestId: "redo" },
+        "redo",
+        [],
+      );
+      const restored = (yield* Store.get(db, id))!;
+      expect(restored.weeklyHits).toEqual(delivered.weeklyHits);
+      yield* Store.change(db, {
+        id,
+        expectedVersion: restored.version,
+        fields: { ...fields, title: "Hand edit" },
+      });
+      const result = yield* Proposals.mutate(
+        { ...ref, expectedItemRevision: 2, clientRequestId: "undo-again" },
+        "undo",
+        [],
+      );
+      expect(result.results[0]?.error?.code).toBe("conflict");
+      expect((yield* Store.get(db, id))?.title).toBe("Hand edit");
+    }),
+  ),
+);
+
+it.effect(
+  "undo and redo retain newer sources and counts while invalidating private questions",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const fields = {
+          title: "Buttons",
+          scene: "uiCopy" as const,
+          avoid: "Submit",
+          want: "Save",
+          recallWhen: "Button labels",
+        };
+        const entry = yield* Store.create(db, fields);
+        const id = entry.id;
+        yield* Proposals.automaticPitfall(
+          origin,
+          {
+            kind: "update",
+            id,
+            expectedVersion: 1,
+            fields: { ...fields, exception: "Quotations" },
+          },
+          "edit",
+        );
+        const [card] = yield* Proposals.listForThread(origin.threadId);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: card!.proposalId,
+          itemId: card!.items[0]!.itemId,
+        };
+        expect((yield* Proposals.preview(ref, [])).fullText).toContain("例外：Quotations");
+        const latest = (yield* Store.get(db, id))!;
+        const sources = [
+          {
+            quote: "New evidence",
+            threadId: origin.threadId,
+            threadTitle: origin.title,
+            at: entry.createdAt,
+          },
+        ];
+        yield* Store.save(db, { ...latest, sources });
+        yield* TestClock.setTime(Date.parse("2026-11-30T12:00:00Z"));
+        yield* delivery(
+          db,
+          yield* Deferred.make<void>(),
+          origin.threadId,
+          origin.runId,
+          [id],
+          [id],
+          1,
+          {
+            strategy: "keyword",
+            status: "selected",
+            validJudgments: 0,
+            keywordHits: 1,
+            selectedCount: 1,
+            noteChars: 12,
+            entryVersions: { [id]: latest.version },
+          },
+        ).accepted;
+        yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment',json('{"entryVersion":2,"ruleVersion":1,"question":"Old?"}')) WHERE id=${id}`;
+        const undo = { ...ref, expectedItemRevision: 0, clientRequestId: "undo" };
+        yield* Proposals.mutate(undo, "undo", []);
+        yield* Proposals.mutate(undo, "undo", []);
+        const restored = (yield* Store.get(db, id))!;
+        expect(restored).toMatchObject({ version: 3, sources, weeklyHits: [{ injections: 1 }] });
+        expect(restored.exception).toBeUndefined();
+        expect(restored).not.toHaveProperty("undoVersion");
+        expect(
+          yield* db`SELECT 1 FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment') IS NOT NULL`,
+        ).toHaveLength(0);
+        yield* Store.save(db, Store.counted(restored, "2026-11-30", { tasks: 1 }));
+        yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "redo" },
+          "redo",
+          [],
+        );
+        expect(yield* Store.get(db, id)).toMatchObject({
+          exception: "Quotations",
+          version: 4,
+          sources,
+          weeklyHits: [{ injections: 1, tasks: 2 }],
+        });
       }),
     ),
 );

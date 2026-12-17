@@ -9,7 +9,7 @@ import * as Settings from "../serverSettings.ts";
 import * as Store from "./TasteStore.ts";
 import * as Versions from "./RulesVersions.ts";
 import * as Recall from "./TasteRecall.ts";
-import type { Origin } from "./VibeBossProposalTargets.ts";
+import type { Origin, WriteIntent } from "./VibeBossProposalTargets.ts";
 
 export type Change =
   | {
@@ -35,6 +35,7 @@ const format = (entry: Store.Fields | TasteEntry) =>
     "别做成：" + entry.avoid,
     "要做成：" + entry.want,
     "适用时机：" + entry.recallWhen,
+    ...(entry.exception ? ["例外：" + entry.exception] : []),
   ].join("\n");
 export const prepareChange = Effect.fn("MemoryProposal.preparePitfallChange")(function* (
   origin: Pick<Origin, "title" | "threadId">,
@@ -54,10 +55,10 @@ export const prepareChange = Effect.fn("MemoryProposal.preparePitfallChange")(fu
       before.push(...(yield* getRaw(db, oldest.id)));
     }
   } else {
-    previous = yield* Store.get(db, change.id);
+    before.push(...(yield* getRaw(db, change.id)));
+    previous = before[0] ? yield* Store.decodeRow(before[0]) : null;
     if (!previous || previous.version !== change.expectedVersion)
       return yield* Versions.error("这条避坑记忆已经改变。");
-    before.push(...(yield* getRaw(db, change.id)));
     entry =
       change.kind === "remove"
         ? previous
@@ -95,47 +96,97 @@ export const plan = Effect.fn("MemoryProposal.pitfallPlan")(function* (
     return yield* Versions.error("请先启用避坑记忆。");
   return yield* prepareChange(origin, change);
 });
+const snapshot = (row: Raw) =>
+  Store.readLegacy(row.body).pipe(Effect.map((entry) => ({ row, entry })));
+type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
+function matches(current: Snapshot[], expected: Snapshot[], restoring: boolean) {
+  return (
+    current.length === expected.length &&
+    expected.every(({ row, entry }) => {
+      const found = current.find((c) => c.row.id === row.id);
+      if (!found || found.row.scene_checked !== row.scene_checked) return false;
+      const live = found.entry;
+      if (!restoring && live.version !== entry.version) return false;
+      // A prior undo can restore this exact revision under a newer public version.
+      // User edits always discard undoVersion, even if the user retypes the same text.
+      return (
+        (live.undoVersion ?? live.version) === (entry.undoVersion ?? entry.version) &&
+        live.scene === entry.scene &&
+        live.title === entry.title &&
+        live.avoid === entry.avoid &&
+        live.want === entry.want &&
+        live.recallWhen === entry.recallWhen &&
+        (live.exception ?? "") === (entry.exception ?? "") &&
+        live.scriptable === entry.scriptable &&
+        live.editedByUser === entry.editedByUser
+      );
+    })
+  );
+}
 export const commit = Effect.fn("MemoryProposal.commitPitfall")(function* (
   patch: Patch,
-  reverse: boolean,
-  resume: boolean,
+  intent?: WriteIntent,
 ) {
   const db = yield* SqlClient.SqlClient;
+  const reverse = intent?.action === "undo";
+  const restoring = reverse || intent?.action === "redo";
   const from = reverse ? patch.after : patch.before,
     to = reverse ? patch.before : patch.after;
   const ids = [...new Set([...from, ...to].map((row) => row.id))].sort();
-  const matches = (a: readonly Raw[], b: readonly Raw[]) =>
-    a.length === b.length &&
-    a.every((row) =>
-      b.some(
-        (other) =>
-          other.id === row.id &&
-          other.body === row.body &&
-          other.scene_checked === row.scene_checked,
-      ),
-    );
   yield* db.withTransaction(
     Effect.gen(function* () {
       const current = (yield* Effect.forEach(ids, (id) => getRaw(db, id))).flat();
-      if (resume && matches(current, to)) return;
-      if (!matches(current, from)) return yield* Versions.error("避坑条目已有后续更改。");
+      const live = yield* Effect.forEach(current, snapshot);
+      const target = yield* Effect.forEach(to, snapshot);
+      if (intent?.resume && matches(live, target, restoring)) return;
+      if (!matches(live, yield* Effect.forEach(from, snapshot), restoring))
+        return yield* Versions.error("避坑条目已有后续更改。");
       const counts = yield* db<{ n: number }>`SELECT count(*) n FROM vibeboss_taste_entries`;
       if ((counts[0]?.n ?? 0) - current.length + to.length > 200)
         return yield* Versions.error("恢复后将超过 200 条。");
+      const at = DateTime.formatIso(yield* DateTime.now);
+      const restored = target.map(({ row, entry }) => {
+        // An evicted legacy row must be restored byte-for-byte, including its unchecked scene.
+        if (row.id !== patch.entryId) return row;
+        const latest = live.find((c) => c.row.id === row.id)?.entry;
+        if (!latest && !restoring) return row;
+        const body = json({
+          ...entry,
+          ...(latest && {
+            weeklyHits: latest.weeklyHits,
+            sources: latest.sources,
+            status: latest.status,
+            selectionProblem: latest.selectionProblem,
+          }),
+          ...(restoring && {
+            undoVersion: entry.undoVersion ?? entry.version,
+            version: Math.max(entry.version, latest?.version ?? 0) + 1,
+            updatedAt: at,
+          }),
+        });
+        return { ...row, body };
+      });
+      // Save the live snapshot before removing a row so redo retains later observations.
+      patch.before = reverse ? restored : current;
+      patch.after = reverse ? current : restored;
       for (const id of ids) yield* db`DELETE FROM vibeboss_taste_entries WHERE id=${id}`;
-      for (const row of to)
+      for (const row of restored)
         yield* db`INSERT INTO vibeboss_taste_entries(id,body,scene_checked) VALUES(${row.id},${row.body},${row.scene_checked})`;
+      // Persist the refreshed snapshots atomically with the changed rows for crash recovery.
+      if (intent) yield* intent.saveIntent;
     }),
   );
 });
 export const apply = Effect.fn("MemoryProposal.pitfallApply")(function* (
   patch: Patch,
-  reverse: boolean,
-  resume: boolean,
+  intent: WriteIntent,
 ) {
-  if (!reverse && !(yield* (yield* Settings.ServerSettingsService).getSettings).tasteMemoryEnabled)
+  if (
+    intent.action !== "undo" &&
+    !(yield* (yield* Settings.ServerSettingsService).getSettings).tasteMemoryEnabled
+  )
     return yield* Versions.error("请先启用避坑记忆。");
-  yield* commit(patch, reverse, resume);
+  yield* commit(patch, intent);
   yield* Recall.refresh((yield* Config.ServerConfig).stateDir).pipe(
     Effect.mapError((cause) => new ProposalWriteIncomplete({ cause })),
   );

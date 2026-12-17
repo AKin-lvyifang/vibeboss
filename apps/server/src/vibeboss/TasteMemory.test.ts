@@ -39,7 +39,10 @@ import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
 import { readMessages } from "./PersonalMemory.ts";
-import { assess, extract, extractOrDefer, pendingMessages } from "./TasteWorker.ts";
+import * as SettingsService from "../serverSettings.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as Generation from "../textGeneration/TextGeneration.ts";
+import { assess, extract, extractOrDefer, pendingMessages, start } from "./TasteWorker.ts";
 
 const migration = ensureVibeBossSchema();
 const services = Layer.merge(
@@ -203,7 +206,12 @@ it.effect.each(["Figma Review", "界面排版"])(
     Effect.gen(function* () {
       const { entry, state, thread, run } = yield* recallFixture;
       const root = (yield* Config.ServerConfig).stateDir;
-      const design = { ...entry, title: "Figma 界面", recallWhen: "Review 排版" };
+      const design = {
+        ...entry,
+        title: "Figma 界面",
+        recallWhen: "Review 排版",
+        exception: "原样引用",
+      };
       const local = {
         ...state,
         entries: [{ ...design, id: "legacy", scene: null }, design],
@@ -235,7 +243,7 @@ it.effect.each(["Figma Review", "界面排版"])(
         );
       for (const input of [{ query }, {}, { scene: "uiCopy" as const }]) {
         expect((yield* search(input)).at(-1)?.result).toMatchObject({
-          entries: [{ id: design.id }],
+          entries: [{ id: design.id, exception: design.exception }],
         });
       }
       expect((yield* search({ scene: "code" })).at(-1)?.result).toEqual({ entries: [] });
@@ -431,8 +439,8 @@ it.effect("rates only complete Shanghai weeks with comparable tasks", () =>
         { week: "2026-11-23", tasks: 4, injections: 4, corrections: 2 },
       ],
     };
-    expect(assess(a, "2026-11-30")).toBe("rewrite");
-    expect(assess({ ...a, revisions: 2 }, "2026-11-30")).toBe("delete");
+    expect(assess(a, "2026-11-30")).toBe("watch");
+    expect(assess({ ...a, revisions: 2 }, "2026-11-30")).toBe("watch");
     expect(assess({ ...a, editedByUser: true }, "2026-11-30")).toBe("watch");
     expect(assess(a, "2026-12-07")).toBe("watch");
     expect(assess(a, "2026-11-30", "2026-11-24")).toBe("watch");
@@ -652,7 +660,7 @@ it.effect(
           Effect.orDie,
           Effect.andThen(make()),
         );
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" });
+      yield* extractOrDefer(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" });
       expect(yield* Store.entries(db)).toEqual([]);
     }).pipe(Effect.provide(extractionServices)),
 );
@@ -1043,4 +1051,177 @@ it.effect.each(["systemone", "openaiCompatible"] as const)(
         expect(requests().at(-1)).toMatchObject({ protocol, sent: true, status });
       }
     }).pipe(Effect.provide(services)),
+);
+
+it.effect("conflicting correction is retried once against the new catalog", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    const existing = yield* Store.create(db, fields);
+    const reply = JSON.stringify({
+      kind: "new",
+      fields: { ...fields, title: "Another rule" },
+      quote: row.text,
+      scriptable: null,
+    });
+    yield* extractOrDefer(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      () =>
+        Store.change(db, {
+          id: existing.id,
+          expectedVersion: 1,
+          fields: { ...fields, title: "Hand edit" },
+        }).pipe(Effect.orDie, Effect.as(reply)),
+      row,
+    );
+    expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([]);
+    expect(yield* db`SELECT message_id FROM vibeboss_taste_retries`).toEqual([
+      { message_id: row.message_id },
+    ]);
+    yield* TestClock.adjust("10 minutes");
+    const retry = extractOrDefer(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), row);
+    yield* retry;
+    yield* retry;
+    expect((yield* Store.entries(db)).map((e) => e.title)).toEqual(["Another rule", "Hand edit"]);
+    expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([
+      { message_id: row.message_id },
+    ]);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("long correction keeps the final qualifier past 1200 and 6000 characters", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    const tails: string[] = [];
+    for (const n of [1500, 6500]) {
+      const text = row.text + "文".repeat(n) + "仅限本次，<按钮>里的字不要改。";
+      yield* extract(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        (prompt) =>
+          Effect.sync(() => {
+            const data = JSON.parse(prompt.split("\n").at(-1)!) as { user: string };
+            tails.push(data.user.slice(-16));
+            return JSON.stringify({ kind: "skip" });
+          }),
+        { ...row, text, message_id: String(n) },
+      );
+    }
+    expect(tails).toEqual(Array(2).fill("仅限本次，<按钮>里的字不要改。"));
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("rechecks a changed match before crediting its new version", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    const existing = yield* Store.create(db, fields);
+    const match = JSON.stringify({ kind: "match", id: existing.id, quote: row.text });
+    yield* extractOrDefer(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      () =>
+        Store.change(db, {
+          id: existing.id,
+          expectedVersion: 1,
+          fields: { ...fields, title: "Changed" },
+        }).pipe(Effect.orDie, Effect.as(match)),
+      row,
+    );
+    expect(yield* db`SELECT 1 FROM vibeboss_taste_messages`).toHaveLength(0);
+    expect(yield* db`SELECT 1 FROM vibeboss_taste_retries`).toHaveLength(1);
+    expect((yield* Store.get(db, existing.id))?.sources).toEqual([]);
+    yield* extractOrDefer(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      (prompt) =>
+        Effect.sync(() => {
+          expect(prompt).toContain("Changed");
+          return match;
+        }),
+      row,
+    );
+    expect(yield* Store.get(db, existing.id)).toMatchObject({
+      version: 2,
+      sources: [{ quote: row.text }],
+      weeklyHits: [{ corrections: 1 }],
+    });
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "prioritizes new corrections over backfill, cancels on disable and resumes on enable",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const root = (yield* Config.ServerConfig).stateDir;
+      yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
+      yield* db`INSERT INTO orchestration_v2_projection_threads(thread_id,title,payload_json) VALUES ('team','Team','{}')`;
+      yield* db`INSERT INTO orchestration_v2_projection_runs(run_id,status) VALUES ('run','completed')`;
+      const entry = yield* Store.create(db, fields);
+      const first = yield* Deferred.make<void>(),
+        second = yield* Deferred.make<void>(),
+        stopped = yield* Deferred.make<void>(),
+        resumed = yield* Deferred.make<void>();
+      const calls: string[] = [];
+      const settingsService = yield* SettingsService.ServerSettingsService;
+      yield* start().pipe(
+        Effect.provide(
+          Layer.mock(Generation.TextGeneration)({
+            generateTranscriptionPostProcessing: ({ prompt }) =>
+              Effect.gen(function* () {
+                if (prompt.includes(row.text)) {
+                  calls.push("correction");
+                  return { transcription: JSON.stringify({ kind: "skip" }) };
+                }
+                calls.push("questions");
+                if (calls.length === 1) {
+                  yield* Deferred.succeed(first, undefined);
+                  return yield* Effect.never;
+                }
+                if (calls.length === 3) {
+                  yield* Deferred.succeed(second, undefined);
+                  return yield* Effect.never.pipe(
+                    Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+                  );
+                }
+                yield* Deferred.succeed(resumed, undefined);
+                return {
+                  transcription: JSON.stringify({
+                    questions: [{ id: entry.id, question: "Writing labels?" }],
+                  }),
+                };
+              }),
+          }),
+        ),
+      );
+      yield* Deferred.await(first);
+      const payload = JSON.stringify({ text: row.text, createdBy: "user" });
+      yield* db`INSERT INTO orchestration_v2_projection_messages VALUES ('new','team','run','user','1970-01-01T00:00:00.001Z',${payload})`;
+      yield* Recall.refresh(root);
+      yield* Deferred.await(second);
+      expect(calls).toEqual(["questions", "correction", "questions"]);
+      expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([
+        { message_id: "new" },
+      ]);
+      yield* settingsService.updateSettings({ tasteMemoryEnabled: false });
+      yield* Deferred.await(stopped);
+      expect(Recall.active(root)).toBeUndefined();
+      expect(
+        yield* db`SELECT 1 FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment') IS NOT NULL`,
+      ).toHaveLength(0);
+      yield* settingsService.updateSettings({ tasteMemoryEnabled: true });
+      yield* Deferred.await(resumed);
+      expect(calls).toEqual(["questions", "correction", "questions", "questions"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          extractionServices,
+          SettingsService.layerTest({ tasteMemoryEnabled: true }),
+          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+        ),
+      ),
+    ),
 );

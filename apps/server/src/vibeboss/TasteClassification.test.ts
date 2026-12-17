@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
 import * as Store from "./TasteStore.ts";
+import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Recall from "./TasteRecall.ts";
 import { classifyPending, settle } from "./TasteWorker.ts";
 
@@ -178,48 +179,155 @@ it.effect(
     }).pipe(Effect.provide(services)),
 );
 
+it.effect("weekly observation keeps repeatedly corrected entries and skips unclassified rows", () =>
+  Effect.gen(function* () {
+    const { db, entry } = yield* fixture;
+    yield* TestClock.setTime(Date.parse("2026-12-01T04:00:00Z"));
+    const history = {
+      ...entry,
+      createdAt: "2026-11-01T12:00:00Z",
+      weeklyHits: ["2026-11-16", "2026-11-23"].map((week) => ({
+        week,
+        tasks: 2,
+        injections: 2,
+        corrections: 1,
+      })),
+    };
+    yield* db`UPDATE vibeboss_taste_entries SET body=${JSON.stringify(history)} WHERE id=${entry.id}`;
+    const revised = { ...history, id: "twice", revisions: 2 };
+    yield* db`INSERT INTO vibeboss_taste_entries(id,scene_checked,body) VALUES('twice',1,${JSON.stringify(revised)})`;
+    for (const [id, checked] of [
+      ["pending", 0],
+      ["unclassified", 1],
+    ] as const) {
+      yield* db`INSERT INTO vibeboss_taste_entries(id,scene_checked,body) VALUES(${id},${checked},${JSON.stringify({ ...history, id, scene: null, revisions: 2 })})`;
+    }
+    yield* settle(db);
+    yield* settle(db);
+    expect(yield* Store.get(db, entry.id)).toEqual(history);
+    expect(yield* Store.get(db, revised.id)).toEqual(revised);
+    const observed = yield* db`SELECT entry_id,rewritten FROM vibeboss_taste_settlements`;
+    expect(observed).toHaveLength(2);
+    expect(observed).toEqual(
+      expect.arrayContaining([
+        { entry_id: entry.id, rewritten: 0 },
+        { entry_id: "twice", rewritten: 0 },
+      ]),
+    );
+    expect(yield* Store.entries(db)).toHaveLength(4);
+  }).pipe(Effect.provide(services)),
+);
+
 it.effect(
-  "weekly rewrite preserves the category and never settles a pending or unclassified row",
+  "backfills 43 classified rules in six batches without disclosing questions or changing content",
   () =>
     Effect.gen(function* () {
-      const { db, entry } = yield* fixture;
-      yield* TestClock.setTime(Date.parse("2026-12-01T04:00:00Z"));
-      const history = {
-        ...entry,
-        createdAt: "2026-11-01T12:00:00Z",
-        weeklyHits: ["2026-11-16", "2026-11-23"].map((week) => ({
-          week,
-          tasks: 2,
-          injections: 2,
-          corrections: 1,
-        })),
-      };
-      yield* Store.save(db, history);
-      for (const [id, checked] of [
-        ["pending", 0],
-        ["unclassified", 1],
-      ] as const) {
-        yield* db`INSERT INTO vibeboss_taste_entries(id,scene_checked,body) VALUES(${id},${checked},${JSON.stringify({ ...history, id, scene: null, revisions: 2 })})`;
-      }
-      let attempts = 0;
-      yield* settle(db, () =>
+      const { db, entry, legacy } = yield* fixture;
+      yield* legacy("old", "diagram");
+      const exception = "原样引用";
+      for (let i = 1; i < 43; i++)
+        yield* Store.create(db, { ...fields, title: "Rule " + i, exception });
+      const before = yield* Store.list(db, true, true);
+      const sizes: number[] = [];
+      const ask = (prompt: string) =>
         Effect.sync(() => {
-          attempts++;
+          const batch = JSON.parse(prompt.split("\n").at(-1)!) as {
+            id: string;
+            exception?: string;
+          }[];
+          sizes.push(batch.length);
+          expect(prompt).not.toContain(source.quote);
+          for (const row of batch) if (row.id !== entry.id) expect(row.exception).toBe(exception);
           return JSON.stringify({
-            fields: { ...fields, scene: "code", title: "Revised" },
-            scriptable: null,
+            questions: batch.map(({ id }) => ({ id, question: "Is this a new diagram?" })),
           });
-        }),
-      );
-      expect(attempts).toBe(1);
-      expect(yield* Store.get(db, entry.id)).toMatchObject({
-        title: "Revised",
-        scene: "diagram",
-        version: 2,
+        });
+      yield* backfillQuestions(db, ask);
+      yield* Store.save(db, Store.counted(entry, "2026-11-02", { tasks: 1 }));
+      yield* backfillQuestions(db, ask);
+      expect(sizes).toEqual([8, 8, 8, 8, 8, 3]);
+      const rows =
+        yield* db`SELECT id FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment.entryVersion')=1 AND json_extract(body,'$.judgment.ruleVersion')=1`;
+      expect(rows).toHaveLength(43);
+      expect(
+        (yield* Store.list(db, true, true)).entries.map((e) => ({ ...e, weeklyHits: [] })),
+      ).toEqual(before.entries);
+      expect(JSON.stringify(yield* Store.list(db, false, false))).not.toContain("judgment");
+      const edited = yield* Store.change(db, {
+        id: entry.id,
+        expectedVersion: 1,
+        fields: { ...fields, exception },
       });
-      expect(yield* db`SELECT entry_id FROM vibeboss_taste_settlements`).toEqual([
-        { entry_id: entry.id },
-      ]);
-      expect(yield* Store.entries(db)).toHaveLength(3);
+      expect(edited.exception).toBe(exception);
+      expect(edited).not.toHaveProperty("judgment");
+      yield* backfillQuestions(db, ask);
+      expect(sizes.at(-1)).toBe(1);
+      const preserved = yield* Store.change(db, { id: entry.id, expectedVersion: 2, fields });
+      expect(preserved.exception).toBe(exception);
+      const cleared = yield* Store.change(db, {
+        id: entry.id,
+        expectedVersion: 3,
+        fields: { ...fields, exception: "" },
+      });
+      expect(cleared.exception).toBe("");
     }).pipe(Effect.provide(services)),
+);
+
+it.effect("retries missing or stale questions and never restores deleted or edited content", () =>
+  Effect.gen(function* () {
+    const { db, entry } = yield* fixture;
+    const removed = yield* Store.create(db, fields);
+    const duplicate = yield* Store.create(db, fields);
+    const valid = yield* Store.create(db, fields);
+    const question = "Is this a new diagram?";
+    yield* backfillQuestions(db, () =>
+      Effect.gen(function* () {
+        yield* Store.change(db, {
+          id: entry.id,
+          expectedVersion: 1,
+          fields: { ...fields, exception: "only a draft" },
+        });
+        yield* Store.change(db, { id: removed.id, expectedVersion: 1 });
+        return JSON.stringify({
+          questions: [
+            { id: entry.id, question },
+            { id: removed.id, question },
+            { id: "unknown", question },
+            { id: valid.id, question },
+            { id: duplicate.id, question },
+            { id: duplicate.id, question },
+            null,
+          ],
+        });
+      }).pipe(Effect.orDie),
+    );
+    const done = db`SELECT id FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment.question') IS NOT NULL`;
+    expect(yield* done).toEqual([{ id: valid.id }]);
+    yield* backfillQuestions(db, () => Effect.succeed("{")).pipe(Effect.ignore);
+    yield* backfillQuestions(db, (prompt) =>
+      Effect.sync(() => {
+        expect(prompt).toContain("only a draft");
+        expect(prompt).not.toContain(valid.id);
+        expect(prompt).not.toContain(removed.id);
+        return JSON.stringify({
+          questions: [
+            { id: entry.id, question },
+            { id: duplicate.id, question },
+          ],
+        });
+      }),
+    );
+    expect(yield* done).toHaveLength(3);
+    yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment.ruleVersion',0) WHERE id=${entry.id}`;
+    yield* backfillQuestions(db, (prompt) =>
+      Effect.sync(() => {
+        expect(prompt).toContain(entry.id);
+        expect(prompt).not.toContain(duplicate.id);
+        return JSON.stringify({ questions: [{ id: entry.id, question }] });
+      }),
+    );
+    expect(
+      yield* db`SELECT id FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment.entryVersion')=2 AND json_extract(body,'$.judgment.ruleVersion')=1`,
+    ).toEqual([{ id: entry.id }]);
+  }).pipe(Effect.provide(services)),
 );

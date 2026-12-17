@@ -22,12 +22,13 @@ export type Fields = typeof TasteFields.Type;
 const storedEntry = Schema.Struct({
   ...TasteEntry.fields,
   scene: Schema.optionalKey(Schema.Unknown),
+  undoVersion: Schema.optionalKey(Schema.Number),
 });
 export const readLegacy = Schema.decodeUnknownEffect(Schema.fromJsonString(storedEntry));
 type EntryRow = { body: string; scene_checked: number };
-const decodeRow = (row: EntryRow) =>
+export const decodeRow = (row: EntryRow) =>
   readLegacy(row.body).pipe(
-    Effect.map((entry): TasteEntry => ({
+    Effect.map(({ undoVersion: _undoVersion, ...entry }): TasteEntry => ({
       ...entry,
       scene: row.scene_checked && isTasteScene(entry.scene) ? entry.scene : null,
     })),
@@ -45,12 +46,13 @@ export const get = Effect.fn("TasteStore.get")(function* (db: Db, id: string) {
     yield* db<EntryRow>`SELECT body,scene_checked FROM vibeboss_taste_entries WHERE id=${id}`;
   return rows[0] ? yield* decodeRow(rows[0]) : null;
 });
-export const save = (db: Db, entry: TasteEntry) => {
-  const body = encodeJson(entry);
-  // A delivery counter update can reach a legacy row before its original scene has been classified.
-  return db`UPDATE vibeboss_taste_entries SET body=CASE WHEN scene_checked=1 THEN ${body}
-     ELSE json_set(${body}, '$.scene', json_extract(body, '$.scene')) END WHERE id=${entry.id}`;
-};
+// Observations must not overwrite the original scene, private questions or undo metadata.
+export const save = (db: Db, entry: TasteEntry) =>
+  db`UPDATE vibeboss_taste_entries SET body=json_set(body,
+    '$.weeklyHits',json(${encodeJson(entry.weeklyHits)}), '$.sources',json(${encodeJson(entry.sources)}),
+    '$.updatedAt',${entry.updatedAt}, '$.status',${entry.status},
+    '$.selectionProblem',json(${encodeJson(entry.selectionProblem)}))
+    WHERE id=${entry.id} AND json_extract(body,'$.version')=${entry.version}`;
 export const newEntry = Effect.fn("TasteStore.newEntry")(function* (
   fields: Fields,
   source?: TasteEntry["sources"][number],
