@@ -1444,14 +1444,19 @@ it.effect(
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
-it.effect.each(["partial", "complete"])(
+it.effect.each(["partial", "complete", "app edit", "external edit", "aliases only"])(
   "waits for originals, then checks topic coverage and new corrections under %s coverage",
   (coverage) =>
     Effect.gen(function* () {
       const { submit, run, state, folder, path, fs, scope, send } = yield* topicSetup;
       const file = "原始规则.md";
       const covered = coverage === "partial" ? examples.slice(0, 2) : examples;
-      const source = covered.map((p) => p.body).join("\n");
+      // Editing only an alias must also preserve coverage for paraphrased points.
+      const quote = (p: (typeof examples)[number]) =>
+        coverage === "aliases only" && p.title === "逾期费"
+          ? "超过时限取消则收取第一晚的费用。"
+          : p.body;
+      const source = covered.map(quote).join("\n");
       yield* fs.writeFileString(path.join(folder, file), source);
       yield* run(
         Knowledge.organize(
@@ -1483,7 +1488,7 @@ it.effect.each(["partial", "complete"])(
                 aliases: p.aliases,
                 scope: p.scope,
                 body: p.body,
-                quotes: [{ quote: p.body }],
+                quotes: [{ quote: quote(p) }],
               })),
             }),
           ),
@@ -1497,6 +1502,48 @@ it.effect.each(["partial", "complete"])(
         return;
       }
       assert.isFalse((yield* state).docs.some((d) => d.generated));
+      if (coverage !== "complete") {
+        const latest = (yield* run(listUpdates({ limit: 1 }))).updates[0]!.items.find(
+          (i) => i.title === "逾期费",
+        )!;
+        const current = "逾期取消扣两晚，节假日除外。";
+        const target = path.join(folder, latest.path);
+        const original = examples[1]!;
+        if (coverage === "external edit") {
+          // Preserve both the original quote and the YAML revision.
+          const text = yield* fs.readFileString(target);
+          yield* fs.writeFileString(
+            target,
+            text.replace("\n" + original.body + "\n", "\n" + current + "\n"),
+          );
+        } else {
+          yield* run(
+            editPoint({
+              ...latest,
+              point: {
+                ...rate,
+                title: original.title,
+                aliases: ["扣费"],
+                body: coverage === "aliases only" ? original.body : current,
+              },
+            }),
+          );
+        }
+        const docs = (yield* state).docs;
+        const topics = docs.filter((d) => d.generated);
+        assert.lengthOf(topics, coverage === "aliases only" ? 0 : 1);
+        assert.strictEqual(
+          yield* fs.readFileString(path.join(folder, docs.find((d) => !d.generated)!.path)),
+          source,
+        );
+        if (coverage !== "aliases only") {
+          const body = yield* fs.readFileString(path.join(folder, topics[0]!.path));
+          assert.include(body, current);
+          assert.notInclude(body, original.body);
+          assert.include(yield* fs.readFileString(target), original.body);
+        }
+        return;
+      }
       const newer = "逾期费改为扣两晚。";
       yield* send(newer);
       const updated = yield* run(

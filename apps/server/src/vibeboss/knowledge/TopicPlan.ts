@@ -39,6 +39,7 @@ export const signature = (path: string, header: Header) =>
 const coverage = Effect.fn("KnowledgeTopics.coverage")(function* (
   lib: Library,
   sources: readonly Progress[],
+  groups: Iterable<Group>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { state, files } = yield* getIndexSnapshot(true);
@@ -69,19 +70,58 @@ const coverage = Effect.fn("KnowledgeTopics.coverage")(function* (
     }
     if (source.status === "split") current.set(doc.path, source.revision);
   }
+  // A manual edit preserves provenance, but that provenance only established
+  // coverage for the text actually extracted or confirmed at the time.
+  const edited = Array.from(groups).flatMap((g) =>
+    g.blocked || g.existing || g.members.length < 3
+      ? []
+      : g.members
+          .filter((m) => m.manual && m.header.sources.some((s) => s.kind === "document"))
+          .map((m) => m.header.id),
+  );
+  const confirmed = new Map<string, { body: string; header: Header }>();
+  if (edited.length) {
+    const versions = yield* sql<{
+      entry_id: string;
+      after_text: string | null;
+    }>`SELECT entry_id,after_text FROM (
+      SELECT c.entry_id,c.after_text,row_number() OVER (PARTITION BY c.entry_id ORDER BY u.seq DESC) AS pos
+      FROM vibeboss_kb_changes c JOIN vibeboss_kb_updates u ON c.library=u.library AND c.update_id=u.id
+      WHERE c.library=${lib.key} AND c.entry_id IN ${sql.in(edited)} AND c.manual=0 AND u.status='committed'
+    ) WHERE pos=1`;
+    for (const row of versions) {
+      const previous = row.after_text && parseGenerated(row.after_text);
+      if (previous)
+        confirmed.set(row.entry_id, { body: plainBody(previous.body), header: previous.header });
+    }
+  }
   return (g: Group) => {
     if (pending.has("") || pending.has(g.category)) return false;
     const counts = new Map<string, number>();
     for (const file of g.members) {
-      const paths = new Set(
-        file.header.sources.flatMap((s) =>
-          s.kind === "document" &&
-          s.path.split("/")[0] === g.category &&
-          current.get(s.path) === s.revision
-            ? [s.path]
-            : [],
-        ),
-      );
+      const body = file.manual ? plainBody(file.body) : null;
+      const previous = confirmed.get(file.header.id);
+      const paths = new Set<string>();
+      for (const s of file.header.sources) {
+        if (
+          s.kind !== "document" ||
+          s.path.split("/")[0] !== g.category ||
+          current.get(s.path) !== s.revision
+        )
+          continue;
+        if (body !== null) {
+          if (previous?.header.scope !== file.header.scope) continue;
+          const matches = previous.header.sources.some(
+            (original) =>
+              original.kind === "document" &&
+              original.path === s.path &&
+              original.revision === s.revision &&
+              (previous.body === body || original.quote.trim() === body),
+          );
+          if (!matches) continue;
+        }
+        paths.add(s.path);
+      }
       for (const path of paths) counts.set(path, (counts.get(path) ?? 0) + 1);
     }
     return !Array.from(counts.values()).includes(g.members.length);
@@ -184,7 +224,7 @@ export const planTopics = Effect.fn("KnowledgeTopics.plan")(function* (
     const old = g.existing;
     if (!old) {
       if (g.members.length < 3) continue;
-      if (mayCreate === undefined) mayCreate = yield* coverage(lib, sources);
+      if (mayCreate === undefined) mayCreate = yield* coverage(lib, sources, groups.values());
       if (!mayCreate?.(g)) continue;
     }
     const order = new Map(
