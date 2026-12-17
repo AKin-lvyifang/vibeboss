@@ -88,6 +88,7 @@ const expectCurrentSchema = Effect.gen(function* () {
   expect(tables.map(({ name }) => name)).toEqual(tasteTables);
   const runColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(vibeboss_taste_runs)`;
   expect(runColumns.filter(({ name }) => name === "delivery_id")).toHaveLength(1);
+  expect(runColumns.filter(({ name }) => name === "selection_meta")).toHaveLength(1);
   expect(
     yield* sql`SELECT name FROM pragma_table_info('vibeboss_taste_entries') WHERE name='scene_checked'`,
   ).toHaveLength(1);
@@ -118,8 +119,8 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         yield* expectCurrentSchema;
         expect(yield* readLegacyData).toEqual(originalData);
         expect(
-          yield* sql`SELECT delivery_id FROM vibeboss_taste_runs WHERE run_id = 'run'`,
-        ).toEqual([{ delivery_id: hasDeliveryId ? "delivery" : null }]);
+          yield* sql`SELECT delivery_id, selection_meta FROM vibeboss_taste_runs WHERE run_id = 'run'`,
+        ).toEqual([{ selection_meta: null, delivery_id: hasDeliveryId ? "delivery" : null }]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
@@ -132,6 +133,21 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         yield* runMigrations();
         yield* expectCurrentSchema;
         expect(yield* readLegacyData).toEqual(tasteTables.map(() => []));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("detects a missing selection_meta even with a current migration ledger", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        yield* sql`ALTER TABLE vibeboss_taste_runs DROP COLUMN selection_meta`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        expect(yield* runMigrations()).toEqual([]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
@@ -149,8 +165,8 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         expect(yield* runMigrations()).toEqual([]);
         yield* expectCurrentSchema;
         expect(
-          yield* sql`SELECT delivery_id FROM vibeboss_taste_runs WHERE run_id = 'run'`,
-        ).toEqual([{ delivery_id: "delivery" }]);
+          yield* sql`SELECT delivery_id, selection_meta FROM vibeboss_taste_runs WHERE run_id = 'run'`,
+        ).toEqual([{ selection_meta: null, delivery_id: "delivery" }]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

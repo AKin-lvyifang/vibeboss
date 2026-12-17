@@ -3273,6 +3273,19 @@ export const layer: Layer.Layer<
               Effect.orElseSucceed(() => null),
             );
             if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
+          } else {
+            yield* Effect.annotateCurrentSpan(
+              "tasteRecall.skipped",
+              compact
+                ? "compact"
+                : slashCommand
+                  ? "command"
+                  : turnInput.resume
+                    ? "resume"
+                    : noteContinuation
+                      ? "continuation"
+                      : "inactive_or_empty",
+            );
           }
           const guideNote =
             !compact &&

@@ -6,12 +6,15 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { SelectionMeta } from "./TasteRecallTelemetry.ts";
 import * as Store from "./TasteStore.ts";
 
 const Ids = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeIds = Schema.decodeUnknownEffect(Ids);
 const encodeIds = Schema.encodeSync(Ids);
+const encodeMeta = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 type Delivery = {
+  selection_meta: string | null;
   delivery_id: string | null;
   matched: string;
   selected: string;
@@ -27,6 +30,7 @@ export function delivery(
   matched: readonly string[],
   selected: readonly string[],
   latencyMs: number,
+  meta: SelectionMeta,
 ) {
   const id = NodeCrypto.randomUUID();
   let recorded = false;
@@ -47,20 +51,21 @@ export function delivery(
   });
   const put = (
     row: Delivery,
-  ) => db`INSERT INTO vibeboss_taste_runs(thread_id,run_id,matched,selected,at,latency_ms,delivered,delivery_id)
-    VALUES(${threadId},${runId},${row.matched},${row.selected},${row.at},${row.latency_ms},1,${row.delivery_id})
+  ) => db`INSERT INTO vibeboss_taste_runs(thread_id,run_id,matched,selected,at,latency_ms,delivered,delivery_id,selection_meta)
+    VALUES(${threadId},${runId},${row.matched},${row.selected},${row.at},${row.latency_ms},1,${row.delivery_id},${row.selection_meta})
     ON CONFLICT(thread_id,run_id) DO UPDATE SET matched=excluded.matched, selected=excluded.selected,
-    at=excluded.at,latency_ms=excluded.latency_ms,delivered=1,delivery_id=excluded.delivery_id`;
+    at=excluded.at,latency_ms=excluded.latency_ms,delivered=1,delivery_id=excluded.delivery_id,selection_meta=excluded.selection_meta`;
   const accepted = Effect.gen(function* () {
     if (recorded || Deferred.isDoneUnsafe(cycleEnded)) return;
     previous = yield* db.withTransaction(
       Effect.gen(function* () {
         if (Deferred.isDoneUnsafe(cycleEnded)) return;
         const [old] =
-          yield* db<Delivery>`SELECT delivery_id,matched,selected,at,latency_ms FROM vibeboss_taste_runs
+          yield* db<Delivery>`SELECT delivery_id,selection_meta,matched,selected,at,latency_ms FROM vibeboss_taste_runs
         WHERE thread_id=${threadId} AND run_id=${runId} AND delivered=1`;
         const row = {
           delivery_id: id,
+          selection_meta: encodeMeta({ schemaVersion: 1, ...meta, deliveryId: id }),
           matched: encodeIds(matched),
           selected: encodeIds(selected),
           at: DateTime.formatIso(yield* DateTime.now),
@@ -84,7 +89,7 @@ export function delivery(
       Effect.gen(function* () {
         const [row] = yield* db<Delivery>`DELETE FROM vibeboss_taste_runs
         WHERE thread_id=${threadId} AND run_id=${runId} AND delivery_id=${id}
-        RETURNING delivery_id,matched,selected,at,latency_ms`;
+        RETURNING delivery_id,selection_meta,matched,selected,at,latency_ms`;
         if (!row) return;
         yield* count(row, -1);
         if (previous) {

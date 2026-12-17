@@ -25,6 +25,7 @@ import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -334,6 +335,17 @@ it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after
         latency_ms: wait,
       },
     ]);
+    const [row] = yield* state.db<{
+      selection_meta: string;
+    }>`SELECT selection_meta FROM vibeboss_taste_runs`;
+    expect(JSON.parse(row!.selection_meta)).toMatchObject({
+      strategy: "judge",
+      status: timedOut ? "timeout" : "selected",
+      validJudgments: timedOut ? 0 : 1,
+      keywordHits: 1,
+      selectedCount: timedOut ? 0 : 1,
+      noteChars: selection!.note.length,
+    });
     const weeks = (yield* Store.get(state.db, entry.id))?.weeklyHits;
     if (timedOut) expect(weeks).toEqual([]);
     else expect(weeks?.[0]).toMatchObject({ tasks: 1, injections: 1 });
@@ -820,8 +832,25 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       [],
     );
     expect(accepted?.note).toContain(sent.want);
+    const read = db<{
+      selection_meta: string;
+      delivery_id: string;
+    }>`SELECT selection_meta,delivery_id FROM vibeboss_taste_runs`;
     yield* accepted!.accepted;
+    const original = yield* read;
+    expect(JSON.parse(original[0]!.selection_meta)).toEqual({
+      schemaVersion: 1,
+      deliveryId: original[0]!.delivery_id,
+      strategy: "keyword",
+      status: "selected",
+      keywordHits: 1,
+      selectedCount: 1,
+      noteChars: accepted!.note.length,
+      validJudgments: 0,
+      entryVersions: { [sent.id]: sent.version },
+    });
     yield* accepted!.accepted;
+    expect(yield* read).toEqual(original);
     expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([sent.id]);
     expect((yield* Store.get(db, refused.id))?.weeklyHits).toHaveLength(0);
     expect((yield* Store.get(db, sent.id))?.weeklyHits[0]).toMatchObject({
@@ -829,6 +858,12 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       injections: 1,
     });
     yield* first!.accepted;
+    const [replacement] = yield* read;
+    expect(replacement!.delivery_id).not.toBe(original[0]!.delivery_id);
+    expect(JSON.parse(replacement!.selection_meta)).toMatchObject({
+      deliveryId: replacement!.delivery_id,
+      entryVersions: { [refused.id]: refused.version },
+    });
     expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([
       refused.id,
     ]);
@@ -837,6 +872,15 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       injections: 0,
     });
     yield* first!.dropped;
+    expect(yield* read).toEqual(original);
+    expect((yield* Store.get(db, sent.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 1,
+      injections: 1,
+    });
+    expect((yield* Store.get(db, refused.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 0,
+      injections: 0,
+    });
     expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([sent.id]);
     yield* accepted!.dropped;
     expect((yield* Store.history(db, query)).runs).toHaveLength(0);
@@ -845,4 +889,111 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       injections: 0,
     });
   }).pipe(Effect.provide(services)),
+);
+
+function captureRequests() {
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+      return span;
+    },
+  });
+  return {
+    tracer,
+    spans,
+    requests: () =>
+      spans
+        .filter((s) => s.name === "VibeBossJudge.ask")
+        .map((s) => Object.fromEntries(s.attributes)),
+  };
+}
+
+it.effect("separates transport failures without exposing prompts, endpoints or keys in spans", () =>
+  Effect.gen(function* () {
+    const { tracer, spans, requests } = captureRequests();
+    const text = "/home/user/private-prompt";
+    for (const [status, error, reason] of [
+      [429, "busy", "remote_429"],
+      [529, "busy", "remote_529"],
+      [401, "auth", "auth"],
+      [200, "invalid", "format"],
+      [0, "unavailable", "network"],
+    ] as const) {
+      const result = yield* Judge.judge(
+        settings,
+        text,
+        { privateQuestion: "private-body" },
+        false,
+        5000,
+        "reverse",
+      ).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, async () => {
+          if (!status) throw new Error(text);
+          return new Response(text, { status });
+        }),
+        Effect.withTracer(tracer),
+      );
+      expect(result).toEqual({ error });
+      expect(requests().at(-1)).toEqual({
+        order: "reverse",
+        purpose: "recall",
+        protocol: "systemone",
+        questionCount: 1,
+        inputChars: text.length,
+        remainingMs: 5000,
+        elapsedMs: 0,
+        sent: true,
+        status: reason,
+      });
+    }
+    expect(spans.map((s) => s.name)).not.toContain("http.client");
+    expect(JSON.stringify(spans.map((s) => [s.name, ...s.attributes]))).not.toMatch(
+      /private|judge\.test|fake|\/home\//,
+    );
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "distinguishes locally throttled screening from cancellation and timeout after dispatch",
+  () =>
+    Effect.gen(function* () {
+      const { tracer, requests } = captureRequests();
+      const isolated = {
+        ...settings,
+        judgeModel: { ...settings.judgeModel, apiKey: "limit-test" },
+      };
+      const began = yield* Deferred.make<void>();
+      let sends = 0;
+      const ask = Judge.judge(isolated, "test", { q: "test" }, true).pipe(
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          (_url, init) =>
+            new Promise<Response>((_, reject) => {
+              init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+                once: true,
+              });
+              if (++sends === 6) Deferred.doneUnsafe(began, Effect.void);
+            }),
+        ),
+        Effect.withTracer(tracer),
+      );
+      const fibers = yield* Effect.forEach([1, 2, 3, 4, 5, 6], () => Effect.forkChild(ask));
+      yield* Deferred.await(began);
+      expect(yield* ask).toEqual({ error: "busy" });
+      expect(requests().at(-1)).toMatchObject({
+        purpose: "screen",
+        status: "local_limit",
+        sent: false,
+      });
+      yield* Fiber.interrupt(fibers[0]!);
+      yield* TestClock.adjust(1500);
+      for (const f of fibers.slice(1)) expect(yield* Fiber.join(f)).toEqual({ error: "timeout" });
+      expect(requests().filter((r) => r.status === "cancelled" && r.sent)).toHaveLength(1);
+      expect(
+        requests().filter((r) => r.status === "timeout" && r.sent && r.elapsedMs === 1500),
+      ).toHaveLength(5);
+      expect(sends).toBe(6);
+    }).pipe(Effect.provide(services)),
 );
