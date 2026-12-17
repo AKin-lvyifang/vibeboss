@@ -1,3 +1,4 @@
+import { averageScores, meets } from "../../apps/server/src/vibeboss/TastePicks.ts";
 import type { TasteEntry, TasteScene } from "@t3tools/contracts";
 import * as Selection from "../../apps/server/src/vibeboss/TasteSelection.ts";
 import { adjudicated, grade, type Answer, type Reviews } from "./label.ts";
@@ -99,17 +100,8 @@ export function meanScores(observations: Observation[]): Scores {
   if (observations.length === 1) return first;
   const second = observations[1]?.scores;
   if (!second) return {};
-  const means: Record<string, number> = {};
-  for (const [id, value] of Object.entries(first)) {
-    const reverse = second[id];
-    if (reverse !== undefined) means[id] = (value + reverse) / 2;
-  }
-  return means;
+  return averageScores(first, second);
 }
-
-// The decimal mean of 0.7 and 0.1 lands one floating-point step below 0.4.
-const meets = (value: number, threshold: number) =>
-  value >= threshold || threshold - value <= Number.EPSILON * threshold;
 
 export function passingItems(
   entries: Pick<TasteEntry, "id" | "scene">[],

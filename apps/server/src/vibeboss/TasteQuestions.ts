@@ -68,3 +68,26 @@ export const backfillQuestions = Effect.fn("TasteQuestions.backfill")(function* 
     );
   }
 });
+
+// Read the private cache separately. A backfill neither changes the public version nor refreshes it.
+export const preparedQuestions = Effect.fn("TasteQuestions.prepared")(function* (
+  db: SqlClient.SqlClient,
+  entries: readonly { id: string; version: number }[],
+) {
+  const rows = yield* db<{ id: string; version: number; question: string }>`SELECT id,
+    json_extract(body,'$.version') AS version, json_extract(body,'$.judgment.question') AS question
+    FROM vibeboss_taste_entries WHERE scene_checked=1
+    AND json_extract(body,'$.judgment.entryVersion')=json_extract(body,'$.version')
+    AND json_extract(body,'$.judgment.ruleVersion')=${RULE_VERSION}`;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return entries.flatMap((entry) => {
+    const row = byId.get(entry.id);
+    if (!row || row.version !== entry.version || Option.isNone(readQuestion(row))) return [];
+    return [
+      [
+        `entry:${entry.id}`,
+        "只考虑当前智能体这一轮的工作，排除仅在引用或成员交回中出现的内容。" + row.question,
+      ] as const,
+    ];
+  });
+});

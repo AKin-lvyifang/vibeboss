@@ -1,3 +1,5 @@
+import { sensitive } from "../../apps/server/src/vibeboss/TastePicks.ts";
+export { sensitive };
 // oxlint-disable effecttsgo/node-builtin-import -- local evaluator reads projections through Node's read-only SQLite API.
 import * as DateTime from "effect/DateTime";
 import type * as NodeSqlite from "node:sqlite";
@@ -205,16 +207,6 @@ function reconstruct(db: NodeSqlite.DatabaseSync, t: Turn) {
   return { input, legacy, context: contextKey(db, t, boundary) };
 }
 
-const secretPatterns = [
-  /-----BEGIN [\w ]*PRIVATE KEY-----/iu,
-  /\b(?:sk-[\w-]{12,}|gh[pousr]_[\w-]{16,}|github_pat_[\w-]{12,}|AKIA[A-Z0-9]{16}|xox[baprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{8,}\.[\w-]+\.[\w-]+)/u,
-  /(?:bearer|basic)\s+[\w./+=-]{8,}/iu,
-  /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|password|passwd|secret|authorization|cookie|密钥|密码|令牌)["']?\s*[:=：]\s*["']?[^\s"',}]{4,}/iu,
-  /[a-z]+:\/\/[^\s/:]+:[^\s/@]+@/iu,
-];
-export function sensitive(text: string) {
-  return secretPatterns.some((pattern) => pattern.test(text));
-}
 type Condition = {
   scope: "general" | "specific";
   version: number;
@@ -253,9 +245,15 @@ function catalog(db: NodeSqlite.DatabaseSync, file: string) {
     )
       throw Error("Missing, stale or invalid conditions.");
     if (
-      [e.title, e.recallWhen, e.avoid, e.want, e.scriptable ?? "", condition.question].some(
-        sensitive,
-      )
+      [
+        e.title,
+        e.recallWhen,
+        e.avoid,
+        e.want,
+        e.exception ?? "",
+        e.scriptable ?? "",
+        condition.question,
+      ].some(sensitive)
     )
       throw Error("Credential pattern in catalog. Review locally.");
   }
@@ -278,7 +276,8 @@ export function dataset(db: NodeSqlite.DatabaseSync, dir: string, file = "condit
     return [{ id: t.id, group: t.group, weight: t.weight, context, input, legacy }];
   });
   const memories = entries.map(
-    ({ id, scene, title, recallWhen, avoid, want, scriptable, version }) => ({
+    ({ id, scene, title, recallWhen, avoid, want, exception, scriptable, version }) => ({
+      ...(exception ? { exception } : {}),
       id,
       scene,
       title,

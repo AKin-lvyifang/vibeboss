@@ -21,8 +21,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as Config from "../config.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
-import * as Knowledge from "../vibeboss/Knowledge.ts";
-import * as KnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
 import {
@@ -56,9 +54,9 @@ const send = (threadId: ThreadId, text: string, type: "start_immediately" | "que
     });
   });
 
-it.effect(
-  "the effect worker closes the provider subscription when Stop cancels a pending taste request",
-  () =>
+it.effect.each(["stop during recall", "send twice then edit"] as const)(
+  "delivers taste without another context provider and honors %s",
+  (scenario) =>
     Effect.gen(function* () {
       const serverConfig = yield* ProviderReplayHarness.makeReplayServerConfig(
         "stop-during-taste-recall",
@@ -79,13 +77,6 @@ it.effect(
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const activity = yield* PreviewAgentActivity.PreviewAgentActivity;
-        // Enable prompt context for this thread so its normal turn goes through taste recall.
-        yield* Knowledge.saveConfig({ version: 1, folder: stateDir + "/knowledge" });
-        yield* KnowledgeSelection.setSelection({
-          threadId,
-          projectId,
-          selection: { enabled: true, categories: null },
-        });
         const entry = yield* TasteStore.create(db, {
           scene: "ui",
           title: "按钮",
@@ -144,6 +135,63 @@ it.effect(
           createdBy: "user",
           creationSource: "web",
         });
+        if (scenario === "send twice then edit") {
+          const inputs: string[] = [];
+          const judge: typeof fetch = async (url, init) => {
+            const packet = (await new Request(url, init).json()) as {
+              state: string;
+              questions: Record<string, unknown>;
+            };
+            inputs.push(packet.state);
+            return Response.json({
+              answers: Object.fromEntries(
+                Object.keys(packet.questions).map((key) => [
+                  key,
+                  { type: "noul", noul: key.startsWith("entry:") ? 1 : 0 },
+                ]),
+              ),
+            });
+          };
+          const prompt = (text: string) =>
+            Effect.gen(function* () {
+              yield* send(threadId, text, "start_immediately");
+              for (let i = 0; i < 20; i++) {
+                yield* worker.runOnce().pipe(Effect.provideService(FetchHttpClient.Fetch, judge));
+                yield* TestClock.adjust(50);
+                const last = (yield* orchestrator.getThreadRecords(threadId, ["runs"])).runs.at(-1);
+                if (last?.status === "completed") return;
+              }
+              assert.fail("Expected provider to complete");
+            });
+          yield* prompt("设计界面按钮");
+          yield* prompt("继续");
+          yield* TasteStore.change(db, {
+            id: entry.id,
+            expectedVersion: entry.version,
+            fields: {
+              scene: "ui",
+              title: "按钮",
+              recallWhen: "界面",
+              want: "注明动作",
+              avoid: "重复",
+              exception: "原样保留",
+            },
+          });
+          yield* TasteRecall.refresh(stateDir);
+          yield* prompt("改一下");
+          const sent = yield* Ref.get(turns);
+          assert.lengthOf(sent, 3);
+          assert.include(sent[0]!.text, entry.want);
+          assert.notInclude(sent[1]!.text, entry.want);
+          assert.include(sent[2]!.text, "注明动作");
+          assert.include(sent[2]!.text, "原样保留");
+          assert.deepInclude(JSON.parse(inputs[2]!), {
+            previousUser: "设计界面按钮",
+            previousAssistant: "done",
+            currentMessage: "继续",
+          });
+          return;
+        }
         yield* send(threadId, "设计界面", "start_immediately");
         const requested = yield* Deferred.make<AbortSignal>();
         const job = yield* worker.runOnce().pipe(

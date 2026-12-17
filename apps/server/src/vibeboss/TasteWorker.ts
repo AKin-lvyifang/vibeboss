@@ -204,25 +204,44 @@ export const extractOrDefer = (
       }),
     ),
   );
-export function assess(entry: TasteEntry, currentWeek: string, observedSince = entry.createdAt) {
-  const after = Store.weekOf(observedSince);
-  const weeks = entry.weeklyHits.filter((w) => w.week > after && w.week < currentWeek);
+type WeekEvidence = { id: string; version: number; tasks: number; in_context: number };
+
+// Shanghai week boundaries. A previously delivered rule can still be present without a fresh send.
+const lastWeekEvidence = Effect.fn("TasteWorker.lastWeekEvidence")(function* (
+  db: SqlClient.SqlClient,
+  week: string,
+) {
+  const end = DateTime.subtract(DateTime.makeUnsafe(week), { hours: 8 });
+  const start = DateTime.subtract(end, { days: 7 });
+  const rows = yield* db<WeekEvidence>`SELECT v.key AS id, v.value AS version, count(*) AS tasks,
+    sum(EXISTS (SELECT 1 FROM json_each(r.selected) WHERE value=v.key)
+      OR EXISTS (SELECT 1 FROM json_each(r.selection_meta,'$.present') WHERE value=v.key)) AS in_context
+    FROM vibeboss_taste_runs r JOIN json_each(r.selection_meta,'$.entryVersions') v
+    WHERE r.delivered=1 AND r.at>=${DateTime.formatIso(start)} AND r.at<${DateTime.formatIso(end)}
+      AND json_valid(r.selection_meta) AND json_extract(r.selection_meta,'$.schemaVersion')=2
+    GROUP BY v.key,v.value`;
+  return new Map(rows.map((row) => [row.id + ":" + row.version, row]));
+});
+
+export function assess(
+  entry: TasteEntry,
+  currentWeek: string,
+  observedSince = entry.createdAt,
+  evidence?: WeekEvidence,
+) {
   const last = DateTime.formatIsoDateUtc(
     DateTime.subtract(DateTime.makeUnsafe(currentWeek), { days: 7 }),
   );
-  const week = weeks.find((w) => w.week === last),
-    prev = weeks.find(
-      (w) =>
-        w.week ===
-        DateTime.formatIsoDateUtc(DateTime.subtract(DateTime.makeUnsafe(last), { days: 7 })),
-    );
-  if (!week || !week.tasks) return "watch";
-  if (!week.injections) return "selection";
-  if (!week.corrections || (prev && week.corrections < prev.corrections)) return "ok";
-  return "watch";
+  const week = entry.weeklyHits.find((w) => w.week === last);
+  // A mixed-version week or missing pre-upgrade evidence cannot support a conclusion.
+  if (!week?.tasks || week.week <= Store.weekOf(observedSince) || evidence?.tasks !== week.tasks)
+    return "watch";
+  if (!evidence.in_context) return "selection";
+  return week.corrections ? "watch" : "ok";
 }
 export const settle = Effect.fn("TasteWorker.settle")(function* (db: SqlClient.SqlClient) {
   const week = Store.weekOf(DateTime.formatIso(yield* DateTime.now));
+  const evidence = yield* Effect.cached(lastWeekEvidence(db, week));
   for (const e of yield* Store.entries(db)) {
     if (
       e.scene === null ||
@@ -234,7 +253,12 @@ export const settle = Effect.fn("TasteWorker.settle")(function* (db: SqlClient.S
     const revisions = yield* db<{
       week: string;
     }>`SELECT week FROM vibeboss_taste_settlements WHERE entry_id=${e.id} AND rewritten=1 ORDER BY week DESC LIMIT 1`;
-    const action = assess(e, week, revisions[0]?.week ?? e.createdAt);
+    const action = assess(
+      e,
+      week,
+      revisions[0]?.week ?? e.createdAt,
+      (yield* evidence).get(e.id + ":" + e.version),
+    );
     yield* db.withTransaction(
       Effect.gen(function* () {
         const current = yield* Store.get(db, e.id);

@@ -36,6 +36,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { GUIDE_INSTRUCTIONS, isGuide } from "../vibeboss/TastePrompts.ts";
+import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -3178,6 +3179,7 @@ export const layer: Layer.Layer<
       // A turn recovered in a fresh native session delivers to that session instead.
       let deliveryTarget = {
         providerThread: runningProviderThread,
+        nativeInputRunIds,
         budget,
         deliveredItemIds,
         retryHandoff,
@@ -3240,12 +3242,24 @@ export const layer: Layer.Layer<
             projection.thread.id,
             run.id,
             () =>
-              compact || slashCommand || turnInput.resume || noteContinuation
+              compact ||
+              slashCommand ||
+              turnInput.resume ||
+              noteContinuation ||
+              isReceipt(providerMessage)
                 ? null
                 : {
                     text: providerMessage.text,
-                    id: providerMessage.id,
-                    messages: projection.messages,
+                    // Recovery can replace the native session after scoring. Match only its own inputs.
+                    context: readTurnContext(
+                      projectionStore,
+                      projection,
+                      runningRun,
+                      providerMessage,
+                      targetThread,
+                      deliveryTarget.nativeInputRunIds,
+                      contextBoundary,
+                    ),
                   },
           );
           let taste = null;
@@ -3287,6 +3301,7 @@ export const layer: Layer.Layer<
                       : "inactive_or_empty",
             );
           }
+          if (taste && !taste.current()) taste = null;
           const guideNote =
             !compact &&
             !slashCommand &&
@@ -3518,6 +3533,7 @@ export const layer: Layer.Layer<
           effectiveHandoffs = withRecoveryHandoff(handoff);
           deliveryTarget = {
             providerThread: recoveredThread,
+            nativeInputRunIds: freshContext.nativeInputRunIds,
             budget: freshContext.budget,
             deliveredItemIds: freshContext.deliveredItemIds,
             retryHandoff: yield* prepareRetryHandoff(freshContext),
@@ -3537,9 +3553,11 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // Taste alone needs the delivery wrapper, but must never force a native resume into a prompt.
+      const deliverySession =
+        carriesPendingContext || TasteRecall.enabled(vibeBossServerConfig.stateDir)
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

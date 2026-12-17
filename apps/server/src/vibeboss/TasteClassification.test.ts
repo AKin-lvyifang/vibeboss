@@ -68,7 +68,6 @@ it.effect(
           ThreadId.make("t"),
           RunId.make("r"),
           fields.recallWhen,
-          [],
         ),
       ).toBeNull();
       const edited = yield* Store.change(db, {

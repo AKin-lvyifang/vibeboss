@@ -57,7 +57,7 @@ pnpm taste-memory score --out pilot --scene-threshold 0.9 --item-threshold 0.8
 
 | Arm | Input and questions                                                                                        |
 | --- | ---------------------------------------------------------------------------------------------------------- |
-| V0  | Production input, questions, ranking and selection limits                                                  |
+| V0  | Historical input, questions, ranking and selection limits                                                  |
 | V0+ | Full judge input only. Same candidate set, ranking, question order and limits as V0                        |
 | V1  | Full input, ask about categories and take all items in passing categories                                  |
 | V2  | As V1 for general items. Ask conditions for specific items. `--v2-source prepared` (default) or `template` |
@@ -100,9 +100,15 @@ node taste-memory/run.ts acceptance --baseline archived --out comparison-design 
 Keep `sample.json`, `labels.json`, `a/material.json`, `frozen.json`, `scores.json` and the matching private conditions file. The archived run must have complete forward and reverse responses for V0, V0+ and V4. The command checks packet fingerprints, question catalog hash, entry versions and case coverage. It reads the original grades directly, independent of arbitration.
 
 1. Exclude an entire turn when either reviewer marked it insufficient. Count a required item only if both reviewers required it. Count an error only if both rejected it. Disagreements remain in the denominator when selected.
-2. **Historical V0** uses separate means for the category and item scores, with inclusive cutoffs of 0.90 and 0.85. This is a fixed offline reference. Production defaults to one order. The production selector and ordinary standalone V0 score require both cutoffs in the same response and keep at most eight entries.
+2. **Historical V0** uses separate means for the category and item scores, with inclusive cutoffs of 0.90 and 0.85. This is a fixed offline reference. The historical selector and ordinary standalone V0 score require both cutoffs in the same response and keep at most eight entries.
 3. **Union** takes the mean per item and arm, then combines V0+ ≥ 0.4 and V4 ≥ 0.6. Count a given turn and entry once. Apply no category requirement, top-eight limit, character budget or context suppression. `overEight` counts turns above eight selections.
 4. **Read counts before rates.** Each stage reports `hits`, `required`, `wrong`, `selected` and differences in wrong and selected counts from the previous stage. `recall` and `wrongShare` show the raw fractions. `raw` uses those counts. `weighted` applies sampling weights separately. If more harmless entries raise the denominator, a lower error fraction can coexist with the same error count. A zero denominator gives a null rate.
+
+### Live selection and character budgets
+
+Live recall averages each complete forward/reverse pair independently. Original questions cover up to 80 candidates, and prepared questions cover every eligible entry with a valid question. Losing one order discards that pair. The other pair can still qualify. Category scores do not gate selection. Without a configured judge, at most five keyword matches qualify.
+
+The offline `budgets` section reruns the live union and note formatter at 2,000 and 4,000 characters, before optional signals. Both use the same frozen scores, conditions and entry versions. Each delta is relative to the unbounded union. The full header, separators, conditions, exceptions and instructions count against the budget. A line that cannot fit is skipped intact. Compare hits and absolute errors before choosing the smaller qualifying budget. The default is 2,000. Each sampled turn stands alone because sampled order cannot prove delivery. The report measures the frozen questions, not fresh model generation or live session suppression.
 
 ### Offline signal simulation
 
@@ -130,5 +136,5 @@ The first replay stores `signals.json` beside the sample. It uses hashed case ID
 - Recall is required items selected divided by required items, overall and by category. Wrong share is conflicting or irrelevant items divided by graded selections. Unknown judgments are separate. A failed turn has no selections and cannot earn a correct category prediction.
 - Three additional measures use the two original sheets in `frozen.json`, overall and by category. `strictRecall` counts hits among items both reviewers required. `broadRecall` counts hits among items either required. `strictWrongShare` counts items both rejected among **all** selections, including item-level disagreements in the denominator. Entire turns marked insufficient by either reviewer are excluded from grading. Request diagnostics still include them. An unknown grade alone never establishes a requirement or rejection. Arbitration affects none of these three measures.
 - Harmless load includes item and character counts per turn and shares. Character counts use JavaScript string length, including the header and separators for the entire note. Each harmless line includes its newline. The zero-required metric counts turns with any selection among fully graded turns with no required items.
-- Exact category-set accuracy and per-category accuracy cover only categories with entries in the catalog. `uncoveredSceneTurns` separately counts graded turns with one or more additional human-labeled categories. The report also includes actual dispatched calls, failure counts, mean calls and mean note size. V0 and V0+ use production notes. Other arms measure a conditional-use preface plus the condition and positive instruction for each item.
+- Exact category-set accuracy and per-category accuracy cover only categories with entries in the catalog. `uncoveredSceneTurns` separately counts graded turns with one or more additional human-labeled categories. The report also includes actual dispatched calls, failure counts, mean calls and mean note size. V0 and V0+ use the historical notes. Other arms measure a conditional-use preface plus the condition and positive instruction for each item.
 - Repeats count sampled injections of the same version into a matching accepted native provider context after the last known reset or successful compaction. Unresolved contexts are reported separately. Sparse sampling and unrecorded provider resets limit this diagnostic. There is no deduplication in these arms. Actual misuse requires a separate execution study.

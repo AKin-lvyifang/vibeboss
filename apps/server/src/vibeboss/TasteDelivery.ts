@@ -6,6 +6,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { TurnContext } from "./TasteContext.ts";
 import type { SelectionMeta } from "./TasteRecallTelemetry.ts";
 import * as Store from "./TasteStore.ts";
 
@@ -65,7 +66,7 @@ export function delivery(
         WHERE thread_id=${threadId} AND run_id=${runId} AND delivered=1`;
         const row = {
           delivery_id: id,
-          selection_meta: encodeMeta({ schemaVersion: 1, ...meta, deliveryId: id }),
+          selection_meta: encodeMeta({ schemaVersion: 2, ...meta, deliveryId: id }),
           matched: encodeIds(matched),
           selected: encodeIds(selected),
           at: DateTime.formatIso(yield* DateTime.now),
@@ -103,3 +104,33 @@ export function delivery(
   );
   return { accepted, dropped };
 }
+
+// Only an actual send is evidence. A later "already present" observation cannot extend its lifetime.
+export const presentEntries = Effect.fn("TasteDelivery.present")(
+  function* (
+    db: SqlClient.SqlClient,
+    threadId: ThreadId,
+    { target, priorAttempts }: TurnContext,
+    versions: Readonly<Record<string, number>>,
+  ) {
+    const present = new Set<string>();
+    if (!target?.nativeThreadId || !priorAttempts || !Object.keys(priorAttempts).length)
+      return present;
+    const rows = yield* db<{ entry_id: string; version: number }>`
+    SELECT sent.value AS entry_id, v.value AS version
+    FROM json_each(${encodeMeta(priorAttempts)}) AS prior
+    JOIN vibeboss_taste_runs r ON r.thread_id=${threadId} AND r.run_id=prior.key
+    JOIN json_each(r.selected) AS sent
+    JOIN json_each(r.selection_meta,'$.entryVersions') AS v ON v.key=sent.value
+    WHERE r.delivered=1 AND json_valid(r.selection_meta)
+      AND json_extract(r.selection_meta,'$.schemaVersion')=2
+      AND json_extract(r.selection_meta,'$.target.attemptId')=prior.value
+      AND json_extract(r.selection_meta,'$.target.providerThreadId')=${target.providerThreadId}
+      AND json_extract(r.selection_meta,'$.target.nativeThreadId')=${target.nativeThreadId}
+      AND json_extract(r.selection_meta,'$.target.compactionId') IS ${target.compactionId}
+      AND json_extract(r.selection_meta,'$.target.resetRunId') IS ${target.resetRunId}`;
+    for (const row of rows) if (versions[row.entry_id] === row.version) present.add(row.entry_id);
+    return present;
+  },
+  Effect.orElseSucceed(() => new Set<string>()),
+);

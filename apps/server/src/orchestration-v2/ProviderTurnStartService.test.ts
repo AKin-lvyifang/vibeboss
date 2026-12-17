@@ -39,6 +39,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 
@@ -1135,6 +1136,101 @@ function makeLocalCommandHarness(input: {
   };
 }
 
+effectIt.effect(
+  "keeps assignment results out of earlier questions and distinguishes receipts",
+  () =>
+    Effect.gen(function* () {
+      const h = makeLocalCommandHarness({ text: "交回" });
+      const p = h.projection();
+      const m = p.messages[0]!;
+      const run = { ...p.runs[0]!, startedAt: m.createdAt };
+      const taskIds = [NodeId.make("a"), NodeId.make("b")];
+      const tasks = taskIds.map(
+        (id, i) =>
+          ({
+            id,
+            prompt: "task " + i,
+            startedAt: m.createdAt,
+            status: "failed",
+            result: "result " + i,
+            completedAt: i === 0 ? m.createdAt : DateTime.add(m.createdAt, { seconds: 1 }),
+          }) as OrchestrationV2ThreadProjection["subagents"][number],
+      );
+      h.setProjection({ ...p, subagents: tasks });
+      const read = (message: typeof m) =>
+        readTurnContext(h, p, run, message, p.providerThreads[0]!, new Set(), 0);
+      const question = yield* read({
+        ...m,
+        notification: {
+          source: { kind: "delegated_task", taskIds },
+          outcome: "updated",
+          summary: "提问",
+        },
+      });
+      expect(question.currentEvent).toBe("question");
+      expect(question.delegatedTasks).toEqual([
+        { prompt: "task 0", status: "waiting", result: null },
+        { prompt: "task 1", status: "waiting", result: null },
+      ]);
+      const result = yield* read({
+        ...m,
+        delegatedCompletion: { parentRunId: run.id, generation: 1, taskIds },
+      });
+      expect(result.currentEvent).toBe("failed_return");
+      expect(result.delegatedTasks).toEqual([
+        { prompt: "task 0", status: "failed", result: "result 0" },
+        { prompt: "task 1", status: "running", result: null },
+      ]);
+      const receipt = {
+        id: MessageId.make("memory-auto-abc-1-receipt"),
+        notification: {
+          source: { kind: "system" as const },
+          outcome: "completed" as const,
+          summary: "已保存",
+        },
+      };
+      expect(isReceipt(receipt)).toBe(true);
+      expect(isReceipt({ ...receipt, id: MessageId.make("message:launch-notice:1") })).toBe(false);
+      expect(isReceipt({ id: receipt.id })).toBe(false);
+    }),
+);
+
+effectIt.effect("sends taste alone without another pending handoff", () =>
+  Effect.gen(function* () {
+    const root = "/tmp/provider-turn-start-state";
+    const db = yield* SqlClient.SqlClient;
+    const entry = yield* TasteStore.create(db, {
+      scene: "ui",
+      title: "按钮",
+      recallWhen: "界面",
+      want: "清晰",
+      avoid: "重复",
+    });
+    TasteRecall.activate(root, {
+      db,
+      resolver: yield* SecretResolver.SecretResolver,
+      entries: [entry],
+      stop: yield* Deferred.make<void>(),
+      settings: DEFAULT_SERVER_SETTINGS,
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
+    const harness = makeLocalCommandHarness({
+      text: "设计界面按钮",
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain(entry.want);
+    expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual([
+      { selected: JSON.stringify([entry.id]) },
+    ]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.merge(SqlitePersistence.layerMemory, Layer.mock(SecretResolver.SecretResolver)({})),
+    ),
+  ),
+);
+
 effectIt.effect.each(["stop event", "judge response"] as const)(
   "stops before sending when the run is interrupted during taste recall and %s arrives first",
   (first) =>
@@ -1184,7 +1280,7 @@ effectIt.effect.each(["stop event", "judge response"] as const)(
             { once: true },
           );
           Deferred.doneUnsafe(requested, Effect.void);
-          return response.promise;
+          return response.promise.then((r) => r.clone());
         }),
         Effect.exit,
         Effect.forkChild,

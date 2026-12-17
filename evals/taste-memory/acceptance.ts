@@ -1,3 +1,4 @@
+import { packPicks, unionPicks } from "../../apps/server/src/vibeboss/TastePicks.ts";
 import { isTasteScene } from "@t3tools/contracts";
 import { frozenReviews, type Reviews } from "./label.ts";
 import { conditionFile, type Dataset, type Replay } from "./replay.ts";
@@ -50,6 +51,7 @@ export function gradeAcceptance({ turns, memories, frozen, rows, signals }: Tria
   if (results.size !== rows.length || rows.length !== turns.length * 3)
     throw Error("Duplicate or incomplete acceptance results.");
   const stages = new Map<string, Counts[]>();
+  const budgets = new Map<string, Counts[]>();
   let excluded = 0;
   for (const { id, group, weight } of turns) {
     const scores = (arm: "V0" | "V0+" | "V4") => {
@@ -79,8 +81,8 @@ export function gradeAcceptance({ turns, memories, frozen, rows, signals }: Tria
       memories.filter((e) => a.grades[e.id] === grade && b.grades[e.id] === grade);
     const required = both("该带"),
       wrong = both("不该带");
-    const record = (stage: string, picks: Set<string>) => {
-      const counts = stages.get(stage) ?? [];
+    const record = (stage: string, picks: Set<string>, target = stages) => {
+      const counts = target.get(stage) ?? [];
       counts.push({
         group,
         weight,
@@ -89,7 +91,7 @@ export function gradeAcceptance({ turns, memories, frozen, rows, signals }: Tria
         wrong: wrong.filter((e) => picks.has(e.id)).length,
         selected: picks.size,
       });
-      stages.set(stage, counts);
+      target.set(stage, counts);
     };
     record("V0", new Set(passingItems(memories, baseline, 0.85, 0.9)));
     const picks = new Set([
@@ -97,6 +99,13 @@ export function gradeAcceptance({ turns, memories, frozen, rows, signals }: Tria
       ...passingItems(memories, prepared, 0.6),
     ]);
     record("union", picks);
+    // Frozen turns are sampled independently. Do not infer native delivery from their order.
+    const live = unionPicks(memories, original, prepared);
+    if (live.length !== picks.size || live.some(({ entry }) => !picks.has(entry.id)))
+      throw Error("Live selection diverges from the frozen union.");
+    for (const limit of [2_000, 4_000]) {
+      record(String(limit), new Set(packPicks(live, new Set(), limit).selected), budgets);
+    }
     if (!signals) continue;
     const signal = designSignal(signals.snapshot.rows[id], original["scene:ui"] ?? 0);
     if (signal === "designMember") for (const key of signals.design) picks.add(key);
@@ -115,7 +124,15 @@ export function gradeAcceptance({ turns, memories, frozen, rows, signals }: Tria
     previous = summarize(counts, previous);
     comparisons[name] = previous;
   }
-  return { reviewed: turns.length, excluded, eligible: turns.length - excluded, comparisons };
+  return {
+    reviewed: turns.length,
+    excluded,
+    eligible: turns.length - excluded,
+    comparisons,
+    budgets: Object.fromEntries(
+      [...budgets].map(([key, counts]) => [key, summarize(counts, comparisons.union)]),
+    ),
+  };
 }
 
 export function acceptance(source: string, out: string, withSignals: boolean) {

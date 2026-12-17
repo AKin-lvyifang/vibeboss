@@ -519,6 +519,10 @@ it("separates the frozen baseline from production, and reports dilution and sign
     retrospective: { wrongShare: "1/3", delta: { wrong: 0, selected: 1 } },
     manualGroup: { wrongShare: "1/4", delta: { wrong: 0, selected: 1 } },
   });
+  expect(gradeAcceptance(fixture).budgets).toMatchObject({
+    "2000": { recall: "1/1", wrongShare: "1/2" },
+    "4000": { recall: "1/1", wrongShare: "1/2" },
+  });
   rows[2] = pair("V4", 0, 0);
   rows[1] = pair("V0+", 0.7, 0.1);
   expect(gradeAcceptance(fixture).comparisons.union?.recall).toBe("1/1");

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- inspect fetch stream failures without reading the body.
 import * as NodeStream from "node:stream";
+import type { TurnContext } from "./TasteContext.ts";
 import type { JudgeTest, ServerSettings } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,11 @@ export type SelectionMeta = {
   keywordHits: number;
   selectedCount: number;
   noteChars: number;
+  target?: TurnContext["target"];
+  sources?: Readonly<Record<string, readonly string[]>>;
+  present?: readonly string[];
+  overBudget?: readonly string[];
+  outcomes?: Readonly<Record<string, readonly string[]>>;
   entryVersions: Readonly<Record<string, number>>;
 };
 

@@ -5,14 +5,25 @@ import * as Effect from "effect/Effect";
 import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as SelectionLogic from "./TasteSelection.ts";
-import { delivery } from "./TasteDelivery.ts";
+import { SecretResolver as SecretResolverTag } from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as Schema from "effect/Schema";
+import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore.ts";
+import type { TurnContext } from "./TasteContext.ts";
+import { preparedQuestions } from "./TasteQuestions.ts";
+import { averageScores, packPicks, sensitive, unionPicks } from "./TastePicks.ts";
+import { delivery, presentEntries } from "./TasteDelivery.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 
 export { rank, SCENE_THRESHOLD } from "./TasteSelection.ts";
 type Db = SqlClient.SqlClient;
 type Resolver = SecretResolver.SecretResolver["Service"];
-type Selection = { note: string; accepted: Effect.Effect<void>; dropped: Effect.Effect<void> };
+type Selection = {
+  current: () => boolean;
+  note: string;
+  accepted: Effect.Effect<void>;
+  dropped: Effect.Effect<void>;
+};
 interface Active {
   db: Db;
   resolver: Resolver;
@@ -43,119 +54,185 @@ export const refresh = Effect.fn("TasteRecall.refresh")(function* (
   state.entries = yield* Store.entries(state.db);
   if (wakeWorker && state.wake) yield* state.wake;
 });
+export function enabled(root: string) {
+  const state = active(root);
+  return !!state && !Deferred.isDoneUnsafe(state.stop) && state.entries.some(Store.isClassified);
+}
+
 export function prepareTurn(
   root: string,
   threadId: ThreadId,
   runId: RunId,
   input: () => {
     text: string;
-    id: string;
-    messages: readonly { id: string; role: string; text: string }[];
+    context?: Effect.Effect<TurnContext, ProjectionStoreV2Error>;
   } | null,
 ) {
   const state = active(root);
-  if (!state?.entries.some(Store.isClassified) || Deferred.isDoneUnsafe(state.stop)) return null;
+  if (!state || !enabled(root)) return null;
   const task = input();
-  return task?.text.trim()
-    ? forTurn(
-        state,
-        threadId,
-        runId,
-        task.text,
-        SelectionLogic.recentMessages(task.messages, task.id),
-      )
-    : null;
+  return task?.text.trim() ? forTurn(state, threadId, runId, task.text, task.context) : null;
 }
+
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const emptyContext: TurnContext = {
+  previousUser: null,
+  previousAssistant: null,
+  delegatedTasks: [],
+  currentEvent: "user",
+};
+type Questions = readonly (readonly [string, string])[];
+type Scores = Readonly<Record<string, number>>;
+
+const judgePair = Effect.fn("TasteRecall.pair")(function* (
+  state: Active,
+  input: string | null,
+  questions: Questions,
+  deadline: number,
+) {
+  if (!questions.length) return { outcomes: ["missing"], scores: null };
+  if (input === null || questions.some(([, q]) => sensitive(q)))
+    return { outcomes: ["sensitive"], scores: null };
+  const ask = (order: "forward" | "reverse") =>
+    Judge.judge(
+      state.settings,
+      input,
+      Object.fromEntries(order === "forward" ? questions : [...questions].reverse()),
+      false,
+      deadline,
+      order,
+    ).pipe(Effect.provideService(SecretResolverTag, state.resolver));
+  const [a, b] = yield* Effect.all([ask("forward"), ask("reverse")], { concurrency: 2 });
+  const outcomes = [a, b].map((r) => ("error" in r ? r.error : "success"));
+  const scores: Scores | null =
+    "scores" in a && "scores" in b ? averageScores(a.scores, b.scores) : null;
+  return { outcomes, scores };
+});
+
 const select = Effect.fn("TasteRecall.select")(
   function* (
     state: Active,
     threadId: ThreadId,
     runId: RunId,
     text: string,
-    recent: ReadonlyArray<string>,
+    readContext: Effect.Effect<TurnContext, ProjectionStoreV2Error>,
   ) {
     const started = (yield* DateTime.now).epochMilliseconds;
-    const deadlineMs = started + SelectionLogic.TURN_RECALL_BUDGET_MS;
-    const pool = SelectionLogic.prepareCandidates(state.entries, text);
-    if (!pool.candidates.length) return null;
+    const deadline = started + SelectionLogic.TURN_RECALL_BUDGET_MS;
+    const context = yield* readContext.pipe(Effect.orElseSucceed(() => emptyContext));
+    const { previousUser, previousAssistant, delegatedTasks, currentEvent } = context;
+    const entries = state.entries.filter(Store.isClassified);
+    if (!entries.length) return null;
     const model = state.settings.judgeModel;
+    // Keep the frozen V0+ candidate order. Only keyword fallback ranks the entire query.
+    // Both judge arms always receive the full current message below.
+    const pool = SelectionLogic.prepareCandidates(entries, text, !model);
+    const outcomes: Record<string, readonly string[]> = {};
+    let picks: { entry: TasteEntry; sources: string[] }[];
     let validJudgments = 0;
-    let judged: ReturnType<typeof SelectionLogic.selectJudged> | undefined;
     let timedOut = false;
     if (model) {
-      const stateText = SelectionLogic.legacyState(text, recent);
-      const questions = SelectionLogic.questionsFor(pool);
-      const ask = (order: "forward" | "reverse") =>
-        Judge.judge(
-          state.settings,
-          stateText,
-          Object.fromEntries(order === "forward" ? questions : [...questions].reverse()),
-          false,
-          deadlineMs,
-          order,
-        ).pipe(Effect.provideService(SecretResolverTag, state.resolver));
-      const results = yield* Effect.all(
-        state.settings.tasteJudgeDualOrder ? [ask("forward"), ask("reverse")] : [ask("forward")],
+      // Inspect raw strings before JSON escaping can disguise quoted key/value pairs.
+      const blocked = [
+        text,
+        previousUser,
+        previousAssistant,
+        ...delegatedTasks.flatMap((t) => [t.prompt, t.result]),
+      ].some((value) => value && sensitive(value));
+      const input = blocked
+        ? null
+        : encode({
+            previousUser,
+            previousAssistant,
+            delegatedTasks,
+            currentEvent,
+            currentMessage: text,
+          });
+      const questions = yield* preparedQuestions(state.db, entries).pipe(
+        Effect.orElseSucceed(() => []),
+      );
+      const [a, b] = yield* Effect.all(
+        [
+          judgePair(state, input, SelectionLogic.questionsFor(pool), deadline),
+          judgePair(state, input, questions, deadline),
+        ],
         { concurrency: 2 },
       );
-      const good = results.flatMap((r) => ("scores" in r ? [r.scores] : []));
-      validJudgments = good.length;
-      timedOut = results.every((r) => "error" in r && r.error === "timeout");
-      judged = SelectionLogic.selectJudged(
-        pool,
-        good,
-        SelectionLogic.itemThreshold(model.protocol),
-      );
+      outcomes.original = a.outcomes;
+      outcomes.prepared = b.outcomes;
+      validJudgments = (a.scores ? 2 : 0) + (b.scores ? 2 : 0);
+      timedOut = !validJudgments && [...a.outcomes, ...b.outcomes].includes("timeout");
+      picks = unionPicks(entries, a.scores ?? {}, b.scores ?? {});
+    } else {
+      timedOut = (yield* DateTime.now).epochMilliseconds >= deadline;
+      picks = timedOut
+        ? []
+        : pool.wordMatches.slice(0, 5).map((entry) => ({ entry, sources: ["keyword"] }));
     }
+    const current = () =>
+      !Deferred.isDoneUnsafe(state.stop) &&
+      picks.every(({ entry }) =>
+        state.entries.some(
+          (e) => e.id === entry.id && e.version === entry.version && Store.isClassified(e),
+        ),
+      );
+    const entryVersions = Object.fromEntries(picks.map(({ entry }) => [entry.id, entry.version]));
+    const present = picks.length
+      ? yield* presentEntries(state.db, threadId, context, entryVersions)
+      : new Set<string>();
+    if (!current()) return null;
+    const { note, selected, overBudget } = packPicks(picks, present);
     const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
-    const { matched, selected } = judged ?? SelectionLogic.selectKeywords(pool, latencyMs);
-    const entries = selected.flatMap((id) => state.entries.find((e) => e.id === id) ?? []);
-    const note = SelectionLogic.legacyNote(entries);
-    const status =
-      timedOut || (!model && latencyMs >= SelectionLogic.TURN_RECALL_BUDGET_MS)
-        ? "timeout"
-        : model && !validJudgments
-          ? "failed"
-          : entries.length
-            ? "selected"
-            : "empty";
+    const status = timedOut
+      ? "timeout"
+      : model && !validJudgments
+        ? "failed"
+        : selected.length
+          ? "selected"
+          : "empty";
     const meta = {
       strategy: model ? ("judge" as const) : ("keyword" as const),
       status,
       validJudgments,
       keywordHits: pool.wordMatches.length,
-      selectedCount: entries.length,
+      selectedCount: selected.length,
       noteChars: note.length,
     } as const;
     yield* Effect.annotateCurrentSpan(meta);
     return {
       note,
+      current,
       ...delivery(
         state.db,
         state.stop,
         threadId,
         runId,
-        matched,
-        entries.map((e) => e.id),
+        picks.map((p) => p.entry.id),
+        selected,
         latencyMs,
         {
           ...meta,
-          entryVersions: Object.fromEntries(entries.map((e) => [e.id, e.version])),
+          entryVersions,
+          target: context.target,
+          present: [...present],
+          overBudget,
+          outcomes,
+          sources: Object.fromEntries(picks.map(({ entry, sources }) => [entry.id, sources])),
         },
       ),
     } satisfies Selection;
   },
   Effect.onInterrupt(() => Effect.annotateCurrentSpan("status", "cancelled")),
 );
-import { SecretResolver as SecretResolverTag } from "@t3tools/secret-provider-core/server/SecretResolver";
+
 export function forTurn(
   state: Active,
   threadId: ThreadId,
   runId: RunId,
   text: string,
-  recent: ReadonlyArray<string>,
+  context: Effect.Effect<TurnContext, ProjectionStoreV2Error> = Effect.succeed(emptyContext),
 ) {
-  return select(state, threadId, runId, text, recent).pipe(
+  return select(state, threadId, runId, text, context).pipe(
     Effect.raceFirst(Deferred.await(state.stop).pipe(Effect.as(null))),
     Effect.orElseSucceed(() => null),
   );

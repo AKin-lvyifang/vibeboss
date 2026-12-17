@@ -1,0 +1,74 @@
+import type { TasteEntry } from "@t3tools/contracts";
+
+type Scores = Readonly<Record<string, number>>;
+type Memory = Pick<
+  TasteEntry,
+  "id" | "version" | "title" | "recallWhen" | "want" | "avoid" | "exception" | "scriptable"
+>;
+
+// The decimal mean of 0.7 and 0.1 lands one floating-point step below 0.4.
+export const meets = (value: number, threshold: number) =>
+  value >= threshold || threshold - value <= Number.EPSILON * threshold;
+
+export function averageScores(first: Scores, second: Scores) {
+  const means: Record<string, number> = {};
+  for (const [id, value] of Object.entries(first)) {
+    const reverse = second[id];
+    if (reverse !== undefined) means[id] = (value + reverse) / 2;
+  }
+  return means;
+}
+
+export function unionPicks<T extends Memory>(
+  entries: readonly T[],
+  original: Scores,
+  prepared: Scores,
+) {
+  return entries
+    .flatMap((entry) => {
+      const key = "entry:" + entry.id;
+      const a = original[key] ?? 0;
+      const b = prepared[key] ?? 0;
+      const sources = [];
+      if (meets(a, 0.4)) sources.push("original");
+      if (meets(b, 0.6)) sources.push("prepared");
+      return sources.length ? [{ entry, sources, score: Math.max(a, b) }] : [];
+    })
+    .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id));
+}
+
+const header =
+  "## 避坑记忆（本轮相关）\n以下是这类产出的过往纠正。适用时才用，当前任务的明确要求和项目规范优先。";
+
+export function packPicks(
+  picks: readonly { entry: Memory }[],
+  present: ReadonlySet<string>,
+  budget = 2_000,
+) {
+  let note = "";
+  const selected: string[] = [];
+  const overBudget: string[] = [];
+  for (const { entry: e } of picks) {
+    if (present.has(e.id)) continue;
+    const line = `\n- ${e.title}。适用：${e.recallWhen}${e.exception ? "；例外：" + e.exception : ""}；期望：${e.want}；避免：${e.avoid}${e.scriptable ? "；可用程序检查：" + e.scriptable : ""}`;
+    const next = (note || header) + line;
+    if (next.length > budget) {
+      overBudget.push(e.id);
+      continue;
+    }
+    note = next;
+    selected.push(e.id);
+  }
+  return { note, selected, overBudget };
+}
+
+const secretPatterns = [
+  /-----BEGIN [\w ]*PRIVATE KEY-----/iu,
+  /\b(?:sk-[\w-]{12,}|gh[pousr]_[\w-]{16,}|github_pat_[\w-]{12,}|AKIA[A-Z0-9]{16}|xox[baprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{8,}\.[\w-]+\.[\w-]+)/u,
+  /(?:bearer|basic)\s+[\w./+=-]{8,}/iu,
+  /(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|password|passwd|secret|authorization|cookie|密钥|密码|令牌)["']?\s*[:=：]\s*["']?[^\s"',}]{4,}/iu,
+  /[a-z]+:\/\/[^\s/:]+:[^\s/@]+@/iu,
+];
+export function sensitive(text: string) {
+  return secretPatterns.some((pattern) => pattern.test(text));
+}

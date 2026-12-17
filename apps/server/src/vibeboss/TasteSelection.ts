@@ -78,11 +78,7 @@ export function questionsFor({ scenes, candidates }: Candidates) {
   return recallQuestions(scenes, candidates);
 }
 
-export function selectKeywords({ wordMatches }: Candidates, latencyMs: number) {
-  const matched = wordMatches.map((e) => e.id);
-  return { matched, selected: latencyMs < TURN_RECALL_BUDGET_MS ? matched.slice(0, 5) : [] };
-}
-
+// Historical V0 behavior for the private replay only.
 export function selectJudged(
   { candidates, wordMatches }: Candidates,
   good: ReadonlyArray<Readonly<Record<string, number>>>,
