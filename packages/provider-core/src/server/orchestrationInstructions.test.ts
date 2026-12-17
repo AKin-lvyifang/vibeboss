@@ -5,10 +5,21 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationInstructions,
   t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+
+it("restores the pre-0.1.85 prompt by removing just the proactive visuals line", () => {
+  const enabled = t3CodeOrchestrationInstructions();
+  const disabled = t3CodeOrchestrationInstructions({ proactiveVisuals: false });
+  assert.include(enabled, "- Explain visually, unasked,");
+  assert.equal(enabled, t3CodeOrchestrationInstructions({ proactiveVisuals: true }));
+  assert.equal(disabled, enabled.replace(/^- Explain visually, unasked,.*\n/m, ""));
+  assert.notInclude(disabled, "Explain visually, unasked");
+  assert.include(disabled, "Answer data with a trend or comparison with a chart");
+});
 
 it("only routes ordinary theme changes to the theme tools", () => {
   for (const themeRouting of [true, false]) {

@@ -178,6 +178,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         ),
       ),
   );
+  it.effect("persists proactive visuals across reloads when switched off and back on", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      assert.isTrue((yield* service.getSettings).proactiveVisualsEnabled);
+      for (const proactiveVisualsEnabled of [false, true]) {
+        yield* service.updateSettings({ proactiveVisualsEnabled });
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.equal(saved.proactiveVisualsEnabled, proactiveVisualsEnabled);
+        assert.equal((yield* service.getSettings).proactiveVisualsEnabled, proactiveVisualsEnabled);
+      }
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("persists and revokes one Codex tool approval without losing another", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

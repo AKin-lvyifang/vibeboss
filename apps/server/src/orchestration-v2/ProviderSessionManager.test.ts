@@ -967,6 +967,7 @@ function runBrowserAccessScenario(input: {
   readonly projectExists?: boolean;
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly proactiveVisualsEnabled?: boolean;
   readonly settingsUnreadable?: boolean;
   readonly settingsReadsBeforeFailure?: number;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
@@ -1022,6 +1023,7 @@ function runBrowserAccessScenario(input: {
             : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer)(
             ServerSettings.layerTest({
               enableAgentBrowserAccess: input.enableAgentBrowserAccess,
+              proactiveVisualsEnabled: input.proactiveVisualsEnabled ?? true,
               ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
               ...(input.disabledAgentMcpServers === undefined
                 ? {}
@@ -2023,6 +2025,7 @@ it.effect(
         const captured = (yield* Ref.get(mcpConfigs))[0];
         assert.isDefined(captured);
         assert.equal(captured?.threadId, threadId);
+        assert.isTrue(captured?.proactiveVisuals);
         assert.equal(captured?.providerInstanceId, modelSelection.instanceId);
         assert.equal(captured?.endpoint, "http://127.0.0.1:43123/mcp");
         const token = captured?.authorizationHeader.replace(/^Bearer\s+/, "");
@@ -2108,6 +2111,63 @@ it.effect(
           }),
         ),
       );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 refreshes proactive visuals without replacing a valid credential",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const serverSettingsLayer = ServerSettings.layerTest({ proactiveVisualsEnabled: false });
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const threadId = ThreadId.make("thread-visuals-reuse");
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const open = Effect.gen(function* () {
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+          return yield* sessions.read(threadId);
+        });
+        const initial = yield* open;
+        assert.isFalse(initial?.proactiveVisuals);
+        for (const proactiveVisualsEnabled of [true, false]) {
+          yield* settings.updateSettings({ proactiveVisualsEnabled });
+          const refreshed = yield* open;
+          assert.equal(refreshed?.providerSessionId, initial?.providerSessionId);
+          assert.equal(refreshed?.proactiveVisuals, proactiveVisualsEnabled);
+        }
+      }).pipe(
+        Effect.provide(Layer.merge(layerTest({ state, serverSettingsLayer }), serverSettingsLayer)),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 defaults proactive visuals on only when settings cannot be read",
+  () =>
+    Effect.gen(function* () {
+      const options = {
+        enableAgentBrowserAccess: true,
+        projectOverride: false,
+        proactiveVisualsEnabled: false,
+      };
+      const disabled = yield* runBrowserAccessScenario(options);
+      assert.isFalse(disabled?.proactiveVisuals);
+      const missingThread = yield* runBrowserAccessScenario({ ...options, createThread: false });
+      assert.isFalse(missingThread?.proactiveVisuals);
+      const unreadable = yield* runBrowserAccessScenario({ ...options, settingsUnreadable: true });
+      assert.isTrue(unreadable?.proactiveVisuals);
     }),
 );
 

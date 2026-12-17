@@ -151,6 +151,7 @@ const isErrSess = (e: { providerSession: { status: string } }) =>
 const setUserTools = Effect.fn("setUserTools")(function* (
   threadId: ThreadId,
   tools: Partial<McpProviderSessionTools>,
+  proactiveVisuals = true,
 ) {
   yield* (yield* McpProviderSessions.McpProviderSessions).set({
     environmentId: EnvironmentId.make("environment-opencode-test"),
@@ -160,6 +161,7 @@ const setUserTools = Effect.fn("setUserTools")(function* (
     endpoint: "http://t3.invalid/mcp",
     authorizationHeader: "Bearer test",
     browserToolsAvailable: false,
+    proactiveVisuals,
     tools: { ...EMPTY_MCP_PROVIDER_SESSION_TOOLS, ...tools },
   });
 });
@@ -1016,6 +1018,28 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       yield* thread.resume({ runtimePolicy: sup });
       checkPerms(perms.get(child)!, { bash: "ask", task: "deny" });
       assert.equal(skillAction(perms.get(child)!, "grill-me"), "deny");
+    }),
+  );
+
+  it.effect("applies proactive visuals to the OpenCode system prompt for each new thread", () =>
+    Effect.gen(function* () {
+      for (const proactiveVisuals of [true, false]) {
+        const suffix = `visuals-${proactiveVisuals}`;
+        yield* setUserTools(ThreadId.make(`thread-opencode-${suffix}`), {}, proactiveVisuals);
+        const prompts: Array<{ system?: string }> = [];
+        const { thread } = yield* openHarness({
+          suffix,
+          exitCode: Effect.never,
+          sdk: { mcp: { add: async () => ok({}) } },
+          session: {
+            promptAsync: async (input: { system?: string }) => (prompts.push(input), ok(true)),
+          },
+        });
+        yield* thread.startTurn("Explain how this works.");
+        const system = prompts[0]?.system ?? "";
+        assert.equal(system.includes("Explain visually, unasked"), proactiveVisuals);
+        assert.include(system, "Answer data with a trend or comparison with a chart");
+      }
     }),
   );
 

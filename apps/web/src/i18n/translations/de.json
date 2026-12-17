@@ -17074,6 +17074,7 @@
   "8c876bf61f962449": "Nach einer Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen, sofern der Anbieter das unterstützt. Im Web und auf dem Desktop übernimmt Tab sie, auf Mobilgeräten die Leertaste. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
   "ab8c13ed56c1c28b": "Nächsten Prompt vorschlagen",
   "bfe8496c33b2169d": "Komprimierung im Hintergrund",
+  "852ebe984f8fd78c": "Komplexe Antworten veranschaulichen",
   "889c35cc22f62748": "MCP-Gateway",
   "a9a30551ce8c448f": "Simlock-Geräte-Hosts",
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
@@ -20604,6 +20605,7 @@
   "ab8f35e31aabf233": "beta komprimieren komprimierung kontext kontextfenster zusammenfassen pause compact codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autovervollständigung vervollständigung nächsten prompt nächste nachricht vorhersagen claude codex ghost text",
   "c6fcc247fc1ddb08": "„Nächsten Prompt vorschlagen“ auf Standard zurücksetzen",
+  "7e334ba01cb542c9": "Beta automatisch zeichnen Grafiken Diagramme komplexe Antworten",
   "68cb5aca87d53d1d": "beta mcp server gateway anmelden oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock-Geräte-Hosts (Alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
@@ -23872,6 +23874,7 @@
   "faed8e63bdf1c2d4": "Agenten melden auch selbstständig Probleme mit VibeBoss, auf die sie stoßen, etwa ein fehlgeschlagenes VibeBoss-Tool.",
   "a8fbdcd03ab7f6b7": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Melde dich bei Fernzugriff an, um Gastlinks zu nutzen.",
   "4fe6da5bab98ae8d": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des VibeBoss-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
+  "b13c12faa3f91d31": "Agenten erklären komplexe Fragen von sich aus mit einer Grafik im Chat. Ist die Option aus, zeichnen sie weiterhin auf Wunsch oder zeigen Datentrends und Vergleiche als Diagramm. Gilt für neue Chats.",
   "e5ca59583f879bd2": "Agenten erreichen HTTP-MCP-Server über VibeBoss, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
   "c58a9c19b616bbea": "Auf einem Mac neue Worktrees aus einem im VibeBoss-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "6e918e6a959da693": [

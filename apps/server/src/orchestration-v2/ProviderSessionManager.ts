@@ -596,6 +596,7 @@ export const layerWithOptions = (
           if (Option.isNone(serverSettings))
             return {
               mcpProject: undefined,
+              proactiveVisuals: true,
               browser: true,
               device: false,
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
@@ -627,6 +628,7 @@ export const layerWithOptions = (
               if (Option.isNone(project))
                 return {
                   mcpProject,
+                  proactiveVisuals: settings.proactiveVisualsEnabled,
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device:
                     settings.enableDeviceSupport &&
@@ -642,6 +644,7 @@ export const layerWithOptions = (
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
               mcpProject,
+              proactiveVisuals: settings.proactiveVisualsEnabled,
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
@@ -677,6 +680,7 @@ export const layerWithOptions = (
                   browser: false,
                   device: false,
                   mcpProject: undefined,
+                  proactiveVisuals: settingsRead?.proactiveVisualsEnabled ?? true,
                   tools: agentTools([], [...lastKnown, ...threadOff], serversOff),
                 };
               }),
@@ -847,6 +851,7 @@ export const layerWithOptions = (
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               mcpProject,
+              proactiveVisuals,
               browser: browserToolsAvailable,
               device: deviceToolsAvailable,
               tools,
@@ -906,6 +911,7 @@ export const layerWithOptions = (
                   yield* mcpSessions.set({
                     ...existing,
                     mcpProject,
+                    proactiveVisuals,
                     ...gatewaySignInRequiredFor(threadId),
                     tools: yield* routeThroughGateway(
                       threadId,
@@ -944,6 +950,7 @@ export const layerWithOptions = (
             });
             yield* mcpSessions.set({
               ...credential.config,
+              proactiveVisuals,
               subagent,
               mcpProject,
               ...gatewaySignInRequiredFor(threadId),

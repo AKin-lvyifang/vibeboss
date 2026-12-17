@@ -125,22 +125,35 @@ describe("Pi orchestration prompt section", () => {
     }
   });
 
-  it("routes delegation according to the active Pi tools on each turn", async () => {
-    const bridge = await loadMcpBridge({ activatesOnRegistration: true });
-    const sections: Record<string, string> = {};
-    const start = () =>
-      bridge.handlers.get("before_agent_start")!(
-        { systemPrompt: "base", systemPromptOptions: { sections } },
-        { ui: { notify: assert.fail } },
-      );
-    assert.isUndefined(await start());
-    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(false)[0]!);
-    assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+  it.each(["1", "0"])(
+    "applies proactive visuals=%s with and without native Pi subagents",
+    async (value) => {
+      const bridge = await loadMcpBridge({
+        activatesOnRegistration: true,
+        proactiveVisuals: value,
+      });
+      const sections: Record<string, string> = {};
+      const start = () =>
+        bridge.handlers.get("before_agent_start")!(
+          { systemPrompt: "base", systemPromptOptions: { sections } },
+          { ui: { notify: assert.fail } },
+        );
+      assert.isUndefined(await start());
+      const checkVisuals = () => {
+        const text = sections.t3_code_orchestration!;
+        assert.equal(text.includes("Explain visually, unasked"), value === "1");
+        assert.include(text, "Answer data with a trend or comparison with a chart");
+      };
+      checkVisuals();
+      assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(false)[0]!);
+      assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
 
-    bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
-    await start();
-    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
-  });
+      bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
+      await start();
+      checkVisuals();
+      assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
+    },
+  );
 });
 
 describe("Pi image media types", () => {

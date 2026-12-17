@@ -160,6 +160,7 @@ const replayHttpClient = (
   controller: OpenCodeReplayController,
   replayGate: ProviderReplayGate | undefined,
   onPrompt: ((input: unknown) => void) | undefined,
+  onInstructions: ((value: string) => void) | undefined,
   beforeResponse: ((path: string) => Effect.Effect<void>) | undefined,
 ) =>
   HttpClient.make((request, url) =>
@@ -183,6 +184,8 @@ const replayHttpClient = (
         if (operation.type === "session.prompt") {
           await controller.untilInboundDelivered();
           onPrompt?.(operation.input);
+        } else if (operation.type === "session.instructions.entry.put") {
+          onInstructions?.((operation.input as { value: string }).value);
         }
         await controller.expectOutbound(operation, {
           waitForInbound: operation.type !== "event.subscribe",
@@ -236,6 +239,7 @@ export const replayServer = (
     readonly processExit?: Effect.Effect<void>;
     readonly beforeResponse?: (path: string) => Effect.Effect<void>;
     readonly onPrompt?: (input: unknown) => void;
+    readonly onInstructions?: (value: string) => void;
     readonly replayGate?: ProviderReplayGate;
     readonly borrowers?: { current: number };
   },
@@ -255,6 +259,7 @@ export const replayServer = (
           controller,
           options?.replayGate,
           options?.onPrompt,
+          options?.onInstructions,
           options?.beforeResponse,
         ),
       ),
@@ -294,6 +299,7 @@ const makeReplayAdapter = (
     readonly processExit?: Effect.Effect<void>;
     readonly beforeResponse?: (path: string) => Effect.Effect<void>;
     readonly onPrompt?: (input: unknown) => void;
+    readonly onInstructions?: (value: string) => void;
     readonly replayGate?: ProviderReplayGate;
     readonly borrowers?: { current: number };
   },
@@ -352,6 +358,7 @@ export const openCode2ReplayAdapter = (
     readonly beforeResponse?: (path: string) => Effect.Effect<void>;
     readonly version?: string;
     readonly onPrompt?: (input: unknown) => void;
+    readonly onInstructions?: (value: string) => void;
     readonly borrowers?: { current: number };
     readonly replayGate?: ProviderReplayGate;
     readonly attachmentsDir?: string;
