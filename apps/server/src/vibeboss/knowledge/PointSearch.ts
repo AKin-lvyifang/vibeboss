@@ -7,7 +7,7 @@ import { tokenize } from "../KnowledgeIndex.ts";
 import { extensionOf } from "../KnowledgeNaming.ts";
 import { extractBody } from "../KnowledgeText.ts";
 import { digest, parseGenerated, plainBody } from "./GeneratedFormat.ts";
-import { identifyLibrary } from "./GeneratedIndex.ts";
+import { identifyLibrary, scan } from "./GeneratedIndex.ts";
 import { failure, inspect, invalid, type Library, normalize } from "./GeneratedJournal.ts";
 import { verifyDocument } from "./Inventory.ts";
 
@@ -44,7 +44,7 @@ const allowed = (path: string, categories: Categories) =>
 // citation can still support the point. No partial scan records a deletion.
 const loadPoint = Effect.fn("KnowledgePoints.loadPoint")(function* (
   lib: Library,
-  row: Entry,
+  row: Pick<Entry, "entry_id" | "path" | "digest">,
   categories: Categories,
   stamps: Map<string, Stamp>,
 ) {
@@ -88,6 +88,36 @@ const loadPoint = Effect.fn("KnowledgePoints.loadPoint")(function* (
     title: parsed.header.title,
     scope: parsed.header.scope,
     cite: ["本地", parsed.header.title, ...cites].join(" · "),
+  };
+});
+
+const sourceStamps = Effect.fn("KnowledgePoints.sourceStamps")(function* (lib: Library) {
+  const sql = yield* SqlClient.SqlClient;
+  return new Map(
+    (yield* sql<Stamp & { path: string }>`
+    SELECT path,stamp,revision FROM vibeboss_kb_sources WHERE library=${lib.key}`).map((s) => [
+      s.path,
+      s,
+    ]),
+  );
+});
+
+// Called immediately after rebuilding the generated-file index. A link can
+// point to an existing file only if a current source still supports its text.
+export const linkTargets = Effect.fn("KnowledgePoints.linkTargets")(function* (lib: Library) {
+  const sql = yield* SqlClient.SqlClient;
+  const stamps = yield* sourceStamps(lib);
+  const rows = yield* sql<Pick<Entry, "entry_id" | "path" | "digest">>`
+    SELECT entry_id,path,digest FROM vibeboss_kb_files WHERE library=${lib.key} AND kind='point'`;
+  const byId = new Map(rows.map((row) => [row.entry_id, row]));
+  return (id: string, category: string) => {
+    const row = byId.get(id);
+    return row
+      ? loadPoint(lib, row, [category], stamps).pipe(
+          Effect.map(Boolean),
+          Effect.orElseSucceed(() => false),
+        )
+      : Effect.succeed(false);
   };
 });
 
@@ -150,15 +180,15 @@ const find = Effect.fn("KnowledgePoints.find")(function* (
   const needle = normalize(query ?? "");
   const { entries, order } = yield* ranked(lib, categories, needle, relative);
   if (order.length === 0) return results;
-  const stamps = new Map(
-    (yield* sql<Stamp & { path: string }>`
-    SELECT path,stamp,revision FROM vibeboss_kb_sources WHERE library=${lib.key}`).map((s) => [
-      s.path,
-      s,
-    ]),
-  );
-  const load = (row: Entry) =>
-    loadPoint(lib, row, categories, stamps).pipe(Effect.orElseSucceed(() => null));
+  const stamps = yield* sourceStamps(lib);
+  // The on-disk id is authoritative even between refreshes. Share one check
+  // across all direct hits, outbound links and backlinks of this lookup.
+  const { candidates } = yield* scan(lib.root);
+  const load = (row: Entry) => {
+    const live = candidates.get(row.entry_id);
+    if (live?.path !== row.path || live.digest !== row.digest) return Effect.succeed(null);
+    return loadPoint(lib, row, categories, stamps).pipe(Effect.orElseSucceed(() => null));
+  };
   for (const id of order) {
     const row = entries.get(id)!;
     const point = yield* load(row);

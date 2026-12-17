@@ -227,7 +227,7 @@ it.effect(
   "resumes a pending batch without rerunning the model, and does not overwrite intervening edits",
   () =>
     Effect.gen(function* () {
-      const { fs, sql, add, absolute, process, run, updates } = yield* setup;
+      const { fs, sql, add, absolute, folder, process, run, updates } = yield* setup;
       yield* add("a.md", original);
       let writes = 0;
       const interrupted = FileSystem.make({
@@ -257,7 +257,10 @@ it.effect(
       assert.lengthOf(rows, 2);
       for (const row of rows) {
         if (yield* fs.exists(absolute(row.path)))
-          yield* fs.writeFileString(absolute(row.path), "手动内容");
+          yield* fs.writeFileString(
+            absolute(row.path),
+            (yield* fs.readFileString(absolute(row.path))) + "\n手动内容",
+          );
       }
       yield* run(recover());
       yield* run(recover());
@@ -265,10 +268,17 @@ it.effect(
       const history = yield* updates;
       assert.lengthOf(history.updates, 1);
       const items = history.updates[0]!.items;
-      assert.strictEqual(
-        yield* fs.readFileString(absolute(items.find((i) => i.action === "skipped")!.path)),
-        "手动内容",
-      );
+      const skipped = items.find((i) => i.action === "skipped")!;
+      assert.include(yield* fs.readFileString(absolute(skipped.path)), "手动内容");
+      const check = Effect.gen(function* () {
+        assert.isTrue(yield* Effect.isFailure(run(readDocument(skipped.path, null))));
+        assert.isEmpty((yield* run(searchPassages("手动内容", 5, null))).results);
+        const sibling = items.find((i) => i.action === "add")!;
+        assert.isNotEmpty((yield* run(readDocument(sibling.path, null))).text);
+      });
+      yield* check;
+      yield* rebuild(folder);
+      yield* check;
       assert.strictEqual(items.filter((i) => i.action === "add").length, 1);
       assert.lengthOf(yield* sql`SELECT entry_id FROM vibeboss_kb_files`, 1);
     }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
@@ -632,6 +642,14 @@ it.effect(
       assert.strictEqual("links" in back && back.links[0]?.direction, "incoming");
       assert.isEmpty((yield* run(searchPassages("退订比例", 5, ["个人知识"]))).results);
       assert.isTrue(yield* Effect.isFailure(run(readDocument(point.path, ["个人知识"]))));
+      const copy = absolute(point.path.replace("取消率-", "副本-"));
+      yield* fs.writeFileString(copy, content);
+      assert.isEmpty((yield* find).results);
+      assert.isTrue(yield* Effect.isFailure(read));
+      const isolated = yield* run(readDocument(constraint.path, null));
+      assert.deepStrictEqual("links" in isolated && isolated.links, []);
+      yield* fs.remove(copy);
+      assert.strictEqual((yield* find).results[0]?.path, point.path);
       const moved = constraint.path.replace("业务知识/", "个人知识/");
       yield* fs.makeDirectory(path.dirname(absolute(moved)), { recursive: true });
       yield* fs.rename(absolute(constraint.path), absolute(moved));
@@ -762,5 +780,23 @@ it.effect("discards obsolete links when another source changes a point in the sa
     const [current] = (yield* run(searchPassages("退订比例", 5, null))).results;
     assert.strictEqual(current!.text, formula);
     assert.deepStrictEqual("links" in current! && current!.links, []);
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("does not write a link to a point that lost its only original", () =>
+  Effect.gen(function* () {
+    const { fs, absolute, add, folder, run, updates } = yield* setup;
+    const source = yield* add("target.md", rule);
+    yield* run(split(folder, () => Effect.succeed(answer(second))));
+    const target = (yield* updates).updates[0]!.items[0]!;
+    yield* fs.remove(absolute(source));
+    yield* add("next.md", formula + "\n" + exception);
+    const linked = { ...rate, relations: [{ relation: "约束", title: refund.title }] };
+    yield* run(split(folder, () => Effect.succeed(answer(linked))));
+    const item = (yield* updates).updates[0]!.items[0]!;
+    assert.strictEqual(item.title, rate.title);
+    const text = yield* fs.readFileString(absolute(item.path));
+    assert.notInclude(text, target.entryId);
+    assert.include(text, formula);
   }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
 );

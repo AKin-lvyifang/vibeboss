@@ -100,7 +100,7 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { root, key: library } = yield* identifyLibrary(folder);
-  const { candidates, excluded } = yield* scan(root);
+  const { candidates, duplicates, excluded } = yield* scan(root);
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       // Index rows and the batch status must commit together. A failed insert
@@ -121,6 +121,19 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
       WHERE c.library=${library} AND u.status='pending'`;
       const hiddenIds = new Set(pending.map((row) => row.entry_id));
       const hiddenPaths = new Set(pending.map((row) => row.path));
+      const conflicts = yield* sql<{ entry_id: string; path: string }>`
+        SELECT entry_id,path FROM vibeboss_kb_conflicts WHERE library=${library}`;
+      const occupied = new Set([...excluded, ...Array.from(candidates.values(), (f) => f.path)]);
+      for (const { entry_id: id, path } of conflicts) {
+        const file = candidates.get(id);
+        const restored = file?.path === path && file.digest === history.get(id)?.after_digest;
+        if (restored || (!file && !duplicates.has(id) && !occupied.has(path))) {
+          yield* sql`DELETE FROM vibeboss_kb_conflicts WHERE library=${library} AND entry_id=${id}`;
+        } else {
+          hiddenIds.add(id);
+          hiddenPaths.add(path);
+        }
+      }
       yield* sql`DELETE FROM vibeboss_kb_terms WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${library}`;

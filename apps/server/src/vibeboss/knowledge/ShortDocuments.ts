@@ -27,6 +27,7 @@ import {
   resume,
 } from "./GeneratedJournal.ts";
 import { verifyDocument } from "./Inventory.ts";
+import { linkTargets } from "./PointSearch.ts";
 
 // Bound the number of originals per organizer request. The page already uses
 // automaticKey to continue the next batch. Each document has a separate call budget.
@@ -230,6 +231,8 @@ const plan = Effect.fn("KnowledgePoints.plan")(function* (lib: Library, points: 
     facts.remember(category, point, next.id);
   }
   // Allocate the whole batch first so a reference to a later item resolves too.
+  if (!links.size) return [...staged.values()];
+  const valid = yield* linkTargets(lib);
   for (const [id, point] of links) {
     const item = staged.get(id);
     if (!item?.after || item.skip) continue;
@@ -239,11 +242,7 @@ const plan = Effect.fn("KnowledgePoints.plan")(function* (lib: Library, points: 
       const [target] = ids;
       if (!target || target === id || ids.size !== 1) continue;
       const upcoming = staged.get(target);
-      if (!upcoming || upcoming.skip) {
-        const [indexed] =
-          yield* sql`SELECT 1 FROM vibeboss_kb_files WHERE library=${lib.key} AND entry_id=${target}`;
-        if (!indexed) continue;
-      }
+      if ((!upcoming || upcoming.skip) && !(yield* valid(target, point.category))) continue;
       lines.add(`${relation} → [[${target}]]`);
     }
     if (lines.size) item.after += "\n" + [...lines].join("\n") + "\n";

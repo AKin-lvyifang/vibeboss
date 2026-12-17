@@ -213,6 +213,8 @@ const finish = Effect.fn("KnowledgePoints.finish")(function* (lib: Library, upda
             { id: row.entry_id, path: row.path, before: row.before_text, after: row.after_text },
             conflict,
           );
+          yield* sql`INSERT OR REPLACE INTO vibeboss_kb_conflicts(library,entry_id,path)
+            VALUES(${key},${row.entry_id},${row.path})`;
           yield* sql`DELETE FROM vibeboss_kb_changes WHERE library=${key} AND update_id=${update} AND entry_id=${row.entry_id}`;
         } else if (row.undo_of) yield* exclude(key, update, row);
       }
