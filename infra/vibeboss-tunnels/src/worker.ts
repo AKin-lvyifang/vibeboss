@@ -1,7 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { tunnelPaths, type TunnelReply } from "../../../packages/contracts/src/vibebossTunnel.ts";
 import { authenticate, Failure, now, type Settings } from "./auth.ts";
-import { cloudflare, type Provider, type Tunnel } from "./cloudflare.ts";
+import { CandidateUnavailable, cloudflare, type Provider, type Tunnel } from "./cloudflare.ts";
 
 const offlineSeconds = 86400;
 const productLimit = 150;
@@ -172,30 +172,35 @@ function observation(row: Allocation, tunnel: Tunnel | null | undefined) {
 // Record both the initial inspection and the last check, including a return to service.
 // A missing or foreign tunnel is inconclusive: rotate it behind known rows without inventing activity.
 async function inspect(db: D1Database, api: Provider, owner: string, row: Allocation) {
+  const candidate = row.state !== "releasing";
   let tunnel;
   try {
-    tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
+    tunnel = row.tunnel
+      ? await api.getTunnel(row.tunnel, candidate)
+      : await api.findTunnel(row.name, candidate);
   } catch (error) {
-    if (
-      row.state !== "releasing" &&
-      error instanceof Failure &&
-      (error.message === "upstream-rejected" || error.message === "upstream-unavailable")
-    ) {
-      // Start the per-tunnel delay after any account-wide pause, even a long Retry-After.
-      const time = now();
-      const resume = time + (error.message === "upstream-unavailable" ? error.retry : 0);
-      await db
-        .prepare(`UPDATE allocations SET
-          inspect_after=? + CASE inspect_failures WHEN 0 THEN 600 WHEN 1 THEN 1800 ELSE 7200 END,
-          inspect_failures=min(inspect_failures+1,3)
-          WHERE environment=? AND name=? AND generation=? AND state=?
-            AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)`)
-        .bind(resume, row.environment, row.name, row.generation, row.state, owner, time)
-        .run()
-        // Keep the original failure so exclusive() still enforces Retry-After if D1 rejects this write.
-        .catch(() => undefined);
-    }
-    throw error;
+    if (!(error instanceof CandidateUnavailable)) throw error;
+    // A whole batch can fail again after cooldown. Put unchecked machines ahead of those retries.
+    const time = now();
+    await db
+      .prepare(`UPDATE allocations SET reap_after=?,
+        inspect_after=? + max(?, CASE inspect_failures WHEN 0 THEN 600 WHEN 1 THEN 1800 ELSE 7200 END),
+        inspect_failures=min(inspect_failures+1,3)
+        WHERE environment=? AND name=? AND generation=? AND state=?
+          AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)`)
+      .bind(
+        time,
+        time,
+        error.retry,
+        row.environment,
+        row.name,
+        row.generation,
+        row.state,
+        owner,
+        time,
+      )
+      .run();
+    return;
   }
   const seen = observation(row, tunnel);
   const time = now();

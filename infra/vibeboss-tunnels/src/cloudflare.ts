@@ -22,6 +22,30 @@ interface Page<T> {
   result: T;
   result_info?: { total_count: number };
 }
+// Only the candidate scan may skip a failed lookup. Rechecks and mutations fail closed.
+export class CandidateUnavailable {
+  readonly retry: number;
+  constructor(retry: number) {
+    this.retry = retry;
+  }
+}
+
+async function authenticationFailed(response: Response) {
+  if (response.headers.has("www-authenticate") || response.status === 401) return true;
+  if (response.status !== 403 || !response.body) return false;
+  const body = (await response.json().catch(() => null)) as {
+    errors?: { message?: string }[];
+  } | null;
+  return (
+    Array.isArray(body?.errors) &&
+    body.errors.some((error) =>
+      /authenticat(?:e|ion)|unauthorized|invalid (?:api |access )?(?:token|key)/i.test(
+        error?.message ?? "",
+      ),
+    )
+  );
+}
+
 export function cloudflare(env: Settings, owner: string) {
   const tunnels = "/accounts/" + env.ACCOUNT + "/cfd_tunnel";
   const records = "/zones/" + env.ZONE + "/dns_records";
@@ -29,7 +53,7 @@ export function cloudflare(env: Settings, owner: string) {
     method: string,
     path: string,
     body?: unknown,
-    allowMissing = false,
+    mode: "required" | "optional" | "candidate" = "required",
   ): Promise<Page<T>> {
     const time = now();
     const locked = await env.DB.prepare(
@@ -38,6 +62,15 @@ export function cloudflare(env: Settings, owner: string) {
       .bind(time + 45, owner, time)
       .run();
     if (!locked.meta.changes) throw new Failure(409, "busy", 2);
+    const signal = AbortSignal.timeout(8000);
+    const failed = (cause: unknown): never => {
+      if (
+        mode === "candidate" &&
+        (signal.aborted || (cause instanceof Error && cause.name === "TimeoutError"))
+      )
+        throw new CandidateUnavailable(0);
+      throw new Failure(503, "upstream-unavailable", 5);
+    };
     // @effect-diagnostics-next-line globalFetch:off -- workerd routes this through the Worker outbound binding, including offline tests.
     const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
       method,
@@ -47,12 +80,10 @@ export function cloudflare(env: Settings, owner: string) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: "manual",
-      signal: AbortSignal.timeout(8000),
-    }).catch(() => {
-      throw new Failure(503, "upstream-unavailable", 5);
-    });
-    if (response.status === 404 && allowMissing) return { success: true, result: null as T };
-    if (response.status === 429 || response.status >= 500) {
+      signal,
+    }).catch(failed);
+    if (response.status === 404 && mode === "optional") return { success: true, result: null as T };
+    if (!response.ok) {
       const raw = response.headers.get("retry-after");
       const retry =
         raw && /^\d+$/.test(raw)
@@ -60,17 +91,36 @@ export function cloudflare(env: Settings, owner: string) {
           : raw && Number.isFinite(Date.parse(raw))
             ? Math.ceil(Date.parse(raw) / 1000) - time
             : 5;
-      throw new Failure(503, "upstream-unavailable", Math.max(1, retry));
+      const auth = await authenticationFailed(response);
+      if (mode === "candidate" && !auth && [403, 404, 408, 503, 504].includes(response.status)) {
+        // Release unread error bodies before continuing with more lookups in this request.
+        if (!response.bodyUsed) await response.body?.cancel().catch(() => undefined);
+        throw new CandidateUnavailable(Math.max(1, retry));
+      }
+      if (auth || response.status === 403 || response.status === 429 || response.status >= 500)
+        throw new Failure(503, "upstream-unavailable", Math.max(1, retry));
+      throw new Failure(502, "upstream-rejected", 15);
     }
-    if (!response.ok) throw new Failure(502, "upstream-rejected", 15);
-    const page = (await response.json()) as Page<T>;
+    const page = (await response.json().catch(failed)) as Page<T>;
     if (!page.success) throw new Failure(502, "upstream-rejected", 15);
     return page;
   }
-  const getTunnel = async (id: string) =>
-    (await call<Tunnel | null>("GET", tunnels + "/" + id, undefined, true)).result;
-  const findTunnel = async (name: string) => {
-    const page = await call<Tunnel[]>("GET", tunnels + "?is_deleted=false&name=" + name);
+  const getTunnel = async (id: string, candidate = false) =>
+    (
+      await call<Tunnel | null>(
+        "GET",
+        tunnels + "/" + id,
+        undefined,
+        candidate ? "candidate" : "optional",
+      )
+    ).result;
+  const findTunnel = async (name: string, candidate = false) => {
+    const page = await call<Tunnel[]>(
+      "GET",
+      tunnels + "?is_deleted=false&name=" + name,
+      undefined,
+      candidate ? "candidate" : "required",
+    );
     return page.result.find((t) => t.name === name && !t.deleted_at);
   };
   const findRecords = async (host: string) =>
@@ -157,9 +207,9 @@ export function cloudflare(env: Settings, owner: string) {
         tunnel_secret: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
       }),
     disconnect: (id: string) =>
-      call("DELETE", tunnels + "/" + id + "/connections", undefined, true),
-    remove: (id: string) => call("DELETE", tunnels + "/" + id, undefined, true),
-    unpublish: (id: string) => call("DELETE", records + "/" + id, undefined, true),
+      call("DELETE", tunnels + "/" + id + "/connections", undefined, "optional"),
+    remove: (id: string) => call("DELETE", tunnels + "/" + id, undefined, "optional"),
+    unpublish: (id: string) => call("DELETE", records + "/" + id, undefined, "optional"),
   };
 }
 export type Provider = ReturnType<typeof cloudflare>;
