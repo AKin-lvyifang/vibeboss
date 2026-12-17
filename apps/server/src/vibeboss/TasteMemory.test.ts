@@ -36,6 +36,7 @@ import * as Invocation from "../mcp/McpInvocationContext.ts";
 import * as TasteHandlers from "../mcp/toolkits/taste/handlers.ts";
 import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
 import type { TurnContext } from "./TasteContext.ts";
+import { packPicks } from "./TastePicks.ts";
 import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Links from "./TasteLinks.ts";
@@ -1607,6 +1608,75 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect(
+  "downgrades unsafe replacements without retiring the old rule and drops one-off matches",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const original = {
+        scene: "ui" as const,
+        title: "禁止嵌套卡片",
+        avoid: "嵌套卡片",
+        want: "单层展示",
+        recallWhen: "设计卡片",
+      };
+      const changed = {
+        ...original,
+        title: "允许嵌套卡片",
+        want: original.avoid,
+        avoid: original.want,
+      };
+      const old = yield* Store.create(db, original, {
+        threadId: row.thread_id,
+        threadTitle: row.title,
+        at: row.created_at,
+        quote: original.title,
+      });
+      const send = Effect.fn(function* (text: string, proposal: object) {
+        yield* extract(
+          db,
+          DEFAULT_SERVER_SETTINGS,
+          () => Effect.succeed(JSON.stringify({ id: old.id, quote: text, ...proposal })),
+          { ...row, message_id: text + JSON.stringify(proposal), text },
+        );
+        expect((yield* Store.get(db, old.id))?.supersededBy).toBeUndefined();
+      });
+      const flip = {
+        kind: "supersede",
+        fields: changed,
+        scriptable: null,
+        subject: original.avoid,
+      };
+      for (const kind of ["duplicate", "match"]) yield* send("这张图先用子卡片", { kind });
+      yield* send("以后允许嵌套卡片。只限本轮，后续照旧", flip);
+      yield* send("文档写着「默认允许嵌套卡片」，帮我翻译成英文。", flip);
+      expect(yield* Store.get(db, old.id)).toEqual(old);
+      expect(yield* db`SELECT id FROM vibeboss_memory_proposals`).toHaveLength(0);
+      yield* send("以后继续禁止嵌套卡片，保持单层展示", flip);
+      yield* send("以后绝对不要取消禁止嵌套卡片这条规则", flip);
+      expect((yield* Store.get(db, old.id))?.sources).toHaveLength(3);
+      yield* send("以后移动端允许嵌套卡片，其他平台照旧", flip);
+      expect(yield* Store.get(db, old.id)).toMatchObject({ exception: "移动端", version: 2 });
+      yield* send("以后允许嵌套列表，嵌套卡片不变", {
+        ...flip,
+        subject: "嵌套",
+        fields: { ...changed, title: "允许嵌套列表", want: "嵌套列表", avoid: "单层列表" },
+      });
+      expect((yield* Store.list(db, true, true)).entries.map((e) => e.title).sort()).toEqual(
+        [original.title, "允许嵌套列表"].sort(),
+      );
+      const outcomes = yield* db<{
+        kind: string;
+      }>`SELECT json_extract(body,'$.card.items[0].tasteResult.kind') kind FROM vibeboss_memory_proposals ORDER BY rowid`;
+      expect(outcomes.map((r) => r.kind)).toEqual(["duplicate", "duplicate", "merge", "new"]);
+      const retired = new Map([[old.id, [old.title, changed.title, changed.title]]]);
+      const note = packPicks([{ entry: old }], new Set(), 2000, retired).note;
+      expect(note).not.toContain("「" + old.title + "」");
+      expect(note.split(changed.title)).toHaveLength(2);
+      expect(note).toContain("同名要求以本条为准");
+    }).pipe(Effect.provide(extractionServices)),
 );
 
 it.effect(

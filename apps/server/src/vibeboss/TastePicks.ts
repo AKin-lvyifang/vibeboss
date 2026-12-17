@@ -51,8 +51,17 @@ export function packPicks(
   const overBudget: string[] = [];
   for (const { entry: e } of picks) {
     if (present.has(e.id)) continue;
-    const old = retired?.get(e.id);
-    const notice = old?.length ? "原要求「" + old.join("」「") + "」已作废，以本条为准。" : "";
+    const old = new Set(retired?.get(e.id));
+    const sameName = old.delete(e.title);
+    const notice = old.size
+      ? "原要求「" +
+        [...old].join("」「") +
+        "」已作废，" +
+        (sameName ? "同名要求" : "") +
+        "以本条为准。"
+      : sameName
+        ? "同名要求以本条为准。"
+        : "";
     const line = `\n- ${e.title}。${notice}适用：${e.recallWhen}${e.exception ? "；例外：" + e.exception : ""}；期望：${e.want}；避免：${e.avoid}${e.scriptable ? "；可用程序检查：" + e.scriptable : ""}`;
     const next = (note || header) + line;
     if (next.length > budget) {

@@ -46,7 +46,7 @@ const narrow =
 const reversal =
   /取消|废除|作废|废止|反过来|改成|改为|改用|不再|不要再|允许|禁止|别再|都用|统一用|不允许|instead|replace|stop|no longer|reverse|allow|never|cancel|abolish/iu;
 const tentative =
-  /[?？]|这次|这回|这张|本次|暂时|临时|先用|先试|考虑一下|还没定|举例|例如|引用如下|原文如下|这一次|this time|just for|for now|one.off|for example|temporarily/iu;
+  /[?？]|这次|这回|这张|这幅|此图|本次|本轮|这一轮|这轮|暂时|临时|先用|先试|考虑一下|还没定|举例|例如|引用如下|原文如下|这一次|this time|just for|for now|one.off|for example|temporarily/iu;
 export function bypassScreen(text: string) {
   return (
     permanent.test(text) ||
@@ -56,36 +56,146 @@ export function bypassScreen(text: string) {
   );
 }
 
-function explicitReversal(
+// Removing a rule requires affirmative evidence in the owner's words. Matching
+// a verb somewhere in a sentence and a shared modifier is not enough.
+function reviewReplacement(
   user: string,
   decision: Extract<Decision, { kind: "supersede" }>,
   old: TasteEntry,
-) {
+  source: TasteEntry["sources"][number],
+): Change | "replace" | null {
   const { subject, quote: exact, fields } = decision;
   if (
-    !subject ||
-    [...subject].length < 2 ||
-    !exact.includes(subject) ||
-    ![old.title, old.want, old.avoid, old.recallWhen].some((text) => text.includes(subject))
-  )
-    return false;
-  if (
-    fields.scene !== old.scene ||
-    fields.recallWhen !== old.recallWhen ||
-    (fields.exception ?? "") !== (old.exception ?? "") ||
-    (fields.avoid === old.avoid && fields.want === old.want)
-  )
-    return false;
-  if (!permanent.test(exact) || !reversal.test(exact) || narrow.test(user) || tentative.test(user))
-    return false;
-  // A quoted instruction is evidence for neither evicting nor replacing a rule.
-  if (
-    /(^|\n)\s*>|```|<\w+[^>]*>|(?:原文|引用|示例|转述|他说|她说|粘贴)[：:]|[“「‘"](?:[^”」’"\n]*)(?:以后|今后|一律|from now on)/iu.test(
+    !permanent.test(exact) ||
+    old.sources.some((s) => s.at > source.at) ||
+    /(^|\n)\s*>|```|<\w+[^>]*>|(?:原文|引用|示例|转述|他说|她说|粘贴)[：:]|[“「‘"『]|翻译|translate/iu.test(
       user,
     )
   )
-    return false;
-  return !old.editedByUser || exact.includes(old.title);
+    return null;
+  const target = { id: old.id, expectedVersion: old.version, source };
+  const duplicate = { kind: "duplicate", ...target } as const;
+  const same = fields.avoid === old.avoid && fields.want === old.want;
+  const scopeMatches =
+    fields.scene === old.scene &&
+    fields.recallWhen === old.recallWhen &&
+    (fields.exception ?? "") === (old.exception ?? "");
+  if (old.editedByUser && !exact.includes(old.title)) return null;
+
+  // Require a complete object, never just a common prefix of different objects.
+  const object =
+    subject &&
+    [...subject].length >= 2 &&
+    [
+      old.want,
+      old.avoid,
+      old.title.replace(/^(?:禁止|允许|不要|必须|避免|别再|禁用|使用|改用|不再)/u, ""),
+    ].includes(subject)
+      ? subject
+      : undefined;
+  const clauses = user
+    .split(/[，,。；;！!\n]+/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const first = (clauses[0] ?? "").replace(
+    /^(?:以后|今后|一律|长期|从现在起|往后|从今|始终|永久|默认|永远|今後|from now on|always|going forward)\s*/iu,
+    "",
+  );
+  if (
+    same ||
+    (object &&
+      exact.includes(object) &&
+      (/(?:别|不要|不能|不许|不得|并未|不想|不应)(?:再)?(?:取消|废除|作废|改为|改用)/u.test(
+        first,
+      ) ||
+        first.replace(/^(?:继续|仍然|还是|保持|照旧)/u, "") === old.title ||
+        first === "保持" + old.want))
+  )
+    return duplicate;
+
+  // Only accept a direct swap or an explicit cancellation of the named
+  // rule. A qualifier anywhere outside the quote still constrains the request.
+  const swapped = fields.want === old.avoid && fields.avoid === old.want;
+  if (object && exact.includes(object) && scopeMatches && swapped) {
+    const positive = [
+      "允许",
+      "改为",
+      "改用",
+      "使用",
+      "统一用",
+      "都用",
+      "必须用",
+      "一律用",
+      "采用",
+      "allow ",
+      "use ",
+    ];
+    const negative = [
+      "禁止",
+      "禁用",
+      "避免",
+      "不再使用",
+      "不再用",
+      "不要",
+      "别再用",
+      "never use ",
+      "forbid ",
+    ];
+    const actions = (object === old.avoid ? positive : object === old.want ? negative : []).map(
+      (verb) => verb + object,
+    );
+    const cancel = ["取消", "废除", "作废", "废止"].some(
+      (verb) => first === verb + old.title || first === verb + old.title + "这条规则",
+    );
+    const support = [
+      ...actions,
+      ...positive.map((verb) => verb + fields.want),
+      ...negative.map((verb) => verb + fields.avoid),
+    ];
+    if (
+      (cancel || actions.includes(first)) &&
+      clauses.slice(1).every((part) => support.includes(part)) &&
+      exact.includes(first) &&
+      !narrow.test(user)
+    )
+      return "replace";
+
+    // Copy only the explicit restriction, not a model's general replacement.
+    const action = actions.find((item) => first.endsWith(item));
+    if (action) {
+      const prefix = first.slice(0, -action.length);
+      const scope = prefix.replace(/^(?:仅在|只在|仅限|只限|只针对|仅针对|在)/u, "").trim();
+      const othersUnchanged =
+        clauses.length === 2 &&
+        /^(?:其他|其它|其余|剩余).*(?:照旧|不变|保持原样)$/u.test(clauses[1]!);
+      if (
+        (othersUnchanged || (clauses.length === 1 && prefix !== scope)) &&
+        /^[\p{L}\d -]{2,30}$/u.test(scope) &&
+        !/(?:不|别|继续|取消|保持|禁止|允许|例外)/u.test(scope) &&
+        exact.includes(scope) &&
+        exact.includes(action)
+      ) {
+        if (old.editedByUser || old.exception?.includes(scope)) return duplicate;
+        return { kind: "merge", ...target, exception: scope };
+      }
+    }
+  }
+  // An independently evidenced instruction can be kept separately, never
+  // using the protected original as the eviction candidate at capacity.
+  if (
+    !isTasteScene(fields.scene) ||
+    (old.editedByUser && !exact.includes(fields.title)) ||
+    (!exact.includes(fields.want) && !exact.includes(fields.title)) ||
+    (!scopeMatches && fields.want === old.avoid && !exact.includes(fields.recallWhen))
+  )
+    return null;
+  return {
+    kind: "add",
+    source,
+    fields: { ...fields, scene: fields.scene },
+    scriptable: decision.scriptable,
+    preserveId: old.id,
+  };
 }
 
 // The model proposes a delta. Only ids and evidence from this extraction can authorize a write.
@@ -95,7 +205,8 @@ export function resolveChange(
   sourceInfo: Omit<TasteEntry["sources"][number], "quote">,
   catalog: readonly TasteEntry[],
 ): Change | null {
-  if (decision.kind === "skip" || !user.includes(decision.quote)) return null;
+  if (decision.kind === "skip" || tentative.test(user) || !user.includes(decision.quote))
+    return null;
   const source = { ...sourceInfo, quote: decision.quote };
   const old = "id" in decision ? catalog.find((e) => e.id === decision.id) : undefined;
   if ("id" in decision && !old) return null;
@@ -113,7 +224,7 @@ export function resolveChange(
   };
   if (decision.kind === "new" || decision.kind === "supersede") {
     const { scene } = decision.fields;
-    if (!isTasteScene(scene) || tentative.test(user)) return null;
+    if (!isTasteScene(scene)) return null;
     const addition = {
       source,
       fields: { ...decision.fields, scene },
@@ -136,14 +247,15 @@ export function resolveChange(
       if (identical.sources.some((s) => sameSource(s, source))) return null;
       return { kind: "duplicate", source, id: identical.id, expectedVersion: identical.version };
     }
-    if (!old || !explicitReversal(user, decision, old) || old.sources.some((s) => s.at > source.at))
-      return null;
+    if (!old) return null;
+    const review = reviewReplacement(user, decision, old, source);
+    if (review !== "replace") return review;
     return { kind: "supersede", id: old.id, expectedVersion: old.version, ...addition };
   }
   if (!old) return null;
   const target = { id: old.id, expectedVersion: old.version, source };
   if (decision.kind !== "merge") return { kind: "duplicate", ...target };
-  if (tentative.test(user) || old.sources.some((s) => s.at > source.at)) return null;
+  if (old.sources.some((s) => s.at > source.at)) return null;
   const { condition, exception } = decision;
   if (
     (!condition && !exception) ||

@@ -14,7 +14,7 @@ type Generated = { question?: string; related?: readonly Links.Suggested[] };
 type Existing = typeof TasteRemove.Type;
 type Addition = Generated & { fields: typeof TasteFields.Type; scriptable?: string | null };
 export type Change =
-  | ({ kind: "add"; source?: Source } & Addition)
+  | ({ kind: "add"; source?: Source; preserveId?: string } & Addition)
   | ({ kind: "duplicate"; source: Source } & Existing)
   | ({ kind: "merge"; source: Source; exception?: string; condition?: string } & Existing &
       Generated)
@@ -113,6 +113,7 @@ export const prepareChange = Effect.fn("TasteChanges.prepare")(function* (
       if (active.length >= 200) {
         const protect = new Set([
           ...all.map((e) => e.supersededBy),
+          ...(change.kind === "add" && change.preserveId ? [change.preserveId] : []),
           ...(related ?? []).map((r) => r.id),
         ]);
         const oldest = active
