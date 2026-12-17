@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://vibeboss.io"><img src="https://img.shields.io/badge/官网-vibeboss.io-7C3AED?style=flat-square" alt="官网 vibeboss.io"></a>
-  <img src="https://img.shields.io/badge/version-0.1.81-0EA5E9?style=flat-square" alt="版本 0.1.81">
+  <img src="https://img.shields.io/badge/version-0.1.82-0EA5E9?style=flat-square" alt="版本 0.1.82">
   <img src="https://img.shields.io/badge/platform-macOS%20%2B%20Windows-16A34A?style=flat-square" alt="macOS 与 Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-475569?style=flat-square" alt="MIT 许可"></a>
 </p>
