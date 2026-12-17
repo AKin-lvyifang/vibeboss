@@ -16,6 +16,16 @@ it("remembers the slide, sheet or heading each passage came from", () => {
   );
 });
 
+it("keeps physical page numbers across blank pages, long text and slide-like PDF content", () => {
+  const passages = splitPassages("封面\f\f## Slide 99\n" + "甲".repeat(900) + "\f条款", true);
+  assert.deepStrictEqual(
+    [...new Set(passages.map((part) => part.location))],
+    ["第 1 页", "第 3 页", "第 4 页"],
+  );
+  assert.strictEqual(passages[1]?.text, "## Slide 99");
+  assert.strictEqual(passages.at(-1)?.text, "条款");
+});
+
 // A small made-up knowledge base and questions asked the way a person would ask them. The
 // expected answer is the file and place a reader would open. Retrieval changes must keep this score.
 const CORPUS: ReadonlyArray<readonly [path: string, summary: string, text: string]> = [

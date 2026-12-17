@@ -8,6 +8,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
+import { pdfAssets, pdfNotices } from "./src/vibeboss/knowledge/PdfAssets.ts";
 import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.ts";
 
 // NSIS install time tracks file count, not bytes.
@@ -90,6 +91,28 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        {
+          // The packaged server has no pdfjs-dist directory. Include only the resources used by text extraction.
+          name: "vibeboss:pdf-text-assets",
+          load(id) {
+            if (
+              NodePath.resolve(id) !==
+              NodePath.join(import.meta.dirname, "src/vibeboss/knowledge/PdfAssets.ts")
+            )
+              return;
+            const root = NodePath.join(import.meta.dirname, "node_modules/pdfjs-dist");
+            const assets = pdfAssets(root);
+            this.emitFile({
+              type: "asset",
+              fileName: "pdfjs-LICENSE.txt",
+              source: pdfNotices(root),
+            });
+            return {
+              code: `export const pdfAssets = () => (${JSON.stringify(assets)});`,
+              moduleType: "js",
+            };
+          },
+        },
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",

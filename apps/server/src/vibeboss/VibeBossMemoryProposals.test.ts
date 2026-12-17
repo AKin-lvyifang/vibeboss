@@ -522,9 +522,9 @@ it.effect(
         const tool = TasteToolkit.tools.memory_propose;
         const schema = advertisedJsonSchema(tool);
         const discovered = yield* Exposure.make(
-          () => [
+          Effect.succeed([
             { name: "memory_propose", description: tool.description ?? "", inputSchema: schema },
-          ],
+          ]),
           () => Effect.void,
         ).search("test", "memory_propose", { mode: "deferred-proxy" });
         expect(discovered[0]?.inputSchema).toEqual(schema);

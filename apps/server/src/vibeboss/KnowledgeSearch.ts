@@ -71,12 +71,15 @@ const cite = (name: string, location: string) =>
   ["本地", name, location === "概要" ? "" : location].filter((part) => part !== "").join(" · ");
 
 function indexDocument(file: ScannedFile, summary: string): IndexDocument {
+  const extension = extensionOf(file.path);
   return {
     ...file,
     fileStamp: file.stamp,
-    stamp: JSON.stringify([file.stamp, summary]),
+    stamp: JSON.stringify(
+      extension === "pdf" ? [file.stamp, summary, "pdf-1"] : [file.stamp, summary],
+    ),
     summary,
-    extension: extensionOf(file.path),
+    extension,
   };
 }
 
@@ -467,7 +470,7 @@ export const searchPassages = Effect.fn("VibeBossKnowledgeSearch.searchPassages"
 
 export const readDocument = Effect.fn("VibeBossKnowledgeSearch.readDocument")(function* (
   relative: string,
-  categories: ReadonlyArray<string> | null = null,
+  categories: ReadonlyArray<string> | null,
 ) {
   const folder = yield* readFolder();
   if (folder === null) return yield* new VibeBossError({ detail: "还没有设置知识库位置。" });
@@ -491,10 +494,19 @@ export const readDocument = Effect.fn("VibeBossKnowledgeSearch.readDocument")(fu
   if (verified.status !== "found" || verified.file.stamp !== item.fileStamp) {
     return yield* new VibeBossError({ detail: "文件在读取期间已变动，请重新读取。" });
   }
+  if (item.extension === "pdf" && !passages.some((p) => p.location !== "概要")) {
+    return yield* new VibeBossError({ detail: "PDF 未提取到可读文字，暂不支持扫描件和加密 PDF。" });
+  }
   let text = "";
   let location = "";
+  let firstPage = "";
+  let lastPage = "";
   for (const passage of passages) {
-    if (passage.location === "概要" && item.summary === "") continue;
+    if (passage.location === "概要" && (item.summary === "" || item.extension === "pdf")) continue;
+    if (item.extension === "pdf" && text.length < READ_CHARS) {
+      firstPage ||= passage.location;
+      lastPage = passage.location;
+    }
     if (passage.location !== location) {
       location = passage.location;
       text += `\n\n## ${location}\n`;
@@ -509,6 +521,6 @@ export const readDocument = Effect.fn("VibeBossKnowledgeSearch.readDocument")(fu
     file,
     text: trimmed.slice(0, READ_CHARS),
     truncated: limited || trimmed.length > READ_CHARS,
-    cite: cite(file, ""),
+    cite: cite(file, firstPage === lastPage ? firstPage : `${firstPage}至${lastPage}`),
   };
 });

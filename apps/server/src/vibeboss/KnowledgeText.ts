@@ -21,7 +21,7 @@ export const isPlainText = (extension: string) => PLAIN.has(extension) || HTML.h
 export function supportsBody(extension: string, size: number) {
   return isPlainText(extension)
     ? size <= MAX_PLAIN_BYTES
-    : isOfficeDocument(extension) && size <= MAX_DOCUMENT_BYTES;
+    : (extension === "pdf" || isOfficeDocument(extension)) && size <= MAX_DOCUMENT_BYTES;
 }
 
 export const extractBody = Effect.fn("VibeBossKnowledge.extractBody")(function* (
@@ -55,6 +55,8 @@ const extractText = Effect.fn("VibeBossKnowledge.extractText")(
   Effect.orElseSucceed(() => ""),
 );
 
-/** The start of a file's text; the organizer names the file from it. */
+/** Keep PDF extraction local to search and read. The organizer still receives only its name. */
 export const extractExcerpt = (file: string, extension: string) =>
-  extractText(file, extension).pipe(Effect.map((text) => text.slice(0, EXCERPT_CHARS)));
+  extension === "pdf"
+    ? Effect.succeed("")
+    : extractText(file, extension).pipe(Effect.map((text) => text.slice(0, EXCERPT_CHARS)));

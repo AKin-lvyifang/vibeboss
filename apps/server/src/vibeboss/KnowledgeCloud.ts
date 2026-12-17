@@ -346,9 +346,9 @@ export function cloudNote(
   }
   lines.push(
     "",
-    "Search only inside the sources listed above. Local material still uses knowledge_search.",
+    "Search cloud material only inside the sources listed above.",
     "When you use cloud content, cite it after the sentence as (source name · document title).",
-    "If no tool can reach a source, tell the user it is unavailable this time and use local material only.",
+    "If no tool can reach a source, tell the user it is unavailable this time.",
     "</cloud_knowledge_bases>",
   );
   return lines.join("\n");

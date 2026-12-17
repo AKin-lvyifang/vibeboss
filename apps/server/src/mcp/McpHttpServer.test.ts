@@ -36,6 +36,7 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
+import { textPdf } from "../../testkit/KnowledgePdf.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -81,6 +82,10 @@ import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import * as Knowledge from "../vibeboss/Knowledge.ts";
+import * as KnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
+import * as KnowledgeHandlers from "./toolkits/knowledge/handlers.ts";
+import { KnowledgeToolkit } from "./toolkits/knowledge/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -1849,6 +1854,232 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+const connectToolSession = (token: string, exposure?: "deferred" | "deferred-proxy") =>
+  Effect.gen(function* () {
+    const httpClient = yield* HttpClient.HttpClient;
+    const headers = {
+      accept: "application/json, text/event-stream",
+      authorization: `Bearer ${token}`,
+      ...(exposure === undefined ? {} : { "t3-tool-exposure": exposure }),
+    };
+    const initialize = yield* httpClient.post("/mcp", {
+      headers,
+      body: HttpBody.text(
+        `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+        "application/json",
+      ),
+    });
+    const rpcRaw = (method: string, params: object) =>
+      httpClient
+        .post("/mcp", {
+          headers: {
+            ...headers,
+            "mcp-session-id": initialize.headers["mcp-session-id"]!,
+            "mcp-protocol-version": "2025-06-18",
+          },
+          body: HttpBody.text(
+            JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+            "application/json",
+          ),
+        })
+        .pipe(Effect.flatMap((response) => response.text));
+    const rpc = (method: string, params: object) =>
+      rpcRaw(method, params).pipe(
+        // tool_search answers over SSE, after its list_changed notification.
+        Effect.map((text): unknown =>
+          text
+            .split("\n")
+            .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+            .map((line) => JSON.parse(line.replace(/^data: /u, "")) as { id?: number })
+            .find((message) => message.id === 2),
+        ),
+      );
+    return {
+      listed: rpc("tools/list", {}).pipe(
+        Effect.map((body) =>
+          (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools
+            .map((listed) => listed.name)
+            .sort(),
+        ),
+      ),
+      callRaw: (name: string, args: object) => rpcRaw("tools/call", { name, arguments: args }),
+      call: (name: string, args: object) =>
+        rpc("tools/call", { name, arguments: args }).pipe(
+          Effect.map(
+            (body) =>
+              body as {
+                readonly result?: {
+                  readonly isError?: boolean;
+                  readonly structuredContent?: unknown;
+                  readonly content?: ReadonlyArray<{
+                    readonly type: string;
+                    readonly text?: string;
+                    readonly mimeType?: string;
+                  }>;
+                };
+                readonly error?: { readonly message: string };
+              },
+          ),
+        ),
+    };
+  });
+
+it.live(
+  "restricts knowledge discovery and cached calls to the current conversation and selection",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const registryContext = yield* Layer.build(layerSessionRegistry);
+        const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+        const support = yield* Layer.build(makeLayerMcpSupport("knowledge-access-"));
+        const fs = Context.get(support, FileSystem.FileSystem);
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-access-" });
+        const projectId = McpToolAccessTestkit.liveThreadShell(threadId).projectId;
+        const set = (id: string, enabled: boolean, categories: string[] | null) =>
+          KnowledgeSelection.setSelection({
+            threadId: id,
+            projectId,
+            selection: { enabled, categories },
+          }).pipe(Effect.provide(support));
+        const issue = (name: string) =>
+          registry
+            .issue({
+              threadId: ThreadId.make(name),
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              capabilities: new Set(["orchestration"]),
+            })
+            .pipe(
+              Effect.map((issued) => issued.config.authorizationHeader.slice("Bearer ".length)),
+            );
+        const token = yield* issue("local");
+        const other = yield* issue("other");
+        yield* Knowledge.saveConfig({ version: 1, folder }).pipe(Effect.provide(support));
+        yield* fs.makeDirectory(folder + "/rules");
+        yield* fs.writeFileString(folder + "/rules/policy.md", "AllowedNebula");
+        yield* fs.writeFileString(folder + "/elsewhere.md", "RestrictedQuasar");
+        const reading = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        const controlledFs = FileSystem.FileSystem.of({
+          ...fs,
+          readFileString: (name, encoding) =>
+            name.endsWith("paused.md")
+              ? Deferred.succeed(reading, undefined).pipe(
+                  Effect.andThen(Deferred.await(resume)),
+                  Effect.andThen(fs.readFileString(name, encoding)),
+                )
+              : fs.readFileString(name, encoding),
+        });
+        const server = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(KnowledgeToolkit, KnowledgeHandlers.layer),
+            McpHttpServer.layerToolSearch,
+          ),
+        ).pipe(
+          Layer.provide(Layer.succeed(FileSystem.FileSystem, controlledFs)),
+          Layer.provide(
+            Layer.succeed(McpHttpServer.McpClientAuthenticator)({
+              authenticate: (request) =>
+                Effect.succeed(
+                  request.headers.authorization === "Bearer outside"
+                    ? {
+                        environmentId,
+                        requestNamespace: "outside",
+                        thread: undefined,
+                        client: { sessionId: "cli", label: "outside", access: "full-access" },
+                        capabilities: new Set(["orchestration" as const]),
+                        issuedAt: 1,
+                      }
+                    : undefined,
+                ),
+            }),
+          ),
+          Layer.provide(layerLiveThreadShell),
+          Layer.provide(Layer.succeedContext(support)),
+          Layer.provide(Layer.succeedContext(registryContext)),
+        );
+        yield* HttpRouter.serve(server, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+          Effect.provideService(FileSystem.FileSystem, controlledFs),
+        );
+        const outside = yield* connectToolSession("outside");
+        const deferred = yield* connectToolSession(token, "deferred");
+        const normal = yield* connectToolSession(token);
+        const proxy = yield* connectToolSession(token, "deferred-proxy");
+        const second = yield* connectToolSession(other);
+        const search = proxy.call("tool_search", { query: "knowledge" });
+        const read = normal.call("knowledge_read", { path: "rules/policy.md" });
+        const find = normal.call("knowledge_search", { query: "AllowedNebula" });
+        const proxied = proxy.call("tool_call", {
+          name: "knowledge_read",
+          arguments: { path: "rules/policy.md" },
+        });
+        yield* set("local", true, ["rules"]);
+        yield* set("other", true, null);
+        expect(yield* outside.listed).toEqual([]);
+        const denied = yield* outside.call("knowledge_read", { path: "rules/policy.md" });
+        expect(denied.error !== undefined || denied.result?.isError === true).toBe(true);
+        yield* deferred.call("tool_search", { query: "knowledge" });
+        expect(yield* deferred.listed).toContain("knowledge_read");
+        expect(yield* normal.listed).toEqual(["knowledge_read", "knowledge_search"]);
+        expect((yield* search).result?.structuredContent).toMatchObject({
+          tools: expect.arrayContaining([expect.objectContaining({ name: "knowledge_read" })]),
+        });
+        expect((yield* read).result?.structuredContent).toMatchObject({ text: "AllowedNebula" });
+        expect((yield* find).result?.structuredContent).toMatchObject({
+          results: [{ path: "rules/policy.md" }],
+        });
+        expect(
+          (yield* normal.call("knowledge_read", { path: "elsewhere.md" })).result?.isError,
+        ).toBe(true);
+        expect(
+          (yield* normal.call("knowledge_search", {
+            query: "RestrictedQuasar",
+            path: "elsewhere.md",
+          })).result?.isError,
+        ).toBe(true);
+        const pdfPath = "rules/rate.pdf";
+        yield* fs.writeFileString(folder + "/" + pdfPath, textPdf("53D66D887387"));
+        const cite = "本地 · rate.pdf · 第 2 页";
+        expect(
+          (yield* normal.call("knowledge_search", { query: "取消率", path: pdfPath })).result
+            ?.structuredContent,
+        ).toMatchObject({
+          results: [{ path: pdfPath, cite, location: "第 2 页", text: "取消率" }],
+        });
+        expect(
+          (yield* normal.call("knowledge_read", { path: pdfPath })).result?.structuredContent,
+        ).toMatchObject({ cite, text: "## 第 2 页\n取消率" });
+        yield* fs.writeFileString(folder + "/rules/paused.md", "LateMaterial");
+        const pending = yield* normal
+          .call("knowledge_read", { path: "rules/paused.md" })
+          .pipe(Effect.ensuring(Deferred.succeed(reading, undefined)), Effect.forkChild);
+        yield* Deferred.await(reading);
+        yield* set("local", false, null);
+        expect(yield* deferred.listed).not.toContain("knowledge_read");
+        // Reopening the same categories must not release an earlier in-flight result.
+        yield* set("local", true, ["rules"]);
+        yield* Deferred.succeed(resume, undefined);
+        const interrupted = yield* Fiber.join(pending);
+        expect(interrupted.result?.isError).toBe(true);
+        expect(JSON.stringify(interrupted)).not.toContain("LateMaterial");
+        yield* set("local", false, null);
+        for (const result of [yield* read, yield* find, yield* proxied]) {
+          expect(result.result?.isError).toBe(true);
+          expect(JSON.stringify(result)).not.toContain("AllowedNebula");
+        }
+        expect(yield* normal.listed).toEqual([]);
+        expect((yield* search).result?.structuredContent).toEqual({ tools: [] });
+        expect(
+          (yield* second.call("knowledge_read", { path: "elsewhere.md" })).result
+            ?.structuredContent,
+        ).toMatchObject({ text: "RestrictedQuasar" });
+        yield* set("local", true, []);
+        expect(yield* normal.listed).toEqual([]);
+        expect((yield* read).result?.isError).toBe(true);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("lists optional tools to a deferring client only after tool_search loads them", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1964,80 +2195,9 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
       );
-      const httpClient = yield* HttpClient.HttpClient;
-      const session = (token: string, exposure?: "deferred" | "deferred-proxy") =>
-        Effect.gen(function* () {
-          const headers = {
-            accept: "application/json, text/event-stream",
-            authorization: `Bearer ${token}`,
-            ...(exposure === undefined ? {} : { "t3-tool-exposure": exposure }),
-          };
-          const initialize = yield* httpClient.post("/mcp", {
-            headers,
-            body: HttpBody.text(
-              `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
-              "application/json",
-            ),
-          });
-          const rpcRaw = (method: string, params: object) =>
-            httpClient
-              .post("/mcp", {
-                headers: {
-                  ...headers,
-                  "mcp-session-id": initialize.headers["mcp-session-id"]!,
-                  "mcp-protocol-version": "2025-06-18",
-                },
-                body: HttpBody.text(
-                  JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
-                  "application/json",
-                ),
-              })
-              .pipe(Effect.flatMap((response) => response.text));
-          const rpc = (method: string, params: object) =>
-            rpcRaw(method, params).pipe(
-              // tool_search answers over SSE, after its list_changed notification.
-              Effect.map((text): unknown =>
-                text
-                  .split("\n")
-                  .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
-                  .map((line) => JSON.parse(line.replace(/^data: /u, "")) as { id?: number })
-                  .find((message) => message.id === 2),
-              ),
-            );
-          return {
-            listed: rpc("tools/list", {}).pipe(
-              Effect.map((body) =>
-                (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools
-                  .map((listed) => listed.name)
-                  .sort(),
-              ),
-            ),
-            callRaw: (name: string, args: object) =>
-              rpcRaw("tools/call", { name, arguments: args }),
-            call: (name: string, args: object) =>
-              rpc("tools/call", { name, arguments: args }).pipe(
-                Effect.map(
-                  (body) =>
-                    body as {
-                      readonly result?: {
-                        readonly isError?: boolean;
-                        readonly structuredContent?: unknown;
-                        readonly content?: ReadonlyArray<{
-                          readonly type: string;
-                          readonly text?: string;
-                          readonly mimeType?: string;
-                        }>;
-                      };
-                      readonly error?: { readonly message: string };
-                    },
-                ),
-              ),
-          };
-        });
-
-      const deferring = yield* session(deferringToken, "deferred");
-      const proxying = yield* session(proxyToken, "deferred-proxy");
-      const other = yield* session(otherToken);
+      const deferring = yield* connectToolSession(deferringToken, "deferred");
+      const proxying = yield* connectToolSession(proxyToken, "deferred-proxy");
+      const other = yield* connectToolSession(otherToken);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
       expect(yield* other.listed).toEqual([

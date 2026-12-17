@@ -4,7 +4,7 @@ import { OrchestratorMcpFailure, VibeBossKnowledgeScanStatus } from "@t3tools/co
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -49,7 +49,8 @@ const KnowledgeSearchTool = Tool.make("knowledge_search", {
   }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const KnowledgeReadTool = Tool.make("knowledge_read", {
   ...shared,
@@ -65,6 +66,7 @@ const KnowledgeReadTool = Tool.make("knowledge_read", {
   }),
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const KnowledgeToolkit = Toolkit.make(KnowledgeSearchTool, KnowledgeReadTool);

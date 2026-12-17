@@ -11,11 +11,13 @@ import {
   VibeBossError,
   VibeBossKnowledgeSelection as VibeBossKnowledgeSelectionSchema,
 } from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import { readFolder } from "./Knowledge.ts";
@@ -23,7 +25,7 @@ import { directoryStamp } from "./knowledge/Inventory.ts";
 import { addedLibraries, cloudNote, pluginInstructions } from "./KnowledgeCloud.ts";
 import { DEFAULT_CATEGORIES, INDEX_FILE } from "./KnowledgeNaming.ts";
 
-const MAX_THREADS = 500;
+const serialize = Semaphore.makeUnsafe(1).withPermits(1);
 const OFF: VibeBossKnowledgeSelection = { enabled: false, categories: null };
 
 const Store = Schema.Struct({
@@ -42,12 +44,30 @@ const storePath = Effect.gen(function* () {
   return path.join(config.stateDir, "vibeboss", "knowledge-selections.json");
 });
 
+const empty: Store = { version: 1, threads: {}, projects: {} };
 const loadStore = Effect.fn("VibeBossKnowledgeSelection.loadStore")(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const raw = yield* fs.readFileString(yield* storePath).pipe(Effect.option);
-  const empty: Store = { version: 1, threads: {}, projects: {} };
-  return Option.isNone(raw) ? empty : Option.getOrElse(decodeStore(raw.value), () => empty);
+  const raw = yield* fs.readFileString(yield* storePath).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.succeed(null),
+    ),
+    Effect.mapError((cause) => new VibeBossError({ detail: "读取知识库选择失败", cause })),
+  );
+  if (raw === null) return empty;
+  const decoded = decodeStore(raw);
+  if (Option.isNone(decoded))
+    return yield* new VibeBossError({ detail: "知识库选择文件损坏，未覆盖原记录。" });
+  return decoded.value;
 });
+
+type Listener = (change: VibeBossKnowledgeSetSelectionInput) => Effect.Effect<void>;
+const listeners = new Set<Listener>();
+export const watchSelection = (listener: Listener) =>
+  Effect.acquireRelease(
+    Effect.sync(() => listeners.add(listener)),
+    () => Effect.sync(() => listeners.delete(listener)),
+  );
 
 function sameSelection(left: VibeBossKnowledgeSelection, right: VibeBossKnowledgeSelection) {
   if (left.enabled !== right.enabled) return false;
@@ -124,23 +144,17 @@ const buildState = Effect.fn("VibeBossKnowledgeSelection.buildState")(function* 
 export const getSelection = Effect.fn("VibeBossKnowledgeSelection.getSelection")(function* (
   input: VibeBossKnowledgeSelectionInput,
 ) {
-  return yield* buildState(yield* loadStore(), input);
+  return yield* buildState(yield* loadStore().pipe(Effect.orElseSucceed(() => empty)), input);
 });
 
 export const setSelection = Effect.fn("VibeBossKnowledgeSelection.setSelection")(function* (
   input: VibeBossKnowledgeSetSelectionInput,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const file = yield* storePath;
   const before = yield* loadStore();
-  // The oldest conversations lose their own choice first and fall back to the project default.
-  const threads = Object.entries({ ...before.threads, [input.threadId]: input.selection }).slice(
-    -MAX_THREADS,
-  );
   const store: Store = {
     version: 1,
-    threads: Object.fromEntries(threads),
+    threads: { ...before.threads, [input.threadId]: input.selection },
     projects:
       input.asProjectDefault === true && input.projectId !== null
         ? { ...before.projects, [input.projectId]: input.selection }
@@ -148,19 +162,22 @@ export const setSelection = Effect.fn("VibeBossKnowledgeSelection.setSelection")
   };
   const fail = (cause: unknown) => new VibeBossError({ detail: "保存知识库选择失败", cause });
   const json = yield* encodeStore(store).pipe(Effect.mapError(fail));
-  yield* fs
-    .makeDirectory(path.dirname(file), { recursive: true })
-    .pipe(Effect.andThen(fs.writeFileString(file, `${json}\n`)), Effect.mapError(fail));
+  yield* writeFileStringAtomically({ filePath: file, contents: `${json}\n` }).pipe(
+    Effect.mapError(fail),
+  );
+  yield* Effect.forEach(listeners, (listener) => listener(input), { discard: true });
   return yield* buildState(store, input);
-});
+}, serialize);
 
-/** The categories a conversation limits itself to, or null when it uses the whole knowledge base. */
-export const selectedCategories = Effect.fn("VibeBossKnowledgeSelection.selectedCategories")(
+/** Only an enabled local selection may carry the all-categories sentinel into search. */
+export const localAccess = Effect.fn("VibeBossKnowledgeSelection.localAccess")(
   function* (input: VibeBossKnowledgeSelectionInput) {
     const { selection } = resolve(yield* loadStore(), input);
-    return selection.enabled ? selection.categories : null;
+    if (!selection.enabled || selection.categories?.length === 0) return null;
+    const folder = yield* readFolder();
+    return folder === null ? null : { folder, categories: selection.categories };
   },
-  Effect.orElseSucceed((): ReadonlyArray<string> | null => null),
+  Effect.orElseSucceed(() => null),
 );
 
 /** What a loaded conversation's agent is told; pure so the wording can be tested. */
@@ -172,10 +189,12 @@ export function knowledgeNote(
   return [
     "<knowledge_base>",
     `用户为这个会话加载了知识库，位置：${folder}`,
-    "需要查资料、找文件或引用已有材料时，用 knowledge_search 工具搜（它能读到 PPT、Word、Excel 的正文，并给出在第几页或哪一节），片段不够再用 knowledge_read 读全文。和当前问题无关时不用搜。",
+    "需要查资料、找文件或引用已有材料时，用 knowledge_search 工具搜（它能读到文本型 PDF、PPT、Word、Excel 的正文，并给出在第几页或哪一节），片段不够再用 knowledge_read 读全文。和当前问题无关时不用搜。",
     "回答里用到知识库内容时，在那句话后面标出来源，照工具返回的 cite 写，例如（本地 · 文件名 · 第 3 页）。",
     "没有匹配片段时，说明本次未查到。如果文件仍待索引、读取失败或扫描未完成，说明范围并可继续查，不能判断库里没有。用户给了文件的相对路径时，直接用 knowledge_read 核验。不要凭印象补全。",
-    `没有这两个工具时，改读索引 ${indexPath}，再按路径打开原文件。`,
+    categories === null
+      ? `没有这两个工具时，改读索引 ${indexPath}，再按路径打开原文件。`
+      : "没有这两个工具时，只打开以下分类目录内的原文件。",
     categories === null ? "" : `这次只用这些分类里的资料：${categories.join("、")}。`,
     "同一主题有多个版本时，用户没点名就用最新的一版，并说明用的是哪一版。",
     "</knowledge_base>",

@@ -174,6 +174,7 @@ export interface McpInvocationScope {
   /** True while Labs → Workflows is on here; `/mcp` reads it per request. Unset is off. */
   readonly workflows?: boolean;
   readonly imageGenerationAvailable?: boolean;
+  readonly knowledgeAvailable?: Effect.Effect<boolean>;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**

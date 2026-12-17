@@ -1216,6 +1216,9 @@ importers:
       onnxruntime-node:
         specifier: 1.31.1
         version: 1.31.1
+      pdfjs-dist:
+        specifier: 6.4.299
+        version: 6.4.299
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1

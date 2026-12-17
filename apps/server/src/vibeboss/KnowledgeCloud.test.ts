@@ -137,6 +137,7 @@ it.effect("links work without plugins; plugin libraries need their plugin instal
     assert.include(note, "- Specs (ID kb-1): Call chains");
     assert.include(note, `- Team docs: ${link.url}`);
     assert.notInclude(note, "kb-not-added");
+    assert.notInclude(note, "knowledge_search");
 
     const check = yield* run(prepareCatalog({ check: link }));
     assert.include(check.prompt, link.url);
