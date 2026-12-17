@@ -120,7 +120,8 @@ type ConversationQuote = {
   messageId: string;
   quote: string;
 };
-export type ConversationPoint = Omit<Proposal, "sources"> & {
+export type ConversationPoint = Omit<Proposal, "sources" | "relations"> & {
+  relations: readonly { relation: string; id: string }[];
   seedIds: readonly number[];
   sources: [ConversationQuote, ...ConversationQuote[]];
   target: { id: string; digest: string } | null;
@@ -285,13 +286,22 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
     const item = staged.get(id);
     if (!item?.after || item.skip) continue;
     const lines = new Set<string>();
-    for (const { relation, title, scope } of point.relations) {
-      const ids = facts.find({ ...point, title, aliases: [], scope: scope ?? point.scope });
+    for (const link of point.relations) {
+      // Inherited links keep their original id. Never redirect a missing target by name.
+      const ids =
+        "id" in link
+          ? new Set([link.id])
+          : facts.find({
+              ...point,
+              title: link.title,
+              aliases: [],
+              scope: link.scope ?? point.scope,
+            });
       const [target] = ids;
       if (!target || target === id || ids.size !== 1) continue;
       const upcoming = staged.get(target);
       if ((!upcoming || upcoming.skip) && !(yield* valid(target, point.category))) continue;
-      lines.add(`${relation} → [[${target}]]`);
+      lines.add(`${link.relation} → [[${target}]]`);
     }
     if (lines.size) item.after += "\n" + [...lines].join("\n") + "\n";
   }

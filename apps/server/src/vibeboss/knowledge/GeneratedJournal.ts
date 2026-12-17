@@ -242,6 +242,7 @@ export const resume = Effect.fn("KnowledgePoints.resume")(function* (lib: Librar
   const pending = yield* sql<{ id: string }>`SELECT id FROM vibeboss_kb_updates
     WHERE library=${lib.key} AND status='pending' ORDER BY seq`;
   for (const row of pending) yield* finish(lib, row.id);
+  return pending;
 });
 
 // The transaction has finished before any target file is touched. A missed acknowledgment

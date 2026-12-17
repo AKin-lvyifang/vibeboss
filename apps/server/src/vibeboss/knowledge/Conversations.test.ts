@@ -282,9 +282,9 @@ it.effect(
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
-it.effect(
-  "cancels a stale authorization even after re-enabling, keeps new messages and serializes clicks",
-  () =>
+it.effect.each(["success", "failure"])(
+  "cancels a stale authorization even after re-enabling and provider %s",
+  (outcome) =>
     Effect.gen(function* () {
       const { scope, send, select, run, overview, updates } = yield* setup;
       yield* select(true);
@@ -296,6 +296,7 @@ it.effect(
           Effect.gen(function* () {
             yield* Deferred.succeed(started, undefined);
             yield* Deferred.await(gate);
+            if (outcome === "failure") return yield* new VibeBossError({ detail: "服务忙" });
             return yield* single(prompt);
           }),
         ),
@@ -310,7 +311,9 @@ it.effect(
       yield* send("关着说的话。");
       yield* select(true);
       yield* Deferred.succeed(gate, undefined);
-      assert.strictEqual((yield* Fiber.join(task)).status, "disabled");
+      const cancelled = yield* Fiber.join(task);
+      assert.strictEqual(cancelled.status, "disabled");
+      assert.strictEqual(cancelled.failedCount, 0);
       assert.isEmpty((yield* updates).updates);
       assert.strictEqual((yield* overview).pendingCount, 1);
       const done = yield* run(
@@ -503,6 +506,82 @@ it.effect.each(["undo", "replacement", "another correction"])(
       yield* run(undoChange(changed));
       assert.isEmpty((yield* run(listUpdates({ originalPath: doc }))).updates);
       assert.strictEqual((yield* run(readDocument(changed.path, ["业务知识"]))).text, original);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "revalidates inherited links when a target disappears during conversation generation",
+  () =>
+    Effect.gen(function* () {
+      const { scope, folder, send, select, run, fs, path, updates } = yield* setup;
+      const quote = "取消率按下单日计算。";
+      const rule = "退款核验先看账单。";
+      yield* fs.writeFileString(path.join(folder, "rates.md"), quote + rule);
+      yield* run(
+        Knowledge.organize(
+          false,
+          () =>
+            Effect.succeed(
+              JSON.stringify([
+                {
+                  file: "rates.md",
+                  topic: "口径",
+                  category: rate.category,
+                  group: "酒店",
+                  date: "2026-01-03",
+                },
+              ]),
+            ),
+          () => Effect.succeed(""),
+        ),
+      );
+      const fields = { type: rate.type, scope: rate.scope, aliases: [] };
+      yield* run(
+        split(folder, () =>
+          Effect.succeed(
+            JSON.stringify({
+              points: [
+                {
+                  ...fields,
+                  title: rate.title,
+                  body: quote,
+                  quotes: [{ quote }],
+                  relations: [{ relation: "约束", title: "退款核验" }],
+                },
+                { ...fields, title: "退款核验", body: rule, quotes: [{ quote: rule }] },
+              ],
+            }),
+          ),
+        ),
+      );
+      const items = (yield* updates).updates[0]!.items;
+      const target = items.find((i) => i.title === "退款核验")!;
+      const source = items.find((i) => i.title === rate.title)!;
+      const read = fs.readFileString(path.join(folder, source.path));
+      assert.include(yield* read, "约束 → [[" + target.entryId + "]]");
+      yield* select(true);
+      yield* send("取消率改按入住日计算。");
+      const result = yield* run(
+        organizeNow(scope, (prompt) => {
+          const data = input(prompt);
+          return fs.remove(path.join(folder, target.path)).pipe(
+            Effect.orDie,
+            Effect.as(
+              answer(data, [
+                {
+                  ...rate,
+                  target: source.entryId,
+                  conflict: true,
+                  seeds: [data.seeds[0]!.id],
+                },
+              ]),
+            ),
+          );
+        }),
+      );
+      assert.strictEqual(result.status, "committed");
+      assert.include(yield* read, rate.body);
+      assert.notInclude(yield* read, target.entryId);
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
@@ -1041,6 +1120,28 @@ it.effect("uses the server timer to dispatch exactly once at the first idle minu
     yield* TestClock.adjust("2 minutes");
     assert.strictEqual(calls, 1);
     assert.isTrue((yield* overview).running);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["owner", "other"])("returns recovered update ids only in scope for %s", (who) =>
+  Effect.gen(function* () {
+    const { run, send, select, sql, overview, scope, peer } = yield* setup;
+    yield* select(true, null, peer.id, true);
+    yield* send("取消率按入住日计算。");
+    yield* sql`CREATE TRIGGER outage BEFORE INSERT ON vibeboss_kb_files BEGIN SELECT RAISE(ABORT,'index interrupted'); END`;
+    assert.strictEqual((yield* run(organizeNow(scope, single))).status, "failed");
+    yield* sql`DROP TRIGGER outage`;
+    const owner = who === "owner";
+    const result = yield* run(
+      organizeNow(owner ? scope : { threadId: peer.id }, () =>
+        Effect.die("unexpected second request"),
+      ),
+    );
+    const id = (yield* overview).lastUpdate!.id;
+    assert.strictEqual(result.status, owner ? "committed" : "empty");
+    assert.deepStrictEqual(result.updateIds, owner ? [id] : []);
+    assert.strictEqual(result.pendingCount, 0);
+    assert.strictEqual((yield* run(organizeNow(scope, single))).status, "empty");
   }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 

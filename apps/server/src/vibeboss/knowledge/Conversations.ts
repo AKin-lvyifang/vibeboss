@@ -129,9 +129,11 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
   if (!(yield* allowed)) return null;
   const result = yield* ask(Model.prompt(seeds, known)).pipe(
     Effect.timeout(KNOWLEDGE_MODEL_TIMEOUT),
+    Effect.result,
   );
   if (!(yield* allowed)) return null;
-  const parsed = Model.validate(result, seeds, known);
+  if (result._tag === "Failure") return yield* result.failure;
+  const parsed = Model.validate(result.success, seeds, known);
   if (!parsed) return yield* invalid("整理结果无法对应原话，已保留原话。");
   return yield* exclusive(
     Effect.gen(function* () {
@@ -208,9 +210,15 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
   });
   running = lib.key;
   return yield* Effect.gen(function* () {
-    yield* exclusive(resume(lib));
+    const restored = yield* exclusive(resume(lib));
+    // Recovery covers the entire library. Only return this caller's visible
+    // conversation updates, never a document job or a manual undo.
+    for (const { id } of restored) {
+      const [batch] = (yield* listUpdates({ ...input, updateId: id })).updates;
+      if (batch?.source === "conversation" && batch.items.length) updateIds.push(id);
+    }
     const groups = batches(yield* pending(lib, input.threadId));
-    if (!groups.length) return result("empty");
+    if (!groups.length) return result(updateIds.length ? "committed" : "empty");
     if (!ask) return yield* invalid("未配置可用的整理模型，已保留原话。");
     const interrupted = new Set<string>();
     yield* watchSelection((test) =>

@@ -39,7 +39,7 @@ type Known = KnowledgePointFields & {
   id: string;
   digest: string;
   originals: Original[];
-  links: string[];
+  links: ConversationPoint["relations"];
 };
 
 // Bring a small amount of verified existing material alongside the original
@@ -116,7 +116,7 @@ export const context = Effect.fn("KnowledgeConversation.context")(function* (
       originals,
       links: hit.links
         .filter((link) => link.direction === "outgoing")
-        .map((l) => l.relation + " → [[" + l.id + "]]"),
+        .map(({ relation, id }) => ({ relation, id })),
     });
   }
   return entries;
@@ -213,12 +213,11 @@ export function validate(answer: string, seeds: Seed[], known: Known[]) {
     points.push({
       ...fields,
       category,
-      body: [fields.body, ...(existing?.links ?? [])].join("\n\n"),
       aliases: [...new Set([...fields.aliases, ...(existing?.aliases ?? [])])],
       target: existing ? { id: existing.id, digest: existing.digest } : null,
       seedIds: sources.map((s) => s.seq),
       sources: [quotes[0]!, ...quotes.slice(1)],
-      relations: [],
+      relations: existing?.links ?? [],
     });
   }
   if (seeds.some((s) => decisions.get(s.seq) === "business" && !accepted.has(s.seq))) return null;
