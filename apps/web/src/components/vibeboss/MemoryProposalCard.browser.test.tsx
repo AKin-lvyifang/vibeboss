@@ -307,6 +307,44 @@ describe("MemoryProposalCard", () => {
     });
   });
 
+  it("sums up a pitfall correction in one line, each of the four results", async () => {
+    fresh();
+    const card = memoryProposalExamples.pitfall;
+    const kinds = {
+      new: "Pitfall memory · Added 详情放右侧面板",
+      duplicate: "Pitfall memory · Already saved as 详情放右侧面板, source added",
+      merge: "Pitfall memory · Merged into 详情放右侧面板",
+      supersede: "Pitfall memory · Superseded by 详情放右侧面板",
+    } as const;
+    for (const kind of Object.keys(kinds) as Array<keyof typeof kinds>) {
+      const line = kinds[kind];
+      const tasteResult = { kind, entryId: "t1", title: "详情放右侧面板" };
+      const items = card.items.map((row) => ({ ...row, tasteResult }));
+      await using _ = await renderCard({ ...card, items });
+      await expect.element(page.getByRole("button", { name: line })).toBeVisible();
+      expect(page.getByText("Saved to").elements()).toHaveLength(0);
+    }
+  });
+
+  it("undoes a pitfall line, marks it undone and opens its entry", async () => {
+    fresh();
+    const tasteResult = { kind: "merge", entryId: "t1", title: "详情放右侧面板" } as const;
+    const card = {
+      ...memoryProposalExamples.pitfall,
+      items: memoryProposalExamples.pitfall.items.map((row) => ({ ...row, tasteResult })),
+    };
+    await using screen = await renderCard(card);
+    await userEvent.click(page.getByRole("button", { name: /Merged into/ }));
+    expect(screen.router?.state.location.search).toMatchObject({ tab: "taste", entry: "t1" });
+
+    commands.undo.mockResolvedValueOnce(
+      success(answered(card, "button", { state: "undone", allowedActions: ["redo"] })),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    await expect.element(page.getByText("Undone", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Restore" })).toBeVisible();
+  });
+
   it("shows no buttons where the session may only read", async () => {
     fresh();
     await using _ = await renderCard(memoryProposalExamples.standards, false);

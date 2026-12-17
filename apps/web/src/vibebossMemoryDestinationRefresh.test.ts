@@ -55,7 +55,16 @@ describe("refreshMemoryDestinations", () => {
     expect(refreshed(memoryProposalExamples.pitfall, ["button"])).toEqual([
       'tasteList remote-box {"includeUnclassified":true}',
       "tasteList remote-box {}",
+      'tasteList remote-box {"includeUnclassified":true,"filter":"superseded"}',
     ]);
+    const pitfall = memoryProposalExamples.pitfall;
+    const item = {
+      ...pitfall.items[0]!,
+      tasteResult: { kind: "supersede", entryId: "taste-new", title: "详情放右侧面板" },
+    } satisfies MemoryProposal["items"][number];
+    expect(refreshed({ ...pitfall, items: [item] }, [item.itemId])).toContain(
+      'tasteDetail remote-box {"id":"taste-new"}',
+    );
   });
 
   it("reads the project's memory and the written file again", () => {

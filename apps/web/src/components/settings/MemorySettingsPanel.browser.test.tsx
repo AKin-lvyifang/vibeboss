@@ -19,6 +19,8 @@ const server = vi.hoisted(() => ({
   scopedPatches: [] as Array<Record<string, unknown>>,
   taste: [] as Array<TasteEntry>,
   tasteUpdates: [] as Array<unknown>,
+  /** Relations and the like each entry's details add to what the list has. */
+  details: {} as Record<string, Record<string, unknown>>,
   /** Every command the page sent, with the environment it went to. */
   commands: [] as Array<{ label: string; environmentId: unknown; input: unknown }>,
   /** The environment the settings page is on. */
@@ -60,14 +62,23 @@ vi.mock(import("../../state/vibeboss"), async () => {
       {
         get: (_target, key: string) =>
           Object.assign(
-            (target?: { input?: { projectId?: string } }) =>
-              key === "memory" ? `memory:${target?.input?.projectId ?? ""}` : key,
+            (target?: { input?: { projectId?: string; filter?: string; id?: string } }) =>
+              key === "memory"
+                ? `memory:${target?.input?.projectId ?? ""}`
+                : key === "tasteList" && target?.input?.filter === "superseded"
+                  ? "tasteList:superseded"
+                  : key === "tasteDetail"
+                    ? `tasteDetail:${target?.input?.id ?? ""}`
+                    : key,
             { label: key, permissionAtom: () => allowed },
           ),
       },
     ) as never,
   };
 });
+vi.mock(import("../../vibebossTasteReload"), () => ({
+  useTasteReload: () => () => notify(),
+}));
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: ((key: unknown) => {
@@ -82,21 +93,38 @@ vi.mock(import("../../state/query"), async (original) => ({
         server.memoryReaders.set(memoryKey, (server.memoryReaders.get(memoryKey) ?? 1) - 1);
       };
     }, [memoryKey]);
+    const detailId =
+      typeof key === "string" && key.startsWith("tasteDetail:") ? key.slice(12) : null;
+    const detailEntry =
+      detailId === null ? undefined : server.taste.find((entry) => entry.id === detailId);
     const data =
       key === "tasteList"
-        ? { enabled: true, entries: server.taste, scenes: [] }
-        : key === "personalMemory"
-          ? {
-              running: null,
-              lastTidyAt: null,
-              log: [],
-              preview: server.cachedPreview
-                ? { id: "p1", baseRevision: "r1", count: 1, text: "- Weekly birdwatching" }
-                : undefined,
-            }
-          : memoryKey !== null
-            ? server.memory
-            : null;
+        ? { enabled: true, entries: server.taste.filter((e) => !e.supersededBy), scenes: [] }
+        : key === "tasteList:superseded"
+          ? { enabled: true, entries: server.taste.filter((e) => e.supersededBy), scenes: [] }
+          : detailId !== null
+            ? detailEntry === undefined
+              ? null
+              : {
+                  entry: detailEntry,
+                  replacement: null,
+                  replaces: [],
+                  relations: [],
+                  restoreId: null,
+                  ...server.details[detailId],
+                }
+            : key === "personalMemory"
+              ? {
+                  running: null,
+                  lastTidyAt: null,
+                  log: [],
+                  preview: server.cachedPreview
+                    ? { id: "p1", baseRevision: "r1", count: 1, text: "- Weekly birdwatching" }
+                    : undefined,
+                }
+              : memoryKey !== null
+                ? server.memory
+                : null;
     return {
       data,
       dataUpdatedAt: 0,
@@ -315,6 +343,7 @@ function freshServer() {
   server.settingsPatches = [];
   server.scopedPatches = [];
   server.tasteUpdates = [];
+  server.details = {};
   server.taste = [
     tasteEntry("a", "详情放右面板", { scene: "ui", status: "ok" }),
     tasteEntry("b", "泳道图竖着画", { scene: "diagram" }),
@@ -499,6 +528,72 @@ describe("Taste memory categories", () => {
     expect(row("详情放右面板").element().textContent).toContain("UI & prototypes");
     expect(row("详情放右面板").element().textContent).toContain("Effective");
     expect(row("泳道图竖着画").element().querySelector("svg")).not.toBeNull();
+  });
+
+  it("lists superseded entries apart, read-only, with a restore", async () => {
+    freshServer();
+    server.taste = [
+      tasteEntry("a", "详情放右面板", { scene: "ui", status: "ok" }),
+      tasteEntry("old", "详情用弹窗", { scene: "ui", supersededBy: "a" }),
+    ];
+    server.details = {
+      old: { replacement: { id: "a", title: "详情放右面板", version: 3 }, restoreId: "r1" },
+    };
+    await using _screen = await render(<MemorySettingsPanel tab="taste" entry={undefined} />);
+
+    await expect.element(row("详情放右面板")).toBeVisible();
+    expect(row("详情用弹窗").elements()).toHaveLength(0);
+    await userEvent.click(filters().getByRole("button", { name: "Superseded 1" }));
+    await userEvent.click(row("详情用弹窗"));
+    const aside = page.getByRole("complementary");
+    await expect.element(aside.getByRole("textbox", { name: "Avoid" })).toHaveAttribute("readonly");
+    await expect.element(aside.getByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    await expect.element(aside.getByText("Superseded by")).toBeVisible();
+    await userEvent.click(aside.getByRole("button", { name: "Restore" }));
+
+    await vi.waitFor(() =>
+      expect(server.commands.find((c) => c.label === "tasteRestore")?.input).toMatchObject({
+        id: "old",
+        expectedVersion: 3,
+        restoreId: "r1",
+      }),
+    );
+  });
+
+  it("links a related entry and disconnects one", async () => {
+    freshServer();
+    server.details = {
+      a: {
+        relations: [
+          { id: "b", title: "泳道图竖着画", version: 3, origin: "automatic", reason: "同一产出" },
+        ],
+      },
+    };
+    await using _screen = await render(<MemorySettingsPanel tab="taste" entry="a" />);
+
+    const aside = page.getByRole("complementary");
+    await userEvent.click(aside.getByRole("button", { name: "Disconnect 泳道图竖着画" }));
+    await vi.waitFor(() =>
+      expect(server.commands.find((c) => c.label === "tasteSetRelation")?.input).toEqual({
+        id: "a",
+        expectedVersion: 3,
+        relatedId: "b",
+        expectedRelatedVersion: 3,
+        connected: false,
+      }),
+    );
+
+    await userEvent.click(aside.getByRole("button", { name: "Add related" }));
+    await userEvent.click(aside.getByRole("button", { name: "Add", exact: true }));
+    await vi.waitFor(() =>
+      expect(server.commands.filter((c) => c.label === "tasteSetRelation")[1]?.input).toEqual({
+        id: "a",
+        expectedVersion: 3,
+        relatedId: "c",
+        expectedRelatedVersion: 3,
+        connected: true,
+      }),
+    );
   });
 
   it("shows an entry's exception and saves it cleared", async () => {
