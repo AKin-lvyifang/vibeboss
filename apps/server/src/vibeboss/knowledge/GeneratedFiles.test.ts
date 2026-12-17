@@ -159,7 +159,10 @@ it.effect("does not publish conflicting, malformed, unfinished or withdrawn file
     const { fs, sql, library, file, first, expected, journal } = yield* fixture;
     const duplicate = pointPath.replace("取消率", "新名称");
     yield* journal("one", "committed", first.text);
+    yield* rebuild(library);
+    assert.isTrue(yield* canReplace(library, first.id, expected));
     yield* fs.writeFileString(file(duplicate), first.text);
+    assert.isFalse(yield* canReplace(library, first.id, expected));
     yield* fs.writeFileString(file(topicPath), "---\ninvalid");
     assert.strictEqual((yield* rebuild(library)).indexed, 0);
     assert.isFalse(yield* canReplace(library, first.id, expected));

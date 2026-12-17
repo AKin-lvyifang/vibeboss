@@ -350,3 +350,41 @@ it.effect(
       ]);
     }),
 );
+
+it.effect("retries a failed index commit on restart without asking the model again", () =>
+  Effect.gen(function* () {
+    const { add, folder, run, sql, updates, process } = yield* setup;
+    yield* add("recover.md", original);
+    yield* sql`CREATE TRIGGER outage BEFORE INSERT ON vibeboss_kb_files BEGIN SELECT RAISE(ABORT,'index interrupted'); END`;
+    assert.isTrue(yield* Effect.isFailure(process));
+    assert.isEmpty((yield* updates).updates);
+    yield* sql`DROP TRIGGER outage`;
+    yield* run(recover());
+    yield* run(split(folder, () => Effect.die("unexpected model call")));
+    assert.lengthOf(yield* sql`SELECT path FROM vibeboss_kb_files`, 2);
+    assert.lengthOf((yield* updates).updates, 1);
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "records a no-change run for excluded evidence and an empty reply, but not an idle scan",
+  () =>
+    Effect.gen(function* () {
+      const { add, folder, run, updates } = yield* setup;
+      const process = run(split(folder, () => Effect.succeed(answer(second))));
+      yield* add("first.md", rule);
+      yield* process;
+      yield* run(undoChange((yield* updates).updates[0]!.items[0]!));
+      yield* add("copy.md", rule);
+      yield* process;
+      yield* add("empty.md", "无业务知识");
+      yield* run(split(folder, () => Effect.succeed(answer())));
+      yield* process;
+      const history = (yield* updates).updates;
+      assert.lengthOf(history, 4);
+      assert.deepStrictEqual(
+        history.slice(0, 2).map((u) => u.items),
+        [[], []],
+      );
+    }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);

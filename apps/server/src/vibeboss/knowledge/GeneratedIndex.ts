@@ -4,6 +4,7 @@ import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { GENERATED_DIR } from "../KnowledgeNaming.ts";
 import { digest, parseGenerated } from "./GeneratedFormat.ts";
@@ -85,12 +86,18 @@ export const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library:
 
 // The last *committed* change is the baseline, never a hash from an earlier index scan.
 // A pending batch hides all its files until recovery verifies every write.
-export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (folder: string) {
+export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
+  folder: string,
+  commit?: Effect.Effect<void, SqlError, SqlClient.SqlClient>,
+) {
   const sql = yield* SqlClient.SqlClient;
   const { root, key: library } = yield* identifyLibrary(folder);
   const { candidates, excluded } = yield* scan(root);
   return yield* sql.withTransaction(
     Effect.gen(function* () {
+      // Index rows and the batch status must commit together. A failed insert
+      // leaves a pending batch that startup or the next split can resume.
+      if (commit) yield* commit;
       const changes = yield* sql<{ entry_id: string; after_digest: string | null; manual: number }>`
       SELECT entry_id,after_digest,manual FROM (
         SELECT c.entry_id,c.after_digest,c.manual,
@@ -153,6 +160,9 @@ export const canReplace = Effect.fn("VibeBossKnowledgeFiles.canReplace")(
     WHERE library=${library} AND entry_id=${id} AND path=${expected.path}
       AND digest=${expected.digest} AND protected=0`;
     if (!row) return false;
+    // A copy can introduce a duplicate after the last index refresh.
+    const live = (yield* scan(root)).candidates.get(id);
+    if (!live || live.path !== expected.path || live.digest !== expected.digest) return false;
     const parts = expected.path.split("/");
     if (
       parts.length !== 4 ||

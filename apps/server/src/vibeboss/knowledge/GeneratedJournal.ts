@@ -201,7 +201,8 @@ const finish = Effect.fn("KnowledgePoints.finish")(function* (lib: Library, upda
     if (!conflicts.has(row.entry_id) && (yield* inspect(lib, row.path))?.text !== row.after_text)
       conflicts.add(row.entry_id);
   }
-  yield* sql.withTransaction(
+  yield* rebuild(
+    lib.root,
     Effect.gen(function* () {
       for (const row of rows) {
         if (conflicts.has(row.entry_id)) {
@@ -217,7 +218,6 @@ const finish = Effect.fn("KnowledgePoints.finish")(function* (lib: Library, upda
       yield* sql`UPDATE vibeboss_kb_updates SET status='committed' WHERE library=${key} AND id=${update}`;
     }),
   );
-  yield* rebuild(lib.root);
 });
 
 export const resume = Effect.fn("KnowledgePoints.resume")(function* (lib: Library) {
@@ -240,24 +240,22 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (items.length > 0) {
-        yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES(${key},${update},${now},'pending')`;
-        for (const item of items) {
-          if (item.skip) {
-            yield* skip(key, update, item, item.skip);
-            continue;
-          }
-          yield* sql`INSERT INTO vibeboss_kb_changes(library,update_id,entry_id,path,before_text,after_text,after_digest,manual,undo_of)
+      yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES(${key},${update},${now},${items.length ? "pending" : "committed"})`;
+      for (const item of items) {
+        if (item.skip) {
+          yield* skip(key, update, item, item.skip);
+          continue;
+        }
+        yield* sql`INSERT INTO vibeboss_kb_changes(library,update_id,entry_id,path,before_text,after_text,after_digest,manual,undo_of)
           VALUES(${key},${update},${item.id},${item.path},${item.before},${item.after},
             ${item.after === null ? null : digest(item.after)},${item.manual ? 1 : 0},${item.undoOf ?? null})`;
-          yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${key} AND entry_id=${item.id}`;
-          yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${key} AND entry_id=${item.id}`;
-          yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${key} AND entry_id=${item.id}`;
-        }
+        yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${key} AND entry_id=${item.id}`;
+        yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${key} AND entry_id=${item.id}`;
+        yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${key} AND entry_id=${item.id}`;
       }
       for (const source of sources) {
         yield* sql`INSERT INTO vibeboss_kb_sources(library,path,stamp,revision,status,update_id)
-        VALUES(${key},${source.path},${source.stamp},${source.revision},${source.status},${items.length ? update : null})
+        VALUES(${key},${source.path},${source.stamp},${source.revision},${source.status},${update})
         ON CONFLICT(library,path) DO UPDATE SET stamp=excluded.stamp,revision=excluded.revision,
           status=excluded.status,update_id=excluded.update_id`;
       }
