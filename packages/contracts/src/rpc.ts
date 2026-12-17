@@ -65,6 +65,11 @@ import {
   VibeBossKnowledgeSelectionState,
   VibeBossKnowledgeSetSelectionInput,
   VibeBossKnowledgeState,
+  KnowledgeChangeDetail,
+  KnowledgeChangeInput,
+  KnowledgeEditInput,
+  KnowledgeUpdates,
+  KnowledgeUpdatesInput,
   VibeBossKnowledgeUndoInput,
 } from "./vibebossKnowledge.ts";
 import {
@@ -696,6 +701,10 @@ export const WS_METHODS = {
   vibebossKnowledgeListDocuments: "vibeboss.knowledge.listDocuments",
   vibebossKnowledgeSaveConfig: "vibeboss.knowledge.saveConfig",
   vibebossKnowledgeOrganize: "vibeboss.knowledge.organize",
+  vibebossKnowledgeListUpdates: "vibeboss.knowledge.listUpdates",
+  vibebossKnowledgeGetChange: "vibeboss.knowledge.getChange",
+  vibebossKnowledgeEditPoint: "vibeboss.knowledge.editPoint",
+  vibebossKnowledgeUndoChange: "vibeboss.knowledge.undoChange",
   vibebossKnowledgeUndo: "vibeboss.knowledge.undo",
   vibebossKnowledgeGetSelection: "vibeboss.knowledge.getSelection",
   vibebossKnowledgeSetSelection: "vibeboss.knowledge.setSelection",
@@ -2378,6 +2387,30 @@ const WsVibeBossKnowledgeOrganizeRpc = Rpc.make(WS_METHODS.vibebossKnowledgeOrga
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossKnowledgeListUpdatesRpc = Rpc.make(WS_METHODS.vibebossKnowledgeListUpdates, {
+  payload: KnowledgeUpdatesInput,
+  success: KnowledgeUpdates,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossKnowledgeGetChangeRpc = Rpc.make(WS_METHODS.vibebossKnowledgeGetChange, {
+  payload: KnowledgeChangeInput,
+  success: KnowledgeChangeDetail,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossKnowledgeEditPointRpc = Rpc.make(WS_METHODS.vibebossKnowledgeEditPoint, {
+  payload: KnowledgeEditInput,
+  success: KnowledgeChangeDetail,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
+const WsVibeBossKnowledgeUndoChangeRpc = Rpc.make(WS_METHODS.vibebossKnowledgeUndoChange, {
+  payload: KnowledgeChangeInput,
+  success: KnowledgeChangeDetail,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossKnowledgeUndoRpc = Rpc.make(WS_METHODS.vibebossKnowledgeUndo, {
   payload: VibeBossKnowledgeUndoInput,
   success: VibeBossKnowledgeState,
@@ -3636,6 +3669,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossKnowledgeListDocumentsRpc,
   WsVibeBossKnowledgeSaveConfigRpc,
   WsVibeBossKnowledgeOrganizeRpc,
+  WsVibeBossKnowledgeListUpdatesRpc,
+  WsVibeBossKnowledgeGetChangeRpc,
+  WsVibeBossKnowledgeEditPointRpc,
+  WsVibeBossKnowledgeUndoChangeRpc,
   WsVibeBossKnowledgeUndoRpc,
   WsVibeBossKnowledgeGetSelectionRpc,
   WsVibeBossKnowledgeSetSelectionRpc,

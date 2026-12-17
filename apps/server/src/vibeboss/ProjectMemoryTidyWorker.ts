@@ -2,6 +2,7 @@
 // due, with the memory model. Without text generation it does nothing.
 import { VibeBossError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import type * as Duration from "effect/Duration";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -18,10 +19,14 @@ import { reviewModelSelection } from "./VibeBoss.ts";
 
 /** Asks the memory model; shared by project memory, taste memory and the rules workflow chart. */
 export function memoryModelAsk(services: {
-  readonly textGeneration: TextGeneration.TextGeneration["Service"];
-  readonly settings: ServerSettings.ServerSettingsService["Service"];
-  readonly providers: ProviderRegistry.ProviderRegistry["Service"];
+  readonly textGeneration: Pick<
+    TextGeneration.TextGeneration["Service"],
+    "generateTranscriptionPostProcessing"
+  >;
+  readonly settings: Pick<ServerSettings.ServerSettingsService["Service"], "getSettings">;
+  readonly providers: Pick<ProviderRegistry.ProviderRegistry["Service"], "getProviders">;
   readonly cwd: string;
+  readonly responseTimeout?: `${number} ${Duration.Unit}`;
 }): ProjectMemoryTidy.Ask {
   return (prompt) =>
     Effect.all([services.settings.getSettings, services.providers.getProviders]).pipe(
@@ -29,6 +34,7 @@ export function memoryModelAsk(services: {
         const selection = resolveMemoryModelSelection(settings, providers);
         return services.textGeneration.generateTranscriptionPostProcessing({
           cwd: services.cwd,
+          ...(services.responseTimeout ? { responseTimeout: services.responseTimeout } : {}),
           // Agents that answer in plain text decode the same wrapper, so every model is told.
           prompt:
             prompt +

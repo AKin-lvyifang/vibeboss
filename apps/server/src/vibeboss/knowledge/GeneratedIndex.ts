@@ -31,7 +31,7 @@ export const identifyLibrary = Effect.fn("VibeBossKnowledgeFiles.identifyLibrary
 
 // Only the two designated directories beneath each category contain managed files.
 // A symlink must never make another library's contents appear here.
-const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library: string) {
+export const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const candidates = new Map<string, Candidate>();
@@ -80,7 +80,7 @@ const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library: string
     excluded.push(candidates.get(id)!.path);
     candidates.delete(id);
   }
-  return { candidates, excluded };
+  return { candidates, duplicates, excluded };
 });
 
 // The last *committed* change is the baseline, never a hash from an earlier index scan.

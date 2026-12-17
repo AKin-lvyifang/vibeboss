@@ -156,6 +156,30 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "upgrades the point journal at 160 without losing a pending update or claiming an upstream id",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = yield* openTemporaryDatabase;
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* runMigrations();
+          const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+          yield* sql`DROP TABLE vibeboss_kb_sources`;
+          yield* sql`DROP TABLE vibeboss_kb_exclusions`;
+          yield* sql`DROP TABLE vibeboss_kb_skips`;
+          yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES ('old','kept','now','pending')`;
+          expect(yield* hasPendingMigrations()).toBe(true);
+          yield* runMigrations();
+          expect(yield* hasPendingMigrations()).toBe(false);
+          expect(yield* sql`SELECT id FROM vibeboss_kb_updates`).toEqual([{ id: "kept" }]);
+          expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+            ledger,
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("can restart an upgraded database without any migration writes", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;

@@ -1,0 +1,280 @@
+// oxlint-disable effecttsgo/node-builtin-import -- globally unique durable batch identifiers.
+import * as NodeCrypto from "node:crypto";
+import { VibeBossError } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { forkParked } from "../../serverActivation.ts";
+import { readFolder } from "../Knowledge.ts";
+import { GENERATED_DIR } from "../KnowledgeNaming.ts";
+import { digest, parseGenerated } from "./GeneratedFormat.ts";
+import { identifyLibrary, rebuild, scan } from "./GeneratedIndex.ts";
+
+export type Library = { root: string; key: string };
+export type Change = {
+  id: string;
+  path: string;
+  before: string | null;
+  after: string | null;
+  manual?: boolean;
+  undoOf?: string;
+  skip?: string;
+};
+export type Progress = {
+  path: string;
+  stamp: string;
+  revision: string;
+  status: "empty" | "split" | "deferred";
+};
+
+export const invalid = (detail: string) => new VibeBossError({ detail });
+const isKnowledgeError = Schema.is(VibeBossError);
+export const failure = (cause: unknown) =>
+  isKnowledgeError(cause)
+    ? cause
+    : new VibeBossError({ detail: "知识库更新未完成，请检查文件后重试。", cause });
+export const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
+export const conflict = "文件已手改、移动或编号冲突，已保留现有内容。";
+
+export const currentLibrary = Effect.fn("KnowledgePoints.currentLibrary")(function* () {
+  const folder = yield* readFolder();
+  if (!folder) return yield* invalid("尚未设置知识库。");
+  return yield* identifyLibrary(folder);
+});
+
+export const normalize = (text: string) =>
+  text.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
+export const quoteKey = (text: string) => digest(normalize(text));
+export const factKeys = (point: { title: string; aliases: readonly string[]; scope: string }) => [
+  ...new Set(
+    [point.title, ...point.aliases].map((name) =>
+      digest(normalize(point.scope) + "\0" + normalize(name)),
+    ),
+  ),
+];
+
+const stat = (fs: FileSystem.FileSystem, file: string) =>
+  fs.lstat(file).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.succeed(null),
+    ),
+  );
+
+// Validate every directory before descending. In particular never follow a link created
+// by an editor or sync tool between preparing the journal and resuming it after restart.
+export const inspect = Effect.fn("KnowledgePoints.inspect")(function* (
+  lib: Library,
+  relative: string,
+  create = false,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const parts = relative.split("/");
+  if (
+    parts.length !== 4 ||
+    parts[1] !== GENERATED_DIR ||
+    parts[2] !== "知识点" ||
+    parts.some((p) => !p || p.startsWith(".") || /[\\:\0]/.test(p)) ||
+    !/\.md$/i.test(relative) ||
+    parts[0] === GENERATED_DIR
+  )
+    return null;
+  let dir = lib.root;
+  for (const segment of parts.slice(0, -1)) {
+    dir = path.join(dir, segment);
+    let info = yield* stat(fs, dir);
+    if (!info && create) {
+      yield* fs.makeDirectory(dir);
+      info = yield* stat(fs, dir);
+    }
+    if (info?.type !== "Directory" || (yield* fs.realPath(dir)) !== dir) return null;
+  }
+  const absolute = path.join(dir, parts[3]!);
+  const info = yield* stat(fs, absolute);
+  if (!info) return { absolute, dir, text: null };
+  if (info.type !== "File" || (yield* fs.realPath(absolute)) !== absolute) return null;
+  return { absolute, dir, text: yield* fs.readFileString(absolute) };
+});
+
+type Row = {
+  entry_id: string;
+  path: string;
+  before_text: string | null;
+  after_text: string | null;
+  manual: number;
+  undo_of: string | null;
+};
+
+const titleOf = (item: Change) =>
+  parseGenerated(item.after ?? item.before ?? "")?.header.title ?? item.id;
+const skip = Effect.fn("KnowledgePoints.skip")(function* (
+  key: string,
+  update: string,
+  item: Change,
+  reason: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO vibeboss_kb_skips(library,update_id,entry_id,path,title,reason)
+    VALUES(${key},${update},${item.id},${item.path},${titleOf(item)},${reason})`;
+});
+
+// Publish a complete new file without clobbering an existing name. For revisions,
+// compare again immediately before the atomic rename, including during recovery.
+const apply = Effect.fn("KnowledgePoints.apply")(function* (lib: Library, row: Row) {
+  const fs = yield* FileSystem.FileSystem;
+  const { before_text: before, after_text: after, path } = row;
+  const file = yield* inspect(lib, path, before === null);
+  if (!file) return false;
+  if (file.text === after) return true;
+  if (file.text !== before) return false;
+  if (after === null) {
+    yield* fs.remove(file.absolute);
+  } else {
+    const temp = yield* fs.makeTempFileScoped({ directory: file.dir, prefix: ".kb-" });
+    yield* fs.writeFileString(temp, after);
+    const latest = yield* inspect(lib, path);
+    if (!latest || latest.text !== before) return false;
+    if (before === null) {
+      const created = yield* fs.link(temp, file.absolute).pipe(
+        Effect.as(true),
+        Effect.catchIf(
+          (error) => error.reason._tag === "AlreadyExists",
+          () => Effect.succeed(false),
+        ),
+      );
+      if (!created) return false;
+    } else {
+      yield* fs.rename(temp, file.absolute);
+    }
+  }
+  return (yield* inspect(lib, path))?.text === after;
+}, Effect.scoped);
+
+// Undoing an edit restores the earlier evidence. Do not ban that older evidence, or
+// a second independent fact that happens to be expressed in the same sentence.
+const exclude = Effect.fn("KnowledgePoints.exclude")(function* (
+  key: string,
+  update: string,
+  row: Row,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const removed = parseGenerated(row.before_text ?? "")?.header;
+  const restored = parseGenerated(row.after_text ?? "")?.header;
+  if (!removed) return;
+  const retained = new Set(
+    restored?.sources.flatMap((s) => (s.kind === "point" ? [] : [quoteKey(s.quote)])),
+  );
+  for (const source of removed.sources) {
+    if (source.kind === "point" || retained.has(quoteKey(source.quote))) continue;
+    for (const fact of factKeys(removed)) {
+      yield* sql`INSERT OR IGNORE INTO vibeboss_kb_exclusions(library,fact,quote_digest,update_id)
+        VALUES(${key},${fact},${quoteKey(source.quote)},${update})`;
+    }
+  }
+});
+
+const finish = Effect.fn("KnowledgePoints.finish")(function* (lib: Library, update: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const { key } = lib;
+  if ((yield* identifyLibrary(lib.root)).key !== key) return yield* invalid("知识库位置已变更。");
+  const rows = yield* sql<Row>`SELECT entry_id,path,before_text,after_text,manual,undo_of
+    FROM vibeboss_kb_changes WHERE library=${key} AND update_id=${update}`;
+  const files = yield* scan(lib.root);
+  const conflicts = new Set<string>();
+  for (const row of rows) {
+    const existing = files.candidates.get(row.entry_id);
+    if (
+      files.duplicates.has(row.entry_id) ||
+      (existing && existing.path !== row.path) ||
+      !(yield* apply(lib, row))
+    )
+      conflicts.add(row.entry_id);
+  }
+  // An editor may have changed an earlier item while a later file was being saved.
+  for (const row of rows) {
+    if (!conflicts.has(row.entry_id) && (yield* inspect(lib, row.path))?.text !== row.after_text)
+      conflicts.add(row.entry_id);
+  }
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      for (const row of rows) {
+        if (conflicts.has(row.entry_id)) {
+          yield* skip(
+            key,
+            update,
+            { id: row.entry_id, path: row.path, before: row.before_text, after: row.after_text },
+            conflict,
+          );
+          yield* sql`DELETE FROM vibeboss_kb_changes WHERE library=${key} AND update_id=${update} AND entry_id=${row.entry_id}`;
+        } else if (row.undo_of) yield* exclude(key, update, row);
+      }
+      yield* sql`UPDATE vibeboss_kb_updates SET status='committed' WHERE library=${key} AND id=${update}`;
+    }),
+  );
+  yield* rebuild(lib.root);
+});
+
+export const resume = Effect.fn("KnowledgePoints.resume")(function* (lib: Library) {
+  const sql = yield* SqlClient.SqlClient;
+  const pending = yield* sql<{ id: string }>`SELECT id FROM vibeboss_kb_updates
+    WHERE library=${lib.key} AND status='pending' ORDER BY seq`;
+  for (const row of pending) yield* finish(lib, row.id);
+});
+
+// The transaction has finished before any target file is touched. A missed acknowledgment
+// can always be retried from the immutable before/after images without another model call.
+export const publish = Effect.fn("KnowledgePoints.publish")(function* (
+  lib: Library,
+  items: readonly Change[],
+  sources: readonly Progress[] = [],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const key = lib.key;
+  const update = NodeCrypto.randomUUID();
+  const now = DateTime.formatIso(yield* DateTime.now);
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (items.length > 0) {
+        yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES(${key},${update},${now},'pending')`;
+        for (const item of items) {
+          if (item.skip) {
+            yield* skip(key, update, item, item.skip);
+            continue;
+          }
+          yield* sql`INSERT INTO vibeboss_kb_changes(library,update_id,entry_id,path,before_text,after_text,after_digest,manual,undo_of)
+          VALUES(${key},${update},${item.id},${item.path},${item.before},${item.after},
+            ${item.after === null ? null : digest(item.after)},${item.manual ? 1 : 0},${item.undoOf ?? null})`;
+          yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${key} AND entry_id=${item.id}`;
+          yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${key} AND entry_id=${item.id}`;
+          yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${key} AND entry_id=${item.id}`;
+        }
+      }
+      for (const source of sources) {
+        yield* sql`INSERT INTO vibeboss_kb_sources(library,path,stamp,revision,status,update_id)
+        VALUES(${key},${source.path},${source.stamp},${source.revision},${source.status},${items.length ? update : null})
+        ON CONFLICT(library,path) DO UPDATE SET stamp=excluded.stamp,revision=excluded.revision,
+          status=excluded.status,update_id=excluded.update_id`;
+      }
+    }),
+  );
+  if (items.length > 0) yield* finish(lib, update);
+  return update;
+});
+
+export const recover = Effect.fn("KnowledgePoints.recover")(function* () {
+  const folder = yield* readFolder();
+  if (folder) yield* resume(yield* identifyLibrary(folder));
+}, exclusive);
+
+export const start = () =>
+  forkParked(
+    recover().pipe(
+      Effect.catch((cause) => Effect.logWarning("Knowledge file recovery deferred", cause)),
+    ),
+  );

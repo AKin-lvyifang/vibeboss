@@ -163,6 +163,24 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:knowledge-organize",
       tag: WS_METHODS.vibebossKnowledgeOrganize,
     }),
+    knowledgeUpdates: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:knowledge-updates",
+      tag: WS_METHODS.vibebossKnowledgeListUpdates,
+      staleTimeMs: 0,
+    }),
+    knowledgeChange: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:knowledge-change",
+      tag: WS_METHODS.vibebossKnowledgeGetChange,
+      staleTimeMs: 0,
+    }),
+    editKnowledgePoint: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-edit-point",
+      tag: WS_METHODS.vibebossKnowledgeEditPoint,
+    }),
+    undoKnowledgeChange: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-undo-change",
+      tag: WS_METHODS.vibebossKnowledgeUndoChange,
+    }),
     undoKnowledge: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:knowledge-undo",
       tag: WS_METHODS.vibebossKnowledgeUndo,

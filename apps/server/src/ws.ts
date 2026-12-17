@@ -171,6 +171,9 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
+import * as KnowledgePoints from "./vibeboss/knowledge/ShortDocuments.ts";
+import * as KnowledgeHistory from "./vibeboss/knowledge/PointHistory.ts";
+import * as KnowledgeJournal from "./vibeboss/knowledge/GeneratedJournal.ts";
 import * as GeneratedKnowledgeIndex from "./vibeboss/knowledge/GeneratedIndex.ts";
 import * as VibeBossKnowledge from "./vibeboss/Knowledge.ts";
 import * as VibeBossKnowledgeCloud from "./vibeboss/KnowledgeCloud.ts";
@@ -3678,9 +3681,11 @@ const layerWsRpc = (
             | Path.Path
             | ServerConfig.ServerConfig
             | ServerSettings.ServerSettingsService
+            | SqlClient.SqlClient
           >,
         ) =>
           effect.pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(ServerConfig.ServerConfig, config),
             Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
             Effect.provideService(FileSystem.FileSystem, vibeBossFileSystem),
@@ -3690,8 +3695,8 @@ const layerWsRpc = (
         const refreshKnowledgeFiles = (state: VibeBossKnowledgeState) =>
           state.config.folder === null || state.scanStatus !== "complete"
             ? Effect.void
-            : GeneratedKnowledgeIndex.rebuild(state.config.folder).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
+            : KnowledgeJournal.recover().pipe(
+                Effect.andThen(GeneratedKnowledgeIndex.rebuild(state.config.folder)),
                 Effect.catch((cause) =>
                   Effect.logWarning("Knowledge file index refresh failed", cause),
                 ),
@@ -4034,6 +4039,9 @@ const layerWsRpc = (
             withVibeBossServices(
               VibeBossKnowledge.getState(input.paged, input.fresh).pipe(
                 Effect.tap((state) => (input.fresh ? refreshKnowledgeFiles(state) : Effect.void)),
+                Effect.flatMap((state) =>
+                  KnowledgePoints.withPending(state).pipe(Effect.orElseSucceed(() => state)),
+                ),
               ),
             ),
           [WS_METHODS.vibebossKnowledgeListDocuments]: (input) =>
@@ -4044,6 +4052,14 @@ const layerWsRpc = (
                 Effect.tap(refreshKnowledgeFiles),
               ),
             ),
+          [WS_METHODS.vibebossKnowledgeListUpdates]: (input) =>
+            withVibeBossServices(KnowledgeHistory.listUpdates(input)),
+          [WS_METHODS.vibebossKnowledgeGetChange]: (input) =>
+            withVibeBossServices(KnowledgeHistory.getChange(input)),
+          [WS_METHODS.vibebossKnowledgeEditPoint]: (input) =>
+            withVibeBossServices(KnowledgeHistory.editPoint(input)),
+          [WS_METHODS.vibebossKnowledgeUndoChange]: (input) =>
+            withVibeBossServices(KnowledgeHistory.undoChange(input)),
           [WS_METHODS.vibebossKnowledgeUndo]: (input) =>
             withVibeBossServices(VibeBossKnowledge.undo(input.logId, input.paged)),
           [WS_METHODS.vibebossKnowledgeGetSelection]: (input) =>
@@ -4147,6 +4163,37 @@ const layerWsRpc = (
                 ),
                 // Newly filed documents are searchable before the next question asks for them.
                 Effect.tap(() => VibeBossKnowledgeSearch.syncIndex().pipe(Effect.ignore)),
+                Effect.flatMap((result) => {
+                  const folder = result.state.config.folder;
+                  if (
+                    !folder ||
+                    result.state.scanStatus !== "complete" ||
+                    Option.isNone(vibeBossTextGeneration)
+                  )
+                    return Effect.succeed(result);
+                  const ask = memoryModelAsk({
+                    textGeneration: vibeBossTextGeneration.value,
+                    settings: serverSettings,
+                    providers: providerRegistry,
+                    cwd: config.stateDir,
+                    responseTimeout: VibeBossKnowledge.KNOWLEDGE_MODEL_TIMEOUT,
+                  });
+                  return KnowledgePoints.split(folder, ask).pipe(
+                    Effect.map(({ failed }) =>
+                      failed === 0
+                        ? result
+                        : {
+                            ...result,
+                            modelError: [
+                              result.modelError,
+                              `${failed} 份原件未完成拆点，可重新整理。`,
+                            ]
+                              .filter(Boolean)
+                              .join(" "),
+                          },
+                    ),
+                  );
+                }),
               ),
             ),
           [WS_METHODS.serverListImageGeneratorModels]: (input) =>
