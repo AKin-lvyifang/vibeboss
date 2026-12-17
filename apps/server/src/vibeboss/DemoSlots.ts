@@ -171,6 +171,7 @@ export const open = Effect.fn("DemoSlots.open")(
           agent: agent || p.agent,
           hint: available(state),
           ...(agent ? { reservedFor: agent } : {}),
+          ...(options.waiting ? { waitingOnly: true } : {}),
         };
     yield* preparePanel(p);
     const page = yield* draftPage(p, caller.cwd, draft.id);
@@ -224,14 +225,29 @@ export const progress = Effect.fn("DemoSlots.progress")(
       return yield* refuse("Use your draft's progress slot.");
     const progress = Math.min(99, Math.max(0, Math.round(ref.progress)));
     const step = state.progress.find((s) => s.draftId === draft.id);
-    if (step && !state.slots[step.slot - 1]) {
+    // Resolve ownership under the same lock as the update. A parent can report
+    // progress for a child or reserve a draft for someone else.
+    const saved = state.drafts.find((d) => d.id === draft.id);
+    const firstOwnProgress =
+      !!saved &&
+      saved.authorId === caller.id &&
+      !saved.reservedFor &&
+      !saved.waitingOnly &&
+      !saved.reportedProgress &&
+      (!!saved.taskId || !step?.waiting);
+    const visible = step && !state.slots[step.slot - 1];
+    if (visible || firstOwnProgress) {
       yield* Library.save(p, {
         ...state,
-        progress: state.progress.map((s) => (s === step ? { ...s, progress, waiting: false } : s)),
+        drafts: firstOwnProgress
+          ? state.drafts.map((d) => (d === saved ? { ...d, reportedProgress: true } : d))
+          : state.drafts,
+        progress: visible
+          ? state.progress.map((s) => (s === step ? { ...s, progress, waiting: false } : s))
+          : state.progress,
       });
-      return { slot: step.slot, progress };
     }
-    return { slot: null, progress };
+    return { slot: visible ? step.slot : null, progress, firstOwnProgress };
   },
   (effect, p) => Library.locked(p.folder, effect),
 );

@@ -1,74 +1,45 @@
-import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import type { RunId, ServerSettings, TasteEntry, ThreadId } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { recallQuestions } from "./TastePrompts.ts";
-import { delivery } from "./TasteDelivery.ts";
+import * as SelectionLogic from "./TasteSelection.ts";
+import { SecretResolver as SecretResolverTag } from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as Schema from "effect/Schema";
+import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore.ts";
+import type { TurnContext } from "./TasteContext.ts";
+import { preparedQuestions } from "./TasteQuestions.ts";
+import * as Design from "./TasteDesign.ts";
+import { neighbors } from "./TasteLinks.ts";
+import {
+  averageScores,
+  packWithRelations,
+  qualifiesDesign,
+  sensitive,
+  unionPicks,
+} from "./TastePicks.ts";
+import { delivery, presentEntries } from "./TasteDelivery.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
 
-const TURN_RECALL_BUDGET_MS = 5_000;
-export const SCENE_THRESHOLD = 0.9;
-const TURN_TASK_LIMIT = 2_000;
-const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
-function tokens(text: string, limit = text.length) {
-  const words = new Set<string>();
-  for (const { index, segment, isWordLike } of segmenter.segment(text)) {
-    if (index + segment.length > limit) break;
-    if (isWordLike && [...segment].length >= 2) words.add(segment.toLowerCase());
-  }
-  return words;
-}
-const wordsByEntry = new WeakMap<TasteEntry, ReadonlySet<string>>();
-
-function entryWords(entry: TasteEntry) {
-  const cached = wordsByEntry.get(entry);
-  if (cached) return cached;
-  const words = tokens([entry.title, entry.recallWhen].join(" "));
-  wordsByEntry.set(entry, words);
-  return words;
-}
-
-export function rank(entries: ReadonlyArray<TasteEntry>, text: string, limit = text.length) {
-  const query = tokens(text, limit);
-  return entries
-    .filter(Store.isClassified)
-    .map((entry) => {
-      const words = entryWords(entry);
-      let hits = 0;
-      for (const word of words) if (query.has(word)) hits++;
-      return {
-        entry,
-        score: hits >= Math.min(2, words.size) ? hits / Math.max(1, words.size) : 0,
-      };
-    })
-    .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id));
-}
-function recentMessages(
-  messages: readonly { id: string; role: string; text: string }[],
-  current: string,
-) {
-  const recent: string[] = [];
-  const end = messages.findLastIndex((m) => m.id === current);
-  for (let i = end - 1; i >= 0 && recent.length < 2; i--) {
-    const m = messages[i]!;
-    if ((m.role === "user" || m.role === "assistant") && m.text.trim())
-      recent.unshift(m.text.slice(-400));
-  }
-  return recent;
-}
+export { rank, SCENE_THRESHOLD } from "./TasteSelection.ts";
 type Db = SqlClient.SqlClient;
 type Resolver = SecretResolver.SecretResolver["Service"];
-type Selection = { note: string; accepted: Effect.Effect<void>; dropped: Effect.Effect<void> };
+type Selection = {
+  current: () => boolean;
+  note: string;
+  accepted: Effect.Effect<void>;
+  dropped: Effect.Effect<void>;
+};
 interface Active {
   db: Db;
   resolver: Resolver;
   settings: ServerSettings;
   entries: ReadonlyArray<TasteEntry>;
   stop: Deferred.Deferred<void>;
+  wake?: Effect.Effect<void>;
 }
 const states = new Map<string, Active>();
 export const active = (root: string) => states.get(root);
@@ -80,131 +51,394 @@ export function stopCycle(root: string) {
 }
 export function deactivate(root: string) {
   stopCycle(root);
-  for (const entry of active(root)?.entries ?? []) wordsByEntry.delete(entry);
+  for (const entry of active(root)?.entries ?? []) SelectionLogic.forgetWords(entry);
   states.delete(root);
 }
-export const refresh = Effect.fn("TasteRecall.refresh")(function* (root: string) {
+export const refresh = Effect.fn("TasteRecall.refresh")(function* (
+  root: string,
+  wakeWorker = true,
+) {
   const state = active(root);
-  if (state) state.entries = yield* Store.entries(state.db);
+  if (!state) return;
+  state.entries = yield* Store.entries(state.db);
+  if (wakeWorker && state.wake) yield* state.wake;
 });
+export function enabled(root: string) {
+  const state = active(root);
+  return !!state && !Deferred.isDoneUnsafe(state.stop) && state.entries.some(Store.isActive);
+}
+
 export function prepareTurn(
   root: string,
   threadId: ThreadId,
   runId: RunId,
   input: () => {
     text: string;
-    id: string;
-    messages: readonly { id: string; role: string; text: string }[];
+    delegatedReturn?: boolean;
+    context?: Effect.Effect<TurnContext, ProjectionStoreV2Error>;
   } | null,
+  early?: EarlyScores | null,
 ) {
   const state = active(root);
-  if (!state?.entries.some(Store.isClassified) || Deferred.isDoneUnsafe(state.stop)) return null;
+  if (!state || !enabled(root)) return null;
   const task = input();
-  return task?.text.trim()
-    ? forTurn(state, threadId, runId, task.text, recentMessages(task.messages, task.id))
-    : null;
+  if (!task || (!task.text.trim() && !task.delegatedReturn)) return null;
+  // Never fall back to the internal completion notification when the projection is unavailable.
+  return forTurn(
+    state,
+    threadId,
+    runId,
+    task.delegatedReturn ? "" : task.text,
+    task.context,
+    early,
+  );
 }
-const select = Effect.fn("TasteRecall.select")(function* (
+
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const emptyContext: TurnContext = {
+  previousUser: null,
+  previousAssistant: null,
+  delegatedTasks: [],
+  currentEvent: "user",
+};
+type Questions = readonly (readonly [string, string])[];
+type Scores = Readonly<Record<string, number>>;
+
+const judgePair = Effect.fn("TasteRecall.pair")(function* (
   state: Active,
-  threadId: ThreadId,
-  runId: RunId,
+  input: string | null,
+  questions: Questions,
+  deadline: number,
+) {
+  if (!questions.length) return { outcomes: ["missing"], scores: null };
+  if (input === null || questions.some(([, q]) => sensitive(q)))
+    return { outcomes: ["sensitive"], scores: null };
+  const ask = (order: "forward" | "reverse") =>
+    Judge.judge(
+      state.settings,
+      input,
+      Object.fromEntries(order === "forward" ? questions : [...questions].reverse()),
+      false,
+      deadline,
+      order,
+    ).pipe(Effect.provideService(SecretResolverTag, state.resolver));
+  const [a, b] = yield* Effect.all([ask("forward"), ask("reverse")], { concurrency: 2 });
+  const outcomes = [a, b].map((r) => ("error" in r ? r.error : "success"));
+  const scores: Scores | null =
+    "scores" in a && "scores" in b ? averageScores(a.scores, b.scores) : null;
+  return { outcomes, scores };
+});
+
+// An unrelated settings save must not cause another four requests.
+function sameJudge(a: ServerSettings, b: ServerSettings) {
+  if (a === b) return true;
+  const model = a.judgeModel;
+  return (
+    Equal.equals(model, b.judgeModel) &&
+    (!model ||
+      model.protocol === "systemone" ||
+      Equal.equals(a.textGenerators[model.generatorId], b.textGenerators[model.generatorId]))
+  );
+}
+
+function candidates(state: Active, text: string, context: TurnContext) {
+  const { delegatedTasks, currentEvent } = context;
+  const entries = state.entries.filter(Store.isActive);
+  if (!entries.length) return null;
+  const returned = currentEvent === "return" || currentEvent === "failed_return";
+  const query = returned
+    ? delegatedTasks
+        .flatMap((t) => [t.prompt, t.result])
+        .filter(Boolean)
+        .join("\n")
+    : text;
+  if (!query.trim()) return null;
+  const model = state.settings.judgeModel;
+  // Keep the frozen V0+ candidate order. Only keyword fallback ranks the entire query.
+  // Both judge arms always receive the full current message below.
+  const pool = SelectionLogic.prepareCandidates(entries, query, !model);
+  return { entries, returned, pool, model };
+}
+
+// Build the exact same request twice. The late read uses the final startedAt,
+// which can include a completed delegation that wasn't visible during startup.
+const requestFor = Effect.fn("TasteRecall.requestFor")(function* (
+  state: Active,
   text: string,
-  recent: ReadonlyArray<string>,
+  context: TurnContext,
+  task: NonNullable<ReturnType<typeof candidates>>,
+) {
+  const { previousUser, previousAssistant, delegatedTasks, currentEvent } = context;
+  const { entries, pool, returned } = task;
+  // Inspect raw strings before JSON escaping can disguise quoted key/value pairs.
+  const blocked = [
+    ...(returned ? [] : [text, previousUser, previousAssistant]),
+    ...delegatedTasks.flatMap((t) => [t.prompt, t.result]),
+  ].some((value) => value && sensitive(value));
+  const input = blocked
+    ? null
+    : encode(
+        returned
+          ? { currentEvent, delegatedTasks }
+          : {
+              previousUser,
+              previousAssistant,
+              delegatedTasks,
+              currentEvent,
+              currentMessage: text,
+            },
+      );
+  const questions = yield* preparedQuestions(state.db, entries).pipe(
+    Effect.orElseSucceed(() => []),
+  );
+  const originalQuestions = SelectionLogic.questionsFor(pool);
+  const key = encode([input, originalQuestions, questions, entries.map((e) => [e.id, e.version])]);
+  return { input, originalQuestions, questions, key };
+});
+
+const askBoth = Effect.fn("TasteRecall.askBoth")(function* (
+  state: Active,
+  request: Effect.Success<ReturnType<typeof requestFor>>,
+  deadline: number,
+) {
+  const { input, originalQuestions, questions, key } = request;
+  const settings = state.settings;
+  const [a, b] = yield* Effect.all(
+    [
+      judgePair(state, input, originalQuestions, deadline),
+      judgePair(state, input, questions, deadline),
+    ],
+    { concurrency: 2 },
+  );
+  return { a, b, state, settings, key };
+});
+export type EarlyScores = Effect.Success<ReturnType<typeof askBoth>> & { elapsedMs: number };
+
+export const prefetch = Effect.fn("TasteRecall.prefetch")(function* (
+  state: Active,
+  text: string,
+  readContext: Effect.Effect<TurnContext, ProjectionStoreV2Error>,
 ) {
   const started = (yield* DateTime.now).epochMilliseconds;
-  const deadlineMs = started + TURN_RECALL_BUDGET_MS;
-  const ranked = rank(state.entries, text, TURN_TASK_LIMIT);
-  if (!ranked.length) return null;
-  const wordMatches = ranked.filter((x) => x.score > 0).map((x) => x.entry);
-  let matched = wordMatches.map((e) => e.id);
-  let selected: string[] = [];
-  if (state.settings.judgeModel) {
-    const candidates = ranked.slice(0, 80).map((x) => x.entry);
-    const stateText = encodeJson({
-      recent: recent.slice(-2).map((s) => s.slice(-400)),
-      task: text.slice(0, TURN_TASK_LIMIT),
-    });
-    const scenes = new Set(ranked.map((r) => r.entry.scene));
-    const questions = recallQuestions(scenes, candidates);
-    const ask = (ordered: typeof questions) =>
-      Judge.judge(state.settings, stateText, Object.fromEntries(ordered), false, deadlineMs).pipe(
-        Effect.provideService(SecretResolverTag, state.resolver),
-      );
-    const results = yield* Effect.all(
-      state.settings.tasteJudgeDualOrder
-        ? [ask(questions), ask([...questions].reverse())]
-        : [ask(questions)],
-      { concurrency: 2 },
-    );
-    const good = results.flatMap((r) => ("scores" in r ? [r.scores] : []));
-    const itemThreshold = state.settings.judgeModel.protocol === "systemone" ? 0.85 : 0.9;
-    const scenePasses = (scores: Readonly<Record<string, number>>, scene: string) =>
-      (scores[`scene:${scene}`] ?? 0) >= SCENE_THRESHOLD;
-    matched = wordMatches
-      .filter((e) => good.some((scores) => scenePasses(scores, e.scene)))
-      .map((e) => e.id);
-    selected = candidates
-      .map((entry) => ({
-        id: entry.id,
-        score: Math.max(
-          0,
-          ...good
-            .filter((scores) => scenePasses(scores, entry.scene))
-            .map((scores) => scores[`entry:${entry.id}`] ?? 0),
-        ),
-      }))
-      .filter((item) => item.score >= itemThreshold)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8)
-      .map((item) => item.id);
-  }
-  const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
-  if (!state.settings.judgeModel && latencyMs < TURN_RECALL_BUDGET_MS)
-    selected = matched.slice(0, 5);
-  return selection(state, threadId, runId, matched, selected, latencyMs);
+  const context = yield* readContext;
+  const task = candidates(state, text, context);
+  if (!task?.model) return null;
+  const request = yield* requestFor(state, text, context, task);
+  if (Deferred.isDoneUnsafe(state.stop)) return null;
+  const result = yield* askBoth(state, request, started + SelectionLogic.TURN_RECALL_BUDGET_MS);
+  return { ...result, elapsedMs: (yield* DateTime.now).epochMilliseconds - started };
 });
-function selection(
-  state: Active,
-  threadId: ThreadId,
-  runId: RunId,
-  matched: readonly string[],
-  selected: readonly string[],
-  latencyMs: number,
-) {
-  const entries = selected.flatMap((id) => state.entries.find((e) => e.id === id) ?? []);
-  return {
-    note: entries.length
-      ? "## 避坑记忆（本轮相关）\n" +
-        entries
-          .map(
-            (e) =>
-              `- 避免：${e.avoid}；期望：${e.want}${e.scriptable ? "；可用程序检查：" + e.scriptable : ""}`,
+
+const select = Effect.fn("TasteRecall.select")(
+  function* (
+    state: Active,
+    threadId: ThreadId,
+    runId: RunId,
+    text: string,
+    readContext: Effect.Effect<TurnContext, ProjectionStoreV2Error>,
+    early?: EarlyScores | null,
+  ) {
+    const started = (yield* DateTime.now).epochMilliseconds;
+    const deadline = started + SelectionLogic.TURN_RECALL_BUDGET_MS;
+    const context = yield* readContext.pipe(Effect.orElseSucceed(() => emptyContext));
+    const task = candidates(state, text, context);
+    if (!task) return null;
+    const { entries, returned, pool, model } = task;
+    const outcomes: Record<string, readonly string[]> = {};
+    let picks: { entry: TasteEntry; sources: string[] }[];
+    let toolCandidates: TasteEntry[] = [];
+    let assigned = false;
+    let ui = 0;
+    let original: Scores = {};
+    let prepared: Scores = {};
+    const settings = state.settings;
+    let prefetchedMs = 0;
+    let validJudgments = 0;
+    let timedOut = false;
+    if (model) {
+      const request = yield* requestFor(state, text, context, task);
+      const { questions } = request;
+      const reuse =
+        early &&
+        early.state === state &&
+        sameJudge(early.settings, state.settings) &&
+        early.key === request.key;
+      const { a, b } = reuse ? early : yield* askBoth(state, request, deadline);
+      if (reuse) prefetchedMs = early.elapsedMs;
+      yield* Effect.annotateCurrentSpan("tasteRecall.reused", Boolean(reuse));
+      outcomes.original = a.outcomes;
+      outcomes.prepared = b.outcomes;
+      validJudgments = (a.scores ? 2 : 0) + (b.scores ? 2 : 0);
+      timedOut = !validJudgments && [...a.outcomes, ...b.outcomes].includes("timeout");
+      original = a.scores ?? {};
+      prepared = b.scores ?? {};
+      // Only a versioned general UI rule gets "conflict:". Relationship checks use their own key.
+      // No category threshold is applied to direct hits.
+      const checked = new Set(questions.map(([id]) => id));
+      const veto = (entry: TasteEntry) => {
+        const id = "conflict:" + entry.id;
+        return (
+          (prepared[id] ?? prepared["relatedConflict:" + entry.id] ?? 0) >= 0.5 ||
+          (!returned && checked.has(id) && Design.mentions(text, entry))
+        );
+      };
+      picks = unionPicks(entries, original, prepared).filter(({ entry }) => !veto(entry));
+      ui = a.scores?.["scene:ui"] ?? 0;
+      if (qualifiesDesign(ui) && context.target && b.scores) {
+        const direct = new Set(picks.map(({ entry }) => entry.id));
+        const extra = entries
+          .filter(
+            (entry) =>
+              entry.scene === "ui" &&
+              !entry.exception?.trim() &&
+              !direct.has(entry.id) &&
+              Object.hasOwn(prepared, "conflict:" + entry.id) &&
+              !veto(entry),
           )
-          .join("\n")
-      : "",
-    ...delivery(
+          .sort((left, right) => left.id.localeCompare(right.id));
+        toolCandidates = extra;
+        assigned =
+          !!extra.length && (yield* Design.assigned(state.db, threadId, context.designAssignment));
+      }
+    } else {
+      timedOut = (yield* DateTime.now).epochMilliseconds >= deadline;
+      picks = timedOut
+        ? []
+        : pool.wordMatches
+            .slice(0, 5)
+            // A user naming a forbidden preference can itself create a keyword hit.
+            .filter((entry) => returned || !Design.rejectsWanted(text, entry))
+            .map((entry) => ({ entry, sources: ["keyword"] }));
+    }
+    // Also check active rules already in this receiving context, including a
+    // prior direct hit that wasn't selected again this turn.
+    const allVersions = Object.fromEntries(entries.map((e) => [e.id, e.version]));
+    const { present, retired, retiredIds } =
+      picks.length || toolCandidates.length
+        ? yield* presentEntries(state.db, threadId, context, allVersions)
+        : {
+            present: new Set<string>(),
+            retired: new Map<string, string[]>(),
+            retiredIds: new Set<string>(),
+          };
+    const edges = yield* neighbors(
       state.db,
+      picks.map((p) => p.entry.id),
+      entries,
+    );
+    const specific = [...picks.map((p) => p.entry), ...entries.filter((e) => present.has(e.id))];
+    const score = (entry: TasteEntry) =>
+      Math.max(original["entry:" + entry.id] ?? 0, prepared["entry:" + entry.id] ?? 0);
+    const designCandidates = (earlier: readonly TasteEntry[]) =>
+      Design.supplements(
+        toolCandidates.map((entry) => ({ entry })),
+        earlier,
+        score,
+      ).map((p) => p.entry);
+    if (assigned) {
+      for (const entry of designCandidates(specific)) {
+        picks.push({ entry, sources: ["designMember"] });
+        specific.push(entry);
+      }
+      toolCandidates = [];
+    }
+    const {
+      note,
+      selected,
+      overBudget,
+      picks: matched,
+    } = packWithRelations(
+      picks,
+      edges,
+      present,
+      retired,
+      (entry) => {
+        if (!returned && Design.mentions(text, entry)) return false;
+        if (!model) return true;
+        const conflict =
+          prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
+        return conflict !== undefined && conflict < 0.5;
+      },
+      undefined,
+      (peers) => Design.supplements(peers, specific, score),
+    );
+    const current = () =>
+      !Deferred.isDoneUnsafe(state.stop) &&
+      sameJudge(settings, state.settings) &&
+      matched.every(({ entry }) =>
+        state.entries.some(
+          (e) => e.id === entry.id && e.version === entry.version && Store.isActive(e),
+        ),
+      );
+    const entryVersions = Object.fromEntries(matched.map(({ entry }) => [entry.id, entry.version]));
+    const design = Design.forTools(
       state.stop,
-      threadId,
-      runId,
-      matched,
-      entries.map((e) => e.id),
-      latencyMs,
-    ),
-  } satisfies Selection;
-}
-import { SecretResolver as SecretResolverTag } from "@t3tools/secret-provider-core/server/SecretResolver";
+      ui,
+      // A later tool cannot retract a relationship already sent with the prompt.
+      designCandidates([
+        ...specific,
+        ...matched.filter((p) => selected.includes(p.entry.id)).map((p) => p.entry),
+      ]).filter((e) => !Object.hasOwn(entryVersions, e.id)),
+      present,
+      retiredIds,
+    );
+    if (!current()) return null;
+    // Keep measuring the selector's own work, excluding idle time after a
+    // prefetched result was ready and before the provider needed it.
+    const latencyMs = prefetchedMs + (yield* DateTime.now).epochMilliseconds - started;
+    const status = timedOut
+      ? "timeout"
+      : model && !validJudgments
+        ? "failed"
+        : selected.length
+          ? "selected"
+          : "empty";
+    const meta = {
+      strategy: model ? ("judge" as const) : ("keyword" as const),
+      status,
+      validJudgments,
+      keywordHits: pool.wordMatches.length,
+      selectedCount: selected.length,
+      noteChars: note.length,
+    } as const;
+    yield* Effect.annotateCurrentSpan(meta);
+    return {
+      note,
+      current,
+      ...delivery(
+        state.db,
+        state.stop,
+        threadId,
+        runId,
+        matched.map((p) => p.entry.id),
+        selected,
+        latencyMs,
+        {
+          ...meta,
+          entryVersions,
+          target: context.target,
+          present: [...present].filter((id) => Object.hasOwn(entryVersions, id)),
+          ...(design ? { design } : {}),
+          overBudget,
+          outcomes,
+          sources: Object.fromEntries(matched.map(({ entry, sources }) => [entry.id, sources])),
+        },
+      ),
+    } satisfies Selection;
+  },
+  Effect.onInterrupt(() => Effect.annotateCurrentSpan("status", "cancelled")),
+);
+
 export function forTurn(
   state: Active,
   threadId: ThreadId,
   runId: RunId,
   text: string,
-  recent: ReadonlyArray<string>,
+  context: Effect.Effect<TurnContext, ProjectionStoreV2Error> = Effect.succeed(emptyContext),
+  early?: EarlyScores | null,
 ) {
-  return select(state, threadId, runId, text, recent).pipe(
+  return select(state, threadId, runId, text, context, early).pipe(
     Effect.raceFirst(Deferred.await(state.stop).pipe(Effect.as(null))),
     Effect.orElseSucceed(() => null),
   );
 }
-
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

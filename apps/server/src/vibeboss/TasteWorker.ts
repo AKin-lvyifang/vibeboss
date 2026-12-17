@@ -1,7 +1,6 @@
 import { ownerMessageFilter } from "./ownerMessages.ts";
 import * as DateTime from "effect/DateTime";
 import {
-  TasteFields,
   isTasteScene,
   type TasteEntry,
   type ThreadId,
@@ -27,7 +26,9 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../serverActivation.ts";
 import { memoryModelAsk } from "./ProjectMemoryTidyWorker.ts";
-import { cleanMessage } from "./PersonalMemory.ts";
+import * as Links from "./TasteLinks.ts";
+import { readResult, resolveChange, bypassScreen, type Decision } from "./TasteDecisions.ts";
+import { backfillQuestions } from "./TasteQuestions.ts";
 import { automaticPitfall } from "./VibeBossMemoryProposals.ts";
 import type { NodeId, ProjectId, RunId } from "@t3tools/contracts";
 import * as VibeBoss from "./VibeBoss.ts";
@@ -37,26 +38,9 @@ import * as Judge from "./JudgeModel.ts";
 
 type Ask = (prompt: string) => Effect.Effect<string, VibeBossError>;
 import { CLASSIFY, EXTRACT, SCREEN_CORRECTION } from "./TastePrompts.ts";
-const quote = Schema.NonEmptyString.check(Schema.isMaxLength(300));
-const scriptable = Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(300)));
-const rewriteFields = TasteFields.mapFields(({ scene: _scene, ...fields }) => fields);
-const decodeRewrite = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ fields: rewriteFields, scriptable })),
-);
 const decodeClassification = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ scene: Schema.NullOr(Schema.String) })),
 );
-const Result = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("skip") }),
-  Schema.Struct({ kind: Schema.Literal("match"), id: Schema.NonEmptyString, quote }),
-  Schema.Struct({
-    kind: Schema.Literal("new"),
-    fields: Schema.Struct({ ...rewriteFields.fields, scene: Schema.optionalKey(Schema.Unknown) }),
-    scriptable,
-    quote,
-  }),
-]);
-const readResult = Schema.decodeEffect(Schema.fromJsonString(Result));
 const CUT_OFF = "帮我梳理主控规则";
 type Row = {
   project_id?: ProjectId;
@@ -102,16 +86,21 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
 ) {
   if ((yield* db`SELECT 1 FROM vibeboss_taste_messages WHERE message_id=${r.message_id}`).length)
     return;
-  const cleaned = cleanMessage(r.text);
+  // ownerMessageFilter selects the original user projection, before prompt injection.
+  // Keep markup and trailing qualifiers, even on long messages.
+  const cleaned = r.text.trim();
   const catalog = yield* Store.entries(db);
-  const classified = catalog.filter(Store.isClassified);
-  let result: typeof Result.Type = { kind: "skip" };
+  const classified = catalog.filter(Store.isActive);
+  let result: Decision = { kind: "skip" };
+  let usedCatalog = false;
   if (cleaned && cleaned !== CUT_OFF && !cleaned.startsWith("/")) {
-    const screen = settings.judgeModel
-      ? yield* Judge.judge(settings, cleaned, { correction: SCREEN_CORRECTION }, true)
-      : null;
+    const screen =
+      settings.judgeModel && !bypassScreen(cleaned)
+        ? yield* Judge.judge(settings, cleaned, { correction: SCREEN_CORRECTION }, true)
+        : null;
     if (!screen || !("scores" in screen) || (screen.scores.correction ?? 0) >= 0.7) {
       const config = yield* VibeBoss.readConfig();
+      usedCatalog = true;
       result = yield* readResult(
         yield* ask(
           EXTRACT +
@@ -119,7 +108,10 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
             encodeJson({
               user: cleaned,
               previous: r.previous,
-              existing: classified.map((e) => ({ id: e.id, title: e.title, scene: e.scene })),
+              existing: classified.map((e) => ({
+                ...Links.content(e),
+                editedByUser: e.editedByUser,
+              })),
               rules: config.leadRules.slice(0, 6000),
               skills: yield* relatedSkills(cleaned + " " + (r.previous ?? "")),
               personal: config.sharedRules?.slice(0, 3000),
@@ -129,61 +121,50 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
     }
   }
   const decision = result;
-  yield* db.withTransaction(
+  return yield* db.withTransaction(
     Effect.gen(function* () {
+      // Claim once in this transaction. A stale decision must roll back this claim
+      // so extractOrDefer can retry the original message with a fresh catalog.
       const inserted =
         yield* db`INSERT OR IGNORE INTO vibeboss_taste_messages(message_id,at) VALUES(${r.message_id},${r.created_at}) RETURNING message_id`;
+      if (!inserted.length) return;
+      // Even "skip" and "duplicate" depend on the other candidates. Roll back the claim
+      // before interpreting any model response if its comparison set has changed.
+      if (usedCatalog) {
+        const now = yield* Store.entries(db);
+        const versions = new Map(catalog.map((e) => [e.id, e.version]));
+        if (now.length !== catalog.length || now.some((e) => versions.get(e.id) !== e.version))
+          return yield* new VibeBossError({ detail: "避坑记忆在提炼期间已更改，需要重新判断。" });
+      }
       if (
-        !inserted.length ||
         decision.kind === "skip" ||
-        !cleaned?.includes(decision.quote) ||
+        !cleaned.includes(decision.quote) ||
         !r.text.includes(decision.quote)
       )
         return;
-      const source = {
-        quote: decision.quote,
-        threadId: r.thread_id,
-        threadTitle: r.title,
-        at: r.created_at,
-      };
-      if (decision.kind === "new") {
-        const { scene } = decision.fields;
-        if (!isTasteScene(scene)) return;
-        const now = yield* Store.entries(db);
-        if (
-          (now.length >= 200 && now.every((entry) => entry.editedByUser)) ||
-          now.length !== catalog.length ||
-          now.some((e) => !catalog.some((old) => old.id === e.id && old.version === e.version))
-        )
-          return;
-        if (r.project_id && r.run_id && r.node_id) {
-          yield* automaticPitfall(
-            {
-              threadId: r.thread_id,
-              projectId: r.project_id,
-              title: r.title,
-              runId: r.run_id,
-              nodeId: r.node_id,
-            },
-            {
-              kind: "add",
-              fields: { ...decision.fields, scene },
-              source,
-              scriptable: decision.scriptable,
-            },
-            r.message_id,
-          ).pipe(Effect.provideService(SqlClient.SqlClient, db));
-        } else yield* Store.create(db, { ...decision.fields, scene }, source, decision.scriptable);
-        return;
-      }
-      const current = yield* Store.get(db, decision.id);
-      if (!current || current.version !== classified.find((e) => e.id === decision.id)?.version)
-        return;
-      yield* Store.save(db, {
-        ...Store.counted(current, Store.weekOf(r.created_at), { corrections: 1 }),
-        updatedAt: r.created_at,
-        sources: [...current.sources, source].slice(-5),
-      });
+      const change = resolveChange(
+        decision,
+        cleaned,
+        {
+          threadId: r.thread_id,
+          threadTitle: r.title,
+          at: r.created_at,
+        },
+        classified,
+      );
+      if (!change) return;
+      yield* automaticPitfall(
+        {
+          threadId: r.thread_id,
+          title: r.title,
+          ...(r.project_id ? { projectId: r.project_id } : {}),
+          ...(r.run_id ? { runId: r.run_id } : {}),
+          ...(r.node_id ? { nodeId: r.node_id } : {}),
+        },
+        change,
+        r.message_id,
+      ).pipe(Effect.provideService(SqlClient.SqlClient, db));
+      return true;
     }),
   );
 });
@@ -202,32 +183,47 @@ export const extractOrDefer = (
       }),
     ),
   );
-export function assess(entry: TasteEntry, currentWeek: string, observedSince = entry.createdAt) {
-  const after = Store.weekOf(observedSince);
-  const weeks = entry.weeklyHits.filter((w) => w.week > after && w.week < currentWeek);
+type WeekEvidence = { id: string; version: number; tasks: number; in_context: number };
+
+// Shanghai week boundaries. A previously delivered rule can still be present without a fresh send.
+const lastWeekEvidence = Effect.fn("TasteWorker.lastWeekEvidence")(function* (
+  db: SqlClient.SqlClient,
+  week: string,
+) {
+  const end = DateTime.subtract(DateTime.makeUnsafe(week), { hours: 8 });
+  const start = DateTime.subtract(end, { days: 7 });
+  const rows = yield* db<WeekEvidence>`SELECT v.key AS id, v.value AS version, count(*) AS tasks,
+    sum(EXISTS (SELECT 1 FROM json_each(r.selected) WHERE value=v.key)
+      OR EXISTS (SELECT 1 FROM json_each(r.selection_meta,'$.present') WHERE value=v.key)) AS in_context
+    FROM vibeboss_taste_runs r JOIN json_each(r.selection_meta,'$.entryVersions') v
+    WHERE r.delivered=1 AND r.at>=${DateTime.formatIso(start)} AND r.at<${DateTime.formatIso(end)}
+      AND json_valid(r.selection_meta) AND json_extract(r.selection_meta,'$.schemaVersion')=2
+    GROUP BY v.key,v.value`;
+  return new Map(rows.map((row) => [row.id + ":" + row.version, row]));
+});
+
+export function assess(
+  entry: TasteEntry,
+  currentWeek: string,
+  observedSince = entry.createdAt,
+  evidence?: WeekEvidence,
+) {
   const last = DateTime.formatIsoDateUtc(
     DateTime.subtract(DateTime.makeUnsafe(currentWeek), { days: 7 }),
   );
-  const week = weeks.find((w) => w.week === last),
-    prev = weeks.find(
-      (w) =>
-        w.week ===
-        DateTime.formatIsoDateUtc(DateTime.subtract(DateTime.makeUnsafe(last), { days: 7 })),
-    );
-  if (!week || !week.tasks) return "watch";
-  if (!week.injections) return "selection";
-  if (!week.corrections || (prev && week.corrections < prev.corrections)) return "ok";
-  if (!prev || !prev.injections || !prev.corrections || entry.editedByUser) return "watch";
-  return entry.revisions >= 2 ? "delete" : "rewrite";
+  const week = entry.weeklyHits.find((w) => w.week === last);
+  // A mixed-version week or missing pre-upgrade evidence cannot support a conclusion.
+  if (!week?.tasks || week.week <= Store.weekOf(observedSince) || evidence?.tasks !== week.tasks)
+    return "watch";
+  if (!evidence.in_context) return "selection";
+  return week.corrections ? "watch" : "ok";
 }
-export const settle = Effect.fn("TasteWorker.settle")(function* (
-  db: SqlClient.SqlClient,
-  ask: Ask,
-) {
+export const settle = Effect.fn("TasteWorker.settle")(function* (db: SqlClient.SqlClient) {
   const week = Store.weekOf(DateTime.formatIso(yield* DateTime.now));
+  const evidence = yield* Effect.cached(lastWeekEvidence(db, week));
   for (const e of yield* Store.entries(db)) {
     if (
-      e.scene === null ||
+      !Store.isActive(e) ||
       !e.weeklyHits.some((w) => w.week < week) ||
       (yield* db`SELECT 1 FROM vibeboss_taste_settlements WHERE entry_id=${e.id} AND week=${week}`)
         .length
@@ -236,40 +232,23 @@ export const settle = Effect.fn("TasteWorker.settle")(function* (
     const revisions = yield* db<{
       week: string;
     }>`SELECT week FROM vibeboss_taste_settlements WHERE entry_id=${e.id} AND rewritten=1 ORDER BY week DESC LIMIT 1`;
-    const action = assess(e, week, revisions[0]?.week ?? e.createdAt);
-    const rewrite =
-      action === "rewrite"
-        ? yield* decodeRewrite(
-            yield* ask(
-              "Rewrite this ineffective preference using only the supplied evidence. Keep its output type. Return JSON with fields {title,avoid,want,recallWhen} and scriptable (string or null).\n" +
-                encodeJson(e),
-            ),
-          )
-        : null;
+    const action = assess(
+      e,
+      week,
+      revisions[0]?.week ?? e.createdAt,
+      (yield* evidence).get(e.id + ":" + e.version),
+    );
     yield* db.withTransaction(
       Effect.gen(function* () {
         const current = yield* Store.get(db, e.id);
         if (!current || current.version !== e.version) return;
         const inserted =
-          yield* db`INSERT OR IGNORE INTO vibeboss_taste_settlements(entry_id,week,rewritten) VALUES(${e.id},${week},${rewrite ? 1 : 0}) RETURNING week`;
+          yield* db`INSERT OR IGNORE INTO vibeboss_taste_settlements(entry_id,week,rewritten) VALUES(${e.id},${week},0) RETURNING week`;
         if (!inserted.length) return;
-        if (action === "delete") {
-          yield* db`DELETE FROM vibeboss_taste_entries WHERE id=${e.id}`;
-          return;
-        }
         yield* Store.save(db, {
           ...current,
-          ...rewrite?.fields,
-          status: rewrite ? "rewriting" : action === "ok" ? "ok" : "watch",
+          status: action === "ok" ? "ok" : "watch",
           selectionProblem: action === "selection",
-          ...(rewrite
-            ? {
-                version: e.version + 1,
-                revisions: e.revisions + 1,
-                scriptable: rewrite.scriptable,
-                updatedAt: DateTime.formatIso(yield* DateTime.now),
-              }
-            : {}),
         });
       }),
     );
@@ -302,7 +281,7 @@ export const classifyPending = Effect.fn("TasteWorker.classifyPending")(function
       );
       const category = isTasteScene(result.scene) ? result.scene : null;
       yield* Store.finishClassification(db, entry.id, entry.version, category).pipe(
-        Effect.flatMap((changed) => (changed ? Recall.refresh(root) : Effect.void)),
+        Effect.flatMap((changed) => (changed ? Recall.refresh(root, false) : Effect.void)),
         Effect.uninterruptible,
       );
     }).pipe(Effect.catch(() => Effect.logWarning("Taste memory classification deferred")));
@@ -372,6 +351,7 @@ export const start = Effect.fn("TasteWorker.start")(function* () {
           settings: current,
           entries: yield* Store.entries(db),
           stop,
+          wake: Queue.offer(wake, undefined).pipe(Effect.asVoid),
         });
         return true;
       }),
@@ -404,18 +384,29 @@ export const start = Effect.fn("TasteWorker.start")(function* () {
       for (const row of rows)
         yield* extractOrDefer(db, state.settings, ask, row).pipe(
           Effect.provideService(SecretResolver.SecretResolver, resolver),
+          // A subsequent extraction can wait on a model. Retire the old rule immediately.
+          Effect.tap((changed) => (changed ? Recall.refresh(root, false) : Effect.void)),
         );
-      if (rows.length < 32) yield* settle(db, ask);
+      if (rows.length < 32) yield* settle(db);
       yield* db`DELETE FROM vibeboss_taste_retries WHERE retry_at<${cutoff} OR message_id IN (SELECT message_id FROM vibeboss_taste_messages)`;
       yield* db`DELETE FROM vibeboss_taste_messages WHERE at<${cutoff}`;
       yield* db`DELETE FROM vibeboss_taste_runs WHERE at<${cutoff}`;
+      yield* db`DELETE FROM vibeboss_taste_design_attempts WHERE at<${cutoff}`;
       yield* db`DELETE FROM vibeboss_taste_settlements WHERE week<${cutoff.slice(0, 10)}`;
-      yield* Recall.refresh(root);
+      yield* Recall.refresh(root, false);
       if (rows.length === 32) yield* Queue.offer(wake, undefined);
       else {
         // A newly completed turn takes priority over an outstanding legacy classification.
         classificationCursor = yield* classifyPending(db, ask, classificationCursor, root).pipe(
           Effect.raceFirst(Queue.peek(wake).pipe(Effect.as(classificationCursor))),
+        );
+        yield* backfillQuestions(db, ask).pipe(
+          Effect.raceFirst(Queue.peek(wake)),
+          Effect.catch(() => Effect.logWarning("Taste question generation deferred")),
+        );
+        yield* Links.backfill(db, ask).pipe(
+          Effect.raceFirst(Queue.peek(wake)),
+          Effect.catch(() => Effect.logWarning("Taste relation generation deferred")),
         );
       }
     });

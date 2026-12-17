@@ -36,6 +36,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { GUIDE_INSTRUCTIONS, isGuide } from "../vibeboss/TastePrompts.ts";
+import * as TasteParallel from "../vibeboss/TasteParallel.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -44,7 +45,6 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 import * as EffectAcpErrors from "effect-acp/errors";
 
@@ -956,6 +956,7 @@ export const layer: Layer.Layer<
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
       admissionValid: Effect.Effect<boolean> | undefined,
+      tasteAttempt: TasteParallel.Attempt,
     ) {
       const { runId, threadId } = input;
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
@@ -1550,6 +1551,27 @@ export const layer: Layer.Layer<
         providerTurns = providerTurns.map((turn) => repairedTurns.get(turn.id) ?? turn);
       }
       if (admissionValid && !(yield* admissionValid)) return RETRY_ADMISSION;
+      // Only scoring overlaps preparation. The final session isn't known until delivery.
+      const slashCommand = isSlashCommandMessage(providerMessage);
+      const noteContinuation = isRestartNoteContinuation(
+        run,
+        projection.runs,
+        projection.providerTurns,
+        projection.attempts,
+      );
+      const finishTaste = yield* tasteAttempt.begin({
+        root: vibeBossServerConfig.stateDir,
+        store: projectionStore,
+        projection,
+        run,
+        message: providerMessage,
+        boundary: contextBoundary,
+        attemptId: attempt.id,
+        sink: eventSink,
+        starting: isCurrentAttemptInStatus("starting"),
+        skip:
+          slashCommand || noteContinuation || (manualResume && unsentResumeMessage === undefined),
+      });
       const sourceOrdinalWithinScope = yield* findBaselineSourceOrdinal(
         projection.runs,
         run,
@@ -1597,6 +1619,7 @@ export const layer: Layer.Layer<
         }),
       );
       if (sessionResult._tag === "Failure") {
+        yield* tasteAttempt.close;
         const failure = sessionResult.failure;
         const requiresSignIn =
           "cause" in failure &&
@@ -1747,6 +1770,7 @@ export const layer: Layer.Layer<
         });
         if (!settled.committed) return;
         // The restarted start captures the same baseline; never let the two write at once.
+        yield* tasteAttempt.close;
         yield* baseline;
         return CUT_TURN_SETTLED;
       }
@@ -1793,6 +1817,7 @@ export const layer: Layer.Layer<
         });
         if (applied === "settled" || applied === "stopped") return;
         if (applied === "switched") {
+          yield* tasteAttempt.close;
           yield* baseline;
           return CUT_TURN_SETTLED;
         }
@@ -1814,7 +1839,6 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
-      const slashCommand = isSlashCommandMessage(providerMessage);
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -1897,12 +1921,6 @@ export const layer: Layer.Layer<
         }
       }
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
-      const noteContinuation = isRestartNoteContinuation(
-        run,
-        projection.runs,
-        projection.providerTurns,
-        projection.attempts,
-      );
       let compactionMessageIdSet: ReadonlySet<string> | undefined;
       const compactionMessageIds = () =>
         (compactionMessageIdSet ??= new Set(
@@ -3178,6 +3196,7 @@ export const layer: Layer.Layer<
       // A turn recovered in a fresh native session delivers to that session instead.
       let deliveryTarget = {
         providerThread: runningProviderThread,
+        nativeInputRunIds,
         budget,
         deliveredItemIds,
         retryHandoff,
@@ -3235,45 +3254,34 @@ export const layer: Layer.Layer<
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
           const vibeBossNotes = compact || slashCommand || turnInput.resume ? "" : vibeBossNote;
-          const selectTaste = TasteRecall.prepareTurn(
-            vibeBossServerConfig.stateDir,
-            projection.thread.id,
-            run.id,
-            () =>
-              compact || slashCommand || turnInput.resume || noteContinuation
-                ? null
-                : {
-                    text: providerMessage.text,
-                    id: providerMessage.id,
-                    messages: projection.messages,
-                  },
-          );
+          const selectTaste =
+            compact || turnInput.resume
+              ? null
+              : finishTaste(
+                  runningRun,
+                  targetThread,
+                  deliveryTarget.nativeInputRunIds,
+                  runningSequence,
+                );
           let taste = null;
           if (selectTaste) {
-            // Replay from the running commit so Stop cannot fall between the status read and subscription.
-            const attemptEnded = eventSink
-              .stream({
-                threadId: projection.thread.id,
-                afterSequence: runningSequence,
-                eventType: "run.updated",
-              })
-              .pipe(
-                Stream.filter(
-                  ({ event }) =>
-                    event.type === "run.updated" &&
-                    event.payload.id === run.id &&
-                    (event.payload.status !== "running" ||
-                      event.payload.activeAttemptId !== attempt.id),
-                ),
-                Stream.runHead,
-                Effect.as(null),
-              );
-            taste = yield* selectTaste.pipe(
-              Effect.raceFirst(attemptEnded),
-              Effect.orElseSucceed(() => null),
-            );
+            taste = yield* selectTaste;
             if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
+          } else {
+            yield* Effect.annotateCurrentSpan(
+              "tasteRecall.skipped",
+              compact
+                ? "compact"
+                : slashCommand
+                  ? "command"
+                  : turnInput.resume
+                    ? "resume"
+                    : noteContinuation
+                      ? "continuation"
+                      : "inactive_or_empty",
+            );
           }
+          if (taste && !taste.current()) taste = null;
           const guideNote =
             !compact &&
             !slashCommand &&
@@ -3353,6 +3361,7 @@ export const layer: Layer.Layer<
                 : Effect.void,
             ),
           );
+          tasteAttempt.accepted();
           // Serialize acceptance writes against dropped-terminal restoration so neither overwrites the other.
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
@@ -3505,6 +3514,7 @@ export const layer: Layer.Layer<
           effectiveHandoffs = withRecoveryHandoff(handoff);
           deliveryTarget = {
             providerThread: recoveredThread,
+            nativeInputRunIds: freshContext.nativeInputRunIds,
             budget: freshContext.budget,
             deliveredItemIds: freshContext.deliveredItemIds,
             retryHandoff: yield* prepareRetryHandoff(freshContext),
@@ -3524,9 +3534,11 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // Taste alone needs the delivery wrapper, but must never force a native resume into a prompt.
+      const deliverySession =
+        carriesPendingContext || TasteRecall.enabled(vibeBossServerConfig.stateDir)
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
@@ -3643,7 +3655,10 @@ export const layer: Layer.Layer<
               .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
-          const startAttempt = start(input, captureStartingRun, admission?.valid);
+          const admissionValid = admission?.valid;
+          const startAttempt = TasteParallel.withAttempt((taste) =>
+            start(input, captureStartingRun, admissionValid, taste),
+          );
           const startSettled = startAttempt.pipe(
             Effect.filterOrElse(
               (started) => started !== CUT_TURN_SETTLED,

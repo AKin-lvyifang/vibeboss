@@ -25,6 +25,7 @@ import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -34,11 +35,19 @@ import { liveThreadsLayer } from "../mcp/McpToolAccess.testkit.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
 import * as TasteHandlers from "../mcp/toolkits/taste/handlers.ts";
 import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
+import type { TurnContext } from "./TasteContext.ts";
+import { packPicks, packWithRelations } from "./TastePicks.ts";
+import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Judge from "./JudgeModel.ts";
+import { supplements } from "./TasteDesign.ts";
+import * as Links from "./TasteLinks.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
 import { readMessages } from "./PersonalMemory.ts";
-import { assess, extract, extractOrDefer, pendingMessages } from "./TasteWorker.ts";
+import * as SettingsService from "../serverSettings.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as Generation from "../textGeneration/TextGeneration.ts";
+import { assess, extract, extractOrDefer, pendingMessages, settle, start } from "./TasteWorker.ts";
 
 const migration = ensureVibeBossSchema();
 const services = Layer.merge(
@@ -96,7 +105,7 @@ it.effect(
       };
       const thread = ThreadId.make("thread"),
         run = RunId.make("run");
-      const selection = yield* Recall.forTurn(state, thread, run, "请设计登录按钮", []);
+      const selection = yield* Recall.forTurn(state, thread, run, "请设计登录按钮");
       assert.include(selection?.note ?? "", entry.want);
       assert.isEmpty((yield* Store.history(db, { threadId: thread, runIds: [run] })).runs);
       yield* selection!.accepted;
@@ -139,6 +148,82 @@ const recallFixture = Effect.gen(function* () {
   };
   return { entry, state, thread: ThreadId.make("recall"), run: RunId.make("run") };
 });
+
+it.effect("reuses only scoring across native recovery and rejudges changed inputs", () =>
+  Effect.gen(function* () {
+    const { state, entry, thread, run } = yield* recallFixture;
+    const task = {
+      previousUser: null,
+      previousAssistant: null,
+      delegatedTasks: [],
+      currentEvent: "user",
+    };
+    const target = {
+      providerThreadId: "pt",
+      nativeThreadId: "first",
+      attemptId: "sent",
+      compactionId: null,
+      resetRunId: null,
+    };
+    let calls = 0;
+    const mock: typeof fetch = async (url, init) => {
+      const { questions } = (await new Request(url, init).json()) as {
+        questions: Record<string, unknown>;
+      };
+      calls++;
+      return Response.json({
+        answers: Object.fromEntries(
+          Object.keys(questions).map((id) => [
+            id,
+            { type: "noul", noul: calls <= 2 && id === "entry:" + entry.id ? 1 : 0 },
+          ]),
+        ),
+      });
+    };
+    const early = yield* Recall.prefetch(state, "做界面", Effect.succeed(task)).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, mock),
+    );
+    expect(calls).toBe(2);
+    expect(yield* state.db`select 1 from vibeboss_taste_runs`).toEqual([]);
+    const finish = (context: TurnContext) =>
+      Recall.forTurn(state, thread, run, "做界面", Effect.succeed(context), early).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, mock),
+      );
+    const first = yield* finish({ ...task, target });
+    expect(first?.note).toContain(entry.want);
+    yield* first!.accepted;
+    const previous = { ...task, priorAttempts: { [run]: "sent" }, target };
+    expect((yield* finish(previous))?.note).toBe("");
+    expect(
+      (yield* finish({ ...previous, target: { ...target, nativeThreadId: "new" } }))?.note,
+    ).toContain(entry.want);
+    expect(
+      (yield* finish({ ...previous, target: { ...target, compactionId: "new" } }))?.note,
+    ).toContain(entry.want);
+    expect(calls).toBe(2);
+    expect((yield* finish({ ...task, previousAssistant: "刚刚完成" }))?.note).toBe("");
+    expect(calls).toBe(4);
+    state.settings = { ...settings, judgeModel: { ...settings.judgeModel } };
+    expect((yield* finish(task))?.note).toContain(entry.want);
+    expect(calls).toBe(4);
+    state.settings = { ...settings, judgeModel: { ...settings.judgeModel, model: "changed" } };
+    expect((yield* finish(task))?.note).toBe("");
+    expect(calls).toBe(6);
+    state.settings = settings;
+    state.entries = [{ ...entry, version: 2, want: "准确" }];
+    expect((yield* finish(task))?.note).toBe("");
+    expect(calls).toBe(8);
+    state.entries = [entry];
+    yield* backfillQuestions(state.db, () =>
+      Effect.succeed(JSON.stringify({ questions: [{ id: entry.id, question: "在做按钮吗？" }] })),
+    );
+    expect((yield* finish(task))?.note).toBe("");
+    expect(calls).toBe(12);
+    Deferred.doneUnsafe(state.stop, Effect.void);
+    expect(yield* finish(task)).toBeNull();
+    expect(calls).toBe(12);
+  }).pipe(Effect.provide(services)),
+);
 
 it.effect("reuses entry words until the entries are refreshed or recall is disabled", () =>
   Effect.gen(function* () {
@@ -189,20 +274,24 @@ it.effect("matches distinct whole words from the preference in the turn recall w
         thread,
         run,
         "。".repeat(offset) + entry.recallWhen,
-        [],
       );
     expect((yield* turnWithWordsAt(2000 - entry.recallWhen.length))?.note).toContain(entry.want);
-    expect((yield* turnWithWordsAt(2001 - entry.recallWhen.length))?.note).toBe("");
+    expect((yield* turnWithWordsAt(5600))?.note).toContain(entry.want);
   }).pipe(Effect.provide(services)),
 );
 
 it.effect.each(["Figma Review", "界面排版"])(
-  "finds %s beyond the turn recall window only through the search tool",
+  "finds %s beyond 2000 characters during recall and tool search",
   (suffix) =>
     Effect.gen(function* () {
       const { entry, state, thread, run } = yield* recallFixture;
       const root = (yield* Config.ServerConfig).stateDir;
-      const design = { ...entry, title: "Figma 界面", recallWhen: "Review 排版" };
+      const design = {
+        ...entry,
+        title: "Figma 界面",
+        recallWhen: "Review 排版",
+        exception: "原样引用",
+      };
       const local = {
         ...state,
         entries: [{ ...design, id: "legacy", scene: null }, design],
@@ -211,7 +300,7 @@ it.effect.each(["Figma Review", "界面排版"])(
       Recall.activate(root, local);
       yield* Effect.addFinalizer(() => Effect.sync(() => Recall.deactivate(root)));
       const query = "前言。".repeat(700) + " " + suffix;
-      expect((yield* Recall.forTurn(local, thread, run, query, []))?.note).toBe("");
+      expect((yield* Recall.forTurn(local, thread, run, query))?.note).toContain(design.exception);
       const toolkit = yield* TasteToolkit.pipe(
         Effect.provide(Access.HandlersLayer.layer(TasteHandlers.layer)),
       );
@@ -234,7 +323,7 @@ it.effect.each(["Figma Review", "界面排版"])(
         );
       for (const input of [{ query }, {}, { scene: "uiCopy" as const }]) {
         expect((yield* search(input)).at(-1)?.result).toMatchObject({
-          entries: [{ id: design.id }],
+          entries: [{ id: design.id, exception: design.exception }],
         });
       }
       expect((yield* search({ scene: "code" })).at(-1)?.result).toEqual({ entries: [] });
@@ -280,7 +369,6 @@ it.effect("keeps the code-conflict memory out of the Feishu whiteboard redraw ta
       thread,
       run,
       task,
-      [],
     );
     expect(selection?.note).toBe("");
     yield* selection!.accepted;
@@ -291,39 +379,37 @@ it.effect("keeps the code-conflict memory out of the Feishu whiteboard redraw ta
 it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after %i ms", (wait) =>
   Effect.gen(function* () {
     const { entry, state, thread, run } = yield* recallFixture;
+    yield* backfillQuestions(state.db, () =>
+      Effect.succeed(JSON.stringify({ questions: [{ id: entry.id, question: "设计按钮？" }] })),
+    );
     const began = yield* Deferred.make<void>();
-    const response = Promise.withResolvers<Response>();
-    let aborted = false;
-    const mock: typeof fetch = (_url, init) => {
-      init?.signal?.addEventListener(
-        "abort",
-        () => {
-          aborted = true;
-          response.reject(new Error("aborted"));
-        },
-        { once: true },
-      );
-      Deferred.doneUnsafe(began, Effect.void);
-      return response.promise;
+    const replies: PromiseWithResolvers<void>[] = [];
+    const signals: AbortSignal[] = [];
+    const mock: typeof fetch = async (url, init) => {
+      const body = (await new Request(url, init).json()) as { questions: Record<string, unknown> };
+      const signal = init!.signal!;
+      signals.push(signal);
+      const response = Promise.withResolvers<void>();
+      replies.push(response);
+      signal.addEventListener("abort", () => response.reject(new Error("aborted")), { once: true });
+      if (signals.length === 4) Deferred.doneUnsafe(began, Effect.void);
+      await response.promise;
+      return Response.json({
+        answers: Object.fromEntries(
+          Object.keys(body.questions).map((id) => [id, { type: "noul", noul: 1 }]),
+        ),
+      });
     };
-    const pending = yield* Recall.forTurn(state, thread, run, entry.recallWhen, []).pipe(
+    const pending = yield* Recall.forTurn(state, thread, run, entry.recallWhen).pipe(
       Effect.provideService(FetchHttpClient.Fetch, mock),
       Effect.forkChild,
     );
     yield* Deferred.await(began);
     yield* TestClock.adjust(wait);
     const timedOut = wait === 5_000;
-    if (!timedOut)
-      response.resolve(
-        Response.json({
-          answers: {
-            [`entry:${entry.id}`]: { type: "noul", noul: 1 },
-            "scene:uiCopy": { type: "noul", noul: 1 },
-          },
-        }),
-      );
+    if (!timedOut) for (const response of replies) response.resolve();
     const selection = yield* Fiber.join(pending);
-    expect(aborted).toBe(timedOut);
+    expect(signals.filter((s) => s.aborted)).toHaveLength(timedOut ? 4 : 0);
     if (timedOut) expect(selection?.note).toBe("");
     else expect(selection?.note).toContain(entry.want);
     yield* selection!.accepted;
@@ -334,6 +420,18 @@ it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after
         latency_ms: wait,
       },
     ]);
+    const [row] = yield* state.db<{
+      selection_meta: string;
+    }>`SELECT selection_meta FROM vibeboss_taste_runs`;
+    expect(JSON.parse(row!.selection_meta)).toMatchObject({
+      strategy: "judge",
+      status: timedOut ? "timeout" : "selected",
+      validJudgments: timedOut ? 0 : 4,
+      sources: timedOut ? {} : { [entry.id]: ["original", "prepared"] },
+      keywordHits: 1,
+      selectedCount: timedOut ? 0 : 1,
+      noteChars: selection!.note.length,
+    });
     const weeks = (yield* Store.get(state.db, entry.id))?.weeklyHits;
     if (timedOut) expect(weeks).toEqual([]);
     else expect(weeks?.[0]).toMatchObject({ tasks: 1, injections: 1 });
@@ -370,7 +468,7 @@ it.effect.each(["all failed", "below threshold", "one succeeded", "split orders"
             "scene:uiCopy": { type: "noul", noul: 0 },
             "scene:ui": {
               type: "noul",
-              noul: outcome === "split orders" && ids[0]?.startsWith("scene:") ? 0 : 1,
+              noul: 0,
             },
             [`entry:${entry.id}`]: { type: "noul", noul: 1 },
             [`entry:${other.id}`]: {
@@ -379,7 +477,7 @@ it.effect.each(["all failed", "below threshold", "one succeeded", "split orders"
                 outcome === "one succeeded" ||
                 (outcome === "split orders" && ids[0]?.startsWith("scene:"))
                   ? 1
-                  : 0.84,
+                  : 0.39,
             },
           },
         });
@@ -389,20 +487,542 @@ it.effect.each(["all failed", "below threshold", "one succeeded", "split orders"
         thread,
         run,
         entry.recallWhen + " 字号 字重",
-        [],
       ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
       expect(orders).toHaveLength(2);
       expect(orders[0]).toHaveLength(4);
       expect(orders[0]).toContain("scene:ui");
       expect(orders[0]).toEqual([...orders[1]!].reverse());
-      if (outcome === "one succeeded") expect(selection?.note).toContain(other.want);
-      else expect(selection?.note).toBe("");
-      expect(selection?.note).not.toContain(entry.want);
+      const complete = outcome === "below threshold" || outcome === "split orders";
+      expect(selection?.note.includes(entry.want)).toBe(complete);
+      expect(selection?.note.includes(other.want)).toBe(outcome === "split orders");
       yield* selection!.accepted;
-      expect((yield* Store.get(state.db, entry.id))?.weeklyHits).toEqual([]);
+      expect((yield* Store.get(state.db, entry.id))?.weeklyHits[0]?.tasks ?? 0).toBe(
+        complete ? 1 : 0,
+      );
       const tasks = (yield* Store.get(state.db, other.id))?.weeklyHits[0]?.tasks ?? 0;
-      expect(tasks).toBe(outcome === "all failed" ? 0 : 1);
+      expect(tasks).toBe(outcome === "split orders" ? 1 : 0);
     }).pipe(Effect.provide(services)),
+);
+
+it.effect.each(["both", "original", "prepared"] as const)(
+  "applies only complete pairs with full context, regardless of category scores (%s)",
+  (complete) =>
+    Effect.gen(function* () {
+      const { entry, state, thread, run } = yield* recallFixture;
+      const second = yield* Store.create(state.db, {
+        ...fields,
+        title: "标题",
+        want: "第二项",
+        exception: "排除原样抄录",
+      });
+      yield* backfillQuestions(state.db, () =>
+        Effect.succeed(
+          JSON.stringify({
+            questions: [
+              { id: entry.id, question: "本轮是否在设计按钮？" },
+              { id: second.id, question: "本轮是否在编辑标题，且排除原样抄录？" },
+            ],
+          }),
+        ),
+      );
+      const text = "<project_memory>" + "全文".repeat(1400) + "</project_memory> 请修改";
+      const context = {
+        previousUser: "设计标题",
+        previousAssistant: "这是前一版",
+        delegatedTasks: [],
+        currentEvent: "user",
+      };
+      const packets: { state: string; questions: Record<string, { instructions: string }> }[] = [];
+      const mock: typeof fetch = async (url, init) => {
+        const body = (await new Request(url, init).json()) as (typeof packets)[number];
+        packets.push(body);
+        const ids = Object.keys(body.questions);
+        const original = ids.includes("scene:uiCopy");
+        const forward = original ? ids[0] === "scene:uiCopy" : ids[0] === "entry:" + entry.id;
+        if (!forward && complete === (original ? "prepared" : "original"))
+          return new Response(null, { status: 503 });
+        return Response.json({
+          answers: Object.fromEntries(
+            ids.map((id) => {
+              const score =
+                original && id === "entry:" + entry.id
+                  ? forward
+                    ? 0.7
+                    : 0.1
+                  : !original && id === "entry:" + second.id
+                    ? 0.6
+                    : 0;
+              return [id, { type: "noul", noul: score }];
+            }),
+          ),
+        });
+      };
+      const sel = yield* Recall.forTurn(
+        { ...state, entries: [entry, second] },
+        thread,
+        run,
+        text,
+        Effect.succeed(context),
+      ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
+      expect(packets).toHaveLength(4);
+      for (const packet of packets)
+        expect(JSON.parse(packet.state)).toEqual({ ...context, currentMessage: text });
+      const v4 = packets.filter((p) => !("scene:uiCopy" in p.questions));
+      expect(Object.keys(v4[0]!.questions)).toEqual(Object.keys(v4[1]!.questions).reverse());
+      expect(v4[0]!.questions["entry:" + second.id]?.instructions).toContain("排除原样抄录");
+      expect(sel?.note.includes(entry.want)).toBe(complete !== "prepared");
+      expect(sel?.note.includes("例外：排除原样抄录")).toBe(complete !== "original");
+      yield* sel!.accepted;
+      const [row] = yield* state.db<{
+        selection_meta: string;
+      }>`SELECT selection_meta FROM vibeboss_taste_runs`;
+      expect(row!.selection_meta).not.toContain("这是前一版");
+      expect(JSON.parse(row!.selection_meta).validJudgments).toBe(complete === "both" ? 4 : 2);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect("uses prepared questions outside the first eighty and excludes stale questions", () =>
+  Effect.gen(function* () {
+    const { entry, state, thread, run } = yield* recallFixture;
+    yield* backfillQuestions(state.db, () =>
+      Effect.succeed(JSON.stringify({ questions: [{ id: entry.id, question: "编辑标题？" }] })),
+    );
+    const others = Array.from({ length: 80 }, (_, i) => ({
+      ...entry,
+      id: "earlier-" + i,
+      want: "其他",
+    }));
+    const query = fields.recallWhen;
+    const candidate = { ...entry, title: "标题", recallWhen: "标题" };
+    const batches: string[][] = [];
+    const mock: typeof fetch = async (url, init) => {
+      const body = (await new Request(url, init).json()) as { questions: Record<string, unknown> };
+      const keys = Object.keys(body.questions);
+      batches.push(keys);
+      return Response.json({
+        answers: Object.fromEntries(
+          keys.map((id) => [id, { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 }]),
+        ),
+      });
+    };
+    const select = (version: number) =>
+      Recall.forTurn(
+        { ...state, entries: [...others, { ...candidate, version }] },
+        thread,
+        run,
+        query,
+      ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
+    expect((yield* select(entry.version))?.note).toContain(entry.want);
+    expect(batches.map((keys) => keys.length).sort()).toEqual([1, 1, 81, 81]);
+    expect((yield* select(entry.version + 1))?.note).toBe("");
+    expect(batches).toHaveLength(6);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("does not send credentials from task history to the external judge", () =>
+  Effect.gen(function* () {
+    const { state, thread, run } = yield* recallFixture;
+    const send = vi.fn<typeof fetch>();
+    const result = yield* Recall.forTurn(
+      state,
+      thread,
+      run,
+      fields.recallWhen,
+      Effect.succeed({
+        currentEvent: "user",
+        previousAssistant: null,
+        previousUser: '{"api_key":"testing12345"}',
+        delegatedTasks: [],
+      }),
+    ).pipe(Effect.provideService(FetchHttpClient.Fetch, send));
+    expect(send).not.toHaveBeenCalled();
+    expect(result?.note).toBe("");
+    yield* result!.accepted;
+    const [row] = yield* state.db<{
+      selection_meta: string;
+    }>`SELECT selection_meta FROM vibeboss_taste_runs`;
+    expect(row!.selection_meta).toContain("sensitive");
+    expect(row!.selection_meta).not.toContain("testing12345");
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("deduplicates confirmed sends only in their receiving context and version", () =>
+  Effect.gen(function* () {
+    const { state, entry, thread } = yield* recallFixture;
+    const destination = {
+      providerThreadId: "provider",
+      nativeThreadId: "native",
+      compactionId: null,
+      resetRunId: null,
+    };
+    const pick = (
+      run: string,
+      change: Partial<NonNullable<TurnContext["target"]>> = {},
+      priorAttempts: Record<string, string> = { one: "a-one" },
+      version = 1,
+    ) =>
+      Recall.forTurn(
+        { ...state, settings: DEFAULT_SERVER_SETTINGS, entries: [{ ...entry, version }] },
+        thread,
+        RunId.make(run),
+        fields.recallWhen,
+        Effect.succeed({
+          previousUser: null,
+          previousAssistant: null,
+          delegatedTasks: [],
+          currentEvent: "user",
+          target: { ...destination, attemptId: "a-" + run, ...change },
+          priorAttempts,
+        }),
+      );
+    const first = yield* pick("one");
+    expect((yield* pick("two"))?.note).toContain(entry.want);
+    yield* first!.accepted;
+    const same = yield* pick("two");
+    expect(same?.note).toBe("");
+    yield* same!.accepted;
+    const [row] = yield* state.db<{
+      selected: string;
+      matched: string;
+      selection_meta: string;
+    }>`SELECT selected,matched,selection_meta FROM vibeboss_taste_runs WHERE run_id='two'`;
+    expect(row).toMatchObject({ selected: "[]", matched: JSON.stringify([entry.id]) });
+    expect(JSON.parse(row!.selection_meta).present).toEqual([entry.id]);
+    expect((yield* Store.get(state.db, entry.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 2,
+      injections: 1,
+    });
+    for (const change of [
+      { compactionId: "new" },
+      { resetRunId: "reset" },
+      { nativeThreadId: "recovered" },
+      { nativeThreadId: null },
+      { providerThreadId: "new" },
+    ]) {
+      expect((yield* pick("three", change))?.note).toContain(entry.want);
+    }
+    expect((yield* pick("three", {}, { one: "another-attempt" }))?.note).toContain(entry.want);
+    expect((yield* pick("three", {}, undefined, 2))?.note).toContain(entry.want);
+    yield* first!.dropped;
+    expect((yield* pick("three", {}, { one: "a-one", two: "a-two" }))?.note).toContain(entry.want);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("limits keyword seeds to five and skips a whole oversized entry before the next", () =>
+  Effect.gen(function* () {
+    const { state, entry, thread, run } = yield* recallFixture;
+    const entries = Array.from({ length: 7 }, (_, i) => ({
+      ...entry,
+      id: "index-" + i,
+      want: "item-" + i,
+    }));
+    entries[0]!.want = "甲".repeat(2000);
+    const selected = yield* Recall.forTurn(
+      { ...state, settings: DEFAULT_SERVER_SETTINGS, entries },
+      thread,
+      run,
+      fields.recallWhen,
+    );
+    expect(selected?.note).not.toContain("甲");
+    expect(selected?.note).toContain("item-1");
+    expect(selected?.note).not.toContain("item-5");
+    expect(selected!.note.length).toBeLessThanOrEqual(2000);
+    yield* selected!.accepted;
+    const [row] = yield* state.db<{
+      matched: string;
+      selected: string;
+      selection_meta: string;
+    }>`SELECT matched,selected,selection_meta FROM vibeboss_taste_runs`;
+    expect(JSON.parse(row!.matched)).toHaveLength(5);
+    expect(JSON.parse(row!.selected)).toHaveLength(4);
+    expect(JSON.parse(row!.selection_meta).overBudget).toEqual(["index-0"]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "keeps both direct instructions but only the best scoring optional reminder per subject",
+  () =>
+    Effect.gen(function* () {
+      const { entry } = yield* recallFixture;
+      const a = { ...entry, id: "a", want: "显示来源", avoid: "隐藏来源" };
+      const b = { ...entry, id: "b", want: a.avoid, avoid: a.want };
+      const both = [{ entry: a }, { entry: b }];
+      const { note, selected } = packPicks(both, new Set());
+      expect(selected).toEqual(["a", "b"]);
+      expect(note).toContain("以下是用户过去的偏好；本轮用户明确要求与之不同时，以本轮要求为准。");
+      expect(packPicks(both, new Set(), note.length - 1).selected).toEqual(["a"]);
+      expect(supplements(both, [], (e) => (e.id === "b" ? 0.3 : 0.2))).toEqual([{ entry: b }]);
+      expect(supplements([{ entry: b }], [a], () => 1)).toEqual([]);
+    }).pipe(Effect.provide(services)),
+);
+
+const linkedFixture = Effect.gen(function* () {
+  const { state, entry, thread } = yield* recallFixture;
+  const make = (name: string, exception?: string) =>
+    Store.create(state.db, {
+      scene: "doc",
+      title: name,
+      recallWhen: name,
+      want: "显示" + name,
+      avoid: "隐藏" + name,
+      ...(exception ? { exception } : {}),
+    });
+  const peer = yield* make("来源");
+  const third = yield* make("日期");
+  const conditional = yield* make("单位", "原样引用");
+  const link = (a: string, b: string, connected = true) =>
+    Links.setRelation(state.db, {
+      id: a,
+      relatedId: b,
+      expectedVersion: 1,
+      expectedRelatedVersion: 1,
+      connected,
+    });
+  yield* link(peer.id, third.id);
+  yield* link(conditional.id, entry.id);
+  const local = { ...state, entries: [entry, peer, third, conditional] };
+  return { local, entry, thread, peer, third, conditional, link };
+});
+
+it.effect(
+  "uses a present keyword hit as a seed, sends one peer once and never follows an indirect edge",
+  () =>
+    Effect.gen(function* () {
+      const { local, entry, thread, peer, third, conditional, link } = yield* linkedFixture;
+      const run = (
+        name: string,
+        priorAttempts: Record<string, string> = {},
+        text = entry.recallWhen,
+      ) =>
+        Recall.forTurn(
+          { ...local, settings: DEFAULT_SERVER_SETTINGS },
+          thread,
+          RunId.make(name),
+          text,
+          Effect.succeed({
+            previousUser: null,
+            previousAssistant: null,
+            delegatedTasks: [],
+            currentEvent: "user",
+            priorAttempts,
+            target: {
+              providerThreadId: "pt",
+              nativeThreadId: "native",
+              attemptId: name,
+              resetRunId: null,
+              compactionId: null,
+            },
+          }),
+        );
+      const opposite = yield* Store.create(local.db, {
+        ...fields,
+        title: "局部特例",
+        recallWhen: "指定范围",
+        want: entry.avoid,
+        avoid: entry.want,
+      });
+      local.entries.push(opposite);
+      yield* link(entry.id, opposite.id);
+      const first = yield* run("first");
+      expect(first?.note).toContain(entry.want);
+      expect(first?.note).not.toContain(opposite.title);
+      expect(first?.note).not.toContain(conditional.want);
+      yield* first!.accepted;
+      yield* link(peer.id, entry.id);
+      const second = yield* run("second", { first: "first" });
+      expect(second?.note).not.toContain(entry.want);
+      expect(second?.note).toContain(peer.want);
+      expect(second?.note).not.toContain(third.want);
+      yield* second!.accepted;
+      const [row] = yield* local.db<{
+        selection_meta: string;
+        selected: string;
+      }>`SELECT selection_meta,selected FROM vibeboss_taste_runs WHERE run_id='second'`;
+      expect(JSON.parse(row!.selected)).toEqual([peer.id]);
+      expect(JSON.parse(row!.selection_meta)).toMatchObject({
+        present: [entry.id],
+        sources: { [peer.id]: ["related:" + entry.id] },
+      });
+      expect((yield* run("third", { first: "first", second: "second" }))?.note).toBe("");
+      const reverse = yield* run("reverse", {}, peer.recallWhen);
+      expect(reverse?.note).toContain(entry.want);
+      expect(reverse?.note).toContain(third.want);
+      expect(
+        (yield* run("opposite", {}, entry.recallWhen + "，这次不要" + peer.want))?.note,
+      ).not.toContain(peer.want);
+      yield* link(entry.id, peer.id, false);
+      expect((yield* run("disconnected"))?.note).not.toContain(peer.want);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "shares four judge calls with related vetoes and rereads blocked, stale and retired peers",
+  () =>
+    Effect.gen(function* () {
+      const { local, entry, thread, peer, third, conditional, link } = yield* linkedFixture;
+      yield* link(entry.id, peer.id);
+      yield* backfillQuestions(local.db, () =>
+        Effect.succeed(
+          JSON.stringify({
+            questions: local.entries.map((e) => ({ id: e.id, question: "本轮涉及此项吗？" })),
+          }),
+        ),
+      );
+      const run = Effect.fn(function* (mode: "pass" | "veto" | "lost" | "both" | "unlink") {
+        let calls = 0;
+        const entered = yield* Deferred.make<void>();
+        const release = Promise.withResolvers<void>();
+        const mock: typeof fetch = async (url, init) => {
+          const { questions } = (await new Request(url, init).json()) as {
+            questions: Record<string, unknown>;
+          };
+          calls++;
+          const original = "scene:doc" in questions;
+          if (!original && mode === "lost") return new Response(null, { status: 503 });
+          if (!original && mode === "unlink") {
+            Deferred.doneUnsafe(entered, Effect.void);
+            await release.promise;
+          }
+          return Response.json({
+            answers: Object.fromEntries(
+              Object.keys(questions).map((id) => [
+                id,
+                {
+                  type: "noul",
+                  noul:
+                    id === "entry:" + entry.id ||
+                    (mode === "both" && id === "entry:" + peer.id) ||
+                    (mode === "veto" && id === "relatedConflict:" + peer.id)
+                      ? 1
+                      : 0,
+                },
+              ]),
+            ),
+          });
+        };
+        const pending = yield* Recall.forTurn(local, thread, RunId.make(mode), "做份新说明").pipe(
+          Effect.provideService(FetchHttpClient.Fetch, mock),
+          Effect.forkChild,
+        );
+        if (mode === "unlink") {
+          yield* Deferred.await(entered);
+          yield* link(entry.id, peer.id, false);
+          release.resolve();
+        }
+        const sel = yield* Fiber.join(pending);
+        expect(calls).toBe(4);
+        expect(sel?.note).toContain(entry.want);
+        expect(sel?.note).not.toContain(conditional.want);
+        return sel!.note;
+      });
+      const once = yield* run("pass");
+      expect(once).toContain(peer.want);
+      expect(once).not.toContain(third.want);
+      expect(yield* run("veto")).not.toContain(peer.want);
+      expect(yield* run("lost")).not.toContain(peer.want);
+      const both = yield* run("both");
+      expect(both.split(peer.want)).toHaveLength(2);
+      expect(both).toContain(third.want);
+      expect(yield* run("unlink")).not.toContain(peer.want);
+      yield* link(entry.id, peer.id);
+      yield* local.db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.version',2) WHERE id=${peer.id}`;
+      expect(yield* run("pass")).not.toContain(peer.want);
+      yield* local.db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.version',1,'$.supersededBy','other') WHERE id=${peer.id}`;
+      expect(yield* run("pass")).not.toContain(peer.want);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "keeps direct and assigned design hits ahead of relations, without expanding overflow or design alone",
+  () =>
+    Effect.gen(function* () {
+      const { entry, peer, third, conditional } = yield* linkedFixture;
+      const picks = [
+        { entry, sources: ["original"] },
+        { entry: peer, sources: ["designMember"] },
+      ];
+      const budget = packPicks(picks, new Set()).note.length;
+      const edges = new Map([
+        [entry.id, [third]],
+        [peer.id, [conditional]],
+      ]);
+      const packed = packWithRelations(picks, edges, new Set(), new Map(), () => true, budget);
+      expect(packed.selected).toEqual([entry.id, peer.id]);
+      expect(packed.overBudget).toEqual([third.id]);
+      const huge = { ...entry, want: "字".repeat(2000) };
+      const short = packWithRelations(
+        [{ entry: huge, sources: ["prepared"] }, picks[1]!],
+        edges,
+        new Set(),
+        new Map(),
+        () => true,
+      );
+      expect(short.selected).toEqual([peer.id]);
+      expect(short.overBudget).toEqual([entry.id]);
+      const overlap = packWithRelations(
+        [
+          { entry, sources: ["original"] },
+          { entry: peer, sources: ["prepared"] },
+        ],
+        new Map([
+          [entry.id, [third]],
+          [peer.id, [third]],
+        ]),
+        new Set(),
+        new Map(),
+        () => true,
+      );
+      expect(overlap.selected).toEqual([entry.id, peer.id, third.id]);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect("does not flag a deduplicated week as a selection failure", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-18T04:00:00Z"));
+    const { state, entry, thread, run } = yield* recallFixture;
+    const local = { ...state, settings: DEFAULT_SERVER_SETTINGS };
+    const context = {
+      previousUser: null,
+      previousAssistant: null,
+      delegatedTasks: [],
+      currentEvent: "user",
+      target: {
+        providerThreadId: "provider",
+        nativeThreadId: "native",
+        compactionId: null,
+        resetRunId: null,
+        attemptId: "first",
+      },
+    };
+    const first = yield* Recall.forTurn(
+      local,
+      thread,
+      run,
+      fields.recallWhen,
+      Effect.succeed(context),
+    );
+    yield* first!.accepted;
+    yield* TestClock.setTime(Date.parse("2026-11-25T04:00:00Z"));
+    const next = yield* Recall.forTurn(
+      local,
+      thread,
+      RunId.make("next"),
+      fields.recallWhen,
+      Effect.succeed({
+        ...context,
+        target: { ...context.target, attemptId: "next" },
+        priorAttempts: { [run]: "first" },
+      }),
+    );
+    expect(next?.note).toBe("");
+    yield* next!.accepted;
+    yield* TestClock.setTime(Date.parse("2026-12-01T04:00:00Z"));
+    yield* settle(state.db);
+    const current = yield* Store.get(state.db, entry.id);
+    expect(current?.weeklyHits[1]).toMatchObject({ tasks: 1, injections: 0 });
+    expect(current?.selectionProblem).toBe(false);
+    expect(current?.status).toBe("ok");
+  }).pipe(Effect.provide(services)),
 );
 
 it.effect("rates only complete Shanghai weeks with comparable tasks", () =>
@@ -419,8 +1039,20 @@ it.effect("rates only complete Shanghai weeks with comparable tasks", () =>
         { week: "2026-11-23", tasks: 4, injections: 4, corrections: 2 },
       ],
     };
-    expect(assess(a, "2026-11-30")).toBe("rewrite");
-    expect(assess({ ...a, revisions: 2 }, "2026-11-30")).toBe("delete");
+    const observed = { id: e.id, version: e.version, tasks: 4, in_context: 4 };
+    const noCorrections = {
+      ...a,
+      weeklyHits: [{ week: "2026-11-23", tasks: 4, corrections: 0, injections: 0 }],
+    };
+    expect(assess(noCorrections, "2026-11-30", a.createdAt, observed)).toBe("ok");
+    expect(assess(noCorrections, "2026-11-30", a.createdAt, { ...observed, in_context: 0 })).toBe(
+      "selection",
+    );
+    expect(assess(noCorrections, "2026-11-30", a.createdAt, { ...observed, tasks: 3 })).toBe(
+      "watch",
+    );
+    expect(assess(a, "2026-11-30", a.createdAt, observed)).toBe("watch");
+    expect(assess({ ...a, revisions: 2 }, "2026-11-30")).toBe("watch");
     expect(assess({ ...a, editedByUser: true }, "2026-11-30")).toBe("watch");
     expect(assess(a, "2026-12-07")).toBe("watch");
     expect(assess(a, "2026-11-30", "2026-11-24")).toBe("watch");
@@ -601,7 +1233,11 @@ it.effect(
       const match = ask({ kind: "match", id: entry!.id, quote: row.text });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
-      expect((yield* Store.get(db, entry!.id))?.weeklyHits[0]?.corrections).toBe(1);
+      expect(yield* Store.get(db, entry!.id)).toMatchObject({
+        version: 1,
+        weeklyHits: [],
+        sources: entry!.sources,
+      });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, ask({ kind: "skip" }), {
         ...row,
         message_id: "skip",
@@ -630,6 +1266,19 @@ it.effect(
         ...row,
         message_id: "new-with-legacy",
       });
+      // Even if the model labels the same rule "new", do not duplicate the active entry.
+      expect(yield* Store.entries(db)).toHaveLength(2);
+      yield* extract(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        ask({
+          kind: "new",
+          fields: { ...fields, title: "不同的规则", want: "突出按钮" },
+          quote: row.text,
+          scriptable: null,
+        }),
+        { ...row, message_id: "different-with-legacy" },
+      );
       expect(yield* Store.entries(db)).toHaveLength(3);
       for (const item of yield* Store.entries(db)) {
         if (item.id !== entry!.id)
@@ -640,7 +1289,7 @@ it.effect(
           Effect.orDie,
           Effect.andThen(make()),
         );
-      yield* extract(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" });
+      yield* extractOrDefer(db, DEFAULT_SERVER_SETTINGS, race, { ...row, message_id: "m4" });
       expect(yield* Store.entries(db)).toEqual([]);
     }).pipe(Effect.provide(extractionServices)),
 );
@@ -686,7 +1335,6 @@ it.effect("selects from 80 entries through the mock HTTP protocol and the local 
           thread,
           RunId.make("r-" + hosted + "-" + i),
           "设计按钮",
-          [],
         ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
         // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- opt-in acceptance benchmark.
         if (benchmark) times.push(performance.now() - start);
@@ -700,7 +1348,7 @@ it.effect("selects from 80 entries through the mock HTTP protocol and the local 
       });
       expect(median).toBeLessThan(hosted ? 1000 : 50);
     }
-    expect(requests).toBe(7);
+    expect(requests).toBe(14);
   }).pipe(Effect.provide(services)),
 );
 
@@ -807,7 +1455,7 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
     const thread = ThreadId.make("thread"),
       run = RunId.make("run"),
       query = { threadId: thread, runIds: [run] };
-    const first = yield* Recall.forTurn(state, thread, run, fields.recallWhen, []);
+    const first = yield* Recall.forTurn(state, thread, run, fields.recallWhen);
     expect(first?.note).toContain(refused.want);
     expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toHaveLength(0);
     // An older server recorded its selection before the provider accepted it.
@@ -817,11 +1465,31 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       thread,
       run,
       fields.recallWhen,
-      [],
     );
     expect(accepted?.note).toContain(sent.want);
+    const read = db<{
+      selection_meta: string;
+      delivery_id: string;
+    }>`SELECT selection_meta,delivery_id FROM vibeboss_taste_runs`;
     yield* accepted!.accepted;
+    const original = yield* read;
+    expect(JSON.parse(original[0]!.selection_meta)).toEqual({
+      schemaVersion: 2,
+      sources: { [sent.id]: ["keyword"] },
+      outcomes: {},
+      present: [],
+      overBudget: [],
+      deliveryId: original[0]!.delivery_id,
+      strategy: "keyword",
+      status: "selected",
+      keywordHits: 1,
+      selectedCount: 1,
+      noteChars: accepted!.note.length,
+      validJudgments: 0,
+      entryVersions: { [sent.id]: sent.version },
+    });
     yield* accepted!.accepted;
+    expect(yield* read).toEqual(original);
     expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([sent.id]);
     expect((yield* Store.get(db, refused.id))?.weeklyHits).toHaveLength(0);
     expect((yield* Store.get(db, sent.id))?.weeklyHits[0]).toMatchObject({
@@ -829,6 +1497,12 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       injections: 1,
     });
     yield* first!.accepted;
+    const [replacement] = yield* read;
+    expect(replacement!.delivery_id).not.toBe(original[0]!.delivery_id);
+    expect(JSON.parse(replacement!.selection_meta)).toMatchObject({
+      deliveryId: replacement!.delivery_id,
+      entryVersions: { [refused.id]: refused.version },
+    });
     expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([
       refused.id,
     ]);
@@ -837,6 +1511,15 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       injections: 0,
     });
     yield* first!.dropped;
+    expect(yield* read).toEqual(original);
+    expect((yield* Store.get(db, sent.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 1,
+      injections: 1,
+    });
+    expect((yield* Store.get(db, refused.id))?.weeklyHits[0]).toMatchObject({
+      tasks: 0,
+      injections: 0,
+    });
     expect((yield* Store.history(db, query)).runs[0]?.entries.map((e) => e.id)).toEqual([sent.id]);
     yield* accepted!.dropped;
     expect((yield* Store.history(db, query)).runs).toHaveLength(0);
@@ -845,4 +1528,709 @@ it.effect("records what the provider accepts on retry and undoes a dropped promp
       injections: 0,
     });
   }).pipe(Effect.provide(services)),
+);
+
+function captureRequests() {
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+      return span;
+    },
+  });
+  return {
+    tracer,
+    spans,
+    requests: () =>
+      spans
+        .filter((s) => s.name === "VibeBossJudge.ask")
+        .map((s) => Object.fromEntries(s.attributes)),
+  };
+}
+
+it.effect("separates transport failures without exposing prompts, endpoints or keys in spans", () =>
+  Effect.gen(function* () {
+    const { tracer, spans, requests } = captureRequests();
+    const text = "/home/user/private-prompt";
+    for (const [status, error, reason] of [
+      [429, "busy", "remote_429"],
+      [529, "busy", "remote_529"],
+      [401, "auth", "auth"],
+      [200, "invalid", "format"],
+      [0, "unavailable", "network"],
+    ] as const) {
+      const result = yield* Judge.judge(
+        settings,
+        text,
+        { privateQuestion: "private-body" },
+        false,
+        5000,
+        "reverse",
+      ).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, async () => {
+          if (!status) throw new Error(text);
+          return new Response(text, { status });
+        }),
+        Effect.withTracer(tracer),
+      );
+      expect(result).toEqual({ error });
+      expect(requests().at(-1)).toEqual({
+        order: "reverse",
+        purpose: "recall",
+        protocol: "systemone",
+        questionCount: 1,
+        inputChars: text.length,
+        remainingMs: 5000,
+        elapsedMs: 0,
+        sent: true,
+        status: reason,
+      });
+    }
+    expect(spans.map((s) => s.name)).not.toContain("http.client");
+    expect(JSON.stringify(spans.map((s) => [s.name, ...s.attributes]))).not.toMatch(
+      /private|judge\.test|fake|\/home\//,
+    );
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "distinguishes locally throttled screening from cancellation and timeout after dispatch",
+  () =>
+    Effect.gen(function* () {
+      const { tracer, requests } = captureRequests();
+      const isolated = {
+        ...settings,
+        judgeModel: { ...settings.judgeModel, apiKey: "limit-test" },
+      };
+      const began = yield* Deferred.make<void>();
+      let sends = 0;
+      const ask = Judge.judge(isolated, "test", { q: "test" }, true).pipe(
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          (_url, init) =>
+            new Promise<Response>((_, reject) => {
+              init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+                once: true,
+              });
+              if (++sends === 6) Deferred.doneUnsafe(began, Effect.void);
+            }),
+        ),
+        Effect.withTracer(tracer),
+      );
+      const fibers = yield* Effect.forEach([1, 2, 3, 4, 5, 6], () => Effect.forkChild(ask));
+      yield* Deferred.await(began);
+      expect(yield* ask).toEqual({ error: "busy" });
+      expect(requests().at(-1)).toMatchObject({
+        purpose: "screen",
+        status: "local_limit",
+        sent: false,
+      });
+      yield* Fiber.interrupt(fibers[0]!);
+      yield* TestClock.adjust(1500);
+      for (const f of fibers.slice(1)) expect(yield* Fiber.join(f)).toEqual({ error: "timeout" });
+      expect(requests().filter((r) => r.status === "cancelled" && r.sent)).toHaveLength(1);
+      expect(
+        requests().filter((r) => r.status === "timeout" && r.sent && r.elapsedMs === 1500),
+      ).toHaveLength(5);
+      expect(sends).toBe(6);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect.each(["systemone", "openaiCompatible"] as const)(
+  "distinguishes disconnects before and after HTTP 200 from malformed JSON on %s",
+  (protocol) =>
+    Effect.gen(function* () {
+      const id = ProviderInstanceId.make("saved");
+      const generator = yield* decodeGenerator({
+        kind: "openaiCompatible",
+        enabled: true,
+        baseUrl: "https://openai.test/v1",
+        apiKey: "example",
+      });
+      const cfg =
+        protocol === "systemone"
+          ? settings
+          : {
+              ...DEFAULT_SERVER_SETTINGS,
+              textGenerators: { [id]: generator },
+              judgeModel: { protocol, generatorId: id, model: "judge" },
+            };
+      const { tracer, requests } = captureRequests();
+      for (const [failure, status] of [
+        ["connect", "network"],
+        ["invalid-json", "format"],
+        ["reset", "network"],
+      ] as const) {
+        const result = yield* Judge.judge(cfg, "test", { q: "test" }).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, async () => {
+            if (failure === "connect") throw new Error("offline");
+            if (failure === "invalid-json") return new Response("{");
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new TypeError("terminated", { cause: new Error("ECONNRESET") }));
+                },
+              }),
+              { status: 200 },
+            );
+          }),
+          Effect.withTracer(tracer),
+        );
+        const error = protocol === "systemone" && failure !== "connect" ? "invalid" : "unavailable";
+        expect(result).toEqual({ error });
+        expect(requests().at(-1)).toMatchObject({ protocol, sent: true, status });
+      }
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect("conflicting correction is retried once against the new catalog", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    const existing = yield* Store.create(db, fields);
+    const reply = JSON.stringify({
+      kind: "new",
+      fields: { ...fields, title: "Another rule" },
+      quote: row.text,
+      scriptable: null,
+    });
+    yield* extractOrDefer(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      () =>
+        Store.change(db, {
+          id: existing.id,
+          expectedVersion: 1,
+          fields: { ...fields, title: "Hand edit" },
+        }).pipe(Effect.orDie, Effect.as(reply)),
+      row,
+    );
+    expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([]);
+    expect(yield* db`SELECT message_id FROM vibeboss_taste_retries`).toEqual([
+      { message_id: row.message_id },
+    ]);
+    yield* TestClock.adjust("10 minutes");
+    const retry = extractOrDefer(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(reply), row);
+    yield* retry;
+    yield* retry;
+    expect((yield* Store.entries(db)).map((e) => e.title)).toEqual(["Another rule", "Hand edit"]);
+    expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([
+      { message_id: row.message_id },
+    ]);
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect.each(["skip", "match"] as const)(
+  "retries a stale %s after an unrelated candidate changes",
+  (kind) =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const a = yield* Store.create(db, fields);
+      const b = yield* Store.create(db, { ...fields, title: "Another" });
+      let attempts = 0;
+      const run = extractOrDefer(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        () =>
+          Effect.gen(function* () {
+            if (++attempts === 1) {
+              yield* Store.change(db, {
+                id: b.id,
+                expectedVersion: 1,
+                fields: { ...fields, title: "Changed" },
+              }).pipe(Effect.orDie);
+              return JSON.stringify({ kind, id: a.id, quote: row.text });
+            }
+            return JSON.stringify({ kind: "match", id: b.id, quote: row.text });
+          }),
+        row,
+      );
+      yield* run;
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_messages`).toHaveLength(0);
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_retries`).toHaveLength(1);
+      yield* run;
+      yield* run;
+      expect(attempts).toBe(2);
+      expect((yield* Store.get(db, a.id))?.sources).toEqual([]);
+      expect((yield* Store.get(db, b.id))?.sources).toMatchObject([{ quote: row.text }]);
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect.each(["return", "failed_return"])(
+  "sends structured tasks without internal wake metadata on %s",
+  (currentEvent) =>
+    Effect.gen(function* () {
+      const { state, thread, run } = yield* recallFixture;
+      const delegatedTasks = [
+        { prompt: "核查订单界面", status: "completed", result: "已完成核查" },
+      ];
+      const packets: unknown[] = [];
+      const mock: typeof fetch = async (url, init) => {
+        const body = (await new Request(url, init).json()) as { state: string };
+        packets.push(JSON.parse(body.state));
+        return new Response(null, { status: 503 });
+      };
+      yield* Recall.forTurn(
+        state,
+        thread,
+        run,
+        "Delegated task internal-id (internal title) in child thread private-id: 已完成核查",
+        Effect.succeed({
+          currentEvent,
+          delegatedTasks,
+          previousUser: "此前任务",
+          previousAssistant: "此前结果",
+        }),
+      ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
+      expect(packets.length).toBeGreaterThan(0);
+      for (const input of packets) expect(input).toEqual({ currentEvent, delegatedTasks });
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect("long correction keeps the final qualifier past 1200 and 6000 characters", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    const tails: string[] = [];
+    for (const n of [1500, 6500]) {
+      const text = row.text + "文".repeat(n) + "仅限本次，<按钮>里的字不要改。";
+      yield* extract(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        (prompt) =>
+          Effect.sync(() => {
+            const data = JSON.parse(prompt.split("\n").at(-1)!) as { user: string };
+            tails.push(data.user.slice(-16));
+            return JSON.stringify({ kind: "skip" });
+          }),
+        { ...row, text, message_id: String(n) },
+      );
+    }
+    expect(tails).toEqual(Array(2).fill("仅限本次，<按钮>里的字不要改。"));
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect("rechecks a changed match before crediting its new version", () =>
+  Effect.gen(function* () {
+    const { db, row } = yield* extractionFixture;
+    const existing = yield* Store.create(db, fields);
+    const match = JSON.stringify({ kind: "match", id: existing.id, quote: row.text });
+    yield* extractOrDefer(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      () =>
+        Store.change(db, {
+          id: existing.id,
+          expectedVersion: 1,
+          fields: { ...fields, title: "Changed" },
+        }).pipe(Effect.orDie, Effect.as(match)),
+      row,
+    );
+    expect(yield* db`SELECT 1 FROM vibeboss_taste_messages`).toHaveLength(0);
+    expect(yield* db`SELECT 1 FROM vibeboss_taste_retries`).toHaveLength(1);
+    expect((yield* Store.get(db, existing.id))?.sources).toEqual([]);
+    yield* extractOrDefer(
+      db,
+      DEFAULT_SERVER_SETTINGS,
+      (prompt) =>
+        Effect.sync(() => {
+          expect(prompt).toContain("Changed");
+          return match;
+        }),
+      row,
+    );
+    expect(yield* Store.get(db, existing.id)).toMatchObject({
+      version: 2,
+      sources: [{ quote: row.text }],
+      weeklyHits: [],
+    });
+  }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "prioritizes new corrections over backfill, cancels on disable and resumes on enable",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const root = (yield* Config.ServerConfig).stateDir;
+      yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
+      yield* db`INSERT INTO orchestration_v2_projection_threads(thread_id,title,payload_json) VALUES ('team','Team','{}')`;
+      yield* db`INSERT INTO orchestration_v2_projection_runs(run_id,status) VALUES ('run','completed')`;
+      const entry = yield* Store.create(db, fields);
+      const first = yield* Deferred.make<void>(),
+        second = yield* Deferred.make<void>(),
+        stopped = yield* Deferred.make<void>(),
+        resumed = yield* Deferred.make<void>();
+      const calls: string[] = [];
+      const settingsService = yield* SettingsService.ServerSettingsService;
+      yield* start().pipe(
+        Effect.provide(
+          Layer.mock(Generation.TextGeneration)({
+            generateTranscriptionPostProcessing: ({ prompt }) =>
+              Effect.gen(function* () {
+                if (prompt.includes(row.text)) {
+                  calls.push("correction");
+                  return { transcription: JSON.stringify({ kind: "skip" }) };
+                }
+                calls.push("questions");
+                if (calls.length === 1) {
+                  yield* Deferred.succeed(first, undefined);
+                  return yield* Effect.never;
+                }
+                if (calls.length === 3) {
+                  yield* Deferred.succeed(second, undefined);
+                  return yield* Effect.never.pipe(
+                    Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+                  );
+                }
+                yield* Deferred.succeed(resumed, undefined);
+                return {
+                  transcription: JSON.stringify({
+                    questions: [{ id: entry.id, question: "Writing labels?" }],
+                  }),
+                };
+              }),
+          }),
+        ),
+      );
+      yield* Deferred.await(first);
+      const payload = JSON.stringify({ text: row.text, createdBy: "user" });
+      yield* db`INSERT INTO orchestration_v2_projection_messages VALUES ('new','team','run','user','1970-01-01T00:00:00.001Z',${payload})`;
+      yield* Recall.refresh(root);
+      yield* Deferred.await(second);
+      expect(calls).toEqual(["questions", "correction", "questions"]);
+      expect(yield* db`SELECT message_id FROM vibeboss_taste_messages`).toEqual([
+        { message_id: "new" },
+      ]);
+      yield* settingsService.updateSettings({ tasteMemoryEnabled: false });
+      yield* Deferred.await(stopped);
+      expect(Recall.active(root)).toBeUndefined();
+      expect(
+        yield* db`SELECT 1 FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment') IS NOT NULL`,
+      ).toHaveLength(0);
+      yield* settingsService.updateSettings({ tasteMemoryEnabled: true });
+      yield* Deferred.await(resumed);
+      expect(calls).toEqual(["questions", "correction", "questions", "questions"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          extractionServices,
+          SettingsService.layerTest({ tasteMemoryEnabled: true }),
+          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "downgrades unsafe replacements without retiring the old rule and drops one-off matches",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const original = {
+        scene: "ui" as const,
+        title: "禁止嵌套卡片",
+        avoid: "嵌套卡片",
+        want: "单层展示",
+        recallWhen: "设计卡片",
+      };
+      const changed = {
+        ...original,
+        title: "允许嵌套卡片",
+        want: original.avoid,
+        avoid: original.want,
+      };
+      const old = yield* Store.create(db, original, {
+        threadId: row.thread_id,
+        threadTitle: row.title,
+        at: row.created_at,
+        quote: original.title,
+      });
+      const send = Effect.fn(function* (text: string, proposal: object) {
+        yield* extract(
+          db,
+          DEFAULT_SERVER_SETTINGS,
+          () => Effect.succeed(JSON.stringify({ id: old.id, quote: text, ...proposal })),
+          { ...row, message_id: text + JSON.stringify(proposal), text },
+        );
+        expect((yield* Store.get(db, old.id))?.supersededBy).toBeUndefined();
+      });
+      const flip = {
+        kind: "supersede",
+        fields: changed,
+        scriptable: null,
+        subject: original.avoid,
+      };
+      for (const kind of ["duplicate", "match"]) yield* send("这张图先用子卡片", { kind });
+      yield* send("以后允许嵌套卡片。只限本轮，后续照旧", flip);
+      yield* send("文档写着「默认允许嵌套卡片」，帮我翻译成英文。", flip);
+      expect(yield* Store.get(db, old.id)).toEqual(old);
+      expect(yield* db`SELECT id FROM vibeboss_memory_proposals`).toHaveLength(0);
+      yield* send("以后继续禁止嵌套卡片，保持单层展示", flip);
+      yield* send("以后绝对不要取消禁止嵌套卡片这条规则", flip);
+      expect((yield* Store.get(db, old.id))?.sources).toHaveLength(3);
+      yield* send("以后移动端允许嵌套卡片，其他平台照旧", flip);
+      expect(yield* Store.get(db, old.id)).toMatchObject({ exception: "移动端", version: 2 });
+      yield* send("以后允许嵌套列表，嵌套卡片不变", {
+        ...flip,
+        subject: "嵌套",
+        fields: { ...changed, title: "允许嵌套列表", want: "嵌套列表", avoid: "单层列表" },
+      });
+      expect((yield* Store.list(db, true, true)).entries.map((e) => e.title).sort()).toEqual(
+        [original.title, "允许嵌套列表"].sort(),
+      );
+      const outcomes = yield* db<{
+        kind: string;
+      }>`SELECT json_extract(body,'$.card.items[0].tasteResult.kind') kind FROM vibeboss_memory_proposals ORDER BY rowid`;
+      expect(outcomes.map((r) => r.kind)).toEqual(["duplicate", "duplicate", "merge", "new"]);
+      const retired = new Map([[old.id, [old.title, changed.title, changed.title]]]);
+      const note = packPicks([{ entry: old }], new Set(), 2000, retired).note;
+      expect(note).not.toContain("「" + old.title + "」");
+      expect(note.split(changed.title)).toHaveLength(2);
+      expect(note).toContain("同名要求以本条为准");
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "checks scope, exact evidence, version and hand edits before replacing a live preference",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const target = {
+        ...fields,
+        title: "禁止嵌套卡片",
+        avoid: "嵌套卡片",
+        want: "单层展示",
+        recallWhen: "设计卡片",
+        scene: "ui" as const,
+      };
+      const old = yield* Store.create(db, target);
+      const quote = "以后取消禁止嵌套卡片这条规则";
+      const flip = {
+        kind: "supersede",
+        id: old.id,
+        subject: "嵌套卡片",
+        quote,
+        fields: { ...target, title: "使用子卡片", avoid: "单层展示", want: "嵌套卡片" },
+        scriptable: null,
+      };
+      const cases = [
+        { text: "这张图先用子卡片", answer: { ...flip, quote: "这张图先用子卡片" } },
+        { text: quote + "。" + "甲".repeat(6100) + "仅限本次", answer: flip },
+        { text: "引用「" + quote + "」", answer: flip },
+        { text: quote + "？", answer: flip },
+        { text: quote + "，只有手机上这样", answer: flip },
+        { text: quote, answer: { ...flip, subject: "对话框" } },
+        { text: quote, answer: { ...flip, id: "invented" } },
+        { text: quote, answer: { ...flip, fields: { ...flip.fields, recallWhen: "手机界面" } } },
+        { text: "以后允许嵌套卡片", answer: { ...flip, quote: "以后允许嵌套卡片" } },
+        { text: quote, answer: { ...flip, quote: "以后要改用嵌套卡片" } },
+      ];
+      for (const [i, { text, answer }] of cases.entries())
+        yield* extract(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(JSON.stringify(answer)), {
+          ...row,
+          text,
+          message_id: String(i),
+        });
+      expect(yield* Store.entries(db)).toEqual([old]);
+      const correction = {
+        ...row,
+        text: quote,
+        project_id: ProjectId.make("p"),
+        node_id: NodeId.make("n"),
+        run_id: RunId.make("r"),
+      };
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      yield* extract(
+        db,
+        settings,
+        (prompt) =>
+          Effect.sync(() => {
+            expect(prompt).toContain(old.recallWhen);
+            return JSON.stringify({
+              ...flip,
+              related: [
+                { id: old.id, reason: "same" },
+                { id: "fake", reason: "not real" },
+              ],
+            });
+          }),
+        correction,
+      ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      expect(fetch).not.toHaveBeenCalled();
+      const [active] = (yield* Store.list(db, true, true)).entries;
+      expect(active).toMatchObject({ title: flip.fields.title, version: 1, editedByUser: false });
+      expect(yield* Store.get(db, old.id)).toMatchObject({ supersededBy: active!.id, version: 2 });
+      expect(yield* Links.detail(db, active!.id, true)).toMatchObject({ relations: [] });
+      expect(Recall.rank(yield* Store.entries(db), "设计卡片").map((r) => r.entry.id)).toEqual([
+        active!.id,
+      ]);
+      const [card] = yield* db<{ body: string }>`SELECT body FROM vibeboss_memory_outbox`;
+      expect(JSON.parse(card!.body)).toMatchObject({
+        card: {
+          origin: "auto",
+          items: [
+            {
+              state: "saved",
+              revision: 0,
+              changeKind: "replace",
+              allowedActions: ["undo"],
+              tasteResult: { kind: "supersede", entryId: active!.id, title: flip.fields.title },
+            },
+          ],
+        },
+      });
+      const message = "以后取消使用子卡片";
+      yield* extract(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        () =>
+          Effect.succeed(
+            JSON.stringify({
+              ...flip,
+              quote: message,
+              subject: "子卡片",
+              id: active!.id,
+              fields: target,
+            }),
+          ),
+        { ...row, created_at: "2026-11-29T00:00:00Z", text: message, message_id: "late" },
+      );
+      expect((yield* Store.list(db, true, true)).entries).toEqual([active]);
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "keeps duplicates out of correction counts, appends exceptions verbatim, protects edited text and records all results",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const send = (message_id: string, text: string, answer: object) =>
+        extract(
+          db,
+          DEFAULT_SERVER_SETTINGS,
+          () => Effect.succeed(JSON.stringify({ ...answer, quote: text })),
+          {
+            ...row,
+            message_id,
+            text,
+            project_id: ProjectId.make("p"),
+            run_id: RunId.make("r"),
+            node_id: NodeId.make("n"),
+          },
+        );
+      yield* send("new", row.text, {
+        kind: "new",
+        fields: { ...fields, exception: "原样照抄" },
+        scriptable: null,
+        related: [],
+        question: "在做按钮吗？",
+      });
+      const [entry] = yield* Store.entries(db);
+      const id = entry!.id;
+      for (let i = 0; i < 6; i++)
+        yield* send("duplicate" + i, "不要重复" + i, { kind: "duplicate", id });
+      yield* send("repeat", "不要重复5", { kind: "duplicate", id });
+      expect(yield* Store.get(db, id)).toMatchObject({ version: 1, weeklyHits: [] });
+      expect((yield* Store.get(db, id))?.sources.map((s) => s.quote)).toEqual(
+        [1, 2, 3, 4, 5].map((i) => "不要重复" + i),
+      );
+      expect(
+        yield* db`SELECT json_extract(body,'$.judgment.question') q FROM vibeboss_taste_entries`,
+      ).toEqual([{ q: "在做按钮吗？" }]);
+      yield* send("merge", "无障碍标签除外", {
+        kind: "merge",
+        id,
+        exception: "无障碍标签",
+        question: "是否设计按钮且排除照抄和无障碍标签？",
+        related: [],
+      });
+      expect(yield* Store.get(db, id)).toMatchObject({
+        ...fields,
+        version: 2,
+        editedByUser: false,
+        exception: "原样照抄；无障碍标签",
+        weeklyHits: [{ corrections: 1 }],
+      });
+      expect(
+        yield* db`SELECT json_extract(body,'$.judgment.entryVersion') v FROM vibeboss_taste_entries`,
+      ).toEqual([{ v: 2 }]);
+      expect(
+        yield* db`SELECT json_extract(body,'$.card.items[0].tasteResult.kind') kind,count(*) n FROM vibeboss_memory_outbox GROUP BY kind ORDER BY kind`,
+      ).toEqual([
+        { kind: "duplicate", n: 6 },
+        { kind: "merge", n: 1 },
+        { kind: "new", n: 1 },
+      ]);
+      yield* Store.change(db, { id, expectedVersion: 2, fields: { ...fields, want: "手写规则" } });
+      yield* send("hand", "登录除外", { kind: "merge", id, exception: "登录" });
+      expect(yield* Store.get(db, id)).toMatchObject({
+        version: 3,
+        want: "手写规则",
+        exception: "原样照抄；无障碍标签",
+        editedByUser: true,
+      });
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "disabling memory interrupts a pending relation batch and resumes only unchecked versions",
+  () =>
+    Effect.gen(function* () {
+      const { db } = yield* extractionFixture;
+      yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
+      for (let i = 0; i < 9; i++) yield* Store.create(db, { ...fields, title: "Button " + i });
+      yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment',json('{"entryVersion":1,"ruleVersion":1,"question":"Writing labels?"}'))`;
+      const pending = yield* Deferred.make<void>(),
+        stopped = yield* Deferred.make<void>(),
+        resumed = yield* Deferred.make<void>();
+      const batches: string[][] = [];
+      const service = yield* SettingsService.ServerSettingsService;
+      yield* start().pipe(
+        Effect.provide(
+          Layer.mock(Generation.TextGeneration)({
+            generateTranscriptionPostProcessing: ({ prompt }) =>
+              Effect.gen(function* () {
+                const packet = JSON.parse(prompt.split("\n")[1]!) as { batch: { id: string }[] };
+                batches.push(packet.batch.map((row) => row.id));
+                if (batches.length === 2) {
+                  yield* Deferred.succeed(pending, undefined);
+                  return yield* Effect.never.pipe(
+                    Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+                  );
+                }
+                if (batches.length === 3) yield* Deferred.succeed(resumed, undefined);
+                return {
+                  transcription: JSON.stringify({
+                    results: packet.batch.map(({ id }) => ({ id, related: [] })),
+                  }),
+                };
+              }),
+          }),
+        ),
+      );
+      yield* Deferred.await(pending);
+      yield* service.updateSettings({ tasteMemoryEnabled: false });
+      yield* Deferred.await(stopped);
+      expect(
+        yield* db`SELECT id FROM vibeboss_taste_entries WHERE json_extract(body,'$.linksChecked.version')=1`,
+      ).toHaveLength(8);
+      yield* service.updateSettings({ tasteMemoryEnabled: true });
+      yield* Deferred.await(resumed);
+      expect(batches.map((ids) => ids.length)).toEqual([8, 1, 1]);
+      expect(batches[1]).toEqual(batches[2]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          extractionServices,
+          SettingsService.layerTest({ tasteMemoryEnabled: true }),
+          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+        ),
+      ),
+    ),
 );

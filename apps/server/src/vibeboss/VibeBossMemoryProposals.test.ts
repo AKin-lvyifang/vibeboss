@@ -3,6 +3,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { DEFAULT_SERVER_SETTINGS, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Recall from "./TasteRecall.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { delivery } from "./TasteDelivery.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -20,6 +24,7 @@ import * as Exposure from "../mcp/McpToolExposure.ts";
 import { advertisedJsonSchema } from "../mcp/advertisedJsonSchema.ts";
 import * as Stream from "effect/Stream";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import * as Links from "./TasteLinks.ts";
 import * as Store from "./TasteStore.ts";
 import * as Config from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -241,10 +246,10 @@ it.effect("restores initial empty personal memory, rules, pitfall IDs and projec
         },
       });
       yield* edit.undo;
-      expect((yield* Store.get(db, entryId))?.title).toBe("Buttons");
+      expect(yield* Store.get(db, entryId)).toMatchObject({ title: "Buttons", version: 3 });
       const removed = yield* roundTrip({
         kind: "pitfall_change",
-        change: { kind: "remove", id: entryId, expectedVersion: 1 },
+        change: { kind: "remove", id: entryId, expectedVersion: 3 },
       });
       expect(yield* Store.get(db, entryId)).toBeNull();
       yield* removed.undo;
@@ -1000,6 +1005,501 @@ it.effect(
           );
           expect(detail.savedAt).toBe(second);
         }
+      }),
+    ),
+);
+
+it.effect("undo after delivery preserves counts on redo and protects a later edit", () =>
+  fixture(() =>
+    Effect.gen(function* () {
+      const db = yield* SqlClient.SqlClient;
+      const fields = {
+        scene: "code" as const,
+        title: "Types",
+        avoid: "Unclear types",
+        want: "Clear types",
+        recallWhen: "Review",
+      };
+      const id = yield* Proposals.automaticPitfall(origin, { kind: "add", fields }, "message");
+      const [card] = yield* Proposals.listForThread(origin.threadId);
+      const ref = {
+        threadId: origin.threadId,
+        proposalId: card!.proposalId,
+        itemId: card!.items[0]!.itemId,
+      };
+      const delivered = Store.counted((yield* Store.get(db, id))!, "2026-11-30", {
+        tasks: 1,
+        injections: 1,
+      });
+      yield* Store.save(db, delivered);
+      yield* Proposals.mutate(
+        { ...ref, expectedItemRevision: 0, clientRequestId: "undo" },
+        "undo",
+        [],
+      );
+      expect(yield* Store.get(db, id)).toBeNull();
+      yield* Proposals.mutate(
+        { ...ref, expectedItemRevision: 1, clientRequestId: "redo" },
+        "redo",
+        [],
+      );
+      const restored = (yield* Store.get(db, id))!;
+      expect(restored.weeklyHits).toEqual(delivered.weeklyHits);
+      yield* Store.change(db, {
+        id,
+        expectedVersion: restored.version,
+        fields: { ...fields, title: "Hand edit" },
+      });
+      const result = yield* Proposals.mutate(
+        { ...ref, expectedItemRevision: 2, clientRequestId: "undo-again" },
+        "undo",
+        [],
+      );
+      expect(result.results[0]?.error?.code).toBe("conflict");
+      expect((yield* Store.get(db, id))?.title).toBe("Hand edit");
+    }),
+  ),
+);
+
+it.effect(
+  "undo and redo retain newer sources and counts while invalidating private questions",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const fields = {
+          title: "Buttons",
+          scene: "uiCopy" as const,
+          avoid: "Submit",
+          want: "Save",
+          recallWhen: "Button labels",
+        };
+        const entry = yield* Store.create(db, fields);
+        const id = entry.id;
+        yield* Proposals.automaticPitfall(
+          origin,
+          {
+            kind: "update",
+            id,
+            expectedVersion: 1,
+            fields: { ...fields, exception: "Quotations" },
+          },
+          "edit",
+        );
+        const [card] = yield* Proposals.listForThread(origin.threadId);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: card!.proposalId,
+          itemId: card!.items[0]!.itemId,
+        };
+        expect((yield* Proposals.preview(ref, [])).fullText).toContain("例外：Quotations");
+        const latest = (yield* Store.get(db, id))!;
+        const sources = [
+          {
+            quote: "New evidence",
+            threadId: origin.threadId,
+            threadTitle: origin.title,
+            at: entry.createdAt,
+          },
+        ];
+        yield* Store.save(db, { ...latest, sources });
+        yield* TestClock.setTime(Date.parse("2026-11-30T12:00:00Z"));
+        yield* delivery(
+          db,
+          yield* Deferred.make<void>(),
+          origin.threadId,
+          origin.runId,
+          [id],
+          [id],
+          1,
+          {
+            strategy: "keyword",
+            status: "selected",
+            validJudgments: 0,
+            keywordHits: 1,
+            selectedCount: 1,
+            noteChars: 12,
+            entryVersions: { [id]: latest.version },
+          },
+        ).accepted;
+        yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment',json('{"entryVersion":2,"ruleVersion":1,"question":"Old?"}')) WHERE id=${id}`;
+        const undo = { ...ref, expectedItemRevision: 0, clientRequestId: "undo" };
+        yield* Proposals.mutate(undo, "undo", []);
+        yield* Proposals.mutate(undo, "undo", []);
+        const restored = (yield* Store.get(db, id))!;
+        expect(restored).toMatchObject({ version: 3, sources, weeklyHits: [{ injections: 1 }] });
+        expect(restored.exception).toBeUndefined();
+        expect(restored).not.toHaveProperty("undoVersion");
+        expect(
+          yield* db`SELECT 1 FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment') IS NOT NULL`,
+        ).toHaveLength(0);
+        yield* Store.save(db, Store.counted(restored, "2026-11-30", { tasks: 1 }));
+        yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "redo" },
+          "redo",
+          [],
+        );
+        expect(yield* Store.get(db, id)).toMatchObject({
+          exception: "Quotations",
+          version: 4,
+          sources,
+          weeklyHits: [{ injections: 1, tasks: 2 }],
+        });
+      }),
+    ),
+);
+
+const preference = {
+  scene: "ui" as const,
+  title: "嵌套卡片",
+  avoid: "多层边框",
+  want: "单层边框",
+  recallWhen: "设计卡片",
+};
+const evidence = (quote: string) => ({
+  quote,
+  threadTitle: origin.title,
+  threadId: origin.threadId,
+  at: "2026-12-01T10:00:00.000Z",
+});
+const replace = (id: string, title: string, version = 1) =>
+  Proposals.automaticPitfall(
+    origin,
+    {
+      kind: "supersede",
+      id,
+      expectedVersion: version,
+      source: evidence(title),
+      fields: { ...preference, title, want: title },
+      related: [],
+    },
+    title,
+  );
+const getAction = (entryId: string) =>
+  Effect.gen(function* () {
+    const card = (yield* Proposals.listForThread(origin.threadId)).find(
+      (c) => c.items[0]?.tasteResult?.entryId === entryId,
+    )!;
+    const item = card.items[0]!;
+    return {
+      threadId: origin.threadId,
+      proposalId: card.proposalId,
+      itemId: item.itemId,
+      expectedItemRevision: item.revision,
+    };
+  });
+
+it.effect(
+  "only the latest replacement is active, and restoring each step preserves original links without inheriting them",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const a = yield* Store.create(db, preference, evidence("initial"));
+        const peer = yield* Store.create(db, { ...preference, title: "页面留白" });
+        yield* Links.setRelation(db, {
+          id: a.id,
+          expectedVersion: 1,
+          relatedId: peer.id,
+          expectedRelatedVersion: 1,
+          connected: true,
+        });
+        const b = yield* replace(a.id, "双层边框");
+        const c = yield* replace(b, "三层边框");
+        expect((yield* Store.list(db, true, true)).entries.map((e) => e.id).sort()).toEqual(
+          [peer.id, c].sort(),
+        );
+        expect(
+          (yield* Store.list(db, true, true, "superseded")).entries.map((e) => e.id).sort(),
+        ).toEqual([a.id, b].sort());
+        expect(yield* Links.detail(db, a.id, false)).toMatchObject({
+          entry: { sources: [], supersededBy: b },
+          replacement: { id: b },
+          restoreId: null,
+        });
+        expect(yield* Links.detail(db, peer.id, true)).toMatchObject({ relations: [] });
+        expect(yield* Links.detail(db, c, true)).toMatchObject({
+          relations: [],
+          replaces: [{ id: b }],
+        });
+        expect(
+          (yield* Effect.result(
+            Store.change(db, { id: b, expectedVersion: 2, fields: preference }),
+          ))._tag,
+        ).toBe("Failure");
+        const request = { ...(yield* getAction(c)), clientRequestId: "undo-c" };
+        expect((yield* Proposals.mutate(request, "undo", [])).results[0]?.ok).toBe(true);
+        expect(yield* Store.get(db, b)).toMatchObject({ version: 3 });
+        expect(yield* Store.get(db, c)).toBeNull();
+        const ref = yield* getAction(b);
+        const restore = {
+          id: a.id,
+          expectedVersion: 2,
+          restoreId: ref.proposalId,
+          clientRequestId: "restore-a",
+        };
+        expect((yield* Links.detail(db, a.id, true)).restoreId).toBe(ref.proposalId);
+        const deleted = Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadShell: () => Effect.succeed(null),
+        });
+        yield* Proposals.restoreTaste(restore).pipe(Effect.provide(deleted));
+        yield* Proposals.restoreTaste(restore).pipe(Effect.provide(deleted));
+        expect(yield* Store.get(db, b)).toBeNull();
+        expect(yield* Store.get(db, a.id)).toMatchObject({ version: 3 });
+        expect(yield* Links.detail(db, peer.id, true)).toMatchObject({ relations: [{ id: a.id }] });
+        for (const id of [b, c]) {
+          const action = { ...(yield* getAction(id)), clientRequestId: "redo-" + id };
+          expect((yield* Proposals.mutate(action, "redo", [])).results[0]?.ok).toBe(true);
+        }
+        expect((yield* Store.list(db, true, true)).entries.map((e) => e.id).sort()).toEqual(
+          [peer.id, c].sort(),
+        );
+        const live = (yield* Store.get(db, c))!;
+        yield* Store.change(db, {
+          id: c,
+          expectedVersion: live.version,
+          fields: { ...preference, title: "手改" },
+        });
+        expect(
+          (yield* Effect.result(
+            Proposals.restoreTaste({
+              id: b,
+              expectedVersion: (yield* Store.get(db, b))!.version,
+              restoreId: request.proposalId,
+              clientRequestId: "conflict",
+            }),
+          ))._tag,
+        ).toBe("Failure");
+        expect((yield* Store.get(db, c))?.title).toBe("手改");
+        expect((yield* Store.get(db, b))?.supersededBy).toBe(c);
+      }),
+    ),
+);
+it.effect(
+  "revokes just the superseded requirement in the receiving session, including after undo",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const a = yield* Store.create(db, preference, evidence("initial"));
+        const stop = yield* Deferred.make<void>();
+        const resolver = yield* SecretResolver.SecretResolver;
+        const pick = (
+          run: string,
+          priorAttempts: Record<string, string>,
+          nativeThreadId = "native",
+        ) =>
+          Effect.gen(function* () {
+            return yield* Recall.forTurn(
+              {
+                db,
+                settings: DEFAULT_SERVER_SETTINGS,
+                resolver,
+                entries: yield* Store.entries(db),
+                stop,
+              },
+              origin.threadId,
+              RunId.make(run),
+              "设计卡片",
+              Effect.succeed({
+                currentEvent: "user",
+                previousUser: null,
+                previousAssistant: null,
+                delegatedTasks: [],
+                priorAttempts,
+                target: {
+                  attemptId: run,
+                  nativeThreadId,
+                  providerThreadId: "provider",
+                  compactionId: null,
+                  resetRunId: null,
+                },
+              }),
+            );
+          });
+        const first = yield* pick("a", {});
+        expect(first?.note).toContain(a.title);
+        yield* first!.accepted;
+        const b = yield* replace(a.id, "双层边框");
+        expect((yield* pick("b", { a: "a" }, "different"))?.note).not.toContain("作废");
+        const second = yield* pick("b", { a: "a" });
+        expect(second?.note).toContain("原要求「嵌套卡片」已作废，以本条为准。");
+        expect(second?.note).not.toContain(a.want);
+        yield* second!.accepted;
+        expect((yield* pick("c", { a: "a", b: "b" }))?.note).toBe("");
+        yield* Proposals.mutate({ ...(yield* getAction(b)), clientRequestId: "undo" }, "undo", []);
+        const undone = yield* pick("d", { a: "a", b: "b" });
+        expect(undone?.note).toContain("原要求「双层边框」已作废，以本条为准。");
+        expect(undone?.note).toContain(a.want);
+      }).pipe(Effect.provide(Layer.mock(SecretResolver.SecretResolver)({}))),
+    ),
+);
+it.effect(
+  "merges only the delta, reverts its links and source while keeping later evidence and never overwrites a manual link",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const e = yield* Store.create(db, preference, evidence("first"));
+        const peer = yield* Store.create(db, preference);
+        const merge = {
+          kind: "merge" as const,
+          id: e.id,
+          expectedVersion: 1,
+          exception: "原样照抄",
+          source: evidence("exception"),
+          related: [{ id: peer.id, reason: "同一张卡片" }],
+        };
+        yield* Proposals.automaticPitfall(origin, merge, "merge");
+        const ref = yield* getAction(e.id);
+        expect(yield* Links.detail(db, e.id, true)).toMatchObject({
+          entry: {
+            version: 2,
+            editedByUser: false,
+            exception: "原样照抄",
+            weeklyHits: [{ corrections: 1 }],
+          },
+          relations: [{ id: peer.id, origin: "automatic" }],
+        });
+        yield* Proposals.automaticPitfall(
+          origin,
+          { kind: "duplicate", id: e.id, expectedVersion: 2, source: evidence("later") },
+          "later",
+        );
+        expect(
+          (yield* Proposals.mutate({ ...ref, clientRequestId: "undo" }, "undo", [])).results[0]?.ok,
+        ).toBe(true);
+        const restored = yield* Links.detail(db, e.id, true);
+        expect(restored.entry.exception).toBeUndefined();
+        expect(restored).toMatchObject({
+          entry: {
+            version: 3,
+            sources: [evidence("first"), evidence("later")],
+            weeklyHits: [{ corrections: 0 }],
+          },
+          relations: [],
+        });
+        expect(
+          (yield* Proposals.mutate(
+            { ...ref, expectedItemRevision: 1, clientRequestId: "redo" },
+            "redo",
+            [],
+          )).results[0]?.ok,
+        ).toBe(true);
+        yield* Links.setRelation(db, {
+          id: e.id,
+          expectedVersion: 4,
+          relatedId: peer.id,
+          expectedRelatedVersion: 1,
+          connected: false,
+        });
+        expect(
+          (yield* Proposals.mutate(
+            { ...ref, expectedItemRevision: 2, clientRequestId: "again" },
+            "undo",
+            [],
+          )).results[0]?.ok,
+        ).toBe(false);
+        expect(yield* Links.detail(db, e.id, true)).toMatchObject({
+          entry: { version: 4, exception: "原样照抄" },
+          relations: [],
+        });
+      }),
+    ),
+);
+it.effect("rolls back rows, links and evidence together if the receipt cannot be saved", () =>
+  fixture(() =>
+    Effect.gen(function* () {
+      const db = yield* SqlClient.SqlClient;
+      const e = yield* Store.create(db, preference, evidence("first"));
+      const peer = yield* Store.create(db, preference);
+      yield* db`CREATE TRIGGER broken_receipt BEFORE INSERT ON vibeboss_memory_outbox BEGIN SELECT RAISE(ABORT,'offline'); END`;
+      const write = Proposals.automaticPitfall(
+        origin,
+        {
+          kind: "merge",
+          id: e.id,
+          expectedVersion: 1,
+          source: evidence("exception"),
+          exception: "原样照抄",
+          related: [{ id: peer.id, reason: "同一张卡片" }],
+        },
+        "fail",
+      );
+      expect((yield* Effect.result(write))._tag).toBe("Failure");
+      expect(yield* Store.get(db, e.id)).toEqual(e);
+      expect(yield* db`SELECT * FROM vibeboss_taste_links`).toEqual([]);
+      expect(yield* db`SELECT * FROM vibeboss_memory_proposals`).toEqual([]);
+    }),
+  ),
+);
+it.effect(
+  "counts only effective rows at 200, protects a replacement and never resurrects its predecessor on deletion",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const a = yield* Store.create(db, preference, evidence("first"));
+        const user = yield* Store.newEntry(preference);
+        for (let i = 1; i < 200; i++) {
+          const id = "manual-" + i;
+          yield* db`INSERT INTO vibeboss_taste_entries(id,body,scene_checked) VALUES(${id},${JSON.stringify({ ...user, id })},1)`;
+        }
+        const b = yield* replace(a.id, "新版");
+        expect((yield* Store.list(db, true, true)).entries).toHaveLength(200);
+        expect(yield* Store.entries(db)).toHaveLength(201);
+        expect((yield* Effect.result(Store.create(db, preference)))._tag).toBe("Failure");
+        yield* Store.change(db, { id: b, expectedVersion: 1 });
+        expect((yield* Store.list(db, true, true)).entries).toHaveLength(199);
+        expect(yield* Links.detail(db, a.id, true)).toMatchObject({
+          entry: { supersededBy: b },
+          replacement: null,
+          restoreId: null,
+        });
+        yield* Store.create(db, preference);
+        expect((yield* Store.list(db, true, true)).entries).toHaveLength(200);
+      }),
+    ),
+);
+
+it.effect(
+  "allows a source-only write after a restore to be undone without losing the restored version or newer observations",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const a = yield* Store.create(db, preference, evidence("first"));
+        const b = yield* replace(a.id, "新版");
+        const undo = { ...(yield* getAction(b)), clientRequestId: "undo" };
+        expect((yield* Proposals.mutate(undo, "undo", [])).results[0]?.ok).toBe(true);
+        yield* Proposals.automaticPitfall(
+          origin,
+          { kind: "duplicate", source: evidence("duplicate"), id: a.id, expectedVersion: 3 },
+          "duplicate",
+        );
+        const ref = yield* getAction(a.id);
+        const latest = (yield* Store.get(db, a.id))!;
+        yield* Store.save(db, { ...latest, sources: [...latest.sources, evidence("later")] });
+        expect(
+          (yield* Proposals.mutate({ ...ref, clientRequestId: "undo" }, "undo", [])).results[0]?.ok,
+        ).toBe(true);
+        expect(yield* Store.get(db, a.id)).toMatchObject({
+          version: 3,
+          sources: [evidence("first"), evidence("later")],
+          weeklyHits: [],
+        });
+        expect(
+          (yield* Proposals.mutate(
+            { ...ref, expectedItemRevision: 1, clientRequestId: "redo" },
+            "redo",
+            [],
+          )).results[0]?.ok,
+        ).toBe(true);
+        expect((yield* Store.get(db, a.id))?.sources.map((s) => s.quote).sort()).toEqual([
+          "duplicate",
+          "first",
+          "later",
+        ]);
       }),
     ),
 );

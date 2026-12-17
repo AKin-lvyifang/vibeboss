@@ -8,6 +8,7 @@ import {
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
+  TrimmedString,
 } from "./baseSchemas.ts";
 
 const short = (limit: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(limit));
@@ -32,6 +33,8 @@ export const TasteFields = Schema.Struct({
   avoid: short(400),
   want: short(400),
   recallWhen: short(240),
+  // An older client can omit this on update. Send an empty string to clear it.
+  exception: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(400))),
 });
 export const TasteSource = Schema.Struct({
   quote: short(300),
@@ -50,6 +53,7 @@ export const TasteEntry = Schema.Struct({
   scene: Schema.NullOr(TasteScene),
   id: Schema.String,
   version: NonNegativeInt,
+  supersededBy: Schema.optionalKey(short(128)),
   status: Schema.Literals(["watch", "ok", "rewriting"]),
   selectionProblem: Schema.Boolean,
   scriptable: Schema.NullOr(Schema.String),
@@ -69,6 +73,36 @@ export const TasteEntry = Schema.Struct({
   weeklyHits: Schema.Array(TasteWeek),
 });
 export type TasteEntry = typeof TasteEntry.Type;
+export const TasteFilter = Schema.Literals(["active", "superseded", "all"]);
+export const TasteDetailRequest = Schema.Struct({ id: short(128) });
+const TasteRef = Schema.Struct({ id: short(128), title: short(60), version: NonNegativeInt });
+export const TasteDetail = Schema.Struct({
+  entry: TasteEntry,
+  replacement: Schema.NullOr(TasteRef),
+  replaces: Schema.Array(TasteRef),
+  relations: Schema.Array(
+    Schema.Struct({
+      ...TasteRef.fields,
+      origin: Schema.Literals(["manual", "automatic"]),
+      reason: Schema.String,
+    }),
+  ),
+  restoreId: Schema.NullOr(short(128)),
+});
+export const TasteSetRelation = Schema.Struct({
+  id: short(128),
+  expectedVersion: NonNegativeInt,
+  relatedId: short(128),
+  expectedRelatedVersion: NonNegativeInt,
+  connected: Schema.Boolean,
+  reason: Schema.optionalKey(short(240)),
+});
+export const TasteRestore = Schema.Struct({
+  id: short(128),
+  expectedVersion: NonNegativeInt,
+  restoreId: short(128),
+  clientRequestId: short(128),
+});
 export const TasteList = Schema.Struct({
   enabled: Schema.Boolean,
   entries: Schema.Array(TasteEntry),

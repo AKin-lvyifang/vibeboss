@@ -6,6 +6,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { traceRequest } from "./TasteRecallTelemetry.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { TEXT_GENERATOR_DRIVERS } from "../textGeneration/textGeneratorDrivers.ts";
 
@@ -35,6 +36,35 @@ export const judge = Effect.fn("VibeBossJudge.ask")(function* (
   state: string,
   questions: Readonly<Record<string, string>>,
   background = false,
+  deadlineMs?: number,
+  order: "forward" | "reverse" = "forward",
+) {
+  const started = (yield* DateTime.now).epochMilliseconds;
+  const fields = {
+    purpose: background
+      ? ("screen" as const)
+      : deadlineMs === undefined
+        ? ("test" as const)
+        : ("recall" as const),
+    protocol: settings.judgeModel?.protocol ?? ("none" as const),
+    order,
+    questionCount: Object.keys(questions).length,
+    inputChars: state.length,
+    remainingMs: deadlineMs === undefined ? 1_500 : Math.max(0, deadlineMs - started),
+  };
+  return yield* traceRequest(
+    request(settings, state, questions, background, deadlineMs),
+    fields,
+    started,
+  );
+});
+
+// The outer span records only measurements, never URLs, headers, prompts or response bodies.
+const request = Effect.fnUntraced(function* (
+  settings: ServerSettings,
+  state: string,
+  questions: Readonly<Record<string, string>>,
+  background: boolean,
   deadlineMs?: number,
 ) {
   const config = settings.judgeModel;
