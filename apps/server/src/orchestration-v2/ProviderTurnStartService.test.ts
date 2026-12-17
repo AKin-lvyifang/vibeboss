@@ -50,7 +50,7 @@ import * as TasteLinks from "../vibeboss/TasteLinks.ts";
 import { backfillQuestions } from "../vibeboss/TasteQuestions.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import { packPicks } from "../vibeboss/TastePicks.ts";
-import { renderGenerated } from "../vibeboss/knowledge/GeneratedFormat.ts";
+import { digest, renderGenerated } from "../vibeboss/knowledge/GeneratedFormat.ts";
 import { rebuild } from "../vibeboss/knowledge/GeneratedIndex.ts";
 import { setSelection } from "../vibeboss/KnowledgeSelection.ts";
 
@@ -2059,6 +2059,8 @@ effectIt.effect.each([
   "stopped during recheck",
   "stopped after snapshot",
   "stopped on acceptance",
+  "edited after snapshot",
+  "missing after snapshot",
 ] as const)("delivers knowledge only after the actual session is ready (%s)", (mode) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -2076,6 +2078,8 @@ effectIt.effect.each([
       withLink ||
       disableTaste ||
       mode === "stopped after snapshot" ||
+      mode === "edited after snapshot" ||
+      mode === "missing after snapshot" ||
       mode === "stopped on acceptance";
     if (both) {
       TasteRecall.activate(
@@ -2211,17 +2215,25 @@ effectIt.effect.each([
           change.pipe(Effect.andThen(getRun(...args))),
         );
       }
-      if (mode === "stopped after snapshot") {
+      if (mode.endsWith("after snapshot")) {
         yield* Deferred.await(active);
         const read = harness.getRun.getMockImplementation()!;
         let reads = 0;
         harness.getRun.mockImplementation((...args) =>
           read(...args).pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                if (++reads === 2) interrupt();
-              }),
-            ),
+            Effect.tap(() => {
+              if (++reads !== 2) return Effect.void;
+              if (mode === "missing after snapshot")
+                return fs.remove(point.path).pipe(Effect.orDie);
+              if (mode === "edited after snapshot")
+                return fs
+                  .writeFileString(
+                    point.path,
+                    point.text.replace("撤单数除以总订单数，排除测试订单。", "只计算已支付订单。"),
+                  )
+                  .pipe(Effect.orDie);
+              return Effect.sync(interrupt);
+            }),
           ),
         );
       }
@@ -2255,8 +2267,27 @@ effectIt.effect.each([
     else expect(harness.startTurn).toHaveBeenCalledOnce();
     if (mode === "stopped" || mode === "closed" || mode === "timeout") expect(aborted).toBe(true);
     const text = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
-    const sent = both || ["yes", "unavailable", "timeout"].includes(mode);
-    expect(text.includes("排除测试订单")).toBe(sent);
+    const edited =
+      mode === "changed" ||
+      mode === "changed during status read" ||
+      mode === "edited after snapshot";
+    const sent =
+      mode !== "missing after snapshot" &&
+      (edited || both || ["yes", "unavailable", "timeout"].includes(mode));
+    expect(text.includes("排除测试订单")).toBe(sent && mode !== "edited after snapshot");
+    if (edited) {
+      const disk = yield* fs.readFileString(point.path);
+      expect(text).toContain(
+        mode === "edited after snapshot"
+          ? "只计算已支付订单。"
+          : mode === "changed"
+            ? "用户已修改。"
+            : "文件被改写。",
+      );
+      expect(yield* db`SELECT revision,digest FROM vibeboss_kb_deliveries`).toEqual([
+        { revision: 2, digest: digest(disk) },
+      ]);
+    }
     if (mode === "closed") expect(text).not.toContain("<knowledge_base>");
     if (mode === "changed during status read")
       expect(yield* fs.readFileString(point.path)).toContain("文件被改写。");
@@ -2282,7 +2313,7 @@ effectIt.effect.each([
       expect(trace.counts()).toEqual([[4, 0]]);
     }
     expect(yield* db`SELECT method FROM vibeboss_kb_deliveries`).toEqual(
-      sent ? [{ method: mode === "yes" || both ? "judge" : "fallback" }] : [],
+      sent ? [{ method: mode === "yes" || both || edited ? "judge" : "fallback" }] : [],
     );
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
 );
