@@ -146,6 +146,7 @@ function makeLocalCommandHarness(input: {
    * parent. `switchedProvider` puts the earlier run and its context on another provider thread.
    */
   readonly sideChat?: {
+    readonly modelContextWindow?: number;
     readonly contextRun: "current" | "failed" | "cancelled" | "delivered";
     readonly unsentResume?: boolean;
     readonly repeatedResume?: boolean;
@@ -811,6 +812,7 @@ function makeLocalCommandHarness(input: {
   const sideChatSession = {
     driver: providerThread.driver,
     providerSession,
+    getModelContextWindow: () => input.sideChat?.modelContextWindow,
     ensureThread: () => Effect.succeed(sideChatThread),
     resumeThread: () => Effect.succeed(sideChatThread),
     forkThread,
@@ -1741,6 +1743,54 @@ const pointFixture = Effect.fn(function* (root: string, fillTo?: number) {
   yield* rebuild(root + "/library").pipe(Effect.provide(Path.layer));
   return { ...point, path };
 });
+
+effectIt.effect.each(["available", "unavailable"] as const)(
+  "packs complete preferences within the small remaining budget when history is %s",
+  (history) =>
+    Effect.gen(function* () {
+      const { root, entry, db, state } = yield* scoringState;
+      const long = yield* TasteStore.create(db, {
+        scene: "ui",
+        title: "界面配色",
+        recallWhen: "界面",
+        want: "保持统一色调".repeat(45),
+        avoid: "相近颜色",
+      });
+      TasteRecall.activate(root, {
+        ...state,
+        settings: DEFAULT_SERVER_SETTINGS,
+        entries: [entry, long],
+      });
+      // Half the window is reserved for work. Fewer than 171 characters remain
+      // for the two memory blocks after accounting for the user's text.
+      const h = makeLocalCommandHarness({
+        text: "设计界面按钮和界面配色",
+        sideChat: { contextRun: "delivered", modelContextWindow: 1024 },
+      });
+      const read = h.getThreadRecords.getMockImplementation()!;
+      let failures = 0;
+      h.getThreadRecords.mockImplementation((threadId, fields, filter) => {
+        if (history === "unavailable" && filter?.turnItemTypes?.includes("compaction")) {
+          failures++;
+          return Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId }));
+        }
+        return read(threadId, fields, filter);
+      });
+      yield* h.start;
+      expect(failures).toBe(history === "unavailable" ? 1 : 0);
+      expect(h.startTurn).toHaveBeenCalledOnce();
+      const text = h.startTurn.mock.calls[0]![0].message.text;
+      expect(text).toContain(entry.want);
+      expect(text).not.toContain("保持统一色调");
+      const rows = yield* db<{
+        selected: string;
+        selection_meta: string;
+      }>`SELECT selected,selection_meta FROM vibeboss_taste_runs`;
+      expect(rows).toHaveLength(1);
+      expect(JSON.parse(rows[0]!.selected)).toEqual([entry.id]);
+      expect(JSON.parse(rows[0]!.selection_meta).overBudget).toContain(long.id);
+    }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
+);
 
 // Exercise the real wrapper, including the point and both types of receipts.
 effectIt.effect.each([

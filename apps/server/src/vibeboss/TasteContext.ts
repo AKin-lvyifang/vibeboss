@@ -19,8 +19,6 @@ export type TurnContext = {
   previousAssistant: string | null;
   delegatedTasks: readonly { prompt: string; status: string; result: string | null }[];
   currentEvent: string;
-  // Already in characters, after reserving other inline context. Never a token count.
-  remainingChars?: number;
   designAssignment?: { parentId: string; taskId?: string };
   target?: {
     providerThreadId: string;
@@ -54,7 +52,6 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
   target: OrchestrationV2ProviderThread | null,
   nativeInputRunIds: ReadonlySet<RunId>,
   boundary: number,
-  remainingChars?: number,
 ): Effect.fn.Return<TurnContext, ProjectionStoreV2Error> {
   const thread = projection.thread.id;
   const source = message.notification?.source;
@@ -199,7 +196,6 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
         }
       : {}),
     priorAttempts,
-    ...(remainingChars === undefined ? {} : { remainingChars }),
     target: {
       providerThreadId: target.id,
       nativeThreadId,
