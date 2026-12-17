@@ -957,3 +957,100 @@ run("the oldest confirmed heartbeat wins even for an unused tunnel", async ({ ca
   NodeAssert.equal((await call("claim")).status, "ready");
   NodeAssert.ok(!api.tunnels.has("1") && api.tunnels.has("2"));
 });
+
+for (const [broken, eligible, status] of [
+  ["149", "150", 403],
+  ["150", "149", 403],
+  ["149", "150", 503],
+]) {
+  run(
+    `persistent candidate ${status} on machine ${broken} cannot block machine ${eligible} at 150/150`,
+    async ({ db, api, call }) => {
+      const down = await seedMachines(db, api, 150);
+      await db
+        .prepare(
+          "UPDATE allocations SET renewed=unixepoch() WHERE environment NOT IN ('149','150')",
+        )
+        .run();
+      down(eligible, 96);
+      const base = api.handle;
+      let faults = 0;
+      let requests = 0;
+      api.handle = async (req) => {
+        requests++;
+        if (new URL(req.url).pathname.endsWith("/cfd_tunnel/" + broken)) {
+          faults++;
+          return new Response(null, {
+            status,
+            headers: status === 503 ? { "retry-after": "900" } : {},
+          });
+        }
+        return base(req);
+      };
+      const first = await call("claim");
+      NodeAssert.equal(first.status, status === 403 ? "upstream-rejected" : "upstream-unavailable");
+      NodeAssert.equal(api.writes.length, 0);
+      if (status === 503) {
+        NodeAssert.equal(first.retry, "900");
+        const before = requests;
+        NodeAssert.equal((await call("claim")).status, "busy");
+        NodeAssert.equal(requests, before);
+        // Advance both deadlines by the same 15 minutes without waiting in real time.
+        await db.prepare("UPDATE gate SET resume=resume-900").run();
+        await db
+          .prepare("UPDATE allocations SET inspect_after=inspect_after-900 WHERE environment=?")
+          .bind(broken)
+          .run();
+      }
+      NodeAssert.equal((await call("claim")).status, "ready");
+      NodeAssert.equal(faults, 1);
+      NodeAssert.ok(api.tunnels.has(broken) && !api.tunnels.has(eligible));
+      NodeAssert.equal(api.tunnels.size, 150);
+      NodeAssert.deepEqual(
+        await db
+          .prepare("SELECT state,observed_alive,last_alive FROM allocations WHERE environment=?")
+          .bind(broken)
+          .first(),
+        { state: "ready", observed_alive: 0, last_alive: Number(broken) },
+      );
+    },
+  );
+}
+
+run(
+  "candidate cooldown increases up to two hours and clears on a successful check",
+  async ({ db, api, call }) => {
+    const down = await seedMachines(db, api, 1);
+    api.otherTunnels = 999;
+    const base = api.handle;
+    api.handle = async (req) =>
+      new URL(req.url).pathname.endsWith("/cfd_tunnel/1")
+        ? new Response(null, { status: 403 })
+        : base(req);
+    const clock = () => db.prepare("SELECT unixepoch() AS t").first("t");
+    for (const delay of [600, 1800, 7200, 7200]) {
+      const start = await clock();
+      NodeAssert.equal((await call("claim")).status, "upstream-rejected");
+      const until = await db
+        .prepare("SELECT inspect_after FROM allocations WHERE environment='1'")
+        .first("inspect_after");
+      NodeAssert.ok(until >= start + delay && until <= (await clock()) + delay);
+      NodeAssert.equal((await call("claim")).status, "full");
+      await db
+        .prepare("UPDATE allocations SET inspect_after=unixepoch() WHERE environment='1'")
+        .run();
+    }
+    api.handle = base;
+    const recent = down(1, 2);
+    NodeAssert.equal((await call("claim")).status, "full");
+    NodeAssert.deepEqual(
+      await db
+        .prepare(
+          "SELECT last_alive,inspect_after,inspect_failures FROM allocations WHERE environment='1'",
+        )
+        .first(),
+      { last_alive: recent, inspect_after: 0, inspect_failures: 0 },
+    );
+    NodeAssert.equal(api.writes.length, 0);
+  },
+);

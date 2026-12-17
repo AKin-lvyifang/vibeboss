@@ -172,12 +172,37 @@ function observation(row: Allocation, tunnel: Tunnel | null | undefined) {
 // Record both the initial inspection and the last check, including a return to service.
 // A missing or foreign tunnel is inconclusive: rotate it behind known rows without inventing activity.
 async function inspect(db: D1Database, api: Provider, owner: string, row: Allocation) {
-  const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
+  let tunnel;
+  try {
+    tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
+  } catch (error) {
+    if (
+      row.state !== "releasing" &&
+      error instanceof Failure &&
+      (error.message === "upstream-rejected" || error.message === "upstream-unavailable")
+    ) {
+      // Start the per-tunnel delay after any account-wide pause, even a long Retry-After.
+      const time = now();
+      const resume = time + (error.message === "upstream-unavailable" ? error.retry : 0);
+      await db
+        .prepare(`UPDATE allocations SET
+          inspect_after=? + CASE inspect_failures WHEN 0 THEN 600 WHEN 1 THEN 1800 ELSE 7200 END,
+          inspect_failures=min(inspect_failures+1,3)
+          WHERE environment=? AND name=? AND generation=? AND state=?
+            AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)`)
+        .bind(resume, row.environment, row.name, row.generation, row.state, owner, time)
+        .run()
+        // Keep the original failure so exclusive() still enforces Retry-After if D1 rejects this write.
+        .catch(() => undefined);
+    }
+    throw error;
+  }
   const seen = observation(row, tunnel);
   const time = now();
   const observed = seen?.online ? time : seen?.estimated ? 0 : Math.ceil(seen?.since ?? 0);
   const lastAlive = await db
-    .prepare(`UPDATE allocations SET observed_alive=max(observed_alive,?),reap_after=?
+    .prepare(`UPDATE allocations SET observed_alive=max(observed_alive,?),reap_after=?,
+      inspect_after=0,inspect_failures=0
     WHERE environment=? AND name=? AND generation=? AND state=?
       AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)
     RETURNING last_alive`)
@@ -199,9 +224,9 @@ async function inspect(db: D1Database, api: Provider, owner: string, row: Alloca
 async function reclaimOne(db: D1Database, api: Provider, owner: string) {
   const { results } = await db
     .prepare(`SELECT * FROM allocations
-    WHERE state IN ('ready','pending') AND last_alive<=?
+    WHERE state IN ('ready','pending') AND last_alive<=? AND inspect_after<=?
     ORDER BY reap_after,last_alive,environment LIMIT ?`)
-    .bind(now() - offlineSeconds, candidateLimit)
+    .bind(now() - offlineSeconds, now(), candidateLimit)
     .all<Allocation>();
   const candidates = [];
   for (const row of results) {
@@ -285,7 +310,8 @@ async function claim(
       .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed)
     SELECT ?,?,'pending',?,?,?,? WHERE EXISTS(SELECT 1 FROM gate WHERE owner=? AND deadline>?)
     ON CONFLICT(environment) DO UPDATE SET state='pending',name=excluded.name,
-    port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0,pending_from=NULL,reap_after=0,observed_alive=0
+    port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0,pending_from=NULL,reap_after=0,observed_alive=0,
+    inspect_after=0,inspect_failures=0
     WHERE allocations.state='released' AND allocations.generation=excluded.generation RETURNING *`)
       .bind(environment, generation, host, "vb-" + random(), port, now(), owner, now())
       .first<Allocation>();

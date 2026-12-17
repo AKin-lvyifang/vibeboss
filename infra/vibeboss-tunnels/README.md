@@ -106,7 +106,7 @@ grep -Fq "$VIBEBOSS_TUNNEL_ISSUER" "$CFG"
 
 ### 4. 发布 Worker 之前先应用并验证 D1 迁移
 
-已有数据时，先在 D1 控制台确认可用的恢复点。首次部署按顺序应用 0001、0002 和 0003。已执行前两项的环境只需补 `0003_last_alive.sql`，确认成功后再发布新 Worker。迁移保留原地址、登记和释放进度，清除旧的候选批次暂缓时间。老记录的 `last_alive` 初始值等于 `renewed`。下列检查只返回迁移名称和异常记录总数。
+已有数据时，先在 D1 控制台确认可用的恢复点。首次部署按顺序应用 0001、0002 和 0003。已执行前两项的环境只需补 `0003_last_alive.sql`，确认成功后再发布新 Worker。迁移保留原地址、登记和释放进度，清除旧的候选批次暂缓时间。新加的单条线路查询失败次数和冷却时间默认为 0。老记录的 `last_alive` 初始值等于 `renewed`。下列检查只返回迁移名称和异常记录总数。
 
 ```bash
 issuer_wrangler d1 migrations list "$DB_NAME" --remote
@@ -116,7 +116,7 @@ issuer_wrangler d1 execute "$DB_NAME" --remote --json \
   --command "SELECT name FROM d1_migrations ORDER BY id" |
   jq -e '[.[].results[].name] == ["0001_tunnels.sql","0002_recovery.sql","0003_last_alive.sql"]'
 issuer_wrangler d1 execute "$DB_NAME" --remote --json \
-  --command "SELECT count(*) AS invalid FROM allocations WHERE last_alive IS NULL OR last_alive < renewed" |
+  --command "SELECT count(*) AS invalid FROM allocations WHERE last_alive IS NULL OR last_alive < renewed OR inspect_after < 0 OR inspect_failures NOT BETWEEN 0 AND 3" |
   jq -e '.[0].results[0].invalid == 0'
 ```
 
