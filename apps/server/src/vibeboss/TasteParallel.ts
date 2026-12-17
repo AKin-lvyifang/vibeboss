@@ -19,12 +19,18 @@ function makeAttempt() {
     if (closed) return;
     closed = true;
     if (pending) yield* Fiber.interrupt(pending);
+    // The effect returned by start can outlive withAttempt's span. Give these
+    // counters their own live span, including on interruption and startup failure.
     if (calls)
-      yield* Effect.annotateCurrentSpan({
-        "tasteRecall.earlyRequests": calls,
-        "tasteRecall.unusedRequests": accepted ? 0 : calls,
-      });
-  });
+      yield* Effect.void.pipe(
+        Effect.withSpan("TasteParallel.requests", {
+          attributes: {
+            "tasteRecall.earlyRequests": calls,
+            "tasteRecall.unusedRequests": accepted ? 0 : calls,
+          },
+        }),
+      );
+  }).pipe(Effect.uninterruptible);
   const begin = Effect.fn("TasteParallel.begin")(function* (input: TurnMemory.Input) {
     const { root, store, projection, run, message, boundary, sink } = input;
     const skip = TurnMemory.skip(input);
@@ -99,7 +105,17 @@ function makeAttempt() {
           "tasteRecall.waitMs",
           (yield* DateTime.now).epochMilliseconds - started,
         );
-        return result;
+        if (!result?.recheck) return result;
+        return {
+          ...result,
+          // A stop while the final relation read is in flight must cancel the
+          // send, not turn it into a prompt without preferences.
+          recheck: result.recheck.pipe(
+            Effect.raceFirst(
+              TurnMemory.stopped(input, sequence, false).pipe(Effect.andThen(Effect.interrupt)),
+            ),
+          ),
+        };
       }).pipe(
         Effect.raceFirst(TurnMemory.stopped(input, sequence, false)),
         Effect.orElseSucceed(() => null),

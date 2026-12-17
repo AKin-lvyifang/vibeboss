@@ -3265,8 +3265,10 @@ export const layer: Layer.Layer<
                 );
           let taste = null;
           if (selectTaste) {
-            taste = yield* selectTaste;
+            const selected = yield* selectTaste;
             if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
+            // Unlinking a preference during the status read doesn't change its version.
+            taste = selected?.recheck ? yield* selected.recheck : selected;
           } else {
             yield* Effect.annotateCurrentSpan(
               "tasteRecall.skipped",
