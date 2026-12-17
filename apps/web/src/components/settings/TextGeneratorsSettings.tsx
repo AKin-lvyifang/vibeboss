@@ -69,6 +69,7 @@ import {
   VibeBossGeneratorAddButton,
   VibeBossGeneratorRemoval,
   VibeBossGeneratorRow,
+  VibeBossTextGeneratorHelp,
 } from "./VibeBossGeneratorManagement";
 
 const decodeTextGenerator = Schema.decodeUnknownOption(TextGeneratorConfig);
@@ -107,6 +108,7 @@ export function TextGeneratorsSettings({
     <>
       <SettingsSection
         {...setting("text-generators")}
+        titleAction={<VibeBossTextGeneratorHelp />}
         headerAction={
           readOnly ? null : <VibeBossGeneratorAddButton onClick={() => setEditing("new")} />
         }
