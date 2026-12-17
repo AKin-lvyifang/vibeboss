@@ -24,6 +24,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-475569?style=flat-square" alt="MIT license"></a>
 </p>
 
+<p align="center"><img width="100%" alt="VibeBoss app screenshot" src="assets/readme/app-screenshot.png"></p>
+
 > VibeBoss is built with Chinese users in mind: the Today page and Doubao features work with Lark (Feishu). Multi-agent teams, the knowledge base and project memory work with any of the supported agents.
 
 ## What it does
