@@ -13,6 +13,7 @@ type Families = Record<
   | "rulesWorkflow"
   | "personalMemory"
   | "tasteList"
+  | "tasteDetail"
   | "memory"
   | "memoryLog"
   | "readMemory",
@@ -37,11 +38,15 @@ function readsFor(
         ["state", {}],
         ["personalMemory", {}],
       ];
-    case "pitfall":
+    case "pitfall": {
+      const entryId = item.tasteResult?.entryId;
       return [
         ["tasteList", { includeUnclassified: true }],
         ["tasteList", {}],
+        ["tasteList", { includeUnclassified: true, filter: "superseded" }],
+        ...(entryId === undefined ? [] : ([["tasteDetail", { id: entryId }]] as const)),
       ];
+    }
     case "project_memory": {
       const { projectId } = destination;
       if (projectId === undefined) return [];

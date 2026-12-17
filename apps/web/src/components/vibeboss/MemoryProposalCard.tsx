@@ -321,6 +321,82 @@ function AnsweredItem(props: { readonly ctx: CardContext; readonly item: MemoryP
 
 /** An item written without asking: what was written, where, and a way to take it back. */
 function AutoTrace(props: { readonly ctx: CardContext; readonly item: MemoryProposalItem }) {
+  const { item } = props;
+  if (item.destination.kind === "pitfall" && item.tasteResult !== undefined) {
+    return <PitfallReceipt ctx={props.ctx} item={item} result={item.tasteResult} />;
+  }
+  return <WrittenTrace ctx={props.ctx} item={item} />;
+}
+
+/** One line for what a correction did to pitfall memory; the title opens the entry. */
+function PitfallReceipt(props: {
+  readonly ctx: CardContext;
+  readonly item: MemoryProposalItem;
+  readonly result: NonNullable<MemoryProposalItem["tasteResult"]>;
+}) {
+  const gt = useGT();
+  const { ctx, item, result } = props;
+  const { proposal, actions } = ctx;
+  const view = useOpenWrittenMemory(ctx.threadRef, ctx.environmentId);
+  const saved = item.state === "saved";
+  const busy = actions.busy(proposal, item);
+  const { title } = result;
+  const summary =
+    result.kind === "new"
+      ? gt`Pitfall memory · Added ${{ title }}`
+      : result.kind === "duplicate"
+        ? gt`Pitfall memory · Already saved as ${{ title }}, source added`
+        : result.kind === "merge"
+          ? gt`Pitfall memory · Merged into ${{ title }}`
+          : gt`Pitfall memory · Superseded by ${{ title }}`;
+  return (
+    <div
+      className="flex min-h-9 items-center gap-2 rounded-lg border bg-card py-1 ps-3 pe-2 text-sm"
+      data-memory-item={item.itemId}
+      data-state={item.state}
+    >
+      {saved ? (
+        <button
+          type="button"
+          className="min-w-0 cursor-pointer truncate text-left text-muted-foreground hover:text-foreground hover:underline"
+          onClick={() => view(proposal, { ...item, viewTarget: { id: result.entryId } })}
+        >
+          {summary}
+        </button>
+      ) : (
+        <span className="min-w-0 truncate text-muted-foreground">{summary}</span>
+      )}
+      {saved ? null : (
+        <span className="shrink-0 text-muted-foreground text-xs">
+          {gt({ context: "a memory write that was taken back" })`Undone`}
+        </span>
+      )}
+      <span className="flex-1" />
+      {ctx.canOperate && item.allowedActions.includes("undo") ? (
+        <Button
+          size="sm"
+          variant="ghost-muted"
+          disabled={busy}
+          onClick={() => void actions.undo(proposal, item)}
+        >
+          {gt({ context: "take back a memory decision" })`Undo`}
+        </Button>
+      ) : null}
+      {ctx.canOperate && item.allowedActions.includes("redo") ? (
+        <Button
+          size="sm"
+          variant="ghost-muted"
+          disabled={busy}
+          onClick={() => void actions.redo(proposal, item)}
+        >
+          {gt({ context: "write an undone memory again" })`Restore`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function WrittenTrace(props: { readonly ctx: CardContext; readonly item: MemoryProposalItem }) {
   const gt = useGT();
   const { ctx, item } = props;
   const { proposal, actions } = ctx;

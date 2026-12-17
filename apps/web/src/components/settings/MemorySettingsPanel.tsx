@@ -64,6 +64,7 @@ import {
   TasteEntryAsideById,
   TasteMemoryList,
   TasteNewAside,
+  useSupersededTasteList,
   useTasteList,
   type TasteFilter,
 } from "../vibeboss/TasteMemoryPane";
@@ -161,11 +162,13 @@ function MemoryPage(props: {
 
   const close = () => setAside(null);
   const tasteEntries = useTasteList(environmentId).data?.entries;
+  const retiredEntries = useSupersededTasteList(environmentId).data?.entries;
   // An entry opened from a thread may be gone by now; the list is enough then.
   const missingEntry =
     aside?.kind === "taste" &&
     tasteEntries !== undefined &&
-    !tasteEntries.some((entry) => entry.id === aside.id);
+    retiredEntries !== undefined &&
+    ![...tasteEntries, ...retiredEntries].some((entry) => entry.id === aside.id);
   const asideContent =
     aside === null || missingEntry ? null : aside.kind === "memory-model" ? (
       <VibeBossAside title={<T>Memory model</T>} onClose={close}>
@@ -198,6 +201,7 @@ function MemoryPage(props: {
         id={aside.id}
         onClose={close}
         onSaved={(scene) => setTasteFilter(followScene(tasteFilter, scene))}
+        onOpen={(id) => setAside({ kind: "taste", id })}
       />
     ) : aside.kind === "taste-new" ? (
       <TasteNewAside
