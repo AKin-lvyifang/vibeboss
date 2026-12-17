@@ -10,7 +10,7 @@ import { formatShortTimestamp } from "../../timestampFormat";
 import {
   type KnowledgeUpdate,
   KnowledgeUpdateSheet,
-  useRefreshOnKnowledgeUpdates,
+  useRefreshOnKnowledgeRecords,
 } from "../vibeboss/knowledge/KnowledgeUpdates";
 import { type TimelineRow, TimelineRowCtx } from "./timelineRowContext";
 
@@ -40,8 +40,8 @@ export function useKnowledgeNotices(input: {
   );
   const refreshOverview = overview.refresh;
   const refreshUpdates = updates.refresh;
-  useRefreshOnKnowledgeUpdates(refreshOverview);
-  useRefreshOnKnowledgeUpdates(refreshUpdates);
+  useRefreshOnKnowledgeRecords(refreshOverview);
+  useRefreshOnKnowledgeRecords(refreshUpdates);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a settled turn may have turned knowledge on or been organized
   useEffect(() => {
     if (working) return;

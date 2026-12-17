@@ -10,6 +10,8 @@ interface KnowledgePageState {
   readonly attempted: string;
   /** Bumped when knowledge update batches change, so open lists and chat notices read again. */
   readonly updatesVersion: number;
+  /** Bumped after a fresh library read, which can commit a topic catch-up batch of its own. */
+  readonly recordsVersion: number;
 }
 
 export const useKnowledgePageStore = create<KnowledgePageState>()(() => ({
@@ -17,6 +19,7 @@ export const useKnowledgePageStore = create<KnowledgePageState>()(() => ({
   notice: null,
   attempted: "",
   updatesVersion: 0,
+  recordsVersion: 0,
 }));
 
 export const setKnowledgePage = (next: Partial<KnowledgePageState>) =>
@@ -24,3 +27,6 @@ export const setKnowledgePage = (next: Partial<KnowledgePageState>) =>
 
 export const bumpKnowledgeUpdates = () =>
   useKnowledgePageStore.setState((state) => ({ updatesVersion: state.updatesVersion + 1 }));
+
+export const bumpKnowledgeRecords = () =>
+  useKnowledgePageStore.setState((state) => ({ recordsVersion: state.recordsVersion + 1 }));

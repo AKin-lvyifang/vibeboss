@@ -12,6 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../../state/query";
+import { shellEnvironment } from "../../../state/shell";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../../state/vibeboss";
 import { formatDateTimeTimestamp } from "../../../timestampFormat";
@@ -50,6 +51,15 @@ const ROW = "border-b last:border-b-0";
 export function useRefreshOnKnowledgeUpdates(refresh: () => void) {
   const version = useKnowledgePageStore((state) => state.updatesVersion);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a batch committed from another part of the app changed server data
+  useEffect(() => {
+    if (version > 0) refresh();
+  }, [version, refresh]);
+}
+
+/** Like `useRefreshOnKnowledgeUpdates`, and also after a fresh library read (see `recordsVersion`). */
+export function useRefreshOnKnowledgeRecords(refresh: () => void) {
+  const version = useKnowledgePageStore((state) => state.updatesVersion + state.recordsVersion);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a batch committed elsewhere or by a library read changed server data
   useEffect(() => {
     if (version > 0) refresh();
   }, [version, refresh]);
@@ -172,7 +182,7 @@ export function KnowledgeUpdatesTable(props: {
   const page = useEnvironmentQuery(
     vibeBossEnvironment.knowledgeUpdates({ environmentId: props.environmentId, input }),
   );
-  useRefreshOnKnowledgeUpdates(page.refresh);
+  useRefreshOnKnowledgeRecords(page.refresh);
   const updates = page.data?.updates ?? [];
   const missing = updates.filter(
     (update) => update.threadId !== null && !threads.has(update.threadId),
@@ -943,8 +953,6 @@ export function KnowledgeUpdateSheet(props: {
     entryId?: string;
     points?: ReadonlyArray<KnowledgeTopicPoint>;
   } | null;
-  /** Shows a knowledge file in the file manager; topic sections fall back to it. */
-  readonly onOpenFile?: (path: string) => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -978,13 +986,52 @@ export function KnowledgeUpdateSheet(props: {
         }),
   );
   const update = batch.data?.updates[0];
-  const { onOpenFile } = props;
+  // Opened from a record rather than its document, a topic's point files come from the topic
+  // document, found by the ID in its file name.
+  const topicId =
+    change !== null &&
+    update?.items.some((entry) => entry.kind === "topic" && entry.entryId === change.entryId)
+      ? change.entryId
+      : null;
+  const topicDocs = useEnvironmentQuery(
+    props.target?.points === undefined && topicId !== null
+      ? vibeBossEnvironment.knowledgeDocuments({
+          environmentId: props.environmentId,
+          input: { query: topicId },
+        })
+      : null,
+  );
+  const points =
+    props.target?.points ??
+    topicDocs.data?.docs.find((doc) => doc.generated?.id === topicId)?.generated?.points;
+  const knowledge = useEnvironmentQuery(
+    topicId === null
+      ? null
+      : vibeBossEnvironment.knowledge({
+          environmentId: props.environmentId,
+          input: { paged: true },
+        }),
+  );
+  const folder = knowledge.data?.config.folder ?? null;
+  const reveal = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
+  const onOpenFile =
+    folder === null
+      ? null
+      : (path: string) =>
+          void reveal({
+            environmentId: props.environmentId,
+            input: {
+              cwd: `${folder.replace(/[\\/]+$/, "")}/${path}`,
+              editor: "file-manager",
+              reveal: true,
+            },
+          });
   // A section opens its point's change when this batch has one, else the point's file.
   const linkFor = (pointId: string): (() => void) | null => {
     const item = update?.items.find((entry) => entry.kind !== "topic" && entry.entryId === pointId);
     if (item)
       return () => setChange({ updateId: item.updateId, entryId: item.entryId, edit: false });
-    const point = props.target?.points?.find((entry) => entry.id === pointId);
+    const point = points?.find((entry) => entry.id === pointId);
     return point && onOpenFile ? () => onOpenFile(point.path) : null;
   };
   return (
@@ -1020,7 +1067,7 @@ export function KnowledgeUpdateSheet(props: {
             change={{ updateId: change.updateId, entryId: change.entryId }}
             startEditing={change.edit}
             linkFor={linkFor}
-            onOpenFile={onOpenFile ?? null}
+            onOpenFile={onOpenFile}
             onBack={() => setChange(null)}
             onChanged={(next) => {
               batch.refresh();
@@ -1094,7 +1141,7 @@ export function useKnowledgeOverview(environmentId: EnvironmentId | null, thread
   );
   const running = overview.data?.running === true;
   const { refresh } = overview;
-  useRefreshOnKnowledgeUpdates(refresh);
+  useRefreshOnKnowledgeRecords(refresh);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server has no push for organizer runs, so poll until it goes idle
   useEffect(() => {
     if (!running) return;

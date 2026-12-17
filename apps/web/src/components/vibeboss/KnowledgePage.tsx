@@ -17,7 +17,7 @@ import {
   RefreshCwIcon,
   WaypointsIcon,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -28,7 +28,11 @@ import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
 import { vibeBossEnvironment } from "../../state/vibeboss";
-import { setKnowledgePage, useKnowledgePageStore } from "../../vibebossKnowledgeStore";
+import {
+  bumpKnowledgeRecords,
+  setKnowledgePage,
+  useKnowledgePageStore,
+} from "../../vibebossKnowledgeStore";
 import { Button } from "../ui/button";
 import {
   Empty,
@@ -481,6 +485,12 @@ export function KnowledgePage() {
   const [graphOpen, setGraphOpen] = useState(false);
   const [topicDoc, setTopicDoc] = useState<VibeBossKnowledgeDoc | null>(null);
   useRefreshOnKnowledgeUpdates(refresh);
+  const seenState = useRef(data);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fresh read may commit a topic catch-up batch after the records were read
+  useEffect(() => {
+    if (seenState.current !== undefined && data !== seenState.current) bumpKnowledgeRecords();
+    seenState.current = data;
+  }, [data]);
   const openFile = (path: string) => {
     if (environmentId === null || folder === null) return;
     void reveal({
@@ -559,7 +569,6 @@ export function KnowledgePage() {
             <KnowledgeUpdateSheet
               environmentId={environmentId}
               target={topicTarget}
-              onOpenFile={openFile}
               onClose={() => setTopicDoc(null)}
             />
           ) : null}
