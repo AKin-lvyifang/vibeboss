@@ -12,6 +12,7 @@ import {
   promptNote,
   localAccess,
   setSelection,
+  watchSelection,
 } from "./KnowledgeSelection.ts";
 
 it("tells the agent where the index is and which categories to use", () => {
@@ -61,6 +62,33 @@ it.effect("a new conversation follows its project's default until it makes its o
     });
     assert.notInclude(yield* run(promptNote(second)), path.join(folder, "索引.md"));
     assert.deepStrictEqual(yield* run(localAccess(second)), { folder, categories: ["业务知识"] });
+
+    const independent = { ...second, threadId: "explicit" };
+    const identical = { enabled: true, categories: ["业务知识"] };
+    yield* run(setSelection({ ...independent, selection: identical }));
+    const events: boolean[][] = [];
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* watchSelection((affects) =>
+          Effect.sync(() => {
+            events.push([affects(independent), affects(second)]);
+          }),
+        );
+        for (const enabled of [false, true]) {
+          yield* run(
+            setSelection({
+              ...first,
+              selection: { ...identical, enabled },
+              asProjectDefault: true,
+            }),
+          );
+        }
+      }),
+    );
+    assert.deepStrictEqual(events, [
+      [false, true],
+      [false, true],
+    ]);
 
     yield* run(setSelection({ ...second, selection: { enabled: false, categories: null } }));
     assert.strictEqual(yield* run(promptNote(second)), "");

@@ -61,7 +61,8 @@ const loadStore = Effect.fn("VibeBossKnowledgeSelection.loadStore")(function* ()
   return decoded.value;
 });
 
-type Listener = (change: VibeBossKnowledgeSetSelectionInput) => Effect.Effect<void>;
+type SelectionChanged = (scope: VibeBossKnowledgeSelectionInput) => boolean;
+type Listener = (changed: SelectionChanged) => Effect.Effect<void>;
 const listeners = new Set<Listener>();
 export const watchSelection = (listener: Listener) =>
   Effect.acquireRelease(
@@ -165,7 +166,10 @@ export const setSelection = Effect.fn("VibeBossKnowledgeSelection.setSelection")
   yield* writeFileStringAtomically({ filePath: file, contents: `${json}\n` }).pipe(
     Effect.mapError(fail),
   );
-  yield* Effect.forEach(listeners, (listener) => listener(input), { discard: true });
+  // An explicit choice, even one equal to the old project default, stays independent.
+  const changed: SelectionChanged = (scope) =>
+    !sameSelection(resolve(before, scope).selection, resolve(store, scope).selection);
+  yield* Effect.forEach(listeners, (listener) => listener(changed), { discard: true });
   return yield* buildState(store, input);
 }, serialize);
 

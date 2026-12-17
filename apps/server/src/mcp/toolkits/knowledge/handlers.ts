@@ -58,13 +58,9 @@ const withAccess = Effect.fn("VibeBossKnowledgeTool.withAccess")(function* <
   const access = yield* accessFor(threadId);
   if (!access) return yield* failed({ message: "此会话未加载本地知识库。" });
   let changed = false;
-  yield* KnowledgeSelection.watchSelection((change) =>
+  yield* KnowledgeSelection.watchSelection((affects) =>
     Effect.sync(() => {
-      if (
-        change.threadId === threadId ||
-        (change.asProjectDefault && change.projectId === access.projectId)
-      )
-        changed = true;
+      if (affects({ threadId, projectId: access.projectId })) changed = true;
     }),
   );
   const result = yield* read(access.categories).pipe(Effect.mapError(failed));
