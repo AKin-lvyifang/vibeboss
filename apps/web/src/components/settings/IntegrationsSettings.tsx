@@ -717,7 +717,7 @@ function LinkTargetSelect({
         if (next === "system" || next === "app") onChange(next);
       }}
     >
-      <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={ariaLabel}>
+      <SelectTrigger size="sm" className="w-full sm:w-auto sm:min-w-40" aria-label={ariaLabel}>
         <SelectValue>{m(LINK_TARGET_LABELS[effectiveTarget])}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>

@@ -2,7 +2,7 @@ import type { ServerProvider } from "@t3tools/contracts";
 import {
   AcpRegistryDriver,
   type AcpRegistryDriverEnv,
-} from "@t3tools/provider-acp-registry/server";
+} from "@t3tools/provider-acp-registry/server/driver";
 import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";

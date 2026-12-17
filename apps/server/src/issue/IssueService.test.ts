@@ -231,6 +231,9 @@ function projectServiceLayer(projects: ReadonlyArray<OrchestrationProjectShell>)
               workspaceRoot: project.workspaceRoot,
               defaultModelSelection: project.defaultModelSelection,
               scripts: project.scripts,
+              ...(project.trackedFolders === undefined
+                ? {}
+                : { trackedFolders: project.trackedFolders }),
               createdAt: project.createdAt,
               updatedAt: project.updatedAt,
             },

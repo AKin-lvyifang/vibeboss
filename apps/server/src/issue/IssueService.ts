@@ -283,7 +283,10 @@ const make = Effect.gen(function* () {
     binding: IssueTrackerProjectBinding | undefined,
   ) {
     const rootIdentity =
-      project.repositoryIdentity ?? (yield* repositoryIdentities.resolve(project.workspaceRoot));
+      project.repositoryIdentity ??
+      (yield* repositoryIdentities
+        .resolve(project.workspaceRoot)
+        .pipe(Effect.orElseSucceed(() => null)));
     const standalone = yield* resolveStandaloneBindings(project, binding);
     if (rootIdentity !== null) {
       return [
@@ -296,7 +299,9 @@ const make = Effect.gen(function* () {
     const folders = yield* Effect.forEach(
       project.trackedFolders ?? [],
       Effect.fnUntraced(function* (folder) {
-        const repositoryIdentity = yield* repositoryIdentities.resolve(folder.path);
+        const repositoryIdentity = yield* repositoryIdentities
+          .resolve(folder.path)
+          .pipe(Effect.orElseSucceed(() => null));
         return repositoryIdentity === null
           ? []
           : resolveGitHostBindings({ ...project, workspaceRoot: folder.path, repositoryIdentity });
