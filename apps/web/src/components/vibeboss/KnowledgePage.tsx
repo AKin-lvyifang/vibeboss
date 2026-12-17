@@ -48,6 +48,12 @@ import { KnowledgeGraphPage } from "./KnowledgeGraph";
 import { KnowledgeList } from "./KnowledgeList";
 import { KnowledgeOverview } from "./KnowledgeOverview";
 import { KnowledgePager, KnowledgePageStatus } from "./knowledge/KnowledgePageItems";
+import {
+  KnowledgeUpdateSheet,
+  KnowledgeUpdatesTable,
+  useKnowledgeOverview,
+  useOrganizeKnowledgeNow,
+} from "./knowledge/KnowledgeUpdates";
 import { useKnowledgeDocuments, useKnowledgeOffset } from "./knowledge/useKnowledgeDocuments";
 import { ReviewModelFields } from "./ReviewModelFields";
 import { useKnowledgeConversation } from "./useKnowledgeConversation";
@@ -236,8 +242,67 @@ function KnowledgeBody(props: {
     ...(filter === ALL ? {} : { category: filter === UNORGANIZED ? null : filter }),
   });
   const scanStatus = page.data?.scanStatus ?? props.state.scanStatus;
+  const [view, setView] = useState<"docs" | "updates">("docs");
+  const overview = useKnowledgeOverview(props.environmentId);
+  const organizeNow = useOrganizeKnowledgeNow(props.environmentId);
+  const [openUpdate, setOpenUpdate] = useState<string | null>(null);
+  const organizingNow = organizeNow.busy || overview.data?.running === true;
+  const runOrganizeNow = async () => {
+    if (await organizeNow.run()) setView("updates");
+  };
+  const viewBar = (
+    <div className="flex flex-wrap items-center gap-3">
+      <ToggleGroup
+        value={[view]}
+        onValueChange={(value) => {
+          const next = value[0] as "docs" | "updates" | undefined;
+          if (next) setView(next);
+        }}
+      >
+        <ToggleGroupItem value="docs">
+          <T>Documents</T>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="updates">
+          <T>Update records</T>
+          <span className="text-muted-foreground">{overview.data?.totals.updates ?? ""}</span>
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <span className="flex-1" />
+      {overview.data ? (
+        <span className="text-muted-foreground text-sm tabular-nums">
+          {gt`${{ count: overview.data.pendingCount }} to organize`}
+        </span>
+      ) : null}
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={organizingNow || overview.data?.enabled === false}
+        onClick={() => void runOrganizeNow()}
+      >
+        {organizingNow ? <Spinner /> : null}
+        <T>Organize now</T>
+      </Button>
+    </div>
+  );
+  if (view === "updates") {
+    return (
+      <>
+        {viewBar}
+        <KnowledgeUpdatesTable
+          environmentId={props.environmentId}
+          onOpen={(update) => setOpenUpdate(update.id)}
+        />
+        <KnowledgeUpdateSheet
+          environmentId={props.environmentId}
+          target={openUpdate === null ? null : { updateId: openUpdate }}
+          onClose={() => setOpenUpdate(null)}
+        />
+      </>
+    );
+  }
   return (
     <>
+      {viewBar}
       {allCount > 0 ? <KnowledgeOverview docs={docs} summary={summary} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <ToggleGroup

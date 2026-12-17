@@ -723,6 +723,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("current decisions spec tasks archive tidy files")],
   },
   {
+    id: "knowledge-memory",
+    title: msg("Knowledge"),
+    to: "/settings/memory",
+    scope: "environment",
+    searchTerms: [msg("knowledge points topics organize update records")],
+  },
+  {
     id: "personal-memory-model",
     title: msg("Personal memory model"),
     to: "/settings/memory",

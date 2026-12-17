@@ -8,13 +8,19 @@ interface KnowledgePageState {
   readonly notice: string | null;
   /** The unorganized files the automatic run last tried, so a failed run is not repeated. */
   readonly attempted: string;
+  /** Bumped when knowledge update batches change, so open lists and chat notices read again. */
+  readonly updatesVersion: number;
 }
 
 export const useKnowledgePageStore = create<KnowledgePageState>()(() => ({
   organizing: false,
   notice: null,
   attempted: "",
+  updatesVersion: 0,
 }));
 
 export const setKnowledgePage = (next: Partial<KnowledgePageState>) =>
   useKnowledgePageStore.setState(next);
+
+export const bumpKnowledgeUpdates = () =>
+  useKnowledgePageStore.setState((state) => ({ updatesVersion: state.updatesVersion + 1 }));

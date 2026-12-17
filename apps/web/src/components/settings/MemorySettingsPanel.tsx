@@ -12,6 +12,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
+  BookMarkedIcon,
   BrainIcon,
   ChevronRightIcon,
   CircleArrowUpIcon,
@@ -72,6 +73,7 @@ import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsL
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { MemoryModelRows, useMemoryModelLabel } from "./VibeBossMemoryModelSettings";
+import { KnowledgeOverviewRow } from "./VibeBossKnowledgeOverviewRow";
 import { JudgeModelSettings, useJudgeModelLabel } from "./VibeBossTasteSettings";
 
 export const MEMORY_TABS = ["overview", "personal", "taste", "project"] as const;
@@ -546,6 +548,21 @@ function OverviewTab(props: {
             </>,
           )}
         />
+        <KnowledgeOverviewRow
+          environmentId={props.environmentId}
+          readOnly={props.readOnly}
+          name={(label, status) =>
+            name(<BookMarkedIcon className="size-4 text-muted-foreground" />, label, status)
+          }
+          controls={controls}
+          modelBadge={
+            <ModelBadge
+              purpose={<TidyPurpose />}
+              model={memoryModel}
+              onClick={() => props.onOpenAside({ kind: "memory-model" })}
+            />
+          }
+        />
       </SettingsSection>
       <SettingsSection
         id="memory"
@@ -555,6 +572,7 @@ function OverviewTab(props: {
             {purpose(<T>Project memory</T>)}
             {purpose(<T>Pitfall memory learning</T>)}
             {purpose(<T>Workflow chart</T>)}
+            {purpose(<T>Knowledge organizing</T>)}
           </span>
         }
       >

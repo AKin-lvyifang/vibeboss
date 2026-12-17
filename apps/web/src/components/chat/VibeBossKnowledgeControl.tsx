@@ -28,6 +28,10 @@ import {
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
 import { useComposerMenuProps } from "./composerEventScope";
 import { toastManager } from "../ui/toast";
+import {
+  useKnowledgeOverview,
+  useOrganizeKnowledgeNow,
+} from "../vibeboss/knowledge/KnowledgeUpdates";
 import { saveKnowledgeSelection } from "./knowledgeSelectionWrites";
 import { useComposerMenuState } from "./useComposerMenuState";
 
@@ -114,6 +118,8 @@ export function VibeBossKnowledgeControl(props: {
   }
   const needsCategories = open && data?.categories.length === 0;
   const setSelection = useAtomCommand(vibeBossEnvironment.setKnowledgeSelection);
+  const overview = useKnowledgeOverview(open ? props.environmentId : null, props.threadId);
+  const organizeNow = useOrganizeKnowledgeNow(props.environmentId, props.threadId);
   // Until a knowledge folder is set there is nothing to load, so the composer shows no chip.
   if (!data?.available) return null;
 
@@ -269,6 +275,22 @@ export function VibeBossKnowledgeControl(props: {
           </>
         ) : null}
         <MenuSeparator />
+        {selection.enabled ? (
+          <MenuItem
+            closeOnClick={false}
+            disabled={organizeNow.busy || overview.data?.running === true}
+            onClick={() => void organizeNow.run()}
+          >
+            <span className="min-w-0 flex-1">
+              <T>Organize now</T>
+            </span>
+            {overview.data ? (
+              <MenuItemDetail>
+                {gt`${{ count: overview.data.pendingCount }} to organize`}
+              </MenuItemDetail>
+            ) : null}
+          </MenuItem>
+        ) : null}
         {props.projectId === null || (!selection.enabled && data.isProjectDefault) ? null : (
           <MenuItem
             disabled={data.isProjectDefault}
