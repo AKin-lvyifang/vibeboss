@@ -11,8 +11,15 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Config from "../../apps/server/src/config.ts";
 import { makeCodexTextGeneration } from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { runJudgeCases } from "./judge.ts";
-import { database, directory, sample } from "./sample.ts";
-import { dataset, replay } from "./replay.ts";
+import { database, directory, sample, read } from "./sample.ts";
+import {
+  captureSignals,
+  conditionFile,
+  dataset,
+  parseArms,
+  replay,
+  type Replay,
+} from "./replay.ts";
 import { packets, freeze } from "./label.ts";
 import { score } from "./score.ts";
 import { cases } from "./cases.ts";
@@ -29,6 +36,12 @@ const { values, positionals } = NodeUtil.parseArgs({
     since: { type: "string" },
     split: { type: "string" },
     online: { type: "boolean" },
+    arms: { type: "string" },
+    conditions: { type: "string" },
+    union: { type: "string" },
+    "scene-gate": { type: "string" },
+    "item-thresholds": { type: "string" },
+    signals: { type: "boolean" },
     dual: { type: "boolean" },
     "v2-source": { type: "string" },
     "max-chars": { type: "string" },
@@ -38,10 +51,14 @@ const { values, positionals } = NodeUtil.parseArgs({
     protocol: { type: "string" },
   },
 });
-function loadPrivateRun(dir: string) {
+function loadPrivateRun(dir: string, command: string, saved?: Replay) {
   const db = database();
   try {
-    return dataset(db, dir);
+    const arms = command === "replay" ? parseArms(values.arms) : [];
+    const file = conditionFile(values.conditions ?? saved?.conditionsFile, arms);
+    const data = dataset(db, dir, file);
+    const signals = command === "replay" ? captureSignals(db, dir, data) : undefined;
+    return { data, signals };
   } finally {
     db.close();
   }
@@ -62,16 +79,27 @@ async function recall(command: string) {
       db.close();
     }
   }
-  const data = loadPrivateRun(dir);
+  const saved = command === "score" ? read<Replay>(dir, "scores.json") : undefined;
+  const { data, signals } = loadPrivateRun(dir, command, saved);
   if (command === "replay")
-    return replay(data, dir, {
-      ...values,
-      v2Source: values["v2-source"],
-      maxChars: values["max-chars"],
-    });
+    return {
+      ...(await replay(data, dir, {
+        ...values,
+        v2Source: values["v2-source"],
+        maxChars: values["max-chars"],
+      })),
+      signals,
+    };
   if (command === "label") return packets(data, dir);
   if (command === "freeze") return freeze(data, dir);
-  return score(data, dir, values["scene-threshold"], values["item-threshold"]);
+  return score(data, dir, saved!, {
+    scene: values["scene-threshold"],
+    item: values["item-threshold"],
+    items: values["item-thresholds"],
+    union: values.union,
+    gate: values["scene-gate"],
+    signals: values.signals,
+  });
 }
 
 if (positionals.length) {

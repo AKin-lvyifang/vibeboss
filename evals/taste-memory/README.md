@@ -47,7 +47,7 @@ Give each reviewer only one folder (`a` or `b`). `material.json` contains the ru
 
 ### Cost and variants
 
-Historical replay is offline unless `--online` is supplied. The dry run builds all inputs and questions and reports only sample size, excluded count and planned calls. No key is required. Six variants make at most six calls per eligible turn, or twelve with `--dual`. Each pair shares a five-second deadline. There are no retries. Quota and price depend on the configured endpoint and input size. Explicitly set `TASTE_JUDGE_URL` and `TASTE_JUDGE_KEY` as for the synthetic judge above. Only run the following after authorizing disclosure and cost.
+Historical replay is offline unless `--online` is supplied. A dry run builds the questions, saves a private signal snapshot and reports sample size, exclusions, planned calls and aggregate signal counts. No key is required. The default remains V0 through V3b. Use `--arms` to choose a unique, comma-separated subset including V4. Each selected arm plans one call per eligible turn, or two with `--dual`. Each pair shares a five-second deadline. There are no retries. Quota and price depend on the configured endpoint and input size. Explicitly set `TASTE_JUDGE_URL` and `TASTE_JUDGE_KEY` as for the synthetic judge above. Only run the following after authorizing disclosure and cost.
 
 ```sh
 pnpm taste-memory replay --out pilot --online --protocol systemone --model <model>
@@ -63,8 +63,37 @@ pnpm taste-memory score --out pilot --scene-threshold 0.9 --item-threshold 0.8
 | V2  | As V1 for general items. Ask conditions for specific items. `--v2-source prepared` (default) or `template` |
 | V3a | Ask every item's condition using its existing `recallWhen` without its title                               |
 | V3b | Ask every item's prepared question from the private file                                                   |
+| V4  | Full input, one prepared condition per entry, without category questions, ranking limits or note clipping  |
 
-V1–V3b use new category questions. The pilot assumes the catalog fits in the production candidate window. When an item needs a score, it and its category must pass in the same response. `scores.json` retains each order's raw numeric scores by question ID and bounded request diagnostics. Regrade offline with different thresholds. Defaults are 0.9 for categories, 0.85 for SystemOne items and 0.9 for OpenAI-compatible items. Input and condition fingerprints prevent comparisons after drift.
+V1–V3b use new category questions. The pilot assumes the catalog fits in the production candidate window. With category gating enabled, an item and its category must pass in the same response. V4 always uses only the item score. `scores.json` retains each order's raw numeric scores by question ID and bounded request diagnostics. Regrade offline with different thresholds. Defaults are 0.9 for categories, 0.6 for V4 items and, for other arms, 0.85 for SystemOne items or 0.9 for OpenAI-compatible items. Input and condition fingerprints prevent comparisons after drift.
+
+### Preparing and comparing a smaller set of arms
+
+Use a fresh run directory containing the same `sample.json` for a new set of requests. Frozen labels and arbitration decisions are reusable if the input and memory fingerprint still matches. All arms in a run share one catalog. `--conditions` selects a JSON file in the private catalog directory. Defaults are `conditions-v2.json` when V4 is requested and `conditions.json` otherwise. The score command reopens the recorded catalog and verifies its hash. Older six-arm score files remain readable.
+
+The following fixed instruction produces each prepared question independently. Keep the actual questions private.
+
+> 只读当前这条记忆的字段，写一个能根据任务输入回答“是”或“否”的问题。只问当前智能体这一轮是否在制作、修改或评审指定对象、题材或文档，或是否要亲自执行指定操作。以 recallWhen 为适用范围的上限，保留规模、数量、平台和任务阶段等限定，把 want、avoid 里的适用条件与例外写进问题。通用条目要问本轮是否新出或修改这类产出，并明确照定稿施工、仅评审、只改一处分别是否适用。操作型条目直接问操作本身。不要根据任务之外的成品猜测，不问是否要遵守记忆，不引用标题，不把引用材料或他人的工作当成本轮任务。只输出一个问题。
+
+```sh
+# Dry runs. Use the same options for a separately authorized online run.
+pnpm taste-memory replay --out pilot --arms V4 --conditions conditions-v2.json
+pnpm taste-memory replay --out pilot --arms V0+,V4 --dual --conditions conditions-v2.json
+# After collecting both arms in a single scores.json and freezing labels
+pnpm taste-memory score --out pilot --scene-gate off --union V0+,V4 --item-thresholds V0+=0.65,V4=0.6
+pnpm taste-memory score --out pilot --scene-gate off --union V0+,V4 --item-threshold 0.6 --signals
+```
+
+Scoring uses only recorded responses. `--item-threshold` sets a common cutoff. Values in `--item-thresholds` override it per arm. `--scene-gate off` disables the category check for V0, V0+, V3a and V3b. The default is `on`. The two legacy arms still select up to eight items individually. V1 and V2 require category scores. V4 has no category accuracy denominator. A union adds a separate result, taking an item once if any member arm reaches its own item cutoff in either order, before category checks or selection limits. Use arms that score every candidate individually. The union counts all their calls. Threshold and signal combinations get distinct report filenames.
+
+### Offline signal simulation
+
+The first replay stores `signals.json` beside the sample. It uses hashed case IDs and booleans. Replays in the same directory reuse that snapshot. Signal extraction reads the local projection without labels or model scores. It never sends actions or signals to a judge or reviewer. To refresh after a projection change, use a fresh run directory.
+
+- `designMember` requires the first run of a local child with a matching parent and Demo draft reservation. `demoOpenSelf` requires a successful personal open or the first successful personal progress report in that thread. Agent reservations, waiting, nested calls and failed receipts are excluded.
+- `netOp` detects external Git operations with a network address in the command or its From/To output, curl or wget with an external URL, remote GitHub CLI operations and evaluation scripts using `--online`. This is a conservative command heuristic. Silent remote aliases, indirect scripts, dynamic URLs and missing tool records can escape detection.
+- Add an optional `"signal": "design"` to designated general UI entries or `"signal": "netOp"` to operation entries in the private catalog. These explicit mappings form the fixed lists. `--signals` adds matching items once to each result. `sources.model` includes overlaps, `sources.signalOnly` counts newly added items, and `sources.overlap` counts duplicates. Each source reports raw selections, required hits, strict and broad hits and strict errors.
+- Treat same-turn actions as a retrospective upper bound. Only the draft assignment is known at turn start. `netOpKnownAtStart` counts current network turns with a network command already observed in the immediately preceding run of the same thread, even when that run was outside the sample. The denominator is all current network turns. No command bodies, outputs, local paths or draft IDs are persisted in the snapshot.
 
 ### Reading a report
 

@@ -23,6 +23,7 @@ import * as Selection from "../../apps/server/src/vibeboss/TasteSelection.ts";
 import { isClassified } from "../../apps/server/src/vibeboss/TasteStore.ts";
 import { DEFERRED_COMMAND_MESSAGE_CONDITION } from "../../apps/server/src/orchestration-v2/deferredCommandMessage.ts";
 import { isSlashCommandMessage } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { signalCounts, signalRows, type SignalRows } from "./signals.ts";
 import { hash, home, loadTurns, read, save, type Turn } from "./sample.ts";
 
 type Task = { prompt: string; status: string; result: string | null; completed: string | null };
@@ -211,9 +212,23 @@ const secretPatterns = [
 export function sensitive(text: string) {
   return secretPatterns.some((pattern) => pattern.test(text));
 }
-type Condition = { scope: "general" | "specific"; version: number; question: string };
-function catalog(db: NodeSqlite.DatabaseSync) {
-  const conditions = read<Record<string, Condition>>(home, "conditions.json");
+type Condition = {
+  scope: "general" | "specific";
+  version: number;
+  question: string;
+  signal?: "design" | "netOp";
+};
+export function conditionFile(file: string | undefined, arms: readonly Version[]) {
+  const name = file ?? (arms.includes("V4") ? "conditions-v2.json" : "conditions.json");
+  if (
+    NodePath.dirname(NodePath.resolve(home, name)) !== home ||
+    !/^[\w-]+\.json$/u.test(NodePath.basename(name))
+  )
+    throw Error("Choose a JSON file in the private catalog directory.");
+  return NodePath.basename(name);
+}
+function catalog(db: NodeSqlite.DatabaseSync, file: string) {
+  const conditions = read<Record<string, Condition>>(home, file);
   const decode = Schema.decodeUnknownSync(Schema.fromJsonString(TasteEntry));
   const entries = db
     .prepare("SELECT body FROM vibeboss_taste_entries WHERE scene_checked=1 ORDER BY rowid DESC")
@@ -229,6 +244,8 @@ function catalog(db: NodeSqlite.DatabaseSync) {
       condition.version !== e.version ||
       !["general", "specific"].includes(condition.scope) ||
       !condition.question?.trim() ||
+      (condition.signal !== undefined && !["design", "netOp"].includes(condition.signal)) ||
+      (condition.signal === "design" && (condition.scope !== "general" || e.scene !== "ui")) ||
       !/^[\w-]+$/u.test(e.id)
     )
       throw Error("Missing, stale or invalid conditions.");
@@ -242,8 +259,8 @@ function catalog(db: NodeSqlite.DatabaseSync) {
   return { entries, conditions };
 }
 
-export function dataset(db: NodeSqlite.DatabaseSync, dir: string) {
-  const { entries, conditions } = catalog(db);
+export function dataset(db: NodeSqlite.DatabaseSync, dir: string, file = "conditions.json") {
+  const { entries, conditions } = catalog(db, conditionFile(file, []));
   const turns = loadTurns(db, dir);
   const cases = turns.flatMap((t) => {
     const { input, legacy, context } = reconstruct(db, t);
@@ -282,8 +299,44 @@ export function dataset(db: NodeSqlite.DatabaseSync, dir: string) {
 }
 export type Dataset = ReturnType<typeof dataset>;
 
-export const versions = ["V0", "V0+", "V1", "V2", "V3a", "V3b"] as const;
+const originalArms = ["V0", "V0+", "V1", "V2", "V3a", "V3b"] as const;
+export const versions = [...originalArms, "V4"] as const;
 export type Version = (typeof versions)[number];
+export function parseArms(value?: string) {
+  if (value === undefined) return [...originalArms] as Version[];
+  const arms = value.split(",").map((token) => {
+    const version = versions.find((v) => v === token.trim());
+    if (!version) throw Error("Unknown replay arm.");
+    return version;
+  });
+  if (new Set(arms).size !== arms.length) throw Error("Duplicate replay arm.");
+  return arms;
+}
+
+type Snapshot = { fingerprint: string; rows: SignalRows };
+export function captureSignals(db: NodeSqlite.DatabaseSync, dir: string, data: Dataset) {
+  const file = "signals.json";
+  const ids = read<{ cases: { id: string }[] }>(dir, "sample.json").cases.map((t) => t.id);
+  const exists = NodeFS.existsSync(NodePath.join(dir, file));
+  const snapshot = exists
+    ? read<Snapshot>(dir, file)
+    : {
+        fingerprint: data.fingerprint,
+        rows: signalRows(db, loadTurns(db, dir)),
+      };
+  if (snapshot.fingerprint !== data.fingerprint)
+    throw Error("Signal snapshot belongs to a different dataset.");
+  const sampled = signalCounts(snapshot.rows, ids);
+  if (!exists) save(dir, file, snapshot);
+  return {
+    sampled,
+    eligible: signalCounts(
+      snapshot.rows,
+      data.cases.map((t) => t.id),
+    ),
+  };
+}
+
 const outputs: Record<TasteScene, string> = {
   ui: "界面布局、视觉或交互原型",
   uiCopy: "产品界面文案",
@@ -325,6 +378,8 @@ function fullState(input: Input["input"], limit?: number) {
 type Source = "template" | "prepared";
 // V0+ changes only the judge input. Candidate order breaks ties at the selection limit.
 export function candidatesFor(data: Dataset, t: Input, version: Version) {
+  if (version === "V4")
+    return { candidates: data.entries, wordMatches: [], scenes: new Set<TasteScene>() };
   return Selection.prepareCandidates(
     data.entries,
     t.legacy.text,
@@ -362,6 +417,7 @@ export function prepare(
               (e) =>
                 version === "V3a" ||
                 version === "V3b" ||
+                version === "V4" ||
                 (version === "V2" && data.conditions[e.id]!.scope === "specific"),
             )
             .map(
@@ -387,6 +443,8 @@ export type Observation = {
   scores: Readonly<Record<string, number>> | null;
 };
 export type Replay = {
+  arms?: Version[];
+  conditionsFile?: string;
   v2Source: Source;
   fingerprint: string;
   conditions: string;
@@ -448,6 +506,8 @@ export async function replay(
   data: Dataset,
   dir: string,
   options: {
+    arms?: string | undefined;
+    conditions?: string | undefined;
     v2Source?: string | undefined;
     online?: boolean | undefined;
     dual?: boolean | undefined;
@@ -456,16 +516,17 @@ export async function replay(
     maxChars?: string | undefined;
   },
 ) {
+  const arms = parseArms(options.arms);
   const v2Source = options.v2Source ?? "prepared";
   if (v2Source !== "template" && v2Source !== "prepared") throw Error("Invalid --v2-source.");
   const dual = options.dual ?? false;
   const limit = options.maxChars === undefined ? undefined : Number(options.maxChars);
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
     throw Error("Invalid --maxChars.");
-  const planned = Object.fromEntries(versions.map((v) => [v, 0]));
+  const planned = Object.fromEntries(arms.map((v) => [v, 0]));
   const orders: Observation["order"][] = dual ? ["forward", "reverse"] : ["forward"];
   for (const t of data.cases)
-    for (const version of versions) {
+    for (const version of arms) {
       prepare(data, t, version, limit, v2Source);
       planned[version]! += orders.length;
     }
@@ -481,8 +542,8 @@ export async function replay(
   let next = 0;
   for (const [index, t] of data.cases.entries()) {
     // Rotate the leading variant across turns so a busy interval doesn't always hit the same arm.
-    for (let n = 0; n < versions.length; n++) {
-      const version = versions[(index + n) % versions.length]!;
+    for (let n = 0; n < arms.length; n++) {
+      const version = arms[(index + n) % arms.length]!;
       if (DateTime.nowUnsafe().epochMilliseconds < next)
         await NodeTimersPromises.setTimeout(next - DateTime.nowUnsafe().epochMilliseconds);
       const start = DateTime.nowUnsafe().epochMilliseconds;
@@ -497,6 +558,8 @@ export async function replay(
     }
   }
   save(dir, "scores.json", {
+    arms,
+    conditionsFile: conditionFile(options.conditions, arms),
     fingerprint: data.fingerprint,
     conditions,
     protocol,

@@ -1,8 +1,18 @@
+import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { selectJudged } from "../../apps/server/src/vibeboss/TasteSelection.ts";
 import type { Answer } from "./label.ts";
-import { prepare, sensitive, taskAt, type Dataset, type Replay } from "./replay.ts";
-import { evaluate } from "./score.ts";
+import {
+  prepare,
+  replay,
+  sensitive,
+  taskAt,
+  type Dataset,
+  type Replay,
+  type Version,
+} from "./replay.ts";
+import { comparison, evaluate } from "./score.ts";
+import { demoRuns, networkCommand, signalCounts, signalRows } from "./signals.ts";
 
 const entry = {
   id: "map",
@@ -251,4 +261,214 @@ it("scores strict and broad recall and strict wrong share from both frozen sheet
   expect(metrics["broadRecall.uiCopy"]).toMatchObject({ numerator: 1, denominator: 1 });
   expect(metrics["strictWrongShare.diagram"]).toMatchObject({ numerator: 0, denominator: 1 });
   expect(metrics["strictWrongShare.uiCopy"]).toMatchObject({ numerator: 1, denominator: 3 });
+});
+
+it("plans only requested arms and asks every V4 item without a category or title", async () => {
+  const entries = Array.from({ length: 81 }, (_, i) => ({ ...entry, id: "item" + i }));
+  const conditions = Object.fromEntries(entries.map((e) => [e.id, data.conditions.map!]));
+  const fixture = { ...data, entries, conditions };
+  const job = prepare(fixture, turn, "V4");
+  expect(job.questions).toHaveLength(81);
+  expect(
+    job.questions.every(
+      ([id, text]) =>
+        id.startsWith("entry:") &&
+        text.includes(conditions[id.slice(6)]!.question) &&
+        !text.includes(entry.title),
+    ),
+  ).toBe(true);
+  expect(JSON.parse(job.state)).toEqual(turn.input);
+  const plan = await replay(fixture, "", { arms: "V0+,V4", dual: true });
+  expect(plan.planned).toEqual({ "V0+": 6, V4: 6 });
+  await expect(replay(data, "", { arms: "V4,V4" })).rejects.toThrow("Duplicate");
+  await expect(replay(data, "", { arms: "V0+,V9" })).rejects.toThrow("Unknown");
+});
+
+function replayRow(version: Version, scores: Record<string, number>): Replay["rows"][number] {
+  return {
+    id: turn.id,
+    version,
+    observations: [{ order: "forward", sent: true, status: "success", elapsedMs: 1, scores }],
+  };
+}
+
+it.each(["V0", "V0+", "V3a", "V3b"] as const)(
+  "regrades %s with the scene gate disabled",
+  (version) => {
+    const fixture = { ...data, cases: [turn] };
+    const a = {
+      "1": { insufficient: false, scenes: [entry.scene], grades: { map: "该带" as const } },
+    };
+    const rows = [replayRow(version, { "entry:map": 0.6, "scene:diagram": 0.1 })];
+    const run = (gate: boolean) =>
+      evaluate(fixture, version, rows, a, { scene: 0.9, item: 0.6, gate }, { a, b: a });
+    expect(run(true).metrics.recall?.value).toBe(0);
+    expect(run(false).metrics.recall?.value).toBe(1);
+  },
+);
+
+it("unions raw scores with independent thresholds, then attributes only new signal hits", () => {
+  const entries = ["first", "both", "last", "design", "network"].map((id) => ({
+    ...entry,
+    id,
+    scene: "ui" as const,
+  }));
+  const conditions: Dataset["conditions"] = Object.fromEntries(
+    entries.map((e) => [e.id, { ...data.conditions.map!, scope: "general" }]),
+  );
+  conditions.design!.signal = "design";
+  conditions.both!.signal = "design";
+  conditions.network!.signal = "netOp";
+  const fixture = { ...data, entries, conditions, cases: [turn] };
+  const a: Record<string, Answer> = {
+    "1": {
+      insufficient: false,
+      scenes: ["ui"],
+      grades: { first: "该带", both: "该带", last: "该带", design: "无害", network: "不该带" },
+    },
+  };
+  const saved: Replay = {
+    arms: ["V0+", "V4"],
+    dual: false,
+    protocol: "systemone",
+    v2Source: "prepared",
+    conditions: "test",
+    fingerprint: "fixture",
+    rows: [
+      replayRow("V0+", {
+        "scene:ui": 0.1,
+        "entry:first": 0.7,
+        "entry:both": 1,
+        "entry:last": 0,
+        "entry:design": 0.69,
+        "entry:network": 0,
+      }),
+      replayRow("V4", {
+        "entry:first": 0,
+        "entry:both": 1,
+        "entry:last": 0.6,
+        "entry:design": 0,
+        "entry:network": 0.59,
+      }),
+    ],
+  };
+  const { cut, union } = comparison(saved, { union: "V0+,V4", items: "V0+=0.7,V4=0.6" });
+  expect(() => comparison(saved, { union: "V0,V4" })).toThrow("recorded");
+  expect(() => comparison(saved, { items: "V4=0" })).toThrow("Thresholds");
+  const model = evaluate(fixture, union, saved.rows, a, cut, { a, b: a });
+  expect(model.sources.model).toMatchObject({ count: 3, strictRequired: 3, strictWrong: 0 });
+  expect(model.calls).toBe(2);
+  const flags = {
+    "1": { designMember: true, demoOpenSelf: true, netOp: true, previousNetOp: false },
+  };
+  const combined = evaluate(fixture, union, saved.rows, a, cut, { a, b: a }, flags);
+  expect(combined.metrics.entriesPerTurn?.value).toBe(5);
+  expect(combined.sources).toMatchObject({
+    model: { count: 3 },
+    signalOnly: { count: 2, strictWrong: 1 },
+    overlap: 1,
+  });
+  const v4 = evaluate(fixture, "V4", saved.rows, a, cut, { a, b: a });
+  expect(v4.metrics.exactSceneSet?.value).toBeNull();
+  expect(v4.sources.model.count).toBe(2);
+  expect(signalCounts(flags, ["1"]).netOpKnownAtStart).toMatchObject({
+    numerator: 0,
+    denominator: 1,
+  });
+});
+
+it("uses successful personal opens and only the first personal progress receipt", () => {
+  const event = (run: string, tool: string, input: unknown, output: unknown) => ({
+    run,
+    tool,
+    input: JSON.stringify(input),
+    output: JSON.stringify(output),
+  });
+  const receipt = { slot: 1, page: "draft" };
+  const progress = { slot: 2, progress: 25 };
+  expect([
+    ...demoRuns([
+      event("proxy", "demo_open", { agent: "other" }, receipt),
+      event("proxy-progress", "demo_progress", { slot: 1 }, { slot: 1, progress: 10 }),
+      event("wait", "demo_open", { waiting: true }, { ...receipt, slot: 3 }),
+      event("failed", "demo_open", {}, { isError: true }),
+      event("mine", "mcp__test__demo_open", {}, { structuredContent: { ...receipt, slot: null } }),
+      event("first", "test.demo_progress", { slot: 2 }, progress),
+      event("again", "demo_progress", { slot: 2 }, progress),
+    ]),
+  ]).toEqual(["mine", "first"]);
+});
+
+it("counts observable external operations and ignores local commands, documentation and examples", () => {
+  for (const command of [
+    "/bin/zsh -lc 'cd work && git -C repo fetch https://git.example/repo'",
+    "git push git@code.example:org/project",
+    "git ls-remote ssh://git@code.example/x",
+    "git pull https://git.example/x main",
+    "git clone --depth 1 https://git.example/x /tmp/copy",
+    "gh -R org/repo pr view 1",
+    'wget "https://example.test/x"',
+    "curl -sS https://example.test",
+    "node taste-memory/run.ts replay --online",
+  ])
+    expect(networkCommand(command), command).toBe(true);
+  expect(networkCommand("git fetch origin", "From https://code.example/repo")).toBe(true);
+  for (const command of [
+    "git status",
+    "git clone ../repo",
+    "git pull file:///tmp/repo",
+    "git push ./local",
+    "curl http://127.0.0.1:8000",
+    "wget http://localhost/test",
+    "gh auth status",
+    "echo 'gh pr view 1'",
+    "cat <<'DOC'\ncurl https://example.test\nDOC",
+    "node taste-memory/run.ts replay",
+  ])
+    expect(networkCommand(command), command).toBe(false);
+});
+
+it("requires a real local draft and checks the immediately previous run even outside the sample", () => {
+  const db = new NodeSqlite.DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT, payload_json TEXT);
+      CREATE TABLE vibeboss_demo_reservations(child_id TEXT,parent_id TEXT,task_id TEXT);
+      CREATE TABLE orchestration_v2_projection_runs(thread_id TEXT,run_id TEXT,ordinal INTEGER);
+      CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT,run_id TEXT,ordinal INTEGER,type TEXT,status TEXT,parent_item_id TEXT,payload_json TEXT,updated_at TEXT);
+      INSERT INTO orchestration_v2_projection_threads VALUES
+        ('local','{"lineage":{"parentThreadId":"p","relationshipToParent":"subagent"}}'),
+        ('remote','{"lineage":{"parentThreadId":"p","relationshipToParent":"subagent"},"delegatedFrom":{}}'),
+        ('plain','{"lineage":{"parentThreadId":"p","relationshipToParent":"subagent"}}');
+      INSERT INTO vibeboss_demo_reservations VALUES ('local','p','draft'),('remote','p','unavailable');
+      INSERT INTO orchestration_v2_projection_runs VALUES ('local','one',1),('local','two',2),('local','three',3),('local','four',4);
+      INSERT INTO orchestration_v2_projection_turn_items VALUES
+        ('local','two',1,'command_execution','completed',NULL,'{"input":"gh pr list"}','2025-01-02'),
+        ('local','three',1,'command_execution','completed',NULL,'{"input":"gh api user"}','2025-01-05');
+      PRAGMA query_only=ON;
+    `);
+    const rows = signalRows(
+      db,
+      [
+        ["local", "one", 1],
+        ["local", "three", 3],
+        ["local", "four", 4],
+        ["plain", "fake", 1],
+        ["remote", "other", 1],
+      ].map(([thread, run, ordinal]) => ({
+        thread: String(thread),
+        run: String(run),
+        id: String(run),
+        ordinal: Number(ordinal),
+        at: "2025-01-04",
+      })),
+    );
+    expect(rows.one?.designMember).toBe(true);
+    expect(rows.other?.designMember).toBe(false);
+    expect(rows.fake?.designMember).toBe(false);
+    expect(rows.three).toMatchObject({ designMember: false, netOp: true, previousNetOp: true });
+    expect(rows.four?.previousNetOp).toBe(false);
+  } finally {
+    db.close();
+  }
 });
