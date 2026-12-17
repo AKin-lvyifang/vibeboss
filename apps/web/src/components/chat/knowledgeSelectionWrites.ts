@@ -8,7 +8,8 @@ export function saveKnowledgeSelection(key: string, write: () => Promise<boolean
   pending.set(key, request);
   return request.then((saved) => {
     if (pending.get(key) !== request) return null;
-    pending.delete(key);
+    // A fast failure must still veto the next send after the control rolls back.
+    if (saved) pending.delete(key);
     return saved;
   });
 }
@@ -18,8 +19,16 @@ export function pendingKnowledgeSelection(key: string) {
   const current = pending.get(key);
   if (!current) return null;
   return (async () => {
-    let saved = await current;
-    for (let next = pending.get(key); next; next = pending.get(key)) saved = await next;
-    return saved;
+    let observed = current;
+    while (true) {
+      const saved = await observed;
+      const next = pending.get(key);
+      if (!next) return saved;
+      if (next === observed) {
+        pending.delete(key);
+        return saved;
+      }
+      observed = next;
+    }
   })();
 }

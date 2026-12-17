@@ -96,14 +96,22 @@ export function VibeBossKnowledgeControl(props: {
   const key = scopedThreadKey(scopeThreadRef(props.environmentId, props.threadId));
   const [edit, setEdit] = useState<{
     key: string;
-    updatedAt: number;
+    saved: boolean;
     state: VibeBossKnowledgeSelectionState;
   } | null>(null);
-  // Compose rapid changes against the last click, even before the first response arrives.
-  const data =
-    edit?.key === key && edit.updatedAt === base.dataUpdatedAt
-      ? edit.state
-      : (menu.data ?? base.data);
+  // An older refresh may finish between two writes. Only hand control back
+  // once the query actually acknowledges the last saved selection.
+  const data = edit?.key === key ? edit.state : (menu.data ?? base.data);
+  if (edit?.saved && edit.key === key && base.data) {
+    const remote = base.data.selection;
+    const local = edit.state.selection;
+    if (
+      remote.enabled === local.enabled &&
+      JSON.stringify(remote.categories) === JSON.stringify(local.categories) &&
+      JSON.stringify(remote.cloud ?? []) === JSON.stringify(local.cloud ?? [])
+    )
+      setEdit(null);
+  }
   const needsCategories = open && data?.categories.length === 0;
   const setSelection = useAtomCommand(vibeBossEnvironment.setKnowledgeSelection);
   // Until a knowledge folder is set there is nothing to load, so the composer shows no chip.
@@ -132,7 +140,7 @@ export function VibeBossKnowledgeControl(props: {
     };
     const snapshot = {
       key,
-      updatedAt: base.dataUpdatedAt,
+      saved: false,
       state: { ...data, selection: nextSelection, isProjectDefault: asProjectDefault },
     };
     setEdit(snapshot);
@@ -144,8 +152,10 @@ export function VibeBossKnowledgeControl(props: {
       return result._tag === "Success";
     });
     if (saved === null) return;
+    setEdit((current) =>
+      current !== snapshot ? current : saved ? { ...snapshot, saved: true } : null,
+    );
     if (!saved) {
-      setEdit((current) => (current === snapshot ? null : current));
       toastManager.add({ type: "error", title: gt`The environment request failed.` });
     }
     base.refresh();
