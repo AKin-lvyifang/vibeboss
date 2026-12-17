@@ -101,7 +101,7 @@ export function provider() {
         const body = await request.json();
         if ([...store.values()].some((x) => x.name === body.name))
           return new Response(null, { status: 409 });
-        const row = { ...body, id: NodeCrypto.randomUUID() };
+        const row = { ...body, id: NodeCrypto.randomUUID(), ...(!dns && { status: "inactive" }) };
         store.set(row.id, row);
         if (state.lost && !dns) {
           state.lost = false;
@@ -116,7 +116,10 @@ export function provider() {
         return ok(state.wrong ? { config: { ingress: [] } } : row.rules);
       }
       if (op === "token") return ok(NodeCrypto.randomUUID());
-      if (method === "GET") return ok(row);
+      if (method === "GET") {
+        if (!dns) await state.onRead?.(row);
+        return ok(row);
+      }
       if (method === "PATCH") row.rotated = true;
       if (method === "DELETE") {
         if (op === "connections") row.disconnected = row.rotated;

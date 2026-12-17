@@ -1,3 +1,4 @@
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -18,6 +19,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as MobileAccess from "./MobileAccess.ts";
 
@@ -123,6 +125,7 @@ it.effect(
         environment,
         config,
         DesktopManagedPolicy.layerTest(),
+        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({ onSimpleEvent: () => Effect.void }),
         NodeCrypto.layer,
         Layer.succeed(HttpClient.HttpClient, fakeHttp),
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -275,4 +278,63 @@ it.effect(
         if (!sameLease) assert.isTrue(restarted.snapshot().pendingRelease);
       }
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("keeps a full lease enabled, retries, and reclaims the original address on resume", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const stateDir = yield* fs.makeTempDirectoryScoped();
+    const attempts = yield* Queue.unbounded<string>();
+    const address = "vb-" + "c".repeat(32) + ".tunnel.test";
+    const random = yield* SecureRandom.SecureRandom;
+    const connection = yield* random.uuidV4();
+    let full = true;
+    let generation = 0;
+    const http = HttpClient.make((req) =>
+      Effect.sync(() => {
+        const path = new URL(req.url).pathname;
+        const reply = (data: unknown, status = 200) =>
+          HttpClientResponse.fromWeb(req, Response.json(data, { status }));
+        if (path.endsWith("/tunnel-proof")) return reply({ body: "{}", proof: "test-only" });
+        if (path.endsWith("/machines")) return reply({ status: "registered", generation });
+        if (path.endsWith("/claim"))
+          return full
+            ? reply({ error: "full" }, 409)
+            : reply({ status: "ready", generation, hostname: address, connectorToken: connection });
+        if (path.endsWith("/renew")) return reply({ error: "stale-generation" }, 409);
+        return reply({ status: "released", generation: generation + 1 });
+      }),
+    );
+    const open = makeLease({
+      stateDir,
+      packaged: false,
+      set: (phase) =>
+        phase === "full" ? Queue.offer(attempts, phase).pipe(Effect.asVoid) : Effect.void,
+      run: (config) => Queue.offer(attempts, config.domain).pipe(Effect.andThen(Effect.never)),
+    }).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+      Effect.provide(
+        Layer.mergeAll(
+          DesktopConfig.layerTest({ VIBEBOSS_TUNNEL_ISSUER: "http://127.0.0.1:48454" }),
+          Layer.mock(ElectronSafeStorage.ElectronSafeStorage)({
+            encryptString: () => Effect.succeed(new Uint8Array([1])),
+          }),
+        ),
+      ),
+    );
+    const lease = yield* open;
+    yield* lease.load(local.origin, "test-only");
+    yield* lease.start(yield* random.uuidV4());
+    assert.equal(yield* Queue.take(attempts), "full");
+    assert.isTrue(lease.snapshot().enabled);
+    assert.isTrue(lease.snapshot().enrolled);
+    full = false;
+    yield* TestClock.adjust("60 seconds");
+    assert.equal(yield* Queue.take(attempts), address);
+    generation++;
+    lease.resume();
+    assert.equal(yield* Queue.take(attempts), address);
+    yield* lease.stop;
+    assert.isFalse(lease.snapshot().enabled);
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

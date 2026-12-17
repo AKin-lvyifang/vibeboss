@@ -1,9 +1,12 @@
 import { Failure, now, type Settings } from "./auth.ts";
 
-interface Tunnel {
+export interface Tunnel {
   id: string;
   name: string;
   deleted_at?: string | null;
+  status?: string;
+  conns_inactive_at?: string | null;
+  connections?: readonly unknown[];
 }
 interface RecordInfo {
   id: string;
@@ -73,16 +76,26 @@ export function cloudflare(env: Settings, owner: string) {
     (await call<RecordInfo[]>("GET", records + "?name=" + host)).result;
   return {
     async capacity() {
+      let tight = false,
+        full = false;
       for (const [path, limit] of [
         [records + "?per_page=5", env.DNS_LIMIT],
         [tunnels + "?is_deleted=false&per_page=5", env.TUNNEL_LIMIT],
       ] as const) {
         const page = await call<unknown[]>("GET", path);
         const count = page.result_info?.total_count;
-        if (count === undefined || !Number.isSafeInteger(count) || !(Number(limit) > 0))
+        if (
+          count === undefined ||
+          !Number.isSafeInteger(count) ||
+          count < 0 ||
+          !Number.isSafeInteger(Number(limit)) ||
+          !(Number(limit) > 0)
+        )
           throw new Failure(503, "capacity-unknown", 30);
-        if (count >= Number(limit)) throw new Failure(409, "full");
+        tight ||= count * 10 >= Number(limit) * 9;
+        full ||= count >= Number(limit);
       }
+      return { tight, full };
     },
     findTunnel,
     getTunnel,

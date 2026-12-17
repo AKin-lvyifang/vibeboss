@@ -5,6 +5,7 @@ import ReactDOM from "react-dom/client";
 import "@fontsource-variable/inter";
 import "./index.css";
 
+import { watchFreeTunnelSession } from "./environments/primary/VibeBossSessionRenewal";
 import { trackKeyboardLayout } from "./keyboardLayout";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
@@ -17,6 +18,12 @@ const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
 const router = startAppServices();
+if (!isElectron) {
+  const stop = watchFreeTunnelSession(async () =>
+    (await import("./environments/primary/auth")).fetchSessionState(),
+  );
+  if (stop) import.meta.hot?.dispose(stop);
+}
 
 const cloudConfig = resolveCloudPublicConfig();
 const { clerkPublishableKey } = cloudConfig;

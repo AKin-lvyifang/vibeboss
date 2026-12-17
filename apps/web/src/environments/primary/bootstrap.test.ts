@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { watchFreeTunnelSession } from "./VibeBossSessionRenewal";
 import { readPrimaryEnvironmentTarget, resolvePrimaryEnvironmentHttpUrl } from "./target";
 
 function installTestBrowser(url: string) {
@@ -23,6 +24,33 @@ describe("environmentBootstrap", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("checks a visible free tunnel every twelve hours and when returning, never a custom host", async () => {
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("document", page);
+    const check = vi.fn(async () => {});
+    installTestBrowser("https://phone.example.org");
+    const stopOther = watchFreeTunnelSession(check);
+    installTestBrowser("https://vb-" + "a".repeat(32) + ".vibeboss.io");
+    const stop = watchFreeTunnelSession(check);
+    try {
+      await vi.advanceTimersByTimeAsync(12 * 3600_000);
+      expect(check).toHaveBeenCalledTimes(1);
+      page.visibilityState = "hidden";
+      page.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(24 * 3600_000);
+      expect(check).toHaveBeenCalledTimes(1);
+      page.visibilityState = "visible";
+      page.dispatchEvent(new Event("visibilitychange"));
+      expect(check).toHaveBeenCalledTimes(2);
+    } finally {
+      stop?.();
+      stopOther?.();
+    }
+    await vi.advanceTimersByTimeAsync(12 * 3600_000);
+    expect(check).toHaveBeenCalledTimes(2);
   });
 
   it("uses https descriptor urls when the primary environment uses wss", () => {

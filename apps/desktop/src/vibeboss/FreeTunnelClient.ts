@@ -100,8 +100,8 @@ export const makeIngressClient = Effect.fnUntraced(function* () {
   const mac = yield* Mac.Mac;
   let revision = 0;
   return Effect.fnUntraced(
-    function* (local: string, secret: string, hostname: string | null) {
-      const body = yield* encode({ revision: ++revision, hostname });
+    function* (local: string, secret: string, hostname: string | null, managed: boolean) {
+      const body = yield* encode({ revision: ++revision, hostname, managed });
       const signature = yield* mobileIngressMac(secret, body).pipe(
         Effect.provideService(Mac.Mac, mac),
       );

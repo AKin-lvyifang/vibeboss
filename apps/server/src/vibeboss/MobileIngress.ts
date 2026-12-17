@@ -10,6 +10,7 @@ const publicHost = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 export function makeMobileIngress() {
   let hostname: string | null = null;
   let revision = 0;
+  let free = false;
   const accepts = (request: HttpServerRequest.HttpServerRequest) => {
     if (
       !hostname ||
@@ -27,11 +28,14 @@ export function makeMobileIngress() {
   };
   return {
     accepts,
+    acceptsFree(request: HttpServerRequest.HttpServerRequest) {
+      return free && accepts(request);
+    },
     blocked(request: HttpServerRequest.HttpServerRequest) {
       const host = request.headers.host;
       return !!host && managed.test(host) && !accepts(request);
     },
-    update(next: number, domain: string | null) {
+    update(next: number, domain: string | null, managedRoute = false) {
       if (!Number.isSafeInteger(next) || next <= revision) return false;
       if (
         domain !== null &&
@@ -43,6 +47,7 @@ export function makeMobileIngress() {
         return false;
       revision = next;
       hostname = domain;
+      free = managedRoute && domain !== null && managed.test(domain);
       return true;
     },
   };

@@ -318,22 +318,40 @@ export const layer = HttpApiBuilder.group(
               SessionStore.previousCookieName(sessions, request),
             );
             if (
-              credential?.source === "legacy-cookie" &&
-              result.authenticated &&
-              result.sessionMethod === "browser-session-cookie" &&
-              result.expiresAt
-            ) {
+              !result.authenticated ||
+              result.sessionMethod !== "browser-session-cookie" ||
+              !result.expiresAt ||
+              (credential?.source !== "cookie" && credential?.source !== "legacy-cookie")
+            )
+              return result;
+            const legacy = credential.source === "legacy-cookie";
+            const sameOrigin =
+              request.headers["sec-fetch-site"] === "same-origin" ||
+              (request.headers["sec-fetch-site"] === undefined &&
+                Option.exists(requestUrl(request), (url) => url.origin === request.headers.origin));
+            const renewal =
+              sameOrigin && sessions.mobileAccess?.acceptsFree(request)
+                ? yield* sessions.renewBrowser(credential.token).pipe(
+                    Effect.catchIf(SessionStore.isSessionCredentialInvalidError, () =>
+                      Effect.succeed(null),
+                    ),
+                    Effect.catch(() => failEnvironmentInternal("browser_session_issuance_failed")),
+                  )
+                : undefined;
+            if (renewal === null) return { authenticated: false, auth: result.auth };
+            if (legacy || renewal) {
               yield* appendSessionCookie(
                 request,
                 SessionStore.browserCookieName(sessions, request),
-                credential.token,
-                result.expiresAt,
-                sessions.mobileAccess?.accepts(request)
+                renewal?.token ?? credential.token,
+                renewal?.expiresAt ?? result.expiresAt,
+                legacy && sessions.mobileAccess?.accepts(request)
                   ? SessionStore.previousCookieName(sessions, request)
                   : undefined,
               );
               yield* appendCredentialResponseHeaders;
             }
+            if (renewal) return { ...result, expiresAt: renewal.expiresAt };
             return result;
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>

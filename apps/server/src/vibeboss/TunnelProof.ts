@@ -115,6 +115,7 @@ const decodeIngress = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
       revision: Schema.Int,
+      managed: Schema.optionalKey(Schema.Boolean),
       hostname: Schema.NullOr(Schema.String),
     }),
   ),
@@ -143,8 +144,8 @@ export const ingressControl = HttpRouter.add(
     const expected = yield* mobileIngressMac(desktopBootstrapSecret, text);
     const encoder = new TextEncoder();
     if (!Mac.timingSafeEqual(encoder.encode(expected), encoder.encode(mac))) return refused;
-    const { revision, hostname } = yield* decodeIngress(text);
-    const updated = (yield* SessionStore).mobileAccess?.update(revision, hostname);
+    const { revision, hostname, managed } = yield* decodeIngress(text);
+    const updated = (yield* SessionStore).mobileAccess?.update(revision, hostname, managed);
     return updated ? HttpServerResponse.empty({ status: 204 }) : refused;
   }).pipe(
     Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 403 })),

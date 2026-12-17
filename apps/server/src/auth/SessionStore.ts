@@ -437,6 +437,12 @@ export class SessionStore extends Context.Service<
       IssuedSession,
       SessionCredentialError | ServerAuthInvalidCredentialError | ServerAuthInternalError
     >;
+    readonly renewBrowser: (
+      token: string,
+    ) => Effect.Effect<
+      { readonly token: string; readonly expiresAt: DateTime.Utc } | undefined,
+      SessionCredentialError
+    >;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
     /**
      * Moves a live session's expiry to `expiresAt` unless it is already within `step` of it, and
@@ -828,6 +834,21 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const readSignedClaims = Effect.fnUntraced(function* (token: string) {
+    const [encodedPayload, signature, extra] = token.split(".");
+    if (!encodedPayload || !signature || extra !== undefined) {
+      return yield* new MalformedSessionTokenError({});
+    }
+
+    if (!(yield* signer.verify(encodedPayload, signature))) {
+      return yield* new InvalidSessionTokenSignatureError({});
+    }
+
+    return yield* decodeSessionClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
+      Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
+    );
+  });
+
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
     function* (token) {
       if (devAuth?.matches(token)) {
@@ -866,19 +887,7 @@ const make = Effect.gen(function* () {
           scopes: row.value.scopes,
         } satisfies VerifiedSession;
       }
-      const [encodedPayload, signature, extra] = token.split(".");
-      if (!encodedPayload || !signature || extra !== undefined) {
-        return yield* new MalformedSessionTokenError({});
-      }
-
-      if (!(yield* signer.verify(encodedPayload, signature))) {
-        return yield* new InvalidSessionTokenSignatureError({});
-      }
-
-      const claims = yield* decodeSessionClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
-        Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
-      );
-
+      const claims = yield* readSignedClaims(token);
       const observedAt = yield* DateTime.now;
       const expiresAt = DateTime.make(claims.exp);
       if (Option.isNone(expiresAt)) {
@@ -967,18 +976,42 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const renewBrowser: SessionStore["Service"]["renewBrowser"] = Effect.fn(
+    "SessionStore.renewBrowser",
+  )(function* (token) {
+    const claims = yield* readSignedClaims(token);
+    if (
+      claims.method !== "browser-session-cookie" ||
+      claims.sub !== "one-time-token" ||
+      claims.jkt ||
+      claims.plk
+    )
+      return;
+    const now = yield* DateTime.now;
+    // Unlike a proof-bound renewal, a copied browser credential must expire on its own deadline.
+    if (claims.exp <= now.epochMilliseconds)
+      return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
+    const next = yield* extend(
+      claims.sid,
+      DateTime.add(now, { milliseconds: Duration.toMillis(DEFAULT_SESSION_TTL) }),
+      Duration.seconds(1),
+    );
+    if (Option.isNone(next))
+      return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
+    if (next.value.epochMilliseconds <= claims.exp) return;
+    return {
+      token: yield* signClaims({
+        ...claims,
+        iat: now.epochMilliseconds,
+        exp: next.value.epochMilliseconds,
+      }),
+      expiresAt: next.value,
+    };
+  });
+
   const renew: SessionStore["Service"]["renew"] = Effect.fn("SessionStore.renew")(
     function* (token, input) {
-      const [encodedPayload, signature, extra] = token.split(".");
-      if (!encodedPayload || !signature || extra !== undefined) {
-        return yield* new MalformedSessionTokenError({});
-      }
-      if (!(yield* signer.verify(encodedPayload, signature))) {
-        return yield* new InvalidSessionTokenSignatureError({});
-      }
-      const claims = yield* decodeSessionClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
-        Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
-      );
+      const claims = yield* readSignedClaims(token);
       // The token's own expiry is ignored here: the session row's expiry is the renewal window.
       if (claims.rnw !== 1 || claims.jkt !== input.proofKeyThumbprint) {
         return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
@@ -1348,6 +1381,7 @@ const make = Effect.gen(function* () {
     legacyCookieName,
     issue,
     renew,
+    renewBrowser,
     extend,
     verify,
     issueWebSocketToken,

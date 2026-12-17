@@ -67,7 +67,7 @@ run("last of 150 slots is reserved exactly once", async ({ db, register, call, s
     .run();
   await db
     .prepare(
-      "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed) SELECT environment,0,'ready',environment,environment,1,1 FROM invites WHERE length(environment)<4",
+      "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed) SELECT environment,0,'ready',environment,environment,1,unixepoch() FROM invites WHERE length(environment)<4",
     )
     .run();
   const b = await register();
@@ -163,7 +163,7 @@ run(
   },
 );
 run(
-  "release racing replacement cannot delete a newer allocation or recycle its hostname",
+  "release racing replacement preserves the address without deleting a newer allocation",
   async ({ call, api }) => {
     const first = await call("claim");
     const [r, c] = await Promise.all([call("release"), call("claim")]);
@@ -171,42 +171,142 @@ run(
     else NodeAssert.ok(c.status === "busy" || c.code === 409 || c.code === 200);
     const second = await call("claim", 1);
     NodeAssert.equal(second.code, 200);
-    NodeAssert.notEqual(first.hostname, second.hostname);
+    NodeAssert.equal(first.hostname, second.hostname);
     NodeAssert.equal((await call("release", 0)).code, 409);
     NodeAssert.equal(api.tunnels.size, 1);
   },
 );
 run(
-  "renewal after 14 days uses D1 only; expired leases are reaped in order",
-  async ({ db, call, api, cron }) => {
-    await call("claim");
-    const age = () => db.prepare("UPDATE allocations SET renewed=unixepoch()-15*86400").run();
-    await age();
-    const n = api.requests;
-    NodeAssert.equal((await call("renew")).status, "renewed");
-    await cron();
-    NodeAssert.equal(api.requests, n);
+  "an existing 0002 release and invitation binding survive an issuer upgrade",
+  async ({ db, call, a, send, api }) => {
+    const hostname = "vb-" + "b".repeat(32) + ".tunnel.test";
+    await db.prepare("INSERT INTO reserved_hosts VALUES(?)").bind(hostname).run();
+    await db
+      .prepare(
+        "INSERT INTO allocations(environment,generation,state,hostname,name,tunnel,dns,port,renewed,step) VALUES(?,9,'released',?,'retired','old','old',3021,1,4)",
+      )
+      .bind(a.environmentId, hostname)
+      .run();
+    const known = await send(a.request({ action: "register" }));
+    NodeAssert.equal(known.generation, 9);
+    NodeAssert.equal((await call("claim", known.generation)).hostname, hostname);
+    NodeAssert.equal((await call("release", 8)).code, 409);
     NodeAssert.equal(api.tunnels.size, 1);
-    await age();
-    await cron();
-    NodeAssert.deepEqual(api.writes.slice(-4), [
-      "PATCH cfd_tunnel",
-      "DELETE cfd_tunnel connections",
-      "DELETE cfd_tunnel",
-      "DELETE dns_records",
-    ]);
-    NodeAssert.equal(api.tunnels.size + api.records.size, 0);
+    NodeAssert.equal(api.records.size, 1);
   },
 );
-run("foreign DNS remains untouched and the issued hostname changes", async ({ api, call }) => {
-  api.collision = true;
-  const first = await call("claim");
-  NodeAssert.equal(first.code, 200);
-  NodeAssert.notEqual(first.hostname, api.records.get("outside").name);
-  await call("release");
-  NodeAssert.equal(api.records.size, 1);
-  NodeAssert.ok(api.records.has("outside"));
-});
+run(
+  "new claims below pressure keep stale resources, even after a long absence",
+  async ({ db, call, register, send, api }) => {
+    await call("claim");
+    await db.prepare("UPDATE allocations SET renewed=0").run();
+    api.otherDns = 178;
+    api.otherTunnels = 898;
+    const next = await register();
+    NodeAssert.equal((await send(next.request(request("claim")))).status, "ready");
+    NodeAssert.equal((await call("renew")).status, "renewed");
+    NodeAssert.equal(api.tunnels.size, 2);
+  },
+);
+run(
+  "an enrolled machine keeps its address after 60 idle days and an explicit release",
+  async ({ db, call, api, cron, a, send }) => {
+    const first = await call("claim");
+    const old = [...api.tunnels.values()][0];
+    await db.prepare("UPDATE allocations SET renewed=unixepoch()-60*86400").run();
+    const n = api.requests;
+    await cron();
+    NodeAssert.equal((await call("renew")).status, "renewed");
+    NodeAssert.equal(api.requests, n);
+    const released = await call("release");
+    NodeAssert.equal(api.tunnels.size + api.records.size, 0);
+    NodeAssert.ok(old.rotated && old.disconnected);
+    const known = await send(a.request({ action: "register" }));
+    NodeAssert.equal(known.generation, released.generation);
+    const next = await call("claim", known.generation);
+    NodeAssert.equal(next.hostname, first.hostname);
+    NodeAssert.ok(!api.tunnels.has(old.id));
+    NodeAssert.equal(await db.prepare("SELECT COUNT(*) n FROM reserved_hosts").first("n"), 1);
+    NodeAssert.equal((await call("release", 0)).code, 409);
+    NodeAssert.equal(api.tunnels.size, 1);
+  },
+);
+run(
+  "foreign DNS on a returning address blocks issuance without changing the address",
+  async ({ api, call, db }) => {
+    const first = await call("claim");
+    const released = await call("release");
+    api.collision = true;
+    NodeAssert.equal((await call("claim", released.generation)).status, "dns-conflict");
+    NodeAssert.equal(
+      await db.prepare("SELECT hostname FROM allocations").first("hostname"),
+      first.hostname,
+    );
+    NodeAssert.equal(api.records.size, 1);
+    NodeAssert.ok(api.records.has("outside"));
+    NodeAssert.equal(api.tunnels.size, 0);
+  },
+);
+for (const resource of ["product", "dns", "tunnel"]) {
+  run(
+    resource + " pressure reclaims exactly the oldest offline machine on demand",
+    async ({ api, db, register, send, call, cron }) => {
+      const first = await call("claim");
+      const second = await register();
+      const offline = [...api.tunnels.values()][0];
+      offline.status = "down";
+      offline.conns_inactive_at = "2020-01-01T00:00:00Z";
+      await send(second.request(request("claim", 0, 4774)));
+      await db.prepare("UPDATE allocations SET renewed=port").run();
+      if (resource === "product") {
+        await db
+          .prepare(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<133) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
+          )
+          .run();
+        await db
+          .prepare(
+            "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed) SELECT environment,0,'ready',environment,environment,1,unixepoch() FROM invites WHERE length(environment)<4",
+          )
+          .run();
+      } else if (resource === "dns") api.otherDns = 178;
+      else api.otherTunnels = 898;
+      await cron();
+      NodeAssert.equal(api.tunnels.size, 2);
+      const third = await register();
+      NodeAssert.equal((await send(third.request(request("claim")))).status, "ready");
+      NodeAssert.equal(api.tunnels.size, 2);
+      NodeAssert.equal((await call("renew")).code, 409);
+      NodeAssert.equal((await send(second.request(request("renew")))).code, 200);
+      NodeAssert.equal((await call("claim", 1)).hostname, first.hostname);
+      NodeAssert.equal((await call("release", 0)).code, 409);
+    },
+  );
+}
+run(
+  "full capacity protects recent, connected, uncertain and concurrently renewed machines",
+  async ({ api, db, register, call, send }) => {
+    await call("claim");
+    const next = await register();
+    api.otherDns = 199;
+    const row = [...api.tunnels.values()][0];
+    const claim = () => send(next.request(request("claim")));
+    await db.prepare("UPDATE allocations SET renewed=unixepoch()-86390").run();
+    NodeAssert.equal((await claim()).status, "full");
+    for (const status of ["healthy", "degraded", undefined, "down", "inactive"]) {
+      await db.prepare("UPDATE allocations SET renewed=0,reap_after=0").run();
+      row.status = status;
+      if (status === "down") row.conns_inactive_at = "2999-01-01T00:00:00Z";
+      if (status === "inactive")
+        api.onRead = async () => {
+          await db.prepare("UPDATE allocations SET renewed=unixepoch()").run();
+        };
+      NodeAssert.equal((await claim()).status, "full");
+      NodeAssert.equal(api.tunnels.size, 1);
+      NodeAssert.ok(!row.rotated);
+    }
+  },
+);
 run(
   "new enrollments are limited per IP per day without blocking returning machines",
   async ({ a, send, register, invite }) => {
@@ -220,19 +320,6 @@ run(
   },
 );
 run(
-  "reaper refuses a tunnel that no longer has the assigned name",
-  async ({ db, call, api, cron }) => {
-    await call("claim");
-    const [tunnel] = api.tunnels.values();
-    tunnel.name = "foreign";
-    await db.prepare("UPDATE allocations SET renewed=0").run();
-    const n = api.writes.length;
-    await cron();
-    NodeAssert.equal(api.writes.length, n);
-  },
-);
-
-run(
   "close after failed port readback releases the same pending allocation but not its replacement",
   async ({ call, api }) => {
     const first = await call("claim");
@@ -244,15 +331,15 @@ run(
     api.wrong = false;
     const next = await call("claim", closed.generation, 4020);
     NodeAssert.equal(next.status, "ready");
-    NodeAssert.notEqual(next.hostname, first.hostname);
+    NodeAssert.equal(next.hostname, first.hostname);
     NodeAssert.equal((await call("release", 0)).code, 409);
     NodeAssert.equal(api.tunnels.size, 1);
   },
 );
 run(
-  "two foreign expired tunnels cannot starve a third valid reclamation",
-  async ({ db, a, register, send, api, cron }) => {
-    const owners = [a, await register(), await register()];
+  "a foreign tunnel cannot starve a valid offline candidate",
+  async ({ db, a, register, send, api }) => {
+    const owners = [a, await register()];
     for (const [index, m] of owners.entries()) {
       NodeAssert.equal((await send(m.request(request("claim", 0, 4773 + index)))).status, "ready");
       await db
@@ -260,16 +347,16 @@ run(
         .bind(index + 1, m.environmentId)
         .run();
     }
-    const [first, second, last] = api.tunnels.values();
+    const [first, last] = api.tunnels.values();
     first.name = "foreign-a";
-    second.name = "foreign-b";
-    await cron();
-    await cron();
+    api.otherDns = 198;
+    const newcomer = await register();
+    NodeAssert.equal((await send(newcomer.request(request("claim")))).status, "ready");
     NodeAssert.equal(api.tunnels.has(last.id), false);
-    NodeAssert.deepEqual([...api.tunnels.keys()], [first.id, second.id]);
+    NodeAssert.ok(api.tunnels.has(first.id));
     NodeAssert.equal(api.records.size, 2);
     NodeAssert.equal(
-      await db.prepare("SELECT state FROM allocations WHERE port=4775").first("state"),
+      await db.prepare("SELECT state FROM allocations WHERE port=4774").first("state"),
       "released",
     );
   },
@@ -297,7 +384,7 @@ run(
     NodeAssert.equal(api.records.size + api.tunnels.size, 0);
     const replacement = await call("claim", closed.generation, 4020);
     NodeAssert.equal(replacement.status, "ready");
-    NodeAssert.notEqual(replacement.hostname, first.hostname);
+    NodeAssert.equal(replacement.hostname, first.hostname);
     NodeAssert.notEqual((await send(a.request({ action: "register" }))).leaseId, before.leaseId);
     const writes = api.writes.length;
     NodeAssert.equal((await send(delayed)).code, 409);
@@ -307,20 +394,31 @@ run(
 );
 
 run(
-  "a sweep selected before a generation change cannot use the owner's pending release exception",
-  async ({ call, api, db, cron }) => {
+  "a newer port generation cannot be retired by an old pressure check",
+  async ({ db, call, api, register, send }) => {
     await call("claim");
     await db.prepare("UPDATE allocations SET renewed=0").run();
-    // Advance between the sweep's candidate read and its lock acquisition.
-    await db
-      .prepare(`CREATE TRIGGER advance_lease AFTER UPDATE OF owner ON gate WHEN NEW.owner IS NOT NULL
- BEGIN UPDATE allocations SET pending_from=generation,generation=generation+1,state='pending'; END`)
-      .run();
-    const writes = api.writes.length;
-    await cron();
+    api.otherDns = 199;
+    api.onRead = async () => {
+      await db
+        .prepare(
+          "UPDATE allocations SET pending_from=generation,generation=generation+1,state='pending'",
+        )
+        .run();
+    };
+    const next = await register();
+    NodeAssert.equal((await send(next.request(request("claim")))).status, "full");
     NodeAssert.equal(await db.prepare("SELECT generation FROM allocations").first("generation"), 1);
-    NodeAssert.equal(api.writes.length, writes);
-    NodeAssert.equal(api.records.size, 1);
     NodeAssert.equal(api.tunnels.size, 1);
+    NodeAssert.equal(api.records.size, 1);
   },
 );
+run("scheduled recovery only resumes an interrupted release", async ({ call, api, db, cron }) => {
+  const first = await call("claim");
+  api.fail = 503;
+  NodeAssert.equal((await call("release")).code, 503);
+  await db.prepare("UPDATE gate SET resume=0").run();
+  await cron();
+  NodeAssert.equal(api.tunnels.size + api.records.size, 0);
+  NodeAssert.equal((await call("claim", 1)).hostname, first.hostname);
+});

@@ -6,6 +6,7 @@ import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -40,6 +41,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   const path = yield* Path.Path;
   const request = yield* makeClient();
   const work = yield* FiberHandle.make<void>();
+  const resumes = yield* Queue.sliding<void>(1);
   const issuer = Option.getOrElse(
     yield* DesktopConfig.trimmedString("VIBEBOSS_TUNNEL_ISSUER").pipe(
       Effect.orElseSucceed(() => Option.none<string>()),
@@ -112,7 +114,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   const renew = Effect.gen(function* () {
     let delay = 3600;
     while (true) {
-      yield* Effect.sleep(delay * 1000);
+      yield* Queue.take(resumes).pipe(Effect.timeoutOption(delay * 1000));
       const response = yield* request(local, key, issuer, "renew", state.generation);
       if (response.status === "renewed") delay = 3600;
       else if (response.status === "failed" && response.error === "stale-generation")
@@ -161,9 +163,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         }
         if (
           result.status === "failed" &&
-          (result.error === "invite-required" ||
-            result.error === "full" ||
-            result.error === "invalid")
+          (result.error === "invite-required" || result.error === "invalid")
         ) {
           yield* save({
             ...state,
@@ -172,10 +172,14 @@ export const makeLease = Effect.fnUntraced(function* (options: {
           });
           return yield* options.set(result.error);
         }
-        yield* options.set("retrying");
-        yield* Effect.sleep(
-          Math.max(backoff, result.status === "failed" ? result.delay : 0) * 1000,
+        const full = result.status === "failed" && result.error === "full";
+        yield* options.set(full ? "full" : "retrying");
+        const retry = Math.max(
+          backoff,
+          full ? 60 : 0,
+          result.status === "failed" ? result.delay : 0,
         );
+        yield* Effect.sleep(retry * 1000);
         backoff = Math.min(300, backoff * 2);
       }
     },
@@ -208,6 +212,9 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   });
   return {
     load,
+    resume: () => {
+      if (state.enabled) Queue.offerUnsafe(resumes, undefined);
+    },
     stop,
     start,
     available: () => valid && !!local && !!key,

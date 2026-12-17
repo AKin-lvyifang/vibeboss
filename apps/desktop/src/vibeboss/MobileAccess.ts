@@ -27,6 +27,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import { makeIngressClient } from "./FreeTunnelClient.ts";
 import { makeLease } from "./FreeTunnelLease.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
 const SavedTunnel = Schema.fromJsonString(
@@ -133,7 +134,9 @@ const make = Effect.gen(function* () {
       if (!executable) return yield* set("install-error");
       const secret = backendSecret;
       const admission = (hostname: string | null) =>
-        secret ? updateIngress(config.localUrl, secret, hostname) : Effect.succeed(!managed);
+        secret
+          ? updateIngress(config.localUrl, secret, hostname, managed)
+          : Effect.succeed(!managed);
       yield* Effect.addFinalizer(() => admission(null).pipe(Effect.asVoid));
       yield* set("starting");
       const running = yield* SubscriptionRef.make(false);
@@ -218,6 +221,8 @@ const make = Effect.gen(function* () {
   );
 
   const free = yield* makeLease({ stateDir, packaged: isPackaged, run, set });
+  const power = yield* ElectronPowerMonitor.ElectronPowerMonitor;
+  yield* power.onSimpleEvent("resume", free.resume);
   const snapshot = Effect.gen(function* () {
     const lease = free.snapshot();
     const enabled = lease.enabled || !!saved?.enabled;
