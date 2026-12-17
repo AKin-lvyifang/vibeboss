@@ -1366,12 +1366,13 @@ const scoringState = Effect.gen(function* () {
   return { root, entry, state, settings, db };
 });
 
-function traceTaste() {
+function traceTaste(onRecheck?: () => void) {
   const spans: Tracer.Span[] = [];
   const tracer = Tracer.make({
     span(options) {
       const span = new Tracer.NativeSpan(options);
       spans.push(span);
+      if (span.name === "TasteRecall.recheck") onRecheck?.();
       return span;
     },
   });
@@ -1947,6 +1948,7 @@ effectIt.effect.each([
   "both",
   "linked after knowledge wait",
   "unlinked after knowledge wait",
+  "stopped during recheck",
 ] as const)("delivers knowledge only after the actual session is ready (%s)", (mode) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1954,14 +1956,15 @@ effectIt.effect.each([
     const fixture = yield* scoringState;
     const { db, state, entry } = fixture;
     const withLink =
-      mode === "linked after knowledge wait" || mode === "unlinked after knowledge wait";
+      mode === "linked after knowledge wait" ||
+      mode === "unlinked after knowledge wait" ||
+      mode === "stopped during recheck";
     const both = mode === "both" || withLink;
     if (both) {
       TasteRecall.activate(root, state);
       yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
     }
     const linked = withLink ? yield* linkPeer(root, fixture) : null;
-    const trace = traceTaste();
     const harness = makeLocalCommandHarness({
       text: "设计界面按钮，说明退订比例",
       stateDir: root,
@@ -1989,6 +1992,21 @@ effectIt.effect.each([
     const calls: string[] = [];
     const stop = yield* Deferred.make<OrchestrationV2StoredEvent>();
     const active = yield* Deferred.make<void>();
+    const interrupt = () => {
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      const last = harness.events.findLast((e) => e.type === "run.updated")!;
+      expect(last.payload.status).toBe("running");
+      harness.interruptRun();
+      Deferred.doneUnsafe(
+        stop,
+        Effect.succeed({
+          sequence: harness.events.length + 1,
+          commandId: null,
+          event: { ...last, payload: { ...last.payload, status: "interrupted" } },
+        }),
+      );
+    };
+    const trace = traceTaste(mode === "stopped during recheck" ? interrupt : undefined);
     harness.stream.mockImplementation(() =>
       Stream.fromEffect(
         Effect.gen(function* () {
@@ -2042,13 +2060,7 @@ effectIt.effect.each([
     if (mode === "timeout") yield* TestClock.adjust(5000);
     else if (mode === "stopped") {
       yield* Deferred.await(active);
-      harness.interruptRun();
-      const last = harness.events.findLast((e) => e.type === "run.updated")!;
-      yield* Deferred.succeed(stop, {
-        sequence: harness.events.length + 1,
-        commandId: null,
-        event: { ...last, payload: { ...last.payload, status: "interrupted" } },
-      });
+      interrupt();
     } else if (mode === "closed") yield* set(false);
     else {
       if (mode === "changed") yield* fs.writeFileString(point.path, point.text + "用户已修改。");
@@ -2056,7 +2068,7 @@ effectIt.effect.each([
         mode === "changed during status read" ||
         (mode === "unlinked after knowledge wait" && linked)
       ) {
-        // Arm the last status read after taste selection, before the knowledge judge replies.
+        // Arm the pre-verification status read before the knowledge judge replies.
         yield* Deferred.await(active);
         expect(harness.startTurn).not.toHaveBeenCalled();
         const getRun = harness.getRun.getMockImplementation()!;
@@ -2075,9 +2087,18 @@ effectIt.effect.each([
             }),
       );
     }
-    yield* Fiber.join(pending);
+    const exit = yield* Fiber.join(pending);
     expect(calls.filter((c) => c === "knowledge")).toHaveLength(1);
     expect(calls.filter((c) => c === "taste")).toHaveLength(both ? 4 : 0);
+    if (mode === "stopped during recheck") {
+      expect(Deferred.isDoneUnsafe(stop)).toBe(true);
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+      expect(yield* db`SELECT 1 FROM vibeboss_kb_deliveries`).toEqual([]);
+      expect(trace.counts()).toEqual([[4, 4]]);
+      return;
+    }
     if (mode === "stopped") expect(harness.startTurn).not.toHaveBeenCalled();
     else expect(harness.startTurn).toHaveBeenCalledOnce();
     if (mode === "stopped" || mode === "closed" || mode === "timeout") expect(aborted).toBe(true);

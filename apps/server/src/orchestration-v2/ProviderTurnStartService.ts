@@ -3316,9 +3316,16 @@ export const layer: Layer.Layer<
                 runningSequence,
               )
             : null;
-          // Unlinking during knowledge selection or the last status read doesn't change
+          // Unlinking during knowledge selection or the preceding status read doesn't change
           // entry versions. Rebuild both the note and its receipts before sharing space.
           let taste = selected?.recheck ? yield* selected.recheck : selected;
+          // A fast read can win the race with a queued stop. Recheck the attempt
+          // after all asynchronous memory work, before assembling the prompt.
+          if (
+            (knowledgeAttempt || selected?.recheck) &&
+            !(yield* isCurrentAttemptInStatus("running"))
+          )
+            return yield* Effect.interrupt;
           if (taste && !taste.current()) taste = null;
           const preferred = taste?.note ?? "";
           const knowledge =
