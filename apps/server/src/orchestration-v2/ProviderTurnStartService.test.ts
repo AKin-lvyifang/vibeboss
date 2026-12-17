@@ -1365,7 +1365,16 @@ const scoringState = Effect.gen(function* () {
     settings,
   };
   yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
-  return { root, entry, state, settings, db };
+  const answer = (questions: Record<string, unknown>) =>
+    Response.json({
+      answers: Object.fromEntries(
+        Object.keys(questions).map((id) => [
+          id,
+          { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
+        ]),
+      ),
+    });
+  return { root, entry, state, settings, db, answer };
 });
 
 function traceTaste(onRecheck?: () => void) {
@@ -1416,19 +1425,20 @@ const linkPeer = Effect.fn("test.linkPeer")(function* (
   return { peer, unlink: link(false) };
 });
 
-effectIt.effect.each(["accepted", "interrupted"] as const)(
+effectIt.effect.each(["accepted", "interrupted", "stopped during recheck"] as const)(
   "rechecks links and counts early requests once when provider startup is %s",
   (outcome) =>
     Effect.gen(function* () {
       const fixture = yield* scoringState;
-      const { root, state, db, entry } = fixture;
+      const { root, state, db, entry, answer } = fixture;
       TasteRecall.activate(root, state);
       const { peer, unlink } = yield* linkPeer(root, fixture);
-      const trace = traceTaste();
       const h = makeLocalCommandHarness({
         text: "设计界面",
         sideChat: { contextRun: "delivered" },
       });
+      // Simulate a committed stop whose event has not reached the listener yet.
+      const trace = traceTaste(outcome === "stopped during recheck" ? h.interruptRun : undefined);
       const readRun = h.getRun.getMockImplementation()!;
       let disconnected = false;
       h.getRun.mockImplementation((...args) =>
@@ -1450,14 +1460,7 @@ effectIt.effect.each(["accepted", "interrupted"] as const)(
           const { questions } = (await new Request(url, init).json()) as {
             questions: Record<string, unknown>;
           };
-          return Response.json({
-            answers: Object.fromEntries(
-              Object.keys(questions).map((id) => [
-                id,
-                { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
-              ]),
-            ),
-          });
+          return answer(questions);
         }),
         Effect.exit,
       );
@@ -1465,6 +1468,12 @@ effectIt.effect.each(["accepted", "interrupted"] as const)(
       expect(calls).toBe(4);
       expect(trace.counts()).toEqual([[calls, outcome === "accepted" ? 0 : calls]]);
       expect(exit._tag).toBe(outcome === "accepted" ? "Success" : "Failure");
+      if (outcome === "stopped during recheck") {
+        expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+        expect(h.startTurn).not.toHaveBeenCalled();
+        expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+        return;
+      }
       expect(h.startTurn).toHaveBeenCalledOnce();
       const text = h.startTurn.mock.calls[0]![0].message.text;
       expect(text).toContain(entry.want);
@@ -1483,6 +1492,44 @@ effectIt.effect.each(["accepted", "interrupted"] as const)(
     }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
 );
 
+effectIt.effect.each(["current", "delivered"] as const)(
+  "counts all early requests as unused when disabled with %s side context",
+  (contextRun) =>
+    Effect.gen(function* () {
+      const { root, state, db, entry, answer } = yield* scoringState;
+      TasteRecall.activate(root, state);
+      const h = makeLocalCommandHarness({ text: "设计界面", sideChat: { contextRun } });
+      const trace = traceTaste();
+      const asked = yield* Deferred.make<void>();
+      const open = h.open.getMockImplementation()!;
+      h.open.mockImplementation(() =>
+        Effect.gen(function* () {
+          yield* Deferred.await(asked);
+          TasteRecall.deactivate(root);
+          return yield* open();
+        }),
+      );
+      let calls = 0;
+      yield* h.start.pipe(
+        Effect.withTracer(trace.tracer),
+        Effect.provideService(FetchHttpClient.Fetch, async (url, init) => {
+          const { questions } = (await new Request(url, init).json()) as {
+            questions: Record<string, unknown>;
+          };
+          if (++calls === 4) Deferred.doneUnsafe(asked, Effect.void);
+          return answer(questions);
+        }),
+      );
+      expect(calls).toBe(4);
+      expect(h.startTurn).toHaveBeenCalledOnce();
+      const text = h.startTurn.mock.calls[0]![0].message.text;
+      expect(text.includes("SIDE_CHAT_CONTEXT")).toBe(contextRun === "current");
+      expect(text).not.toContain(entry.want);
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+      expect(trace.counts()).toEqual([[calls, calls]]);
+    }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
+);
+
 // Same final projection and mock answers. For the serial control, enable the
 // judge only when preparation finishes so both arms use the real delivery path.
 effectIt.effect.each([
@@ -1496,7 +1543,7 @@ effectIt.effect.each([
   "measures $driver startup with $setup ms of preparation and $delay ms of judgment",
   ({ driver, setup, delay }) =>
     Effect.gen(function* () {
-      const { root, entry, state, db } = yield* scoringState;
+      const { root, entry, state, db, answer } = yield* scoringState;
       const run = Effect.fn(function* (parallel: boolean) {
         const h = makeLocalCommandHarness({
           text: "设计界面",
@@ -1517,14 +1564,7 @@ effectIt.effect.each([
           if (requests.length === 4) Deferred.doneUnsafe(asked, Effect.void);
           await response.promise;
           if (delay === 150) return new Response(null, { status: 503 });
-          return Response.json({
-            answers: Object.fromEntries(
-              Object.keys(packet.questions).map((id) => [
-                id,
-                { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
-              ]),
-            ),
-          });
+          return answer(packet.questions);
         };
         const open = h.open.getMockImplementation()!;
         h.open.mockImplementation(() =>
@@ -1996,6 +2036,7 @@ effectIt.effect.each([
   "changed during status read",
   "stopped",
   "both",
+  "taste disabled during knowledge wait",
   "linked after knowledge wait",
   "unlinked after knowledge wait",
   "stopped during recheck",
@@ -2009,7 +2050,8 @@ effectIt.effect.each([
       mode === "linked after knowledge wait" ||
       mode === "unlinked after knowledge wait" ||
       mode === "stopped during recheck";
-    const both = mode === "both" || withLink;
+    const disableTaste = mode === "taste disabled during knowledge wait";
+    const both = mode === "both" || withLink || disableTaste;
     if (both) {
       TasteRecall.activate(root, state);
       yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
@@ -2061,7 +2103,7 @@ effectIt.effect.each([
       Stream.fromEffect(
         Effect.gen(function* () {
           // A stop listener can be constructed before the status read. Wait for subscription.
-          if ((!linked || trace.selected()) && harness.events.some((e) => e.type === "run.updated"))
+          if ((!both || trace.selected()) && harness.events.some((e) => e.type === "run.updated"))
             yield* Deferred.succeed(active, undefined);
           return yield* Deferred.await(stop);
         }),
@@ -2114,6 +2156,11 @@ effectIt.effect.each([
     } else if (mode === "closed") yield* set(false);
     else {
       if (mode === "changed") yield* fs.writeFileString(point.path, point.text + "用户已修改。");
+      if (disableTaste) {
+        yield* Deferred.await(active);
+        expect(harness.startTurn).not.toHaveBeenCalled();
+        TasteRecall.deactivate(root);
+      }
       if (
         mode === "changed during status read" ||
         (mode === "unlinked after knowledge wait" && linked)
@@ -2158,7 +2205,11 @@ effectIt.effect.each([
     if (mode === "closed") expect(text).not.toContain("<knowledge_base>");
     if (mode === "changed during status read")
       expect(yield* fs.readFileString(point.path)).toContain("文件被改写。");
-    if (both) expect(text).toContain(entry.want);
+    if (disableTaste) {
+      expect(text).not.toContain(entry.want);
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+      expect(trace.counts()).toEqual([[4, 4]]);
+    } else if (both) expect(text).toContain(entry.want);
     if (linked) {
       const kept = mode === "linked after knowledge wait";
       expect(text.includes(linked.peer.want)).toBe(kept);

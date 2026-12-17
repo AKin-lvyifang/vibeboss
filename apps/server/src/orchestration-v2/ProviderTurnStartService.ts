@@ -3306,7 +3306,10 @@ export const layer: Layer.Layer<
           }
           const knowledgeAttempt = activeMemory && bytes > 0 ? finishKnowledge : null;
           if (knowledgeAttempt) yield* knowledgeAttempt.ready(runningSequence);
-          if ((selectTaste || knowledgeAttempt) && !(yield* isCurrentAttemptInStatus("running")))
+          if (
+            (selected?.recheck || knowledgeAttempt) &&
+            !(yield* isCurrentAttemptInStatus("running"))
+          )
             return yield* Effect.interrupt;
           const pickKnowledge = knowledgeAttempt
             ? yield* knowledgeAttempt.select(
@@ -3319,13 +3322,9 @@ export const layer: Layer.Layer<
           // Unlinking during knowledge selection or the preceding status read doesn't change
           // entry versions. Rebuild both the note and its receipts before sharing space.
           let taste = selected?.recheck ? yield* selected.recheck : selected;
-          // A fast read can win the race with a queued stop. Recheck the attempt
-          // after all asynchronous memory work, before assembling the prompt.
-          if (
-            (knowledgeAttempt || selected?.recheck) &&
-            !(yield* isCurrentAttemptInStatus("running"))
-          )
-            return yield* Effect.interrupt;
+          // A fast recheck can finish before the stop listener runs. Keep this the
+          // final async read before dispatch, including on a recovered session.
+          if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
           if (taste && !taste.current()) taste = null;
           const preferred = taste?.note ?? "";
           const knowledge =
