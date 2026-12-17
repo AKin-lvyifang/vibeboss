@@ -6,9 +6,10 @@ import type {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { KNOWLEDGE_MODEL_TIMEOUT, readFolder } from "../Knowledge.ts";
+import { configRevision, KNOWLEDGE_MODEL_TIMEOUT, readFolder } from "../Knowledge.ts";
 import { watchSelection, withSelectionLock } from "../KnowledgeSelection.ts";
 import * as Model from "./ConversationModel.ts";
+import * as Schedule from "./ConversationSchedule.ts";
 import type { Ask } from "./DocumentChunks.ts";
 import { parseGenerated, plainBody } from "./GeneratedFormat.ts";
 import { identifyLibrary } from "./GeneratedIndex.ts";
@@ -27,6 +28,7 @@ import { pending, type Seed, threadAccess } from "./Seeds.ts";
 import { plan } from "./ShortDocuments.ts";
 
 let running: string | null = null;
+export const isRunning = () => running !== null;
 const authorized = Effect.fn("KnowledgeConversation.authorized")(function* (
   input: KnowledgeConversationInput,
 ) {
@@ -108,11 +110,12 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
   seeds: Seed[],
   ask: Ask,
   changed: ReadonlySet<string>,
+  job?: Schedule.Job,
 ) {
   const first = seeds[0]!;
   const scope = { threadId: first.thread_id, projectId: first.project_id };
   const allowed = Effect.gen(function* () {
-    if (changed.has(scope.threadId)) return false;
+    if (changed.has(scope.threadId) || (job && !(yield* Schedule.ready(job)))) return false;
     const current = yield* pending(lib, first.thread_id);
     return (
       !changed.has(scope.threadId) &&
@@ -158,6 +161,7 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
           if (!(yield* allowed)) return null;
           return yield* publish(lib, changes, [], {
             ...scope,
+            ...(job ? { job } : {}),
             threadTitle: first.thread_title,
             projectTitle: first.project_title,
             reworded: parsed.reworded,
@@ -174,7 +178,9 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
 export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(function* (
   input: KnowledgeConversationInput,
   ask: Ask | null,
+  job?: Schedule.Job,
 ) {
+  const initialConfig = configRevision;
   const lib = (yield* authorized(input))?.library;
   const updateIds: string[] = [];
   let failedCount = 0;
@@ -182,13 +188,24 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
     status: KnowledgeOrganizeNowResult["status"],
     pendingCount = 0,
   ): KnowledgeOrganizeNowResult => ({ status, updateIds, pendingCount, failedCount });
-  if (!lib) return result("disabled");
+  if (!lib || (job && (lib.key !== job.library || input.threadId !== job.thread_id)))
+    return result("disabled");
   // No wait queue: a second click observes the existing run instead of resubmitting its input.
   if (running)
     return result(
       "running",
       (yield* pending(lib, input.threadId)).filter((s) => !s.deferred_at).length,
     );
+  const changed = new Set<string>();
+  const retry = Effect.gen(function* () {
+    if (
+      job &&
+      initialConfig === configRevision &&
+      !changed.has(job.thread_id) &&
+      (yield* Schedule.ready(job))
+    )
+      yield* Schedule.failed(job);
+  });
   running = lib.key;
   return yield* Effect.gen(function* () {
     yield* exclusive(resume(lib));
@@ -196,7 +213,6 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
     if (!groups.length) return result("empty");
     if (!ask) return yield* invalid("未配置可用的整理模型，已保留原话。");
     const interrupted = new Set<string>();
-    const changed = new Set<string>();
     yield* watchSelection((test) =>
       Effect.sync(() => {
         for (const [first] of groups) {
@@ -208,16 +224,23 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
     for (const group of groups) {
       const threadId = group[0]!.thread_id;
       if (interrupted.has(threadId)) continue;
-      const attempt = yield* organizeBatch(lib, group, ask, changed).pipe(Effect.result);
+      const attempt = yield* organizeBatch(lib, group, ask, changed, job).pipe(Effect.result);
       if (attempt._tag === "Failure" || attempt.success === null) {
-        if (attempt._tag === "Failure") failedCount++;
+        if (attempt._tag === "Failure") {
+          yield* retry;
+          failedCount++;
+        }
         interrupted.add(threadId);
       } else updateIds.push(attempt.success);
+      // Give other due conversations a turn before the next chunk.
+      if (job) break;
     }
     const count = (yield* pending(lib, input.threadId)).filter((s) => !s.deferred_at).length;
     if (!updateIds.length) return result(failedCount ? "failed" : "disabled", count);
     return result(interrupted.size ? "partial" : "committed", count);
   }).pipe(
+    // A previous batch may still be awaiting file or index recovery before the first prompt.
+    Effect.tapError(() => retry),
     Effect.scoped,
     Effect.ensuring(
       Effect.sync(() => {

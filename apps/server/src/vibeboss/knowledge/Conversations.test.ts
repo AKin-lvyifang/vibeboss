@@ -6,6 +6,7 @@ import {
   KnowledgeOverview,
   KnowledgeOrganizeNowResult,
   MessageId,
+  RunId,
   ThreadId,
   VibeBossError,
   type OrchestrationV2ConversationMessage,
@@ -24,6 +25,8 @@ import {
   makePersistenceLayers,
   makeThread,
   makeMessage,
+  makeRun,
+  runEvent,
   threadCreatedEvent,
   messageUpdatedEvent,
 } from "../../../testkit/PersistenceFixtures.ts";
@@ -32,6 +35,9 @@ import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import * as Knowledge from "../Knowledge.ts";
 import { setSelection } from "../KnowledgeSelection.ts";
 import { searchPassages, readDocument } from "../KnowledgeSearch.ts";
+import { poll } from "./ConversationSchedule.ts";
+import { makeRound, startWith } from "./ConversationWorker.ts";
+import { recover } from "./GeneratedJournal.ts";
 import { getOverview, organizeNow } from "./Conversations.ts";
 import { getChange, listUpdates, undoChange } from "./PointHistory.ts";
 import * as Seeds from "./Seeds.ts";
@@ -103,22 +109,24 @@ const setup = Effect.gen(function* () {
     text: string,
     options: Partial<OrchestrationV2ConversationMessage> = {},
     commandType = "message.dispatch",
-  ) => {
-    const seq = String(++counter);
-    const msg = makeMessage(threadId, MessageId.make("m-" + seq), now, {
-      role: "user",
-      text,
-      ...options,
+  ) =>
+    Effect.gen(function* () {
+      const sentAt = yield* DateTime.now;
+      const seq = String(++counter);
+      const msg = makeMessage(threadId, MessageId.make("m-" + seq), sentAt, {
+        role: "user",
+        text,
+        ...options,
+      });
+      return yield* sink.commitCommand({
+        threadId: msg.threadId,
+        commandId: CommandId.make("cmd-" + seq),
+        commandType,
+        acceptedAt: sentAt,
+        events: [messageUpdatedEvent("event-" + seq, msg)],
+        effects: [],
+      });
     });
-    return sink.commitCommand({
-      threadId: msg.threadId,
-      commandId: CommandId.make("cmd-" + seq),
-      commandType,
-      acceptedAt: now,
-      events: [messageUpdatedEvent("event-" + seq, msg)],
-      effects: [],
-    });
-  };
   const overview = run(getOverview(scope));
   const updates = run(listUpdates({}));
   return { fs, path, sql, folder, thread, peer, run, scope, send, select, overview, updates };
@@ -581,4 +589,443 @@ it.effect(
       assert.strictEqual(latest.notice, null);
       assert.strictEqual(yield* fs.readFileString(file), manual);
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "only dispatches after the last answer and waiting run have both been idle for 30 minutes",
+  () =>
+    Effect.gen(function* () {
+      const { run, scope, send, select, overview, sql } = yield* setup;
+      yield* select(true);
+      yield* send("取消率按入住日计算。");
+      const sink = yield* EventSinkV2;
+      const waiting = makeRun(scope.threadId, RunId.make("active"), yield* DateTime.now, {
+        status: "waiting",
+      });
+      yield* sink.write({ events: [runEvent("waiting", "run.created", waiting)] });
+      let calls = 0;
+      const process = yield* makeRound((prompt) => {
+        calls++;
+        return single(prompt);
+      });
+      const tick = run(poll().pipe(Effect.flatMap(process)));
+      yield* TestClock.adjust("29 minutes");
+      assert.isEmpty(yield* poll());
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      assert.strictEqual(calls, 0);
+      const completedAt = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          runEvent(
+            "done",
+            "run.updated",
+            { ...waiting, status: "completed", completedAt },
+            completedAt,
+          ),
+        ],
+      });
+      yield* TestClock.adjust("29 minutes");
+      yield* tick;
+      assert.strictEqual(calls, 0);
+      yield* send("答复。", { role: "assistant", createdBy: "agent" });
+      yield* TestClock.adjust("29 minutes");
+      yield* tick;
+      assert.strictEqual(calls, 0);
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      assert.strictEqual(calls, 1);
+      assert.strictEqual((yield* overview).lastUpdate?.notice, "知识库已更新 1 项");
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_schedule`);
+      yield* tick;
+      assert.strictEqual(calls, 1);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "retries after 10, 30 and 120 minutes across restarts without blocking a second thread",
+  () =>
+    Effect.gen(function* () {
+      const { run, scope, peer, select, send, overview, sql } = yield* setup;
+      yield* select(true, null, peer.id, true);
+      yield* send("等待服务恢复。");
+      yield* send("取消率按入住日计算。", { threadId: peer.id });
+      let calls = 0;
+      const restart = Effect.gen(function* () {
+        const process = yield* makeRound((prompt) => {
+          if (!input(prompt).seeds[0]!.text.includes("恢复")) return single(prompt);
+          calls++;
+          return Effect.fail(new VibeBossError({ detail: "服务忙" }));
+        });
+        yield* run(process(yield* poll()));
+      }).pipe(Effect.scoped);
+      yield* TestClock.adjust("30 minutes");
+      yield* restart;
+      assert.strictEqual(calls, 1);
+      assert.strictEqual((yield* run(getOverview({ threadId: peer.id }))).pendingCount, 0);
+      for (const minutes of [10, 30, 120]) {
+        const before = calls;
+        yield* TestClock.adjust((minutes - 1) * 60_000);
+        yield* restart;
+        assert.strictEqual(calls, before);
+        yield* TestClock.adjust("1 minute");
+        yield* restart;
+        assert.strictEqual(calls, before + 1);
+      }
+      yield* TestClock.adjust("9 days");
+      yield* restart;
+      assert.strictEqual(calls, 4);
+      assert.strictEqual((yield* overview).pendingCount, 1);
+      assert.deepStrictEqual(yield* sql`SELECT attempts,next_at FROM vibeboss_kb_schedule`, [
+        { attempts: 4, next_at: null },
+      ]);
+      yield* send("继续补充信息。");
+      assert.isEmpty(yield* poll());
+      yield* TestClock.adjust("30 minutes");
+      yield* restart;
+      assert.strictEqual(calls, 5);
+      const manual = yield* run(
+        organizeNow(scope, (p) => Effect.succeed(answer(input(p), [], ["other", "other"]))),
+      );
+      assert.strictEqual(manual.status, "committed");
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_schedule`);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "expires only unresolved excerpts seven days after the first deferral even when switched off",
+  () =>
+    Effect.gen(function* () {
+      const { run, select, send, sql, overview } = yield* setup;
+      yield* select(true);
+      yield* send("免费单还在讨论。");
+      const process = yield* makeRound((p) =>
+        Effect.succeed(
+          answer(
+            input(p),
+            [],
+            input(p).seeds.map((_, i) => (i === 0 ? "deferred" : "other")),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("30 minutes");
+      yield* run(process(yield* poll()));
+      assert.strictEqual((yield* overview).deferredCount, 1);
+      assert.isEmpty(yield* poll());
+      yield* TestClock.adjust("6 days");
+      yield* send("没有新结论。");
+      yield* TestClock.adjust("30 minutes");
+      yield* run(process(yield* poll()));
+      yield* send("新说法暂时没整理。");
+      yield* TestClock.adjust("1409 minutes");
+      yield* poll();
+      assert.strictEqual((yield* overview).deferredCount, 1);
+      yield* select(false);
+      yield* TestClock.adjust("1 minute");
+      yield* run(process(yield* poll()));
+      assert.deepStrictEqual(yield* sql`SELECT text FROM vibeboss_kb_seeds`, [
+        { text: "新说法暂时没整理。" },
+      ]);
+      const count = yield* sql`SELECT count(*) AS n FROM vibeboss_kb_updates`;
+      assert.deepStrictEqual(count, [{ n: 2 }]);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "throws away automatic output if activity resumes, but accepts a four-minute idle result",
+  () =>
+    Effect.gen(function* () {
+      const { run, scope, send, select, overview, sql } = yield* setup;
+      yield* select(true);
+      yield* send("取消率按入住日计算。");
+      yield* TestClock.adjust("30 minutes");
+      const started = yield* Deferred.make<void>();
+      const process = yield* makeRound((p) =>
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Effect.sleep("4 minutes");
+          return yield* single(p);
+        }),
+      );
+      const job = yield* run(process(yield* poll())).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      assert.strictEqual((yield* run(organizeNow(scope, single))).status, "running");
+      yield* TestClock.adjust("1 minute");
+      yield* send("最新回复。", { role: "assistant", createdBy: "agent" });
+      yield* TestClock.adjust("3 minutes");
+      yield* Fiber.join(job);
+      assert.strictEqual((yield* overview).lastUpdate, null);
+      assert.deepStrictEqual(yield* sql`SELECT attempts FROM vibeboss_kb_schedule`, [
+        { attempts: 0 },
+      ]);
+      yield* TestClock.adjust("27 minutes");
+      const second = yield* Deferred.make<void>();
+      const slow = yield* makeRound((p) =>
+        Deferred.succeed(second, undefined).pipe(
+          Effect.andThen(Effect.sleep("4 minutes")),
+          Effect.andThen(single(p)),
+        ),
+      );
+      const retry = yield* run(slow(yield* poll())).pipe(Effect.forkChild);
+      yield* Deferred.await(second);
+      yield* TestClock.adjust("4 minutes");
+      yield* Fiber.join(retry);
+      assert.strictEqual((yield* overview).lastUpdate?.notice, "知识库已更新 1 项");
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "stops a server-owned model request on exit and reclaims the original on activation",
+  () =>
+    Effect.gen(function* () {
+      const { run, send, select, overview, sql } = yield* setup;
+      yield* select(true);
+      yield* send("取消率按入住日计算。");
+      yield* TestClock.adjust("30 minutes");
+      const started = yield* Deferred.make<void>();
+      let stopped = false;
+      yield* Effect.gen(function* () {
+        yield* run(
+          startWith(() =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  stopped = true;
+                }),
+              ),
+            ),
+          ),
+        );
+        yield* Deferred.await(started);
+      }).pipe(Effect.scoped);
+      assert.isTrue(stopped);
+      assert.isFalse((yield* overview).running);
+      assert.strictEqual((yield* overview).pendingCount, 1);
+      assert.deepStrictEqual(yield* sql`SELECT attempts FROM vibeboss_kb_schedule`, [
+        { attempts: 0 },
+      ]);
+      const process = yield* makeRound(single);
+      yield* run(process(yield* poll()));
+      assert.strictEqual((yield* overview).pendingCount, 0);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "keeps raw input while a file write is interrupted, then resumes without a second model call",
+  () =>
+    Effect.gen(function* () {
+      const { run, send, select, fs, overview, sql } = yield* setup;
+      yield* select(true);
+      yield* send("取消率按入住日计算。");
+      yield* TestClock.adjust("30 minutes");
+      const writing = yield* Deferred.make<void>();
+      const stalled = FileSystem.make({
+        ...fs,
+        link: () => Deferred.succeed(writing, undefined).pipe(Effect.andThen(Effect.never)),
+      });
+      let calls = 0;
+      const process = yield* makeRound((p) => {
+        calls++;
+        return single(p);
+      });
+      const job = yield* run(process(yield* poll())).pipe(
+        Effect.provideService(FileSystem.FileSystem, stalled),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(writing);
+      yield* Fiber.interrupt(job);
+      assert.deepStrictEqual(yield* sql`SELECT text FROM vibeboss_kb_seeds`, [
+        { text: "取消率按入住日计算。" },
+      ]);
+      assert.strictEqual((yield* overview).lastUpdate, null);
+      yield* run(recover());
+      yield* run(process(yield* poll()));
+      assert.strictEqual(calls, 1);
+      assert.strictEqual((yield* overview).pendingCount, 0);
+      assert.strictEqual((yield* overview).lastUpdate?.notice, "知识库已更新 1 项");
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seed_receipts`);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "does not re-open a disabled or switched library every minute, and wakes it on selection changes",
+  () =>
+    Effect.gen(function* () {
+      const { run, select, folder, path, send, overview, sql, fs } = yield* setup;
+      yield* select(true);
+      yield* send("取消率按入住日计算。");
+      yield* TestClock.adjust("30 minutes");
+      let reads = 0;
+      let calls = 0;
+      let enabled = false;
+      const counted = FileSystem.make({
+        ...fs,
+        readFile: (name) => {
+          reads++;
+          return fs.readFile(name);
+        },
+      });
+      const process = yield* makeRound(
+        (p) => {
+          calls++;
+          return single(p);
+        },
+        Effect.sync(() => enabled),
+      );
+      const tick = run(poll().pipe(Effect.flatMap(process))).pipe(
+        Effect.provideService(FileSystem.FileSystem, counted),
+      );
+      yield* tick;
+      assert.strictEqual(reads, 0);
+      enabled = true;
+      yield* select(false);
+      yield* tick;
+      assert.isAbove(reads, 0);
+      const closed = reads;
+      yield* tick;
+      assert.strictEqual(reads, closed);
+      yield* select(true);
+      yield* run(Knowledge.saveConfig({ version: 1, folder: path.join(folder, "..", "other") }));
+      yield* tick;
+      assert.strictEqual(calls, 0);
+      assert.deepStrictEqual(yield* sql`SELECT attempts FROM vibeboss_kb_schedule`, [
+        { attempts: 0 },
+      ]);
+      yield* run(Knowledge.saveConfig({ version: 1, folder }));
+      yield* tick;
+      assert.strictEqual(calls, 1);
+      assert.strictEqual((yield* overview).pendingCount, 0);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps a timed-out automatic input and skips a simultaneous manual run", () =>
+  Effect.gen(function* () {
+    const { run, scope, send, select, overview, sql } = yield* setup;
+    yield* select(true);
+    yield* send("取消率按入住日计算。");
+    yield* TestClock.adjust("30 minutes");
+    const started = yield* Deferred.make<void>();
+    const process = yield* makeRound(() =>
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    const job = yield* run(process(yield* poll())).pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("10 minutes");
+    yield* Fiber.join(job);
+    assert.strictEqual((yield* overview).pendingCount, 1);
+    assert.isEmpty(yield* poll());
+    assert.deepStrictEqual(yield* sql`SELECT attempts FROM vibeboss_kb_schedule`, [
+      { attempts: 1 },
+    ]);
+    yield* TestClock.adjust("10 minutes");
+    const gate = yield* Deferred.make<void>();
+    const manual = yield* run(
+      organizeNow(scope, (p) =>
+        Deferred.succeed(gate, undefined).pipe(
+          Effect.andThen(Effect.sleep("1 minute")),
+          Effect.andThen(single(p)),
+        ),
+      ),
+    ).pipe(Effect.forkChild);
+    yield* Deferred.await(gate);
+    let attempts = 0;
+    const auto = yield* makeRound((p) => {
+      attempts++;
+      return single(p);
+    });
+    const due = yield* poll();
+    assert.lengthOf(due, 1);
+    yield* run(auto(due));
+    assert.strictEqual(attempts, 0);
+    yield* TestClock.adjust("1 minute");
+    assert.strictEqual((yield* Fiber.join(manual)).status, "committed");
+    assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_schedule`);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("uses the server timer to dispatch exactly once at the first idle minute", () =>
+  Effect.gen(function* () {
+    const { run, send, select, overview } = yield* setup;
+    yield* select(true);
+    yield* send("取消率按入住日计算。");
+    const started = yield* Deferred.make<void>();
+    let calls = 0;
+    yield* run(
+      startWith(() =>
+        Effect.gen(function* () {
+          calls++;
+          yield* Deferred.succeed(started, undefined);
+          return yield* Effect.never;
+        }),
+      ),
+    );
+    yield* TestClock.adjust("29 minutes");
+    assert.strictEqual(calls, 0);
+    yield* TestClock.adjust("1 minute");
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("2 minutes");
+    assert.strictEqual(calls, 1);
+    assert.isTrue((yield* overview).running);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("backs off repeated index recovery failures without asking again", () =>
+  Effect.gen(function* () {
+    const { run, send, select, sql, overview } = yield* setup;
+    yield* select(true);
+    yield* send("取消率按入住日计算。");
+    yield* TestClock.adjust("30 minutes");
+    let calls = 0;
+    const process = yield* makeRound((prompt) => {
+      calls++;
+      return single(prompt);
+    });
+    const check = run(poll().pipe(Effect.flatMap(process)));
+    yield* sql`CREATE TRIGGER outage BEFORE INSERT ON vibeboss_kb_files BEGIN SELECT RAISE(ABORT,'index interrupted'); END`;
+    yield* check;
+    assert.isEmpty(yield* poll());
+    yield* TestClock.adjust("10 minutes");
+    yield* check;
+    assert.strictEqual((yield* overview).pendingCount, 1);
+    assert.isEmpty(yield* poll());
+    yield* sql`DROP TRIGGER outage`;
+    yield* TestClock.adjust("29 minutes");
+    yield* check;
+    assert.strictEqual((yield* overview).pendingCount, 1);
+    yield* TestClock.adjust("1 minute");
+    yield* check;
+    assert.strictEqual((yield* overview).pendingCount, 0);
+    assert.strictEqual(calls, 1);
+    assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seed_receipts`);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("does not charge a failed automatic request after a folder switch", () =>
+  Effect.gen(function* () {
+    const { run, send, select, sql, folder, path, overview } = yield* setup;
+    yield* select(true);
+    yield* send("取消率按入住日计算。");
+    yield* TestClock.adjust("30 minutes");
+    const started = yield* Deferred.make<void>();
+    const gate = yield* Deferred.make<void>();
+    const process = yield* makeRound(() =>
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(gate)),
+        Effect.andThen(Effect.fail(new VibeBossError({ detail: "服务忙" }))),
+      ),
+    );
+    const job = yield* run(process(yield* poll())).pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* run(Knowledge.saveConfig({ version: 1, folder: path.join(folder, "..", "other") }));
+    yield* Deferred.succeed(gate, undefined);
+    yield* Fiber.join(job);
+    assert.deepStrictEqual(yield* sql`SELECT attempts FROM vibeboss_kb_schedule`, [
+      { attempts: 0 },
+    ]);
+    yield* run(Knowledge.saveConfig({ version: 1, folder }));
+    const retry = yield* makeRound(single);
+    yield* run(retry(yield* poll()));
+    assert.strictEqual((yield* overview).pendingCount, 0);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );

@@ -227,6 +227,37 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("schedules only undecided work on upgrade from 163 and preserves retry deadlines", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`DROP TABLE vibeboss_kb_schedule`;
+        yield* sql`DROP TABLE vibeboss_kb_seed_receipts`;
+        yield* sql`DROP INDEX vibeboss_kb_expiry`;
+        yield* sql`INSERT INTO vibeboss_kb_seeds(library,thread_id,message_id,offset,text,categories,created_at,deferred_at)
+          VALUES ('a','new','1',0,'hello','[]','1970-01-01T00:00:00.000Z',NULL),
+                 ('a','reserved','2',0,'wait','[]','1970-01-01T00:00:00.000Z','1970-01-01T01:00:00.000Z')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT thread_id,next_at FROM vibeboss_kb_schedule`).toEqual([
+          { thread_id: "new", next_at: 1800000 },
+        ]);
+        yield* sql`UPDATE vibeboss_kb_schedule SET attempts=3,next_at=9000000`;
+        yield* runMigrations();
+        expect(yield* sql`SELECT attempts,next_at FROM vibeboss_kb_schedule`).toEqual([
+          { attempts: 3, next_at: 9000000 },
+        ]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("can restart an upgraded database without any migration writes", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;

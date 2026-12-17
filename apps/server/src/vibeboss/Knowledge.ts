@@ -414,6 +414,8 @@ export const listDocuments = Effect.fn("VibeBossKnowledge.listDocuments")(functi
   return pageKnowledgeDocuments({ ...state, summary }, input);
 });
 
+// A switched folder wakes suspended conversation work without polling the config file.
+export let configRevision = 0;
 export const saveConfig = Effect.fn("VibeBossKnowledge.saveConfig")(function* (
   input: VibeBossKnowledgeConfig,
   paged = false,
@@ -433,6 +435,7 @@ export const saveConfig = Effect.fn("VibeBossKnowledge.saveConfig")(function* (
   }
   const json = yield* encodeConfig(config).pipe(Effect.mapError(fail("保存配置失败")));
   yield* writeText(paths.configPath, `${json}\n`);
+  configRevision++;
   const built = yield* buildState(config, paths.defaultFolder);
   if (folder !== null && built.state.scanStatus === "complete") {
     yield* persist(folder, built.store, built.state.docs);

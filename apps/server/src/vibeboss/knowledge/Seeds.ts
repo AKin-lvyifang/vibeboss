@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../config.ts";
 import { listCategories, localAccess } from "../KnowledgeSelection.ts";
 import { ownerMessageFilter } from "../ownerMessages.ts";
+import { cutoff, enqueue } from "./ConversationSchedule.ts";
 import { identifyLibrary } from "./GeneratedIndex.ts";
 import type { Library } from "./GeneratedJournal.ts";
 import { register } from "./SeedHook.ts";
@@ -105,9 +106,11 @@ const capture = Effect.fn("KnowledgeSeeds.capture")(function* (
     const grant = yield* access({ threadId: m.thread_id, projectId: m.project_id });
     if (!grant) continue;
     const categories = encodeCategories(grant.categories);
-    for (const part of excerpts(m.text))
+    const parts = excerpts(m.text);
+    for (const part of parts)
       yield* sql`INSERT OR IGNORE INTO vibeboss_kb_seeds(library,project_id,thread_id,message_id,offset,text,categories,created_at)
         VALUES(${grant.library.key},${m.project_id},${m.thread_id},${m.message_id},${part.offset},${part.text},${categories},${m.created_at})`;
+    if (parts.length) yield* enqueue(sql, grant.library.key, m.thread_id, m.created_at);
   }
 });
 
@@ -133,6 +136,7 @@ export const pending = Effect.fn("KnowledgeSeeds.pending")(function* (
   threadId?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const until = yield* cutoff;
   const rows = yield* sql<Omit<Seed, "categories"> & { categories: string }>`
     SELECT s.seq,s.thread_id,t.title AS thread_title,s.project_id,p.title AS project_title,
       s.message_id,s.text,s.created_at,s.categories,s.deferred_at
@@ -141,6 +145,7 @@ export const pending = Effect.fn("KnowledgeSeeds.pending")(function* (
     JOIN orchestration_v2_projection_messages m ON m.message_id=s.message_id AND m.thread_id=s.thread_id
     LEFT JOIN projection_projects p ON p.project_id=t.project_id
     WHERE s.library=${lib.key} AND (${threadId ?? null} IS NULL OR s.thread_id=${threadId ?? null})
+      AND (s.deferred_at IS NULL OR s.deferred_at>${until})
       AND ${ownerMessageFilter(sql)} AND instr(json_extract(m.payload_json,'$.text'),s.text)>0
     ORDER BY s.seq`;
   const grants = new Map<string, readonly string[]>();

@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { forkParked } from "../../serverActivation.ts";
 import { readFolder } from "../Knowledge.ts";
 import { GENERATED_DIR } from "../KnowledgeNaming.ts";
+import { type Job, ready, settle } from "./ConversationSchedule.ts";
 import { digest, parseGenerated } from "./GeneratedFormat.ts";
 import { identifyLibrary, rebuild, scan } from "./GeneratedIndex.ts";
 
@@ -26,6 +27,7 @@ export type Change = {
   skip?: string;
 };
 export type ConversationRun = {
+  job?: Job;
   threadId: string;
   threadTitle: string;
   reworded: boolean;
@@ -228,6 +230,7 @@ const finish = Effect.fn("KnowledgePoints.finish")(function* (lib: Library, upda
           yield* sql`DELETE FROM vibeboss_kb_changes WHERE library=${key} AND update_id=${update} AND entry_id=${row.entry_id}`;
         } else if (row.undo_of) yield* exclude(key, update, row);
       }
+      yield* settle(key, update);
       yield* sql`UPDATE vibeboss_kb_updates SET status='committed' WHERE library=${key} AND id=${update}`;
     }),
   );
@@ -254,6 +257,8 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      if (conversation?.job && !(yield* ready(conversation.job)))
+        return yield* invalid("会话已继续，保留原话稍后整理。");
       yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES(${key},${update},${now},${items.length ? "pending" : "committed"})`;
       for (const item of items) {
         if (item.skip) {
@@ -276,12 +281,16 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
         for (const c of corrections)
           yield* sql`INSERT INTO vibeboss_kb_corrections(library,update_id,entry_id,path,revision,original,replacement,changed_at)
             VALUES(${key},${update},${c.entryId},${c.path},${c.revision},${c.original},${c.replacement},${c.changedAt})`;
-        // The journal now owns the replay. Never reprompt on a partially applied batch.
-        if (completed.length)
-          yield* sql`DELETE FROM vibeboss_kb_seeds WHERE library=${key} AND thread_id=${threadId} AND seq IN ${sql.in(completed)}`;
-        if (deferred.length)
-          yield* sql`UPDATE vibeboss_kb_seeds SET deferred_at=coalesce(deferred_at,${now})
-            WHERE library=${key} AND thread_id=${threadId} AND seq IN ${sql.in(deferred)}`;
+        const ids = [...completed, ...deferred];
+        if (ids.length) {
+          const time = deferred.length
+            ? sql`CASE WHEN seq IN ${sql.in(deferred)} THEN ${now} END`
+            : sql`NULL`;
+          yield* sql`INSERT INTO vibeboss_kb_seed_receipts(library,update_id,seq,deferred_at)
+            SELECT library,${update},seq,${time} FROM vibeboss_kb_seeds
+            WHERE library=${key} AND thread_id=${threadId} AND seq IN ${sql.in(ids)}`;
+        }
+        if (!items.length) yield* settle(key, update);
       }
       for (const source of sources) {
         if (source.limit) {
