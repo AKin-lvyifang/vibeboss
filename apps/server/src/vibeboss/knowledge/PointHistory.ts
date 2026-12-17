@@ -2,6 +2,7 @@ import {
   type KnowledgeChangeDetail,
   type KnowledgeChangeInput,
   type KnowledgeEditInput,
+  type KnowledgeEditTopicInput,
   type KnowledgeCorrection,
   type KnowledgeUpdates,
   type KnowledgeUpdatesInput,
@@ -38,17 +39,30 @@ type HistoryRow = {
   corrections: readonly KnowledgeCorrection[];
 };
 
-const point = (text: string | null): KnowledgeChangeDetail["after"] => {
+type Version =
+  | KnowledgeChangeDetail["after"]
+  | NonNullable<KnowledgeChangeDetail["topic"]>["after"];
+const point = (text: string | null): Version => {
   const file = text === null ? null : parseGenerated(text);
-  if (!file || file.header.type === "主题") return null;
-  const { revision, title, type, scope, aliases, sources } = file.header;
-  return { revision, title, type, scope, aliases, sources, body: file.body.trimEnd() };
+  if (!file) return null;
+  const { revision, title, type, scope, aliases, sources, topic } = file.header;
+  const fields = {
+    revision,
+    title,
+    scope,
+    aliases,
+    sources,
+    ...(topic ? { topic } : {}),
+    body: file.body.trimEnd(),
+  };
+  return { ...fields, type };
 };
 
 function summary(row: HistoryRow): Omit<KnowledgeChangeDetail, "before" | "after"> {
   return {
     corrections: row.corrections,
     entryId: row.entry_id,
+    kind: row.entry_id.startsWith("T-") ? "topic" : "point",
     updateId: row.update_id,
     path: row.path,
     title: row.title ?? point(row.after_text ?? row.before_text)?.title ?? row.entry_id,
@@ -182,6 +196,7 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
       const added = visible.filter((i) => i.action === "add").length;
       const revised = visible.filter((i) => i.action === "revise" || i.action === "edit").length;
       const changed = added + revised;
+      const topics = visible.filter((i) => i.kind === "topic" && i.action !== "skipped").length;
       const source = visible.some((i) => i.action === "edit" || i.action === "undo")
         ? ("manual" as const)
         : row.thread_id
@@ -202,6 +217,7 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
           conflicts: visible.filter((i) => i.corrections.length).length,
           skipped: visible.filter((i) => i.action === "skipped").length,
           deferred: row.deferred ?? 0,
+          ...(topics ? { topics } : {}),
         },
         notice: source === "conversation" && changed > 0 ? `知识库已更新 ${changed} 项` : null,
         limits: limits
@@ -226,10 +242,20 @@ const detail = Effect.fn("KnowledgePoints.detail")(function* (
 ) {
   const [row] = yield* history(lib, [input.updateId], input.entryId);
   if (!row) return yield* invalid("未找到本库的这条更新。");
+  const before = point(row.before_text);
+  const after = point(row.after_text);
   return {
     ...summary(row),
-    before: point(row.before_text),
-    after: point(row.after_text),
+    before: before?.type === "主题" ? null : before,
+    after: after?.type === "主题" ? null : after,
+    ...(input.entryId.startsWith("T-")
+      ? {
+          topic: {
+            before: before?.type === "主题" ? before : null,
+            after: after?.type === "主题" ? after : null,
+          },
+        }
+      : {}),
   } satisfies KnowledgeChangeDetail;
 });
 
@@ -240,7 +266,10 @@ export const getChange = Effect.fn("KnowledgePoints.getChange")(function* (
 }, Effect.mapError(failure));
 
 const change = Effect.fn("KnowledgePoints.change")(
-  function* (input: KnowledgeChangeInput, edit?: KnowledgeEditInput["point"]) {
+  function* (
+    input: KnowledgeChangeInput,
+    edit?: KnowledgeEditInput["point"] | KnowledgeEditTopicInput["topic"],
+  ) {
     const lib = yield* currentLibrary();
     yield* resume(lib);
     const sql = yield* SqlClient.SqlClient;
@@ -249,6 +278,9 @@ const change = Effect.fn("KnowledgePoints.change")(
       return yield* invalid("该项已被更新或撤销，请刷新后查看。");
     const latest = point(row.after_text);
     if (!latest) return yield* invalid("无法读取知识点版本。");
+    const isTopic = latest.type === "主题";
+    if (edit && "type" in edit === isTopic)
+      return yield* invalid("请使用对应的知识点或主题编辑入口。");
     yield* rebuild(lib.root);
     const [indexed] = yield* sql<{ path: string; digest: string }>`
     SELECT path,digest FROM vibeboss_kb_files WHERE library=${lib.key} AND entry_id=${input.entryId}`;
@@ -261,11 +293,16 @@ const change = Effect.fn("KnowledgePoints.change")(
     let next: string | null = null;
     let restoredFrom: string | undefined;
     let manual = !!edit;
-    if (edit && [edit.title, edit.scope, edit.body, ...edit.aliases].some((value) => !value.trim()))
+    if (
+      edit &&
+      [edit.title, edit.body, ...("type" in edit ? [edit.scope, ...edit.aliases] : [])].some(
+        (value) => !value.trim(),
+      )
+    )
       return yield* invalid("名称、适用条件、正文或别名不能为空。");
     const restored = point(row.before_text);
     if (!edit && row.before_text && !restored) return yield* invalid("无法读取历史版本。");
-    const replacement = edit ? { ...edit, sources: latest.sources } : restored;
+    const replacement = edit ? { ...latest, ...edit } : restored;
     if (replacement) {
       const { body, title, scope, aliases, type, sources } = replacement;
       const [source, ...rest] = sources;
@@ -273,7 +310,8 @@ const change = Effect.fn("KnowledgePoints.change")(
       next = renderGenerated(
         {
           id: input.entryId,
-          kind: "point",
+          kind: isTopic ? "topic" : "point",
+          ...(replacement.topic ? { topic: replacement.topic } : {}),
           title,
           scope,
           aliases,
@@ -313,4 +351,5 @@ const change = Effect.fn("KnowledgePoints.change")(
 );
 
 export const editPoint = (input: KnowledgeEditInput) => change(input, input.point);
+export const editTopic = (input: KnowledgeEditTopicInput) => change(input, input.topic);
 export const undoChange = (input: KnowledgeChangeInput) => change(input);

@@ -15,6 +15,23 @@ export type VibeBossKnowledgeDocType = typeof VibeBossKnowledgeDocType.Type;
 
 /** One file in the knowledge folder. Paths are relative to the folder, with `/` separators. */
 export const VibeBossKnowledgeDoc = Schema.Struct({
+  generated: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literal("topic"),
+      id: Schema.String,
+      revision: Schema.Int,
+      protected: Schema.Boolean,
+      updateId: Schema.NullOr(Schema.String),
+      points: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          revision: Schema.Int,
+          title: Schema.String,
+          path: Schema.String,
+        }),
+      ),
+    }),
+  ),
   path: Schema.String,
   name: Schema.String,
   type: VibeBossKnowledgeDocType,
@@ -348,6 +365,7 @@ export type KnowledgePointFields = typeof KnowledgePointFields.Type;
 
 const KnowledgeVersion = Schema.Struct({
   ...KnowledgePointFields.fields,
+  topic: Schema.optionalKey(Schema.String),
   revision: Schema.Int,
   sources: Schema.Array(
     Schema.Union([
@@ -379,6 +397,11 @@ export const KnowledgeEditInput = Schema.Struct({
   point: KnowledgePointFields,
 });
 export type KnowledgeEditInput = typeof KnowledgeEditInput.Type;
+export const KnowledgeEditTopicInput = Schema.Struct({
+  ...KnowledgeChangeInput.fields,
+  topic: Schema.Struct({ title: Schema.NonEmptyString, body: Schema.NonEmptyString }),
+});
+export type KnowledgeEditTopicInput = typeof KnowledgeEditTopicInput.Type;
 const KnowledgeCorrection = Schema.Struct({
   path: Schema.String,
   revision: Schema.String,
@@ -389,6 +412,7 @@ const KnowledgeCorrection = Schema.Struct({
 export type KnowledgeCorrection = typeof KnowledgeCorrection.Type;
 const KnowledgeChangeSummary = Schema.Struct({
   ...KnowledgeChangeInput.fields,
+  kind: Schema.optionalKey(Schema.Literals(["point", "topic"])),
   title: Schema.String,
   path: Schema.String,
   action: Schema.Literals(["add", "revise", "edit", "undo", "skipped"]),
@@ -396,8 +420,18 @@ const KnowledgeChangeSummary = Schema.Struct({
   current: Schema.Boolean,
   corrections: Schema.Array(KnowledgeCorrection),
 });
+const KnowledgeTopicVersion = Schema.Struct({
+  ...KnowledgeVersion.fields,
+  type: Schema.Literal("主题"),
+});
 export const KnowledgeChangeDetail = Schema.Struct({
   ...KnowledgeChangeSummary.fields,
+  topic: Schema.optionalKey(
+    Schema.Struct({
+      before: Schema.NullOr(KnowledgeTopicVersion),
+      after: Schema.NullOr(KnowledgeTopicVersion),
+    }),
+  ),
   before: Schema.NullOr(KnowledgeVersion),
   after: Schema.NullOr(KnowledgeVersion),
 });
@@ -429,6 +463,7 @@ const KnowledgeUpdate = Schema.Struct({
     conflicts: Schema.Int,
     skipped: Schema.Int,
     deferred: Schema.Int,
+    topics: Schema.optionalKey(Schema.Int),
   }),
   notice: Schema.NullOr(Schema.String),
   items: Schema.Array(KnowledgeChangeSummary),

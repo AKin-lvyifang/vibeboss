@@ -141,7 +141,6 @@ import {
   ThreadId,
   type ProjectId,
   VibeBossError,
-  type VibeBossKnowledgeState,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
   WS_METHODS,
@@ -174,8 +173,6 @@ import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as KnowledgePoints from "./vibeboss/knowledge/ShortDocuments.ts";
 import * as KnowledgeConversations from "./vibeboss/knowledge/Conversations.ts";
 import * as KnowledgeHistory from "./vibeboss/knowledge/PointHistory.ts";
-import * as KnowledgeJournal from "./vibeboss/knowledge/GeneratedJournal.ts";
-import * as GeneratedKnowledgeIndex from "./vibeboss/knowledge/GeneratedIndex.ts";
 import * as VibeBossKnowledge from "./vibeboss/Knowledge.ts";
 import * as VibeBossKnowledgeCloud from "./vibeboss/KnowledgeCloud.ts";
 import * as VibeBossKnowledgeSearch from "./vibeboss/KnowledgeSearch.ts";
@@ -3692,16 +3689,6 @@ const layerWsRpc = (
             Effect.provideService(FileSystem.FileSystem, vibeBossFileSystem),
             Effect.provideService(Path.Path, vibeBossPath),
           );
-        // A refresh or folder switch also picks up changes made in other Markdown editors.
-        const refreshKnowledgeFiles = (state: VibeBossKnowledgeState) =>
-          state.config.folder === null || state.scanStatus !== "complete"
-            ? Effect.void
-            : KnowledgeJournal.recover().pipe(
-                Effect.andThen(GeneratedKnowledgeIndex.rebuild(state.config.folder)),
-                Effect.catch((cause) =>
-                  Effect.logWarning("Knowledge file index refresh failed", cause),
-                ),
-              );
         // VibeBoss: project memory lives in the project folder itself, not in a worktree.
         const memoryRoot = (projectId: ProjectId) =>
           projectService.getById(projectId).pipe(
@@ -4039,7 +4026,6 @@ const layerWsRpc = (
           [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
             withVibeBossServices(
               VibeBossKnowledge.getState(input.paged, input.fresh).pipe(
-                Effect.tap((state) => (input.fresh ? refreshKnowledgeFiles(state) : Effect.void)),
                 Effect.flatMap((state) =>
                   KnowledgePoints.withPending(state).pipe(Effect.orElseSucceed(() => state)),
                 ),
@@ -4048,11 +4034,7 @@ const layerWsRpc = (
           [WS_METHODS.vibebossKnowledgeListDocuments]: (input) =>
             withVibeBossServices(VibeBossKnowledge.listDocuments(input)),
           [WS_METHODS.vibebossKnowledgeSaveConfig]: (input) =>
-            withVibeBossServices(
-              VibeBossKnowledge.saveConfig(input.config, input.paged).pipe(
-                Effect.tap(refreshKnowledgeFiles),
-              ),
-            ),
+            withVibeBossServices(VibeBossKnowledge.saveConfig(input.config, input.paged)),
           [WS_METHODS.vibebossKnowledgeGetOverview]: (input) =>
             withVibeBossServices(KnowledgeConversations.getOverview(input)),
           [WS_METHODS.vibebossKnowledgeOrganizeNow]: (input) =>
@@ -4076,6 +4058,8 @@ const layerWsRpc = (
             withVibeBossServices(KnowledgeHistory.getChange(input)),
           [WS_METHODS.vibebossKnowledgeEditPoint]: (input) =>
             withVibeBossServices(KnowledgeHistory.editPoint(input)),
+          [WS_METHODS.vibebossKnowledgeEditTopic]: (input) =>
+            withVibeBossServices(KnowledgeHistory.editTopic(input)),
           [WS_METHODS.vibebossKnowledgeUndoChange]: (input) =>
             withVibeBossServices(KnowledgeHistory.undoChange(input)),
           [WS_METHODS.vibebossKnowledgeUndo]: (input) =>

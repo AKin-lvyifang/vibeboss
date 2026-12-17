@@ -126,8 +126,9 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
   });
   if (!(yield* allowed)) return null;
   const known = yield* Model.context(lib, seeds);
+  const topics = yield* Model.topics(lib, first.categories);
   if (!(yield* allowed)) return null;
-  const result = yield* ask(Model.prompt(seeds, known)).pipe(
+  const result = yield* ask(Model.prompt(seeds, known, topics)).pipe(
     Effect.timeout(KNOWLEDGE_MODEL_TIMEOUT),
     Effect.result,
   );

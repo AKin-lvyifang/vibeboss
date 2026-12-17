@@ -186,6 +186,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:knowledge-edit-point",
       tag: WS_METHODS.vibebossKnowledgeEditPoint,
     }),
+    editKnowledgeTopic: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-edit-topic",
+      tag: WS_METHODS.vibebossKnowledgeEditTopic,
+    }),
     undoKnowledgeChange: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:knowledge-undo-change",
       tag: WS_METHODS.vibebossKnowledgeUndoChange,

@@ -13,7 +13,8 @@ import { digest, parseGenerated, plainBody } from "./GeneratedFormat.ts";
 const sections = { 知识点: "point", 主题: "topic" } as const;
 const serialize = Semaphore.makeUnsafe(1).withPermits(1);
 
-type Candidate = Omit<NonNullable<ReturnType<typeof parseGenerated>>, "body"> & {
+export type Candidate = NonNullable<ReturnType<typeof parseGenerated>> & {
+  text: string;
   path: string;
   digest: string;
   terms: string;
@@ -64,7 +65,8 @@ export const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library:
         const absolute = path.join(directory, entry.name);
         if ((yield* fs.realPath(absolute)) !== absolute) continue;
         const bytes = yield* fs.readFile(absolute);
-        const parsed = parseGenerated(new TextDecoder().decode(bytes));
+        const text = new TextDecoder().decode(bytes);
+        const parsed = parseGenerated(text);
         if (!parsed || parsed.header.kind !== kind) {
           excluded.push(relative);
           continue;
@@ -79,6 +81,8 @@ export const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library:
           path: relative,
           header,
           links,
+          body: parsed.body,
+          text,
           digest: digest(bytes),
           terms: tokenize(plainBody(parsed.body).normalize("NFKC")),
         });
@@ -135,6 +139,7 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
         }
       }
       yield* sql`DELETE FROM vibeboss_kb_terms WHERE library=${library}`;
+      yield* sql`DELETE FROM vibeboss_kb_topics WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${library}`;
@@ -147,6 +152,9 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
         }
         const manual = !record || record.manual === 1 || record.after_digest !== file.digest;
         const h = file.header;
+        const topic = h.topic ?? (h.kind === "topic" ? h.title : undefined);
+        if (topic)
+          yield* sql`INSERT INTO vibeboss_kb_topics(library,entry_id,topic) VALUES(${library},${id},${topic})`;
         yield* sql`INSERT INTO vibeboss_kb_files (library,entry_id,path,kind,title,type,scope,revision,digest,protected)
         VALUES (${library},${id},${file.path},${h.kind},${h.title},${h.type},${h.scope},${h.revision},${file.digest},${manual ? 1 : 0})`;
         yield* sql`INSERT INTO vibeboss_kb_terms(library,entry_id,terms) VALUES(${library},${id},${file.terms})`;

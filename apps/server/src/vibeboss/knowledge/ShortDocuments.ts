@@ -121,6 +121,8 @@ type ConversationQuote = {
   quote: string;
 };
 export type ConversationPoint = Omit<Proposal, "sources" | "relations"> & {
+  topic?: string;
+  coverage: readonly Proposal["sources"][number][];
   relations: readonly { relation: string; id: string }[];
   seedIds: readonly number[];
   sources: [ConversationQuote, ...ConversationQuote[]];
@@ -215,7 +217,8 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
     const parsed = previous ? parseGenerated(previous) : null;
     const { category, body, sources, relations, title, type, scope, aliases } = point;
     const origin = sources[0];
-    const fields = { title, type, scope, aliases };
+    const topic = ("target" in point ? point.topic : undefined) ?? parsed?.header.topic;
+    const fields = { title, type, scope, aliases, ...(topic ? { topic } : {}) };
     if ("target" in point && point.target && point.target.id !== id)
       return yield* invalid("知识点对应关系已变化，请重新整理。");
     // A previous citation supports a fallback only for unchanged wording.
@@ -231,7 +234,18 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
         kind: "point",
         ...(id ? { id } : {}),
         revision: (parsed?.header.revision ?? 0) + (prior ? 0 : 1),
-        sources: [...sources, ...earlier],
+        sources: [
+          ...sources,
+          ...("coverage" in point
+            ? point.coverage.filter(
+                (c) =>
+                  !earlier.some(
+                    (s) => s.kind === "document" && s.path === c.path && s.revision === c.revision,
+                  ),
+              )
+            : []),
+          ...earlier,
+        ],
       },
       body,
     );

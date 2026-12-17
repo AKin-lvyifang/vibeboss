@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  KnowledgeChangeDetail,
   KnowledgeUpdates,
   KnowledgeOverview,
   KnowledgeOrganizeNowResult,
@@ -39,17 +40,18 @@ import { poll } from "./ConversationSchedule.ts";
 import { makeRound, startWith } from "./ConversationWorker.ts";
 import { recover } from "./GeneratedJournal.ts";
 import { getOverview, organizeNow } from "./Conversations.ts";
-import { getChange, listUpdates, undoChange } from "./PointHistory.ts";
+import { editPoint, editTopic, getChange, listUpdates, undoChange } from "./PointHistory.ts";
 import * as Seeds from "./Seeds.ts";
 import { split } from "./ShortDocuments.ts";
 
 const isKnowledgeOverview = Schema.is(KnowledgeOverview);
+const isChange = Schema.is(KnowledgeChangeDetail);
 const isKnowledgeUpdates = Schema.is(KnowledgeUpdates);
 const isKnowledgeOrganizeNowResult = Schema.is(KnowledgeOrganizeNowResult);
 const services = Effect.provide(makePersistenceLayers().layerAll);
 const rate = {
   title: "取消率",
-  type: "口径",
+  type: "口径" as const,
   aliases: ["退订比例"],
   scope: "酒店",
   category: "业务知识",
@@ -1202,5 +1204,348 @@ it.effect("does not charge a failed automatic request after a folder switch", ()
     const retry = yield* makeRound(single);
     yield* run(retry(yield* poll()));
     assert.strictEqual((yield* overview).pendingCount, 0);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+const topicName = "酒店取消规则";
+const fieldsFor = (title: string, body: string, category = rate.category, scope = rate.scope) => ({
+  ...rate,
+  title,
+  body,
+  category,
+  scope,
+  aliases: [],
+  topic: topicName,
+});
+const examples = [
+  fieldsFor("免费期", "入住前一天可以免费取消。"),
+  fieldsFor("逾期费", "逾期取消扣首晚。"),
+  fieldsFor("退款时效", "退款三个工作日到账。"),
+];
+
+const topicSetup = Effect.gen(function* () {
+  const env = yield* setup;
+  const { run, scope, select, send } = env;
+  yield* select(true);
+  let calls = 0;
+  const submit = (...points: ReturnType<typeof fieldsFor>[]) =>
+    Effect.gen(function* () {
+      for (const point of points) yield* send(point.title + "规定" + point.body);
+      const result = yield* run(
+        organizeNow(scope, (p) => {
+          calls++;
+          const data = input(p);
+          assert.lengthOf(data.seeds, points.length);
+          return Effect.succeed(
+            answer(
+              data,
+              points.map((point, i) => ({ ...point, seeds: [data.seeds[i]!.id] })),
+            ),
+          );
+        }),
+      );
+      assert.strictEqual(result.status, "committed");
+      return (yield* run(listUpdates({ updateId: result.updateIds[0]! }))).updates[0]!;
+    });
+  const state = run(Knowledge.getState(false, true));
+  return { ...env, state, submit, calls: () => calls };
+});
+
+it.effect(
+  "creates one topic at three distinct conversation points, updates and retires it with the members",
+  () =>
+    Effect.gen(function* () {
+      const { submit, run, state, calls, overview, folder, path, fs } = yield* topicSetup;
+      const first = yield* submit(...examples.slice(0, 2));
+      assert.strictEqual(first.items.length, 2);
+      yield* submit(fieldsFor("免费期", "入住前两天可以免费取消。"));
+      yield* submit(
+        fieldsFor("改期费", "改期另收费用。", "个人知识"),
+        fieldsFor("押金", "押金不予退回。", rate.category, "长租"),
+      );
+      assert.isEmpty((yield* state).docs);
+      const third = yield* submit(examples[2]!);
+      assert.strictEqual(calls(), 4);
+      assert.strictEqual(third.notice, "知识库已更新 2 项");
+      const topic = third.items.find((i) => i.kind === "topic")!;
+      assert.match(topic.entryId, /^T-/);
+      assert.include(topic.path, "业务知识/生成文档/主题/");
+      const detail = yield* run(getChange(topic));
+      assert.isTrue(isChange(detail));
+      assert.lengthOf(detail.topic!.after!.sources, 3);
+      const file = path.join(folder, topic.path);
+      const text = yield* fs.readFileString(file);
+      assert.include(text, "入住前两天可以免费取消。");
+      assert.notInclude(text, "押金");
+      assert.lengthOf(text.match(/来源 → \[\[K-/gu) ?? [], 3);
+      assert.strictEqual((yield* overview).totals.topics, 1);
+      const doc = (yield* state).docs[0]!;
+      assert.strictEqual(doc.generated!.id, topic.entryId);
+      assert.lengthOf(doc.generated!.points, 3);
+      assert.strictEqual(
+        (yield* run(Knowledge.listDocuments({ query: topicName }))).docs[0]?.path,
+        topic.path,
+      );
+      const member = third.items.find((i) => i.kind === "point")!;
+      const changed = yield* run(
+        editPoint({
+          ...member,
+          point: { ...rate, title: "退款时效", aliases: [], body: "退款五个工作日到账。" },
+        }),
+      );
+      assert.include(yield* fs.readFileString(file), "退款五个工作日到账。");
+      yield* run(undoChange(changed));
+      assert.include(yield* fs.readFileString(file), examples[2]!.body);
+      const latest = yield* submit(fieldsFor("免赔", "行程取消可以免赔。"));
+      yield* run(undoChange(latest.items.find((i) => i.kind === "point")!));
+      assert.notInclude(yield* fs.readFileString(file), "行程取消可以免赔。");
+      yield* run(undoChange(first.items.find((i) => i.title === "逾期费")!));
+      assert.lengthOf((yield* state).docs[0]!.generated!.points, 2);
+      for (const p of (yield* state).docs[0]!.generated!.points)
+        yield* fs.remove(path.join(folder, p.path));
+      assert.isEmpty((yield* state).docs);
+      assert.isFalse(yield* fs.exists(file));
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["external", "editor", "undo"])(
+  "protects a topic after %s and keeps its points independent",
+  (mode) =>
+    Effect.gen(function* () {
+      const { submit, run, state, overview, folder, path, fs } = yield* topicSetup;
+      const batch = yield* submit(...examples);
+      const item = batch.items.find((i) => i.kind === "topic")!;
+      const file = path.join(folder, item.path);
+      if (mode === "undo") {
+        const undo = yield* run(undoChange(item));
+        assert.strictEqual(undo.topic?.after, null);
+        assert.isEmpty((yield* state).docs);
+        assert.strictEqual((yield* overview).totals.points, 3);
+        yield* submit(fieldsFor("保证金", "保证金为三百元。", "个人知识"));
+        assert.isEmpty((yield* state).docs);
+        yield* submit(fieldsFor("退房", "退房时间为中午。"));
+        assert.lengthOf((yield* state).docs, 1);
+        return;
+      }
+      const manual = "方哥手改的主题，保留这段内容。";
+      if (mode === "editor") {
+        const edit = yield* run(
+          editTopic({ ...item, topic: { title: "我的取消规则", body: manual } }),
+        );
+        assert.strictEqual(edit.topic?.after?.body, manual);
+        assert.strictEqual(edit.topic?.before?.revision, 1);
+        assert.isTrue(yield* Effect.isFailure(run(editPoint({ ...edit, point: rate }))));
+      } else yield* fs.writeFileString(file, (yield* fs.readFileString(file)) + manual);
+      const frozen = yield* fs.readFileString(file);
+      const next = yield* submit(fieldsFor("退款时效", "改成七个工作日到账。"));
+      assert.strictEqual(next.items.find((i) => i.kind === "topic")?.reason, "已手改，未更新");
+      assert.strictEqual(next.notice, "知识库已更新 1 项");
+      assert.isTrue((yield* state).docs[0]!.generated!.protected);
+      assert.strictEqual(yield* fs.readFileString(file), frozen);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "uploads only a sanitized topic snapshot and accepts receipts for the exact library version",
+  () =>
+    Effect.gen(function* () {
+      const { submit, run, state, folder, path, fs } = yield* topicSetup;
+      const batch = yield* submit(...examples);
+      const item = batch.items.find((i) => i.kind === "topic")!;
+      const original = path.join(folder, item.path);
+      const task = path.join(folder, ".vibeboss", "feishu-sync-task.md");
+      const log = path.join(folder, ".vibeboss", "feishu-sync.jsonl");
+      const snapshot = Effect.gen(function* () {
+        const planned = yield* run(Knowledge.prepareFeishuSync());
+        assert.strictEqual(planned.pending, 1);
+        const text = yield* fs.readFileString(task);
+        assert.notInclude(text, "/知识点/");
+        assert.notInclude(text, item.path);
+        const file = text.match(/\.vibeboss\/feishu-topics\/[a-f0-9]+\/[a-f0-9]+\.md/u)![0]!;
+        const body = yield* fs.readFileString(path.join(folder, file));
+        assert.notMatch(
+          body,
+          /vibeboss:|sources:|threadId:|quote:|messageId:|\[\[|[KT]-[\da-f-]{36}/u,
+        );
+        return { file, body, text };
+      });
+      const first = yield* snapshot;
+      assert.include(first.text, topicName);
+      assert.include(first.body, examples[0]!.body);
+      assert.include(yield* fs.readFileString(original), "vibeboss: knowledge/v1");
+      const receipt = (file: string) =>
+        JSON.stringify({
+          path: file,
+          url: "https://example.invalid/mock",
+          at: "2026-12-17T10:00:00Z",
+          token: "token-1",
+        }) + "\n";
+      yield* submit(fieldsFor("退款时效", "改成七个工作日到账。"));
+      yield* fs.writeFileString(log, receipt(first.file));
+      const updated = yield* state;
+      assert.strictEqual(updated.docs[0]?.feishu, "changed");
+      const second = yield* snapshot;
+      assert.include(second.text, "token-1");
+      assert.notStrictEqual(first.file, second.file);
+      assert.include(second.body, "改成七个工作日到账。");
+      assert.strictEqual(yield* fs.readFileString(path.join(folder, first.file)), first.body);
+      yield* fs.writeFileString(log, receipt(first.file) + receipt(second.file));
+      yield* fs.rename(original, path.join(path.dirname(original), "改名.md"));
+      const renamed = yield* state;
+      assert.strictEqual(renamed.docs[0]?.feishu, "synced");
+      assert.strictEqual((yield* run(Knowledge.prepareFeishuSync())).pending, 0);
+      assert.lengthOf(renamed.docs, 1);
+      yield* fs.writeFileString(log, receipt(second.file) + receipt(first.file));
+      assert.strictEqual((yield* state).docs[0]?.feishu, "changed");
+      yield* fs.writeFileString(
+        original,
+        yield* fs.readFileString(path.join(path.dirname(original), "改名.md")),
+      );
+      assert.strictEqual((yield* run(Knowledge.prepareFeishuSync())).pending, 0);
+      assert.isEmpty((yield* state).docs);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["partial", "complete"])(
+  "waits for originals, then checks topic coverage and new corrections under %s coverage",
+  (coverage) =>
+    Effect.gen(function* () {
+      const { submit, run, state, folder, path, fs, scope, send } = yield* topicSetup;
+      const file = "原始规则.md";
+      const covered = coverage === "partial" ? examples.slice(0, 2) : examples;
+      const source = covered.map((p) => p.body).join("\n");
+      yield* fs.writeFileString(path.join(folder, file), source);
+      yield* run(
+        Knowledge.organize(
+          false,
+          () =>
+            Effect.succeed(
+              JSON.stringify([
+                {
+                  file,
+                  topic: topicName,
+                  category: rate.category,
+                  group: "酒店",
+                  date: "2026-01-03",
+                },
+              ]),
+            ),
+          () => Effect.succeed(""),
+        ),
+      );
+      yield* submit(...examples);
+      assert.isFalse((yield* state).docs.some((d) => d.generated));
+      const splitResult = yield* run(
+        split(folder, () =>
+          Effect.succeed(
+            JSON.stringify({
+              points: covered.map((p) => ({
+                title: p.title,
+                type: p.type,
+                aliases: p.aliases,
+                scope: p.scope,
+                body: p.body,
+                quotes: [{ quote: p.body }],
+              })),
+            }),
+          ),
+        ),
+      );
+      assert.strictEqual(splitResult.failed, 0);
+      if (coverage === "partial") {
+        const partial = (yield* run(Knowledge.getState())).docs;
+        assert.lengthOf(partial, 2);
+        assert.lengthOf(partial.find((d) => d.generated)?.generated?.points ?? [], 3);
+        return;
+      }
+      assert.isFalse((yield* state).docs.some((d) => d.generated));
+      const newer = "逾期费改为扣两晚。";
+      yield* send(newer);
+      const updated = yield* run(
+        organizeNow(scope, (p) => {
+          const data = input(p);
+          const existing = data.known.find((k) => k.title === "逾期费")!;
+          assert.deepStrictEqual(existing.originals, [examples[1]!.body]);
+          return Effect.succeed(
+            answer(data, [
+              {
+                ...examples[1]!,
+                body: newer,
+                seeds: [data.seeds[0]!.id],
+                target: existing.id,
+                conflict: true,
+              },
+            ]),
+          );
+        }),
+      );
+      assert.strictEqual(updated.status, "committed");
+      const next = yield* state;
+      assert.lengthOf(next.docs, 2);
+      assert.include(
+        yield* fs.readFileString(path.join(folder, next.docs.find((d) => !!d.generated)!.path)),
+        newer,
+      );
+      assert.strictEqual(
+        yield* fs.readFileString(path.join(folder, next.docs.find((d) => !d.generated)!.path)),
+        source,
+      );
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "recovers a pending topic and its three points together and never stages uncommitted content",
+  () =>
+    Effect.gen(function* () {
+      const { run, scope, send, folder, path, sql, fs, overview } = yield* topicSetup;
+      for (const point of examples) yield* send(point.title + "规定" + point.body);
+      yield* sql`CREATE TRIGGER outage BEFORE INSERT ON vibeboss_kb_files WHEN NEW.kind='topic' BEGIN SELECT RAISE(ABORT,'index interrupted'); END`;
+      const result = yield* run(
+        organizeNow(scope, (p) => {
+          const data = input(p);
+          return Effect.succeed(
+            answer(
+              data,
+              examples.map((point, i) => ({ ...point, seeds: [data.seeds[i]!.id] })),
+            ),
+          );
+        }),
+      );
+      assert.strictEqual(result.status, "failed");
+      assert.strictEqual((yield* overview).pendingCount, 3);
+      assert.strictEqual((yield* run(Knowledge.prepareFeishuSync())).pending, 0);
+      yield* sql`DROP TRIGGER outage`;
+      const finished = yield* run(organizeNow(scope, null));
+      assert.strictEqual(finished.status, "committed");
+      const latest = (yield* overview).lastUpdate!;
+      assert.strictEqual(latest.items.length, 4);
+      assert.strictEqual(latest.id, finished.updateIds[0]);
+      assert.deepStrictEqual(
+        yield* fs.readDirectory(path.join(folder, rate.category, "生成文档", "主题")),
+        [path.basename(latest.items.find((i) => i.kind === "topic")!.path)],
+      );
+      assert.strictEqual((yield* run(Knowledge.prepareFeishuSync())).pending, 1);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("merges topic documents before paging and invalidates the old page after editing", () =>
+  Effect.gen(function* () {
+    const { submit, run, folder, path, fs } = yield* topicSetup;
+    const batch = yield* submit(...examples);
+    const item = batch.items.find((i) => i.kind === "topic")!;
+    for (let i = 0; i < 48; i++)
+      yield* fs.writeFileString(path.join(folder, "原件" + i + ".md"), "原件");
+    const page = yield* run(Knowledge.getState(true, true));
+    assert.strictEqual(page.summary?.total, 49);
+    assert.strictEqual(page.summary?.unorganized, 48);
+    assert.strictEqual(page.summary?.unsynced, 1);
+    const request = { offset: 48, revision: page.summary!.revision };
+    const next = yield* run(Knowledge.listDocuments(request));
+    assert.strictEqual(next.docs[0]?.generated?.id, item.entryId);
+    yield* run(editTopic({ ...item, topic: { title: "我的规则", body: "手改后的正文。" } }));
+    assert.strictEqual((yield* run(Knowledge.listDocuments(request))).offset, 0);
+    const found = yield* run(Knowledge.listDocuments({ query: "我的规则" }));
+    assert.strictEqual(found.docs[0]?.path, item.path);
+    assert.strictEqual(found.docs[0]?.generated?.protected, true);
   }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );

@@ -247,7 +247,14 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
           { thread_id: "new", next_at: 1800000 },
         ]);
         yield* sql`UPDATE vibeboss_kb_schedule SET attempts=3,next_at=9000000`;
+        // Simulate the next (164 -> 165) upgrade with a live retry deadline.
+        yield* sql`DROP TABLE vibeboss_kb_topics`;
+        yield* sql`DROP TABLE vibeboss_kb_topic_exclusions`;
+        expect(yield* hasPendingMigrations()).toBe(true);
         yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT * FROM vibeboss_kb_topics`).toEqual([]);
+        expect(yield* sql`SELECT * FROM vibeboss_kb_topic_exclusions`).toEqual([]);
         expect(yield* sql`SELECT attempts,next_at FROM vibeboss_kb_schedule`).toEqual([
           { attempts: 3, next_at: 9000000 },
         ]);

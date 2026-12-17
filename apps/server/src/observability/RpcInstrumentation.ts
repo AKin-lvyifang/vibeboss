@@ -276,6 +276,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossKnowledgeListUpdates]: "server",
   [WS_METHODS.vibebossKnowledgeGetChange]: "server",
   [WS_METHODS.vibebossKnowledgeEditPoint]: "server",
+  [WS_METHODS.vibebossKnowledgeEditTopic]: "server",
   [WS_METHODS.vibebossKnowledgeUndoChange]: "server",
   [WS_METHODS.vibebossKnowledgeUndo]: "server",
   [WS_METHODS.vibebossKnowledgeGetSelection]: "server",
