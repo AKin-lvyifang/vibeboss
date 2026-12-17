@@ -41,7 +41,7 @@ export function memoryModelAsk(services: {
         });
       }),
       Effect.map((result) => result.transcription),
-      Effect.timeout("3 minutes"),
+      Effect.timeout("10 minutes"),
       Effect.mapError((cause) => new VibeBossError({ detail: "记忆模型没有回答", cause })),
     );
 }

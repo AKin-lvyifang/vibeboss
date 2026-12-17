@@ -40,7 +40,7 @@ export interface TextGeneratorDriver {
   >;
 }
 
-const GENERATE_TIMEOUT = "2 minutes";
+const GENERATE_TIMEOUT = "10 minutes";
 const LIST_MODELS_TIMEOUT = "25 seconds";
 const MAX_MODEL_PAGES = 10;
 const MAX_ERROR_DETAIL_LENGTH = 300;

@@ -63,7 +63,7 @@ export const runDeps = Effect.fn("VibeBossPersonalMemoryWorker.runDeps")(functio
         })
         .pipe(
           Effect.map((result) => result.transcription),
-          Effect.timeout("5 minutes"),
+          Effect.timeout("10 minutes"),
           Effect.mapError((cause) => new VibeBossError({ detail: "整理用的模型没有回答", cause })),
         ),
   };
