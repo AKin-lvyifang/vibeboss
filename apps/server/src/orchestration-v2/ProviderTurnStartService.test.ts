@@ -1350,11 +1350,14 @@ const scoringState = Effect.gen(function* () {
   );
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    // These startup tests also exercise the optional pre-dispatch link recheck.
+    tasteRelationRecallEnabled: true,
     judgeModel: {
       protocol: "systemone" as const,
       model: "test",
       baseUrl: "https://judge.test",
-      apiKey: "fake",
+      // The per-key request window outlives each fixture's test clock.
+      apiKey: "fake-" + entry.id,
     },
   };
   const state = {
@@ -1959,7 +1962,7 @@ effectIt.effect.each(["stop event", "judge response"] as const)(
             protocol: "systemone",
             model: "test",
             baseUrl: "https://judge.test",
-            apiKey: "fake",
+            apiKey: "fake-" + entry.id,
           },
         },
       });
@@ -2037,6 +2040,7 @@ effectIt.effect.each([
   "stopped",
   "both",
   "taste disabled during knowledge wait",
+  "linked with default settings",
   "linked after knowledge wait",
   "unlinked after knowledge wait",
   "stopped during recheck",
@@ -2047,13 +2051,22 @@ effectIt.effect.each([
     const fixture = yield* scoringState;
     const { db, state, entry } = fixture;
     const withLink =
+      mode === "linked with default settings" ||
       mode === "linked after knowledge wait" ||
       mode === "unlinked after knowledge wait" ||
       mode === "stopped during recheck";
     const disableTaste = mode === "taste disabled during knowledge wait";
     const both = mode === "both" || withLink || disableTaste;
     if (both) {
-      TasteRecall.activate(root, state);
+      TasteRecall.activate(
+        root,
+        mode === "linked with default settings"
+          ? {
+              ...state,
+              settings: { ...DEFAULT_SERVER_SETTINGS, judgeModel: state.settings.judgeModel },
+            }
+          : state,
+      );
       yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
     }
     const linked = withLink ? yield* linkPeer(root, fixture) : null;
