@@ -95,10 +95,9 @@ function makeAttempt() {
               target,
               nativeInputs,
               boundary,
-              remainingChars,
             ),
           }),
-          early,
+          { early, remainingChars },
         );
         const result = select ? yield* select : null;
         yield* Effect.annotateCurrentSpan(

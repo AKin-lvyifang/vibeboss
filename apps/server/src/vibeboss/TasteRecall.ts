@@ -63,6 +63,12 @@ export function enabled(root: string) {
   return !!state && !Deferred.isDoneUnsafe(state.stop) && state.entries.some(Store.isActive);
 }
 
+type SelectionOptions = {
+  early?: EarlyScores | null;
+  // The caller knows the remaining characters even if reading history fails.
+  remainingChars?: number | undefined;
+};
+
 export function prepareTurn(
   root: string,
   threadId: ThreadId,
@@ -72,7 +78,7 @@ export function prepareTurn(
     delegatedReturn?: boolean;
     context?: Effect.Effect<TurnContext, ProjectionStoreV2Error>;
   } | null,
-  early?: EarlyScores | null,
+  options: SelectionOptions = {},
 ) {
   const state = active(root);
   if (!state || !enabled(root)) return null;
@@ -85,7 +91,7 @@ export function prepareTurn(
     runId,
     task.delegatedReturn ? "" : task.text,
     task.context,
-    early,
+    options,
   );
 }
 
@@ -231,7 +237,7 @@ const select = Effect.fn("TasteRecall.select")(
     runId: RunId,
     text: string,
     readContext: Effect.Effect<TurnContext, ProjectionStoreV2Error>,
-    early?: EarlyScores | null,
+    { early, remainingChars }: SelectionOptions,
   ) {
     const started = (yield* DateTime.now).epochMilliseconds;
     const deadline = started + SelectionLogic.TURN_RECALL_BUDGET_MS;
@@ -360,7 +366,7 @@ const select = Effect.fn("TasteRecall.select")(
             prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
           return conflict !== undefined && conflict < 0.5;
         },
-        TurnMemory.budget(context.remainingChars).taste,
+        TurnMemory.budget(remainingChars).taste,
         (peers) => Design.supplements(peers, specific, score),
       );
       const current = () =>
@@ -444,9 +450,9 @@ export function forTurn(
   runId: RunId,
   text: string,
   context: Effect.Effect<TurnContext, ProjectionStoreV2Error> = Effect.succeed(emptyContext),
-  early?: EarlyScores | null,
+  options: SelectionOptions = {},
 ) {
-  return select(state, threadId, runId, text, context, early).pipe(
+  return select(state, threadId, runId, text, context, options).pipe(
     Effect.raceFirst(Deferred.await(state.stop).pipe(Effect.as(null))),
     Effect.orElseSucceed(() => null),
   );

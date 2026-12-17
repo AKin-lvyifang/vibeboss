@@ -35,6 +35,7 @@ import { liveThreadsLayer } from "../mcp/McpToolAccess.testkit.ts";
 import * as Invocation from "../mcp/McpInvocationContext.ts";
 import * as TasteHandlers from "../mcp/toolkits/taste/handlers.ts";
 import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
+import { ProjectionStoreReadError } from "../orchestration-v2/ProjectionStore.ts";
 import type { TurnContext } from "./TasteContext.ts";
 import * as TurnMemory from "./TurnMemory.ts";
 import { packPicks, packWithRelations } from "./TastePicks.ts";
@@ -187,7 +188,7 @@ it.effect("reuses only scoring across native recovery and rejudges changed input
     expect(calls).toBe(2);
     expect(yield* state.db`select 1 from vibeboss_taste_runs`).toEqual([]);
     const finish = (context: TurnContext) =>
-      Recall.forTurn(state, thread, run, "做界面", Effect.succeed(context), early).pipe(
+      Recall.forTurn(state, thread, run, "做界面", Effect.succeed(context), { early }).pipe(
         Effect.provideService(FetchHttpClient.Fetch, mock),
       );
     const first = yield* finish({ ...task, target });
@@ -716,19 +717,7 @@ it.effect(
       const { state, entry, thread, run } = yield* recallFixture;
       const preferences = { ...state, settings: DEFAULT_SERVER_SETTINGS };
       const select = (remainingChars: number) =>
-        Recall.forTurn(
-          preferences,
-          thread,
-          run,
-          fields.recallWhen,
-          Effect.succeed({
-            previousUser: null,
-            previousAssistant: null,
-            currentEvent: "user",
-            delegatedTasks: [],
-            remainingChars,
-          }),
-        );
+        Recall.forTurn(preferences, thread, run, fields.recallWhen, undefined, { remainingChars });
       const taste = (yield* select(2000))!;
       expect(taste.note).toContain(entry.want);
       let allowed = true;
@@ -782,6 +771,33 @@ it.effect(
         { selected: JSON.stringify([entry.id]) },
       ]);
     }).pipe(Effect.provide(services)),
+);
+
+it.effect("retains the send budget and delivers the fitting entry when history fails", () =>
+  Effect.gen(function* () {
+    const { state, entry, thread, run } = yield* recallFixture;
+    const large = yield* Store.create(state.db, { ...fields, want: "甲".repeat(300) });
+    const preferences = { ...state, settings: DEFAULT_SERVER_SETTINGS, entries: [entry, large] };
+    const failed = Effect.fail(new ProjectionStoreReadError({ threadId: thread }));
+    const select = (remainingChars: number) =>
+      Recall.forTurn(preferences, thread, run, fields.recallWhen, failed, { remainingChars });
+    const expected = packPicks([{ entry }], new Set()).note;
+    const points = {
+      note: "知识点（来源甲）",
+      current: () => true,
+      accepted: Effect.void,
+      dropped: Effect.void,
+    };
+    const limit = expected.length + 2 + points.note.length;
+    const taste = yield* select(limit);
+    const joined = TurnMemory.budget(limit).finalize(taste, points)!;
+    expect(joined.note).toBe(expected + "\n\n" + points.note);
+    yield* joined.accepted;
+    expect(yield* state.db`SELECT selected FROM vibeboss_taste_runs`).toEqual([
+      { selected: JSON.stringify([entry.id]) },
+    ]);
+    expect((yield* select(0))?.note).toBe("");
+  }).pipe(Effect.provide(services)),
 );
 
 it.effect("limits keyword seeds to five and skips a whole oversized entry before the next", () =>
