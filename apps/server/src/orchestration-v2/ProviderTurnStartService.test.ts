@@ -1342,6 +1342,8 @@ const scoringState = Effect.gen(function* () {
   );
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    // These startup tests also exercise the optional pre-dispatch link recheck.
+    tasteRelationRecallEnabled: true,
     judgeModel: {
       protocol: "systemone" as const,
       model: "test",

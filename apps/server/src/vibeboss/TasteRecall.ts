@@ -327,7 +327,10 @@ const select = Effect.fn("TasteRecall.select")(
       picks.map((p) => p.entry.id),
       entries,
     );
-    const edges = yield* readEdges;
+    // Relation recall is opt-in. The conflict scores also protect direct hits,
+    // so only gate expansion, never the questions or the design signal.
+    const noLinks = new Map<string, TasteEntry[]>();
+    const edges = state.settings.tasteRelationRecallEnabled ? yield* readEdges : noLinks;
     const specific = [...picks.map((p) => p.entry), ...entries.filter((e) => present.has(e.id))];
     const score = (entry: TasteEntry) =>
       Math.max(original["entry:" + entry.id] ?? 0, prepared["entry:" + entry.id] ?? 0);
@@ -356,7 +359,7 @@ const select = Effect.fn("TasteRecall.select")(
         picks: matched,
       } = packWithRelations(
         picks,
-        links,
+        state.settings.tasteRelationRecallEnabled ? links : noLinks,
         present,
         retired,
         (entry) => {
@@ -369,8 +372,11 @@ const select = Effect.fn("TasteRecall.select")(
         TurnMemory.budget(remainingChars).taste,
         (peers) => Design.supplements(peers, specific, score),
       );
+      // Only links can append to the direct and design picks during packing.
+      const hasRelated = matched.length > picks.length;
       const current = () =>
         !Deferred.isDoneUnsafe(state.stop) &&
+        (!hasRelated || state.settings.tasteRelationRecallEnabled) &&
         sameJudge(settings, state.settings) &&
         matched.every(({ entry }) =>
           state.entries.some(

@@ -876,6 +876,43 @@ const linkedFixture = Effect.gen(function* () {
   return { local, entry, thread, peer, third, conditional, link };
 });
 
+it.effect("keeps saved relations but sends only independent keyword hits by default", () =>
+  Effect.gen(function* () {
+    const { local, entry, thread, peer, third, link } = yield* linkedFixture;
+    yield* link(entry.id, peer.id);
+    const state = { ...local, settings: { ...DEFAULT_SERVER_SETTINGS, tasteMemoryEnabled: true } };
+    const pick = (text: string) => Recall.forTurn(state, thread, RunId.make("off"), text);
+    const direct = (yield* pick(entry.recallWhen))!;
+    expect(direct.note).toContain(entry.want);
+    expect(direct.note).not.toContain(peer.want);
+    expect(direct.recheck).toBeNull();
+    yield* direct.accepted;
+    const [row] = yield* local.db<{
+      matched: string;
+      selected: string;
+      selection_meta: string;
+    }>`SELECT matched,selected,selection_meta FROM vibeboss_taste_runs`;
+    expect(JSON.parse(row!.matched)).toEqual([entry.id]);
+    expect(JSON.parse(row!.selected)).toEqual([entry.id]);
+    expect(JSON.parse(row!.selection_meta).sources).toEqual({ [entry.id]: ["keyword"] });
+    const both = (yield* pick(entry.recallWhen + "，" + peer.recallWhen))!;
+    expect(both.note).toContain(entry.want);
+    expect(both.note).toContain(peer.want);
+    expect(both.note).not.toContain(third.want);
+    const { relations } = yield* Links.detail(local.db, peer.id, true);
+    expect(relations.map((r) => r.id).sort()).toEqual([entry.id, third.id].sort());
+    state.settings.tasteRelationRecallEnabled = true;
+    const enabled = (yield* pick(entry.recallWhen))!;
+    expect(enabled.note).toContain(peer.want);
+    state.settings.tasteRelationRecallEnabled = false;
+    expect(enabled.current()).toBe(false);
+    const rechecked = yield* enabled.recheck!;
+    expect(rechecked?.note).toContain(entry.want);
+    expect(rechecked?.note).not.toContain(peer.want);
+    expect(rechecked?.current()).toBe(true);
+  }).pipe(Effect.provide(services)),
+);
+
 it.effect(
   "uses a present keyword hit as a seed, sends one peer once and never follows an indirect edge",
   () =>
@@ -887,7 +924,7 @@ it.effect(
         text = entry.recallWhen,
       ) =>
         Recall.forTurn(
-          { ...local, settings: DEFAULT_SERVER_SETTINGS },
+          { ...local, settings: { ...DEFAULT_SERVER_SETTINGS, tasteRelationRecallEnabled: true } },
           thread,
           RunId.make(name),
           text,
@@ -1007,6 +1044,11 @@ it.effect(
         expect(sel?.note).not.toContain(conditional.want);
         return sel!.note;
       });
+      expect(yield* run("pass")).not.toContain(peer.want);
+      const direct = yield* run("both");
+      expect(direct).toContain(peer.want);
+      expect(direct).not.toContain(third.want);
+      local.settings = { ...local.settings, tasteRelationRecallEnabled: true };
       const once = yield* run("pass");
       expect(once).toContain(peer.want);
       expect(once).not.toContain(third.want);
