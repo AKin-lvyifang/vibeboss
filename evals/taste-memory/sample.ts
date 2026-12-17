@@ -53,7 +53,7 @@ type Row = {
   at: string;
   message: string;
   text: string;
-  created: string;
+  startedAt: string;
   source: string;
   latency: number;
   tasks: string | null;
@@ -73,7 +73,7 @@ function history(db: NodeSqlite.DatabaseSync, since: string, cutoff: string) {
     SELECT t.thread_id AS thread, t.run_id AS run,t.at,t.latency_ms AS latency,r.ordinal,
       h.project_id AS project, coalesce(json_extract(h.payload_json,'$.lineage.rootThreadId'),
         json_extract(h.payload_json,'$.lineage.parentThreadId'),t.thread_id) AS root,
-      m.created_at AS created, m.message_id AS message,json_extract(m.payload_json,'$.text') AS text,
+      json_extract(r.payload_json,'$.startedAt') AS startedAt, m.message_id AS message,json_extract(m.payload_json,'$.text') AS text,
       coalesce(json_extract(m.payload_json,'$.delegatedCompletion.taskIds'),
         json_extract(m.payload_json,'$.notification.source.taskIds')) AS tasks,
       CASE WHEN json_extract(m.payload_json,'$.notification.source.kind') IN ('monitor','background_command','background_task','system','command','subagent') THEN json_extract(m.payload_json,'$.notification.source.kind') END AS event,
@@ -87,7 +87,8 @@ function history(db: NodeSqlite.DatabaseSync, since: string, cutoff: string) {
     JOIN orchestration_v2_projection_runs r ON r.thread_id=t.thread_id AND r.run_id=t.run_id
     JOIN orchestration_v2_projection_messages m ON m.thread_id=t.thread_id
       AND m.message_id=json_extract(r.payload_json,'$.userMessageId')
-    WHERE t.delivered=1 AND t.at BETWEEN ? AND ? AND m.updated_at<=t.at
+    WHERE t.delivered=1 AND t.at BETWEEN ? AND ? AND json_type(r.payload_json,'$.startedAt')='text'
+      AND m.updated_at<=json_extract(r.payload_json,'$.startedAt')
     ORDER BY t.at,t.run_id`)
     .all(since, cutoff) as Row[];
   return rows.map((row) => ({

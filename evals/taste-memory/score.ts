@@ -9,7 +9,7 @@ import {
   type Version,
   type Observation,
 } from "./replay.ts";
-import { signalCounts, type SignalRows } from "./signals.ts";
+import { checkSnapshot, signalCounts, type SignalRows, type SignalSnapshot } from "./signals.ts";
 import { hash, read, save } from "./sample.ts";
 
 type Totals = { group: string; weight: number; num: number; den: number };
@@ -79,6 +79,18 @@ const sourceTotals = () => ({
   strictWrong: 0,
 });
 
+type Signal = "designMember" | "demoOpenSelf" | "netOp";
+type SignalItem = {
+  arm: string;
+  turnId: string;
+  entryId: string;
+  signal: Signal;
+  knownAtStart: boolean;
+  a: ReturnType<typeof grade>;
+  b: ReturnType<typeof grade>;
+  final: ReturnType<typeof grade>;
+};
+
 function modelPicks(
   data: Dataset,
   turn: Dataset["cases"][number],
@@ -114,13 +126,20 @@ export function evaluate(
   cut: Cut,
   frozen: Reviews,
   signals?: SignalRows,
+  signalItems?: SignalItem[],
 ) {
   const legacy = version === "V0" || version === "V0+";
   const union = Array.isArray(version);
   const arms = union ? version : [version];
   const hasScenes = arms.some((v) => v !== "V4");
   const results = new Map(rows.map((r) => [r.version + ":" + r.id, r.observations]));
-  const sources = { model: sourceTotals(), signalOnly: sourceTotals(), overlap: 0 };
+  const sources = {
+    model: sourceTotals(),
+    design: sourceTotals(),
+    netOp: { knownAtStart: sourceTotals(), observedLater: sourceTotals() },
+    signalOnly: sourceTotals(),
+    overlap: 0,
+  };
   const scenes = [...new Set(data.entries.map((e) => e.scene))];
   const seen = new Set<string>();
   const metrics = new Map<string, Totals[]>();
@@ -159,16 +178,25 @@ export function evaluate(
     }
     const selectedIds = new Set(model);
     const flags = signals?.[t.id];
+    const additions = new Map<string, Signal>();
     if (flags) {
+      // Prefer the earlier trigger when a design assignment also reports progress.
+      const design = flags.designMember
+        ? "designMember"
+        : flags.demoOpenSelf
+          ? "demoOpenSelf"
+          : null;
       for (const entry of data.entries) {
         const rule = data.conditions[entry.id]!.signal;
-        if (
-          (rule === "design" && (flags.designMember || flags.demoOpenSelf)) ||
-          (rule === "netOp" && flags.netOp)
-        ) {
-          if (model.has(entry.id)) sources.overlap++;
-          selectedIds.add(entry.id);
+        const signal =
+          rule === "design" ? design : rule === "netOp" && flags.netOp ? "netOp" : null;
+        if (!signal) continue;
+        if (model.has(entry.id)) {
+          sources.overlap++;
+          continue;
         }
+        additions.set(entry.id, signal);
+        selectedIds.add(entry.id);
       }
     }
     const selected = [...selectedIds].map((id) => data.entries.find((e) => e.id === id)!);
@@ -230,12 +258,35 @@ export function evaluate(
     }));
     for (const r of reviews) {
       if (!r.selected) continue;
-      const source = model.has(r.id) ? sources.model : sources.signalOnly;
-      source.count++;
-      if (grade(answer, r.id) === "该带") source.required++;
-      if (r.a === "该带" && r.b === "该带") source.strictRequired++;
-      if (r.a === "该带" || r.b === "该带") source.broadRequired++;
-      if (r.a === "不该带" && r.b === "不该带") source.strictWrong++;
+      const final = grade(answer, r.id);
+      const add = (source: ReturnType<typeof sourceTotals>) => {
+        source.count++;
+        if (final === "该带") source.required++;
+        if (r.a === "该带" && r.b === "该带") source.strictRequired++;
+        if (r.a === "该带" || r.b === "该带") source.broadRequired++;
+        if (r.a === "不该带" && r.b === "不该带") source.strictWrong++;
+      };
+      const signal = additions.get(r.id);
+      if (!signal) {
+        add(sources.model);
+        continue;
+      }
+      const knownAtStart =
+        signal === "designMember" || (signal === "netOp" && !!flags?.previousNetOp);
+      add(sources.signalOnly);
+      if (signal === "netOp")
+        add(knownAtStart ? sources.netOp.knownAtStart : sources.netOp.observedLater);
+      else add(sources.design);
+      signalItems?.push({
+        arm: arms.join("∪"),
+        turnId: t.id,
+        entryId: r.id,
+        signal,
+        knownAtStart,
+        a: r.a,
+        b: r.b,
+        final,
+      });
     }
     const recordReviews = (items: typeof reviews, suffix: string) => {
       const both = items.filter((r) => r.a === "该带" && r.b === "该带");
@@ -338,14 +389,9 @@ export function score(data: Dataset, dir: string, saved: Replay, options: Option
     saved.rows.some((row) => !complete(row.observations, saved.dual))
   )
     throw Error("Incomplete scores.");
-  const snapshot = options.signals
-    ? read<{ fingerprint: string; rows: SignalRows }>(dir, "signals.json")
-    : undefined;
-  if (
-    snapshot &&
-    (snapshot.fingerprint !== data.fingerprint ||
-      !Object.values(data.conditions).some((c) => c.signal))
-  )
+  const snapshot = options.signals ? read<SignalSnapshot>(dir, "signals.json") : undefined;
+  if (snapshot) checkSnapshot(snapshot, data.fingerprint);
+  if (snapshot && !Object.values(data.conditions).some((c) => c.signal))
     throw Error("Signals need a matching snapshot and a catalog with signal mappings.");
   const signals = snapshot
     ? signalCounts(
@@ -354,11 +400,20 @@ export function score(data: Dataset, dir: string, saved: Replay, options: Option
       )
     : undefined;
   const { answers, agreement, frozen } = adjudicated(data, dir);
+  const items: SignalItem[] = [];
   const run = (v: Version | Version[]) =>
-    evaluate(data, v, saved.rows, answers, cut, frozen, snapshot?.rows);
+    evaluate(data, v, saved.rows, answers, cut, frozen, snapshot?.rows, items);
   const results = Object.fromEntries(arms.map((v) => [v, run(v)]));
   if (union.length) results[union.join("∪")] = run(union);
+  const variant =
+    union.length || !cut.gate || Object.keys(cut.items).length || signals
+      ? "-" + hash(JSON.stringify([cut, union, !!signals]))
+      : "";
+  const suffix = `${cut.scene}-${cut.item}${variant}.json`;
+  const signalItemsFile = signals ? "signal-items-" + suffix : undefined;
   const report = {
+    metricScope: signals ? "retrospective_upper_bound" : "model_only",
+    signalItemsFile,
     cut,
     union,
     signals,
@@ -370,10 +425,7 @@ export function score(data: Dataset, dir: string, saved: Replay, options: Option
     excluded: data.excluded,
     results,
   };
-  const variant =
-    union.length || !cut.gate || Object.keys(cut.items).length || signals
-      ? "-" + hash(JSON.stringify([cut, union, !!signals]))
-      : "";
-  save(dir, `report-${cut.scene}-${cut.item}${variant}.json`, report);
+  save(dir, "report-" + suffix, report);
+  if (signalItemsFile) save(dir, signalItemsFile, items);
   return report;
 }

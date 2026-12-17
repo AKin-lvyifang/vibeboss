@@ -361,13 +361,58 @@ it("unions raw scores with independent thresholds, then attributes only new sign
   const flags = {
     "1": { designMember: true, demoOpenSelf: true, netOp: true, previousNetOp: false },
   };
-  const combined = evaluate(fixture, union, saved.rows, a, cut, { a, b: a }, flags);
+  const items: NonNullable<Parameters<typeof evaluate>[7]> = [];
+  const b: Record<string, Answer> = {
+    "1": { ...a["1"]!, grades: { ...a["1"]!.grades, design: "该带" } },
+  };
+  const combined = evaluate(fixture, union, saved.rows, a, cut, { a, b }, flags, items);
   expect(combined.metrics.entriesPerTurn?.value).toBe(5);
   expect(combined.sources).toMatchObject({
     model: { count: 3 },
+    design: { count: 1, broadRequired: 1 },
+    netOp: { knownAtStart: { count: 0 }, observedLater: { count: 1, strictWrong: 1 } },
     signalOnly: { count: 2, strictWrong: 1 },
     overlap: 1,
   });
+  expect(items).toEqual([
+    {
+      arm: "V0+∪V4",
+      turnId: "1",
+      entryId: "design",
+      signal: "designMember",
+      knownAtStart: true,
+      a: "无害",
+      b: "该带",
+      final: "无害",
+    },
+    {
+      arm: "V0+∪V4",
+      turnId: "1",
+      entryId: "network",
+      signal: "netOp",
+      knownAtStart: false,
+      a: "不该带",
+      b: "不该带",
+      final: "不该带",
+    },
+  ]);
+  const later: typeof items = [];
+  const repeated = evaluate(
+    fixture,
+    union,
+    saved.rows,
+    a,
+    cut,
+    { a, b },
+    { "1": { ...flags["1"], designMember: false, previousNetOp: true } },
+    later,
+  );
+  expect(repeated.sources.netOp.knownAtStart.count).toBe(1);
+  expect(later).toMatchObject([
+    { signal: "demoOpenSelf", knownAtStart: false },
+    { signal: "netOp", knownAtStart: true },
+  ]);
+  expect(repeated.metrics).toEqual(combined.metrics);
   const v4 = evaluate(fixture, "V4", saved.rows, a, cut, { a, b: a });
   expect(v4.metrics.exactSceneSet?.value).toBeNull();
   expect(v4.sources.model.count).toBe(2);
@@ -392,7 +437,14 @@ it("uses successful personal opens and only the first personal progress receipt"
       event("proxy-progress", "demo_progress", { slot: 1 }, { slot: 1, progress: 10 }),
       event("wait", "demo_open", { waiting: true }, { ...receipt, slot: 3 }),
       event("failed", "demo_open", {}, { isError: true }),
-      event("mine", "mcp__test__demo_open", {}, { structuredContent: { ...receipt, slot: null } }),
+      event("unowned", "demo_progress", { slot: 2 }, progress),
+      event(
+        "mine",
+        "mcp__test__demo_open",
+        {},
+        { structuredContent: { ...receipt, draftId: "self", slot: 2 } },
+      ),
+      event("proxy-after-open", "demo_progress", { draftId: "child", slot: 2 }, progress),
       event("first", "test.demo_progress", { slot: 2 }, progress),
       event("again", "demo_progress", { slot: 2 }, progress),
     ]),
@@ -415,6 +467,20 @@ it("counts observable external operations and ignores local commands, documentat
   expect(networkCommand("git fetch origin", "From https://code.example/repo")).toBe(true);
   for (const command of [
     "git status",
+    'echo "example:\ncurl https://repo.example\n"',
+    "printf '%s' 'example:\ngit fetch https://repo.example\n'",
+    "cat <<-'END'\n  gh pr list\nEND",
+    "# ignored ; curl https://repo.example",
+    "false && curl https://repo.example",
+    "true || git fetch https://repo.example",
+    "if false; then gh pr list; fi",
+    "gh pr --version",
+    "gh repo set-default org/name",
+    "gh pr list --help",
+    "git ls-remote --get-url https://repo.example",
+    "curl --version https://repo.example",
+    "curl -H https://repo.example http://localhost",
+    "wget --help https://repo.example",
     "git clone ../repo",
     "git pull file:///tmp/repo",
     "git push ./local",
@@ -460,7 +526,7 @@ it("requires a real local draft and checks the immediately previous run even out
         run: String(run),
         id: String(run),
         ordinal: Number(ordinal),
-        at: "2025-01-04",
+        startedAt: "2025-01-04",
       })),
     );
     expect(rows.one?.designMember).toBe(true);
@@ -468,6 +534,61 @@ it("requires a real local draft and checks the immediately previous run even out
     expect(rows.fake?.designMember).toBe(false);
     expect(rows.three).toMatchObject({ designMember: false, netOp: true, previousNetOp: true });
     expect(rows.four?.previousNetOp).toBe(false);
+  } finally {
+    db.close();
+  }
+});
+
+it("excludes a late Git receipt and a parent reporting on a child's draft", () => {
+  const db = new NodeSqlite.DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT, payload_json TEXT);
+      CREATE TABLE vibeboss_demo_reservations(child_id TEXT,parent_id TEXT,task_id TEXT);
+      CREATE TABLE orchestration_v2_projection_runs(thread_id TEXT,run_id TEXT,ordinal INTEGER);
+      CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT,run_id TEXT,ordinal INTEGER,type TEXT,status TEXT,parent_item_id TEXT,payload_json TEXT,updated_at TEXT);
+      INSERT INTO orchestration_v2_projection_threads VALUES ('parent','{}'),('child','{"lineage":{"parentThreadId":"parent","relationshipToParent":"subagent"}}');
+      INSERT INTO vibeboss_demo_reservations VALUES ('child','parent','member-draft');
+      INSERT INTO orchestration_v2_projection_runs VALUES ('parent','before',1),('parent','now',2),('parent','next',3);
+      INSERT INTO orchestration_v2_projection_turn_items VALUES
+        ('parent','before',1,'command_execution','completed',NULL,'{"input":"git fetch origin","output":"From https://repo.example/path"}','2026-01-02T12:00:02.000Z'),
+        ('parent','now',1,'command_execution','completed',NULL,'{"input":"curl https://data.example"}','2026-01-02T12:00:10.000Z');
+    `);
+    const emit = db.prepare(
+      "INSERT INTO orchestration_v2_projection_turn_items VALUES ('parent',?,?,'dynamic_tool','completed',NULL,?,'2026-01-02T12:00:11.000Z')",
+    );
+    const tool = (toolName: string, input: unknown, output: unknown) =>
+      JSON.stringify({
+        toolName,
+        input: JSON.stringify(input),
+        output: JSON.stringify({ structuredContent: output }),
+      });
+    emit.run(
+      "now",
+      2,
+      tool("demo_progress", { draftId: "member-draft" }, { slot: 1, progress: 30 }),
+    );
+    emit.run("now", 3, tool("demo_submit", { draftId: "member-draft" }, { slot: 1, page: "page" }));
+    emit.run("next", 1, tool("demo_open", {}, { draftId: "self", page: "page", slot: null }));
+    const current = {
+      thread: "parent",
+      run: "now",
+      ordinal: 2,
+      id: "now",
+      startedAt: "2026-01-02T12:00:00.000Z",
+      at: "2026-01-02T12:00:04.000Z",
+    };
+    const rows = signalRows(db, [
+      current,
+      { ...current, id: "next", run: "next", ordinal: 3, startedAt: "2026-01-02T12:00:14.000Z" },
+    ]);
+    expect(rows.now).toMatchObject({ demoOpenSelf: false, netOp: true, previousNetOp: false });
+    expect(rows.next).toMatchObject({ demoOpenSelf: true, previousNetOp: true });
+    expect(signalCounts(rows, ["now"]).netOpKnownAtStart).toEqual({
+      numerator: 0,
+      denominator: 1,
+      value: 0,
+    });
   } finally {
     db.close();
   }

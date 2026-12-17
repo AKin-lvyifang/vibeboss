@@ -23,7 +23,7 @@ import * as Selection from "../../apps/server/src/vibeboss/TasteSelection.ts";
 import { isClassified } from "../../apps/server/src/vibeboss/TasteStore.ts";
 import { DEFERRED_COMMAND_MESSAGE_CONDITION } from "../../apps/server/src/orchestration-v2/deferredCommandMessage.ts";
 import { isSlashCommandMessage } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
-import { signalCounts, signalRows, type SignalRows } from "./signals.ts";
+import { checkSnapshot, signalCounts, signalRows, type SignalSnapshot } from "./signals.ts";
 import { hash, home, loadTurns, read, save, type Turn } from "./sample.ts";
 
 type Task = { prompt: string; status: string; result: string | null; completed: string | null };
@@ -43,8 +43,8 @@ function tasksAt(db: NodeSqlite.DatabaseSync, t: Turn) {
     FROM json_each(?) ids JOIN orchestration_v2_projection_subagents s
     ON s.thread_id=? AND s.subagent_id=ids.value
     WHERE s.started_at IS NULL OR s.started_at<=? ORDER BY ids.key`)
-    .all(t.source, t.created, t.tasks, t.thread, t.created) as Task[];
-  return tasks.map((task) => taskAt(task, t.created, t.source === "question"));
+    .all(t.source, t.startedAt, t.tasks, t.thread, t.startedAt) as Task[];
+  return tasks.map((task) => taskAt(task, t.startedAt, t.source === "question"));
 }
 
 // Only the current message, an unsent manual source and deferred commands reach getTurnStartContext.
@@ -71,10 +71,10 @@ function legacyInput(db: NodeSqlite.DatabaseSync, t: Turn) {
       {
         runs,
         attempts: rows("run_attempts", OrchestrationV2RunAttemptJson).filter(
-          (a) => !a.startedAt || a.startedAt.epochMilliseconds <= Date.parse(t.at),
+          (a) => !a.startedAt || a.startedAt.epochMilliseconds <= Date.parse(t.startedAt),
         ),
         providerTurns: rows("provider_turns", OrchestrationV2ProviderTurnJson).filter(
-          (p) => p.startedAt !== null && p.startedAt.epochMilliseconds <= Date.parse(t.at),
+          (p) => p.startedAt !== null && p.startedAt.epochMilliseconds <= Date.parse(t.startedAt),
         ),
       },
     );
@@ -84,7 +84,7 @@ function legacyInput(db: NodeSqlite.DatabaseSync, t: Turn) {
         .prepare(
           "SELECT json_extract(payload_json,'$.text') AS text FROM orchestration_v2_projection_messages WHERE thread_id=? AND message_id=? AND updated_at<=?",
         )
-        .get(t.thread, message, t.at);
+        .get(t.thread, message, t.startedAt);
       if (typeof row?.text !== "string") throw Error("Missing continuation input.");
       text = row.text;
     }
@@ -94,7 +94,7 @@ function legacyInput(db: NodeSqlite.DatabaseSync, t: Turn) {
     FROM orchestration_v2_projection_messages WHERE thread_id=? AND updated_at<=?
     AND (message_id IN (?,?) OR (${DEFERRED_COMMAND_MESSAGE_CONDITION}))
     ORDER BY created_at,message_id`)
-    .all(t.thread, t.at, t.message, message) as { id: string; role: string; text: string }[];
+    .all(t.thread, t.startedAt, t.message, message) as { id: string; role: string; text: string }[];
   return { text, recent: Selection.recentMessages(messages, message) };
 }
 
@@ -132,7 +132,7 @@ function previous(db: NodeSqlite.DatabaseSync, t: Turn) {
     if (
       r.id !== t.run &&
       r.status === "completed" &&
-      String(r.completed) <= t.created &&
+      String(r.completed) <= t.startedAt &&
       ids.length < 8
     )
       ids.push(String(r.id));
@@ -156,7 +156,10 @@ function previous(db: NodeSqlite.DatabaseSync, t: Turn) {
             AND coalesce(json_extract(i.payload_json,'$.phase'),'') NOT IN ('commentary','partial_answer')
         )))
     ORDER BY m.created_at DESC,m.message_id DESC`)
-    .all(t.thread, JSON.stringify(ids), t.created, t.created) as { role: string; text: string }[];
+    .all(t.thread, JSON.stringify(ids), t.startedAt, t.startedAt) as {
+    role: string;
+    text: string;
+  }[];
   const previousUser =
     messages.find((m) => m.role === "user" && m.text.trim() && !isSlashCommandMessage(m))?.text ??
     null;
@@ -177,7 +180,7 @@ function contextKey(db: NodeSqlite.DatabaseSync, t: Turn, boundary: number) {
       AND EXISTS(SELECT 1 FROM orchestration_v2_projection_provider_turns p
         WHERE p.thread_id=r.thread_id AND p.run_attempt_id=a.attempt_id AND coalesce(json_extract(p.payload_json,'$.promptDropped'),0)=0)
     `)
-    .get(t.created, t.run, t.thread);
+    .get(t.startedAt, t.run, t.thread);
   return row?.native && row.providerThread
     ? hash(JSON.stringify([t.thread, row.providerThread, row.native, boundary, row.compact]))
     : null;
@@ -313,19 +316,18 @@ export function parseArms(value?: string) {
   return arms;
 }
 
-type Snapshot = { fingerprint: string; rows: SignalRows };
 export function captureSignals(db: NodeSqlite.DatabaseSync, dir: string, data: Dataset) {
   const file = "signals.json";
   const ids = read<{ cases: { id: string }[] }>(dir, "sample.json").cases.map((t) => t.id);
   const exists = NodeFS.existsSync(NodePath.join(dir, file));
-  const snapshot = exists
-    ? read<Snapshot>(dir, file)
+  const snapshot: SignalSnapshot = exists
+    ? read<SignalSnapshot>(dir, file)
     : {
+        schemaVersion: 2,
         fingerprint: data.fingerprint,
         rows: signalRows(db, loadTurns(db, dir)),
       };
-  if (snapshot.fingerprint !== data.fingerprint)
-    throw Error("Signal snapshot belongs to a different dataset.");
+  checkSnapshot(snapshot, data.fingerprint);
   const sampled = signalCounts(snapshot.rows, ids);
   if (!exists) save(dir, file, snapshot);
   return {

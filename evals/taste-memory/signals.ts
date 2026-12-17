@@ -1,7 +1,7 @@
 import type * as NodeSqlite from "node:sqlite";
 import type { Turn } from "./sample.ts";
 
-type SignalTurn = Pick<Turn, "thread" | "run" | "ordinal" | "id" | "at">;
+type SignalTurn = Pick<Turn, "thread" | "run" | "ordinal" | "id" | "startedAt">;
 
 export type Signals = {
   designMember: boolean;
@@ -10,9 +10,16 @@ export type Signals = {
   previousNetOp: boolean;
 };
 export type SignalRows = Record<string, Signals>;
+export type SignalSnapshot = { schemaVersion: 2; fingerprint: string; rows: SignalRows };
+
+export function checkSnapshot(snapshot: SignalSnapshot, fingerprint: string) {
+  if (snapshot.schemaVersion !== 2 || snapshot.fingerprint !== fingerprint)
+    throw Error("Stale signal snapshot. Replay offline in a fresh directory with the same sample.");
+}
 
 function external(address: string) {
   try {
+    if (/[$`]/u.test(address)) return false;
     const url = new URL(address);
     if (!/^(?:https?|ssh|git|ftps?):$/u.test(url.protocol)) return false;
     const host = url.hostname.replace(/\.$/u, "");
@@ -68,19 +75,40 @@ function remoteGit(args: string[], output: string) {
 }
 
 function command(words: string[], output: string) {
-  while (words[0] && /^(?:[\w]+=|(?:env|command|exec|sudo|then|do|if)$)/u.test(words[0]))
-    words.shift();
+  while (words[0] && /^(?:\w+=|(?:env|command|exec|sudo)$)/u.test(words[0])) words.shift();
   const program = words.shift()?.split("/").at(-1);
+  if (words.some((w) => ["--help", "--version", "-h", "-V", "--dry-run"].includes(w))) return false;
   if (program === "git") return remoteGit(words, output);
-  if (program === "curl" || program === "wget")
-    return words.some((word) => external(word.replace(/^--url=/u, "")));
+  if (program === "curl" || program === "wget") {
+    // A URL used as a header, proxy or output file doesn't establish the request target.
+    for (let i = 0; i < words.length; i++) {
+      const arg = words[i]!;
+      if (
+        /^(?:-H|-o|-O|-e|-A|-d|-x|--header|--output|--referer|--user-agent|--data|--proxy|--output-document)$/u.test(
+          arg,
+        ) &&
+        !(program === "curl" && arg === "-O")
+      ) {
+        i++;
+        continue;
+      }
+      if (external(arg.replace(/^--url=/u, ""))) return true;
+    }
+    return false;
+  }
   if (program === "gh") {
     while (words[0] === "-R" || words[0] === "--repo") words.splice(0, 2);
-    if (words.includes("--help")) return false;
+    const [group, action] = words;
+    if (group === "status") return true;
+    if (!action || action.startsWith("-")) return false;
+    if (group === "api") return !action.includes("://") || external(action);
+    if (group === "search") return /^(?:code|commits|issues|prs|repos)$/u.test(action);
     return (
-      words[0] === "api" ||
-      /^(?:pr|issue|repo|run|release|workflow|project|gist|search|cache|secret|variable|label|ruleset|status)$/u.test(
-        words[0] ?? "",
+      /^(?:pr|issue|repo|run|release|workflow|project|gist|cache|secret|variable|label|ruleset)$/u.test(
+        group ?? "",
+      ) &&
+      /^(?:list|view|status|create|edit|delete|merge|close|reopen|checkout|comment|diff|checks|review|ready|update-branch|lock|unlock|clone|fork|sync|watch|download|upload|rerun|cancel|run|enable|disable|archive|unarchive|set)$/u.test(
+        action,
       )
     );
   }
@@ -92,32 +120,45 @@ function command(words: string[], output: string) {
   );
 }
 
-// Read command positions only. Ignore quoted examples, comments and heredoc data.
+// Only recognize simple executed commands. Stop at opaque control flow or a heredoc,
+// and keep quoted arguments intact across lines so examples never become commands.
 export function networkCommand(input: string, output = ""): boolean {
   const wrapped = /^\s*(?:\/\S+\/)?(?:ba|z|da)?sh\s+-[a-z]*c\s+(['"])([\s\S]*)\1\s*$/u.exec(input);
   let text = wrapped?.[2] ?? input;
   if (wrapped?.[1] === "'") text = text.replaceAll("'\\''", "'").replaceAll(`'"'"'`, "'");
   if (wrapped?.[1] === '"') text = text.replace(/\\(["$\\])/gu, "$1");
-  const lines = text.replace(/\\\r?\n/gu, " ").split("\n");
-  let end = "";
-  for (const line of lines) {
-    if (end) {
-      if (line.trim() === end) end = "";
-      continue;
-    }
-    end = /<<-?\s*["']?(\w+)["']?/u.exec(line)?.[1] ?? "";
-    let words: string[] = [];
-    for (const match of line.matchAll(/'[^']*'|"(?:\\.|[^"\\])*"|[;&|()]|[^\s'";&|()]+/gu)) {
-      const token = match[0];
-      if (token.startsWith("#")) break;
-      if (/^[;&|()]$/u.test(token)) {
-        if (command(words, output)) return true;
-        words = [];
-      } else {
-        words.push(/^['"]/u.test(token) ? token.slice(1, -1) : token);
-      }
-    }
-    if (command(words, output)) return true;
+  let quote = "",
+    word = "",
+    skip = false;
+  let words: string[] = [];
+  for (let i = 0; i <= text.length; i++) {
+    const ch = text[i] ?? "\n";
+    if (ch === "\\" && quote !== "'") {
+      const escaped = text[++i];
+      if (escaped && escaped !== "\n") word += escaped;
+    } else if (quote) {
+      if (ch === quote) quote = "";
+      else word += ch;
+    } else if (ch === "'" || ch === '"' || ch === "`") quote = ch;
+    else if (!word && ch === "#") {
+      const end = text.indexOf("\n", i);
+      i = (end < 0 ? text.length : end) - 1;
+    } else if (text.startsWith("<<", i) || ch === "(" || ch === ")") return false;
+    else if (/[\s;&|]/u.test(ch)) {
+      if (word) words.push(word);
+      word = "";
+      if (!words.length || /[ \t\r]/u.test(ch)) continue;
+      const head = words[0]!;
+      if (/^(?:if|then|else|for|while|until|case|function|exit|return|\{)$/u.test(head))
+        return false;
+      if (!skip && command(words, output)) return true;
+      if (text.startsWith("&&", i) || text.startsWith("||", i)) {
+        // Without exit codes for individual commands, only follow simple setup steps.
+        skip = skip || ch === "|" || !["cd", "true", "export", "set", "mkdir"].includes(head);
+        i++;
+      } else skip = false;
+      words = [];
+    } else word += ch;
   }
   return false;
 }
@@ -136,7 +177,8 @@ function object(raw: string): Record<string, unknown> | undefined {
 
 export function demoRuns(events: ToolEvent[], binding?: string) {
   const runs = new Set<string>();
-  const reserved = new Set<unknown>();
+  const ownDrafts = new Set<string>(binding ? [binding] : []);
+  const ownSlots = new Set<number>();
   let progressed = false;
   for (const event of events) {
     const input = object(event.input);
@@ -144,28 +186,31 @@ export function demoRuns(events: ToolEvent[], binding?: string) {
     if (!input || !output || output.isError) continue;
     const receipt = output.structuredContent ?? output;
     if (!receipt || typeof receipt !== "object") continue;
-    const draft = "draftId" in receipt ? receipt.draftId : "slot" in receipt ? receipt.slot : null;
     if (/(?:^|\.|__)demo_open$/u.test(event.tool)) {
       if (!("page" in receipt) || !receipt.page) continue;
+      if (input.newRound) ownSlots.clear();
+      const slot = "slot" in receipt ? receipt.slot : null;
       if (input.agent || input.waiting) {
-        if (draft != null) reserved.add(draft);
-        if ("slot" in receipt && receipt.slot != null) reserved.add(receipt.slot);
-      } else {
-        if (draft != null) reserved.delete(draft);
-        if ("slot" in receipt) reserved.delete(receipt.slot);
-        runs.add(event.run);
+        if (typeof slot === "number") ownSlots.delete(slot);
+        continue;
       }
+      if ("draftId" in receipt && typeof receipt.draftId === "string")
+        ownDrafts.add(receipt.draftId);
+      if (typeof slot === "number") ownSlots.add(slot);
+      runs.add(event.run);
     } else if (
       /(?:^|\.|__)demo_progress$/u.test(event.tool) &&
       !progressed &&
       "progress" in receipt &&
       typeof receipt.progress === "number"
     ) {
-      if (
-        reserved.has(input.draftId ?? input.slot) ||
-        (binding && input.draftId && input.draftId !== binding)
-      )
-        continue;
+      // A parent can report progress for a child's draft. Explicit IDs override slots.
+      // Without an ID, a successful bound member call resolves to its own draft.
+      const mine =
+        input.draftId !== undefined
+          ? typeof input.draftId === "string" && ownDrafts.has(input.draftId)
+          : !!binding || (typeof input.slot === "number" && ownSlots.has(input.slot));
+      if (!mine) continue;
       progressed = true;
       runs.add(event.run);
     }
@@ -226,7 +271,8 @@ export function signalRows(db: NodeSqlite.DatabaseSync, turns: SignalTurn[]): Si
         designMember: !!local && !!draft && t.ordinal === 1,
         demoOpenSelf: opened.has(t.run),
         netOp: !!local && net(thread, t.run),
-        previousNetOp: !!local && typeof prior === "string" && net(thread, prior, t.at),
+        previousNetOp:
+          !!local && typeof prior === "string" && !!t.startedAt && net(thread, prior, t.startedAt),
       };
     }
   }
