@@ -1357,15 +1357,25 @@ const scoringState = Effect.gen(function* () {
     settings,
   };
   yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
-  return { root, entry, state, settings, db };
+  const answer = (questions: Record<string, unknown>) =>
+    Response.json({
+      answers: Object.fromEntries(
+        Object.keys(questions).map((id) => [
+          id,
+          { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
+        ]),
+      ),
+    });
+  return { root, entry, state, settings, db, answer };
 });
 
-function traceTaste() {
+function traceTaste(onRecheck?: () => void) {
   const spans: Tracer.Span[] = [];
   const tracer = Tracer.make({
     span(options) {
       const span = new Tracer.NativeSpan(options);
       spans.push(span);
+      if (span.name === "TasteRecall.recheck") onRecheck?.();
       return span;
     },
   });
@@ -1383,11 +1393,11 @@ function traceTaste() {
   };
 }
 
-effectIt.effect.each(["accepted", "interrupted"] as const)(
+effectIt.effect.each(["accepted", "interrupted", "stopped during recheck"] as const)(
   "rechecks links and counts early requests once when provider startup is %s",
   (outcome) =>
     Effect.gen(function* () {
-      const { root, state, db, entry } = yield* scoringState;
+      const { root, state, db, entry, answer } = yield* scoringState;
       TasteRecall.activate(root, state);
       const peer = yield* TasteStore.create(db, {
         scene: "ui",
@@ -1406,11 +1416,12 @@ effectIt.effect.each(["accepted", "interrupted"] as const)(
         });
       yield* link(true);
       yield* TasteRecall.refresh(root, false);
-      const trace = traceTaste();
       const h = makeLocalCommandHarness({
         text: "设计界面",
         sideChat: { contextRun: "delivered" },
       });
+      // Simulate a committed stop whose event has not reached the listener yet.
+      const trace = traceTaste(outcome === "stopped during recheck" ? h.interruptRun : undefined);
       const readRun = h.getRun.getMockImplementation()!;
       let disconnected = false;
       h.getRun.mockImplementation((...args) =>
@@ -1432,14 +1443,7 @@ effectIt.effect.each(["accepted", "interrupted"] as const)(
           const { questions } = (await new Request(url, init).json()) as {
             questions: Record<string, unknown>;
           };
-          return Response.json({
-            answers: Object.fromEntries(
-              Object.keys(questions).map((id) => [
-                id,
-                { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
-              ]),
-            ),
-          });
+          return answer(questions);
         }),
         Effect.exit,
       );
@@ -1447,6 +1451,12 @@ effectIt.effect.each(["accepted", "interrupted"] as const)(
       expect(calls).toBe(4);
       expect(trace.counts()).toEqual([[calls, outcome === "accepted" ? 0 : calls]]);
       expect(exit._tag).toBe(outcome === "accepted" ? "Success" : "Failure");
+      if (outcome === "stopped during recheck") {
+        expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+        expect(h.startTurn).not.toHaveBeenCalled();
+        expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+        return;
+      }
       expect(h.startTurn).toHaveBeenCalledOnce();
       const text = h.startTurn.mock.calls[0]![0].message.text;
       expect(text).toContain(entry.want);
@@ -1465,6 +1475,44 @@ effectIt.effect.each(["accepted", "interrupted"] as const)(
     }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
 );
 
+effectIt.effect.each(["current", "delivered"] as const)(
+  "counts all early requests as unused when disabled with %s side context",
+  (contextRun) =>
+    Effect.gen(function* () {
+      const { root, state, db, entry, answer } = yield* scoringState;
+      TasteRecall.activate(root, state);
+      const h = makeLocalCommandHarness({ text: "设计界面", sideChat: { contextRun } });
+      const trace = traceTaste();
+      const asked = yield* Deferred.make<void>();
+      const open = h.open.getMockImplementation()!;
+      h.open.mockImplementation(() =>
+        Effect.gen(function* () {
+          yield* Deferred.await(asked);
+          TasteRecall.deactivate(root);
+          return yield* open();
+        }),
+      );
+      let calls = 0;
+      yield* h.start.pipe(
+        Effect.withTracer(trace.tracer),
+        Effect.provideService(FetchHttpClient.Fetch, async (url, init) => {
+          const { questions } = (await new Request(url, init).json()) as {
+            questions: Record<string, unknown>;
+          };
+          if (++calls === 4) Deferred.doneUnsafe(asked, Effect.void);
+          return answer(questions);
+        }),
+      );
+      expect(calls).toBe(4);
+      expect(h.startTurn).toHaveBeenCalledOnce();
+      const text = h.startTurn.mock.calls[0]![0].message.text;
+      expect(text.includes("SIDE_CHAT_CONTEXT")).toBe(contextRun === "current");
+      expect(text).not.toContain(entry.want);
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+      expect(trace.counts()).toEqual([[calls, calls]]);
+    }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
+);
+
 // Same final projection and mock answers. For the serial control, enable the
 // judge only when preparation finishes so both arms use the real delivery path.
 effectIt.effect.each([
@@ -1478,7 +1526,7 @@ effectIt.effect.each([
   "measures $driver startup with $setup ms of preparation and $delay ms of judgment",
   ({ driver, setup, delay }) =>
     Effect.gen(function* () {
-      const { root, entry, state, db } = yield* scoringState;
+      const { root, entry, state, db, answer } = yield* scoringState;
       const run = Effect.fn(function* (parallel: boolean) {
         const h = makeLocalCommandHarness({
           text: "设计界面",
@@ -1499,14 +1547,7 @@ effectIt.effect.each([
           if (requests.length === 4) Deferred.doneUnsafe(asked, Effect.void);
           await response.promise;
           if (delay === 150) return new Response(null, { status: 503 });
-          return Response.json({
-            answers: Object.fromEntries(
-              Object.keys(packet.questions).map((id) => [
-                id,
-                { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
-              ]),
-            ),
-          });
+          return answer(packet.questions);
         };
         const open = h.open.getMockImplementation()!;
         h.open.mockImplementation(() =>

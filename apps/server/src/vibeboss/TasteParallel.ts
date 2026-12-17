@@ -11,6 +11,7 @@ import * as TurnMemory from "./TurnMemory.ts";
 
 function makeAttempt() {
   let pending: Fiber.Fiber<Recall.EarlyScores | null> | undefined;
+  let earlyStop: Deferred.Deferred<void> | undefined;
   let calls = 0;
   let accepted = false;
   let closed = false;
@@ -36,6 +37,7 @@ function makeAttempt() {
     const skip = TurnMemory.skip(input);
     const state = Recall.active(root);
     if (!skip && state?.settings.judgeModel && Recall.enabled(root)) {
+      earlyStop = state.stop;
       // Obtain the cursor before checking eligibility. A Stop arriving while the
       // request starts is replayed, including before the running write.
       const speculative = Effect.gen(function* () {
@@ -125,7 +127,9 @@ function makeAttempt() {
     begin,
     close,
     accepted: () => {
-      accepted = true;
+      // Acceptance of other context cannot consume requests from a disabled
+      // cycle, even if the user has since re-enabled taste memory.
+      accepted = earlyStop !== undefined && !Deferred.isDoneUnsafe(earlyStop);
     },
   };
 }

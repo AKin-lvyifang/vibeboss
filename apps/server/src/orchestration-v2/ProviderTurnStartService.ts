@@ -3266,9 +3266,13 @@ export const layer: Layer.Layer<
           let taste = null;
           if (selectTaste) {
             const selected = yield* selectTaste;
-            if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
-            // Unlinking a preference during the status read doesn't change its version.
-            taste = selected?.recheck ? yield* selected.recheck : selected;
+            if (selected?.recheck) {
+              if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
+              // Unlinking a preference during the status read doesn't change its version.
+              taste = yield* selected.recheck;
+            } else {
+              taste = selected;
+            }
           } else {
             yield* Effect.annotateCurrentSpan(
               "tasteRecall.skipped",
@@ -3283,6 +3287,9 @@ export const layer: Layer.Layer<
                       : "inactive_or_empty",
             );
           }
+          // A fast recheck can finish before the stop listener runs. Keep this the
+          // final async read before dispatch, including on a recovered session.
+          if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
           if (taste && !taste.current()) taste = null;
           const guideNote =
             !compact &&
