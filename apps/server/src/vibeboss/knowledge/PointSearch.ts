@@ -42,7 +42,7 @@ const allowed = (path: string, categories: Categories) =>
 
 // A missing or unreadable source never licenses a stale answer. Another unchanged
 // citation can still support the point. No partial scan records a deletion.
-const loadPoint = Effect.fn("KnowledgePoints.loadPoint")(function* (
+export const loadPoint = Effect.fn("KnowledgePoints.loadPoint")(function* (
   lib: Library,
   row: Pick<Entry, "entry_id" | "path" | "digest">,
   categories: Categories,
@@ -95,7 +95,7 @@ const loadPoint = Effect.fn("KnowledgePoints.loadPoint")(function* (
   };
 });
 
-const sourceStamps = Effect.fn("KnowledgePoints.sourceStamps")(function* (lib: Library) {
+export const sourceStamps = Effect.fn("KnowledgePoints.sourceStamps")(function* (lib: Library) {
   const sql = yield* SqlClient.SqlClient;
   return new Map(
     (yield* sql<Stamp & { path: string }>`

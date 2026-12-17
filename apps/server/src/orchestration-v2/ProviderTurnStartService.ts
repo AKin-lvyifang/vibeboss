@@ -38,6 +38,8 @@ import * as Effect from "effect/Effect";
 import { GUIDE_INSTRUCTIONS, isGuide } from "../vibeboss/TastePrompts.ts";
 import * as TasteParallel from "../vibeboss/TasteParallel.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
+import * as TurnMemory from "../vibeboss/TurnMemory.ts";
+import * as KnowledgeTurn from "../vibeboss/knowledge/TurnRecall.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -502,6 +504,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const beginKnowledge = yield* KnowledgeTurn.make;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1559,7 +1562,7 @@ export const layer: Layer.Layer<
         projection.providerTurns,
         projection.attempts,
       );
-      const finishTaste = yield* tasteAttempt.begin({
+      const memoryInput: TurnMemory.Input = {
         root: vibeBossServerConfig.stateDir,
         store: projectionStore,
         projection,
@@ -1571,7 +1574,9 @@ export const layer: Layer.Layer<
         starting: isCurrentAttemptInStatus("starting"),
         skip:
           slashCommand || noteContinuation || (manualResume && unsentResumeMessage === undefined),
-      });
+      };
+      const finishTaste = yield* tasteAttempt.begin(memoryInput);
+      const finishKnowledge = yield* beginKnowledge(memoryInput, tasteAttempt.onClose);
       const sourceOrdinalWithinScope = yield* findBaselineSourceOrdinal(
         projection.runs,
         run,
@@ -2903,8 +2908,8 @@ export const layer: Layer.Layer<
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
       // VibeBoss: the project memory note, and the knowledge note when the conversation loads the
       // knowledge base. Computed here so a turn with nothing else pending still carries them.
-      const vibeBossNote = slashCommand
-        ? ""
+      const [projectNote, knowledgeNote] = slashCommand
+        ? (["", ""] as const)
         : yield* Effect.all([
             projects.get(projection.thread.projectId).pipe(
               Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
@@ -2924,7 +2929,6 @@ export const layer: Layer.Layer<
               projectId: projection.thread.projectId,
             }),
           ]).pipe(
-            Effect.map((notes) => notes.filter((note) => note !== "").join("\n\n")),
             Effect.provideService(FileSystem.FileSystem, fileSystem),
             Effect.provideService(Path.Path, path),
             Effect.provideService(ServerConfig.ServerConfig, vibeBossServerConfig),
@@ -2947,7 +2951,8 @@ export const layer: Layer.Layer<
         );
       };
       const carriesPendingContext =
-        vibeBossNote !== "" ||
+        projectNote !== "" ||
+        knowledgeNote !== "" ||
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         retryHandoff.attachments.length > 0 ||
@@ -3190,7 +3195,7 @@ export const layer: Layer.Layer<
         });
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
-      let droppedTaste: Effect.Effect<void> | undefined;
+      let droppedMemory: Effect.Effect<void> | undefined;
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
@@ -3204,13 +3209,16 @@ export const layer: Layer.Layer<
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
+          // Both handoff and memory use the same estimate, which may need to
+          // read the native history. Never repeat it for a single destination.
+          const targetBudget = yield* Effect.cached(deliveryTarget.budget);
           const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
             deferInline: compact || slashCommand,
             providerThread: targetThread,
             runId: run.id,
-            budget: deliveryTarget.budget,
+            budget: targetBudget,
             alreadyDeliveredItemIds: deliveryTarget.deliveredItemIds,
             ...(session.injectHistory === undefined
               ? {}
@@ -3253,7 +3261,24 @@ export const layer: Layer.Layer<
             ),
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
-          const vibeBossNotes = compact || slashCommand || turnInput.resume ? "" : vibeBossNote;
+          const prompt = !compact && !slashCommand && !turnInput.resume;
+          const guideNote =
+            prompt && isGuide(projection.thread.id) && run.ordinal === 1 ? GUIDE_INSTRUCTIONS : "";
+          const activeMemory =
+            prompt &&
+            !TurnMemory.skip(memoryInput) &&
+            (finishKnowledge !== null || TasteRecall.enabled(vibeBossServerConfig.stateDir));
+          const bytes = activeMemory
+            ? TurnMemory.availableBytes(
+                yield* targetBudget.pipe(Effect.orElseSucceed(() => 0)),
+                delivery.injectedBytes ?? 0,
+                [delivery.context, sideChatContext, projectNote, knowledgeNote, guideNote],
+              )
+            : 0;
+          // One UTF-16 code unit needs at most three UTF-8 bytes. Check the
+          // actual encoded blocks as well as the shared character ceiling.
+          const remainingChars = Math.floor(bytes / 3);
+          const space = TurnMemory.budget(remainingChars);
           const selectTaste =
             compact || turnInput.resume
               ? null
@@ -3262,6 +3287,7 @@ export const layer: Layer.Layer<
                   targetThread,
                   deliveryTarget.nativeInputRunIds,
                   runningSequence,
+                  remainingChars,
                 );
           let taste = null;
           if (selectTaste) {
@@ -3281,21 +3307,34 @@ export const layer: Layer.Layer<
                       : "inactive_or_empty",
             );
           }
+          const knowledgeAttempt = activeMemory && bytes > 0 ? finishKnowledge : null;
+          if (knowledgeAttempt) {
+            yield* knowledgeAttempt.ready(runningSequence);
+            if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
+          }
+          const pickKnowledge = knowledgeAttempt
+            ? yield* knowledgeAttempt.select(
+                runningRun,
+                targetThread,
+                deliveryTarget.nativeInputRunIds,
+                runningSequence,
+              )
+            : null;
           if (taste && !taste.current()) taste = null;
-          const guideNote =
-            !compact &&
-            !slashCommand &&
-            !turnInput.resume &&
-            isGuide(projection.thread.id) &&
-            run.ordinal === 1
-              ? GUIDE_INSTRUCTIONS
-              : "";
+          const preferred = taste?.note ?? "";
+          const knowledge =
+            pickKnowledge?.(
+              space.knowledge(preferred),
+              bytes - new TextEncoder().encode(preferred ? preferred + "\n\n" : "").length,
+            ) ?? null;
+          const memory = space.finalize(taste, knowledge);
           const context = [
             delivery.context,
             sideChatContext,
             turnContext,
-            vibeBossNotes,
-            taste?.note ?? "",
+            prompt ? projectNote : "",
+            prompt && (!finishKnowledge || finishKnowledge.current()) ? knowledgeNote : "",
+            memory?.note ?? "",
             guideNote,
           ]
             .filter((part) => part !== "")
@@ -3366,9 +3405,9 @@ export const layer: Layer.Layer<
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
-              if (taste) {
-                yield* taste.accepted;
-                droppedTaste = taste.dropped;
+              if (memory) {
+                yield* memory.accepted;
+                droppedMemory = memory.dropped;
               }
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
@@ -3534,9 +3573,11 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      // Taste alone needs the delivery wrapper, but must never force a native resume into a prompt.
+      // Either memory can be the sole reason for the wrapper. Keep native resumes intact.
       const deliverySession =
-        carriesPendingContext || TasteRecall.enabled(vibeBossServerConfig.stateDir)
+        carriesPendingContext ||
+        finishKnowledge !== null ||
+        TasteRecall.enabled(vibeBossServerConfig.stateDir)
           ? makeDeliverySession(session, startWithHandoffs)
           : session;
       return runExecution.startRootRun({
@@ -3583,7 +3624,7 @@ export const layer: Layer.Layer<
           inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               promptDroppedOnTerminal = true;
-              if (droppedTaste) yield* droppedTaste;
+              if (droppedMemory) yield* droppedMemory;
               return inlineDeliveredHandoffs;
             }),
           ),

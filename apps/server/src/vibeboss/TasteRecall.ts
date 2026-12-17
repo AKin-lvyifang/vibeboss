@@ -125,7 +125,7 @@ const judgePair = Effect.fn("TasteRecall.pair")(function* (
 });
 
 // An unrelated settings save must not cause another four requests.
-function sameJudge(a: ServerSettings, b: ServerSettings) {
+export function sameJudge(a: ServerSettings, b: ServerSettings) {
   if (a === b) return true;
   const model = a.judgeModel;
   return (

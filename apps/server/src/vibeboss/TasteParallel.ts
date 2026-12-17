@@ -15,9 +15,11 @@ function makeAttempt() {
   let accepted = false;
   let closed = false;
   let ended = false;
+  let release: Effect.Effect<void> | undefined;
   const close = Effect.gen(function* () {
     if (closed) return;
     closed = true;
+    if (release) yield* release;
     if (pending) yield* Fiber.interrupt(pending);
     if (calls)
       yield* Effect.annotateCurrentSpan({
@@ -109,6 +111,9 @@ function makeAttempt() {
   return {
     begin,
     close,
+    onClose: (cancel: Effect.Effect<void>) => {
+      release = cancel;
+    },
     accepted: () => {
       accepted = true;
     },

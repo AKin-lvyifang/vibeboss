@@ -58,6 +58,16 @@ export type Selection = {
 const KNOWLEDGE_BUDGET = 1_600;
 const separator = "\n\n";
 
+// Handoff room is in UTF-8 bytes. The turn and user text have already been
+// reserved. Allow for the inline prompt envelope and both surrounding blocks.
+export function availableBytes(total: number, injected: number, parts: string[]) {
+  const overhead = parts.filter(Boolean).join(separator);
+  return Math.max(
+    0,
+    total - injected - new TextEncoder().encode(overhead + "\n\nUser message:\n\n\n").length,
+  );
+}
+
 // Pack whole entries in each selector. The final check rejects an oversized
 // block together with its callbacks: clipping could drop an exception or source.
 export function budget(remainingChars = NOTE_BUDGET + KNOWLEDGE_BUDGET) {

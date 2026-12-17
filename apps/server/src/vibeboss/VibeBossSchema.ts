@@ -9,6 +9,7 @@ import * as KnowledgeChunks162 from "./knowledge/162_KnowledgeChunks.ts";
 import * as KnowledgeSeeds163 from "./knowledge/163_KnowledgeSeeds.ts";
 import * as KnowledgeSchedule164 from "./knowledge/164_KnowledgeSchedule.ts";
 import * as KnowledgeTopics165 from "./knowledge/165_KnowledgeTopics.ts";
+import * as KnowledgeDeliveries166 from "./knowledge/166_KnowledgeDeliveries.ts";
 
 // VibeBoss tables live outside the shared migration ids so upstream migrations never collide.
 // Older VibeBoss tables predate the shared migration ledger.
@@ -80,6 +81,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
   if (yield* KnowledgeSeeds163.pending) return true;
   if (yield* KnowledgeSchedule164.pending) return true;
   if (yield* KnowledgeTopics165.pending) return true;
+  if (yield* KnowledgeDeliveries166.pending) return true;
   return false;
 });
 
@@ -125,6 +127,7 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       yield* KnowledgeSeeds163.ensure;
       yield* KnowledgeSchedule164.ensure;
       yield* KnowledgeTopics165.ensure;
+      yield* KnowledgeDeliveries166.ensure;
     }),
   );
 });

@@ -295,6 +295,27 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("adds knowledge deliveries without resetting either memory's existing state", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES('kb','one','now','committed')`;
+        yield* sql`DROP TABLE vibeboss_kb_deliveries`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        expect(yield* sql`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
+        expect(yield* sql`SELECT id FROM vibeboss_kb_updates`).toEqual([{ id: "one" }]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("can restart an upgraded database without any migration writes", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;

@@ -47,6 +47,10 @@ import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
 import { backfillQuestions } from "../vibeboss/TasteQuestions.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
+import { packPicks } from "../vibeboss/TastePicks.ts";
+import { renderGenerated } from "../vibeboss/knowledge/GeneratedFormat.ts";
+import { rebuild } from "../vibeboss/knowledge/GeneratedIndex.ts";
+import { setSelection } from "../vibeboss/KnowledgeSelection.ts";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -79,6 +83,7 @@ const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
 const layerWorktreeLocation = (
   worktreesDir = managedWorktreesDir,
   stateDir = "/tmp/provider-turn-start-state",
+  judgeModel?: typeof DEFAULT_SERVER_SETTINGS.judgeModel,
 ) =>
   Layer.mergeAll(
     Path.layer,
@@ -87,7 +92,7 @@ const layerWorktreeLocation = (
       worktreesDir,
       stateDir,
     } as ServerConfig.ServerConfig["Service"]),
-    ServerSettings.layerTest(),
+    ServerSettings.layerTest(judgeModel ? { judgeModel } : {}),
   );
 
 function makeLocalCommandHarness(input: {
@@ -102,6 +107,7 @@ function makeLocalCommandHarness(input: {
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
   readonly stateDir?: string;
+  readonly judgeModel?: typeof DEFAULT_SERVER_SETTINGS.judgeModel;
   readonly workspaceRoot?: string;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
   readonly fileSystem?: FileSystem.FileSystem;
@@ -1034,7 +1040,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir, input.stateDir),
+        layerWorktreeLocation(input.worktreesDir, input.stateDir, input.judgeModel),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1587,27 +1593,69 @@ effectIt.effect.each(["resume", "command", "compact", "receipt", "remote"] as co
     }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
 );
 
-// Exercise the real session wrapper without a pending handoff. The knowledge
-// usage note is distinct from a point or its delivery receipt.
+const pointFixture = Effect.fn(function* (root: string, fillTo?: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const dir = root + "/library/业务知识/生成文档/知识点";
+  yield* fs.makeDirectory(dir, { recursive: true });
+  const body = "撤单数除以总订单数，排除测试订单。";
+  const frame =
+    "## 知识库（本轮相关）\n\n取消率（酒店）\n\n出处　本地 · 取消率 · 对话 business · 消息 message-1";
+  const point = renderGenerated(
+    {
+      kind: "point",
+      title: "取消率",
+      type: "口径",
+      aliases: ["退订比例"],
+      scope: "酒店",
+      revision: 1,
+      sources: [
+        {
+          kind: "conversation",
+          threadId: "business",
+          messageId: "message-1",
+          quote: "不发送的原话",
+        },
+      ],
+    },
+    fillTo ? body.padEnd(fillTo - frame.length, "文") : body,
+  );
+  const path = dir + "/取消率.md";
+  yield* fs.writeFileString(path, point.text);
+  yield* rebuild(root + "/library").pipe(Effect.provide(Path.layer));
+  return { ...point, path };
+});
+
+// Exercise the real wrapper, including the point and both types of receipts.
 effectIt.effect.each([
   { taste: true, knowledge: false },
   { taste: false, knowledge: true },
   { taste: true, knowledge: true },
   { taste: false, knowledge: false },
+  { taste: true, knowledge: true, variant: "exact" },
+  { taste: true, knowledge: true, variant: "over" },
+  { taste: true, knowledge: true, variant: "failed" },
 ])(
-  "sends independent notes (taste=$taste, knowledge=$knowledge) and retracts the dropped attempt",
-  ({ taste, knowledge }) =>
+  "sends independent notes (taste=$taste, knowledge=$knowledge, variant=$variant) and retracts the dropped attempt",
+  ({ taste, knowledge, variant }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "turn-memory-" });
       const db = yield* SqlClient.SqlClient;
-      const entry = yield* TasteStore.create(db, {
+      const base = yield* TasteStore.create(db, {
         scene: "ui",
         title: "按钮",
         recallWhen: "界面",
         want: "清晰",
         avoid: "重复",
       });
+      const boundary = variant === "exact" || variant === "over";
+      const entry = boundary
+        ? {
+            ...base,
+            want:
+              base.want + "偏".repeat(2000 - packPicks([{ entry: base }], new Set()).note.length),
+          }
+        : base;
       if (taste) {
         TasteRecall.activate(root, {
           db,
@@ -1619,7 +1667,7 @@ effectIt.effect.each([
         yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
       }
       const harness = makeLocalCommandHarness({
-        text: "设计界面按钮",
+        text: "设计界面按钮，说明退订比例",
         sideChat: { contextRun: "delivered" },
         workspaceRoot: root,
         stateDir: root,
@@ -1640,15 +1688,42 @@ effectIt.effect.each([
           projects: { [projectId]: { enabled: !knowledge, categories: null } },
         }),
       );
+      const point = yield* pointFixture(
+        root,
+        boundary ? (variant === "over" ? 1599 : 1598) : undefined,
+      );
+      if (variant === "failed") {
+        harness.startTurn.mockReturnValue(Effect.die("provider refused the prompt"));
+        // The worker logs a failure after the running write. The observable
+        // outcome here is a refused prompt with no receipt on either side.
+        yield* harness.start;
+        expect(harness.startTurn).toHaveBeenCalledOnce();
+        expect(harness.startTurn.mock.calls[0]![0].message.text).toContain("排除测试订单");
+        expect(yield* db`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
+        expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual([]);
+        return;
+      }
       yield* harness.start;
       const text = harness.startTurn.mock.calls[0]![0].message.text;
       expect(text.includes(entry.want)).toBe(taste);
       expect(text.includes("<knowledge_base>")).toBe(knowledge);
-      expect(text.endsWith("设计界面按钮")).toBe(true);
+      const delivered = knowledge && variant !== "over";
+      expect(text.includes("撤单数除以总订单数，排除测试订单。")).toBe(delivered);
+      expect(text.includes("对话 business · 消息 message-1")).toBe(delivered);
+      if (boundary) {
+        const actual = text.slice(text.indexOf("## 避坑记忆"), text.indexOf("\n\nUser message:"));
+        expect(actual.length).toBe(variant === "exact" ? 3600 : 2000);
+      }
+      expect(text).not.toContain("不发送的原话");
+      expect(text.endsWith("设计界面按钮，说明退订比例")).toBe(true);
+      expect(yield* db`SELECT entry_id,revision,method FROM vibeboss_kb_deliveries`).toEqual(
+        delivered ? [{ entry_id: point.id, revision: 1, method: "name" }] : [],
+      );
       expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual(
         taste ? [{ selected: JSON.stringify([entry.id]) }] : [],
       );
       yield* harness.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!();
+      expect(yield* db`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
       expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
 );
@@ -1737,4 +1812,137 @@ effectIt.effect.each(["stop event", "judge response"] as const)(
         Layer.merge(SqlitePersistence.layerMemory, Layer.mock(SecretResolver.SecretResolver)({})),
       ),
     ),
+);
+effectIt.effect.each([
+  "yes",
+  "none",
+  "unavailable",
+  "timeout",
+  "closed",
+  "changed",
+  "changed during status read",
+  "stopped",
+  "both",
+] as const)("delivers knowledge only after the actual session is ready (%s)", (mode) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-judge-" });
+    const { db, state, entry } = yield* scoringState;
+    if (mode === "both") {
+      TasteRecall.activate(root, state);
+      yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
+    }
+    const harness = makeLocalCommandHarness({
+      text: "设计界面按钮，说明退订比例",
+      stateDir: root,
+      workspaceRoot: root,
+      fileSystem: fs,
+      sideChat: { contextRun: "delivered" },
+      judgeModel: state.settings.judgeModel,
+    });
+    const { id, projectId } = harness.projection().thread;
+    yield* fs.makeDirectory(root + "/vibeboss");
+    yield* fs.writeFileString(
+      root + "/vibeboss/knowledge.json",
+      JSON.stringify({ version: 1, folder: root + "/library" }),
+    );
+    const set = (enabled: boolean) =>
+      setSelection({
+        threadId: id,
+        projectId,
+        selection: { enabled, categories: ["业务知识"] },
+      }).pipe(Effect.provide(layerWorktreeLocation(managedWorktreesDir, root)));
+    const point = yield* pointFixture(root);
+    yield* set(true);
+    const requested = yield* Deferred.make<void>();
+    const finish = Promise.withResolvers<Response>();
+    const calls: string[] = [];
+    const stop = yield* Deferred.make<OrchestrationV2StoredEvent>();
+    const active = yield* Deferred.make<void>();
+    harness.stream.mockImplementation(() => {
+      if (harness.events.some((e) => e.type === "run.updated"))
+        Deferred.doneUnsafe(active, Effect.void);
+      return Stream.fromEffect(Deferred.await(stop));
+    });
+    let aborted = false;
+    const mock: typeof fetch = async (url, init) => {
+      const packet = (await new Request(url, init).json()) as {
+        questions: Record<string, unknown>;
+      };
+      const keys = Object.keys(packet.questions);
+      if (!keys.includes(point.id)) {
+        calls.push("taste");
+        return Response.json({
+          answers: Object.fromEntries(keys.map((k) => [k, { type: "noul", noul: 1 }])),
+        });
+      }
+      calls.push("knowledge");
+      expect(keys).toEqual([point.id]);
+      expect(JSON.stringify(packet)).not.toContain("不发送的原话");
+      init?.signal?.addEventListener(
+        "abort",
+        () => {
+          aborted = true;
+          finish.reject(new Error("cancelled"));
+        },
+        { once: true },
+      );
+      Deferred.doneUnsafe(requested, Effect.void);
+      return finish.promise;
+    };
+    const pending = yield* harness.start.pipe(
+      Effect.provideService(FetchHttpClient.Fetch, mock),
+      Effect.exit,
+      Effect.forkChild,
+    );
+    yield* Deferred.await(requested);
+    yield* TestClock.adjust(20);
+    expect(yield* db`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
+    if (mode === "timeout") yield* TestClock.adjust(5000);
+    else if (mode === "stopped") {
+      yield* Deferred.await(active);
+      harness.interruptRun();
+      const last = harness.events.findLast((e) => e.type === "run.updated")!;
+      yield* Deferred.succeed(stop, {
+        sequence: harness.events.length + 1,
+        commandId: null,
+        event: { ...last, payload: { ...last.payload, status: "interrupted" } },
+      });
+    } else if (mode === "closed") yield* set(false);
+    else {
+      if (mode === "changed") yield* fs.writeFileString(point.path, point.text + "用户已修改。");
+      if (mode === "changed during status read") {
+        yield* Deferred.await(active);
+        const getRun = harness.getRun.getMockImplementation()!;
+        harness.getRun.mockImplementationOnce((...args) =>
+          fs
+            .writeFileString(point.path, point.text + "文件被改写。")
+            .pipe(Effect.orDie, Effect.andThen(getRun(...args))),
+        );
+      }
+      finish.resolve(
+        mode === "unavailable"
+          ? new Response(null, { status: 503 })
+          : Response.json({
+              answers: { [point.id]: { type: "noul", noul: mode === "none" ? 0 : 1 } },
+            }),
+      );
+    }
+    yield* Fiber.join(pending);
+    expect(calls.filter((c) => c === "knowledge")).toHaveLength(1);
+    expect(calls.filter((c) => c === "taste")).toHaveLength(mode === "both" ? 4 : 0);
+    if (mode === "stopped") expect(harness.startTurn).not.toHaveBeenCalled();
+    else expect(harness.startTurn).toHaveBeenCalledOnce();
+    if (mode === "stopped" || mode === "closed" || mode === "timeout") expect(aborted).toBe(true);
+    const text = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+    const sent = ["yes", "both", "unavailable", "timeout"].includes(mode);
+    expect(text.includes("排除测试订单")).toBe(sent);
+    if (mode === "closed") expect(text).not.toContain("<knowledge_base>");
+    if (mode === "changed during status read")
+      expect(yield* fs.readFileString(point.path)).toContain("文件被改写。");
+    if (mode === "both") expect(text).toContain(entry.want);
+    expect(yield* db`SELECT method FROM vibeboss_kb_deliveries`).toEqual(
+      sent ? [{ method: mode === "yes" || mode === "both" ? "judge" : "fallback" }] : [],
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
 );
