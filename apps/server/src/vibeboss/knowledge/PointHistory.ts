@@ -126,6 +126,15 @@ const history = Effect.fn("KnowledgePoints.history")(function* (
   }));
 });
 
+// Older topic restores copied the thread of the batch that generated the topic.
+// Ignore that attribution in both the history and its per-thread totals.
+export const conversationBatches = (sql: SqlClient.SqlClient) => sql`(
+  SELECT c.* FROM vibeboss_kb_conversations c WHERE NOT EXISTS (
+    SELECT 1 FROM vibeboss_kb_changes h WHERE h.library=c.library AND h.update_id=c.update_id
+      AND h.entry_id GLOB 'T-*' AND h.undo_of IS NOT NULL
+  )
+)`;
+
 export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
   input: KnowledgeUpdatesInput,
 ) {
@@ -154,7 +163,7 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
     reworded: number | null;
   }>`
     SELECT u.id,u.created_at,u.seq,c.thread_id,c.thread_title,c.project_id,c.project_title,c.deferred,c.reworded
-    FROM vibeboss_kb_updates u LEFT JOIN vibeboss_kb_conversations c ON c.library=u.library AND c.update_id=u.id
+    FROM vibeboss_kb_updates u LEFT JOIN ${conversationBatches(sql)} c ON c.library=u.library AND c.update_id=u.id
     WHERE u.library=${lib.key} AND u.status='committed'
       AND (${input.threadId ?? null} IS NULL OR c.thread_id=${input.threadId ?? null})
       AND (${input.updateId ?? null} IS NULL OR u.id=${input.updateId ?? null})
@@ -182,19 +191,22 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
     WHERE library=${lib.key} AND update_id IN ${sql.in(page.map((row) => row.id))} ORDER BY path`;
   return {
     updates: page.map((row) => {
-      const visible = items
+      const visibleRows = items
         .filter(
           (i) =>
             i.update_id === row.id && (!grant || grant.categories.includes(i.path.split("/")[0]!)),
         )
-        .map(summary)
         .filter(
           (item) =>
             !input.originalPath ||
-            (item.current && item.corrections.some((c) => c.path === input.originalPath)),
+            (item.current === 1 && item.corrections.some((c) => c.path === input.originalPath)),
         );
+      const visible = visibleRows.map(summary);
       const added = visible.filter((i) => i.action === "add").length;
-      const revised = visible.filter((i) => i.action === "revise" || i.action === "edit").length;
+      // Restoring an older body publishes a new revision. Undoing an addition removes it.
+      const revised = visibleRows.filter(
+        (i) => i.before_text !== null && (i.undo_of === null || i.after_text !== null),
+      ).length;
       const changed = added + revised;
       const topics = visible.filter((i) => i.kind === "topic" && i.action !== "skipped").length;
       const source = visible.some((i) => i.action === "edit" || i.action === "undo")
@@ -330,7 +342,8 @@ const change = Effect.fn("KnowledgePoints.change")(
         WHERE c.library=${lib.key} AND c.entry_id=${input.entryId} AND u.status='committed'
           AND c.after_digest=${digest(row.before_text!)} ORDER BY u.seq DESC LIMIT 1`;
         manual = previous?.manual !== 0;
-        restoredFrom = previous?.update_id;
+        // Only a point can restore a conversation's correction and its original evidence.
+        if (!isTopic) restoredFrom = previous?.update_id;
       }
     }
     const updateId = yield* publish(lib, [

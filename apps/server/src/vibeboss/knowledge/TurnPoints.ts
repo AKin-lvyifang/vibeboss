@@ -3,6 +3,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { tokenize } from "../KnowledgeIndex.ts";
 import { scan } from "./GeneratedIndex.ts";
+import { type Header } from "./GeneratedFormat.ts";
 import { type Library, normalize } from "./GeneratedJournal.ts";
 import { loadPoint, sourceStamps } from "./PointSearch.ts";
 
@@ -15,7 +16,14 @@ type Entry = {
   digest: string;
 };
 type Term = Entry & { alias: string; terms: string };
-export type Point = Entry & { body: string; cite: string };
+export type Point = Entry & {
+  body: string;
+  cite: string;
+  root: string;
+  evidence: string;
+};
+export const evidence = (header: Header, links: unknown) =>
+  JSON.stringify([header.id, header.title, header.scope, header.aliases, header.sources, links]);
 export type Group = {
   id: string;
   name: string;
@@ -141,6 +149,10 @@ export const candidates = Effect.fn("KnowledgeTurn.candidates")(function* (
     JOIN vibeboss_kb_aliases a ON f.library=a.library AND f.entry_id=a.entry_id
     ${judge ? sql`LEFT JOIN vibeboss_kb_terms t ON f.library=t.library AND f.entry_id=t.entry_id` : sql``}
     WHERE f.library=${lib.key} AND f.kind='point'
+    AND NOT EXISTS (SELECT 1 FROM vibeboss_kb_changes c JOIN vibeboss_kb_updates u
+      ON u.library=c.library AND u.id=c.update_id WHERE c.library=f.library
+      AND c.entry_id=f.entry_id AND u.status='pending')
+    AND NOT EXISTS (SELECT 1 FROM vibeboss_kb_conflicts c WHERE c.library=f.library AND c.entry_id=f.entry_id)
     AND substr(f.path,1,instr(f.path,'/')-1) IN ${sql.in(categories)}`;
   const { all, ranked } = rank(rows, query, previous, judge);
   const result: Group[] = [];
@@ -158,22 +170,51 @@ export const candidates = Effect.fn("KnowledgeTurn.candidates")(function* (
     if (loaded.has(id)) return loaded.get(id);
     const row = all.get(id)?.row;
     const current = live.get(id);
-    if (!row || !current || current.digest !== row.digest || current.path !== row.path) return null;
-    const point = yield* loadPoint(lib, row, categories, stamps).pipe(
+    if (
+      !row ||
+      !current ||
+      current.path !== row.path ||
+      current.header.title !== row.title ||
+      current.header.scope !== row.scope
+    )
+      return null;
+    const snapshot = {
+      ...row,
+      digest: current.digest,
+      revision: Math.max(
+        current.header.revision,
+        row.revision + Number(current.digest !== row.digest),
+      ),
+      root: lib.root,
+      evidence: evidence(current.header, current.links),
+    };
+    const point = yield* loadPoint(lib, snapshot, categories, stamps).pipe(
       Effect.orElseSucceed(() => null),
     );
-    const valid = point?.body ? { ...row, ...point } : null;
+    const valid = point?.body ? { ...snapshot, ...point } : null;
     loaded.set(id, valid);
     return valid;
   });
   const distinct = new Set<string>();
   for (const { row, name, matched } of ranked) {
     const from = row.entry_id;
+    const source = live.get(from);
+    if (
+      !source ||
+      (name &&
+        ![source.header.title, ...source.header.aliases].some((alias) => fold(alias) === name))
+    )
+      continue;
     const newer = replacements.get(from) ?? [];
     if (newer.length > 1) continue;
     const id = newer[0] ?? from;
     if (distinct.has(id) || replacements.has(id)) continue;
-    if (id !== from && !(yield* read(from))) continue;
+    if (
+      id !== from &&
+      (!(yield* read(from)) ||
+        !live.get(id)?.links.some((link) => link.relation === "取代" && link.targetId === from))
+    )
+      continue;
     const main = yield* read(id);
     if (!main) continue;
     const constraints = (key: string) =>
@@ -198,14 +239,20 @@ export const candidates = Effect.fn("KnowledgeTurn.candidates")(function* (
   return result;
 });
 
-export function pack(groups: Group[], present: ReadonlySet<string>, chars: number, bytes: number) {
+export function pack(
+  groups: Iterable<Group>,
+  present: ReadonlyMap<string, ReadonlySet<string>>,
+  chars: number,
+  bytes: number,
+) {
   const selected: Point[] = [];
-  const seen = new Set(present);
+  const seen = new Set<string>();
   let direct = 0,
     note = "";
   for (const group of groups) {
-    if (direct === 3) break;
-    const added = group.points.filter((p) => !seen.has(p.entry_id));
+    const added = group.points.filter(
+      (p) => !seen.has(p.entry_id) && !present.get(p.entry_id)?.has(p.digest),
+    );
     if (!added.length || selected.length + added.length > 5) continue;
     const lines = added.map((p) => {
       const label = p !== group.points[0] ? "约束 · " : group.replaced ? "现行口径 · " : "";
@@ -217,6 +264,7 @@ export function pack(groups: Group[], present: ReadonlySet<string>, chars: numbe
     direct++;
     for (const p of added) seen.add(p.entry_id);
     selected.push(...added);
+    if (direct === 3 || selected.length === 5) break;
   }
   return { note, selected };
 }

@@ -56,7 +56,6 @@ function question(g: Group) {
   const main = g.points[0]!;
   return `本轮要用「${main.title}」（${g.name}）这条业务知识吗？分类 ${main.path.split("/")[0]}，适用范围 ${main.scope}。只提到名字、明确排除或范围不符时选否。`;
 }
-const version = (group: Group) => group.points.map((p) => p.digest).join("/");
 
 type Resources = FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig;
 export const make = Effect.gen(function* () {
@@ -116,7 +115,7 @@ export const make = Effect.gen(function* () {
           state,
           query: q.state,
           scores: result.scores,
-          versions: new Map(groups.map((g) => [g.id, version(g)])),
+          questions,
         };
       }).pipe(
         Effect.raceFirst(TurnMemory.stopped(input, cursor, true).pipe(Effect.tap(() => cancel))),
@@ -174,7 +173,9 @@ export const make = Effect.gen(function* () {
           ? valid
               .filter(
                 (g) =>
-                  judged.versions.get(g.id) === version(g) && (judged.scores[g.id] ?? 0) >= 0.5,
+                  // The judge saw the question, never the body. Keep its verdict
+                  // only for that same question and use the freshly verified text.
+                  judged.questions[g.id] === question(g) && (judged.scores[g.id] ?? 0) >= 0.5,
               )
               .sort((a, b) => judged.scores[b.id]! - judged.scores[a.id]!)
           : valid.filter((g) => g.matched);

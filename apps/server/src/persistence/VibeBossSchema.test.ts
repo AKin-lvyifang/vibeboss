@@ -308,6 +308,18 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         expect(yield* runMigrations()).toEqual([]);
         yield* expectCurrentSchema;
         expect(yield* sql`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
+        // A 166 database has accepted receipts, but no pending state yet.
+        yield* sql`DROP INDEX vibeboss_kb_pending_run`;
+        yield* sql`ALTER TABLE vibeboss_kb_deliveries DROP COLUMN delivered`;
+        yield* sql`ALTER TABLE vibeboss_taste_runs DROP COLUMN pending_attempt`;
+        yield* sql`INSERT INTO vibeboss_kb_deliveries(library,thread_id,run_id,attempt_id,delivery_id,provider_thread_id,boundary,entry_id,revision,digest,method,latency_ms,delivered_at)
+          VALUES('kb','thread','run','attempt','delivery','provider',0,'existing',1,'digest','name',0,'now')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        expect(yield* sql`SELECT entry_id,delivered FROM vibeboss_kb_deliveries`).toEqual([
+          { entry_id: "existing", delivered: 1 },
+        ]);
         expect(yield* sql`SELECT id FROM vibeboss_kb_updates`).toEqual([{ id: "one" }]);
         expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
           ledger,

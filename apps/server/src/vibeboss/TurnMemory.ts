@@ -52,6 +52,7 @@ export type Selection = {
   current: () => boolean;
   note: string;
   accepted: Effect.Effect<void>;
+  pending?: (attempt: RunAttemptId) => Effect.Effect<void>;
   dropped: Effect.Effect<void>;
 };
 
@@ -106,6 +107,8 @@ export function budget(remainingChars = NOTE_BUDGET + KNOWLEDGE_BUDGET) {
         .filter(Boolean)
         .join(separator),
       accepted: record("accepted"),
+      pending: (attempt: RunAttemptId) =>
+        Effect.forEach(kept, (item) => item.pending?.(attempt) ?? Effect.void, { discard: true }),
       dropped: record("dropped"),
     };
   }

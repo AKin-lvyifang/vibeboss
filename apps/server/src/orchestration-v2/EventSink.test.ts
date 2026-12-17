@@ -58,6 +58,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
+import * as TasteStore from "../vibeboss/TasteStore.ts";
 import * as EventStore from "./EventStore.ts";
 import { LIVE_STREAM_MAX_ITEMS, LiveStreamBufferError } from "./LiveStreamBudget.ts";
 import { planProjectCommand } from "./ProjectCommands.ts";
@@ -1137,6 +1138,57 @@ describe("EventSinkV2 batching and isolation", () => {
 });
 
 it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
+  it.effect.each(["completed", "interrupted", "failed", "cancelled", "replaced"] as const)(
+    "settles both pending memories at the run boundary (%s)",
+    (outcome) =>
+      Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const db = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:memory:" + outcome);
+        const runId = RunId.make("run:memory:" + outcome);
+        const attempt = RunAttemptId.make("attempt:" + outcome);
+        const run = makeRun(threadId, runId, now, { activeAttemptId: attempt, status: "running" });
+        yield* sink.write({
+          events: [
+            threadCreatedEvent("thread:" + outcome, makeThread(threadId, now)),
+            runEvent("create:" + outcome, "run.created", run),
+          ],
+        });
+        const current = yield* sink.watchDispatch(runId, attempt);
+        const entry = yield* TasteStore.create(db, {
+          scene: "ui",
+          title: "按钮",
+          recallWhen: "界面",
+          want: "清晰",
+          avoid: "重复",
+        });
+        const ids = JSON.stringify([entry.id]);
+        yield* db`INSERT INTO vibeboss_taste_runs(thread_id,run_id,pending_attempt,matched,selected,latency_ms,at)
+        VALUES(${threadId},${runId},${attempt},${ids},${ids},0,${DateTime.formatIso(now)})`;
+        for (const id of ["one", "two"])
+          yield* db`INSERT INTO vibeboss_kb_deliveries(library,thread_id,run_id,attempt_id,delivery_id,provider_thread_id,boundary,entry_id,revision,digest,method,latency_ms,delivered_at,delivered)
+          VALUES('library',${threadId},${runId},${attempt},'delivery','provider',0,${id},1,'digest','name',0,'now',0)`;
+        const taste = db`SELECT delivered FROM vibeboss_taste_runs WHERE run_id=${runId}`;
+        const kb = db`SELECT delivered FROM vibeboss_kb_deliveries WHERE run_id=${runId}`;
+        assert.isTrue(current());
+        assert.deepEqual(yield* taste, [{ delivered: 0 }]);
+        assert.deepEqual(yield* kb, [{ delivered: 0 }, { delivered: 0 }]);
+        const next =
+          outcome === "replaced"
+            ? { ...run, activeAttemptId: RunAttemptId.make("replacement") }
+            : { ...run, status: outcome, completedAt: now };
+        for (const suffix of ["terminal", "repeat"]) {
+          yield* sink.write({ events: [runEvent(suffix + outcome, "run.updated", next)] });
+          assert.isFalse(current());
+          const ok = outcome === "completed";
+          assert.deepEqual(yield* taste, ok ? [{ delivered: 1 }] : []);
+          assert.deepEqual(yield* kb, ok ? [{ delivered: 1 }, { delivered: 1 }] : []);
+          const hits = (yield* TasteStore.get(db, entry.id))!.weeklyHits;
+          assert.equal(hits[0]?.injections ?? 0, ok ? 1 : 0);
+        }
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(layerTest))),
+  );
   it.effect("projects oversized tool bodies once before replay and live RPC retention", () =>
     Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
@@ -1677,7 +1729,11 @@ it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
           ],
         });
 
+      const current = yield* eventSink.watchDispatch(runId, attemptId);
+      assert.isTrue(current());
       yield* eventSink.write({ events: [signalItem(requestId, "run_interrupt_request")] });
+      // The projection can still say running until the provider acknowledges Stop.
+      assert.isFalse(current());
       const refused = yield* completeRun("refused");
       assert.isFalse(refused.committed);
       assert.deepEqual(refused.storedEvents, []);

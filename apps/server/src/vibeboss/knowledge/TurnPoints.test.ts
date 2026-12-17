@@ -119,7 +119,7 @@ it.effect(
       );
       yield* rebuild(root);
       const groups = yield* find("旧撤单率");
-      const full = pack(groups, new Set(), 1600, 9999);
+      const full = pack(groups, new Map(), 1600, 9999);
       assert.deepStrictEqual(
         full.selected.map((p) => p.entry_id),
         [current.id, exception.id],
@@ -127,9 +127,9 @@ it.effect(
       assert.include(full.note, "不含测试订单");
       assert.notInclude(full.note, "失效口径");
       assert.notInclude(full.note, "不放进提示的原话");
-      assert.isEmpty(pack(groups, new Set(), full.note.length - 1, 9999).selected);
+      assert.isEmpty(pack(groups, new Map(), full.note.length - 1, 9999).selected);
       assert.isEmpty(
-        pack(groups, new Set(), 1600, new TextEncoder().encode(full.note).length - 1).selected,
+        pack(groups, new Map(), 1600, new TextEncoder().encode(full.note).length - 1).selected,
       );
       yield* fs.writeFileString(exception.path + ".md", exception.text);
       assert.lengthOf(yield* find("旧撤单率"), 0);
@@ -178,18 +178,18 @@ it.effect(
       assert.lengthOf(groups, 4);
       const space = TurnMemory.budget();
       const taste = "偏".repeat(2000);
-      const full = pack(groups, new Set(), space.knowledge(taste), 12000);
+      const full = pack(groups, new Map(), space.knowledge(taste), 12000);
       assert.lengthOf(full.selected, 5);
       assert.lengthOf(
         full.selected.filter((p) => names.includes(p.title)),
         3,
       );
-      const first = pack(groups.slice(0, 1), new Set(), 1600, 12000);
+      const first = pack(groups.slice(0, 1), new Map(), 1600, 12000);
       groups[0]!.points[0]!.body += "文".repeat(1598 - first.note.length);
-      const exact = pack(groups.slice(0, 1), new Set(), space.knowledge(taste), 12000);
+      const exact = pack(groups.slice(0, 1), new Map(), space.knowledge(taste), 12000);
       assert.strictEqual([taste, exact.note].join("\n\n").length, 3600);
       groups[0]!.points[0]!.body += "字";
-      assert.isEmpty(pack(groups.slice(0, 1), new Set(), space.knowledge(taste), 12000).selected);
+      assert.isEmpty(pack(groups.slice(0, 1), new Map(), space.knowledge(taste), 12000).selected);
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
@@ -260,6 +260,20 @@ it.effect(
       assert.include((yield* next())!.note, "新版");
       yield* retry.dropped;
       yield* retry.accepted;
+      assert.isEmpty(yield* rows);
+      const pending = (yield* prepare(
+        sql,
+        library.key,
+        launch,
+        { target },
+        yield* find("取消率"),
+        "name",
+        0,
+        () => true,
+      ))!(1600, 5000)!;
+      yield* pending.pending!(launch.attemptId);
+      assert.isNotNull(yield* next());
+      yield* pending.dropped;
       assert.isEmpty(yield* rows);
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );

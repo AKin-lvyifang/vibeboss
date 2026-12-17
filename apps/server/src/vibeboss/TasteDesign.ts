@@ -158,7 +158,8 @@ const attempt = Effect.fn("TasteDesign.attempt")(function* (
     FROM vibeboss_taste_runs t JOIN orchestration_v2_projection_runs r
       ON t.thread_id=r.thread_id AND t.run_id=r.run_id
     JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id=r.provider_thread_id
-    WHERE t.thread_id=${threadId} AND t.run_id=${runId} AND t.delivered=1 AND t.delivery_id IS NOT NULL
+    WHERE t.thread_id=${threadId} AND t.run_id=${runId} AND t.delivery_id IS NOT NULL
+      AND (t.delivered=1 OR t.pending_attempt=json_extract(r.payload_json,'$.activeAttemptId'))
       AND r.status='running' AND p.thread_id=t.thread_id AND design IS NOT NULL
       AND json_extract(t.selection_meta,'$.target.attemptId')=json_extract(r.payload_json,'$.activeAttemptId')
       AND json_extract(t.selection_meta,'$.target.providerThreadId')=p.provider_thread_id

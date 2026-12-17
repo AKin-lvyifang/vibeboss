@@ -50,7 +50,7 @@ import * as TasteLinks from "../vibeboss/TasteLinks.ts";
 import { backfillQuestions } from "../vibeboss/TasteQuestions.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import { packPicks } from "../vibeboss/TastePicks.ts";
-import { renderGenerated } from "../vibeboss/knowledge/GeneratedFormat.ts";
+import { digest, renderGenerated } from "../vibeboss/knowledge/GeneratedFormat.ts";
 import { rebuild } from "../vibeboss/knowledge/GeneratedIndex.ts";
 import { setSelection } from "../vibeboss/KnowledgeSelection.ts";
 
@@ -1009,6 +1009,13 @@ function makeLocalCommandHarness(input: {
           prepareProviderHandoff,
         }),
         Layer.mock(EventSink.EventSinkV2)({
+          watchDispatch: (run, attempt) =>
+            Effect.succeed(() =>
+              projection.runs.some(
+                (item) =>
+                  item.id === run && item.activeAttemptId === attempt && item.status === "running",
+              ),
+            ),
           latestSequence: () => Effect.succeed(events.length),
           stream,
           writeIfRunCurrent,
@@ -1932,6 +1939,12 @@ effectIt.effect.each([
       expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual(
         taste ? [{ selected: JSON.stringify([entry.id]) }] : [],
       );
+      expect(yield* db`SELECT delivered FROM vibeboss_taste_runs`).toEqual(
+        taste ? [{ delivered: 0 }] : [],
+      );
+      expect(yield* db`SELECT delivered FROM vibeboss_kb_deliveries`).toEqual(
+        delivered ? [{ delivered: 0 }] : [],
+      );
       yield* harness.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!();
       expect(yield* db`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
       expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual([]);
@@ -2044,6 +2057,10 @@ effectIt.effect.each([
   "linked after knowledge wait",
   "unlinked after knowledge wait",
   "stopped during recheck",
+  "stopped after snapshot",
+  "stopped on acceptance",
+  "edited after snapshot",
+  "missing after snapshot",
 ] as const)("delivers knowledge only after the actual session is ready (%s)", (mode) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -2056,7 +2073,14 @@ effectIt.effect.each([
       mode === "unlinked after knowledge wait" ||
       mode === "stopped during recheck";
     const disableTaste = mode === "taste disabled during knowledge wait";
-    const both = mode === "both" || withLink || disableTaste;
+    const both =
+      mode === "both" ||
+      withLink ||
+      disableTaste ||
+      mode === "stopped after snapshot" ||
+      mode === "edited after snapshot" ||
+      mode === "missing after snapshot" ||
+      mode === "stopped on acceptance";
     if (both) {
       TasteRecall.activate(
         root,
@@ -2112,6 +2136,8 @@ effectIt.effect.each([
       );
     };
     const trace = traceTaste(mode === "stopped during recheck" ? interrupt : undefined);
+    if (mode === "stopped on acceptance")
+      harness.startTurn.mockImplementation(() => Effect.sync(harness.interruptRun));
     harness.stream.mockImplementation(() =>
       Stream.fromEffect(
         Effect.gen(function* () {
@@ -2189,6 +2215,28 @@ effectIt.effect.each([
           change.pipe(Effect.andThen(getRun(...args))),
         );
       }
+      if (mode.endsWith("after snapshot")) {
+        yield* Deferred.await(active);
+        const read = harness.getRun.getMockImplementation()!;
+        let reads = 0;
+        harness.getRun.mockImplementation((...args) =>
+          read(...args).pipe(
+            Effect.tap(() => {
+              if (++reads !== 2) return Effect.void;
+              if (mode === "missing after snapshot")
+                return fs.remove(point.path).pipe(Effect.orDie);
+              if (mode === "edited after snapshot")
+                return fs
+                  .writeFileString(
+                    point.path,
+                    point.text.replace("撤单数除以总订单数，排除测试订单。", "只计算已支付订单。"),
+                  )
+                  .pipe(Effect.orDie);
+              return Effect.sync(interrupt);
+            }),
+          ),
+        );
+      }
       finish.resolve(
         mode === "unavailable"
           ? new Response(null, { status: 503 })
@@ -2200,7 +2248,13 @@ effectIt.effect.each([
     const exit = yield* Fiber.join(pending);
     expect(calls.filter((c) => c === "knowledge")).toHaveLength(1);
     expect(calls.filter((c) => c === "taste")).toHaveLength(both ? 4 : 0);
-    if (mode === "stopped during recheck") {
+    if (mode === "stopped on acceptance") {
+      expect(harness.startTurn).toHaveBeenCalledOnce();
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+      expect(yield* db`SELECT 1 FROM vibeboss_kb_deliveries`).toEqual([]);
+      return;
+    }
+    if (mode === "stopped during recheck" || mode === "stopped after snapshot") {
       expect(Deferred.isDoneUnsafe(stop)).toBe(true);
       expect(harness.startTurn).not.toHaveBeenCalled();
       expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
@@ -2213,8 +2267,27 @@ effectIt.effect.each([
     else expect(harness.startTurn).toHaveBeenCalledOnce();
     if (mode === "stopped" || mode === "closed" || mode === "timeout") expect(aborted).toBe(true);
     const text = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
-    const sent = both || ["yes", "unavailable", "timeout"].includes(mode);
-    expect(text.includes("排除测试订单")).toBe(sent);
+    const edited =
+      mode === "changed" ||
+      mode === "changed during status read" ||
+      mode === "edited after snapshot";
+    const sent =
+      mode !== "missing after snapshot" &&
+      (edited || both || ["yes", "unavailable", "timeout"].includes(mode));
+    expect(text.includes("排除测试订单")).toBe(sent && mode !== "edited after snapshot");
+    if (edited) {
+      const disk = yield* fs.readFileString(point.path);
+      expect(text).toContain(
+        mode === "edited after snapshot"
+          ? "只计算已支付订单。"
+          : mode === "changed"
+            ? "用户已修改。"
+            : "文件被改写。",
+      );
+      expect(yield* db`SELECT revision,digest FROM vibeboss_kb_deliveries`).toEqual([
+        { revision: 2, digest: digest(disk) },
+      ]);
+    }
     if (mode === "closed") expect(text).not.toContain("<knowledge_base>");
     if (mode === "changed during status read")
       expect(yield* fs.readFileString(point.path)).toContain("文件被改写。");
@@ -2240,7 +2313,7 @@ effectIt.effect.each([
       expect(trace.counts()).toEqual([[4, 0]]);
     }
     expect(yield* db`SELECT method FROM vibeboss_kb_deliveries`).toEqual(
-      sent ? [{ method: mode === "yes" || both ? "judge" : "fallback" }] : [],
+      sent ? [{ method: mode === "yes" || both || edited ? "judge" : "fallback" }] : [],
     );
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
 );
