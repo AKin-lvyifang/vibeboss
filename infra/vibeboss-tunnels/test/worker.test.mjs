@@ -575,46 +575,13 @@ run(
 );
 
 run(
-  "pressure considers later inventory pages when ranking real disconnects",
-  async ({ call, register, db, api, send }) => {
-    const b = await register(),
-      c = await register();
+  "a constant-size swap in a 900-tunnel account cannot hide the oldest D1 machine",
+  async ({ call, api, register, send, db }) => {
     await call("claim");
-    await send(b.request(request("claim", 0, 4773)));
+    const second = await register(),
+      next = await register();
+    await send(second.request(request("claim", 0, 4773)));
     await db.prepare("UPDATE allocations SET renewed=port").run();
-    const [recent, oldest] = api.tunnels.values();
-    Object.assign(recent, { status: "down", conns_inactive_at: "2022-01-01T00:00:00Z" });
-    Object.assign(oldest, { status: "down", conns_inactive_at: "2020-01-01T00:00:00Z" });
-    api.otherDns = 178;
-    const base = api.handle;
-    api.handle = async (req) => {
-      const page = new URL(req.url).searchParams.get("page");
-      if (!page) return base(req);
-      return Response.json({
-        success: true,
-        result: [page === "1" ? recent : oldest],
-        result_info: { page: Number(page), per_page: 1, total_count: 2 },
-      });
-    };
-    NodeAssert.equal((await send(c.request(request("claim", 0, 5773)))).status, "ready");
-    NodeAssert.ok(api.tunnels.has(recent.id) && !api.tunnels.has(oldest.id));
-  },
-);
-
-for (const change of [
-  "shrinks",
-  "duplicate id",
-  "duplicate name",
-  "empty last",
-  "short last",
-  "recovers",
-]) {
-  run("inconsistent inventory: " + change, async ({ call, register, send, db, api }) => {
-    const b = await register(),
-      c = await register();
-    await call("claim");
-    await send(b.request(request("claim", 0, 4773)));
-    await db.prepare("UPDATE allocations SET renewed=0").run();
     const [recent, oldest] = api.tunnels.values();
     Object.assign(recent, {
       status: "down",
@@ -626,52 +593,160 @@ for (const change of [
       connections: [],
       conns_inactive_at: "2020-01-01T00:00:00Z",
     });
-    const external = { name: "external", id: "external" };
-    api.otherDns = 178;
+    api.otherTunnels = 898;
     const base = api.handle;
     const pages = [];
+    const outside = (i) => ({ id: "external-" + i, name: "external-" + i });
+    const list = Array.from({ length: 898 }, (_, i) => outside(i));
+    list.splice(99, 0, recent, oldest);
     api.handle = async (req) => {
       const page = Number(new URL(req.url).searchParams.get("page"));
       if (!page) return base(req);
       pages.push(page);
-      const stable = change === "recovers" && pages.length > 2;
-      const total = stable
-        ? 2
-        : change === "short last"
-          ? 4
-          : page === 2 && change === "shrinks"
-            ? 2
-            : 3;
-      const result = stable
-        ? [recent, oldest]
-        : page === 1
-          ? [external, recent]
-          : change === "duplicate id"
-            ? [{ ...recent, name: "another" }]
-            : change === "duplicate name"
-              ? [{ ...recent, id: "another" }]
-              : change === "short last"
-                ? [oldest]
-                : [];
+      if (page === 2) {
+        list.shift();
+        list.push(outside(901));
+      }
       return Response.json({
         success: true,
-        result,
-        result_info: { page, per_page: 2, total_count: total, total_pages: Math.ceil(total / 2) },
+        result: list.slice((page - 1) * 100, page * 100),
+        result_info: { page, per_page: 100, count: 100, total_count: 900, total_pages: 9 },
       });
     };
-    const writes = api.writes.length;
-    const newcomer = await send(c.request(request("claim", 0, 5773)));
-    if (change === "recovers") {
+    NodeAssert.equal((await send(next.request(request("claim", 0, 5773)))).status, "ready");
+    NodeAssert.ok(api.tunnels.has(recent.id) && !api.tunnels.has(oldest.id));
+    NodeAssert.deepEqual(pages, []);
+  },
+);
+
+run(
+  "ten ineligible D1 candidates defer the claim, then give the next batch a turn",
+  async ({ call, api, db }) => {
+    await db
+      .prepare(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<11) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO allocations(environment,generation,state,hostname,name,tunnel,port,renewed) SELECT environment,0,'ready',environment,'name-'||environment,environment,1,CAST(environment AS INTEGER) FROM invites WHERE length(environment)<4",
+      )
+      .run();
+    for (let i = 1; i <= 11; i++)
+      api.tunnels.set(String(i), {
+        id: String(i),
+        name: "name-" + i,
+        status: i === 11 ? "down" : "healthy",
+        conns_inactive_at: "2020-01-01T00:00:00Z",
+      });
+    api.tunnels.set("external", {
+      id: "external",
+      name: "external",
+      status: "down",
+      conns_inactive_at: "2019-01-01T00:00:00Z",
+    });
+    api.otherTunnels = 988;
+    const checked = [];
+    api.onRead = async (row) => {
+      checked.push(row.id);
+    };
+    const wait = await call("claim");
+    NodeAssert.equal(wait.status, "full");
+    NodeAssert.equal(wait.retry, "60");
+    NodeAssert.deepEqual(
+      checked,
+      Array.from({ length: 10 }, (_, index) => String(index + 1)),
+    );
+    NodeAssert.equal(api.writes.length, 0);
+    NodeAssert.equal((await call("claim")).status, "ready");
+    NodeAssert.ok(!api.tunnels.has("11") && api.tunnels.has("external"));
+  },
+);
+
+run(
+  "a rate limit on an individual candidate stops admission and respects the provider delay",
+  async ({ api, db, call, register, send }) => {
+    await call("claim");
+    await db.prepare("UPDATE allocations SET renewed=0").run();
+    const [old] = api.tunnels.values();
+    api.otherDns = 199;
+    const base = api.handle;
+    let calls = 0;
+    api.handle = async (req) => {
+      calls++;
+      return new URL(req.url).pathname.endsWith("/" + old.id)
+        ? new Response(null, { status: 429, headers: { "retry-after": "70" } })
+        : base(req);
+    };
+    const next = await register();
+    const claim = () => send(next.request(request("claim")));
+    const first = await claim();
+    NodeAssert.equal(first.status, "upstream-unavailable");
+    NodeAssert.equal(first.retry, "70");
+    const before = calls;
+    NodeAssert.equal((await claim()).status, "busy");
+    NodeAssert.equal(calls, before);
+    NodeAssert.ok(!old.rotated && api.tunnels.has(old.id));
+  },
+);
+
+for (const change of [
+  "shrinks",
+  "duplicate id",
+  "duplicate name",
+  "empty last",
+  "short last",
+  "recovers",
+]) {
+  run(
+    "unrelated account list cannot affect D1 recovery: " + change,
+    async ({ call, register, send, db, api }) => {
+      const b = await register(),
+        c = await register();
+      await call("claim");
+      await send(b.request(request("claim", 0, 4773)));
+      await db.prepare("UPDATE allocations SET renewed=0").run();
+      const [recent, oldest] = api.tunnels.values();
+      Object.assign(recent, {
+        status: "down",
+        connections: [],
+        conns_inactive_at: "2022-01-01T00:00:00Z",
+      });
+      Object.assign(oldest, {
+        status: "down",
+        connections: [],
+        conns_inactive_at: "2020-01-01T00:00:00Z",
+      });
+      api.otherDns = 198;
+      const base = api.handle;
+      // The quota response is only a sample. It cannot identify which D1 rows are offline.
+      const samples = {
+        shrinks: [[recent, oldest], [recent]],
+        "duplicate id": [[recent, { ...recent, name: "other" }]],
+        "duplicate name": [[recent, { ...recent, id: "other" }]],
+        "empty last": [[recent], []],
+        "short last": [[recent]],
+        recovers: [[], [recent]],
+      }[change];
+      let reads = 0;
+      api.handle = async (req) => {
+        const url = new URL(req.url);
+        if (
+          req.method !== "GET" ||
+          !url.pathname.endsWith("/cfd_tunnel") ||
+          url.searchParams.has("name")
+        )
+          return base(req);
+        NodeAssert.equal(url.searchParams.has("page"), false);
+        const reply = await base(req);
+        const data = await reply.json();
+        data.result = samples[Math.min(reads++, samples.length - 1)];
+        return Response.json(data);
+      };
+      const newcomer = await send(c.request(request("claim", 0, 5773)));
       NodeAssert.equal(newcomer.status, "ready");
-      NodeAssert.deepEqual(pages, [1, 2, 1]);
-      NodeAssert.ok(!api.tunnels.has(oldest.id));
-    } else {
-      NodeAssert.equal(newcomer.status, "full");
-      NodeAssert.deepEqual(pages, [1, 2, 1, 2]);
-      NodeAssert.equal(api.writes.length, writes);
-      NodeAssert.equal(api.tunnels.size, 2);
-      NodeAssert.ok(api.tunnels.has(oldest.id));
-    }
-    NodeAssert.ok(api.tunnels.has(recent.id));
-  });
+      NodeAssert.equal(reads, 2);
+      NodeAssert.ok(api.tunnels.has(recent.id) && !api.tunnels.has(oldest.id));
+    },
+  );
 }

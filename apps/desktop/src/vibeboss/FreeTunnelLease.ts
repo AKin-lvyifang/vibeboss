@@ -1,5 +1,6 @@
 import type { VibeBossMobileAccessState } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FiberHandle from "effect/FiberHandle";
@@ -7,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -41,7 +43,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   const path = yield* Path.Path;
   const request = yield* makeClient();
   const work = yield* FiberHandle.make<void>();
-  const resumes = yield* Queue.sliding<void>(1);
+  const checks = yield* Queue.sliding<void>(1);
   const issuer = Option.getOrElse(
     yield* DesktopConfig.trimmedString("VIBEBOSS_TUNNEL_ISSUER").pipe(
       Effect.orElseSucceed(() => Option.none<string>()),
@@ -111,15 +113,34 @@ export const makeLease = Effect.fnUntraced(function* (options: {
       });
     if (state.pendingRelease) yield* FiberHandle.run(work, release);
   });
+  const checkLease = Queue.offer(checks, undefined).pipe(Effect.asVoid);
   const renew = Effect.gen(function* () {
-    let delay = 3600;
+    let earliest = 0;
+    let backoff = 0;
     while (true) {
-      yield* Queue.take(resumes).pipe(Effect.timeoutOption(delay * 1000));
+      // A signal may wake a healthy lease early, but it must never bypass a failed request's deadline.
+      if (!backoff) yield* Queue.take(checks).pipe(Effect.timeoutOption("1 hour"));
+      const wait = earliest - (yield* Clock.currentTimeMillis);
+      if (wait > 0) yield* Effect.sleep(wait);
+      yield* Queue.clear(checks);
       const response = yield* request(local, key, issuer, "renew", state.generation);
-      if (response.status === "renewed") delay = 3600;
-      else if (response.status === "failed" && response.error === "stale-generation")
+      yield* Queue.clear(checks);
+      const now = yield* Clock.currentTimeMillis;
+      if (response.status === "renewed") {
+        backoff = 0;
+        earliest = now + 60_000;
+      } else if (response.status === "failed" && response.error === "stale-generation") {
         return "recover" as const;
-      else delay = Math.max(60, response.status === "failed" ? response.delay : 0);
+      } else {
+        backoff = Math.min(300, Math.max(60, backoff * 2));
+        const jitter = yield* Random.nextIntBetween(0, backoff * 100);
+        earliest =
+          now +
+          Math.max(
+            backoff * 1000 + jitter,
+            response.status === "failed" ? response.delay * 1000 : 0,
+          );
+      }
     }
   });
   const connect = Effect.fnUntraced(
@@ -152,12 +173,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
             encryptedDomain: encrypted,
             encryptedToken,
           });
-          // Connector retries can report the same outage many times. Only a stale lease
-          // response may restart the connector with a new assignment.
-          const checkLease = yield* Effect.cachedWithTTL(
-            Queue.offer(resumes, undefined).pipe(Effect.asVoid),
-            "1 minute",
-          );
+          yield* Queue.clear(checks);
           const exit = yield* Effect.raceFirst(
             options.run({ localUrl: local, domain, encryptedToken, enabled: true }, checkLease),
             renew,
@@ -219,7 +235,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   return {
     load,
     resume: () => {
-      if (state.enabled) Queue.offerUnsafe(resumes, undefined);
+      if (state.enabled) Queue.offerUnsafe(checks, undefined);
     },
     stop,
     start,

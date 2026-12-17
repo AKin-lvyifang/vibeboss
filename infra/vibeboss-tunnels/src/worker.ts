@@ -5,6 +5,7 @@ import { cloudflare, type Provider, type Tunnel } from "./cloudflare.ts";
 
 const offlineSeconds = 86400;
 const productLimit = 150;
+const candidateLimit = 10;
 // Before rotation a pressure release is reversible. Persist its previous state so a retry after
 // a Worker restart cannot confuse it with a user's unconditional close (step 0).
 const reclaimReady = -1;
@@ -165,17 +166,24 @@ function offlineSince(row: Allocation, tunnel: Tunnel | null | undefined) {
 async function reclaimOne(db: D1Database, api: Provider, owner: string) {
   const { results } = await db
     .prepare(`SELECT * FROM allocations
-    WHERE state IN ('ready','pending') AND renewed<=? AND reap_after<=?`)
-    .bind(now() - offlineSeconds, now())
+    WHERE state IN ('ready','pending') AND renewed<=? AND reap_after<=?
+    ORDER BY renewed,environment LIMIT ?`)
+    .bind(now() - offlineSeconds, now(), candidateLimit)
     .all<Allocation>();
   if (!results.length) return false;
-  const inventory = await api.listTunnels();
-  const candidates = results.flatMap((row) => {
-    const tunnel = inventory.get(row.name);
+  // A provider-wide list can skip the oldest machine when another customer changes a page.
+  const candidates = [];
+  for (const row of results) {
+    const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
     const since = offlineSince(row, tunnel);
-    if (since === undefined) return [];
-    return [{ row, tunnel, since, estimated: !tunnel?.conns_inactive_at && !tunnel?.created_at }];
-  });
+    if (since !== undefined)
+      candidates.push({
+        row,
+        tunnel,
+        since,
+        estimated: !tunnel?.conns_inactive_at && !tunnel?.created_at,
+      });
+  }
   candidates.sort(
     (a, b) =>
       Number(a.estimated) - Number(b.estimated) ||
@@ -183,8 +191,6 @@ async function reclaimOne(db: D1Database, api: Provider, owner: string) {
       a.row.environment.localeCompare(b.row.environment),
   );
   for (const { row, tunnel, since } of candidates) {
-    const live = tunnel ? await api.getTunnel(tunnel.id) : await api.findTunnel(row.name);
-    if (live?.id !== tunnel?.id || offlineSince(row, live) !== since) continue;
     let closing;
     try {
       // The version and idle checks are atomic with the transition: renewals bypass the gate.
@@ -194,7 +200,7 @@ async function reclaimOne(db: D1Database, api: Provider, owner: string) {
         owner,
         {
           state: "releasing",
-          tunnel: live?.id ?? null,
+          tunnel: tunnel?.id ?? null,
           step: row.state === "ready" ? reclaimReady : reclaimPending,
         },
         true,
@@ -205,7 +211,15 @@ async function reclaimOne(db: D1Database, api: Provider, owner: string) {
     }
     if (await finishReclaim(db, api, owner, closing, since)) return true;
   }
-  return false;
+  if (results.length === candidateLimit) {
+    // An entire batch with stale renewals can still be connected. Let the next claim look past it.
+    await db
+      .prepare(`UPDATE allocations SET reap_after=? WHERE state IN ('ready','pending')
+       AND renewed<=? AND name IN (SELECT value FROM json_each(?))`)
+      .bind(now() + 600, now() - offlineSeconds, JSON.stringify(results.map((row) => row.name)))
+      .run();
+  }
+  throw new Failure(409, "full", 60);
 }
 
 async function finishReclaim(

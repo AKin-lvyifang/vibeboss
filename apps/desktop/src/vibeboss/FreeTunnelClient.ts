@@ -69,11 +69,18 @@ export const makeClient = Effect.fnUntraced(function* () {
         signed.proof,
       );
       if (response.status !== 200) {
-        const { error } = yield* HttpClientResponse.schemaBodyJson(Failure)(response);
+        // Proxies may return plain text or HTML with a valid Retry-After header.
+        const { error } = yield* HttpClientResponse.schemaBodyJson(Failure)(response).pipe(
+          Effect.orElseSucceed(() => ({ error: "unavailable" })),
+        );
+        const raw = response.headers["retry-after"]?.trim() ?? "";
+        const seconds = /^\d+$/.test(raw)
+          ? Number(raw)
+          : Math.ceil((Date.parse(raw) - (yield* Clock.currentTimeMillis)) / 1000);
         return {
           status: "failed" as const,
           error: action === "register" && error === "invalid-request" ? "invite-required" : error,
-          delay: Math.max(2, Number(response.headers["retry-after"]) || 5),
+          delay: Number.isFinite(seconds) ? Math.max(2, seconds) : 5,
         };
       }
       if (action === "claim") {

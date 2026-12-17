@@ -20,13 +20,7 @@ interface RecordInfo {
 interface Page<T> {
   success: boolean;
   result: T;
-  result_info?: {
-    total_count: number;
-    count?: number;
-    page?: number;
-    per_page?: number;
-    total_pages?: number;
-  };
+  result_info?: { total_count: number };
 }
 export function cloudflare(env: Settings, owner: string) {
   const tunnels = "/accounts/" + env.ACCOUNT + "/cfd_tunnel";
@@ -81,48 +75,7 @@ export function cloudflare(env: Settings, owner: string) {
   };
   const findRecords = async (host: string) =>
     (await call<RecordInfo[]>("GET", records + "?name=" + host)).result;
-  async function readInventory() {
-    const inventory = new Map<string, Tunnel>();
-    const ids = new Set<string>();
-    let total: number | undefined;
-    let pageSize: number | undefined;
-    for (let page = 1; ; page++) {
-      const { result, result_info: info } = await call<Tunnel[]>(
-        "GET",
-        tunnels + "?is_deleted=false&per_page=1000&page=" + page,
-      );
-      if (!info || !Array.isArray(result)) return;
-      total ??= info.total_count;
-      pageSize ??= info.per_page ?? 1000;
-      if (
-        !Number.isSafeInteger(total) ||
-        total < 0 ||
-        !Number.isSafeInteger(pageSize) ||
-        pageSize < 1 ||
-        info.total_count !== total ||
-        (info.per_page ?? pageSize) !== pageSize ||
-        (info.page ?? page) !== page ||
-        (info.count ?? result.length) !== result.length
-      )
-        return;
-      const pages = Math.ceil(total / pageSize);
-      if ((info.total_pages ?? pages) !== pages && !(total === 0 && info.total_pages === 1)) return;
-      if (result.length !== Math.min(pageSize, total - inventory.size)) return;
-      for (const item of result) {
-        if (!item?.id || !item.name || ids.has(item.id) || inventory.has(item.name)) return;
-        ids.add(item.id);
-        inventory.set(item.name, item);
-      }
-      if (inventory.size === total) return inventory;
-    }
-  }
   return {
-    async listTunnels() {
-      // Offset pagination can shift under us even with the issuer lock. Never rank a partial list.
-      const inventory = (await readInventory()) ?? (await readInventory());
-      if (!inventory) throw new Failure(409, "full", 60);
-      return inventory;
-    },
     async capacity(needs: { dns: boolean; tunnel: boolean }) {
       let tight = false,
         full = false;

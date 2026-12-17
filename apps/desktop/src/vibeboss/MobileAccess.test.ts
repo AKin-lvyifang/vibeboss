@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { CLOUDFLARED_VERSION } from "@t3tools/shared/relayClient";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
@@ -337,4 +338,84 @@ it.effect("keeps a full lease enabled, retries, and reclaims the original addres
     yield* lease.stop;
     assert.isFalse(lease.snapshot().enabled);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect.each(["5", "240", "Thu, 01 Jan 1970 00:04:01 GMT"])(
+  "serializes outage and wake-up checks behind renewal retries (Retry-After %s)",
+  (after) =>
+    Effect.gen(function* () {
+      const stateDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const random = yield* SecureRandom.SecureRandom;
+      const connection = yield* random.uuidV4();
+      const ready = yield* Deferred.make<Effect.Effect<void>>();
+      const attempts: number[] = [];
+      let inFlight = 0,
+        peak = 0;
+      const http = HttpClient.make((req) =>
+        Effect.gen(function* () {
+          const path = new URL(req.url).pathname;
+          const reply = (data: unknown) => HttpClientResponse.fromWeb(req, Response.json(data));
+          if (path.endsWith("/tunnel-proof")) return reply({ body: "{}", proof: "test-only" });
+          if (path.endsWith("/machines")) return reply({ status: "registered", generation: 0 });
+          if (path.endsWith("/claim"))
+            return reply({
+              status: "ready",
+              generation: 0,
+              hostname: "vb-" + "a".repeat(32) + ".tunnel.test",
+              connectorToken: connection,
+            });
+          assert.isTrue(path.endsWith("/renew"));
+          attempts.push(yield* Clock.currentTimeMillis);
+          peak = Math.max(peak, ++inFlight);
+          yield* Effect.sleep("200 millis");
+          inFlight--;
+          const options = { status: 503, headers: { "retry-after": after } };
+          return HttpClientResponse.fromWeb(
+            req,
+            after === "240"
+              ? new Response("busy", options)
+              : Response.json({ error: "unavailable" }, options),
+          );
+        }),
+      );
+      const lease = yield* makeLease({
+        stateDir,
+        packaged: false,
+        set: () => Effect.void,
+        run: (_, check) => Deferred.succeed(ready, check).pipe(Effect.andThen(Effect.never)),
+      }).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.provide(
+          Layer.mergeAll(
+            DesktopConfig.layerTest({ VIBEBOSS_TUNNEL_ISSUER: "http://127.0.0.1:48454" }),
+            Layer.mock(ElectronSafeStorage.ElectronSafeStorage)({
+              encryptString: () => Effect.succeed(new Uint8Array([1])),
+            }),
+          ),
+        ),
+      );
+      yield* lease.load(local.origin, "test-only");
+      yield* lease.start(yield* random.uuidV4());
+      const check = yield* Deferred.await(ready);
+      yield* check;
+      yield* TestClock.adjust("100 millis");
+      lease.resume();
+      for (let i = 0; i < 31; i++) {
+        yield* TestClock.adjust("6100 millis");
+        yield* check;
+      }
+      yield* TestClock.adjust("800 millis");
+      assert.equal(peak, 1);
+      if (after === "5") assert.isTrue(attempts.length >= 2 && attempts.length <= 3);
+      else assert.equal(attempts.length, 1);
+      yield* TestClock.adjust("60 seconds");
+      if (after === "5") {
+        assert.equal(attempts.length, 3);
+        assert.isAtLeast(attempts[1]! - attempts[0]!, 60_200);
+        assert.isAtLeast(attempts[2]! - attempts[1]!, 120_200);
+      } else {
+        assert.equal(attempts.length, 2);
+        assert.isAtLeast(attempts[1]!, after === "240" ? 240_200 : 241_000);
+      }
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
