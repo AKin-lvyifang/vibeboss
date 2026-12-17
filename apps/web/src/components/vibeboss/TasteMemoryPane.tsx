@@ -29,7 +29,9 @@ import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { AsideField, VibeBossAside } from "./VibeBossShared";
 
-type TasteFields = Pick<TasteEntry, "title" | "avoid" | "want" | "recallWhen" | "scene">;
+type TasteFields = Pick<TasteEntry, "title" | "avoid" | "want" | "recallWhen" | "scene"> & {
+  readonly exception: string;
+};
 type TasteStatus = TasteEntry["status"];
 
 /** What the list shows: everything, one category, entries waiting for one, or those being rewritten. */
@@ -315,10 +317,17 @@ const sameFields = (a: TasteFields, b: TasteFields) =>
   a.title === b.title &&
   a.avoid === b.avoid &&
   a.want === b.want &&
-  a.recallWhen === b.recallWhen;
+  a.recallWhen === b.recallWhen &&
+  a.exception === b.exception;
 
-const filled = (fields: TasteFields): fields is typeof EditableFields.Type =>
-  isTasteScene(fields.scene) && Object.values(fields).every((value) => value?.trim());
+const filled = (fields: TasteFields): fields is TasteFields & typeof EditableFields.Type =>
+  isTasteScene(fields.scene) &&
+  [fields.title, fields.avoid, fields.want, fields.recallWhen].every((value) => value.trim());
+
+const toFields = (entry: TasteEntry): TasteFields => ({
+  ...entry,
+  exception: entry.exception ?? "",
+});
 
 function trimmed(fields: TasteFields): TasteFields {
   return {
@@ -327,6 +336,7 @@ function trimmed(fields: TasteFields): TasteFields {
     avoid: fields.avoid.trim(),
     want: fields.want.trim(),
     recallWhen: fields.recallWhen.trim(),
+    exception: fields.exception.trim(),
   };
 }
 
@@ -335,8 +345,10 @@ function TextFields(props: {
   readonly onChange: (next: TasteFields) => void;
 }) {
   const gt = useGT();
-  const set = (key: "avoid" | "want" | "recallWhen") => (event: { target: { value: string } }) =>
-    props.onChange({ ...props.value, [key]: event.target.value });
+  const set =
+    (key: "avoid" | "want" | "recallWhen" | "exception") =>
+    (event: { target: { value: string } }) =>
+      props.onChange({ ...props.value, [key]: event.target.value });
   return (
     <>
       <AsideField label={<T>Avoid</T>}>
@@ -364,6 +376,16 @@ function TextFields(props: {
           maxLength={240}
           value={props.value.recallWhen}
           onChange={set("recallWhen")}
+        />
+      </AsideField>
+      <AsideField label={<T>Exception</T>}>
+        <Textarea
+          size="sm"
+          aria-label={gt`Exception`}
+          maxLength={400}
+          placeholder={gt({ context: "empty exception field" })`None`}
+          value={props.value.exception}
+          onChange={set("exception")}
         />
       </AsideField>
     </>
@@ -407,13 +429,13 @@ function TasteEntryAside(props: {
   const update = useAtomCommand(vibeBossEnvironment.tasteUpdate, { reportFailure: false });
   const remove = useAtomCommand(vibeBossEnvironment.tasteRemove, { reportFailure: false });
   const { entry } = props;
-  const [draft, setDraft] = useState<TasteFields>(entry);
+  const [draft, setDraft] = useState<TasteFields>(() => toFields(entry));
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const injections = entry.weeklyHits.reduce((sum, week) => sum + week.injections, 0);
   const next = trimmed(draft);
-  const changed = !sameFields(next, entry);
+  const changed = !sameFields(next, toFields(entry));
 
   const conflict = () => {
     toastManager.add({
@@ -605,7 +627,14 @@ export function TasteEntryAsideById(props: {
   );
 }
 
-const EMPTY_FIELDS: TasteFields = { scene: null, title: "", avoid: "", want: "", recallWhen: "" };
+const EMPTY_FIELDS: TasteFields = {
+  scene: null,
+  title: "",
+  avoid: "",
+  want: "",
+  recallWhen: "",
+  exception: "",
+};
 
 export function TasteNewAside(props: {
   readonly environmentId: EnvironmentId;

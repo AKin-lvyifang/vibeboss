@@ -501,6 +501,24 @@ describe("Taste memory categories", () => {
     expect(row("泳道图竖着画").element().querySelector("svg")).not.toBeNull();
   });
 
+  it("shows an entry's exception and saves it cleared", async () => {
+    freshServer();
+    server.taste = [
+      tasteEntry("a", "详情放右面板", { scene: "ui", status: "ok", exception: "设置页除外" }),
+    ];
+    await using _screen = await render(<MemorySettingsPanel tab="taste" entry={undefined} />);
+
+    await userEvent.click(row("详情放右面板"));
+    const aside = page.getByRole("complementary");
+    const exception = aside.getByRole("textbox", { name: "Exception" });
+    await expect.element(exception).toHaveValue("设置页除外");
+    await userEvent.clear(exception);
+    await userEvent.click(aside.getByRole("button", { name: "Save", exact: true }));
+
+    await vi.waitFor(() => expect(server.tasteUpdates).toHaveLength(1));
+    expect(server.tasteUpdates[0]).toMatchObject({ fields: { exception: "" } });
+  });
+
   it("saves a category chosen for an unclassified entry and follows it in the filter", async () => {
     freshServer();
     await using _screen = await render(<MemorySettingsPanel tab="taste" entry={undefined} />);
@@ -529,6 +547,7 @@ describe("Taste memory categories", () => {
         avoid: "避开",
         want: "想要",
         recallWhen: "做页面时",
+        exception: "",
       },
     });
     await expect
