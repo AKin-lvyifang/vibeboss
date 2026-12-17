@@ -228,7 +228,8 @@ export function KnowledgeUpdatesTable(props: {
                 )}
               </SelectValue>
             </SelectTrigger>
-            <SelectPopup>
+            {/* Options arrive after opening; trigger-aligned placement sizes the list only once. */}
+            <SelectPopup alignItemWithTrigger={false}>
               <SelectItem value={ALL_THREADS}>{gt`All conversations`}</SelectItem>
               {[...threads].map(([id, title]) => (
                 <SelectItem key={id} value={id}>

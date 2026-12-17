@@ -106,7 +106,14 @@ export function VibeBossKnowledgeControl(props: {
   } | null>(null);
   // An older refresh may finish between two writes. Only hand control back
   // once the query actually acknowledges the last saved selection.
-  const data = edit?.key === key ? edit.state : (menu.data ?? base.data);
+  // The menu query only adds the category list; it may be cached from an older selection, so
+  // the selection itself always comes from `base`, the query saves are acknowledged against.
+  const data =
+    edit?.key === key
+      ? edit.state
+      : base.data && menu.data
+        ? { ...base.data, categories: menu.data.categories }
+        : base.data;
   if (edit?.saved && edit.key === key && base.data) {
     const remote = base.data.selection;
     const local = edit.state.selection;
