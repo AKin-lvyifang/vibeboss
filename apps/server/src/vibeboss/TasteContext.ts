@@ -89,15 +89,17 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
         !isScheduledFreshRun(r, projection.turnItems),
     )
     .sort((a, b) => b.ordinal - a.ordinal);
-  const recent = prior
-    .filter(
-      (r) => r.status === "completed" && r.completedAt && r.completedAt.epochMilliseconds <= asOf,
-    )
-    .slice(0, 8);
-  const recentIds = recent.map((r) => r.id);
-  let previousUser = null,
-    previousAssistant = null;
-  if (recentIds.length) {
+  const completed = prior.filter(
+    (r) => r.status === "completed" && r.completedAt && r.completedAt.epochMilliseconds <= asOf,
+  );
+  let previousUser: string | null = null,
+    previousAssistant: string | null = null;
+  // Paginate past command and receipt runs. They contribute neither half of a real
+  // exchange and must not consume the eight eligible turns of history.
+  let eligible = 0;
+  for (let offset = 0; offset < completed.length && eligible < 8 && !previousAssistant;) {
+    const recentIds = completed.slice(offset, offset + (offset ? 32 : 8)).map((r) => r.id);
+    offset += recentIds.length;
     const { messages, turnItems } = yield* store.getThreadRecords(
       thread,
       ["messages", "turnItems"],
@@ -109,34 +111,36 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
         turnItemStatuses: ["completed"],
       },
     );
-    // A provider can publish a final item without a separate assistant message row.
-    // These records are ordered by item ordinal and message creation time respectively.
-    const final = turnItems.findLast(
-      (item) =>
-        item.type === "assistant_message" &&
-        item.runId &&
-        recentIds.includes(item.runId) &&
-        item.status === "completed" &&
-        !item.streaming &&
-        item.text.trim() &&
-        item.phase !== "commentary" &&
-        item.phase !== "partial_answer" &&
-        item.updatedAt.epochMilliseconds <= asOf,
-    );
-    previousAssistant = final?.type === "assistant_message" ? final.text : null;
-    previousUser =
-      messages.findLast(
+    for (const runId of recentIds) {
+      const user = messages.findLast(
         (m) =>
+          m.runId === runId &&
           m.role === "user" &&
-          m.runId &&
-          recentIds.includes(m.runId) &&
           !m.streaming &&
           m.text.trim() &&
           m.updatedAt.epochMilliseconds <= asOf &&
           !m.notification &&
           !m.delegatedCompletion &&
           !isSlashCommandMessage(m),
-      )?.text ?? null;
+      );
+      if (!user) continue;
+      eligible++;
+      previousUser ??= user.text;
+      // A provider can publish a final item without a separate assistant message.
+      const final = turnItems.findLast(
+        (item) =>
+          item.runId === runId &&
+          item.type === "assistant_message" &&
+          item.status === "completed" &&
+          !item.streaming &&
+          item.text.trim() &&
+          item.phase !== "commentary" &&
+          item.phase !== "partial_answer" &&
+          item.updatedAt.epochMilliseconds <= asOf,
+      );
+      if (final?.type === "assistant_message") previousAssistant = final.text;
+      if (previousAssistant || eligible === 8) break;
+    }
   }
 
   // A run id alone does not establish delivery after recovery, rollback or a provider switch.
@@ -146,7 +150,8 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
     const attempts = new Map(projection.attempts.map((a) => [a.id, a]));
     for (const r of prior) {
       if (r.status === "rolled_back" || r.providerThreadId !== target.id) break;
-      if (!r.activeAttemptId || !nativeInputRunIds.has(r.id) || r.status !== "completed") continue;
+      // A terminal interruption does not retract input the provider already accepted.
+      if (!r.activeAttemptId || !nativeInputRunIds.has(r.id)) continue;
       const attempt = attempts.get(r.activeAttemptId);
       if (attempt?.nativeThreadId === nativeThreadId && attempt.providerThreadId === target.id)
         priorAttempts[r.id] = attempt.id;

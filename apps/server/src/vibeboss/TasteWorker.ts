@@ -105,12 +105,14 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
   const catalog = yield* Store.entries(db);
   const classified = catalog.filter(Store.isClassified);
   let result: typeof Result.Type = { kind: "skip" };
+  let usedCatalog = false;
   if (cleaned && cleaned !== CUT_OFF && !cleaned.startsWith("/")) {
     const screen = settings.judgeModel
       ? yield* Judge.judge(settings, cleaned, { correction: SCREEN_CORRECTION }, true)
       : null;
     if (!screen || !("scores" in screen) || (screen.scores.correction ?? 0) >= 0.7) {
       const config = yield* VibeBoss.readConfig();
+      usedCatalog = true;
       result = yield* readResult(
         yield* ask(
           EXTRACT +
@@ -134,8 +136,16 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
       // so extractOrDefer can retry the original message with a fresh catalog.
       const inserted =
         yield* db`INSERT OR IGNORE INTO vibeboss_taste_messages(message_id,at) VALUES(${r.message_id},${r.created_at}) RETURNING message_id`;
+      if (!inserted.length) return;
+      // Even "skip" and "duplicate" depend on the other candidates. Roll back the claim
+      // before interpreting any model response if its comparison set has changed.
+      if (usedCatalog) {
+        const now = yield* Store.entries(db);
+        const versions = new Map(catalog.map((e) => [e.id, e.version]));
+        if (now.length !== catalog.length || now.some((e) => versions.get(e.id) !== e.version))
+          return yield* new VibeBossError({ detail: "避坑记忆在提炼期间已更改，需要重新判断。" });
+      }
       if (
-        !inserted.length ||
         decision.kind === "skip" ||
         !cleaned.includes(decision.quote) ||
         !r.text.includes(decision.quote)
@@ -150,12 +160,6 @@ export const extract = Effect.fn("TasteWorker.extract")(function* (
       if (decision.kind === "new") {
         const { scene } = decision.fields;
         if (!isTasteScene(scene)) return;
-        const now = yield* Store.entries(db);
-        if (
-          now.length !== catalog.length ||
-          now.some((e) => !catalog.some((old) => old.id === e.id && old.version === e.version))
-        )
-          return yield* new VibeBossError({ detail: "避坑记忆在提炼期间已更改，需要重新判断。" });
         if (r.project_id && r.run_id && r.node_id) {
           yield* automaticPitfall(
             {

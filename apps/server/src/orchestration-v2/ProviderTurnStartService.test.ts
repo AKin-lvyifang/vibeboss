@@ -1137,6 +1137,92 @@ function makeLocalCommandHarness(input: {
 }
 
 effectIt.effect(
+  "ignores command and receipt replies past eight runs while retaining accepted interrupted inputs",
+  () =>
+    Effect.gen(function* () {
+      const h = makeLocalCommandHarness({ text: "继续做" });
+      const p = h.projection();
+      const m = p.messages[0]!,
+        run = p.runs[0]!;
+      const provider = p.providerThreads[0]!;
+      const target = {
+        ...provider,
+        nativeThreadRef: {
+          driver: provider.driver,
+          nativeId: "native",
+          strength: "strong" as const,
+        },
+      };
+      const history = Array.from({ length: 10 }, (_, i) => ({
+        ...run,
+        id: RunId.make("history-" + i),
+        ordinal: i + 1,
+        status: "completed" as const,
+        completedAt: m.createdAt,
+        providerThreadId: provider.id,
+      }));
+      const first = history[0]!;
+      const attempts = [
+        {
+          ...p.attempts[0]!,
+          id: RunAttemptId.make("accepted"),
+          providerThreadId: provider.id,
+          nativeThreadId: "native",
+          runId: first.id,
+        },
+      ];
+      const messages = history.map((r, i) => ({
+        ...m,
+        id: MessageId.make("memory-aaa-" + i + "-receipt"),
+        runId: r.id,
+        text: i === 0 ? "真实任务" : i % 2 ? "/status" : "回执",
+        ...(i > 0 && i % 2 === 0
+          ? {
+              notification: {
+                source: { kind: "system" as const },
+                outcome: "completed" as const,
+                summary: "已保存",
+              },
+            }
+          : {}),
+      }));
+      const turnItems = history.map(
+        (r, i) =>
+          ({
+            type: "assistant_message",
+            runId: r.id,
+            status: "completed",
+            streaming: false,
+            text: i === 0 ? "真实答复" : "已处理",
+            updatedAt: m.createdAt,
+          }) as OrchestrationV2ThreadProjection["turnItems"][number],
+      );
+      const current = { ...run, ordinal: 12, startedAt: m.createdAt };
+      const projection = { ...p, runs: [...history, current], messages, turnItems, attempts };
+      h.setProjection(projection);
+      const context = yield* readTurnContext(h, projection, current, m, target, new Set(), 0);
+      expect(context).toMatchObject({ previousUser: "真实任务", previousAssistant: "真实答复" });
+      const interrupted = {
+        ...first,
+        status: "interrupted" as const,
+        activeAttemptId: attempts[0]!.id,
+      };
+      const read = (delivered: boolean) =>
+        readTurnContext(
+          h,
+          { ...projection, runs: [interrupted, current] },
+          current,
+          m,
+          target,
+          new Set(delivered ? [first.id] : []),
+          0,
+        );
+      expect((yield* read(true)).priorAttempts).toEqual({ [first.id]: "accepted" });
+      expect((yield* read(false)).priorAttempts).toEqual({});
+    }),
+);
+
+effectIt.effect(
   "keeps assignment results out of earlier questions and distinguishes receipts",
   () =>
     Effect.gen(function* () {

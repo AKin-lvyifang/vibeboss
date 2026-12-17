@@ -450,8 +450,8 @@ it.effect.each(["both", "original", "prepared"] as const)(
       const context = {
         previousUser: "设计标题",
         previousAssistant: "这是前一版",
-        delegatedTasks: [{ prompt: "校对", status: "completed", result: "无误" }],
-        currentEvent: "return",
+        delegatedTasks: [],
+        currentEvent: "user",
       };
       const packets: { state: string; questions: Record<string, { instructions: string }> }[] = [];
       const mock: typeof fetch = async (url, init) => {
@@ -1385,6 +1385,73 @@ it.effect("conflicting correction is retried once against the new catalog", () =
       { message_id: row.message_id },
     ]);
   }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect.each(["skip", "match"] as const)(
+  "retries a stale %s after an unrelated candidate changes",
+  (kind) =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const a = yield* Store.create(db, fields);
+      const b = yield* Store.create(db, { ...fields, title: "Another" });
+      let attempts = 0;
+      const run = extractOrDefer(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        () =>
+          Effect.gen(function* () {
+            if (++attempts === 1) {
+              yield* Store.change(db, {
+                id: b.id,
+                expectedVersion: 1,
+                fields: { ...fields, title: "Changed" },
+              }).pipe(Effect.orDie);
+              return JSON.stringify({ kind, id: a.id, quote: row.text });
+            }
+            return JSON.stringify({ kind: "match", id: b.id, quote: row.text });
+          }),
+        row,
+      );
+      yield* run;
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_messages`).toHaveLength(0);
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_retries`).toHaveLength(1);
+      yield* run;
+      yield* run;
+      expect(attempts).toBe(2);
+      expect((yield* Store.get(db, a.id))?.sources).toEqual([]);
+      expect((yield* Store.get(db, b.id))?.sources).toMatchObject([{ quote: row.text }]);
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect.each(["return", "failed_return"])(
+  "sends structured tasks without internal wake metadata on %s",
+  (currentEvent) =>
+    Effect.gen(function* () {
+      const { state, thread, run } = yield* recallFixture;
+      const delegatedTasks = [
+        { prompt: "核查订单界面", status: "completed", result: "已完成核查" },
+      ];
+      const packets: unknown[] = [];
+      const mock: typeof fetch = async (url, init) => {
+        const body = (await new Request(url, init).json()) as { state: string };
+        packets.push(JSON.parse(body.state));
+        return new Response(null, { status: 503 });
+      };
+      yield* Recall.forTurn(
+        state,
+        thread,
+        run,
+        "Delegated task internal-id (internal title) in child thread private-id: 已完成核查",
+        Effect.succeed({
+          currentEvent,
+          delegatedTasks,
+          previousUser: "此前任务",
+          previousAssistant: "此前结果",
+        }),
+      ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
+      expect(packets.length).toBeGreaterThan(0);
+      for (const input of packets) expect(input).toEqual({ currentEvent, delegatedTasks });
+    }).pipe(Effect.provide(services)),
 );
 
 it.effect("long correction keeps the final qualifier past 1200 and 6000 characters", () =>

@@ -3250,6 +3250,7 @@ export const layer: Layer.Layer<
                 ? null
                 : {
                     text: providerMessage.text,
+                    delegatedReturn: !!providerMessage.delegatedCompletion,
                     // Recovery can replace the native session after scoring. Match only its own inputs.
                     context: readTurnContext(
                       projectionStore,

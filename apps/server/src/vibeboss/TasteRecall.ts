@@ -65,13 +65,16 @@ export function prepareTurn(
   runId: RunId,
   input: () => {
     text: string;
+    delegatedReturn?: boolean;
     context?: Effect.Effect<TurnContext, ProjectionStoreV2Error>;
   } | null,
 ) {
   const state = active(root);
   if (!state || !enabled(root)) return null;
   const task = input();
-  return task?.text.trim() ? forTurn(state, threadId, runId, task.text, task.context) : null;
+  if (!task || (!task.text.trim() && !task.delegatedReturn)) return null;
+  // Never fall back to the internal completion notification when the projection is unavailable.
+  return forTurn(state, threadId, runId, task.delegatedReturn ? "" : task.text, task.context);
 }
 
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -123,10 +126,18 @@ const select = Effect.fn("TasteRecall.select")(
     const { previousUser, previousAssistant, delegatedTasks, currentEvent } = context;
     const entries = state.entries.filter(Store.isClassified);
     if (!entries.length) return null;
+    const returned = currentEvent === "return" || currentEvent === "failed_return";
+    const query = returned
+      ? delegatedTasks
+          .flatMap((t) => [t.prompt, t.result])
+          .filter(Boolean)
+          .join("\n")
+      : text;
+    if (!query.trim()) return null;
     const model = state.settings.judgeModel;
     // Keep the frozen V0+ candidate order. Only keyword fallback ranks the entire query.
     // Both judge arms always receive the full current message below.
-    const pool = SelectionLogic.prepareCandidates(entries, text, !model);
+    const pool = SelectionLogic.prepareCandidates(entries, query, !model);
     const outcomes: Record<string, readonly string[]> = {};
     let picks: { entry: TasteEntry; sources: string[] }[];
     let validJudgments = 0;
@@ -134,20 +145,22 @@ const select = Effect.fn("TasteRecall.select")(
     if (model) {
       // Inspect raw strings before JSON escaping can disguise quoted key/value pairs.
       const blocked = [
-        text,
-        previousUser,
-        previousAssistant,
+        ...(returned ? [] : [text, previousUser, previousAssistant]),
         ...delegatedTasks.flatMap((t) => [t.prompt, t.result]),
       ].some((value) => value && sensitive(value));
       const input = blocked
         ? null
-        : encode({
-            previousUser,
-            previousAssistant,
-            delegatedTasks,
-            currentEvent,
-            currentMessage: text,
-          });
+        : encode(
+            returned
+              ? { currentEvent, delegatedTasks }
+              : {
+                  previousUser,
+                  previousAssistant,
+                  delegatedTasks,
+                  currentEvent,
+                  currentMessage: text,
+                },
+          );
       const questions = yield* preparedQuestions(state.db, entries).pipe(
         Effect.orElseSucceed(() => []),
       );
