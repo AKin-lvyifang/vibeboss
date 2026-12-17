@@ -29,10 +29,7 @@ export function VibeBossGeneratorAddButton({ onClick }: { readonly onClick: () =
 }
 
 /** The "?" beside a generator section title: what it is for, and how it differs from agent providers. */
-export function VibeBossGeneratorHelp(props: {
-  readonly label: string;
-  readonly children: ReactNode;
-}) {
+function VibeBossGeneratorHelp(props: { readonly label: string; readonly children: ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger
