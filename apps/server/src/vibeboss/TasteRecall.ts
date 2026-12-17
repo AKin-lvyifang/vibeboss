@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import type { RunId, ServerSettings, TasteEntry, ThreadId } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -76,13 +77,21 @@ export function prepareTurn(
     delegatedReturn?: boolean;
     context?: Effect.Effect<TurnContext, ProjectionStoreV2Error>;
   } | null,
+  early?: EarlyScores | null,
 ) {
   const state = active(root);
   if (!state || !enabled(root)) return null;
   const task = input();
   if (!task || (!task.text.trim() && !task.delegatedReturn)) return null;
   // Never fall back to the internal completion notification when the projection is unavailable.
-  return forTurn(state, threadId, runId, task.delegatedReturn ? "" : task.text, task.context);
+  return forTurn(
+    state,
+    threadId,
+    runId,
+    task.delegatedReturn ? "" : task.text,
+    task.context,
+    early,
+  );
 }
 
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -120,6 +129,106 @@ const judgePair = Effect.fn("TasteRecall.pair")(function* (
   return { outcomes, scores };
 });
 
+// An unrelated settings save must not cause another four requests.
+function sameJudge(a: ServerSettings, b: ServerSettings) {
+  if (a === b) return true;
+  const model = a.judgeModel;
+  return (
+    Equal.equals(model, b.judgeModel) &&
+    (!model ||
+      model.protocol === "systemone" ||
+      Equal.equals(a.textGenerators[model.generatorId], b.textGenerators[model.generatorId]))
+  );
+}
+
+function candidates(state: Active, text: string, context: TurnContext) {
+  const { delegatedTasks, currentEvent } = context;
+  const entries = state.entries.filter(Store.isActive);
+  if (!entries.length) return null;
+  const returned = currentEvent === "return" || currentEvent === "failed_return";
+  const query = returned
+    ? delegatedTasks
+        .flatMap((t) => [t.prompt, t.result])
+        .filter(Boolean)
+        .join("\n")
+    : text;
+  if (!query.trim()) return null;
+  const model = state.settings.judgeModel;
+  // Keep the frozen V0+ candidate order. Only keyword fallback ranks the entire query.
+  // Both judge arms always receive the full current message below.
+  const pool = SelectionLogic.prepareCandidates(entries, query, !model);
+  return { entries, returned, pool, model };
+}
+
+// Build the exact same request twice. The late read uses the final startedAt,
+// which can include a completed delegation that wasn't visible during startup.
+const requestFor = Effect.fn("TasteRecall.requestFor")(function* (
+  state: Active,
+  text: string,
+  context: TurnContext,
+  task: NonNullable<ReturnType<typeof candidates>>,
+) {
+  const { previousUser, previousAssistant, delegatedTasks, currentEvent } = context;
+  const { entries, pool, returned } = task;
+  // Inspect raw strings before JSON escaping can disguise quoted key/value pairs.
+  const blocked = [
+    ...(returned ? [] : [text, previousUser, previousAssistant]),
+    ...delegatedTasks.flatMap((t) => [t.prompt, t.result]),
+  ].some((value) => value && sensitive(value));
+  const input = blocked
+    ? null
+    : encode(
+        returned
+          ? { currentEvent, delegatedTasks }
+          : {
+              previousUser,
+              previousAssistant,
+              delegatedTasks,
+              currentEvent,
+              currentMessage: text,
+            },
+      );
+  const questions = yield* preparedQuestions(state.db, entries).pipe(
+    Effect.orElseSucceed(() => []),
+  );
+  const originalQuestions = SelectionLogic.questionsFor(pool);
+  const key = encode([input, originalQuestions, questions, entries.map((e) => [e.id, e.version])]);
+  return { input, originalQuestions, questions, key };
+});
+
+const askBoth = Effect.fn("TasteRecall.askBoth")(function* (
+  state: Active,
+  request: Effect.Success<ReturnType<typeof requestFor>>,
+  deadline: number,
+) {
+  const { input, originalQuestions, questions, key } = request;
+  const settings = state.settings;
+  const [a, b] = yield* Effect.all(
+    [
+      judgePair(state, input, originalQuestions, deadline),
+      judgePair(state, input, questions, deadline),
+    ],
+    { concurrency: 2 },
+  );
+  return { a, b, state, settings, key };
+});
+export type EarlyScores = Effect.Success<ReturnType<typeof askBoth>> & { elapsedMs: number };
+
+export const prefetch = Effect.fn("TasteRecall.prefetch")(function* (
+  state: Active,
+  text: string,
+  readContext: Effect.Effect<TurnContext, ProjectionStoreV2Error>,
+) {
+  const started = (yield* DateTime.now).epochMilliseconds;
+  const context = yield* readContext;
+  const task = candidates(state, text, context);
+  if (!task?.model) return null;
+  const request = yield* requestFor(state, text, context, task);
+  if (Deferred.isDoneUnsafe(state.stop)) return null;
+  const result = yield* askBoth(state, request, started + SelectionLogic.TURN_RECALL_BUDGET_MS);
+  return { ...result, elapsedMs: (yield* DateTime.now).epochMilliseconds - started };
+});
+
 const select = Effect.fn("TasteRecall.select")(
   function* (
     state: Active,
@@ -127,25 +236,14 @@ const select = Effect.fn("TasteRecall.select")(
     runId: RunId,
     text: string,
     readContext: Effect.Effect<TurnContext, ProjectionStoreV2Error>,
+    early?: EarlyScores | null,
   ) {
     const started = (yield* DateTime.now).epochMilliseconds;
     const deadline = started + SelectionLogic.TURN_RECALL_BUDGET_MS;
     const context = yield* readContext.pipe(Effect.orElseSucceed(() => emptyContext));
-    const { previousUser, previousAssistant, delegatedTasks, currentEvent } = context;
-    const entries = state.entries.filter(Store.isActive);
-    if (!entries.length) return null;
-    const returned = currentEvent === "return" || currentEvent === "failed_return";
-    const query = returned
-      ? delegatedTasks
-          .flatMap((t) => [t.prompt, t.result])
-          .filter(Boolean)
-          .join("\n")
-      : text;
-    if (!query.trim()) return null;
-    const model = state.settings.judgeModel;
-    // Keep the frozen V0+ candidate order. Only keyword fallback ranks the entire query.
-    // Both judge arms always receive the full current message below.
-    const pool = SelectionLogic.prepareCandidates(entries, query, !model);
+    const task = candidates(state, text, context);
+    if (!task) return null;
+    const { entries, returned, pool, model } = task;
     const outcomes: Record<string, readonly string[]> = {};
     let picks: { entry: TasteEntry; sources: string[] }[];
     let toolCandidates: TasteEntry[] = [];
@@ -153,37 +251,21 @@ const select = Effect.fn("TasteRecall.select")(
     let ui = 0;
     let original: Scores = {};
     let prepared: Scores = {};
+    const settings = state.settings;
+    let prefetchedMs = 0;
     let validJudgments = 0;
     let timedOut = false;
     if (model) {
-      // Inspect raw strings before JSON escaping can disguise quoted key/value pairs.
-      const blocked = [
-        ...(returned ? [] : [text, previousUser, previousAssistant]),
-        ...delegatedTasks.flatMap((t) => [t.prompt, t.result]),
-      ].some((value) => value && sensitive(value));
-      const input = blocked
-        ? null
-        : encode(
-            returned
-              ? { currentEvent, delegatedTasks }
-              : {
-                  previousUser,
-                  previousAssistant,
-                  delegatedTasks,
-                  currentEvent,
-                  currentMessage: text,
-                },
-          );
-      const questions = yield* preparedQuestions(state.db, entries).pipe(
-        Effect.orElseSucceed(() => []),
-      );
-      const [a, b] = yield* Effect.all(
-        [
-          judgePair(state, input, SelectionLogic.questionsFor(pool), deadline),
-          judgePair(state, input, questions, deadline),
-        ],
-        { concurrency: 2 },
-      );
+      const request = yield* requestFor(state, text, context, task);
+      const { questions } = request;
+      const reuse =
+        early &&
+        early.state === state &&
+        sameJudge(early.settings, state.settings) &&
+        early.key === request.key;
+      const { a, b } = reuse ? early : yield* askBoth(state, request, deadline);
+      if (reuse) prefetchedMs = early.elapsedMs;
+      yield* Effect.annotateCurrentSpan("tasteRecall.reused", Boolean(reuse));
       outcomes.original = a.outcomes;
       outcomes.prepared = b.outcomes;
       validJudgments = (a.scores ? 2 : 0) + (b.scores ? 2 : 0);
@@ -282,6 +364,7 @@ const select = Effect.fn("TasteRecall.select")(
     );
     const current = () =>
       !Deferred.isDoneUnsafe(state.stop) &&
+      sameJudge(settings, state.settings) &&
       matched.every(({ entry }) =>
         state.entries.some(
           (e) => e.id === entry.id && e.version === entry.version && Store.isActive(e),
@@ -300,7 +383,9 @@ const select = Effect.fn("TasteRecall.select")(
       retiredIds,
     );
     if (!current()) return null;
-    const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
+    // Keep measuring the selector's own work, excluding idle time after a
+    // prefetched result was ready and before the provider needed it.
+    const latencyMs = prefetchedMs + (yield* DateTime.now).epochMilliseconds - started;
     const status = timedOut
       ? "timeout"
       : model && !validJudgments
@@ -350,8 +435,9 @@ export function forTurn(
   runId: RunId,
   text: string,
   context: Effect.Effect<TurnContext, ProjectionStoreV2Error> = Effect.succeed(emptyContext),
+  early?: EarlyScores | null,
 ) {
-  return select(state, threadId, runId, text, context).pipe(
+  return select(state, threadId, runId, text, context, early).pipe(
     Effect.raceFirst(Deferred.await(state.stop).pipe(Effect.as(null))),
     Effect.orElseSucceed(() => null),
   );

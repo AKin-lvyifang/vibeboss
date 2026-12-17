@@ -7,6 +7,7 @@ import {
   ContextHandoffId,
   ContextTransferId,
   DEFAULT_SERVER_SETTINGS,
+  EventId,
   MessageId,
   NodeId,
   ProviderSessionId,
@@ -24,6 +25,7 @@ import {
   OrchestrationV2DomainEvent,
   type OrchestrationV2StoredEvent,
 } from "@t3tools/contracts";
+import * as Console from "effect/Console";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -41,6 +43,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
+import { backfillQuestions } from "../vibeboss/TasteQuestions.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 
 import * as ServerConfig from "../config.ts";
@@ -990,6 +993,7 @@ function makeLocalCommandHarness(input: {
           prepareProviderHandoff,
         }),
         Layer.mock(EventSink.EventSinkV2)({
+          latestSequence: () => Effect.succeed(events.length),
           stream,
           writeIfRunCurrent,
           write: ({ events: incoming }) =>
@@ -1307,6 +1311,222 @@ effectIt.effect("checks a local design assignment only on the child's first run"
     expect((yield* read(2, child)).designAssignment).toBeUndefined();
     expect((yield* read(1, p.thread)).designAssignment).toBeUndefined();
   }),
+);
+
+const tasteTestLayer = Layer.merge(
+  SqlitePersistence.layerMemory,
+  Layer.mock(SecretResolver.SecretResolver)({}),
+);
+const scoringState = Effect.gen(function* () {
+  const root = "/tmp/provider-turn-start-state";
+  const db = yield* SqlClient.SqlClient;
+  const entry = yield* TasteStore.create(db, {
+    scene: "ui",
+    title: "按钮",
+    recallWhen: "界面",
+    want: "清晰",
+    avoid: "重复",
+  });
+  yield* backfillQuestions(db, () =>
+    Effect.succeed(
+      JSON.stringify({ questions: [{ id: entry.id, question: "设计界面吗？", generalUi: false }] }),
+    ),
+  );
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    judgeModel: {
+      protocol: "systemone" as const,
+      model: "test",
+      baseUrl: "https://judge.test",
+      apiKey: "fake",
+    },
+  };
+  const state = {
+    db,
+    resolver: yield* SecretResolver.SecretResolver,
+    entries: [entry],
+    stop: yield* Deferred.make<void>(),
+    settings,
+  };
+  yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
+  return { root, entry, state, settings, db };
+});
+
+// Same final projection and mock answers. For the serial control, enable the
+// judge only when preparation finishes so both arms use the real delivery path.
+effectIt.effect.each([
+  { driver: "Claude", setup: 300, delay: 1200 },
+  { driver: "Codex", setup: 2500, delay: 1200 },
+  { driver: "Claude", setup: 300, delay: 5000 },
+  { driver: "Codex", setup: 2500, delay: 5000 },
+  { driver: "Claude", setup: 300, delay: 150 },
+  { driver: "Codex", setup: 2500, delay: 150 },
+])(
+  "measures $driver startup with $setup ms of preparation and $delay ms of judgment",
+  ({ driver, setup, delay }) =>
+    Effect.gen(function* () {
+      const { root, entry, state, db } = yield* scoringState;
+      const run = Effect.fn(function* (parallel: boolean) {
+        const h = makeLocalCommandHarness({
+          text: "设计界面",
+          sideChat: { contextRun: "delivered" },
+        });
+        const opened = yield* Deferred.make<void>();
+        const asked = yield* Deferred.make<void>();
+        const response = Promise.withResolvers<void>();
+        const requests: string[] = [];
+        const mock: typeof fetch = async (url, init) => {
+          const packet = (await new Request(url, init).json()) as {
+            questions: Record<string, unknown>;
+          };
+          requests.push(JSON.stringify(packet));
+          init?.signal?.addEventListener("abort", () => response.reject(new Error("aborted")), {
+            once: true,
+          });
+          if (requests.length === 4) Deferred.doneUnsafe(asked, Effect.void);
+          await response.promise;
+          if (delay === 150) return new Response(null, { status: 503 });
+          return Response.json({
+            answers: Object.fromEntries(
+              Object.keys(packet.questions).map((id) => [
+                id,
+                { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
+              ]),
+            ),
+          });
+        };
+        const open = h.open.getMockImplementation()!;
+        h.open.mockImplementation(() =>
+          Deferred.succeed(opened, undefined).pipe(
+            Effect.andThen(Effect.sleep(setup)),
+            Effect.tap(() => Effect.sync(() => TasteRecall.activate(root, state))),
+            Effect.andThen(open()),
+          ),
+        );
+        if (parallel) TasteRecall.activate(root, state);
+        let sent = -1;
+        const start = (yield* DateTime.now).epochMilliseconds;
+        h.startTurn.mockImplementation(() =>
+          Effect.map(DateTime.now, (t) => {
+            sent = t.epochMilliseconds - start;
+          }),
+        );
+        const pending = yield* h.start.pipe(
+          Effect.provideService(FetchHttpClient.Fetch, mock),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(opened);
+        if (!parallel) yield* TestClock.adjust(setup);
+        yield* Deferred.await(asked);
+        yield* TestClock.adjust(delay);
+        if (delay !== 5000) response.resolve();
+        if (parallel && setup > delay) yield* TestClock.adjust(setup - delay);
+        yield* Fiber.join(pending);
+        expect(requests).toHaveLength(4);
+        expect(h.startTurn).toHaveBeenCalledOnce();
+        const text = h.startTurn.mock.calls[0]![0].message.text;
+        expect(text.includes(entry.want)).toBe(delay === 1200);
+        const [row] = yield* db<{
+          matched: string;
+          selected: string;
+          selection_meta: string;
+          latency_ms: number;
+        }>`select matched,selected,selection_meta,latency_ms from vibeboss_taste_runs`;
+        expect(row!.latency_ms).toBe(delay);
+        const { sources, overBudget, present, status } = JSON.parse(row!.selection_meta);
+        yield* db`delete from vibeboss_taste_runs`;
+        return {
+          sent,
+          selection: {
+            requests: requests.sort(),
+            text,
+            sources,
+            overBudget,
+            present,
+            status,
+            matched: row!.matched,
+            selected: row!.selected,
+          },
+        };
+      });
+      const serial = yield* run(false);
+      const parallel = yield* run(true);
+      yield* Console.log("simulated recall", {
+        driver,
+        setup,
+        delay,
+        serial: serial.sent,
+        parallel: parallel.sent,
+        saved: serial.sent - parallel.sent,
+      });
+      expect(parallel.selection).toEqual(serial.selection);
+      expect(serial.sent).toBe(setup + delay);
+      expect(parallel.sent).toBe(Math.max(setup, delay));
+    }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
+);
+
+effectIt.effect.each(["open failure", "stop while opening", "replaced attempt"] as const)(
+  "cancels every early request on %s before running",
+  (reason) =>
+    Effect.gen(function* () {
+      const { root, state, db } = yield* scoringState;
+      TasteRecall.activate(root, state);
+      const h = makeLocalCommandHarness({ text: "设计界面", openFailure: "provider unavailable" });
+      const release = yield* Deferred.make<void>();
+      const pendingEvent = yield* Deferred.make<OrchestrationV2StoredEvent>();
+      h.stream.mockReturnValue(Stream.fromEffect(Deferred.await(pendingEvent)));
+      const open = h.open.getMockImplementation()!;
+      h.open.mockImplementation(() => Deferred.await(release).pipe(Effect.andThen(open())));
+      const asked = yield* Deferred.make<void>();
+      const cancelled = yield* Deferred.make<void>();
+      let calls = 0,
+        aborts = 0;
+      const pending = yield* h.start.pipe(
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          (_url, init) =>
+            new Promise<Response>((_ok, fail) => {
+              init?.signal?.addEventListener("abort", () => {
+                fail(new Error("cancelled"));
+                if (++aborts === 4) Deferred.doneUnsafe(cancelled, Effect.void);
+              });
+              if (++calls === 4) Deferred.doneUnsafe(asked, Effect.void);
+            }),
+        ),
+        Effect.exit,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(asked);
+      expect(h.stream).toHaveBeenCalledWith({
+        threadId: h.projection().thread.id,
+        eventType: "run.updated",
+        afterSequence: 0,
+      });
+      if (reason !== "open failure") {
+        const run = h.projection().runs.find((r) => r.activeAttemptId === h.attemptId)!;
+        yield* Deferred.succeed(pendingEvent, {
+          sequence: 1,
+          commandId: null,
+          event: {
+            id: EventId.make("stop"),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            occurredAt: yield* DateTime.now,
+            payload:
+              reason === "replaced attempt"
+                ? { ...run, activeAttemptId: RunAttemptId.make("new") }
+                : { ...run, status: "interrupted" },
+          },
+        });
+        yield* Deferred.await(cancelled);
+      }
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(pending);
+      expect(aborts).toBe(4);
+      expect(h.startTurn).not.toHaveBeenCalled();
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
 );
 
 effectIt.effect("sends taste alone without another pending handoff", () =>

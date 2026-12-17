@@ -7,7 +7,10 @@ import type {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
-import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
+import type {
+  ProjectionStoreV2Shape,
+  ProjectionStoreV2Error,
+} from "../orchestration-v2/ProjectionStore.ts";
 import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
 import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";
 
@@ -46,10 +49,10 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
   projection: Projection,
   run: OrchestrationV2Run,
   message: Message,
-  target: OrchestrationV2ProviderThread,
+  target: OrchestrationV2ProviderThread | null,
   nativeInputRunIds: ReadonlySet<RunId>,
   boundary: number,
-) {
+): Effect.fn.Return<TurnContext, ProjectionStoreV2Error> {
   const thread = projection.thread.id;
   const source = message.notification?.source;
   const question = source?.kind === "delegated_task";
@@ -144,6 +147,9 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
     }
   }
 
+  // Speculative scoring needs only the task. The destination can still change
+  // during startup, so it cannot make delivery or deduplication decisions.
+  if (!target) return { previousUser, previousAssistant, delegatedTasks, currentEvent };
   // A run id alone does not establish delivery after recovery, rollback or a provider switch.
   const nativeThreadId = target.nativeThreadRef?.nativeId ?? null;
   const priorAttempts: Record<string, string> = {};

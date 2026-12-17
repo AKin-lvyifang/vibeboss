@@ -149,6 +149,82 @@ const recallFixture = Effect.gen(function* () {
   return { entry, state, thread: ThreadId.make("recall"), run: RunId.make("run") };
 });
 
+it.effect("reuses only scoring across native recovery and rejudges changed inputs", () =>
+  Effect.gen(function* () {
+    const { state, entry, thread, run } = yield* recallFixture;
+    const task = {
+      previousUser: null,
+      previousAssistant: null,
+      delegatedTasks: [],
+      currentEvent: "user",
+    };
+    const target = {
+      providerThreadId: "pt",
+      nativeThreadId: "first",
+      attemptId: "sent",
+      compactionId: null,
+      resetRunId: null,
+    };
+    let calls = 0;
+    const mock: typeof fetch = async (url, init) => {
+      const { questions } = (await new Request(url, init).json()) as {
+        questions: Record<string, unknown>;
+      };
+      calls++;
+      return Response.json({
+        answers: Object.fromEntries(
+          Object.keys(questions).map((id) => [
+            id,
+            { type: "noul", noul: calls <= 2 && id === "entry:" + entry.id ? 1 : 0 },
+          ]),
+        ),
+      });
+    };
+    const early = yield* Recall.prefetch(state, "做界面", Effect.succeed(task)).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, mock),
+    );
+    expect(calls).toBe(2);
+    expect(yield* state.db`select 1 from vibeboss_taste_runs`).toEqual([]);
+    const finish = (context: TurnContext) =>
+      Recall.forTurn(state, thread, run, "做界面", Effect.succeed(context), early).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, mock),
+      );
+    const first = yield* finish({ ...task, target });
+    expect(first?.note).toContain(entry.want);
+    yield* first!.accepted;
+    const previous = { ...task, priorAttempts: { [run]: "sent" }, target };
+    expect((yield* finish(previous))?.note).toBe("");
+    expect(
+      (yield* finish({ ...previous, target: { ...target, nativeThreadId: "new" } }))?.note,
+    ).toContain(entry.want);
+    expect(
+      (yield* finish({ ...previous, target: { ...target, compactionId: "new" } }))?.note,
+    ).toContain(entry.want);
+    expect(calls).toBe(2);
+    expect((yield* finish({ ...task, previousAssistant: "刚刚完成" }))?.note).toBe("");
+    expect(calls).toBe(4);
+    state.settings = { ...settings, judgeModel: { ...settings.judgeModel } };
+    expect((yield* finish(task))?.note).toContain(entry.want);
+    expect(calls).toBe(4);
+    state.settings = { ...settings, judgeModel: { ...settings.judgeModel, model: "changed" } };
+    expect((yield* finish(task))?.note).toBe("");
+    expect(calls).toBe(6);
+    state.settings = settings;
+    state.entries = [{ ...entry, version: 2, want: "准确" }];
+    expect((yield* finish(task))?.note).toBe("");
+    expect(calls).toBe(8);
+    state.entries = [entry];
+    yield* backfillQuestions(state.db, () =>
+      Effect.succeed(JSON.stringify({ questions: [{ id: entry.id, question: "在做按钮吗？" }] })),
+    );
+    expect((yield* finish(task))?.note).toBe("");
+    expect(calls).toBe(12);
+    Deferred.doneUnsafe(state.stop, Effect.void);
+    expect(yield* finish(task)).toBeNull();
+    expect(calls).toBe(12);
+  }).pipe(Effect.provide(services)),
+);
+
 it.effect("reuses entry words until the entries are refreshed or recall is disabled", () =>
   Effect.gen(function* () {
     const { state, entry } = yield* recallFixture;

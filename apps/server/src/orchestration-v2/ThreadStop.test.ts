@@ -104,6 +104,7 @@ it.effect.each(["stop during recall", "send twice then edit"] as const)(
 
         const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const open = sessions.open;
+        const listening = yield* Deferred.make<void>();
         let closes = 0;
         const instrument = vi.spyOn(sessions, "open").mockImplementation((input) =>
           open(input).pipe(
@@ -111,6 +112,7 @@ it.effect.each(["stop during recall", "send twice then edit"] as const)(
               ...session,
               subscribeEvents: (accept) =>
                 session.subscribeEvents!(accept).pipe(
+                  Effect.tap(() => Deferred.succeed(listening, undefined)),
                   Effect.map((subscription) => ({
                     ...subscription,
                     close: subscription.close.pipe(Effect.tap(() => Effect.sync(() => closes++))),
@@ -208,6 +210,9 @@ it.effect.each(["stop during recall", "send twice then edit"] as const)(
           Effect.forkChild,
         );
         const signal = yield* Deferred.await(requested);
+        // Scoring now starts before the provider opens. This test exercises
+        // Stop after its subscription exists, while scoring is still pending.
+        yield* Deferred.await(listening);
         yield* TestClock.adjust(100);
         assert.isTrue(yield* activity.active(threadId));
         assert.equal(closes, 0);
