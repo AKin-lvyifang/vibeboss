@@ -272,6 +272,7 @@ import * as DemoWorker from "./vibeboss/DemoWorker.ts";
 import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
 import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
 import * as TasteWorker from "./vibeboss/TasteWorker.ts";
+import * as KnowledgeSeeds from "./vibeboss/knowledge/Seeds.ts";
 import * as KnowledgeJournal from "./vibeboss/knowledge/GeneratedJournal.ts";
 import * as VibeBossMemoryTidyWorker from "./vibeboss/ProjectMemoryTidyWorker.ts";
 import * as VibeBossPersonalMemoryWorker from "./vibeboss/PersonalMemoryWorker.ts";
@@ -818,6 +819,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(MemoryProposals.start()),
   Layer.effectDiscard(TasteWorker.start()),
   Layer.effectDiscard(KnowledgeJournal.start()),
+  Layer.effectDiscard(KnowledgeSeeds.start()),
   layerMemoryTidyWorker,
   layerPersonalMemoryWorker,
   layerTodayWorker,

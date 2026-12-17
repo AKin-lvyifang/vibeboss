@@ -163,6 +163,15 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:knowledge-organize",
       tag: WS_METHODS.vibebossKnowledgeOrganize,
     }),
+    knowledgeOverview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:knowledge-overview",
+      tag: WS_METHODS.vibebossKnowledgeGetOverview,
+      staleTimeMs: 0,
+    }),
+    organizeKnowledgeNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-organize-now",
+      tag: WS_METHODS.vibebossKnowledgeOrganizeNow,
+    }),
     knowledgeUpdates: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:vibeboss:knowledge-updates",
       tag: WS_METHODS.vibebossKnowledgeListUpdates,

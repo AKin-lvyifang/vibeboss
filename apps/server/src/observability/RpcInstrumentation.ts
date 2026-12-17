@@ -271,6 +271,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossKnowledgeListDocuments]: "server",
   [WS_METHODS.vibebossKnowledgeSaveConfig]: "server",
   [WS_METHODS.vibebossKnowledgeOrganize]: "server",
+  [WS_METHODS.vibebossKnowledgeGetOverview]: "server",
+  [WS_METHODS.vibebossKnowledgeOrganizeNow]: "server",
   [WS_METHODS.vibebossKnowledgeListUpdates]: "server",
   [WS_METHODS.vibebossKnowledgeGetChange]: "server",
   [WS_METHODS.vibebossKnowledgeEditPoint]: "server",

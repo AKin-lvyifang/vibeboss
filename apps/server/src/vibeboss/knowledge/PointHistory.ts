@@ -2,6 +2,7 @@ import {
   type KnowledgeChangeDetail,
   type KnowledgeChangeInput,
   type KnowledgeEditInput,
+  type KnowledgeCorrection,
   type KnowledgeUpdates,
   type KnowledgeUpdatesInput,
 } from "@t3tools/contracts";
@@ -9,6 +10,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { digest, parseGenerated, renderGenerated } from "./GeneratedFormat.ts";
+import { verifyDocument } from "./Inventory.ts";
+import { threadAccess } from "./Seeds.ts";
 import { rebuild } from "./GeneratedIndex.ts";
 import {
   currentLibrary,
@@ -32,6 +35,7 @@ type HistoryRow = {
   current: number;
   reason: string | null;
   title: string | null;
+  corrections: readonly KnowledgeCorrection[];
 };
 
 const point = (text: string | null): KnowledgeChangeDetail["after"] => {
@@ -43,6 +47,7 @@ const point = (text: string | null): KnowledgeChangeDetail["after"] => {
 
 function summary(row: HistoryRow): Omit<KnowledgeChangeDetail, "before" | "after"> {
   return {
+    corrections: row.corrections,
     entryId: row.entry_id,
     updateId: row.update_id,
     path: row.path,
@@ -70,7 +75,7 @@ const history = Effect.fn("KnowledgePoints.history")(function* (
   entry?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<HistoryRow>`
+  const records = yield* sql<Omit<HistoryRow, "corrections">>`
     SELECT c.update_id,c.entry_id,c.path,c.before_text,c.after_text,c.undo_of,c.manual,
       NULL AS reason,NULL AS title,
       (c.after_text IS NOT NULL AND NOT EXISTS (
@@ -87,6 +92,24 @@ const history = Effect.fn("KnowledgePoints.history")(function* (
     WHERE s.library=${lib.key} AND u.status='committed' AND s.update_id IN ${sql.in(updates)}
       AND (${entry ?? null} IS NULL OR s.entry_id=${entry ?? null})
     ORDER BY path,entry_id`;
+  const corrections = yield* sql<KnowledgeCorrection & { update_id: string; entry_id: string }>`
+    SELECT update_id,entry_id,path,revision,original,replacement,changed_at AS changedAt FROM vibeboss_kb_corrections
+    WHERE library=${lib.key} AND update_id IN ${sql.in(updates)}`;
+  return records.map((row) => ({
+    ...row,
+    corrections:
+      row.reason === null
+        ? corrections
+            .filter((c) => c.entry_id === row.entry_id && c.update_id === row.update_id)
+            .map(({ path, revision, original, replacement, changedAt }) => ({
+              path,
+              revision,
+              original,
+              replacement,
+              changedAt,
+            }))
+        : [],
+  }));
 });
 
 export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
@@ -95,9 +118,38 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
   const lib = yield* currentLibrary();
   const sql = yield* SqlClient.SqlClient;
   const limit = input.limit ?? 20;
-  const rows = yield* sql<{ id: string; created_at: string; seq: number }>`
-    SELECT id,created_at,seq FROM vibeboss_kb_updates WHERE library=${lib.key} AND status='committed'
-      AND seq<${input.before ?? Number.MAX_SAFE_INTEGER} ORDER BY seq DESC LIMIT ${limit + 1}`;
+  const grant = input.threadId ? yield* threadAccess(input.threadId) : null;
+  if (input.threadId && grant?.library.key !== lib.key) return { updates: [], nextBefore: null };
+  let stamp: string | null = null;
+  if (input.originalPath) {
+    if (grant && !grant.categories.includes(input.originalPath.split("/")[0]!))
+      return { updates: [], nextBefore: null };
+    const original = yield* verifyDocument(lib.root, input.originalPath);
+    if (original.status !== "found") return { updates: [], nextBefore: null };
+    stamp = original.file.stamp;
+  }
+  const rows = yield* sql<{
+    id: string;
+    created_at: string;
+    seq: number;
+    thread_id: string | null;
+    thread_title: string | null;
+    project_id: string | null;
+    project_title: string | null;
+    deferred: number | null;
+    reworded: number | null;
+  }>`
+    SELECT u.id,u.created_at,u.seq,c.thread_id,c.thread_title,c.project_id,c.project_title,c.deferred,c.reworded
+    FROM vibeboss_kb_updates u LEFT JOIN vibeboss_kb_conversations c ON c.library=u.library AND c.update_id=u.id
+    WHERE u.library=${lib.key} AND u.status='committed'
+      AND (${input.threadId ?? null} IS NULL OR c.thread_id=${input.threadId ?? null})
+      AND (${input.updateId ?? null} IS NULL OR u.id=${input.updateId ?? null})
+      AND (${input.originalPath ?? null} IS NULL OR EXISTS(
+        SELECT 1 FROM vibeboss_kb_corrections r JOIN vibeboss_kb_files f ON r.library=f.library AND r.entry_id=f.entry_id
+        JOIN vibeboss_kb_sources s ON s.library=r.library AND s.path=r.path AND s.revision=r.revision AND s.stamp=${stamp}
+        JOIN vibeboss_kb_changes current ON current.library=r.library AND current.update_id=r.update_id AND current.entry_id=r.entry_id
+        WHERE r.library=u.library AND r.update_id=u.id AND r.path=${input.originalPath ?? null} AND current.after_digest=f.digest))
+      AND u.seq<${input.before ?? Number.MAX_SAFE_INTEGER} ORDER BY u.seq DESC LIMIT ${limit + 1}`;
   if (!rows.length) return { updates: [], nextBefore: null };
   const page = rows.slice(0, limit);
   const items = yield* history(
@@ -115,20 +167,55 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
     SELECT update_id,path,reason,calls,processed,total FROM vibeboss_kb_limits
     WHERE library=${lib.key} AND update_id IN ${sql.in(page.map((row) => row.id))} ORDER BY path`;
   return {
-    updates: page.map((row) => ({
-      id: row.id,
-      createdAt: row.created_at,
-      limits: limits
-        .filter((l) => l.update_id === row.id)
-        .map(({ path, reason, calls, processed, total }) => ({
-          path,
-          reason,
-          calls,
-          processed,
-          total,
-        })),
-      items: items.filter((i) => i.update_id === row.id).map(summary),
-    })),
+    updates: page.map((row) => {
+      const visible = items
+        .filter(
+          (i) =>
+            i.update_id === row.id && (!grant || grant.categories.includes(i.path.split("/")[0]!)),
+        )
+        .map(summary)
+        .filter(
+          (item) =>
+            !input.originalPath ||
+            (item.current && item.corrections.some((c) => c.path === input.originalPath)),
+        );
+      const added = visible.filter((i) => i.action === "add").length;
+      const revised = visible.filter((i) => i.action === "revise" || i.action === "edit").length;
+      const changed = added + revised;
+      const source = row.thread_id
+        ? ("conversation" as const)
+        : visible.some((i) => i.action === "edit" || i.action === "undo")
+          ? ("manual" as const)
+          : ("document" as const);
+      return {
+        id: row.id,
+        createdAt: row.created_at,
+        source,
+        projectId: row.project_id,
+        projectTitle: row.project_title,
+        threadId: row.thread_id,
+        threadTitle: row.thread_title,
+        reworded: row.reworded === 1,
+        counts: {
+          added,
+          revised,
+          conflicts: visible.filter((i) => i.corrections.length).length,
+          skipped: visible.filter((i) => i.action === "skipped").length,
+          deferred: row.deferred ?? 0,
+        },
+        notice: source === "conversation" && changed > 0 ? `知识库已更新 ${changed} 项` : null,
+        limits: limits
+          .filter((l) => l.update_id === row.id)
+          .map(({ path, reason, calls, processed, total }) => ({
+            path,
+            reason,
+            calls,
+            processed,
+            total,
+          })),
+        items: visible,
+      };
+    }),
     nextBefore: rows.length > limit ? page.at(-1)!.seq : null,
   } satisfies KnowledgeUpdates;
 }, Effect.mapError(failure));

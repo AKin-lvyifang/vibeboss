@@ -172,6 +172,7 @@ import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
 import * as KnowledgePoints from "./vibeboss/knowledge/ShortDocuments.ts";
+import * as KnowledgeConversations from "./vibeboss/knowledge/Conversations.ts";
 import * as KnowledgeHistory from "./vibeboss/knowledge/PointHistory.ts";
 import * as KnowledgeJournal from "./vibeboss/knowledge/GeneratedJournal.ts";
 import * as GeneratedKnowledgeIndex from "./vibeboss/knowledge/GeneratedIndex.ts";
@@ -4050,6 +4051,23 @@ const layerWsRpc = (
             withVibeBossServices(
               VibeBossKnowledge.saveConfig(input.config, input.paged).pipe(
                 Effect.tap(refreshKnowledgeFiles),
+              ),
+            ),
+          [WS_METHODS.vibebossKnowledgeGetOverview]: (input) =>
+            withVibeBossServices(KnowledgeConversations.getOverview(input)),
+          [WS_METHODS.vibebossKnowledgeOrganizeNow]: (input) =>
+            withVibeBossServices(
+              KnowledgeConversations.organizeNow(
+                input,
+                Option.isNone(vibeBossTextGeneration)
+                  ? null
+                  : memoryModelAsk({
+                      textGeneration: vibeBossTextGeneration.value,
+                      settings: serverSettings,
+                      providers: providerRegistry,
+                      cwd: config.stateDir,
+                      responseTimeout: VibeBossKnowledge.KNOWLEDGE_MODEL_TIMEOUT,
+                    }),
               ),
             ),
           [WS_METHODS.vibebossKnowledgeListUpdates]: (input) =>

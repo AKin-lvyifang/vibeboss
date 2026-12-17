@@ -1,0 +1,228 @@
+import type {
+  KnowledgeConversationInput,
+  KnowledgeOrganizeNowResult,
+  KnowledgeOverview,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { KNOWLEDGE_MODEL_TIMEOUT, readFolder } from "../Knowledge.ts";
+import { watchSelection, withSelectionLock } from "../KnowledgeSelection.ts";
+import * as Model from "./ConversationModel.ts";
+import type { Ask } from "./DocumentChunks.ts";
+import { parseGenerated, plainBody } from "./GeneratedFormat.ts";
+import { identifyLibrary } from "./GeneratedIndex.ts";
+import {
+  type ConversationRun,
+  exclusive,
+  failure,
+  invalid,
+  type Library,
+  publish,
+  resume,
+} from "./GeneratedJournal.ts";
+import { verifyDocument } from "./Inventory.ts";
+import { listUpdates } from "./PointHistory.ts";
+import { pending, type Seed, threadAccess } from "./Seeds.ts";
+import { plan } from "./ShortDocuments.ts";
+
+let running: string | null = null;
+const authorized = Effect.fn("KnowledgeConversation.authorized")(function* (
+  input: KnowledgeConversationInput,
+) {
+  if (input.threadId) return yield* threadAccess(input.threadId);
+  const folder = yield* readFolder();
+  return folder ? { library: yield* identifyLibrary(folder), categories: null } : null;
+});
+
+export const getOverview = Effect.fn("KnowledgeConversation.getOverview")(function* (
+  input: KnowledgeConversationInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const grant = yield* authorized(input);
+  if (!grant)
+    return {
+      enabled: false,
+      pendingCount: 0,
+      deferredCount: 0,
+      running: false,
+      lastUpdate: null,
+      totals: { points: 0, topics: 0, updates: 0 },
+    } satisfies KnowledgeOverview;
+  const { library: lib, categories } = grant;
+  const visible = categories
+    ? sql`substr(f.path,1,instr(f.path,'/')-1) IN ${sql.in(categories)}`
+    : sql`1`;
+  const seeds = yield* pending(lib, input.threadId);
+  const recent = yield* listUpdates({ ...input, limit: 1 });
+  const thread = input.threadId;
+  const [counts] = yield* sql<{ points: number; topics: number; updates: number }>`SELECT
+    (SELECT count(*) FROM vibeboss_kb_updates u LEFT JOIN vibeboss_kb_conversations c ON c.library=u.library AND c.update_id=u.id
+       WHERE u.library=${lib.key} AND u.status='committed' AND (${thread ?? null} IS NULL OR c.thread_id=${thread ?? null})) AS updates,
+    count(*) FILTER(WHERE kind='point') AS points,count(*) FILTER(WHERE kind='topic') AS topics
+    FROM vibeboss_kb_files f WHERE f.library=${lib.key} AND ${visible} AND (${thread ?? null} IS NULL OR EXISTS(
+      SELECT 1 FROM vibeboss_kb_conversations c JOIN vibeboss_kb_changes h ON c.library=h.library AND c.update_id=h.update_id
+       WHERE c.library=f.library AND c.thread_id=${thread ?? null} AND h.entry_id=f.entry_id AND h.after_digest=f.digest))`;
+  return {
+    enabled: true,
+    pendingCount: seeds.filter((s) => !s.deferred_at).length,
+    deferredCount: seeds.filter((s) => s.deferred_at).length,
+    running: running === lib.key,
+    lastUpdate: recent.updates[0] ?? null,
+    totals: counts!,
+  } satisfies KnowledgeOverview;
+}, Effect.mapError(failure));
+
+function batches(seeds: Seed[]) {
+  const groups = new Map<string, Seed[]>();
+  for (const seed of seeds) {
+    const row = groups.get(seed.thread_id) ?? [];
+    row.push(seed);
+    groups.set(seed.thread_id, row);
+  }
+  const batches: Seed[][] = [];
+  for (const rows of groups.values()) {
+    let batch: Seed[] = [];
+    let size = 0;
+    for (const seed of rows) {
+      const cost = seed.text.length + 64;
+      if (
+        batch.length &&
+        (size + cost > 8000 ||
+          JSON.stringify(seed.categories) !== JSON.stringify(batch[0]!.categories))
+      ) {
+        batches.push(batch);
+        batch = [];
+        size = 0;
+      }
+      batch.push(seed);
+      size += cost;
+    }
+    if (batch.length) batches.push(batch);
+  }
+  return batches.filter((batch) => batch.some((s) => !s.deferred_at));
+}
+
+const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function* (
+  lib: Library,
+  seeds: Seed[],
+  ask: Ask,
+  changed: ReadonlySet<string>,
+) {
+  const first = seeds[0]!;
+  const scope = { threadId: first.thread_id, projectId: first.project_id };
+  const allowed = Effect.gen(function* () {
+    if (changed.has(scope.threadId)) return false;
+    const current = yield* pending(lib, first.thread_id);
+    return (
+      !changed.has(scope.threadId) &&
+      seeds.every((s) =>
+        current.some((c) => c.seq === s.seq && s.categories.every((k) => c.categories.includes(k))),
+      )
+    );
+  });
+  if (!(yield* allowed)) return null;
+  const known = yield* Model.context(lib, seeds);
+  if (!(yield* allowed)) return null;
+  const result = yield* ask(Model.prompt(seeds, known)).pipe(
+    Effect.timeout(KNOWLEDGE_MODEL_TIMEOUT),
+  );
+  if (!(yield* allowed)) return null;
+  const parsed = Model.validate(result, seeds, known);
+  if (!parsed) return yield* invalid("整理结果无法对应原话，已保留原话。");
+  return yield* exclusive(
+    Effect.gen(function* () {
+      yield* resume(lib);
+      const changes = parsed.points.length ? yield* plan(lib, parsed.points) : [];
+      const corrections: Array<ConversationRun["corrections"][number]> = [];
+      for (const change of changes) {
+        const correction = parsed.conflicts.get(change.id);
+        if (!correction || change.skip || !change.after) continue;
+        const replacement = plainBody(parseGenerated(change.after)!.body);
+        for (const doc of correction.originals) {
+          const source = yield* verifyDocument(lib.root, doc.path);
+          if (source.status !== "found" || source.file.stamp !== doc.stamp)
+            return yield* invalid("原件已变更，已保留原话。");
+          corrections.push({
+            entryId: change.id,
+            path: doc.path,
+            revision: doc.revision,
+            original: doc.original,
+            replacement,
+            changedAt: correction.changedAt,
+          });
+        }
+      }
+      return yield* withSelectionLock(
+        Effect.gen(function* () {
+          if (!(yield* allowed)) return null;
+          return yield* publish(lib, changes, [], {
+            ...scope,
+            threadTitle: first.thread_title,
+            projectTitle: first.project_title,
+            reworded: parsed.reworded,
+            deferred: parsed.deferred,
+            completed: parsed.completed,
+            corrections,
+          });
+        }),
+      );
+    }),
+  );
+});
+
+export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(function* (
+  input: KnowledgeConversationInput,
+  ask: Ask | null,
+) {
+  const lib = (yield* authorized(input))?.library;
+  const updateIds: string[] = [];
+  let failedCount = 0;
+  const result = (
+    status: KnowledgeOrganizeNowResult["status"],
+    pendingCount = 0,
+  ): KnowledgeOrganizeNowResult => ({ status, updateIds, pendingCount, failedCount });
+  if (!lib) return result("disabled");
+  // No wait queue: a second click observes the existing run instead of resubmitting its input.
+  if (running)
+    return result(
+      "running",
+      (yield* pending(lib, input.threadId)).filter((s) => !s.deferred_at).length,
+    );
+  running = lib.key;
+  return yield* Effect.gen(function* () {
+    yield* exclusive(resume(lib));
+    const groups = batches(yield* pending(lib, input.threadId));
+    if (!groups.length) return result("empty");
+    if (!ask) return yield* invalid("未配置可用的整理模型，已保留原话。");
+    const interrupted = new Set<string>();
+    const changed = new Set<string>();
+    yield* watchSelection((test) =>
+      Effect.sync(() => {
+        for (const [first] of groups) {
+          if (first && test({ threadId: first.thread_id, projectId: first.project_id }))
+            changed.add(first.thread_id);
+        }
+      }),
+    );
+    for (const group of groups) {
+      const threadId = group[0]!.thread_id;
+      if (interrupted.has(threadId)) continue;
+      const attempt = yield* organizeBatch(lib, group, ask, changed).pipe(Effect.result);
+      if (attempt._tag === "Failure" || attempt.success === null) {
+        if (attempt._tag === "Failure") failedCount++;
+        interrupted.add(threadId);
+      } else updateIds.push(attempt.success);
+    }
+    const count = (yield* pending(lib, input.threadId)).filter((s) => !s.deferred_at).length;
+    if (!updateIds.length) return result(failedCount ? "failed" : "disabled", count);
+    return result(interrupted.size ? "partial" : "committed", count);
+  }).pipe(
+    Effect.scoped,
+    Effect.ensuring(
+      Effect.sync(() => {
+        running = null;
+      }),
+    ),
+  );
+}, Effect.mapError(failure));

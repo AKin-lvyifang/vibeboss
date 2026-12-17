@@ -56,6 +56,10 @@ const loadPoint = Effect.fn("KnowledgePoints.loadPoint")(function* (
   const cites = new Set<string>();
   const verified = new Set<string>();
   for (const source of parsed.header.sources) {
+    if (source.kind === "conversation") {
+      cites.add("对话 " + source.threadId + " · 消息 " + source.messageId);
+      continue;
+    }
     if (source.kind !== "document" || !allowed(source.path, categories)) continue;
     const key = source.path + "\0" + source.revision;
     if (!verified.has(key)) {

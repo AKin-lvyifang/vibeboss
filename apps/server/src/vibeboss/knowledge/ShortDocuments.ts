@@ -114,6 +114,18 @@ export const withPending = Effect.fn("KnowledgePoints.withPending")(function* (
 
 // Index both the current names and the last published names. Renaming a point in
 // another editor must not let an automatic update recreate it under its old name.
+type ConversationQuote = {
+  kind: "conversation";
+  threadId: string;
+  messageId: string;
+  quote: string;
+};
+export type ConversationPoint = Omit<Proposal, "sources"> & {
+  sources: [ConversationQuote, ...ConversationQuote[]];
+  target: { id: string; digest: string } | null;
+};
+type Candidate = Proposal | ConversationPoint;
+
 const matchFacts = Effect.fn("KnowledgePoints.matchFacts")(function* (lib: Library) {
   const sql = yield* SqlClient.SqlClient;
   const matches = new Map<string, Set<string>>();
@@ -151,19 +163,22 @@ const matchFacts = Effect.fn("KnowledgePoints.matchFacts")(function* (lib: Libra
   }
   return {
     remember,
-    find: (point: Proposal) =>
+    find: (point: Candidate) =>
       new Set(
         factKeys(point).flatMap((key) => [...(matches.get(point.category + "/" + key) ?? [])]),
       ),
   };
 });
 
-const plan = Effect.fn("KnowledgePoints.plan")(function* (lib: Library, points: Proposal[]) {
+export const plan = Effect.fn("KnowledgePoints.plan")(function* (
+  lib: Library,
+  points: Candidate[],
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* rebuild(lib.root);
   const facts = yield* matchFacts(lib);
   const staged = new Map<string, Change>();
-  const links = new Map<string, Proposal>();
+  const links = new Map<string, Candidate>();
   for (const point of points) {
     const [blocked] = yield* sql`SELECT 1 FROM vibeboss_kb_exclusions WHERE library=${lib.key}
       AND fact IN ${sql.in(factKeys(point))} AND quote_digest IN ${sql.in(point.sources.map((s) => quoteKey(s.quote)))} LIMIT 1`;
@@ -180,11 +195,17 @@ const plan = Effect.fn("KnowledgePoints.plan")(function* (lib: Library, points: 
     const file = current ? yield* inspect(lib, current.path) : null;
     const previous = prior?.after ?? file?.text ?? null;
     const parsed = previous ? parseGenerated(previous) : null;
-    const { category, body, sources, relations, ...fields } = point;
+    const { category, body, sources, relations, title, type, scope, aliases } = point;
+    const origin = sources[0];
+    const fields = { title, type, scope, aliases };
+    if ("target" in point && point.target && point.target.id !== id)
+      return yield* invalid("知识点对应关系已变化，请重新整理。");
     // A previous citation supports a fallback only for unchanged wording.
     const earlier =
       parsed && plainBody(parsed.body) === body.trim()
-        ? parsed.header.sources.filter((s) => s.kind !== "document" || s.path !== sources[0].path)
+        ? parsed.header.sources.filter(
+            (s) => origin.kind !== "document" || s.kind !== "document" || s.path !== origin.path,
+          )
         : [];
     const next = renderGenerated(
       {
@@ -204,6 +225,7 @@ const plan = Effect.fn("KnowledgePoints.plan")(function* (lib: Library, points: 
     const item = { id: next.id, path, before: prior ? prior.before : previous, after: next.text };
     if (
       ids.size > 1 ||
+      ("target" in point && id && (!point.target || point.target.digest !== current?.digest)) ||
       (id &&
         !prior &&
         (!current ||
@@ -218,10 +240,19 @@ const plan = Effect.fn("KnowledgePoints.plan")(function* (lib: Library, points: 
     }
     if (
       parsed &&
+      origin.kind === "document" &&
+      parsed.header.sources.some((s) => s.kind === "conversation") &&
+      plainBody(parsed.body) !== plainBody(body)
+    ) {
+      staged.set(next.id, { ...item, skip: "原件与对话中的口径不一致，已保留对话口径。" });
+      continue;
+    }
+    if (
+      parsed &&
       !prior &&
+      origin.kind === "document" &&
       parsed.header.sources.some(
-        (s) =>
-          s.kind === "document" && s.path === sources[0].path && s.revision === sources[0].revision,
+        (s) => s.kind === "document" && s.path === origin.path && s.revision === origin.revision,
       )
     )
       continue;

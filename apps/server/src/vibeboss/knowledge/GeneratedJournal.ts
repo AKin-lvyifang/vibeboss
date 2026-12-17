@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- globally unique durable batch identifiers.
 import * as NodeCrypto from "node:crypto";
-import { VibeBossError } from "@t3tools/contracts";
+import { type KnowledgeCorrection, VibeBossError } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,6 +24,16 @@ export type Change = {
   manual?: boolean;
   undoOf?: string;
   skip?: string;
+};
+export type ConversationRun = {
+  threadId: string;
+  threadTitle: string;
+  reworded: boolean;
+  projectId: string | null;
+  projectTitle: string | null;
+  completed: readonly number[];
+  deferred: readonly number[];
+  corrections: readonly (KnowledgeCorrection & { entryId: string })[];
 };
 export type Progress = {
   path: string;
@@ -236,6 +246,7 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
   lib: Library,
   items: readonly Change[],
   sources: readonly Progress[] = [],
+  conversation?: ConversationRun,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const key = lib.key;
@@ -256,6 +267,21 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
         yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${key} AND entry_id=${item.id}`;
         yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${key} AND entry_id=${item.id}`;
         yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${key} AND entry_id=${item.id}`;
+      }
+      if (conversation) {
+        const { threadId, threadTitle, projectId, projectTitle, completed, deferred, corrections } =
+          conversation;
+        yield* sql`INSERT INTO vibeboss_kb_conversations(library,update_id,thread_id,thread_title,project_id,project_title,deferred,reworded)
+          VALUES(${key},${update},${threadId},${threadTitle},${projectId},${projectTitle},${deferred.length},${conversation.reworded ? 1 : 0})`;
+        for (const c of corrections)
+          yield* sql`INSERT INTO vibeboss_kb_corrections(library,update_id,entry_id,path,revision,original,replacement,changed_at)
+            VALUES(${key},${update},${c.entryId},${c.path},${c.revision},${c.original},${c.replacement},${c.changedAt})`;
+        // The journal now owns the replay. Never reprompt on a partially applied batch.
+        if (completed.length)
+          yield* sql`DELETE FROM vibeboss_kb_seeds WHERE library=${key} AND thread_id=${threadId} AND seq IN ${sql.in(completed)}`;
+        if (deferred.length)
+          yield* sql`UPDATE vibeboss_kb_seeds SET deferred_at=coalesce(deferred_at,${now})
+            WHERE library=${key} AND thread_id=${threadId} AND seq IN ${sql.in(deferred)}`;
       }
       for (const source of sources) {
         if (source.limit) {

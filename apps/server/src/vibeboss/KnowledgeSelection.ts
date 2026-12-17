@@ -26,6 +26,7 @@ import { addedLibraries, cloudNote, pluginInstructions } from "./KnowledgeCloud.
 import { DEFAULT_CATEGORIES, GENERATED_DIR, INDEX_FILE } from "./KnowledgeNaming.ts";
 
 const serialize = Semaphore.makeUnsafe(1).withPermits(1);
+export const withSelectionLock = serialize;
 const OFF: VibeBossKnowledgeSelection = { enabled: false, categories: null };
 
 const Store = Schema.Struct({
@@ -103,7 +104,7 @@ const categoryCache = new WeakMap<
   }
 >();
 
-const listCategories = Effect.fn("VibeBossKnowledgeSelection.listCategories")(function* (
+export const listCategories = Effect.fn("VibeBossKnowledgeSelection.listCategories")(function* (
   folder: string,
 ) {
   const fs = yield* FileSystem.FileSystem;

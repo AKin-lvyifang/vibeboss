@@ -204,6 +204,29 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("adds conversation history to a 162 database without losing document checkpoints", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`DROP TABLE vibeboss_kb_corrections`;
+        yield* sql`DROP TABLE vibeboss_kb_conversations`;
+        yield* sql`DROP TABLE vibeboss_kb_seeds`;
+        yield* sql`INSERT INTO vibeboss_kb_chunks(library,path,revision,ordinal,first_char,last_char,attempts,reply)
+          VALUES ('old','chapters.md','a',0,0,12000,1,'saved')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT reply FROM vibeboss_kb_chunks`).toEqual([{ reply: "saved" }]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("can restart an upgraded database without any migration writes", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;
