@@ -4,6 +4,9 @@
 import type { VibeBossKnowledgeDoc, VibeBossKnowledgeDocType } from "@t3tools/contracts";
 
 export const INDEX_FILE = "索引.md";
+export const GENERATED_DIR = "生成文档";
+export const inGeneratedDirectory = (relative: string) =>
+  relative.split(/[\\/]/).slice(0, -1).includes(GENERATED_DIR);
 export const DEFAULT_CATEGORIES: ReadonlyArray<string> = ["业务知识", "个人知识", "项目资料"];
 // Without a line saying what each category holds, the same file lands in a different one each run.
 const CATEGORY_SCOPE: Record<string, string> = {
@@ -164,13 +167,20 @@ export function parseOrganizeAnswer(
     if (input === undefined) continue;
     const topic = sanitizeSegment(field(entry, "topic"), 24);
     const category = field(entry, "category").trim();
-    if (topic === "" || !categories.includes(category)) continue;
+    const group = sanitizeSegment(field(entry, "group"), 16);
+    if (
+      topic === "" ||
+      !categories.includes(category) ||
+      category === GENERATED_DIR ||
+      group === GENERATED_DIR
+    )
+      continue;
     const date = field(entry, "date").trim();
     byFile.delete(input.file);
     plans.push({
       file: input.file,
       category,
-      group: sanitizeSegment(field(entry, "group"), 16),
+      group,
       topic,
       version: sanitizeSegment(field(entry, "version"), 16),
       date: DATE.test(date) ? date : input.modifiedDate,

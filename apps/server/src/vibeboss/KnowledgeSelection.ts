@@ -23,7 +23,7 @@ import * as ServerConfig from "../config.ts";
 import { readFolder } from "./Knowledge.ts";
 import { directoryStamp } from "./knowledge/Inventory.ts";
 import { addedLibraries, cloudNote, pluginInstructions } from "./KnowledgeCloud.ts";
-import { DEFAULT_CATEGORIES, INDEX_FILE } from "./KnowledgeNaming.ts";
+import { DEFAULT_CATEGORIES, GENERATED_DIR, INDEX_FILE } from "./KnowledgeNaming.ts";
 
 const serialize = Semaphore.makeUnsafe(1).withPermits(1);
 const OFF: VibeBossKnowledgeSelection = { enabled: false, categories: null };
@@ -115,7 +115,10 @@ const listCategories = Effect.fn("VibeBossKnowledgeSelection.listCategories")(fu
   const entries = yield* fs.readDirectoryEntries(folder).pipe(Effect.option);
   if (Option.isNone(entries)) return DEFAULT_CATEGORIES;
   const folders = entries.value
-    .filter((entry) => entry.type === "Directory" && !entry.name.startsWith("."))
+    .filter(
+      (entry) =>
+        entry.type === "Directory" && entry.name !== GENERATED_DIR && !entry.name.startsWith("."),
+    )
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right));
   const categories = [...new Set([...DEFAULT_CATEGORIES, ...folders])];

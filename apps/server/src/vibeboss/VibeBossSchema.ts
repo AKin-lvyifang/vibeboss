@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as KnowledgeFiles160 from "./knowledge/160_KnowledgeFiles.ts";
+
 // VibeBoss tables live outside the shared migration ids so upstream migrations never collide.
 // 0.1.40 recorded them as migrations 126/127; releasing those ids lets upstream's run.
 const RELEASED_MIGRATIONS = [
@@ -32,6 +34,7 @@ export const releaseVibeBossMigrationIds = Effect.fn("VibeBossSchema.releaseMigr
 
 export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(function* () {
   const sql = yield* SqlClient.SqlClient;
+  if (yield* KnowledgeFiles160.pending) return true;
   const [schema] = yield* sql<{
     readonly tableCount: number;
     readonly hasDeliveryId: number;
@@ -60,6 +63,7 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      yield* KnowledgeFiles160.ensure;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_proposals (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, body TEXT NOT NULL, pending INTEGER NOT NULL, revision INTEGER NOT NULL)`;
       yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_memory_proposals_thread ON vibeboss_memory_proposals(thread_id,pending)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_actions (id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL, body TEXT NOT NULL, done INTEGER NOT NULL)`;

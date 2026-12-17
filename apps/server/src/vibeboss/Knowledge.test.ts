@@ -25,6 +25,13 @@ const inputs = [
   { file: "Q4汇报 早会.pptx", modifiedDate: "2026-11-25", excerpt: "" },
 ];
 
+it("rejects organizer destinations in the reserved generated directory", () => {
+  const reply = JSON.stringify([
+    { file: inputs[0]!.file, topic: "汇报", category: "业务知识", group: " 生成文档 " },
+  ]);
+  assert.deepStrictEqual(parseOrganizeAnswer(reply, inputs, DEFAULT_CATEGORIES), []);
+});
+
 it("names a file topic-version-date and drops an empty version", () => {
   assert.strictEqual(
     organizedName({ topic: "产品季度汇报", version: "早会版", date: "2026-11-25" }, "pptx"),

@@ -35,6 +35,7 @@ import {
   EXCERPT_CHARS,
   extensionOf,
   INDEX_FILE,
+  inGeneratedDirectory,
   type OrganizeInput,
   organizedPath,
   organizePrompt,
@@ -617,6 +618,7 @@ export const undo = Effect.fn("VibeBossKnowledge.undo")(function* (logId: string
   const held = new Set(before.store.held);
   const restoredMoves: Array<{ from: string; to: string }> = [];
   for (const move of entry.moves.toReversed()) {
+    if (inGeneratedDirectory(move.from) || inGeneratedDirectory(move.to)) continue;
     const record = docs[move.to];
     if (record === undefined) continue;
     const taken = yield* fs.exists(absolute(move.from)).pipe(Effect.orElseSucceed(() => true));

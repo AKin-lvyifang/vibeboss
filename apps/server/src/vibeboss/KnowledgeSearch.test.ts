@@ -209,3 +209,52 @@ it.live("upgrades metadata-only PDFs, cites the physical page and drops replaced
     assert.include((yield* readDocument(file, null).pipe(run, Effect.flip)).message, "文字");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "keeps generated points and topics out of the original inventory, naming, sync and direct reads",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-generated-" });
+      const folder = path.join(stateDir, "kb");
+      const run = Effect.provideService(ServerConfig.ServerConfig, {
+        stateDir,
+      } as ServerConfig.ServerConfig["Service"]);
+      yield* run(Knowledge.saveConfig({ version: 1, folder }));
+      const original = "业务知识/生成文档说明.md";
+      const generated = ["业务知识/生成文档/知识点/规则.md", "业务知识/生成文档/主题/口径.md"];
+      for (const file of [original, ...generated]) {
+        const absolute = path.join(folder, file);
+        yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
+        yield* fs.writeFileString(absolute, file === original ? "existing" : "privategenerated");
+      }
+      const seen: string[] = [];
+      const result = yield* run(
+        Knowledge.organize(
+          false,
+          () => Effect.succeed("[]"),
+          (file) =>
+            Effect.sync(() => {
+              seen.push(file);
+              return "";
+            }),
+        ),
+      );
+      assert.deepStrictEqual(seen, [path.join(folder, original)]);
+      assert.deepStrictEqual(
+        result.state.docs.map((doc) => doc.path),
+        [original],
+      );
+      assert.deepStrictEqual(
+        (yield* run(searchPassages("privategenerated", 10, null))).results,
+        [],
+      );
+      for (const file of generated) {
+        yield* run(readDocument(file, null)).pipe(Effect.flip);
+        yield* run(searchPassages("privategenerated", 3, null, file)).pipe(Effect.flip);
+        assert.strictEqual(yield* fs.readFileString(path.join(folder, file)), "privategenerated");
+      }
+      assert.notInclude(yield* fs.readFileString(path.join(folder, "索引.md")), "生成文档/");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

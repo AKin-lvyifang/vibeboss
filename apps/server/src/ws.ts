@@ -141,6 +141,7 @@ import {
   ThreadId,
   type ProjectId,
   VibeBossError,
+  type VibeBossKnowledgeState,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
   WS_METHODS,
@@ -170,6 +171,7 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
+import * as GeneratedKnowledgeIndex from "./vibeboss/knowledge/GeneratedIndex.ts";
 import * as VibeBossKnowledge from "./vibeboss/Knowledge.ts";
 import * as VibeBossKnowledgeCloud from "./vibeboss/KnowledgeCloud.ts";
 import * as VibeBossKnowledgeSearch from "./vibeboss/KnowledgeSearch.ts";
@@ -3684,6 +3686,16 @@ const layerWsRpc = (
             Effect.provideService(FileSystem.FileSystem, vibeBossFileSystem),
             Effect.provideService(Path.Path, vibeBossPath),
           );
+        // A refresh or folder switch also picks up changes made in other Markdown editors.
+        const refreshKnowledgeFiles = (state: VibeBossKnowledgeState) =>
+          state.config.folder === null || state.scanStatus !== "complete"
+            ? Effect.void
+            : GeneratedKnowledgeIndex.rebuild(state.config.folder).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.catch((cause) =>
+                  Effect.logWarning("Knowledge file index refresh failed", cause),
+                ),
+              );
         // VibeBoss: project memory lives in the project folder itself, not in a worktree.
         const memoryRoot = (projectId: ProjectId) =>
           projectService.getById(projectId).pipe(
@@ -4019,11 +4031,19 @@ const layerWsRpc = (
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,
           [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
-            withVibeBossServices(VibeBossKnowledge.getState(input.paged, input.fresh)),
+            withVibeBossServices(
+              VibeBossKnowledge.getState(input.paged, input.fresh).pipe(
+                Effect.tap((state) => (input.fresh ? refreshKnowledgeFiles(state) : Effect.void)),
+              ),
+            ),
           [WS_METHODS.vibebossKnowledgeListDocuments]: (input) =>
             withVibeBossServices(VibeBossKnowledge.listDocuments(input)),
           [WS_METHODS.vibebossKnowledgeSaveConfig]: (input) =>
-            withVibeBossServices(VibeBossKnowledge.saveConfig(input.config, input.paged)),
+            withVibeBossServices(
+              VibeBossKnowledge.saveConfig(input.config, input.paged).pipe(
+                Effect.tap(refreshKnowledgeFiles),
+              ),
+            ),
           [WS_METHODS.vibebossKnowledgeUndo]: (input) =>
             withVibeBossServices(VibeBossKnowledge.undo(input.logId, input.paged)),
           [WS_METHODS.vibebossKnowledgeGetSelection]: (input) =>

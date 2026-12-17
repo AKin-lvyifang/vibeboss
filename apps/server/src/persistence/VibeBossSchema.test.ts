@@ -136,6 +136,26 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("repairs knowledge index tables independently of the upstream migration ledger", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES ('library','one','now','pending')`;
+        yield* sql`DROP TABLE vibeboss_kb_aliases`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT id FROM vibeboss_kb_updates`).toEqual([{ id: "one" }]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("can restart an upgraded database without any migration writes", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;
