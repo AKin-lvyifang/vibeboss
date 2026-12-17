@@ -34,23 +34,16 @@ export class CandidateUnavailable {
   }
 }
 
-// Cloudflare's api-refusals.ts treats unnumbered error entries on a 403 as refusals.
-const authCodes = new Set([10000, 9109, 7403, 10002]);
-function authenticationFailed(status: number, body: ErrorBody | null) {
-  if (authCodes.has(Number(body?.code))) return true;
+const authCodes = new Set(["10000", "9109", "7403", "10002"]);
+function isAuthCode(code: unknown) {
   return (
-    Array.isArray(body?.errors) &&
-    body.errors.some((error) => {
-      const code = Number(error?.code);
-      return authCodes.has(code) || (status === 403 && !Number.isFinite(code));
-    })
+    (typeof code === "number" || typeof code === "string") && authCodes.has(String(code).trim())
   );
 }
 
 export function cloudflare(env: Settings, owner: string) {
   const tunnels = "/accounts/" + env.ACCOUNT + "/cfd_tunnel";
   const records = "/zones/" + env.ZONE + "/dns_records";
-  let consecutiveForbidden = 0;
   async function call<T>(
     method: string,
     path: string,
@@ -66,7 +59,6 @@ export function cloudflare(env: Settings, owner: string) {
     if (!locked.meta.changes) throw new Failure(409, "busy", 2);
     const signal = AbortSignal.timeout(8000);
     const failed = (cause: unknown): never => {
-      consecutiveForbidden = 0;
       if (
         mode === "candidate" &&
         (signal.aborted || (cause instanceof Error && cause.name === "TimeoutError"))
@@ -86,7 +78,6 @@ export function cloudflare(env: Settings, owner: string) {
       signal,
     }).catch(failed);
     const { status } = response;
-    consecutiveForbidden = mode === "candidate" && status === 403 ? consecutiveForbidden + 1 : 0;
     const page = response.ok ? ((await response.json().catch(failed)) as Page<T>) : null;
     if (page?.success) return page;
 
@@ -99,15 +90,20 @@ export function cloudflare(env: Settings, owner: string) {
           ? Math.ceil(Date.parse(raw) / 1000) - time
           : 5,
     );
+    // The account capacity check precedes the scan. Only explicit auth codes promote a candidate 403.
+    const candidateForbidden = mode === "candidate" && status === 403;
     if (
       status === 401 ||
       status === 429 ||
-      response.headers.has("www-authenticate") ||
-      consecutiveForbidden >= 3
+      (!candidateForbidden && response.headers.has("www-authenticate"))
     )
       throw new Failure(503, "upstream-unavailable", retry);
     const bodyError = page ?? ((await response.json().catch(() => null)) as ErrorBody | null);
-    if (authenticationFailed(status, bodyError))
+    if (
+      isAuthCode(bodyError?.code) ||
+      (Array.isArray(bodyError?.errors) &&
+        bodyError.errors.some((error) => isAuthCode(error?.code)))
+    )
       throw new Failure(503, "upstream-unavailable", retry);
     if (status === 404 && mode === "optional") return { success: true, result: null as T };
     if (mode === "candidate" && [403, 404, 408, 503, 504].includes(status))
