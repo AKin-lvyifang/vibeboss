@@ -94,6 +94,12 @@ export function provider() {
           records.set("outside", { name, type: "A", id: "outside", content: "192.0.2.1" });
         }
         const page = [...store.values()].filter((x) => !name || x.name === name);
+        if (!dns && url.searchParams.has("page")) {
+          for (let i = 0; i < (state.otherTunnels ?? 0); i++)
+            page.push({ name: "external-" + i, id: "external-" + i });
+          const start = (Number(url.searchParams.get("page")) - 1) * 1000;
+          return ok(page.slice(start, start + 1000), page.length);
+        }
         return ok(page, page.length + (dns ? (state.otherDns ?? 0) : (state.otherTunnels ?? 0)));
       }
       if (method !== "GET") writes.push([method, kind, op].filter(Boolean).join(" "));

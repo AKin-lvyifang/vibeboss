@@ -117,7 +117,8 @@ const make = Effect.gen(function* () {
     );
   });
   const run = Effect.fnUntraced(
-    function* (config: SavedTunnel, managed = false) {
+    function* (config: SavedTunnel, checkLease?: Effect.Effect<void>) {
+      const managed = checkLease !== undefined;
       if (!(yield* encryptionAvailable)) {
         return yield* set("storage-error");
       }
@@ -142,6 +143,7 @@ const make = Effect.gen(function* () {
       const running = yield* SubscriptionRef.make(false);
       const runtime = yield* CloudflaredRuntime.make({
         beforeSpawn: admission(null),
+        requestRecovery: () => checkLease ?? Effect.void,
         onProcessChange: (active) =>
           active
             ? SubscriptionRef.set(running, true)
@@ -185,6 +187,7 @@ const make = Effect.gen(function* () {
                 yield* set("process-error");
                 return true;
               }
+              if (admitted || info?.readyConnections === 0) yield* checkLease;
               admitted = false;
               yield* set("starting");
               yield* Effect.sleep("2 seconds");
@@ -203,6 +206,7 @@ const make = Effect.gen(function* () {
           );
           yield* set(result);
           if (result === "wrong-server") return true;
+          if (managed && result === "offline") yield* checkLease;
           yield* Effect.sleep(result === "online" ? "30 seconds" : "5 seconds");
         }
       });

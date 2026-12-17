@@ -33,7 +33,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   set: (phase: Phase) => Effect.Effect<void>;
   run: (
     config: { localUrl: string; domain: string; encryptedToken: string; enabled: boolean },
-    managed: boolean,
+    checkLease: Effect.Effect<void>,
   ) => Effect.Effect<void>;
 }) {
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
@@ -152,8 +152,14 @@ export const makeLease = Effect.fnUntraced(function* (options: {
             encryptedDomain: encrypted,
             encryptedToken,
           });
+          // Connector retries can report the same outage many times. Only a stale lease
+          // response may restart the connector with a new assignment.
+          const checkLease = yield* Effect.cachedWithTTL(
+            Queue.offer(resumes, undefined).pipe(Effect.asVoid),
+            "1 minute",
+          );
           const exit = yield* Effect.raceFirst(
-            options.run({ localUrl: local, domain, encryptedToken, enabled: true }, true),
+            options.run({ localUrl: local, domain, encryptedToken, enabled: true }, checkLease),
             renew,
           );
           if (exit !== "recover") return;

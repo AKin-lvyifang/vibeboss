@@ -600,3 +600,78 @@ run(
     NodeAssert.ok(api.tunnels.has(recent.id) && !api.tunnels.has(oldest.id));
   },
 );
+
+for (const change of [
+  "shrinks",
+  "duplicate id",
+  "duplicate name",
+  "empty last",
+  "short last",
+  "recovers",
+]) {
+  run("inconsistent inventory: " + change, async ({ call, register, send, db, api }) => {
+    const b = await register(),
+      c = await register();
+    await call("claim");
+    await send(b.request(request("claim", 0, 4773)));
+    await db.prepare("UPDATE allocations SET renewed=0").run();
+    const [recent, oldest] = api.tunnels.values();
+    Object.assign(recent, {
+      status: "down",
+      connections: [],
+      conns_inactive_at: "2022-01-01T00:00:00Z",
+    });
+    Object.assign(oldest, {
+      status: "down",
+      connections: [],
+      conns_inactive_at: "2020-01-01T00:00:00Z",
+    });
+    const external = { name: "external", id: "external" };
+    api.otherDns = 178;
+    const base = api.handle;
+    const pages = [];
+    api.handle = async (req) => {
+      const page = Number(new URL(req.url).searchParams.get("page"));
+      if (!page) return base(req);
+      pages.push(page);
+      const stable = change === "recovers" && pages.length > 2;
+      const total = stable
+        ? 2
+        : change === "short last"
+          ? 4
+          : page === 2 && change === "shrinks"
+            ? 2
+            : 3;
+      const result = stable
+        ? [recent, oldest]
+        : page === 1
+          ? [external, recent]
+          : change === "duplicate id"
+            ? [{ ...recent, name: "another" }]
+            : change === "duplicate name"
+              ? [{ ...recent, id: "another" }]
+              : change === "short last"
+                ? [oldest]
+                : [];
+      return Response.json({
+        success: true,
+        result,
+        result_info: { page, per_page: 2, total_count: total, total_pages: Math.ceil(total / 2) },
+      });
+    };
+    const writes = api.writes.length;
+    const newcomer = await send(c.request(request("claim", 0, 5773)));
+    if (change === "recovers") {
+      NodeAssert.equal(newcomer.status, "ready");
+      NodeAssert.deepEqual(pages, [1, 2, 1]);
+      NodeAssert.ok(!api.tunnels.has(oldest.id));
+    } else {
+      NodeAssert.equal(newcomer.status, "full");
+      NodeAssert.deepEqual(pages, [1, 2, 1, 2]);
+      NodeAssert.equal(api.writes.length, writes);
+      NodeAssert.equal(api.tunnels.size, 2);
+      NodeAssert.ok(api.tunnels.has(oldest.id));
+    }
+    NodeAssert.ok(api.tunnels.has(recent.id));
+  });
+}
