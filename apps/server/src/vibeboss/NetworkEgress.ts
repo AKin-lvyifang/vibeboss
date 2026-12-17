@@ -66,8 +66,10 @@ function systemProxy(env: NodeJS.ProcessEnv, scheme: "http" | "https") {
       .find(Boolean) ?? null
   );
 }
-function localEchoProxy(proxy: string, readSystem: () => Promise<string>) {
+function localEchoProxy(proxy: string, readSystem: () => Promise<string>, systemPac: boolean) {
   return async (target: string) => {
+    // Only macOS can point the local proxy at a system PAC; elsewhere it carries every request.
+    if (!systemPac) return proxy;
     try {
       const pac = parseScutilPac(await readSystem());
       if (!pac.url) return pac.confirmedDisabled ? proxy : undefined;
@@ -84,6 +86,7 @@ export async function selectEgress(
   env: NodeJS.ProcessEnv,
   readSystem: () => Promise<string>,
   readPac = readSystemPac,
+  systemPac = true,
 ) {
   const mode = settings.networkEgressMode;
   let source: EgressRoute["source"] = "direct";
@@ -128,7 +131,7 @@ export async function selectEgress(
     https,
     pac,
     ...(https && isLoopbackProxy(new URL(https).hostname)
-      ? { readAntigravityEchoProxy: localEchoProxy(https, readSystem) }
+      ? { readAntigravityEchoProxy: localEchoProxy(https, readSystem, systemPac) }
       : {}),
   };
 }
@@ -238,7 +241,13 @@ export const start = Effect.fn("VibeBossNetworkEgress.start")(function* () {
         if (previousSettings === settingsKey && !refresh && !currentEgress()?.error) return;
         const version = yield* random.uuidV4();
         const build = async () => {
-          const selected = await selectEgress(settings, startupProxyEnv, readSystem);
+          const selected = await selectEgress(
+            settings,
+            startupProxyEnv,
+            readSystem,
+            readSystemPac,
+            platform === "darwin",
+          );
           const nextKey = JSON.stringify(selected);
           if (key === nextKey) return;
           return { nextKey, ...(await prepareRoute(selected, key === undefined ? "" : version)) };

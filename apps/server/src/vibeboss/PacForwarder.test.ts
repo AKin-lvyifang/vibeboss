@@ -91,6 +91,16 @@ describe("system egress selection", () => {
     );
     expect(remote.readAntigravityEchoProxy).toBeUndefined();
     expect(readSystem).not.toHaveBeenCalled();
+    const windows = await selectEgress(
+      { networkEgressMode: "proxy", networkEgressProxyUrl: "http://127.0.0.1:7897" },
+      {},
+      readSystem,
+      unreachable,
+      false,
+    );
+    await expect(
+      windows.readAntigravityEchoProxy?.("https://cloudcode-pa.googleapis.com"),
+    ).resolves.toBe("http://127.0.0.1:7897");
   });
 
   it.effect(
