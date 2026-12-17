@@ -518,6 +518,16 @@ it("separates the frozen baseline from production, and reports dilution and sign
     retrospective: { wrongShare: "1/3", delta: { wrong: 0, selected: 1 } },
     manualGroup: { wrongShare: "1/4", delta: { wrong: 0, selected: 1 } },
   });
+  rows[2] = pair("V4", 0, 0);
+  rows[1] = pair("V0+", 0.7, 0.1);
+  expect(gradeAcceptance(fixture).comparisons.union?.recall).toBe("1/1");
+  rows[1] = pair("V0+", 0.699999, 0.1);
+  expect(gradeAcceptance(fixture).comparisons.union?.recall).toBe("0/1");
+  for (const invalid of [null, "0.5", NaN, Infinity, -0.01, 1.01]) {
+    const row = rows[1]!.observations[1]!;
+    row.scores = { ...row.scores, "entry:must": invalid as number };
+    expect(() => gradeAcceptance(fixture)).toThrow("Invalid question score");
+  }
   rows[1]!.observations[1]!.scores = null;
   expect(() => gradeAcceptance(fixture)).toThrow("forward and reverse");
 });

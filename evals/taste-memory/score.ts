@@ -90,6 +90,10 @@ type Signal = "designMember" | "demoOpenSelf";
 type Scores = NonNullable<Observation["scores"]>;
 
 export function meanScores(observations: Observation[]): Scores {
+  // Validate both orders before coercion or averaging can hide a corrupt score.
+  for (const { scores } of observations)
+    if (scores && Object.values(scores).some((v) => !Number.isFinite(v) || v < 0 || v > 1))
+      throw Error("Invalid question score. Expected a number between 0 and 1.");
   const first = observations[0]?.scores;
   if (!first) return {};
   if (observations.length === 1) return first;
@@ -103,6 +107,10 @@ export function meanScores(observations: Observation[]): Scores {
   return means;
 }
 
+// The decimal mean of 0.7 and 0.1 lands one floating-point step below 0.4.
+const meets = (value: number, threshold: number) =>
+  value >= threshold || threshold - value <= Number.EPSILON * threshold;
+
 export function passingItems(
   entries: Pick<TasteEntry, "id" | "scene">[],
   scores: Scores,
@@ -112,14 +120,14 @@ export function passingItems(
   return entries
     .filter(
       (e) =>
-        (scores["entry:" + e.id] ?? 0) >= item &&
-        (scene === undefined || (scores["scene:" + e.scene] ?? 0) >= scene),
+        meets(scores["entry:" + e.id] ?? 0, item) &&
+        (scene === undefined || meets(scores["scene:" + e.scene] ?? 0, scene)),
     )
     .map((e) => e.id);
 }
 
 export function designSignal(flags: Signals | undefined, ui: number): Signal | null {
-  if (!flags || ui < 0.9) return null;
+  if (!flags || !meets(ui, 0.9)) return null;
   return flags.designMember ? "designMember" : flags.demoOpenSelf ? "demoOpenSelf" : null;
 }
 
@@ -240,7 +248,7 @@ export function evaluate(
       if (arm !== "V4" && scores.length) {
         sceneResponse = true;
         for (const scene of scenes)
-          if (scores.some((row) => (row["scene:" + scene] ?? 0) >= cut.scene))
+          if (scores.some((row) => meets(row["scene:" + scene] ?? 0, cut.scene)))
             predictions.add(scene);
       }
       for (const id of modelPicks(data, t, arm, scores, cut, union)) model.add(id);
