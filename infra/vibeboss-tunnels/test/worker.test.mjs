@@ -1084,9 +1084,18 @@ function detailId(req) {
     : undefined;
 }
 
-for (const status of [429, 401, 403, 500]) {
+for (const [status, code] of [
+  [429],
+  [401],
+  [403],
+  [500],
+  [403, 10000],
+  [403, "9109"],
+  [403, 7403],
+  [400, 10002],
+]) {
   run(
-    `global failure ${status} stops the scan even after a reclaimable tunnel was found`,
+    `global failure ${status}${code ? "/" + code : ""} stops the scan even after a reclaimable tunnel was found`,
     async ({ db, api, call }) => {
       const down = await seedMachines(db, api, 3);
       api.otherTunnels = 997;
@@ -1100,9 +1109,10 @@ for (const status of [429, 401, 403, 500]) {
         const id = detailId(req);
         if (id) checked.push(id);
         if (id === "2") {
-          const body =
-            status === 403
-              ? JSON.stringify({ errors: [{ message: "Unable to authenticate request" }] })
+          const body = code
+            ? JSON.stringify({ errors: [{ code: 5403 }, { code }] })
+            : status === 403
+              ? JSON.stringify({ errors: [{ message: "拒绝请求" }] })
               : null;
           return new Response(body, { status, headers: { "retry-after": "77" } });
         }
@@ -1176,9 +1186,10 @@ run(
       };
       const label = `trial ${trial}, eligible ${target}, ${faults.size} faults`;
       let opened = false;
-      for (let attempt = 0; attempt < Math.ceil(count / 10); attempt++) {
+      let fullScans = 0;
+      for (let attempt = 0; attempt < count; attempt++) {
         checked.length = 0;
-        const { status } = await call("claim");
+        const { status, retry } = await call("claim");
         NodeAssert.ok(new Set(checked).size <= 10 && checked.length <= 11, label);
         for (const id of protectedIds) {
           const saved = api.tunnels.get(id);
@@ -1190,13 +1201,96 @@ run(
           opened = true;
           break;
         }
+        NodeAssert.equal(api.writes.length, 0, label);
+        if (status === "upstream-unavailable") {
+          NodeAssert.deepEqual(
+            checked.slice(-3).map((id) => faults.get(id)),
+            [403, 403, 403],
+            label,
+          );
+          NodeAssert.equal((await call("claim")).status, "busy", label);
+          await db.prepare("UPDATE gate SET resume=resume-?").bind(Number(retry)).run();
+          continue;
+        }
         NodeAssert.equal(status, "full", label);
         NodeAssert.equal(checked.length, 10, label);
-        NodeAssert.equal(api.writes.length, 0, label);
+        fullScans++;
+        NodeAssert.ok(fullScans < Math.ceil(count / 10), label);
         // Even if every failed lookup is eligible for retry, unchecked machines must get a turn.
         await db.prepare("UPDATE allocations SET inspect_after=max(0,inspect_after-7201)").run();
       }
       NodeAssert.ok(opened, label);
     }
+  },
+);
+
+run(
+  "the third consecutive 403 stops the scan and enforces the provider wait",
+  async ({ db, api, call }) => {
+    const down = await seedMachines(db, api, 8);
+    api.otherTunnels = 992;
+    down(1, 96);
+    const base = api.handle;
+    const reads = [];
+    let calls = 0;
+    api.handle = async (req) => {
+      calls++;
+      const id = detailId(req);
+      if (id) reads.push(id);
+      if (id === "2" || id === "3")
+        return Response.json(
+          { errors: [{ code: 5403, message: "Authentication error" }] },
+          { status: 403 },
+        );
+      if (id === "5" || id === "6" || id === "7")
+        return new Response(null, { status: 403, headers: { "retry-after": "900" } });
+      return base(req);
+    };
+    const first = await call("claim");
+    NodeAssert.deepEqual(reads, ["1", "2", "3", "4", "5", "6", "7"]);
+    NodeAssert.equal(first.status, "upstream-unavailable");
+    NodeAssert.equal(first.retry, "900");
+    const before = calls;
+    NodeAssert.equal((await call("claim")).status, "busy");
+    NodeAssert.equal(calls, before);
+    NodeAssert.equal(api.writes.length, 0);
+    NodeAssert.ok(api.tunnels.has("1"));
+  },
+);
+
+run(
+  "when a cooldown cannot be saved the global pause preserves Retry-After",
+  async ({ db, api, call }) => {
+    const down = await seedMachines(db, api, 150);
+    await db
+      .prepare("UPDATE allocations SET renewed=unixepoch() WHERE environment NOT IN ('149','150')")
+      .run();
+    down(150, 96);
+    const base = api.handle;
+    let calls = 0;
+    api.handle = async (req) => {
+      calls++;
+      return detailId(req) === "149"
+        ? new Response(null, { status: 503, headers: { "retry-after": "900" } })
+        : base(req);
+    };
+    await db
+      .prepare(
+        "CREATE TRIGGER interrupted BEFORE UPDATE OF inspect_after ON allocations WHEN NEW.inspect_after>0 BEGIN SELECT RAISE(ABORT,'interrupted'); END",
+      )
+      .run();
+    const first = await call("claim");
+    const before = calls;
+    await db.prepare("DROP TRIGGER interrupted").run();
+    const next = await call("claim");
+    NodeAssert.equal(first.retry, "900");
+    NodeAssert.equal(first.status, "upstream-unavailable");
+    NodeAssert.equal(next.status, "busy");
+    NodeAssert.equal(calls, before);
+    NodeAssert.equal(api.writes.length, 0);
+    NodeAssert.ok(api.tunnels.has("149") && api.tunnels.has("150"));
+    await db.prepare("UPDATE gate SET resume=resume-900").run();
+    NodeAssert.equal((await call("claim")).status, "ready");
+    NodeAssert.ok(api.tunnels.has("149") && !api.tunnels.has("150"));
   },
 );

@@ -17,7 +17,11 @@ interface RecordInfo {
   proxied: boolean;
   comment?: string;
 }
-interface Page<T> {
+interface ErrorBody {
+  code?: number | string;
+  errors?: { code?: number | string }[];
+}
+interface Page<T> extends ErrorBody {
   success: boolean;
   result: T;
   result_info?: { total_count: number };
@@ -30,25 +34,23 @@ export class CandidateUnavailable {
   }
 }
 
-async function authenticationFailed(response: Response) {
-  if (response.headers.has("www-authenticate") || response.status === 401) return true;
-  if (response.status !== 403 || !response.body) return false;
-  const body = (await response.json().catch(() => null)) as {
-    errors?: { message?: string }[];
-  } | null;
+// Cloudflare's api-refusals.ts treats unnumbered error entries on a 403 as refusals.
+const authCodes = new Set([10000, 9109, 7403, 10002]);
+function authenticationFailed(status: number, body: ErrorBody | null) {
+  if (authCodes.has(Number(body?.code))) return true;
   return (
     Array.isArray(body?.errors) &&
-    body.errors.some((error) =>
-      /authenticat(?:e|ion)|unauthorized|invalid (?:api |access )?(?:token|key)/i.test(
-        error?.message ?? "",
-      ),
-    )
+    body.errors.some((error) => {
+      const code = Number(error?.code);
+      return authCodes.has(code) || (status === 403 && !Number.isFinite(code));
+    })
   );
 }
 
 export function cloudflare(env: Settings, owner: string) {
   const tunnels = "/accounts/" + env.ACCOUNT + "/cfd_tunnel";
   const records = "/zones/" + env.ZONE + "/dns_records";
+  let consecutiveForbidden = 0;
   async function call<T>(
     method: string,
     path: string,
@@ -64,6 +66,7 @@ export function cloudflare(env: Settings, owner: string) {
     if (!locked.meta.changes) throw new Failure(409, "busy", 2);
     const signal = AbortSignal.timeout(8000);
     const failed = (cause: unknown): never => {
+      consecutiveForbidden = 0;
       if (
         mode === "candidate" &&
         (signal.aborted || (cause instanceof Error && cause.name === "TimeoutError"))
@@ -82,28 +85,35 @@ export function cloudflare(env: Settings, owner: string) {
       redirect: "manual",
       signal,
     }).catch(failed);
-    if (response.status === 404 && mode === "optional") return { success: true, result: null as T };
-    if (!response.ok) {
-      const raw = response.headers.get("retry-after");
-      const retry =
-        raw && /^\d+$/.test(raw)
-          ? Number(raw)
-          : raw && Number.isFinite(Date.parse(raw))
-            ? Math.ceil(Date.parse(raw) / 1000) - time
-            : 5;
-      const auth = await authenticationFailed(response);
-      if (mode === "candidate" && !auth && [403, 404, 408, 503, 504].includes(response.status)) {
-        // Release unread error bodies before continuing with more lookups in this request.
-        if (!response.bodyUsed) await response.body?.cancel().catch(() => undefined);
-        throw new CandidateUnavailable(Math.max(1, retry));
-      }
-      if (auth || response.status === 403 || response.status === 429 || response.status >= 500)
-        throw new Failure(503, "upstream-unavailable", Math.max(1, retry));
-      throw new Failure(502, "upstream-rejected", 15);
-    }
-    const page = (await response.json().catch(failed)) as Page<T>;
-    if (!page.success) throw new Failure(502, "upstream-rejected", 15);
-    return page;
+    const { status } = response;
+    consecutiveForbidden = mode === "candidate" && status === 403 ? consecutiveForbidden + 1 : 0;
+    const page = response.ok ? ((await response.json().catch(failed)) as Page<T>) : null;
+    if (page?.success) return page;
+
+    const raw = response.headers.get("retry-after");
+    const retry = Math.max(
+      1,
+      raw && /^\d+$/.test(raw)
+        ? Number(raw)
+        : raw && Number.isFinite(Date.parse(raw))
+          ? Math.ceil(Date.parse(raw) / 1000) - time
+          : 5,
+    );
+    if (
+      status === 401 ||
+      status === 429 ||
+      response.headers.has("www-authenticate") ||
+      consecutiveForbidden >= 3
+    )
+      throw new Failure(503, "upstream-unavailable", retry);
+    const bodyError = page ?? ((await response.json().catch(() => null)) as ErrorBody | null);
+    if (authenticationFailed(status, bodyError))
+      throw new Failure(503, "upstream-unavailable", retry);
+    if (status === 404 && mode === "optional") return { success: true, result: null as T };
+    if (mode === "candidate" && [403, 404, 408, 503, 504].includes(status))
+      throw new CandidateUnavailable(retry);
+    if (status === 403 || status >= 500) throw new Failure(503, "upstream-unavailable", retry);
+    throw new Failure(502, "upstream-rejected", 15);
   }
   const getTunnel = async (id: string, candidate = false) =>
     (

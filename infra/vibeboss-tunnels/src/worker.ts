@@ -182,7 +182,7 @@ async function inspect(db: D1Database, api: Provider, owner: string, row: Alloca
     if (!(error instanceof CandidateUnavailable)) throw error;
     // A whole batch can fail again after cooldown. Put unchecked machines ahead of those retries.
     const time = now();
-    await db
+    const recorded = await db
       .prepare(`UPDATE allocations SET reap_after=?,
         inspect_after=? + max(?, CASE inspect_failures WHEN 0 THEN 600 WHEN 1 THEN 1800 ELSE 7200 END),
         inspect_failures=min(inspect_failures+1,3)
@@ -199,7 +199,10 @@ async function inspect(db: D1Database, api: Provider, owner: string, row: Alloca
         owner,
         time,
       )
-      .run();
+      .run()
+      .catch(() => null);
+    // Preserve Retry-After through the account gate when this tunnel's cooldown was not saved.
+    if (!recorded?.meta.changes) throw new Failure(503, "upstream-unavailable", error.retry || 5);
     return;
   }
   const seen = observation(row, tunnel);
