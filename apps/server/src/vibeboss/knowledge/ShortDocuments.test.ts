@@ -15,6 +15,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { TestClock } from "effect/testing";
 
 import { textPdf } from "../../../testkit/KnowledgePdf.ts";
 import * as ServerConfig from "../../config.ts";
@@ -281,7 +282,7 @@ it.effect(
         () => Effect.fail(new VibeBossError({ detail: "timeout" })),
         () => fs.writeFileString(absolute(source), "替换").pipe(Effect.orDie, Effect.as(prepared)),
       ])
-        assert.strictEqual((yield* run(split(folder, ask))).failed, 1);
+        assert.strictEqual((yield* run(split(folder, ask, true))).failed, 1);
       assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_sources`);
       assert.isEmpty((yield* updates).updates);
     }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
@@ -293,12 +294,16 @@ it.live("extracts a short PDF for the memory model and rejects a citation to its
     yield* add("policy.pdf", textPdf("53D66D887387"));
     const attempt = (page: number) =>
       run(
-        split(folder, (prompt) => {
-          assert.include(prompt, "\f取消率");
-          return Effect.succeed(
-            answer({ ...cancellation, body: "取消率", quotes: [{ quote: "取消率", page }] }),
-          );
-        }),
+        split(
+          folder,
+          (prompt) => {
+            assert.include(prompt, "\f取消率");
+            return Effect.succeed(
+              answer({ ...cancellation, body: "取消率", quotes: [{ quote: "取消率", page }] }),
+            );
+          },
+          true,
+        ),
       );
     assert.strictEqual((yield* attempt(1)).failed, 1);
     assert.strictEqual((yield* attempt(2)).failed, 0);
@@ -387,4 +392,77 @@ it.effect(
         [[], []],
       );
     }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "lets fresh documents pass failures, backs off automatically and allows manual retry",
+  () =>
+    Effect.gen(function* () {
+      const { add, folder, run, updates, sql } = yield* setup;
+      for (const letter of ["A", "B", "C", "D"]) yield* add(letter + ".md", "文档" + letter);
+      const state = run(Knowledge.getState(true, true).pipe(Effect.flatMap(withPending)));
+      const seen: string[] = [];
+      const auto = run(
+        split(folder, (prompt) => {
+          const quote = prompt.slice(-3);
+          seen.push(quote);
+          return Effect.succeed(
+            answer({
+              ...second,
+              title: quote,
+              body: quote,
+              quotes: [{ quote: seen.length === 4 ? quote : "虚构" }],
+            }),
+          );
+        }),
+      );
+      assert.strictEqual((yield* auto).failed, 3);
+      assert.isNotEmpty((yield* state).summary!.automaticKey);
+      yield* auto;
+      yield* auto;
+      assert.deepStrictEqual([...seen].sort(), ["文档A", "文档B", "文档C", "文档D"]);
+      const waiting = (yield* state).summary!;
+      assert.isEmpty(waiting.automaticKey);
+      assert.strictEqual(waiting.splitRetryAfterMs, 60_000);
+      yield* TestClock.adjust("1 minute");
+      assert.isNotEmpty((yield* state).summary!.automaticKey);
+      yield* auto;
+      assert.strictEqual((yield* state).summary!.splitRetryAfterMs, 300_000);
+      yield* run(
+        split(
+          folder,
+          (prompt) => {
+            const quote = prompt.slice(-3);
+            return Effect.succeed(
+              answer({ ...second, title: quote, body: quote, quotes: [{ quote }] }),
+            );
+          },
+          true,
+        ),
+      );
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_split_retries`);
+      assert.lengthOf((yield* updates).updates[0]!.items, 3);
+    }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("rejects a same-paragraph formula published separately from its exception", () =>
+  Effect.gen(function* () {
+    const { add, folder, run, updates } = yield* setup;
+    yield* add("metric.md", formula + exception);
+    const standalone = { ...rate, body: formula, quotes: [{ quote: formula }] };
+    const splitAnswer = answer(standalone, {
+      ...second,
+      title: "例外",
+      body: exception,
+      quotes: [{ quote: exception }],
+    });
+    assert.strictEqual((yield* run(split(folder, () => Effect.succeed(splitAnswer)))).failed, 1);
+    assert.isEmpty((yield* updates).updates);
+    assert.strictEqual(
+      (yield* run(split(folder, () => Effect.succeed(answer(rate)), true))).failed,
+      0,
+    );
+    const detail = yield* run(getChange((yield* updates).updates[0]!.items[0]!));
+    assert.strictEqual(detail.after?.body, formula + exception);
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
 );

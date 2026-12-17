@@ -79,6 +79,7 @@ export const VibeBossKnowledgeSummary = Schema.Struct({
   unsynced: Schema.Number,
   hasSynced: Schema.Boolean,
   automaticKey: Schema.String,
+  splitRetryAfterMs: Schema.optionalKey(Schema.Number),
   categories: Schema.Array(VibeBossKnowledgeCount),
   activity: Schema.Array(VibeBossKnowledgeCount),
   updatedThisWeek: Schema.Number,

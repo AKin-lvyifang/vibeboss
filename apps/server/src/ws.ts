@@ -4178,7 +4178,7 @@ const layerWsRpc = (
                     cwd: config.stateDir,
                     responseTimeout: VibeBossKnowledge.KNOWLEDGE_MODEL_TIMEOUT,
                   });
-                  return KnowledgePoints.split(folder, ask).pipe(
+                  return KnowledgePoints.split(folder, ask, input.includeHeld === true).pipe(
                     Effect.map(({ failed }) =>
                       failed === 0
                         ? result

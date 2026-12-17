@@ -361,6 +361,14 @@ export function KnowledgePage() {
           .join("\n"));
   const automaticKey = automatic === "" ? "" : JSON.stringify([environmentId, folder, automatic]);
 
+  const retryAfter = data?.summary?.splitRetryAfterMs;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh when the server retry delay elapses and cancel the timer on navigation
+  useEffect(() => {
+    if (retryAfter === undefined) return;
+    const timer = setTimeout(refresh, retryAfter);
+    return () => clearTimeout(timer);
+  }, [retryAfter, refresh]);
+
   const runOrganize = async (includeHeld: boolean) => {
     if (environmentId === null || useKnowledgePageStore.getState().organizing) return;
     setKnowledgePage({ organizing: true, notice: null });
@@ -528,7 +536,9 @@ export function KnowledgePage() {
               disabled={
                 organizing ||
                 scanIncomplete ||
-                (data.summary?.unorganized ?? unorganized.length) === 0
+                ((data.summary?.unorganized ?? unorganized.length) === 0 &&
+                  !automaticKey &&
+                  retryAfter === undefined)
               }
               onOrganize={() => void runOrganize(true)}
               onModelChange={(model) => void setModel(model)}

@@ -3,6 +3,7 @@ import {
   type VibeBossKnowledgeState,
   VibeBossError,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -12,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { getIndexSnapshot, KNOWLEDGE_MODEL_TIMEOUT } from "../Knowledge.ts";
 import { extensionOf, GENERATED_DIR, sanitizeSegment } from "../KnowledgeNaming.ts";
 import { extractBody, supportsBody } from "../KnowledgeText.ts";
+import { keepsQualifications } from "./FormulaEvidence.ts";
 import { digest, parseGenerated, renderGenerated } from "./GeneratedFormat.ts";
 import { canReplace, identifyLibrary, rebuild } from "./GeneratedIndex.ts";
 import {
@@ -123,10 +125,12 @@ function proposals(answer: string, source: Source, body: string, revision: strin
       sources: [sources[0]!, ...sources.slice(1)],
     });
   }
-  return output;
+  return keepsQualifications(body, output) ? output : null;
 }
 
-const eligible = Effect.fn("KnowledgePoints.eligible")(function* (lib: Library) {
+type Retry = { path: string; stamp: string; attempts: number; retry_at: number };
+const backoff = [60_000, 300_000, 1_800_000, 7_200_000];
+const eligible = Effect.fn("KnowledgePoints.eligible")(function* (lib: Library, manual = false) {
   const sql = yield* SqlClient.SqlClient;
   const { state, files } = yield* getIndexSnapshot();
   if (
@@ -134,14 +138,19 @@ const eligible = Effect.fn("KnowledgePoints.eligible")(function* (lib: Library) 
     !state.config.folder ||
     (yield* identifyLibrary(state.config.folder)).key !== lib.key
   )
-    return [];
+    return { candidates: [], retryAfterMs: undefined };
+  const failed =
+    yield* sql<Retry>`SELECT path,stamp,attempts,retry_at FROM vibeboss_kb_split_retries WHERE library=${lib.key}`;
+  const retries = new Map(failed.map((row) => [row.path, row]));
+  const now = yield* Clock.currentTimeMillis;
   const completed = yield* sql<{
     path: string;
     stamp: string;
   }>`SELECT path,stamp FROM vibeboss_kb_sources WHERE library=${lib.key}`;
   const done = new Map(completed.map((row) => [row.path, row.stamp]));
   const stamps = new Map(files.map((file) => [file.path, file.stamp]));
-  const pending: Source[] = [];
+  const pending: (Source & { retry?: Retry })[] = [];
+  let retryAfterMs: number | undefined;
   for (const doc of state.docs) {
     const stamp = stamps.get(doc.path);
     const extension = extensionOf(doc.name);
@@ -155,10 +164,23 @@ const eligible = Effect.fn("KnowledgePoints.eligible")(function* (lib: Library) 
       doc.category === GENERATED_DIR
     )
       continue;
-    pending.push({ path: doc.path, stamp, category: doc.category, extension });
-    if (pending.length === BATCH) break;
+    const previous = retries.get(doc.path);
+    const retry = previous?.stamp === stamp ? previous : undefined;
+    if (retry && !manual && retry.retry_at > now) {
+      retryAfterMs = Math.min(retryAfterMs ?? Infinity, retry.retry_at - now);
+      continue;
+    }
+    pending.push({
+      path: doc.path,
+      stamp,
+      category: doc.category,
+      extension,
+      ...(retry ? { retry } : {}),
+    });
   }
-  return pending;
+  // New originals always go first. A failed file only competes with other retries.
+  pending.sort((a, b) => (a.retry?.retry_at ?? 0) - (b.retry?.retry_at ?? 0));
+  return { candidates: pending.slice(0, BATCH), retryAfterMs };
 });
 
 export const withPending = Effect.fn("KnowledgePoints.withPending")(function* (
@@ -171,10 +193,17 @@ export const withPending = Effect.fn("KnowledgePoints.withPending")(function* (
     state.summary.automaticKey
   )
     return state;
-  const pending = yield* eligible(yield* identifyLibrary(state.config.folder));
-  if (!pending.length) return state;
+  const { candidates: pending, retryAfterMs } = yield* eligible(
+    yield* identifyLibrary(state.config.folder),
+  );
+  if (!pending.length)
+    return retryAfterMs === undefined
+      ? state
+      : { ...state, summary: { ...state.summary, splitRetryAfterMs: retryAfterMs } };
   const automaticKey = digest(
-    pending.map((source) => source.path + "\0" + source.stamp).join("\n"),
+    pending
+      .map((source) => source.path + "\0" + source.stamp + "\0" + (source.retry?.retry_at ?? 0))
+      .join("\n"),
   );
   return { ...state, summary: { ...state.summary, automaticKey } };
 }, Effect.mapError(failure));
@@ -325,12 +354,24 @@ const plan = Effect.fn("KnowledgePoints.plan")(function* (lib: Library, points: 
 // source and latest point version after the wait, while serializing only the writes.
 const run = Semaphore.makeUnsafe(1).withPermits(1);
 export const split = Effect.fn("KnowledgePoints.split")(
-  function* (folder: string, ask: Ask) {
+  function* (folder: string, ask: Ask, manual = false) {
     const lib = yield* identifyLibrary(folder);
     yield* exclusive(resume(lib));
-    const candidates = yield* eligible(lib);
+    const sql = yield* SqlClient.SqlClient;
+    const { candidates } = yield* eligible(lib, manual);
     const results = yield* Effect.forEach(candidates, (source) =>
-      extract(lib, source, ask).pipe(Effect.option),
+      Effect.gen(function* () {
+        const result = yield* extract(lib, source, ask).pipe(Effect.option);
+        if (Option.isNone(result)) {
+          const attempts = (source.retry?.attempts ?? 0) + 1;
+          const due =
+            (yield* Clock.currentTimeMillis) + backoff[Math.min(attempts, backoff.length) - 1]!;
+          yield* sql`INSERT INTO vibeboss_kb_split_retries(library,path,stamp,attempts,retry_at)
+        VALUES(${lib.key},${source.path},${source.stamp},${attempts},${due})
+        ON CONFLICT(library,path) DO UPDATE SET stamp=excluded.stamp,attempts=excluded.attempts,retry_at=excluded.retry_at`;
+        }
+        return result;
+      }),
     );
     return yield* exclusive(
       Effect.gen(function* () {
@@ -349,6 +390,8 @@ export const split = Effect.fn("KnowledgePoints.split")(
         }
         if (sources.length)
           yield* publish(lib, points.length ? yield* plan(lib, points) : [], sources);
+        if (sources.length)
+          yield* sql`DELETE FROM vibeboss_kb_split_retries WHERE library=${lib.key} AND path IN ${sql.in(sources.map((source) => source.path))}`;
         return { failed: candidates.length - sources.length };
       }),
     );

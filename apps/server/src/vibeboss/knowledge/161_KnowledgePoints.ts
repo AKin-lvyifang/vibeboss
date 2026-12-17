@@ -3,7 +3,12 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-const tables = ["vibeboss_kb_sources", "vibeboss_kb_skips", "vibeboss_kb_exclusions"] as const;
+const tables = [
+  "vibeboss_kb_split_retries",
+  "vibeboss_kb_sources",
+  "vibeboss_kb_skips",
+  "vibeboss_kb_exclusions",
+] as const;
 
 export const pending = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -14,6 +19,10 @@ export const pending = Effect.gen(function* () {
 
 export const ensure = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_kb_split_retries (
+    library TEXT NOT NULL, path TEXT NOT NULL, stamp TEXT NOT NULL, attempts INTEGER NOT NULL,
+    retry_at INTEGER NOT NULL, PRIMARY KEY(library,path)
+  )`;
   yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_kb_sources (
     library TEXT NOT NULL, path TEXT NOT NULL, stamp TEXT NOT NULL,
     revision TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('split','deferred','empty')),
