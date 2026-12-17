@@ -25,6 +25,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-475569?style=flat-square" alt="MIT 许可"></a>
 </p>
 
+<p align="center"><img width="100%" alt="VibeBoss 界面截图" src="assets/readme/app-screenshot.png"></p>
+
 ## 能做什么
 
 |                                  |                                                                                                                  |
