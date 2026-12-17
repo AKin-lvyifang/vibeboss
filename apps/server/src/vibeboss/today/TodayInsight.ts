@@ -24,15 +24,17 @@ import { restoreReport } from "./TodayMessageIds.ts";
 import { filterFacts } from "./TodayGroups.ts";
 import * as Doubao from "./TodayDoubao.ts";
 import * as Today from "./Today.ts";
+import * as TodayWake from "./TodayWake.ts";
 import {
   buildInsight,
   compute,
   DEFAULT_INSIGHT_SCHEDULE,
+  dueInsightDate,
   insightPrompt,
   parseInsightReply,
   parsePicks,
   pickPrompt,
-  scheduledAt,
+  recordInsightAttempt,
 } from "./TodayInsightLogic.ts";
 import {
   Facts,
@@ -54,13 +56,22 @@ const encodeInsight = Schema.encodeSync(Schema.fromJsonString(VibeBossTodayInsig
 const isVibeBossError = Schema.is(VibeBossError);
 
 let running: VibeBossTodayInsights["running"] = null;
-/** Failed past-day runs by day; today's failure is kept in the store so the schedule sees it. */
+/** Past-day errors are transient. Today's error is saved for the selected day's view. */
 const pastErrors = new Map<string, string>();
 
-const reportDays = Effect.fn("TodayInsight.reportDays")(function* () {
+const reportDays = Effect.fn("TodayInsight.reportDays")(function* (scheduled = false) {
   const fs = yield* FileSystem.FileSystem;
   const dir = (yield* Today.files).insights;
-  const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
+  // An unreadable directory can't establish that a scheduled run would not overwrite a report.
+  const names = yield* fs
+    .readDirectory(dir)
+    .pipe(
+      Effect.catch((error) =>
+        scheduled && error.reason._tag !== "NotFound"
+          ? Effect.fail(new VibeBossError({ detail: "无法检查已有工作洞察", cause: error }))
+          : Effect.succeed([]),
+      ),
+    );
   return names
     .map((name) => name.replace(/\.json$/, ""))
     .filter((name) => DATE.test(name))
@@ -393,21 +404,41 @@ export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
   }
 });
 
-/** Starts writing a day's report (today when null) in the background; fails when the agent cannot run. */
-export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
-  asked: string | null,
+const todayInUse = Effect.fn("TodayInsight.todayInUse")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Today.files;
+  return yield* fs
+    .exists(paths.store)
+    .pipe(Effect.mapError((cause) => new VibeBossError({ detail: "无法检查待办存档", cause })));
+});
+
+const scheduledDate = (
+  store: Effect.Success<ReturnType<typeof Today.readStore>>,
+  published: readonly string[],
+  now: Date,
+) =>
+  dueInsightDate(
+    now,
+    store.insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE,
+    published,
+    store.insightAutoAttempts,
+    store.insightEnabledSince,
+  );
+
+/** Manual and scheduled starts must claim the same writer before any asynchronous checks. */
+export const launchInsight = Effect.fn("TodayInsight.launchInsight")(function* (
+  date: string,
+  source: "manual" | "auto",
 ) {
   const today = localDate(new Date());
-  const date = asked ?? today;
   if (!canWriteDay(date, today)) {
     return yield* new VibeBossError({ detail: "只能生成今天或以前的报告" });
   }
-  if (running !== null) return yield* insights(date);
-  // Claimed before the checks below yield, so two clicks cannot start two runs; any failure or
-  // interruption before the run is forked hands the claim back.
+  if (running !== null) return null;
   const claim = { phase: "fetching" as const, startedAt: new Date().toISOString(), date };
   running = claim;
-  yield* Effect.gen(function* () {
+  const auto = source === "auto";
+  return yield* Effect.gen(function* () {
     const { added, binary } = yield* Today.doubaoAgent;
     const blocked = !added
       ? "先在「智能体提供方」里添加 Doubao Work"
@@ -416,21 +447,37 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
         : !(yield* Effect.promise(() => LarkAgent.signedIn(binary, true)))
           ? "Doubao Work 未登录"
           : null;
-    if (blocked !== null) return yield* new VibeBossError({ detail: blocked });
-    if (date === today) {
-      yield* Today.modifyStore((store) => ({
-        ...store,
-        insightTriedAt: claim.startedAt,
-        insightError: null,
-      }));
-    } else {
-      // A day that failed while it was today keeps that error in the store; retrying clears it.
-      yield* Today.modifyStore((store) =>
-        store.insightTriedAt !== undefined && localDate(new Date(store.insightTriedAt)) === date
-          ? { ...store, insightError: null }
-          : store,
-      );
+    if (blocked !== null) {
+      if (auto) return null;
+      return yield* new VibeBossError({ detail: blocked });
     }
+    // The writer claim stabilizes published reports, but the schedule can still change
+    // while listing them. Recheck it under the same lock that spends the attempt.
+    if (auto && !(yield* todayInUse())) return null;
+    const published = auto ? yield* reportDays(true) : [];
+    let accepted = false;
+    yield* Today.modifyStore((store) => {
+      const now = new Date();
+      if (auto && scheduledDate(store, published, now) !== date) return store;
+      accepted = true;
+      const next = auto
+        ? {
+            ...store,
+            insightAutoAttempts: recordInsightAttempt(
+              store.insightAutoAttempts,
+              date,
+              "started",
+              now.toISOString(),
+            ),
+          }
+        : store;
+      if (date === today) return { ...next, insightTriedAt: claim.startedAt, insightError: null };
+      return store.insightTriedAt !== undefined &&
+        localDate(new Date(store.insightTriedAt)) === date
+        ? { ...next, insightError: null }
+        : next;
+    });
+    if (!accepted) return null;
     pastErrors.delete(date);
     const context = yield* Effect.context<
       | FileSystem.FileSystem
@@ -438,7 +485,7 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
       | ServerConfig.ServerConfig
       | ServerSettings.ServerSettingsService
     >();
-    yield* writeReport(date).pipe(
+    return yield* writeReport(date).pipe(
       Effect.provideService(Doubao.RunBinary, binary),
       Effect.catchCause((cause) =>
         Effect.gen(function* () {
@@ -447,10 +494,23 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
             reason !== undefined && reason._tag === "Fail" && isVibeBossError(reason.error)
               ? reason.error.detail
               : "生成失败";
-          if (date === today) {
-            yield* Today.modifyStore((latest) => ({ ...latest, insightError: detail }));
-          } else {
-            pastErrors.set(date, detail);
+          if (date !== today) pastErrors.set(date, detail);
+          if (auto || date === today) {
+            const failedAt = new Date().toISOString();
+            yield* Today.modifyStore((latest) => ({
+              ...latest,
+              ...(date === today ? { insightError: detail } : {}),
+              ...(auto
+                ? {
+                    insightAutoAttempts: recordInsightAttempt(
+                      latest.insightAutoAttempts,
+                      date,
+                      "failed",
+                      failedAt,
+                    ),
+                  }
+                : {}),
+            }));
           }
           yield* Effect.logWarning("today insight failed", { cause });
         }).pipe(Effect.ignore),
@@ -462,25 +522,27 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
   }).pipe(
     Effect.onExit((exit) =>
       Effect.sync(() => {
-        if (Exit.isFailure(exit) && running === claim) running = null;
+        if ((Exit.isFailure(exit) || exit.value === null) && running === claim) running = null;
       }),
     ),
   );
+});
+
+export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
+  asked: string | null,
+) {
+  const date = asked ?? localDate(new Date());
+  yield* launchInsight(date, "manual");
   return yield* insights(date);
 });
 
-/** Whether the scheduled report is due: Today is in use, its time passed, and none ran since. */
 export const insightDue = Effect.fn("TodayInsight.insightDue")(function* () {
-  if (running !== null) return false;
+  if (running !== null) return null;
   const { added, binary } = yield* Today.doubaoAgent;
-  if (!added || !LarkAgent.installed(binary)) return false;
-  if ((yield* Today.readText((yield* Today.files).store)) === null) return false;
-  const now = new Date();
+  if (!added || !LarkAgent.installed(binary) || !(yield* todayInUse())) return null;
   const store = yield* Today.readStore();
-  const at = scheduledAt(store.insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE, now);
-  if (at === null || now < at) return false;
-  if ((yield* reportDays()).includes(localDate(now))) return false;
-  const tried = store.insightTriedAt === undefined ? 0 : Date.parse(store.insightTriedAt);
-  if (tried >= at.getTime()) return false;
-  return yield* Effect.promise(() => LarkAgent.signedIn(binary, true));
+  if (store.insightSchedule?.enabled === false) return null;
+  const date = scheduledDate(store, yield* reportDays(true), new Date());
+  if (date === null || !(yield* TodayWake.isAwake())) return null;
+  return date;
 });

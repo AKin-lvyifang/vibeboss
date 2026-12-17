@@ -167,7 +167,12 @@ const Store = Schema.Struct({
   groupReading: Schema.optional(Groups.ReadingSnapshot),
   extractSchedule: Schema.optional(VibeBossTodayExtractSchedule),
   insightSchedule: Schema.optional(VibeBossTodayInsightSchedule),
-  /** The last insight run, so a failed scheduled run is not retried every round. */
+  /** Older stores have no lower bound for backfill. */
+  insightEnabledSince: Schema.optional(Schema.String),
+  insightAutoAttempts: Schema.optional(
+    Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int, lastAt: Schema.String })),
+  ),
+  /** Manual and automatic runs share today's error display, but only automatic runs spend attempts. */
   insightTriedAt: Schema.optional(Schema.String),
   insightError: Schema.optional(Schema.NullOr(Schema.String)),
 });
@@ -193,8 +198,9 @@ const legacyFacts = Schema.decodeUnknownSync(LegacyFacts);
 const encodeFacts = Schema.encodeSync(Schema.fromJsonString(Facts));
 const decodeFacts = Schema.decodeUnknownOption(Schema.fromJsonString(Facts));
 
-const EMPTY: Store = {
+const newStore = (): Store => ({
   storeVersion: 0,
+  insightEnabledSince: localDate(new Date()),
   todos: [],
   projects: [],
   projectRules: {},
@@ -203,7 +209,7 @@ const EMPTY: Store = {
   lastSuccessAt: null,
   goalsUpdatedAt: null,
   goalsUpdatedBy: null,
-};
+});
 
 const fail = (detail: string) => (cause: unknown) => new VibeBossError({ detail, cause });
 
@@ -253,7 +259,7 @@ const readStoredText = Effect.fn("Today.readStoredText")(function* (file: string
 export const readStore = Effect.fn("Today.readStore")(function* () {
   const file = (yield* files).store;
   const raw = yield* readStoredText(file);
-  if (raw === null) return EMPTY;
+  if (raw === null) return newStore();
   const decoded = decodeStore(raw);
   if (decoded._tag === "None")
     return yield* new VibeBossError({ detail: `待办存档格式不完整，已保留原文件 ${file}` });
@@ -1105,7 +1111,7 @@ export const touch = Effect.fn("Today.touch")(function* () {
     const fs = yield* FileSystem.FileSystem;
     const file = (yield* files).store;
     if (!(yield* fs.exists(file).pipe(Effect.mapError(fail(`无法检查待办存档 ${file}`)))))
-      yield* writeStore(EMPTY);
+      yield* writeStore(newStore());
   }).pipe(storeLock.withPermits(1));
 });
 
