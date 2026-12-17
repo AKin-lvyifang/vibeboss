@@ -439,9 +439,11 @@ export const saveConfig = Effect.fn("VibeBossKnowledge.saveConfig")(function* (
   return yield* responseState(built.state, paged);
 });
 
+export const KNOWLEDGE_MODEL_TIMEOUT = "10 minutes";
 export type KnowledgeGenerate = (
   prompt: string,
   model: VibeBossReviewModel | undefined,
+  responseTimeout: typeof KNOWLEDGE_MODEL_TIMEOUT,
 ) => Effect.Effect<string, object>;
 
 export type KnowledgeExtract = (file: string, extension: string) => Effect.Effect<string>;
@@ -508,6 +510,7 @@ export const organize = Effect.fn("VibeBossKnowledge.organize")(function* (
         topics: [...topics],
       }),
       config.organizerModel,
+      KNOWLEDGE_MODEL_TIMEOUT,
     ).pipe(Effect.result);
     if (answer._tag === "Failure") {
       failedBatches++;

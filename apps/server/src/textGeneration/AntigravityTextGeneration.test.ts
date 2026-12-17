@@ -10,6 +10,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 import { type AcpError, AcpRequestError } from "effect-acp/errors";
 import type * as AcpSchema from "effect-acp/compat";
 import { expect } from "vite-plus/test";
@@ -282,6 +283,44 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
 });
 
 it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
+  it.effect("honors the knowledge deadline without changing the ordinary three-minute limit", () =>
+    Effect.gen(function* () {
+      const ask = (elapsed: "4 minutes" | "11 minutes", responseTimeout?: "10 minutes") =>
+        Effect.gen(function* () {
+          const finish = yield* Deferred.make<void>();
+          const fixture = yield* makeFixture({
+            prompt: ({ emit }) =>
+              Effect.gen(function* () {
+                yield* Deferred.await(finish);
+                yield* emit({
+                  sessionUpdate: "agent_message_chunk",
+                  content: { type: "text", text: '{"transcription":"organized"}' },
+                });
+                return { stopReason: "end_turn" };
+              }),
+          });
+          const child = yield* fixture.textGeneration
+            .generateTranscriptionPostProcessing({
+              cwd: fixture.projectDirectory,
+              modelSelection,
+              prompt: "Organize this source.",
+              responseTimeout,
+            })
+            .pipe(Effect.result, Effect.forkChild);
+          yield* Deferred.await(fixture.enteredPrompt);
+          yield* TestClock.adjust(elapsed);
+          yield* Deferred.succeed(finish, undefined);
+          const result = yield* Fiber.join(child);
+          yield* fixture.assertCleaned;
+          return result;
+        });
+      expect((yield* ask("4 minutes"))._tag).toBe("Failure");
+      const slow = yield* ask("4 minutes", "10 minutes");
+      expect(slow._tag === "Success" && slow.success.transcription).toBe("organized");
+      expect((yield* ask("11 minutes", "10 minutes"))._tag).toBe("Failure");
+    }),
+  );
+
   it.effect("generates all helper types and cleans up", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture({

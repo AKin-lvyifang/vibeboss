@@ -4101,12 +4101,13 @@ const layerWsRpc = (
                     input.includeHeld === true,
                     Option.isNone(vibeBossTextGeneration)
                       ? null
-                      : (prompt, organizerModel) =>
+                      : (prompt, organizerModel, responseTimeout) =>
                           serverSettings.getSettings.pipe(
                             Effect.flatMap((settings) =>
                               vibeBossTextGeneration.value.generateTranscriptionPostProcessing({
                                 cwd: config.stateDir,
                                 prompt,
+                                responseTimeout,
                                 modelSelection: VibeBoss.reviewModelSelection(
                                   organizerModel,
                                   providers,
@@ -4115,7 +4116,7 @@ const layerWsRpc = (
                               }),
                             ),
                             Effect.map((result) => result.transcription),
-                            Effect.timeout("10 minutes"),
+                            Effect.timeout(responseTimeout),
                           ),
                     (file, extension) =>
                       VibeBossKnowledgeText.extractExcerpt(file, extension).pipe(

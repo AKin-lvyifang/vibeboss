@@ -14,6 +14,7 @@ import { expect } from "vite-plus/test";
 
 import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 
+import { waitForModel } from "../../testkit/SlowTextGeneration.ts";
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
 import type * as TextGeneration from "./TextGeneration.ts";
@@ -188,6 +189,26 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect("honors the knowledge deadline without changing the ordinary three-minute limit", () =>
+    Effect.gen(function* () {
+      const ask = (responseTimeout?: "10 minutes") =>
+        withFakeCodexEnv({ output: JSON.stringify({ transcription: "organized" }) }, (text) =>
+          text.generateTranscriptionPostProcessing({
+            cwd: process.cwd(),
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            prompt: "Organize this source.",
+            responseTimeout,
+          }),
+        );
+      const normal = yield* waitForModel(ask(), "4 minutes");
+      expect(normal._tag).toBe("Failure");
+      const slow = yield* waitForModel(ask("10 minutes"), "4 minutes");
+      expect(slow._tag === "Success" && slow.success.transcription).toBe("organized");
+      const expired = yield* waitForModel(ask("10 minutes"), "11 minutes");
+      expect(expired._tag).toBe("Failure");
+    }),
+  );
+
   it.effect("kills a stalled exec CLI when its request is interrupted", () =>
     Effect.gen(function* () {
       const probe = yield* makeProcessProbe;

@@ -1,6 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { ProviderInstanceId } from "@t3tools/contracts";
+import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { TestClock } from "effect/testing";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
@@ -294,5 +299,47 @@ it.effect("reaches the next batch when the first thirty files have no usable nam
         stateDir,
       } as unknown as ServerConfig.ServerConfig["Service"]),
     );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("leaves the original wording pending when the organizer times out", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-deadline-" });
+    const folder = path.join(stateDir, "kb");
+    const run = Effect.provideService(ServerConfig.ServerConfig, {
+      stateDir,
+    } as ServerConfig.ServerConfig["Service"]);
+    yield* run(Knowledge.saveConfig({ version: 1, folder }));
+    const file = path.join(folder, "rule.md");
+    const original = "按入住日计算，预付订单除外。";
+    yield* fs.writeFileString(file, original);
+    const started = yield* Deferred.make<void>();
+    const model = fromRunner("slow", () =>
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    const task = yield* Knowledge.organize(
+      false,
+      (prompt, _, responseTimeout) =>
+        model
+          .generateTranscriptionPostProcessing({
+            cwd: stateDir,
+            prompt,
+            responseTimeout,
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "fake" },
+          })
+          .pipe(Effect.map((result) => result.transcription)),
+      () => Effect.succeed(original),
+    ).pipe(run, Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("4 minutes");
+    assert.isUndefined(task.pollUnsafe());
+    yield* TestClock.adjust("7 minutes");
+    const result = yield* Fiber.join(task);
+    assert.include(result.modelError ?? "", "待整理");
+    assert.strictEqual(result.state.docs[0]?.organized, false);
+    assert.strictEqual(yield* fs.readFileString(file), original);
+    assert.isEmpty(result.state.log);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

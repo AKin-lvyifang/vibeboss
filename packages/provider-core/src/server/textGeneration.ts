@@ -112,6 +112,8 @@ export type ReviewGuideGenerationResult = Omit<
 >;
 
 export interface TranscriptionPostProcessingInput {
+  /** Overrides the default deadline for long-running background generation. */
+  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
   cwd: string;
   prompt: string;
   modelSelection: ModelSelection;
