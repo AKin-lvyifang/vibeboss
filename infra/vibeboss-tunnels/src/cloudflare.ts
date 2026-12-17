@@ -6,6 +6,7 @@ export interface Tunnel {
   deleted_at?: string | null;
   status?: string;
   conns_inactive_at?: string | null;
+  created_at?: string;
   connections?: readonly unknown[];
 }
 interface RecordInfo {
@@ -19,7 +20,7 @@ interface RecordInfo {
 interface Page<T> {
   success: boolean;
   result: T;
-  result_info?: { total_count: number };
+  result_info?: { total_count: number; per_page?: number; total_pages?: number };
 }
 export function cloudflare(env: Settings, owner: string) {
   const tunnels = "/accounts/" + env.ACCOUNT + "/cfd_tunnel";
@@ -75,12 +76,34 @@ export function cloudflare(env: Settings, owner: string) {
   const findRecords = async (host: string) =>
     (await call<RecordInfo[]>("GET", records + "?name=" + host)).result;
   return {
-    async capacity() {
+    async listTunnels() {
+      const inventory = new Map<string, Tunnel>();
+      for (let page = 1; ; page++) {
+        const result = await call<Tunnel[]>(
+          "GET",
+          tunnels + "?is_deleted=false&per_page=1000&page=" + page,
+        );
+        for (const tunnel of result.result) inventory.set(tunnel.name, tunnel);
+        const info = result.result_info;
+        const size = info?.per_page ?? 1000;
+        if (
+          !info ||
+          !Number.isSafeInteger(info.total_count) ||
+          info.total_count < 0 ||
+          !Number.isSafeInteger(size) ||
+          size < 1
+        )
+          throw new Failure(503, "capacity-unknown", 30);
+        if (page >= (info.total_pages ?? Math.ceil(info.total_count / size))) return inventory;
+        if (!result.result.length) throw new Failure(503, "capacity-unknown", 30);
+      }
+    },
+    async capacity(needs: { dns: boolean; tunnel: boolean }) {
       let tight = false,
         full = false;
-      for (const [path, limit] of [
-        [records + "?per_page=5", env.DNS_LIMIT],
-        [tunnels + "?is_deleted=false&per_page=5", env.TUNNEL_LIMIT],
+      for (const [path, limit, needed] of [
+        [records + "?per_page=5", env.DNS_LIMIT, needs.dns],
+        [tunnels + "?is_deleted=false&per_page=5", env.TUNNEL_LIMIT, needs.tunnel],
       ] as const) {
         const page = await call<unknown[]>("GET", path);
         const count = page.result_info?.total_count;
@@ -92,6 +115,7 @@ export function cloudflare(env: Settings, owner: string) {
           !(Number(limit) > 0)
         )
           throw new Failure(503, "capacity-unknown", 30);
+        if (!needed) continue;
         tight ||= count * 10 >= Number(limit) * 9;
         full ||= count >= Number(limit);
       }

@@ -422,3 +422,181 @@ run("scheduled recovery only resumes an interrupted release", async ({ call, api
   NodeAssert.equal(api.tunnels.size + api.records.size, 0);
   NodeAssert.equal((await call("claim", 1)).hostname, first.hostname);
 });
+
+run(
+  "closing a full wait fences delayed releases without changing the address",
+  async ({ a, call, send, api }) => {
+    const first = await call("claim");
+    const { generation } = await call("release");
+    api.otherDns = 200;
+    NodeAssert.equal((await call("claim", generation)).status, "full");
+    const delayed = a.request(request("release", generation));
+    const closed = await call("release", generation);
+    api.otherDns = 0;
+    const opened = await call("claim", closed.generation);
+    NodeAssert.equal(opened.hostname, first.hostname);
+    NodeAssert.equal((await send(delayed)).status, "stale-generation");
+    NodeAssert.equal(api.tunnels.size, 1);
+    NodeAssert.equal((await call("renew", opened.generation)).status, "renewed");
+  },
+);
+
+run(
+  "closing before the first assignment invalidates a delayed claim and is idempotent",
+  async ({ a, call, send, api }) => {
+    api.otherDns = 200;
+    NodeAssert.equal((await call("claim")).status, "full");
+    const late = a.request(request("claim"));
+    const closed = await call("release");
+    NodeAssert.equal((await call("release")).generation, closed.generation);
+    api.otherDns = 0;
+    NodeAssert.equal((await send(late)).status, "stale-generation");
+    NodeAssert.equal(api.tunnels.size + api.records.size, 0);
+    const current = await send(a.request({ action: "register" }));
+    NodeAssert.equal(current.generation, closed.generation);
+    NodeAssert.equal((await call("claim", current.generation)).status, "ready");
+  },
+);
+
+run(
+  "pressure ranks actual disconnects ahead of the oldest renewal",
+  async ({ call, api, register, send, db }) => {
+    const b = await register(),
+      c = await register();
+    await call("claim");
+    await send(b.request(request("claim", 0, 4773)));
+    await db.prepare("UPDATE allocations SET renewed=CASE port WHEN 3773 THEN 1 ELSE 2 END").run();
+    const [recent, oldest] = api.tunnels.values();
+    Object.assign(recent, {
+      status: "down",
+      connections: [],
+      conns_inactive_at: "2022-01-01T00:00:00Z",
+    });
+    Object.assign(oldest, {
+      status: "down",
+      connections: [],
+      conns_inactive_at: "2020-01-01T00:00:00Z",
+    });
+    api.otherDns = 178;
+    NodeAssert.equal((await send(c.request(request("claim", 0, 5773)))).status, "ready");
+    NodeAssert.ok(api.tunnels.has(recent.id));
+    NodeAssert.ok(!api.tunnels.has(oldest.id));
+  },
+);
+
+run(
+  "rechecks a disconnected connector before rotation and selects the next offline machine",
+  async ({ call, api, register, send, db }) => {
+    const b = await register(),
+      c = await register();
+    await call("claim");
+    await send(b.request(request("claim", 0, 4773)));
+    await db.prepare("UPDATE allocations SET renewed=port").run();
+    const [back, next] = api.tunnels.values();
+    Object.assign(back, {
+      status: "down",
+      connections: [],
+      conns_inactive_at: "2020-01-01T00:00:00Z",
+    });
+    Object.assign(next, {
+      status: "down",
+      connections: [],
+      conns_inactive_at: "2022-01-01T00:00:00Z",
+    });
+    api.otherDns = 198;
+    const base = api.handle;
+    api.handle = async (req) => {
+      const response = await base(req);
+      if (req.method === "GET" && new URL(req.url).pathname.endsWith("/" + back.id))
+        Object.assign(back, { status: "healthy", connections: [{}], conns_inactive_at: null });
+      return response;
+    };
+    NodeAssert.equal((await send(c.request(request("claim", 0, 5773)))).status, "ready");
+    NodeAssert.ok(!back.rotated && !back.disconnected && api.tunnels.has(back.id));
+    NodeAssert.ok(!api.tunnels.has(next.id));
+    NodeAssert.equal((await call("renew")).status, "renewed");
+  },
+);
+
+run(
+  "a pending claim rechecks missing DNS capacity without double-counting its tunnel",
+  async ({ call, api }) => {
+    api.wrong = true;
+    NodeAssert.equal((await call("claim")).status, "configuration-mismatch");
+    api.wrong = false;
+    api.otherDns = 200;
+    const writes = api.writes.length;
+    NodeAssert.equal((await call("claim")).status, "full");
+    NodeAssert.equal(api.writes.length, writes);
+    NodeAssert.equal(api.records.size, 0);
+    api.otherDns = 199;
+    api.otherTunnels = 999;
+    NodeAssert.equal((await call("claim")).status, "ready");
+    NodeAssert.equal(api.tunnels.size, 1);
+  },
+);
+
+run(
+  "a pending claim with no tunnel cannot exceed the tunnel limit after an interrupted create",
+  async ({ api, call, db }) => {
+    api.lost = true;
+    NodeAssert.equal((await call("claim")).code, 503);
+    api.tunnels.clear();
+    await db.prepare("UPDATE gate SET resume=0").run();
+    api.otherTunnels = 1000;
+    NodeAssert.equal((await call("claim")).status, "full");
+    NodeAssert.equal(api.tunnels.size + api.records.size, 0);
+    api.otherTunnels = 999;
+    NodeAssert.equal((await call("claim")).status, "ready");
+  },
+);
+
+run(
+  "a resumed pressure release rechecks the connector after a failed rotation",
+  async ({ call, db, api, register, send, cron }) => {
+    await call("claim");
+    const [old] = api.tunnels.values();
+    const next = await register();
+    api.otherDns = 199;
+    await db.prepare("UPDATE allocations SET renewed=0").run();
+    const handle = api.handle;
+    api.handle = async (request) => {
+      if (request.method === "PATCH") api.fail = 503;
+      return handle(request);
+    };
+    NodeAssert.equal((await send(next.request(request("claim")))).code, 503);
+    api.handle = handle;
+    Object.assign(old, { status: "healthy", connections: [{}] });
+    await db.prepare("UPDATE gate SET resume=0").run();
+    await cron();
+    NodeAssert.ok(!old.rotated && !old.disconnected && api.tunnels.has(old.id));
+    NodeAssert.equal((await call("renew")).status, "renewed");
+  },
+);
+
+run(
+  "pressure considers later inventory pages when ranking real disconnects",
+  async ({ call, register, db, api, send }) => {
+    const b = await register(),
+      c = await register();
+    await call("claim");
+    await send(b.request(request("claim", 0, 4773)));
+    await db.prepare("UPDATE allocations SET renewed=port").run();
+    const [recent, oldest] = api.tunnels.values();
+    Object.assign(recent, { status: "down", conns_inactive_at: "2022-01-01T00:00:00Z" });
+    Object.assign(oldest, { status: "down", conns_inactive_at: "2020-01-01T00:00:00Z" });
+    api.otherDns = 178;
+    const base = api.handle;
+    api.handle = async (req) => {
+      const page = new URL(req.url).searchParams.get("page");
+      if (!page) return base(req);
+      return Response.json({
+        success: true,
+        result: [page === "1" ? recent : oldest],
+        result_info: { page: Number(page), per_page: 1, total_count: 2 },
+      });
+    };
+    NodeAssert.equal((await send(c.request(request("claim", 0, 5773)))).status, "ready");
+    NodeAssert.ok(api.tunnels.has(recent.id) && !api.tunnels.has(oldest.id));
+  },
+);

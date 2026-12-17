@@ -5,6 +5,10 @@ import { cloudflare, type Provider, type Tunnel } from "./cloudflare.ts";
 
 const offlineSeconds = 86400;
 const productLimit = 150;
+// Before rotation a pressure release is reversible. Persist its previous state so a retry after
+// a Worker restart cannot confuse it with a user's unconditional close (step 0).
+const reclaimReady = -1;
+const reclaimPending = -2;
 type Allocation = {
   environment: string;
   generation: number;
@@ -119,65 +123,115 @@ function owns(
   );
 }
 
-async function capacity(db: D1Database, api: Provider) {
+type Needs = { slot: boolean; dns: boolean; tunnel: boolean };
+async function capacity(db: D1Database, api: Provider, needs: Needs) {
   const count = await db
     .prepare("SELECT count(*) AS n FROM allocations WHERE state!='released'")
     .first<number>("n");
   if (count === null) throw new Failure(503, "capacity-unknown", 30);
-  const provider = await api.capacity();
+  const provider = await api.capacity(needs);
   return {
-    full: count >= productLimit || provider.full,
-    tight: count * 10 >= productLimit * 9 || provider.tight,
+    full: count + Number(needs.slot) > productLimit || provider.full,
+    tight: (needs.slot && count * 10 >= productLimit * 9) || provider.tight,
   };
 }
 
-// Called inside the claim lock. A live connector can outlast a failed renewal to the issuer.
+async function admit(db: D1Database, api: Provider, owner: string, needs: Needs) {
+  let space = await capacity(db, api, needs);
+  // A retry already owns its slot. Only reclaim again if a missing resource is blocked.
+  if ((space.full || (needs.slot && space.tight)) && (await reclaimOne(db, api, owner)))
+    space = await capacity(db, api, needs);
+  if (space.full) throw new Failure(409, "full", 60);
+}
+
+function offlineSince(row: Allocation, tunnel: Tunnel | null | undefined) {
+  if (!tunnel) return !row.tunnel && row.state === "pending" ? row.renewed : undefined;
+  if (
+    tunnel.deleted_at ||
+    tunnel.name !== row.name ||
+    (row.tunnel && row.tunnel !== tunnel.id) ||
+    tunnel.connections?.length
+  )
+    return;
+  if (tunnel.status !== "inactive" && tunnel.status !== "down") return;
+  // Never-connected tunnels have no disconnect event. A previously connected one must have one.
+  const stamp =
+    tunnel.conns_inactive_at ?? (tunnel.status === "inactive" ? tunnel.created_at : undefined);
+  if (!stamp) return tunnel.status === "inactive" ? row.renewed : undefined;
+  const seconds = Date.parse(stamp) / 1000;
+  return seconds <= now() - offlineSeconds ? seconds : undefined;
+}
+
 async function reclaimOne(db: D1Database, api: Provider, owner: string) {
   const { results } = await db
     .prepare(`SELECT * FROM allocations
-    WHERE state IN ('ready','pending') AND renewed<=? AND reap_after<=?
-    ORDER BY renewed,environment LIMIT 4`)
+    WHERE state IN ('ready','pending') AND renewed<=? AND reap_after<=?`)
     .bind(now() - offlineSeconds, now())
     .all<Allocation>();
-  for (const row of results) {
-    const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
-    const disconnected =
-      tunnel &&
-      !tunnel.deleted_at &&
-      tunnel.name === row.name &&
-      (!row.tunnel || tunnel.id === row.tunnel) &&
-      !tunnel.connections?.length &&
-      (tunnel.status === "inactive" ||
-        (tunnel.status === "down" &&
-          tunnel.conns_inactive_at &&
-          Date.parse(tunnel.conns_inactive_at) <= (now() - offlineSeconds) * 1000));
-    if (!disconnected && !(row.state === "pending" && !row.tunnel && !tunnel)) {
-      await db
-        .prepare(
-          "UPDATE allocations SET reap_after=? WHERE environment=? AND generation=? AND renewed=?",
-        )
-        .bind(now() + 600, row.environment, row.generation, row.renewed)
-        .run();
-      continue;
-    }
+  if (!results.length) return false;
+  const inventory = await api.listTunnels();
+  const candidates = results.flatMap((row) => {
+    const tunnel = inventory.get(row.name);
+    const since = offlineSince(row, tunnel);
+    if (since === undefined) return [];
+    return [{ row, tunnel, since, estimated: !tunnel?.conns_inactive_at && !tunnel?.created_at }];
+  });
+  candidates.sort(
+    (a, b) =>
+      Number(a.estimated) - Number(b.estimated) ||
+      a.since - b.since ||
+      a.row.environment.localeCompare(b.row.environment),
+  );
+  for (const { row, tunnel, since } of candidates) {
+    const live = tunnel ? await api.getTunnel(tunnel.id) : await api.findTunnel(row.name);
+    if (live?.id !== tunnel?.id || offlineSince(row, live) !== since) continue;
     let closing;
     try {
+      // The version and idle checks are atomic with the transition: renewals bypass the gate.
       closing = await update(
         db,
         row,
         owner,
-        { state: "releasing", tunnel: tunnel?.id ?? null, step: tunnel ? 0 : 3 },
+        {
+          state: "releasing",
+          tunnel: live?.id ?? null,
+          step: row.state === "ready" ? reclaimReady : reclaimPending,
+        },
         true,
       );
     } catch (error) {
-      // A renewal can win the conditional transition to releasing.
       if (error instanceof Failure && error.message === "stale-generation") continue;
       throw error;
     }
-    await finishRelease(db, api, owner, closing, tunnel);
-    return true;
+    if (await finishReclaim(db, api, owner, closing, since)) return true;
   }
   return false;
+}
+
+async function finishReclaim(
+  db: D1Database,
+  api: Provider,
+  owner: string,
+  row: Allocation,
+  expectedSince?: number,
+) {
+  const previous: Allocation = {
+    ...row,
+    state: row.step === reclaimReady ? "ready" : "pending",
+    step: 0,
+  };
+  const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
+  const since = offlineSince(previous, tunnel);
+  if (
+    since === undefined ||
+    (expectedSince !== undefined && since !== expectedSince) ||
+    (tunnel?.id ?? null) !== row.tunnel
+  ) {
+    await update(db, row, owner, previous);
+    return false;
+  }
+  await finishRelease(db, api, owner, row, tunnel ?? null);
+  return true;
 }
 
 async function claim(
@@ -192,11 +246,10 @@ async function claim(
   let row = await read(db, environment);
   if ((row?.generation ?? 0) !== generation) throw conflict();
   if (row?.state === "releasing") throw new Failure(503, "busy", 10);
+  const previousState = row?.state;
   if (!row || row.state === "released") {
     if (row && (await api.findRecords(row.hostname)).length) throw new Failure(409, "dns-conflict");
-    let space = await capacity(db, api);
-    if (space.tight && (await reclaimOne(db, api, owner))) space = await capacity(db, api);
-    if (space.full) throw new Failure(409, "full", 60);
+    await admit(db, api, owner, { slot: true, dns: true, tunnel: true });
     const host = row?.hostname ?? (await reserveHost(env));
     const inserted = await db
       .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed)
@@ -219,22 +272,22 @@ async function claim(
   } else {
     row = await update(db, row, owner, { renewed: now() });
   }
-  const tunnel = row.tunnel
-    ? await api.getTunnel(row.tunnel)
-    : ((await api.findTunnel(row.name)) ?? (await api.create(row.name)));
+  const found = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
   if (
-    !tunnel ||
-    tunnel.deleted_at ||
-    tunnel.name !== row.name ||
-    (row.tunnel && row.tunnel !== tunnel.id)
+    (row.tunnel && found?.id !== row.tunnel) ||
+    (found && (found.deleted_at || found.name !== row.name))
   )
     throw new Failure(409, "ownership-mismatch");
-  if (!row.tunnel) row = await update(db, row, owner, { tunnel: tunnel.id });
   const records = await api.findRecords(row.hostname);
   const existing = records[0];
   let dns = existing?.id;
-  if (existing && (records.length !== 1 || !owns(existing, row)))
+  if (existing && (!found || records.length !== 1 || !owns(existing, { ...row, tunnel: found.id })))
     throw new Failure(409, "dns-conflict");
+  if (previousState === "pending" || (previousState === "ready" && !dns))
+    await admit(db, api, owner, { slot: false, dns: !dns, tunnel: !found });
+  const tunnel = found ?? (await api.create(row.name));
+  if (tunnel.deleted_at) throw new Failure(409, "ownership-mismatch");
+  if (!row.tunnel) row = await update(db, row, owner, { tunnel: tunnel.id });
   await api.configure(tunnel.id, row.hostname, port);
   if (!dns) {
     dns = await api.publish(row.hostname, tunnel.id, row.name);
@@ -249,24 +302,38 @@ async function claim(
   return { status: "ready", generation: row.generation, hostname: row.hostname, connectorToken };
 }
 async function release(
-  db: D1Database,
+  env: Settings,
   api: Provider,
   owner: string,
   environment: string,
   generation: number,
-  recovery = false,
 ): Promise<TunnelReply> {
+  const db = env.DB;
   let row = await read(db, environment);
-  if (!row || row.state === "released")
-    return { status: "released", generation: row?.generation ?? 0 };
+  // Even a wait with no resources may have a signed claim or close still in flight.
+  if (!row) {
+    if (generation !== 0) throw conflict();
+    const host = await reserveHost(env);
+    const result = await db
+      .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed,step)
+      SELECT ?,1,'released',?,?,0,?,4 WHERE EXISTS(SELECT 1 FROM gate WHERE owner=? AND deadline>?)`)
+      .bind(environment, host, "vb-" + random(), now(), owner, now())
+      .run();
+    if (!result.meta.changes) throw conflict();
+    return { status: "released", generation: 1 };
+  }
+  if (row.state === "released") {
+    if (generation > row.generation) throw conflict();
+    if (generation === row.generation)
+      row = await update(db, row, owner, { generation: generation + 1 });
+    return { status: "released", generation: row.generation };
+  }
   // A failed change has no ready response. Only that in-flight change still accepts its prior version.
   const closingPending =
-    !recovery &&
-    (row.state === "pending" || row.state === "releasing") &&
-    row.pending_from === generation;
+    (row.state === "pending" || row.state === "releasing") && row.pending_from === generation;
   if (row.generation !== generation && !closingPending) throw conflict();
-  if (recovery && row.state !== "releasing") throw conflict();
-  if (row.state !== "releasing") row = await update(db, row, owner, { state: "releasing" });
+  if (row.state !== "releasing" || row.step < 0)
+    row = await update(db, row, owner, { state: "releasing", step: 0 });
   return finishRelease(db, api, owner, row);
 }
 
@@ -279,7 +346,11 @@ async function finishRelease(
 ): Promise<TunnelReply> {
   if (row.step < 3) {
     const tunnel =
-      checked ?? (row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name));
+      checked !== undefined
+        ? checked
+        : row.tunnel
+          ? await api.getTunnel(row.tunnel)
+          : await api.findTunnel(row.name);
     if (tunnel && !tunnel.deleted_at) {
       if (tunnel.name !== row.name || (row.tunnel && row.tunnel !== tunnel.id))
         throw new Failure(409, "ownership-mismatch");
@@ -342,7 +413,9 @@ async function handle(req: Request, env: Settings): Promise<TunnelReply> {
         claim(env, api, owner, environment, input.generation, input.port),
       );
     case "release":
-      return exclusive(env, (api, owner) => release(db, api, owner, environment, input.generation));
+      return exclusive(env, (api, owner) =>
+        release(env, api, owner, environment, input.generation),
+      );
   }
 }
 
@@ -367,9 +440,12 @@ export default {
       .all<Allocation>();
     for (const row of results) {
       try {
-        await exclusive(env, (api, owner) =>
-          release(db, api, owner, row.environment, row.generation, true),
-        );
+        await exclusive(env, async (api, owner) => {
+          const current = await read(db, row.environment);
+          if (current?.state !== "releasing" || current.generation !== row.generation) return;
+          if (current.step < 0) await finishReclaim(db, api, owner, current);
+          else await finishRelease(db, api, owner, current);
+        });
       } catch (error) {
         const retry = error instanceof Failure ? error.retry : 0;
         await db

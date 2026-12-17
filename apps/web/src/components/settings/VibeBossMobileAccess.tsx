@@ -130,7 +130,7 @@ export function VibeBossMobileAccess({
   };
   const status = {
     "invite-required": gt`Check your invitation code or try again later.`,
-    full: gt`All free connections are taken. Try again later.`,
+    full: gt`All free connections are taken. VibeBoss will connect automatically when a spot opens up.`,
     retrying: gt`Reconnecting to the free service…`,
     "pending-release": gt`Disconnecting the free service. VibeBoss will retry when online.`,
     unconfigured: gt`The free service is not configured on this computer.`,
