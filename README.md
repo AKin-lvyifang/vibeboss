@@ -14,7 +14,8 @@
   <a href="#今天飞书待办会议和工作洞察">飞书待办</a> ·
   <a href="#本地知识库">知识库</a> ·
   <a href="#记忆跟着项目走">记忆</a> ·
-  <a href="#隐私与账号">隐私与账号</a>
+  <a href="#隐私与账号">隐私与账号</a> ·
+  <a href="README_EN.md">English</a>
 </p>
 
 <p align="center">
