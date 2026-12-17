@@ -52,6 +52,7 @@ import {
   VibeBossGeneratorAddButton,
   VibeBossGeneratorRemoval,
   VibeBossGeneratorRow,
+  VibeBossImageGeneratorHelp,
 } from "./VibeBossGeneratorManagement";
 
 const decodeImageGenerator = Schema.decodeUnknownOption(ImageGeneratorConfig);
@@ -149,6 +150,7 @@ export function ImageGeneratorsSettings({
     <>
       <SettingsSection
         {...setting("image-generators")}
+        titleAction={<VibeBossImageGeneratorHelp />}
         headerAction={
           readOnly ? null : <VibeBossGeneratorAddButton onClick={() => setEditing("new")} />
         }

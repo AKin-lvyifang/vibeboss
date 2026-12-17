@@ -23,6 +23,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
+import { VibeBossNoTextGenerator } from "./VibeBossGeneratorManagement";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -311,13 +312,9 @@ function JudgeModelForm({
             {field(
               gt`Text generator`,
               generators.length === 0 ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void navigate({ to: "/settings/providers" })}
-                >
-                  <T>Add an API in Settings</T>
-                </Button>
+                <VibeBossNoTextGenerator
+                  onOpenSettings={() => void navigate({ to: "/settings/providers" })}
+                />
               ) : (
                 <Select
                   value={draft.generatorId || null}

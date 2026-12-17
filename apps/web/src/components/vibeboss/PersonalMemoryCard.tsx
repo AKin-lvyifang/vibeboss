@@ -29,6 +29,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { VibeBossNoTextGenerator } from "../settings/VibeBossGeneratorManagement";
 import { ModelSelect } from "./MemberFields";
 import { PendingSyncNotice } from "./RulesGuideCards";
 import { ProviderSelect } from "./VibeBossShared";
@@ -358,9 +359,9 @@ export function MemoryApiFields(props: {
   });
   if (providers.length === 0) {
     return (
-      <Button variant="outline" onClick={() => void navigate({ to: "/settings/providers" })}>
-        <T>Add an API in Settings</T>
-      </Button>
+      <VibeBossNoTextGenerator
+        onOpenSettings={() => void navigate({ to: "/settings/providers" })}
+      />
     );
   }
   const generatorId = props.value?.generatorId ?? providers[0]!.instanceId;
