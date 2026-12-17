@@ -30,6 +30,13 @@ export type KnowledgeUpdate = KnowledgeUpdatesPage["updates"][number];
 type KnowledgeItem = KnowledgeUpdate["items"][number];
 type KnowledgeAction = KnowledgeItem["action"];
 type PointType = KnowledgePointFields["type"];
+type TopicVersion = NonNullable<NonNullable<KnowledgeChangeDetail["topic"]>["after"]>;
+/** A point a topic section links to; a path lets it open the file when no change view applies. */
+export type KnowledgeTopicPoint = {
+  readonly id: string;
+  readonly title: string;
+  readonly path: string;
+};
 
 const POINT_TYPES: ReadonlyArray<PointType> = ["术语", "口径", "规则", "流程", "问答"];
 const PAGE_SIZE = 20;
@@ -72,7 +79,10 @@ export function updateName(update: KnowledgeUpdate): string {
   if (update.threadId) return update.threadId;
   if (update.source === "manual" && update.items[0]) return update.items[0].title;
   const path = update.limits[0]?.path;
-  return path ? fileName(path) : "-";
+  if (path) return fileName(path);
+  // A topic refreshed after its points changed has no original to name.
+  const topic = update.items.find((item) => item.kind === "topic");
+  return topic?.title ?? "-";
 }
 
 function documentSource(detail: KnowledgeChangeDetail | null | undefined): string | null {
@@ -386,6 +396,172 @@ function splitAliases(text: string): string[] {
     .filter((alias) => alias !== "");
 }
 
+const SOURCE_LINE = /\n*来源 → \[\[([^\]\n]+)\]\]\s*$/u;
+
+interface TopicSection {
+  readonly title: string;
+  readonly text: string;
+  readonly pointId: string | null;
+}
+
+/** A topic body is `## point` sections, each ending in a `来源 → [[K-…]]` line. */
+function topicSections(body: string): { lead: string; sections: TopicSection[] } {
+  const [lead = "", ...parts] = body.split(/^## /mu);
+  return {
+    lead: lead.trim(),
+    sections: parts.map((part) => {
+      const lineEnd = part.indexOf("\n");
+      const rest = lineEnd === -1 ? "" : part.slice(lineEnd + 1);
+      const source = SOURCE_LINE.exec(rest);
+      return {
+        title: (lineEnd === -1 ? part : part.slice(0, lineEnd)).trim(),
+        text: (source ? rest.slice(0, source.index) : rest).trim(),
+        pointId: source?.[1] ?? null,
+      };
+    }),
+  };
+}
+
+function composeTopic(lead: string, sections: ReadonlyArray<TopicSection>): string {
+  return [
+    lead,
+    ...sections.map((section) =>
+      [`## ${section.title}`, section.text, section.pointId ? `来源 → [[${section.pointId}]]` : ""]
+        .filter((part) => part !== "")
+        .join("\n\n"),
+    ),
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+function TopicBlock(props: {
+  readonly title: ReactNode;
+  readonly version: TopicVersion | null;
+  readonly linkFor: (pointId: string) => (() => void) | null;
+}) {
+  const { version } = props;
+  const parsed = version ? topicSections(version.body) : null;
+  const sourceIds = (version?.sources ?? []).flatMap((source) =>
+    source.kind === "point" ? [source.id] : [],
+  );
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border px-4 py-3">
+      <h3 className="text-muted-foreground text-xs">{props.title}</h3>
+      {version === null || parsed === null ? (
+        <p className="text-muted-foreground text-sm">-</p>
+      ) : (
+        <>
+          <Field label={<T>Name</T>}>{version.title}</Field>
+          <Field label={<T>Scope</T>}>{version.scope}</Field>
+          {parsed.lead ? <Field label={<T>Content</T>}>{parsed.lead}</Field> : null}
+          {parsed.sections.length === 0 && !parsed.lead ? (
+            <Field label={<T>Content</T>}>{version.body}</Field>
+          ) : null}
+          {parsed.sections.map((section, index) => {
+            const pointId = section.pointId ?? sourceIds[index] ?? null;
+            const open = pointId === null ? null : props.linkFor(pointId);
+            return (
+              <div key={pointId ?? section.title} className="flex flex-col gap-1 border-t pt-2">
+                <h4 className="font-medium text-sm">
+                  {open ? (
+                    <button
+                      type="button"
+                      onClick={open}
+                      className="text-left text-primary outline-none hover:underline focus-visible:underline"
+                    >
+                      {section.title}
+                    </button>
+                  ) : (
+                    section.title
+                  )}
+                </h4>
+                <p className="whitespace-pre-wrap break-words text-sm">{section.text || "-"}</p>
+              </div>
+            );
+          })}
+        </>
+      )}
+    </section>
+  );
+}
+
+function TopicEditForm(props: {
+  readonly initial: TopicVersion;
+  readonly busy: boolean;
+  readonly onCancel: () => void;
+  readonly onSave: (topic: { title: string; body: string }) => void;
+}) {
+  const parsed = topicSections(props.initial.body);
+  const sectioned = parsed.sections.length > 0;
+  const [title, setTitle] = useState(props.initial.title);
+  const [texts, setTexts] = useState(() => parsed.sections.map((section) => section.text));
+  const [body, setBody] = useState(props.initial.body);
+  const next = sectioned
+    ? composeTopic(
+        parsed.lead,
+        parsed.sections.map((section, index) => ({ ...section, text: texts[index]!.trim() })),
+      )
+    : body.trim();
+  const valid = title.trim() !== "" && next !== "";
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) props.onSave({ title: title.trim(), body: next });
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="knowledge-topic-title">
+          <T>Name</T>
+        </Label>
+        <Input
+          id="knowledge-topic-title"
+          size="sm"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      </div>
+      {sectioned ? (
+        parsed.sections.map((section, index) => (
+          <div key={section.pointId ?? section.title} className="flex flex-col gap-1.5">
+            <Label htmlFor={`knowledge-topic-section-${index}`}>{section.title}</Label>
+            <Textarea
+              id={`knowledge-topic-section-${index}`}
+              rows={4}
+              value={texts[index]}
+              onChange={(event) =>
+                setTexts(texts.map((text, at) => (at === index ? event.target.value : text)))
+              }
+            />
+          </div>
+        ))
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="knowledge-topic-body">
+            <T>Content</T>
+          </Label>
+          <Textarea
+            id="knowledge-topic-body"
+            rows={10}
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </div>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button type="button" size="sm" variant="ghost" onClick={props.onCancel}>
+          <T>Cancel</T>
+        </Button>
+        <Button type="submit" size="sm" disabled={!valid || props.busy}>
+          <T>Save</T>
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function EditForm(props: {
   readonly initial: KnowledgePointFields;
   readonly busy: boolean;
@@ -497,6 +673,8 @@ function ChangeView(props: {
   readonly environmentId: EnvironmentId;
   readonly change: { updateId: string; entryId: string };
   readonly startEditing: boolean;
+  readonly linkFor: (pointId: string) => (() => void) | null;
+  readonly onOpenFile: ((path: string) => void) | null;
   readonly onBack: () => void;
   readonly onChanged: (next: KnowledgeChangeDetail) => void;
 }) {
@@ -509,28 +687,38 @@ function ChangeView(props: {
     }),
   );
   const edit = useAtomCommand(vibeBossEnvironment.editKnowledgePoint);
+  const editTopic = useAtomCommand(vibeBossEnvironment.editKnowledgeTopic);
   const undo = useAtomCommand(vibeBossEnvironment.undoKnowledgeChange);
   const [editing, setEditing] = useState(props.startEditing);
   const [busy, setBusy] = useState(false);
   const data = detail.data;
-  const canEdit = data?.current === true && data.after !== null;
+  const isTopic = data !== null && (data.kind === "topic" || data.topic !== undefined);
+  const topicAfter = data?.topic?.after ?? null;
+  const canEdit = data?.current === true && (isTopic ? topicAfter !== null : data.after !== null);
   const canUndo =
     data?.current === true &&
     (data.action === "add" || data.action === "revise" || data.action === "edit");
 
-  const save = async (point: KnowledgePointFields) => {
+  const finishSave = async (
+    run: () => Promise<{ _tag: string; value?: KnowledgeChangeDetail }>,
+  ) => {
     setBusy(true);
-    const result = await edit({
-      environmentId: props.environmentId,
-      input: { ...props.change, point },
-    });
+    const result = await run();
     setBusy(false);
     detail.refresh();
-    if (result._tag !== "Success") return;
+    if (result._tag !== "Success" || result.value === undefined) return;
     setEditing(false);
     toastManager.add({ type: "success", title: gt`Saved` });
     props.onChanged(result.value);
   };
+  const save = (point: KnowledgePointFields) =>
+    finishSave(() =>
+      edit({ environmentId: props.environmentId, input: { ...props.change, point } }),
+    );
+  const saveTopic = (topic: { title: string; body: string }) =>
+    finishSave(() =>
+      editTopic({ environmentId: props.environmentId, input: { ...props.change, topic } }),
+    );
   const runUndo = async () => {
     setBusy(true);
     const result = await undo({ environmentId: props.environmentId, input: props.change });
@@ -566,7 +754,14 @@ function ChangeView(props: {
           {data.action === "skipped" && data.reason ? (
             <Field label={<T>Reason</T>}>{data.reason}</Field>
           ) : null}
-          {editing && data.after ? (
+          {editing && isTopic && topicAfter ? (
+            <TopicEditForm
+              initial={topicAfter}
+              busy={busy}
+              onCancel={() => setEditing(false)}
+              onSave={(topic) => void saveTopic(topic)}
+            />
+          ) : editing && !isTopic && data.after ? (
             <EditForm
               initial={data.after}
               busy={busy}
@@ -575,14 +770,28 @@ function ChangeView(props: {
             />
           ) : (
             <>
-              {data.action === "skipped" ? null : (
+              {data.action === "skipped" ? null : isTopic ? (
+                <>
+                  <TopicBlock
+                    title={<T>Before</T>}
+                    version={data.topic?.before ?? null}
+                    linkFor={props.linkFor}
+                  />
+                  <TopicBlock title={<T>After</T>} version={topicAfter} linkFor={props.linkFor} />
+                </>
+              ) : (
                 <>
                   <VersionBlock title={<T>Before</T>} version={data.before} />
                   <VersionBlock title={<T>After</T>} version={data.after} />
                 </>
               )}
-              {canEdit || canUndo ? (
+              {canEdit || canUndo || (isTopic && props.onOpenFile) ? (
                 <div className="flex justify-end gap-2">
+                  {isTopic && props.onOpenFile ? (
+                    <Button size="sm" variant="ghost" onClick={() => props.onOpenFile?.(data.path)}>
+                      <T>Open file</T>
+                    </Button>
+                  ) : null}
                   {canUndo ? (
                     <Button
                       size="sm"
@@ -623,7 +832,10 @@ function BatchView(props: {
     [gt({ context: "knowledge change kind" })`Conflicts`, update.counts.conflicts],
     [gt({ context: "knowledge change kind" })`Skipped`, update.counts.skipped],
     [gt({ context: "knowledge change kind" })`Undecided`, update.counts.deferred],
-  ] as const;
+    ...(update.counts.topics
+      ? ([[gt({ context: "knowledge change kind" })`Topics`, update.counts.topics]] as const)
+      : []),
+  ];
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
@@ -659,12 +871,23 @@ function BatchView(props: {
               {update.items.map((item) => (
                 <tr key={item.entryId} className={ROW}>
                   <td className={`${TD} text-muted-foreground`}>
-                    {item.current || item.action === "skipped"
-                      ? actionLabel(item.action)
-                      : gt`Superseded`}
+                    {item.kind === "topic" && item.action === "skipped" && item.reason
+                      ? item.reason
+                      : item.current || item.action === "skipped"
+                        ? actionLabel(item.action)
+                        : gt`Superseded`}
                     {item.corrections.length > 0 ? ` · ${gt`Conflict`}` : ""}
                   </td>
-                  <td className={`${TD} max-w-56 truncate`}>{item.title}</td>
+                  <td className={`${TD} max-w-56 truncate`}>
+                    {item.title}
+                    {item.kind === "topic" ? (
+                      <span className="ms-2">
+                        <Badge variant="outline" size="sm">
+                          <T context="generated topic document">Topic</T>
+                        </Badge>
+                      </span>
+                    ) : null}
+                  </td>
                   <td className={`${TD} text-right`}>
                     <Button size="xs" variant="ghost" onClick={() => props.onView(item, false)}>
                       <T context="verb, opens a knowledge change">View</T>
@@ -713,8 +936,15 @@ function BatchView(props: {
  */
 export function KnowledgeUpdateSheet(props: {
   readonly environmentId: EnvironmentId;
-  /** The batch to show, or null when closed. */
-  readonly target: { updateId: string; threadId?: string } | null;
+  /** The batch to show, or null when closed; `entryId` opens one of its items straight away. */
+  readonly target: {
+    updateId: string;
+    threadId?: string;
+    entryId?: string;
+    points?: ReadonlyArray<KnowledgeTopicPoint>;
+  } | null;
+  /** Shows a knowledge file in the file manager; topic sections fall back to it. */
+  readonly onOpenFile?: (path: string) => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -725,10 +955,16 @@ export function KnowledgeUpdateSheet(props: {
     entryId: string;
     edit: boolean;
   } | null>(null);
-  const [openedFor, setOpenedFor] = useState(props.target?.updateId ?? null);
-  if ((props.target?.updateId ?? null) !== openedFor) {
-    setOpenedFor(props.target?.updateId ?? null);
-    setChange(null);
+  const targetKey =
+    props.target === null ? null : `${props.target.updateId}:${props.target.entryId ?? ""}`;
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (targetKey !== openedFor) {
+    setOpenedFor(targetKey);
+    setChange(
+      props.target?.entryId
+        ? { updateId: props.target.updateId, entryId: props.target.entryId, edit: false }
+        : null,
+    );
   }
   const batch = useEnvironmentQuery(
     props.target === null
@@ -742,6 +978,15 @@ export function KnowledgeUpdateSheet(props: {
         }),
   );
   const update = batch.data?.updates[0];
+  const { onOpenFile } = props;
+  // A section opens its point's change when this batch has one, else the point's file.
+  const linkFor = (pointId: string): (() => void) | null => {
+    const item = update?.items.find((entry) => entry.kind !== "topic" && entry.entryId === pointId);
+    if (item)
+      return () => setChange({ updateId: item.updateId, entryId: item.entryId, edit: false });
+    const point = props.target?.points?.find((entry) => entry.id === pointId);
+    return point && onOpenFile ? () => onOpenFile(point.path) : null;
+  };
   return (
     <Sheet open={props.target !== null} onOpenChange={(open) => (open ? null : props.onClose())}>
       <SheetPopup className="max-w-xl">
@@ -774,6 +1019,8 @@ export function KnowledgeUpdateSheet(props: {
             environmentId={props.environmentId}
             change={{ updateId: change.updateId, entryId: change.entryId }}
             startEditing={change.edit}
+            linkFor={linkFor}
+            onOpenFile={onOpenFile ?? null}
             onBack={() => setChange(null)}
             onChanged={(next) => {
               batch.refresh();

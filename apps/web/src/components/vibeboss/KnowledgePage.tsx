@@ -52,6 +52,7 @@ import {
   KnowledgeUpdateSheet,
   KnowledgeUpdatesTable,
   useKnowledgeOverview,
+  useRefreshOnKnowledgeUpdates,
   useOrganizeKnowledgeNow,
 } from "./knowledge/KnowledgeUpdates";
 import { useKnowledgeDocuments, useKnowledgeOffset } from "./knowledge/useKnowledgeDocuments";
@@ -303,7 +304,13 @@ function KnowledgeBody(props: {
   return (
     <>
       {viewBar}
-      {allCount > 0 ? <KnowledgeOverview docs={docs} summary={summary} /> : null}
+      {allCount > 0 ? (
+        <KnowledgeOverview
+          docs={docs}
+          summary={summary}
+          {...(overview.data ? { topics: overview.data.totals.topics } : {})}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <ToggleGroup
           className="max-w-full flex-wrap"
@@ -472,17 +479,32 @@ export function KnowledgePage() {
   };
 
   const [graphOpen, setGraphOpen] = useState(false);
-  const openDoc = (doc: VibeBossKnowledgeDoc) => {
+  const [topicDoc, setTopicDoc] = useState<VibeBossKnowledgeDoc | null>(null);
+  useRefreshOnKnowledgeUpdates(refresh);
+  const openFile = (path: string) => {
     if (environmentId === null || folder === null) return;
     void reveal({
       environmentId,
       input: {
-        cwd: `${folder.replace(/[\\/]+$/, "")}/${doc.path}`,
+        cwd: `${folder.replace(/[\\/]+$/, "")}/${path}`,
         editor: "file-manager",
         reveal: true,
       },
     });
   };
+  // A topic with an update record opens its record; one edited outside the app only has its file.
+  const openDoc = (doc: VibeBossKnowledgeDoc) => {
+    if (doc.generated?.updateId) setTopicDoc(doc);
+    else openFile(doc.path);
+  };
+  const topicTarget =
+    topicDoc?.generated?.updateId != null
+      ? {
+          updateId: topicDoc.generated.updateId,
+          entryId: topicDoc.generated.id,
+          points: topicDoc.generated.points,
+        }
+      : null;
 
   const unsynced =
     data?.summary?.unsynced ??
@@ -531,6 +553,14 @@ export function KnowledgePage() {
               state={data}
               onOpen={openDoc}
               onClose={() => setGraphOpen(false)}
+            />
+          ) : null}
+          {environmentId !== null ? (
+            <KnowledgeUpdateSheet
+              environmentId={environmentId}
+              target={topicTarget}
+              onOpenFile={openFile}
+              onClose={() => setTopicDoc(null)}
             />
           ) : null}
           <KnowledgeCloudPages

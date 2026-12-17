@@ -143,7 +143,8 @@ export function KnowledgeList(props: {
     const groups = categories.get(category) ?? new Map();
     const group = doc.organized ? doc.group : "";
     const topics: Map<string, Array<VibeBossKnowledgeDoc>> = groups.get(group) ?? new Map();
-    const topic = doc.organized ? doc.topic : doc.path;
+    // A generated topic is its own row, never a version of an original with the same name.
+    const topic = doc.generated ? `\0${doc.generated.id}` : doc.organized ? doc.topic : doc.path;
     topics.set(topic, [...(topics.get(topic) ?? []), doc]);
     groups.set(group, topics);
     categories.set(category, groups);
