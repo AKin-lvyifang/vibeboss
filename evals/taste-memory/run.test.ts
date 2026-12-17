@@ -720,3 +720,27 @@ it("checks that a generated question excludes the exception instead of silently 
   expect(evaluateQuestion("Are you designing slides for a printed handout?")).toBe(false);
   expect(evaluateQuestion("Will you make slides, excluding printed handouts?")).toBe(true);
 });
+
+it("rejects a fabricated reversal scope and a link justified only by category", () => {
+  const reversal = cases.find((c) => c.id === "lasting-reversal")!;
+  const answer = {
+    kind: "supersede",
+    quote: "以后取消禁止嵌套卡片这条规则",
+    subject: "嵌套卡片",
+    id: "cards",
+    fields: { scene: "ui", recallWhen: "设计卡片" },
+  };
+  expect(reversal.passes(JSON.stringify(answer))).toBe(true);
+  expect(
+    reversal.passes(
+      JSON.stringify({ ...answer, fields: { scene: "ui", recallWhen: "改分页逻辑" } }),
+    ),
+  ).toBe(false);
+  const related = cases.find((c) => c.id === "related-not-category")!;
+  const grade = (id: string) =>
+    related.passes(
+      JSON.stringify({ results: [{ id: "cards", related: [{ id, reason: "同一张卡片" }] }] }),
+    );
+  expect(grade("border")).toBe(true);
+  expect(grade("pagination")).toBe(false);
+});

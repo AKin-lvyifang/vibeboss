@@ -56,7 +56,7 @@ export const refresh = Effect.fn("TasteRecall.refresh")(function* (
 });
 export function enabled(root: string) {
   const state = active(root);
-  return !!state && !Deferred.isDoneUnsafe(state.stop) && state.entries.some(Store.isClassified);
+  return !!state && !Deferred.isDoneUnsafe(state.stop) && state.entries.some(Store.isActive);
 }
 
 export function prepareTurn(
@@ -124,7 +124,7 @@ const select = Effect.fn("TasteRecall.select")(
     const deadline = started + SelectionLogic.TURN_RECALL_BUDGET_MS;
     const context = yield* readContext.pipe(Effect.orElseSucceed(() => emptyContext));
     const { previousUser, previousAssistant, delegatedTasks, currentEvent } = context;
-    const entries = state.entries.filter(Store.isClassified);
+    const entries = state.entries.filter(Store.isActive);
     if (!entries.length) return null;
     const returned = currentEvent === "return" || currentEvent === "failed_return";
     const query = returned
@@ -186,15 +186,15 @@ const select = Effect.fn("TasteRecall.select")(
       !Deferred.isDoneUnsafe(state.stop) &&
       picks.every(({ entry }) =>
         state.entries.some(
-          (e) => e.id === entry.id && e.version === entry.version && Store.isClassified(e),
+          (e) => e.id === entry.id && e.version === entry.version && Store.isActive(e),
         ),
       );
     const entryVersions = Object.fromEntries(picks.map(({ entry }) => [entry.id, entry.version]));
-    const present = picks.length
+    const { present, retired } = picks.length
       ? yield* presentEntries(state.db, threadId, context, entryVersions)
-      : new Set<string>();
+      : { present: new Set<string>(), retired: new Map<string, string[]>() };
     if (!current()) return null;
-    const { note, selected, overBudget } = packPicks(picks, present);
+    const { note, selected, overBudget } = packPicks(picks, present, undefined, retired);
     const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
     const status = timedOut
       ? "timeout"

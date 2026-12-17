@@ -11,6 +11,7 @@ import {
   type MemoryProposalAction,
   type AuthEnvironmentScope,
   type ThreadId,
+  type TasteRestore,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
@@ -49,6 +50,7 @@ interface Request {
   steps: Step[];
   results: Result["results"][number][];
   intent?: Targets.Delta;
+  settingsRestore?: boolean;
   result?: Result;
 }
 type Delivery = { origin: Targets.Origin; card: MemoryProposal; receipt?: string };
@@ -65,7 +67,10 @@ const hash = (...parts: string[]) =>
 const isError = Schema.is(VibeBossError);
 const detail = (e: unknown) => (isError(e) ? e.detail : "操作未完成，请重试。");
 const pending = (card: MemoryProposal) => card.items.filter((i) => i.state === "pending").length;
-const saveRecord = Effect.fn("MemoryProposal.save")(function* (record: Record) {
+type SourceThread = Pick<Targets.Origin, "threadId" | "title"> & Partial<Targets.Origin>;
+const saveRecord = Effect.fn("MemoryProposal.save")(function* (
+  record: Omit<Record, "origin"> & { origin: SourceThread },
+) {
   const db = yield* SqlClient.SqlClient;
   yield* db`INSERT INTO vibeboss_memory_proposals(id,thread_id,body,pending,revision) VALUES(${record.card.proposalId},${record.card.threadId},${json({ ...record, updatedAt: yield* Clock.currentTimeMillis })},${record.card.origin === "auto" ? 0 : pending(record.card)},${record.card.revision}) ON CONFLICT(id) DO UPDATE SET body=excluded.body,pending=excluded.pending,revision=excluded.revision`;
 });
@@ -83,6 +88,8 @@ const saveRequest = Effect.fn("MemoryProposal.saveRequest")(function* (r: Reques
 });
 const enqueue = Effect.fn("MemoryProposal.enqueue")(function* (record: Record, receipt?: string) {
   const db = yield* SqlClient.SqlClient;
+  // Historical user messages can have a thread but no run/node for a timeline event.
+  if (!record.origin.nodeId || !record.origin.runId) return;
   const body: Delivery = {
     origin: record.origin,
     card: record.card,
@@ -185,7 +192,11 @@ export const preview = Effect.fn("MemoryProposal.preview")(function* (
   yield* fileScope([target], scopes, false);
   return yield* Targets.preview(record.origin, target);
 });
-const execute = Effect.fn("MemoryProposal.execute")(function* (r: Request, record: Record) {
+const execute = Effect.fn("MemoryProposal.execute")(function* (
+  r: Request,
+  record: Record,
+  notifyThread = true,
+) {
   const db = yield* SqlClient.SqlClient;
   if (r.result) return r.result;
   for (const step of r.steps.slice(r.results.length)) {
@@ -217,6 +228,7 @@ const execute = Effect.fn("MemoryProposal.execute")(function* (r: Request, recor
         const written = yield* Targets.apply(record.origin, target, delta, {
           action: r.kind,
           resume,
+          requestId: r.id,
           saveIntent: saveRequest(r),
         });
         const { savedAt: _previousWrite, ...display } = target.display;
@@ -299,7 +311,7 @@ const execute = Effect.fn("MemoryProposal.execute")(function* (r: Request, recor
       yield* db.withTransaction(
         saveRecord(record).pipe(
           Effect.andThen(
-            record.card.origin === "auto" && state === "pending"
+            !notifyThread || (record.card.origin === "auto" && state === "pending")
               ? Effect.void
               : enqueue(record, receipt),
           ),
@@ -365,7 +377,84 @@ export const mutate = Effect.fn("MemoryProposal.mutate")(function* (
   yield* saveRequest(r);
   return yield* execute(r, record);
 }, serial);
-const automaticRecord = (origin: Targets.Origin, id: string, target: Targets.Target): Record => ({
+// Only a settings restore may complete without a live source thread.
+// Keep this lookup out of the common executor used by personal memory tools.
+const executeSettingsRestore = Effect.fn("MemoryProposal.executeSettingsRestore")(function* (
+  request: Request,
+  record: Record,
+) {
+  const available = yield* (yield* Orchestrator.OrchestratorV2)
+    .getThreadShell(request.threadId)
+    .pipe(
+      Effect.map(
+        (shell) => shell?.deletedAt === null && shell.projectId === record.origin.projectId,
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+  return yield* execute(request, record, available);
+});
+// Only the saved, single-item supersession of this exact row can be restored from settings.
+// The original conversation may no longer exist. No other proposal action bypasses shellFor.
+export const restoreTaste = Effect.fn("MemoryProposal.restoreTaste")(function* (
+  input: typeof TasteRestore.Type,
+) {
+  const db = yield* SqlClient.SqlClient;
+  const [ref] = yield* db<{
+    thread_id: ThreadId;
+  }>`SELECT thread_id FROM vibeboss_memory_proposals WHERE id=${input.restoreId}`;
+  if (!ref) return yield* Targets.fail("找不到取代记录。");
+  const record = yield* loadRecord(ref.thread_id, input.restoreId);
+  const target = record.targets[0];
+  if (
+    record.card.origin !== "auto" ||
+    record.targets.length !== 1 ||
+    target?.op.kind !== "pitfall_change" ||
+    target.op.change.kind !== "supersede" ||
+    target.op.change.id !== input.id
+  )
+    return yield* Targets.fail("取代记录不匹配。");
+  const id = hash(ref.thread_id, input.restoreId, input.clientRequestId);
+  const fingerprint = hash("restoreTaste", input.id, String(input.expectedVersion));
+  const [old] = yield* db<{
+    body: string;
+  }>`SELECT body FROM vibeboss_memory_actions WHERE id=${id}`;
+  let request: Request;
+  if (old) {
+    request = (yield* decodeJson(old.body)) as Request;
+    if (request.fingerprint !== fingerprint)
+      return yield* Targets.fail("该请求 ID 已用于其他操作。");
+  } else {
+    const rows = yield* db`SELECT 1 FROM vibeboss_taste_entries WHERE id=${input.id}
+      AND json_extract(body,'$.version')=${input.expectedVersion}
+      AND json_extract(body,'$.supersessionId')=${input.restoreId}`;
+    if (!rows.length || target.display.state !== "saved")
+      return yield* Targets.fail("条目状态已改变，请刷新。");
+    if (
+      (yield* db`SELECT 1 FROM vibeboss_memory_actions WHERE proposal_id=${input.restoreId} AND done=0`)
+        .length
+    )
+      return yield* Targets.fail("正在补完上次操作。");
+    request = {
+      id,
+      fingerprint,
+      kind: "undo",
+      threadId: ref.thread_id,
+      proposalId: input.restoreId,
+      settingsRestore: true,
+      steps: [{ itemId: target.display.itemId, expected: target.display.revision }],
+      results: [],
+    };
+    yield* saveRequest(request);
+  }
+  const result = yield* executeSettingsRestore(request, record);
+  if (!result.results[0]?.ok)
+    return yield* Targets.fail(result.results[0]?.error?.detail ?? "未能恢复这条避坑记忆。");
+}, serial);
+const automaticRecord = <T extends SourceThread>(
+  origin: T,
+  id: string,
+  target: Targets.Target,
+): Omit<Record, "origin"> & { origin: T } => ({
   origin,
   targets: [target],
   fingerprint: id,
@@ -380,7 +469,7 @@ const automaticRecord = (origin: Targets.Origin, id: string, target: Targets.Tar
   },
 });
 export const automaticPitfall = Effect.fn("MemoryProposal.automaticPitfall")(function* (
-  origin: Targets.Origin,
+  origin: SourceThread,
   change: Pitfall.Change,
   key: string,
 ) {
@@ -392,7 +481,7 @@ export const automaticPitfall = Effect.fn("MemoryProposal.automaticPitfall")(fun
         entryId: string;
       }>`SELECT json_extract(body,'$.card.items[0].viewTarget.id') entryId FROM vibeboss_memory_proposals WHERE id=${id}`;
       if (existing) return existing.entryId;
-      const d = yield* Pitfall.prepareChange(origin, change);
+      const { entry, ...d } = yield* Pitfall.prepareChange(origin, change, id);
       yield* Pitfall.commit(d.patch);
       const text = change.kind === "remove" ? d.before : d.after;
       const target: Targets.Target = {
@@ -403,7 +492,16 @@ export const automaticPitfall = Effect.fn("MemoryProposal.automaticPitfall")(fun
           revision: 0,
           ...Targets.summarizeText(text),
           savedAt: d.savedAt,
-          changeKind: change.kind === "update" ? "edit" : change.kind,
+          changeKind: Pitfall.displayKind(change.kind),
+          ...(change.kind !== "update" && change.kind !== "remove"
+            ? {
+                tasteResult: {
+                  kind: change.kind === "add" ? "new" : change.kind,
+                  entryId: entry.id,
+                  title: entry.title,
+                },
+              }
+            : {}),
           destination: {
             kind: "pitfall",
             scope: "global",
@@ -417,7 +515,17 @@ export const automaticPitfall = Effect.fn("MemoryProposal.automaticPitfall")(fun
       };
       const record = automaticRecord(origin, id, target);
       yield* saveRecord(record);
-      yield* enqueue(record);
+      if (origin.projectId && origin.runId && origin.nodeId)
+        yield* enqueue({
+          ...record,
+          origin: {
+            threadId: origin.threadId,
+            title: origin.title,
+            projectId: origin.projectId,
+            runId: origin.runId,
+            nodeId: origin.nodeId,
+          },
+        });
       return d.patch.entryId;
     }),
   );
@@ -488,8 +596,9 @@ export const recover = Effect.fn("MemoryProposal.recover")(function* () {
   }>`SELECT body FROM vibeboss_memory_actions WHERE done=0 ORDER BY rowid`) {
     const r = (yield* decodeJson(row.body)) as Request;
     yield* Effect.gen(function* () {
-      const shell = yield* shellFor(r.threadId),
-        record = yield* loadRecord(r.threadId, r.proposalId);
+      const record = yield* loadRecord(r.threadId, r.proposalId);
+      if (r.settingsRestore) return yield* executeSettingsRestore(r, record);
+      const shell = yield* shellFor(r.threadId);
       if (shell.projectId !== record.origin.projectId)
         return yield* Targets.fail("来源项目已改变。");
       return yield* execute(r, record);

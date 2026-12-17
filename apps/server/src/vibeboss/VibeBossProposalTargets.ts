@@ -26,6 +26,7 @@ import { textChanges, roster } from "./HistoryChanges.ts";
 export interface WriteIntent {
   action: typeof MemoryProposalAction.Type;
   resume: boolean;
+  requestId: string;
   saveIntent: Effect.Effect<void, SqlError, SqlClient.SqlClient>;
 }
 export interface Origin {
@@ -103,7 +104,7 @@ function describeChange(
       const kind = op.kind === "pitfall" ? "add" : op.change.kind;
       return {
         text: kind === "remove" ? d.before : d.after,
-        changeKind: kind === "update" ? "edit" : kind,
+        changeKind: Pitfall.displayKind(kind),
       };
     }
     case "rule_draft":

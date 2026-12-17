@@ -114,8 +114,9 @@ export const presentEntries = Effect.fn("TasteDelivery.present")(
     versions: Readonly<Record<string, number>>,
   ) {
     const present = new Set<string>();
+    const retired = new Map<string, string[]>();
     if (!target?.nativeThreadId || !priorAttempts || !Object.keys(priorAttempts).length)
-      return present;
+      return { present, retired };
     const rows = yield* db<{ entry_id: string; version: number }>`
     SELECT sent.value AS entry_id, v.value AS version
     FROM json_each(${encodeMeta(priorAttempts)}) AS prior
@@ -130,7 +131,20 @@ export const presentEntries = Effect.fn("TasteDelivery.present")(
       AND json_extract(r.selection_meta,'$.target.compactionId') IS ${target.compactionId}
       AND json_extract(r.selection_meta,'$.target.resetRunId') IS ${target.resetRunId}`;
     for (const row of rows) if (versions[row.entry_id] === row.version) present.add(row.entry_id);
-    return present;
+    const sent = new Set(rows.map((r) => r.entry_id));
+    if (sent.size) {
+      const obsolete = yield* db<{ id: string; old_id: string; title: string }>`SELECT e.id,
+        json_extract(o.value,'$.id') old_id,json_extract(o.value,'$.title') title
+        FROM vibeboss_taste_entries e JOIN json_each(e.body,'$.retired') o
+        WHERE e.id IN ${db.in(Object.keys(versions))}`;
+      for (const row of obsolete) {
+        if (sent.has(row.old_id)) retired.set(row.id, [...(retired.get(row.id) ?? []), row.title]);
+      }
+    }
+    return { present, retired };
   },
-  Effect.orElseSucceed(() => new Set<string>()),
+  Effect.orElseSucceed(() => ({
+    present: new Set<string>(),
+    retired: new Map<string, string[]>(),
+  })),
 );

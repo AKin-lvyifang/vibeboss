@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { ensureVibeBossSchema } from "./VibeBossSchema.ts";
+import * as Links from "./TasteLinks.ts";
 import * as Store from "./TasteStore.ts";
 import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Recall from "./TasteRecall.ts";
@@ -329,4 +330,122 @@ it.effect("retries missing or stale questions and never restores deleted or edit
       yield* db`SELECT id FROM vibeboss_taste_entries WHERE json_extract(body,'$.judgment.entryVersion')=2 AND json_extract(body,'$.judgment.ruleVersion')=1`,
     ).toEqual([{ id: entry.id }]);
   }).pipe(Effect.provide(services)),
+);
+
+type Batch = { batch: { id: string }[] };
+const batchOf = (prompt: string) => (JSON.parse(prompt.split("\n").at(-1)!) as Batch).batch;
+it.effect(
+  "records empty results, retries only missing batches and honors manual disconnections in both directions",
+  () =>
+    Effect.gen(function* () {
+      const { db, entry } = yield* fixture;
+      const second = yield* Store.create(db, { ...fields, title: "Second" });
+      const relation = {
+        id: entry.id,
+        relatedId: second.id,
+        expectedVersion: 1,
+        expectedRelatedVersion: 1,
+        connected: false,
+      };
+      yield* Links.setRelation(db, relation);
+      expect(
+        (yield* Effect.result(
+          Links.setRelation(db, { ...relation, relatedId: entry.id, connected: true }),
+        ))._tag,
+      ).toBe("Failure");
+      expect(
+        (yield* Effect.result(
+          Links.setRelation(db, { ...relation, expectedRelatedVersion: 2, connected: true }),
+        ))._tag,
+      ).toBe("Failure");
+      for (let i = 0; i < 41; i++) yield* Store.create(db, { ...fields, title: "Extra-" + i });
+      const before = yield* Store.entries(db);
+      const calls: number[] = [];
+      const ask = (prompt: string) =>
+        Effect.sync(() => {
+          const batch = batchOf(prompt);
+          calls.push(batch.length);
+          return JSON.stringify({
+            results: batch.map(({ id }) => ({
+              id,
+              related:
+                id === entry.id || id === second.id
+                  ? [{ id: id === entry.id ? second.id : entry.id, reason: "same diagram" }]
+                  : [],
+            })),
+          });
+        });
+      let count = 0;
+      yield* Effect.result(
+        Links.backfill(db, (prompt) =>
+          ++count === 2 ? Effect.fail(new VibeBossError({ detail: "offline" })) : ask(prompt),
+        ),
+      );
+      expect(calls).toEqual([8]);
+      yield* Links.backfill(db, ask);
+      yield* Links.backfill(db, ask);
+      expect(calls).toEqual([8, 8, 8, 8, 8, 3]);
+      expect(yield* Store.entries(db)).toEqual(before);
+      expect(yield* Links.detail(db, second.id, false)).toMatchObject({
+        relations: [],
+        entry: { sources: [] },
+      });
+      expect(yield* db`SELECT origin FROM vibeboss_taste_links`).toEqual([{ origin: "blocked" }]);
+      yield* Links.setRelation(db, { ...relation, connected: true, reason: "shared" });
+      expect((yield* Links.detail(db, second.id, true)).relations).toEqual([
+        { id: entry.id, version: 1, title: fields.title, origin: "manual", reason: "shared" },
+      ]);
+      yield* Store.change(db, {
+        id: entry.id,
+        expectedVersion: 1,
+        fields: { ...fields, title: "Edited" },
+      });
+      yield* Links.backfill(db, ask);
+      expect(calls.at(-1)).toBe(1);
+      expect(yield* db`SELECT origin FROM vibeboss_taste_links`).toEqual([{ origin: "manual" }]);
+      yield* Store.change(db, { id: second.id, expectedVersion: 1 });
+      expect(yield* db`SELECT origin FROM vibeboss_taste_links`).toEqual([]);
+    }).pipe(Effect.provide(services)),
+);
+it.effect(
+  "never connects a stale peer or an invented id, and recalculates only incident automatic edges after edits",
+  () =>
+    Effect.gen(function* () {
+      const { db, entry } = yield* fixture;
+      const b = yield* Store.create(db, fields);
+      const c = yield* Store.create(db, fields);
+      const results = (id: string) =>
+        JSON.stringify({ results: [{ id: entry.id, related: [{ id, reason: "same workflow" }] }] });
+      yield* Links.backfill(db, () =>
+        Store.change(db, { id: b.id, expectedVersion: 1, fields }).pipe(
+          Effect.orDie,
+          Effect.as(results(b.id)),
+        ),
+      );
+      yield* Links.backfill(db, () => Effect.succeed(results("missing")));
+      yield* Links.backfill(db, () => Effect.succeed(results(entry.id)));
+      expect(
+        yield* db`SELECT id FROM vibeboss_taste_entries WHERE json_extract(body,'$.linksChecked') IS NOT NULL`,
+      ).toEqual([]);
+      const pair = (id: string) => ({ id, reason: "same workflow" });
+      yield* Links.backfill(db, () =>
+        Effect.succeed(
+          JSON.stringify({
+            results: [
+              { id: entry.id, related: [pair(b.id)] },
+              { id: b.id, related: [pair(entry.id), pair(c.id)] },
+              { id: c.id, related: [pair(b.id)] },
+            ],
+          }),
+        ),
+      );
+      expect(yield* db`SELECT * FROM vibeboss_taste_links`).toHaveLength(2);
+      expect((yield* Links.detail(db, entry.id, true)).relations.map((r) => r.id)).toEqual([b.id]);
+      yield* Store.change(db, {
+        id: entry.id,
+        expectedVersion: 1,
+        fields: { ...fields, title: "Other" },
+      });
+      expect((yield* Links.detail(db, b.id, true)).relations.map((r) => r.id)).toEqual([c.id]);
+    }).pipe(Effect.provide(services)),
 );

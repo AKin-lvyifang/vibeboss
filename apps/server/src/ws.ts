@@ -159,6 +159,7 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
+import * as TasteLinks from "./vibeboss/TasteLinks.ts";
 import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as TasteRecall from "./vibeboss/TasteRecall.ts";
 import * as VibeBossClaudeEgress from "./vibeboss/ClaudeEgress.ts";
@@ -3771,10 +3772,15 @@ const layerWsRpc = (
                     sql,
                     input.includeUnclassified === true,
                     ownerSources,
+                    input.filter,
                   )),
                 };
               }),
             ),
+          [WS_METHODS.vibebossTasteDetail]: (i) =>
+            tasteResult(TasteLinks.detail(sql, i.id, ownerSources)),
+          [WS_METHODS.vibebossTasteSetRelation]: (i) => tasteResult(TasteLinks.setRelation(sql, i)),
+          [WS_METHODS.vibebossTasteRestore]: (i) => withProposals(MemoryProposals.restoreTaste(i)),
           [WS_METHODS.vibebossTasteCreate]: (i) => refreshedTaste(TasteStore.create(sql, i.fields)),
           [WS_METHODS.vibebossTasteUpdate]: (i) =>
             refreshedTaste(TasteStore.change(sql, i)).pipe(

@@ -15,6 +15,8 @@ import { WS_METHODS } from "./rpc.ts";
 it("requires owner settings grants for global memory and a run grant to launch the guide", () => {
   for (const method of [
     WS_METHODS.vibebossTasteCreate,
+    WS_METHODS.vibebossTasteSetRelation,
+    WS_METHODS.vibebossTasteRestore,
     WS_METHODS.vibebossTasteRemove,
     WS_METHODS.vibebossRulesRestore,
     WS_METHODS.vibebossPersonalMemoryRestore,
@@ -23,6 +25,7 @@ it("requires owner settings grants for global memory and a run grant to launch t
   ])
     expect(clientRpcRequiredScopes(method, {})).toEqual([AuthSettingsWriteScope]);
   for (const method of [
+    WS_METHODS.vibebossTasteDetail,
     WS_METHODS.vibebossTasteList,
     WS_METHODS.vibebossTasteTurnInjections,
     WS_METHODS.vibebossRulesHistory,

@@ -587,7 +587,7 @@ const runOnce = Effect.fn("PersonalMemory.runOnce")(function* (
   const config = yield* VibeBoss.readConfig();
   const current = config.sharedRules ?? "";
   const taste = yield* TasteStore.entries(deps.sql).pipe(Effect.mapError(fail("读取避坑记忆失败")));
-  const excluded = exclusions(config, taste.filter(TasteStore.isClassified));
+  const excluded = exclusions(config, taste.filter(TasteStore.isActive));
   const candidates = Facts.qualify(observations);
   const input = {
     current,

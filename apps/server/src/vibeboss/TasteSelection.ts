@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import type { TasteEntry } from "@t3tools/contracts";
 import { recallQuestions } from "./TastePrompts.ts";
-import { isClassified } from "./TasteStore.ts";
+import { isActive } from "./TasteEntries.ts";
 
 export const TURN_RECALL_BUDGET_MS = 5_000;
 export const SCENE_THRESHOLD = 0.9;
@@ -28,7 +28,7 @@ function entryWords(entry: TasteEntry) {
 export function rank(entries: ReadonlyArray<TasteEntry>, text: string, limit = text.length) {
   const query = tokens(text, limit);
   return entries
-    .filter(isClassified)
+    .filter(isActive)
     .map((entry) => {
       const words = entryWords(entry);
       let hits = 0;

@@ -86,6 +86,9 @@ const expectCurrentSchema = Effect.gen(function* () {
     SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ${sql.in(tasteTables)} ORDER BY name
   `;
   expect(tables.map(({ name }) => name)).toEqual(tasteTables);
+  expect(
+    yield* sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='vibeboss_taste_links'`,
+  ).toHaveLength(1);
   const runColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(vibeboss_taste_runs)`;
   expect(runColumns.filter(({ name }) => name === "delivery_id")).toHaveLength(1);
   expect(runColumns.filter(({ name }) => name === "selection_meta")).toHaveLength(1);
@@ -143,6 +146,10 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations();
+        yield* sql`DROP TABLE vibeboss_taste_links`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
         yield* sql`ALTER TABLE vibeboss_taste_runs DROP COLUMN selection_meta`;
         expect(yield* hasPendingMigrations()).toBe(true);
         expect(yield* runMigrations()).toEqual([]);

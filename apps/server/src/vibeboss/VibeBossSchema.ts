@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-// VibeBoss tables live outside the shared migration ids so upstream migrations never collide.
+import ensureTasteLinks from "../persistence/Migrations/152_VibeBossTasteLinks.ts";
+
+// Older VibeBoss tables predate the shared migration ledger.
 // 0.1.40 recorded them as migrations 126/127; releasing those ids lets upstream's run.
 const RELEASED_MIGRATIONS = [
   [126, "VibeBossTaste"],
@@ -42,6 +44,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
       (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name IN (
         'vibeboss_demo_reservations',
         'vibeboss_taste_entries',
+        'vibeboss_taste_links',
         'vibeboss_taste_runs',
         'vibeboss_taste_messages',
         'vibeboss_taste_retries',
@@ -56,7 +59,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         AS hasSceneChecked
   `;
   return (
-    schema?.tableCount !== 10 ||
+    schema?.tableCount !== 11 ||
     schema.hasDeliveryId !== 1 ||
     schema.hasSelectionMeta !== 1 ||
     schema.hasSceneChecked !== 1
@@ -79,6 +82,9 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_retries (message_id TEXT PRIMARY KEY, retry_at TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_state (id INTEGER PRIMARY KEY CHECK(id=1), since TEXT NOT NULL, enabled INTEGER NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_settlements (entry_id TEXT NOT NULL, week TEXT NOT NULL, rewritten INTEGER NOT NULL, PRIMARY KEY(entry_id, week))`;
+      // Repair a missing table even when the ledger already includes migration 152.
+      yield* ensureTasteLinks;
+
       const entryColumns = yield* sql<{
         readonly name: string;
       }>`PRAGMA table_info(vibeboss_taste_entries)`;

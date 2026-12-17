@@ -44,13 +44,16 @@ export function packPicks(
   picks: readonly { entry: Memory }[],
   present: ReadonlySet<string>,
   budget = 2_000,
+  retired?: ReadonlyMap<string, readonly string[]>,
 ) {
   let note = "";
   const selected: string[] = [];
   const overBudget: string[] = [];
   for (const { entry: e } of picks) {
     if (present.has(e.id)) continue;
-    const line = `\n- ${e.title}。适用：${e.recallWhen}${e.exception ? "；例外：" + e.exception : ""}；期望：${e.want}；避免：${e.avoid}${e.scriptable ? "；可用程序检查：" + e.scriptable : ""}`;
+    const old = retired?.get(e.id);
+    const notice = old?.length ? "原要求「" + old.join("」「") + "」已作废，以本条为准。" : "";
+    const line = `\n- ${e.title}。${notice}适用：${e.recallWhen}${e.exception ? "；例外：" + e.exception : ""}；期望：${e.want}；避免：${e.avoid}${e.scriptable ? "；可用程序检查：" + e.scriptable : ""}`;
     const next = (note || header) + line;
     if (next.length > budget) {
       overBudget.push(e.id);

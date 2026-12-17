@@ -669,6 +669,9 @@ export const WS_METHODS = {
 
   vibebossTasteCreate: "vibeboss.taste.create",
   vibebossTasteList: "vibeboss.taste.list",
+  vibebossTasteDetail: "vibeboss.taste.detail",
+  vibebossTasteSetRelation: "vibeboss.taste.setRelation",
+  vibebossTasteRestore: "vibeboss.taste.restore",
   vibebossTasteUpdate: "vibeboss.taste.update",
   vibebossTasteRemove: "vibeboss.taste.remove",
   vibebossTasteTurnInjections: "vibeboss.taste.turnInjections",
@@ -2192,8 +2195,26 @@ const WsVibeBossTasteCreateRpc = Rpc.make(WS_METHODS.vibebossTasteCreate, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 const WsVibeBossTasteListRpc = Rpc.make(WS_METHODS.vibebossTasteList, {
-  payload: Schema.Struct({ includeUnclassified: Schema.optionalKey(Schema.Boolean) }),
+  payload: Schema.Struct({
+    includeUnclassified: Schema.optionalKey(Schema.Boolean),
+    filter: Schema.optionalKey(Taste.TasteFilter),
+  }),
   success: Taste.TasteList,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossTasteDetailRpc = Rpc.make(WS_METHODS.vibebossTasteDetail, {
+  payload: Taste.TasteDetailRequest,
+  success: Taste.TasteDetail,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossTasteSetRelationRpc = Rpc.make(WS_METHODS.vibebossTasteSetRelation, {
+  payload: Taste.TasteSetRelation,
+  success: Schema.Void,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossTasteRestoreRpc = Rpc.make(WS_METHODS.vibebossTasteRestore, {
+  payload: Taste.TasteRestore,
+  success: Schema.Void,
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 const WsVibeBossTasteUpdateRpc = Rpc.make(WS_METHODS.vibebossTasteUpdate, {
@@ -3603,6 +3624,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsUpdateModelContextRpc,
   WsVibeBossTasteCreateRpc,
   WsVibeBossTasteListRpc,
+  WsVibeBossTasteDetailRpc,
+  WsVibeBossTasteSetRelationRpc,
+  WsVibeBossTasteRestoreRpc,
   WsVibeBossTasteUpdateRpc,
   WsVibeBossTasteRemoveRpc,
   WsVibeBossTasteTurnInjectionsRpc,

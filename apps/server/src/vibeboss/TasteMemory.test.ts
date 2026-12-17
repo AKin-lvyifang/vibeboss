@@ -38,6 +38,7 @@ import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
 import type { TurnContext } from "./TasteContext.ts";
 import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Judge from "./JudgeModel.ts";
+import * as Links from "./TasteLinks.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
 import { readMessages } from "./PersonalMemory.ts";
@@ -917,7 +918,11 @@ it.effect(
       const match = ask({ kind: "match", id: entry!.id, quote: row.text });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, match, { ...row, message_id: "m2" });
-      expect((yield* Store.get(db, entry!.id))?.weeklyHits[0]?.corrections).toBe(1);
+      expect(yield* Store.get(db, entry!.id)).toMatchObject({
+        version: 1,
+        weeklyHits: [],
+        sources: entry!.sources,
+      });
       yield* extract(db, DEFAULT_SERVER_SETTINGS, ask({ kind: "skip" }), {
         ...row,
         message_id: "skip",
@@ -946,6 +951,19 @@ it.effect(
         ...row,
         message_id: "new-with-legacy",
       });
+      // Even if the model labels the same rule "new", do not duplicate the active entry.
+      expect(yield* Store.entries(db)).toHaveLength(2);
+      yield* extract(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        ask({
+          kind: "new",
+          fields: { ...fields, title: "不同的规则", want: "突出按钮" },
+          quote: row.text,
+          scriptable: null,
+        }),
+        { ...row, message_id: "different-with-legacy" },
+      );
       expect(yield* Store.entries(db)).toHaveLength(3);
       for (const item of yield* Store.entries(db)) {
         if (item.id !== entry!.id)
@@ -1508,7 +1526,7 @@ it.effect("rechecks a changed match before crediting its new version", () =>
     expect(yield* Store.get(db, existing.id)).toMatchObject({
       version: 2,
       sources: [{ quote: row.text }],
-      weeklyHits: [{ corrections: 1 }],
+      weeklyHits: [],
     });
   }).pipe(Effect.provide(extractionServices)),
 );
@@ -1579,6 +1597,248 @@ it.effect(
       yield* settingsService.updateSettings({ tasteMemoryEnabled: true });
       yield* Deferred.await(resumed);
       expect(calls).toEqual(["questions", "correction", "questions", "questions"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          extractionServices,
+          SettingsService.layerTest({ tasteMemoryEnabled: true }),
+          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "checks scope, exact evidence, version and hand edits before replacing a live preference",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const target = {
+        ...fields,
+        title: "禁止嵌套卡片",
+        avoid: "嵌套卡片",
+        want: "单层展示",
+        recallWhen: "设计卡片",
+        scene: "ui" as const,
+      };
+      const old = yield* Store.create(db, target);
+      const quote = "以后取消禁止嵌套卡片这条规则";
+      const flip = {
+        kind: "supersede",
+        id: old.id,
+        subject: "嵌套卡片",
+        quote,
+        fields: { ...target, title: "使用子卡片", avoid: "单层展示", want: "嵌套卡片" },
+        scriptable: null,
+      };
+      const cases = [
+        { text: "这张图先用子卡片", answer: { ...flip, quote: "这张图先用子卡片" } },
+        { text: quote + "。" + "甲".repeat(6100) + "仅限本次", answer: flip },
+        { text: "引用「" + quote + "」", answer: flip },
+        { text: quote + "？", answer: flip },
+        { text: quote + "，只有手机上这样", answer: flip },
+        { text: quote, answer: { ...flip, subject: "对话框" } },
+        { text: quote, answer: { ...flip, id: "invented" } },
+        { text: quote, answer: { ...flip, fields: { ...flip.fields, recallWhen: "手机界面" } } },
+        { text: "以后允许嵌套卡片", answer: { ...flip, quote: "以后允许嵌套卡片" } },
+        { text: quote, answer: { ...flip, quote: "以后要改用嵌套卡片" } },
+      ];
+      for (const [i, { text, answer }] of cases.entries())
+        yield* extract(db, DEFAULT_SERVER_SETTINGS, () => Effect.succeed(JSON.stringify(answer)), {
+          ...row,
+          text,
+          message_id: String(i),
+        });
+      expect(yield* Store.entries(db)).toEqual([old]);
+      const correction = {
+        ...row,
+        text: quote,
+        project_id: ProjectId.make("p"),
+        node_id: NodeId.make("n"),
+        run_id: RunId.make("r"),
+      };
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      yield* extract(
+        db,
+        settings,
+        (prompt) =>
+          Effect.sync(() => {
+            expect(prompt).toContain(old.recallWhen);
+            return JSON.stringify({
+              ...flip,
+              related: [
+                { id: old.id, reason: "same" },
+                { id: "fake", reason: "not real" },
+              ],
+            });
+          }),
+        correction,
+      ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      expect(fetch).not.toHaveBeenCalled();
+      const [active] = (yield* Store.list(db, true, true)).entries;
+      expect(active).toMatchObject({ title: flip.fields.title, version: 1, editedByUser: false });
+      expect(yield* Store.get(db, old.id)).toMatchObject({ supersededBy: active!.id, version: 2 });
+      expect(yield* Links.detail(db, active!.id, true)).toMatchObject({ relations: [] });
+      expect(Recall.rank(yield* Store.entries(db), "设计卡片").map((r) => r.entry.id)).toEqual([
+        active!.id,
+      ]);
+      const [card] = yield* db<{ body: string }>`SELECT body FROM vibeboss_memory_outbox`;
+      expect(JSON.parse(card!.body)).toMatchObject({
+        card: {
+          origin: "auto",
+          items: [
+            {
+              state: "saved",
+              revision: 0,
+              changeKind: "replace",
+              allowedActions: ["undo"],
+              tasteResult: { kind: "supersede", entryId: active!.id, title: flip.fields.title },
+            },
+          ],
+        },
+      });
+      const message = "以后取消使用子卡片";
+      yield* extract(
+        db,
+        DEFAULT_SERVER_SETTINGS,
+        () =>
+          Effect.succeed(
+            JSON.stringify({
+              ...flip,
+              quote: message,
+              subject: "子卡片",
+              id: active!.id,
+              fields: target,
+            }),
+          ),
+        { ...row, created_at: "2026-11-29T00:00:00Z", text: message, message_id: "late" },
+      );
+      expect((yield* Store.list(db, true, true)).entries).toEqual([active]);
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "keeps duplicates out of correction counts, appends exceptions verbatim, protects edited text and records all results",
+  () =>
+    Effect.gen(function* () {
+      const { db, row } = yield* extractionFixture;
+      const send = (message_id: string, text: string, answer: object) =>
+        extract(
+          db,
+          DEFAULT_SERVER_SETTINGS,
+          () => Effect.succeed(JSON.stringify({ ...answer, quote: text })),
+          {
+            ...row,
+            message_id,
+            text,
+            project_id: ProjectId.make("p"),
+            run_id: RunId.make("r"),
+            node_id: NodeId.make("n"),
+          },
+        );
+      yield* send("new", row.text, {
+        kind: "new",
+        fields: { ...fields, exception: "原样照抄" },
+        scriptable: null,
+        related: [],
+        question: "在做按钮吗？",
+      });
+      const [entry] = yield* Store.entries(db);
+      const id = entry!.id;
+      for (let i = 0; i < 6; i++)
+        yield* send("duplicate" + i, "不要重复" + i, { kind: "duplicate", id });
+      yield* send("repeat", "不要重复5", { kind: "duplicate", id });
+      expect(yield* Store.get(db, id)).toMatchObject({ version: 1, weeklyHits: [] });
+      expect((yield* Store.get(db, id))?.sources.map((s) => s.quote)).toEqual(
+        [1, 2, 3, 4, 5].map((i) => "不要重复" + i),
+      );
+      expect(
+        yield* db`SELECT json_extract(body,'$.judgment.question') q FROM vibeboss_taste_entries`,
+      ).toEqual([{ q: "在做按钮吗？" }]);
+      yield* send("merge", "无障碍标签除外", {
+        kind: "merge",
+        id,
+        exception: "无障碍标签",
+        question: "是否设计按钮且排除照抄和无障碍标签？",
+        related: [],
+      });
+      expect(yield* Store.get(db, id)).toMatchObject({
+        ...fields,
+        version: 2,
+        editedByUser: false,
+        exception: "原样照抄；无障碍标签",
+        weeklyHits: [{ corrections: 1 }],
+      });
+      expect(
+        yield* db`SELECT json_extract(body,'$.judgment.entryVersion') v FROM vibeboss_taste_entries`,
+      ).toEqual([{ v: 2 }]);
+      expect(
+        yield* db`SELECT json_extract(body,'$.card.items[0].tasteResult.kind') kind,count(*) n FROM vibeboss_memory_outbox GROUP BY kind ORDER BY kind`,
+      ).toEqual([
+        { kind: "duplicate", n: 6 },
+        { kind: "merge", n: 1 },
+        { kind: "new", n: 1 },
+      ]);
+      yield* Store.change(db, { id, expectedVersion: 2, fields: { ...fields, want: "手写规则" } });
+      yield* send("hand", "登录除外", { kind: "merge", id, exception: "登录" });
+      expect(yield* Store.get(db, id)).toMatchObject({
+        version: 3,
+        want: "手写规则",
+        exception: "原样照抄；无障碍标签",
+        editedByUser: true,
+      });
+    }).pipe(Effect.provide(extractionServices)),
+);
+
+it.effect(
+  "disabling memory interrupts a pending relation batch and resumes only unchecked versions",
+  () =>
+    Effect.gen(function* () {
+      const { db } = yield* extractionFixture;
+      yield* db`CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, deleted_at TEXT, payload_json TEXT,project_id TEXT)`;
+      yield* db`CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, status TEXT,payload_json TEXT)`;
+      for (let i = 0; i < 9; i++) yield* Store.create(db, { ...fields, title: "Button " + i });
+      yield* db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.judgment',json('{"entryVersion":1,"ruleVersion":1,"question":"Writing labels?"}'))`;
+      const pending = yield* Deferred.make<void>(),
+        stopped = yield* Deferred.make<void>(),
+        resumed = yield* Deferred.make<void>();
+      const batches: string[][] = [];
+      const service = yield* SettingsService.ServerSettingsService;
+      yield* start().pipe(
+        Effect.provide(
+          Layer.mock(Generation.TextGeneration)({
+            generateTranscriptionPostProcessing: ({ prompt }) =>
+              Effect.gen(function* () {
+                const packet = JSON.parse(prompt.split("\n")[1]!) as { batch: { id: string }[] };
+                batches.push(packet.batch.map((row) => row.id));
+                if (batches.length === 2) {
+                  yield* Deferred.succeed(pending, undefined);
+                  return yield* Effect.never.pipe(
+                    Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+                  );
+                }
+                if (batches.length === 3) yield* Deferred.succeed(resumed, undefined);
+                return {
+                  transcription: JSON.stringify({
+                    results: packet.batch.map(({ id }) => ({ id, related: [] })),
+                  }),
+                };
+              }),
+          }),
+        ),
+      );
+      yield* Deferred.await(pending);
+      yield* service.updateSettings({ tasteMemoryEnabled: false });
+      yield* Deferred.await(stopped);
+      expect(
+        yield* db`SELECT id FROM vibeboss_taste_entries WHERE json_extract(body,'$.linksChecked.version')=1`,
+      ).toHaveLength(8);
+      yield* service.updateSettings({ tasteMemoryEnabled: true });
+      yield* Deferred.await(resumed);
+      expect(batches.map((ids) => ids.length)).toEqual([8, 1, 1]);
+      expect(batches[1]).toEqual(batches[2]);
     }).pipe(
       Effect.scoped,
       Effect.provide(
