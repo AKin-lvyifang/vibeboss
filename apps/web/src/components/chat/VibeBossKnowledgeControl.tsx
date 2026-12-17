@@ -1,5 +1,12 @@
 // VibeBoss: the composer chip that says whether this conversation loads the knowledge base.
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { useState } from "react";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  VibeBossKnowledgeSelectionState,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LibraryIcon } from "lucide-react";
@@ -20,6 +27,8 @@ import {
 } from "../ui/menu";
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
 import { useComposerMenuProps } from "./composerEventScope";
+import { toastManager } from "../ui/toast";
+import { saveKnowledgeSelection } from "./knowledgeSelectionWrites";
 import { useComposerMenuState } from "./useComposerMenuState";
 
 /**
@@ -84,7 +93,17 @@ export function VibeBossKnowledgeControl(props: {
       ? vibeBossEnvironment.knowledgeSelection({ environmentId: props.environmentId, input })
       : null,
   );
-  const data = menu.data ?? base.data;
+  const key = scopedThreadKey(scopeThreadRef(props.environmentId, props.threadId));
+  const [edit, setEdit] = useState<{
+    key: string;
+    updatedAt: number;
+    state: VibeBossKnowledgeSelectionState;
+  } | null>(null);
+  // Compose rapid changes against the last click, even before the first response arrives.
+  const data =
+    edit?.key === key && edit.updatedAt === base.dataUpdatedAt
+      ? edit.state
+      : (menu.data ?? base.data);
   const needsCategories = open && data?.categories.length === 0;
   const setSelection = useAtomCommand(vibeBossEnvironment.setKnowledgeSelection);
   // Until a knowledge folder is set there is nothing to load, so the composer shows no chip.
@@ -106,18 +125,29 @@ export function VibeBossKnowledgeControl(props: {
     next: { enabled: boolean; categories: ReadonlyArray<string>; cloud?: ReadonlyArray<string> },
     asProjectDefault = false,
   ) => {
-    await setSelection({
-      environmentId: props.environmentId,
-      input: {
-        ...input,
-        selection: {
-          enabled: next.enabled,
-          categories: next.categories.length === categories.length ? null : [...next.categories],
-          cloud: [...(next.cloud ?? chosenCloud.map((library) => library.id))],
-        },
-        asProjectDefault,
-      },
+    const nextSelection = {
+      enabled: next.enabled,
+      categories: next.categories.length === categories.length ? null : [...next.categories],
+      cloud: [...(next.cloud ?? chosenCloud.map((library) => library.id))],
+    };
+    const snapshot = {
+      key,
+      updatedAt: base.dataUpdatedAt,
+      state: { ...data, selection: nextSelection, isProjectDefault: asProjectDefault },
+    };
+    setEdit(snapshot);
+    const saved = await saveKnowledgeSelection(key, async () => {
+      const result = await setSelection({
+        environmentId: props.environmentId,
+        input: { ...input, selection: nextSelection, asProjectDefault },
+      });
+      return result._tag === "Success";
     });
+    if (saved === null) return;
+    if (!saved) {
+      setEdit((current) => (current === snapshot ? null : current));
+      toastManager.add({ type: "error", title: gt`The environment request failed.` });
+    }
     base.refresh();
     if (menu.data !== null) menu.refresh();
   };
