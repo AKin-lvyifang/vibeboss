@@ -180,6 +180,30 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("adds chunk checkpoints to a 161 database without dropping deferred originals", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`DROP TABLE vibeboss_kb_terms`;
+        yield* sql`DROP TABLE vibeboss_kb_limits`;
+        yield* sql`DROP TABLE vibeboss_kb_chunks`;
+        yield* sql`INSERT INTO vibeboss_kb_sources(library,path,stamp,revision,status) VALUES ('old','chapters.md','a','v1','deferred')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT status FROM vibeboss_kb_sources`).toEqual([
+          { status: "deferred" },
+        ]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("can restart an upgraded database without any migration writes", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;

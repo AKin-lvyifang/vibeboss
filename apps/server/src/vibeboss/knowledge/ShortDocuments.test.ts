@@ -1,4 +1,3 @@
-import { memoryModelAsk } from "../ProjectMemoryTidyWorker.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -20,6 +19,10 @@ import { TestClock } from "effect/testing";
 import { textPdf } from "../../../testkit/KnowledgePdf.ts";
 import * as ServerConfig from "../../config.ts";
 import * as Knowledge from "../Knowledge.ts";
+import { memoryModelAsk } from "../ProjectMemoryTidyWorker.ts";
+import { searchPassages, readDocument } from "../KnowledgeSearch.ts";
+import { documentChunks } from "./DocumentChunks.ts";
+import { rebuild } from "./GeneratedIndex.ts";
 import { ensureVibeBossSchema } from "../VibeBossSchema.ts";
 import { parseGenerated } from "./GeneratedFormat.ts";
 import { recover } from "./GeneratedJournal.ts";
@@ -464,5 +467,300 @@ it.effect("rejects a same-paragraph formula published separately from its except
     );
     const detail = yield* run(getChange((yield* updates).updates[0]!.items[0]!));
     assert.strictEqual(detail.after?.body, formula + exception);
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "joins distant clauses, resumes only unfinished chunks, and ignores a file timestamp-only change",
+  () =>
+    Effect.gen(function* () {
+      const { fs, absolute, add, sql, folder, run, updates } = yield* setup;
+      const body = formula + "\n" + "内容".repeat(13200) + "\n" + exception;
+      const path = yield* add("chapters.md", body);
+      let calls = 0;
+      const ask = (prompt: string) => {
+        calls++;
+        if (calls === 2) return Effect.fail(new VibeBossError({ detail: "interrupted" }));
+        if (prompt.includes(formula))
+          return Effect.succeed(answer({ ...rate, body: formula, quotes: [{ quote: formula }] }));
+        if (prompt.includes(exception))
+          return Effect.succeed(
+            answer({ ...rate, body: exception, quotes: [{ quote: exception }] }),
+          );
+        return Effect.succeed(answer());
+      };
+      assert.strictEqual((yield* run(split(folder, ask))).failed, 1);
+      assert.isEmpty((yield* updates).updates);
+      assert.lengthOf(yield* sql`SELECT * FROM vibeboss_kb_chunks WHERE reply IS NOT NULL`, 1);
+      assert.strictEqual((yield* run(split(folder, ask, true))).failed, 0);
+      assert.strictEqual(calls, documentChunks(body).length + 1);
+      const items = (yield* updates).updates[0]!.items;
+      assert.lengthOf(items, 1);
+      const detail = yield* run(getChange(items[0]!));
+      assert.strictEqual(detail.after?.body, formula + "\n\n" + exception);
+      assert.lengthOf(detail.after!.sources, 2);
+      yield* fs.writeFileString(absolute(path), body);
+      yield* run(Knowledge.getState(false, true));
+      yield* run(split(folder, ask));
+      assert.strictEqual(calls, documentChunks(body).length + 1);
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_chunks WHERE reply IS NOT NULL`);
+    }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "restarts on a different revision instead of mixing an interrupted document with a replacement",
+  () =>
+    Effect.gen(function* () {
+      const { fs, absolute, add, folder, run, updates } = yield* setup;
+      const path = yield* add("changing.md", formula + "内容".repeat(8000) + exception);
+      let calls = 0;
+      const partial = yield* run(
+        split(folder, () =>
+          ++calls === 1
+            ? Effect.succeed(answer({ ...rate, body: formula, quotes: [{ quote: formula }] }))
+            : Effect.fail(new VibeBossError({ detail: "stopped" })),
+        ),
+      );
+      assert.strictEqual(partial.failed, 1);
+      yield* fs.writeFileString(absolute(path), rule);
+      yield* run(Knowledge.getState(false, true));
+      yield* run(split(folder, () => Effect.succeed(answer(second))));
+      const [update] = (yield* updates).updates;
+      assert.deepStrictEqual(
+        update!.items.map((i) => i.title),
+        ["退款"],
+      );
+    }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "bounds cost, reads beyond 150k, and reports a partial extraction even without any points",
+  () =>
+    Effect.gen(function* () {
+      const { add, folder, run, updates } = yield* setup;
+      const body = "文".repeat(151000) + "已读标记" + "文".repeat(99000) + "越界标记";
+      yield* add("massive.md", body);
+      let calls = 0;
+      let observed = false;
+      const process = run(
+        split(folder, (prompt) => {
+          calls++;
+          observed ||= prompt.includes("已读标记");
+          assert.notInclude(prompt, "越界标记");
+          return Effect.succeed(answer());
+        }),
+      );
+      yield* process;
+      yield* process;
+      assert.isTrue(observed);
+      assert.strictEqual(calls, 16);
+      const summary = yield* updates;
+      assert.isTrue(isUpdates(summary));
+      const [record] = summary.updates[0]!.limits;
+      assert.strictEqual(record!.total, body.length);
+      assert.strictEqual(record!.processed, 183000);
+      assert.strictEqual(record!.calls, 16);
+      assert.include(record!.reason, "后续内容未拆点");
+    }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("charges failed calls to the same version across retries", () =>
+  Effect.gen(function* () {
+    const { add, folder, run, updates } = yield* setup;
+    yield* add("retries.md", original);
+    let calls = 0;
+    for (let i = 0; i < 18; i++)
+      yield* run(
+        split(
+          folder,
+          () => {
+            calls++;
+            return Effect.fail(new VibeBossError({ detail: "timeout" }));
+          },
+          true,
+        ),
+      );
+    assert.strictEqual(calls, 18);
+    const latest = (yield* updates).updates[0]!;
+    assert.isEmpty(latest.items);
+    assert.strictEqual(latest.limits[0]?.processed, 0);
+    assert.include(latest.limits[0]!.reason, "18 次");
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "finds 取消率 by 退订比例, exposes only allowed links and drops stale or deleted sources",
+  () =>
+    Effect.gen(function* () {
+      const { fs, path, sql, absolute, add, folder, run, updates } = yield* setup;
+      const source = yield* add("points.md", original);
+      const linked = {
+        ...rate,
+        relations: [
+          { relation: "约束", title: "退款" },
+          { relation: "相关", title: "不存在" },
+        ],
+      };
+      yield* run(split(folder, () => Effect.succeed(answer(linked, second))));
+      const entries = (yield* updates).updates[0]!.items;
+      const point = entries.find((i) => i.title === "取消率")!;
+      const constraint = entries.find((i) => i.title === "退款")!;
+      const content = yield* fs.readFileString(absolute(point.path));
+      assert.include(content, `约束 → [[${constraint.entryId}]]`);
+      assert.notInclude(content, "不存在");
+      const find = run(searchPassages("退订比例", 5, ["业务知识"]));
+      const first = (yield* find).results[0]!;
+      assert.strictEqual(first.location, "取消率");
+      assert.strictEqual(first.path, point.path);
+      assert.include(first.text, exception);
+      assert.strictEqual(
+        (yield* run(searchPassages("排除测试单", 5, ["业务知识"]))).results[0]?.path,
+        point.path,
+      );
+      const read = run(readDocument(point.path, ["业务知识"]));
+      const current = yield* read;
+      assert.deepStrictEqual("links" in current && current.links, [
+        {
+          relation: "约束",
+          direction: "outgoing",
+          id: constraint.entryId,
+          title: "退款",
+          path: constraint.path,
+        },
+      ]);
+      const back = yield* run(readDocument(constraint.path, null));
+      assert.strictEqual("links" in back && back.links[0]?.direction, "incoming");
+      assert.isEmpty((yield* run(searchPassages("退订比例", 5, ["个人知识"]))).results);
+      assert.isTrue(yield* Effect.isFailure(run(readDocument(point.path, ["个人知识"]))));
+      const moved = constraint.path.replace("业务知识/", "个人知识/");
+      yield* fs.makeDirectory(path.dirname(absolute(moved)), { recursive: true });
+      yield* fs.rename(absolute(constraint.path), absolute(moved));
+      yield* rebuild(folder);
+      const restricted = yield* read;
+      assert.deepStrictEqual("links" in restricted && restricted.links, []);
+      assert.notInclude(restricted.text, constraint.entryId);
+      yield* fs.writeFileString(absolute(source), "新规则");
+      assert.isEmpty((yield* find).results);
+      assert.isTrue(yield* Effect.isFailure(read));
+      yield* run(Knowledge.getState(false, true));
+      yield* run(
+        split(folder, () =>
+          Effect.succeed(answer({ ...rate, body: "新规则", quotes: [{ quote: "新规则" }] })),
+        ),
+      );
+      assert.strictEqual((yield* find).results[0]?.text, "新规则");
+      yield* fs.remove(absolute(source));
+      assert.isEmpty((yield* find).results);
+      assert.isTrue(yield* Effect.isFailure(read));
+      assert.isNotEmpty(yield* sql`SELECT * FROM vibeboss_kb_changes`);
+    }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("only uses other live sources when they support the current wording", () =>
+  Effect.gen(function* () {
+    const { add, absolute, folder, fs, run } = yield* setup;
+    const a = yield* add("one.md", original);
+    const b = yield* add("two.md", original);
+    yield* run(split(folder, () => Effect.succeed(answer(rate))));
+    const find = run(searchPassages("退订比例", 5, null));
+    yield* fs.remove(absolute(a));
+    const [remaining] = (yield* find).results;
+    assert.include(remaining!.cite, b);
+    assert.notInclude(remaining!.cite, a);
+    const c = yield* add("three.md", "按下单日重新统计。");
+    yield* run(
+      split(folder, () =>
+        Effect.succeed(
+          answer({
+            ...rate,
+            body: "按下单日重新统计。",
+            quotes: [{ quote: "按下单日重新统计。" }],
+          }),
+        ),
+      ),
+    );
+    const [latest] = (yield* find).results;
+    assert.include(latest!.cite, c);
+    assert.notInclude(latest!.cite, b);
+    yield* fs.remove(absolute(c));
+    assert.isEmpty((yield* find).results);
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("separates scopes with the same title and alias", () =>
+  Effect.gen(function* () {
+    const { add, folder, run } = yield* setup;
+    const flight = "机票以出票日为准。";
+    yield* add("scopes.md", original + "\n" + flight);
+    yield* run(
+      split(folder, () =>
+        Effect.succeed(
+          answer(rate, {
+            ...rate,
+            scope: "机票",
+            body: flight,
+            quotes: [{ quote: flight }],
+          }),
+        ),
+      ),
+    );
+    const hits = (yield* run(searchPassages("退订比例", 5, ["业务知识"]))).results;
+    assert.deepStrictEqual(hits.map((hit) => ("scope" in hit ? hit.scope : "")).sort(), [
+      "机票",
+      "酒店",
+    ]);
+    assert.notStrictEqual(hits[0]!.path, hits[1]!.path);
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.live("keeps physical page numbers when a distant PDF exception completes the formula", () =>
+  Effect.gen(function* () {
+    const { add, folder, run, updates } = yield* setup;
+    const hex = (text: string) =>
+      Array.from(text, (c) => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+    const filler = Array.from({ length: 14 }, () => hex("文".repeat(900)));
+    yield* add("long.pdf", textPdf(hex(formula), ...filler, hex(exception)));
+    let calls = 0;
+    const result = yield* run(
+      split(folder, (prompt) => {
+        calls++;
+        const body = calls === 1 ? formula : exception;
+        assert.include(prompt, body);
+        return Effect.succeed(
+          answer({ ...cancellation, body, quotes: [{ quote: body, page: calls === 1 ? 2 : 17 }] }),
+        );
+      }),
+    );
+    assert.strictEqual(result.failed, 0);
+    assert.strictEqual(calls, 2);
+    const items = (yield* updates).updates[0]!.items;
+    assert.lengthOf(items, 1);
+    const { after } = yield* run(getChange(items[0]!));
+    assert.strictEqual(after!.body, formula + "\n\n" + exception);
+    assert.deepStrictEqual(
+      after!.sources.map((s) => s.kind === "document" && s.page),
+      [2, 17],
+    );
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("discards obsolete links when another source changes a point in the same batch", () =>
+  Effect.gen(function* () {
+    const { add, folder, run } = yield* setup;
+    yield* add("one.md", original);
+    yield* add("two.md", original);
+    let calls = 0;
+    yield* run(
+      split(folder, () =>
+        Effect.succeed(
+          ++calls === 1
+            ? answer({ ...rate, relations: [{ relation: "约束", title: second.title }] }, second)
+            : answer({ ...rate, body: formula, quotes: [{ quote: formula }] }),
+        ),
+      ),
+    );
+    const [current] = (yield* run(searchPassages("退订比例", 5, null))).results;
+    assert.strictEqual(current!.text, formula);
+    assert.deepStrictEqual("links" in current! && current!.links, []);
   }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
 );

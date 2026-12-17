@@ -30,6 +30,7 @@ export type Progress = {
   stamp: string;
   revision: string;
   status: "empty" | "split" | "deferred";
+  limit?: { reason: string; calls: number; processed: number; total: number };
 };
 
 export const invalid = (detail: string) => new VibeBossError({ detail });
@@ -249,11 +250,19 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
         yield* sql`INSERT INTO vibeboss_kb_changes(library,update_id,entry_id,path,before_text,after_text,after_digest,manual,undo_of)
           VALUES(${key},${update},${item.id},${item.path},${item.before},${item.after},
             ${item.after === null ? null : digest(item.after)},${item.manual ? 1 : 0},${item.undoOf ?? null})`;
+        yield* sql`DELETE FROM vibeboss_kb_terms WHERE library=${key} AND entry_id=${item.id}`;
         yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${key} AND entry_id=${item.id}`;
         yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${key} AND entry_id=${item.id}`;
         yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${key} AND entry_id=${item.id}`;
       }
       for (const source of sources) {
+        if (source.limit) {
+          const { reason, calls, processed, total } = source.limit;
+          yield* sql`INSERT INTO vibeboss_kb_limits(library,update_id,path,reason,calls,processed,total)
+            VALUES(${key},${update},${source.path},${reason},${calls},${processed},${total})`;
+        }
+        // The journal now owns the complete plan. Retain the call count, not the model replies.
+        yield* sql`UPDATE vibeboss_kb_chunks SET reply=NULL WHERE library=${key} AND path=${source.path} AND reply IS NOT NULL`;
         yield* sql`INSERT INTO vibeboss_kb_sources(library,path,stamp,revision,status,update_id)
         VALUES(${key},${source.path},${source.stamp},${source.revision},${source.status},${update})
         ON CONFLICT(library,path) DO UPDATE SET stamp=excluded.stamp,revision=excluded.revision,
@@ -261,13 +270,22 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
       }
     }),
   );
-  if (items.length > 0) yield* finish(lib, update);
+  if (items.length) yield* finish(lib, update);
   return update;
 });
 
 export const recover = Effect.fn("KnowledgePoints.recover")(function* () {
   const folder = yield* readFolder();
-  if (folder) yield* resume(yield* identifyLibrary(folder));
+  if (!folder) return;
+  const lib = yield* identifyLibrary(folder);
+  yield* resume(lib);
+  const sql = yield* SqlClient.SqlClient;
+  // The first startup after migration 162 may have an existing file index but no body terms.
+  const [unindexed] = yield* sql`SELECT 1 FROM vibeboss_kb_files f
+    WHERE f.library=${lib.key} AND NOT EXISTS (
+      SELECT 1 FROM vibeboss_kb_terms t WHERE t.library=f.library AND t.entry_id=f.entry_id
+    ) LIMIT 1`;
+  if (unindexed) yield* rebuild(lib.root);
 }, exclusive);
 
 export const start = () =>

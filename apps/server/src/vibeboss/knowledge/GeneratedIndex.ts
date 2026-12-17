@@ -6,8 +6,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { tokenize } from "../KnowledgeIndex.ts";
 import { GENERATED_DIR } from "../KnowledgeNaming.ts";
-import { digest, parseGenerated } from "./GeneratedFormat.ts";
+import { digest, parseGenerated, plainBody } from "./GeneratedFormat.ts";
 
 const sections = { 知识点: "point", 主题: "topic" } as const;
 const serialize = Semaphore.makeUnsafe(1).withPermits(1);
@@ -15,6 +16,7 @@ const serialize = Semaphore.makeUnsafe(1).withPermits(1);
 type Candidate = Omit<NonNullable<ReturnType<typeof parseGenerated>>, "body"> & {
   path: string;
   digest: string;
+  terms: string;
 };
 
 // A replacement directory at the same path must not inherit another collection's history.
@@ -73,7 +75,13 @@ export const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library:
           excluded.push(relative);
           continue;
         }
-        candidates.set(header.id, { path: relative, header, links, digest: digest(bytes) });
+        candidates.set(header.id, {
+          path: relative,
+          header,
+          links,
+          digest: digest(bytes),
+          terms: tokenize(plainBody(parsed.body).normalize("NFKC")),
+        });
       }
     }
   }
@@ -113,6 +121,7 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
       WHERE c.library=${library} AND u.status='pending'`;
       const hiddenIds = new Set(pending.map((row) => row.entry_id));
       const hiddenPaths = new Set(pending.map((row) => row.path));
+      yield* sql`DELETE FROM vibeboss_kb_terms WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${library}`;
@@ -127,6 +136,7 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
         const h = file.header;
         yield* sql`INSERT INTO vibeboss_kb_files (library,entry_id,path,kind,title,type,scope,revision,digest,protected)
         VALUES (${library},${id},${file.path},${h.kind},${h.title},${h.type},${h.scope},${h.revision},${file.digest},${manual ? 1 : 0})`;
+        yield* sql`INSERT INTO vibeboss_kb_terms(library,entry_id,terms) VALUES(${library},${id},${file.terms})`;
         const names = new Set(
           [h.title, ...h.aliases].map((name) => name.normalize("NFKC").trim().toLowerCase()),
         );

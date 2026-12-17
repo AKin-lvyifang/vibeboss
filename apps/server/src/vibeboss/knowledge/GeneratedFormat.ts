@@ -47,6 +47,14 @@ const decode = Schema.decodeUnknownOption(Header, { onExcessProperty: "error" })
 const prefix = (kind: Header["kind"]) => (kind === "point" ? "K-" : "T-");
 const relationLine = /^(组成|属性|计算|约束|来源|影响|相关|取代)\s*→\s*\[\[([^\]]+)\]\]$/u;
 
+// Only expose resolved links. A raw link may name a point outside the current selection.
+export const plainBody = (body: string) =>
+  body
+    .split("\n")
+    .filter((line) => !relationLine.test(line.trim()))
+    .join("\n")
+    .trim();
+
 // A standalone typed link outside a code block points from this file to its target.
 function relations(body: string, id: string) {
   const links = new Map<string, { relation: string; targetId: string }>();

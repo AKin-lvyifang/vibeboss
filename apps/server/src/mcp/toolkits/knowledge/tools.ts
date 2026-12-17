@@ -22,7 +22,20 @@ const shared = {
   ],
 };
 
+const links = Schema.optionalKey(
+  Schema.Array(
+    Schema.Struct({
+      relation: Schema.String,
+      direction: Schema.Literals(["outgoing", "incoming"]),
+      id: Schema.String,
+      title: Schema.String,
+      path: Schema.String,
+    }),
+  ),
+);
 const Hit = Schema.Struct({
+  links,
+  scope: Schema.optionalKey(Schema.String),
   path: Schema.String,
   file: Schema.String,
   location: Schema.String,
@@ -33,7 +46,7 @@ const Hit = Schema.Struct({
 const KnowledgeSearchTool = Tool.make("knowledge_search", {
   ...shared,
   description:
-    "Search the user's local knowledge base for matching passages and their citations. Use the user's words for the query and put each passage's cite beside the claim it supports. When the user supplies a relative file path, pass it as path to search that file directly. Report an empty result as no match found. If scanStatus is not complete, any files are pending, failed, metadataOnly or truncated, state the limits of this search and do not conclude the material is absent. Retry when indexing is pending. topK defaults to 8.",
+    "Search the user's local knowledge base for matching passages, knowledge points and aliases with citations. Follow returned links only by their path. Use the user's words for the query and put each passage's cite beside the claim it supports. When the user supplies a relative file path, pass it as path to search that file directly. Report an empty result as no match found. If scanStatus is not complete, any files are pending, failed, metadataOnly or truncated, state the limits of this search and do not conclude the material is absent. Retry when indexing is pending. topK defaults to 8.",
   parameters: Schema.Struct({
     query: Schema.String,
     topK: Schema.optionalKey(Schema.Number),
@@ -55,13 +68,15 @@ const KnowledgeSearchTool = Tool.make("knowledge_search", {
 const KnowledgeReadTool = Tool.make("knowledge_read", {
   ...shared,
   description:
-    "Read one file from the user's local knowledge base as text, slides and sheets included. Use the exact relative path supplied by the user or returned by knowledge_search. Use it when matching passages are insufficient. Long files are cut at 40,000 characters.",
+    "Read one file from the user's local knowledge base as text, including knowledge points, slides and sheets. Links list accessible references and backlinks. Use the exact relative path supplied by the user or returned by knowledge_search. Use it when matching passages are insufficient. Long files are cut at 40,000 characters.",
   parameters: Schema.Struct({ path: Schema.String }),
   success: Schema.Struct({
     path: Schema.String,
     file: Schema.String,
     text: Schema.String,
     truncated: Schema.Boolean,
+    links,
+    scope: Schema.optionalKey(Schema.String),
     cite: Schema.String,
   }),
 })

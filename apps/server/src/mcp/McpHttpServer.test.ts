@@ -83,6 +83,8 @@ import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as Knowledge from "../vibeboss/Knowledge.ts";
+import { digest, renderGenerated } from "../vibeboss/knowledge/GeneratedFormat.ts";
+import { rebuild as rebuildKnowledge } from "../vibeboss/knowledge/GeneratedIndex.ts";
 import * as KnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
 import * as KnowledgeHandlers from "./toolkits/knowledge/handlers.ts";
 import { KnowledgeToolkit } from "./toolkits/knowledge/tools.ts";
@@ -2037,6 +2039,48 @@ it.live(
             path: "elsewhere.md",
           })).result?.isError,
         ).toBe(true);
+        const generated = renderGenerated(
+          {
+            kind: "point",
+            title: "取消率",
+            type: "口径",
+            aliases: ["退订比例"],
+            scope: "酒店",
+            revision: 1,
+            sources: [
+              {
+                kind: "document",
+                path: "rules/policy.md",
+                revision: "sha256:" + digest("AllowedNebula"),
+                quote: "AllowedNebula",
+              },
+            ],
+          },
+          "取消单数除以已支付订单数",
+        );
+        const pointPath = "rules/生成文档/知识点/取消率.md";
+        yield* fs.makeDirectory(folder + "/rules/生成文档/知识点", { recursive: true });
+        yield* fs.writeFileString(folder + "/" + pointPath, generated.text);
+        yield* rebuildKnowledge(folder).pipe(Effect.provide(support));
+        expect(
+          (yield* normal.call("knowledge_search", { query: "退订比例" })).result?.structuredContent,
+        ).toMatchObject({
+          results: [
+            {
+              path: pointPath,
+              location: "取消率",
+              scope: "酒店",
+              text: "取消单数除以已支付订单数",
+            },
+          ],
+        });
+        expect(
+          (yield* normal.call("knowledge_read", { path: pointPath })).result?.structuredContent,
+        ).toMatchObject({
+          path: pointPath,
+          scope: "酒店",
+          text: "取消单数除以已支付订单数",
+        });
         const pdfPath = "rules/rate.pdf";
         yield* fs.writeFileString(folder + "/" + pdfPath, textPdf("53D66D887387"));
         const cite = "本地 · rate.pdf · 第 2 页";

@@ -404,6 +404,15 @@ export const KnowledgeUpdates = Schema.Struct({
       id: Schema.String,
       createdAt: Schema.String,
       items: Schema.Array(KnowledgeChangeSummary),
+      limits: Schema.Array(
+        Schema.Struct({
+          path: Schema.String,
+          reason: Schema.String,
+          calls: Schema.Int,
+          processed: Schema.Int,
+          total: Schema.Int,
+        }),
+      ),
     }),
   ),
   nextBefore: Schema.NullOr(Schema.Int),

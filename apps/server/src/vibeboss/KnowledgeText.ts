@@ -28,19 +28,20 @@ export const extractBody = Effect.fn("VibeBossKnowledge.extractBody")(function* 
   file: string,
   extension: string,
   size: number,
+  limit = MAX_DOC_CHARS + 1,
 ) {
   if (!supportsBody(extension, size)) return "";
   const fs = yield* FileSystem.FileSystem;
   if (isPlainText(extension)) {
     const text = yield* fs.readFileString(file);
-    return (HTML.has(extension) ? htmlToText(text) : text).slice(0, MAX_DOC_CHARS + 1);
+    return (HTML.has(extension) ? htmlToText(text) : text).slice(0, limit);
   }
   const parse = yield* makeDocumentParser;
   const text = yield* parse(file, extension).pipe(
     withParserSlot,
     Effect.mapError(({ cause }) => new VibeBossError({ detail: "读取文档正文失败", cause })),
   );
-  return text.slice(0, MAX_DOC_CHARS + 1);
+  return text.slice(0, limit);
 });
 
 /** The organizer can still name a file from its filename when the body cannot be extracted. */
@@ -55,7 +56,7 @@ const extractText = Effect.fn("VibeBossKnowledge.extractText")(
   Effect.orElseSucceed(() => ""),
 );
 
-/** Keep PDF extraction local to search and read. The organizer still receives only its name. */
+/** The file naming step receives only a PDF name. Point extraction uses the body separately. */
 export const extractExcerpt = (file: string, extension: string) =>
   extension === "pdf"
     ? Effect.succeed("")

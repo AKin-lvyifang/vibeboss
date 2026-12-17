@@ -104,10 +104,29 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
     lib,
     page.map((row) => row.id),
   );
+  const limits = yield* sql<{
+    update_id: string;
+    path: string;
+    reason: string;
+    calls: number;
+    processed: number;
+    total: number;
+  }>`
+    SELECT update_id,path,reason,calls,processed,total FROM vibeboss_kb_limits
+    WHERE library=${lib.key} AND update_id IN ${sql.in(page.map((row) => row.id))} ORDER BY path`;
   return {
     updates: page.map((row) => ({
       id: row.id,
       createdAt: row.created_at,
+      limits: limits
+        .filter((l) => l.update_id === row.id)
+        .map(({ path, reason, calls, processed, total }) => ({
+          path,
+          reason,
+          calls,
+          processed,
+          total,
+        })),
       items: items.filter((i) => i.update_id === row.id).map(summary),
     })),
     nextBefore: rows.length > limit ? page.at(-1)!.seq : null,

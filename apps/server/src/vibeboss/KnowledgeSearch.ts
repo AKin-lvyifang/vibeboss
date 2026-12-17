@@ -14,7 +14,8 @@ import {
 } from "./Knowledge.ts";
 import { type ScannedFile, verifyDocument } from "./knowledge/Inventory.ts";
 import { type KnowledgeIndex, openKnowledgeIndex } from "./KnowledgeIndex.ts";
-import { extensionOf } from "./KnowledgeNaming.ts";
+import { extensionOf, inGeneratedDirectory } from "./KnowledgeNaming.ts";
+import { findPoints, readPoint } from "./knowledge/PointSearch.ts";
 import { extractBody, isPlainText, supportsBody } from "./KnowledgeText.ts";
 
 const INDEX_FILE = "index.sqlite";
@@ -427,7 +428,7 @@ const unavailable = {
   truncated: 0,
 } as const;
 
-export const searchPassages = Effect.fn("VibeBossKnowledgeSearch.searchPassages")(function* (
+const originalPassages = Effect.fn("VibeBossKnowledgeSearch.originalPassages")(function* (
   query: string,
   limit: number,
   categories: ReadonlyArray<string> | null,
@@ -468,10 +469,38 @@ export const searchPassages = Effect.fn("VibeBossKnowledgeSearch.searchPassages"
   return result;
 });
 
+export const searchPassages = Effect.fn("VibeBossKnowledgeSearch.searchPassages")(function* (
+  query: string,
+  limit: number,
+  categories: ReadonlyArray<string> | null,
+  relative?: string,
+) {
+  if (query.trim() === "") return yield* new VibeBossError({ detail: "请提供要检索的关键词。" });
+  if (relative !== undefined && !inGeneratedDirectory(relative))
+    return yield* originalPassages(query, limit, categories, relative);
+  if (relative !== undefined) {
+    const results = yield* findPoints(query, limit, categories, relative);
+    if (!results.length) yield* readPoint(relative, categories);
+    return {
+      results,
+      scanStatus: "complete" as const,
+      pending: 0,
+      failed: 0,
+      metadataOnly: 0,
+      truncated: 0,
+    };
+  }
+  const original = yield* originalPassages(query, limit, categories);
+  const hits = yield* findPoints(query, limit, categories).pipe(Effect.result);
+  if (hits._tag === "Failure") return { ...original, failed: original.failed + 1 };
+  return { ...original, results: [...hits.success, ...original.results].slice(0, limit) };
+});
+
 export const readDocument = Effect.fn("VibeBossKnowledgeSearch.readDocument")(function* (
   relative: string,
   categories: ReadonlyArray<string> | null,
 ) {
+  if (inGeneratedDirectory(relative)) return yield* readPoint(relative, categories);
   const folder = yield* readFolder();
   if (folder === null) return yield* new VibeBossError({ detail: "还没有设置知识库位置。" });
   const item = yield* requireDocument(folder, relative, categories);
