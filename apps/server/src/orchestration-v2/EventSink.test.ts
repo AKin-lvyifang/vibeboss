@@ -1729,7 +1729,11 @@ it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
           ],
         });
 
+      const current = yield* eventSink.watchDispatch(runId, attemptId);
+      assert.isTrue(current());
       yield* eventSink.write({ events: [signalItem(requestId, "run_interrupt_request")] });
+      // The projection can still say running until the provider acknowledges Stop.
+      assert.isFalse(current());
       const refused = yield* completeRun("refused");
       assert.isFalse(refused.committed);
       assert.deepEqual(refused.storedEvents, []);

@@ -1,4 +1,4 @@
-import type { OrchestrationV2Run, RunAttemptId, RunId } from "@t3tools/contracts";
+import type { OrchestrationV2DomainEvent, RunAttemptId, RunId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 // Subscribe before the guarded transition to running. A database read can
@@ -22,7 +22,15 @@ export function makeDispatchGuards() {
         }),
     ).pipe(Effect.map((guard) => () => guard.valid));
   }
-  function update(run: OrchestrationV2Run) {
+  function update(event: OrchestrationV2DomainEvent) {
+    // Stop can precede the provider's interrupted terminal by a whole round trip.
+    if (event.type === "turn-item.updated" && event.payload.type === "run_interrupt_request") {
+      const id = event.payload.runId;
+      if (id) for (const guard of active.get(id) ?? []) guard.valid = false;
+      return;
+    }
+    if (event.type !== "run.updated") return;
+    const run = event.payload;
     const guards = active.get(run.id);
     if (!guards) return;
     for (const guard of guards)

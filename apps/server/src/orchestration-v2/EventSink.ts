@@ -590,8 +590,7 @@ const layerBase: Layer.Layer<
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
-        for (const { event } of storedEvents)
-          if (event.type === "run.updated") dispatch.update(event.payload);
+        for (const { event } of storedEvents) dispatch.update(event);
         yield* projectionStore.applyStoredEvents(storedEvents);
         for (const { event } of storedEvents)
           if (event.type === "run.updated") yield* TurnReceipts.settle(sql, event.payload);
