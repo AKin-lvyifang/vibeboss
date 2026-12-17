@@ -36,7 +36,7 @@ import * as Invocation from "../mcp/McpInvocationContext.ts";
 import * as TasteHandlers from "../mcp/toolkits/taste/handlers.ts";
 import { TasteToolkit } from "../mcp/toolkits/taste/tools.ts";
 import type { TurnContext } from "./TasteContext.ts";
-import { packPicks } from "./TastePicks.ts";
+import { packPicks, packWithRelations } from "./TastePicks.ts";
 import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Links from "./TasteLinks.ts";
@@ -660,6 +660,226 @@ it.effect("limits keyword seeds to five and skips a whole oversized entry before
     expect(JSON.parse(row!.selected)).toHaveLength(4);
     expect(JSON.parse(row!.selection_meta).overBudget).toEqual(["index-0"]);
   }).pipe(Effect.provide(services)),
+);
+
+const linkedFixture = Effect.gen(function* () {
+  const { state, entry, thread } = yield* recallFixture;
+  const make = (name: string, exception?: string) =>
+    Store.create(state.db, {
+      scene: "doc",
+      title: name,
+      recallWhen: name,
+      want: "显示" + name,
+      avoid: "隐藏" + name,
+      ...(exception ? { exception } : {}),
+    });
+  const peer = yield* make("来源");
+  const third = yield* make("日期");
+  const conditional = yield* make("单位", "原样引用");
+  const link = (a: string, b: string, connected = true) =>
+    Links.setRelation(state.db, {
+      id: a,
+      relatedId: b,
+      expectedVersion: 1,
+      expectedRelatedVersion: 1,
+      connected,
+    });
+  yield* link(peer.id, third.id);
+  yield* link(conditional.id, entry.id);
+  const local = { ...state, entries: [entry, peer, third, conditional] };
+  return { local, entry, thread, peer, third, conditional, link };
+});
+
+it.effect(
+  "uses a present keyword hit as a seed, sends one peer once and never follows an indirect edge",
+  () =>
+    Effect.gen(function* () {
+      const { local, entry, thread, peer, third, conditional, link } = yield* linkedFixture;
+      const run = (
+        name: string,
+        priorAttempts: Record<string, string> = {},
+        text = entry.recallWhen,
+      ) =>
+        Recall.forTurn(
+          { ...local, settings: DEFAULT_SERVER_SETTINGS },
+          thread,
+          RunId.make(name),
+          text,
+          Effect.succeed({
+            previousUser: null,
+            previousAssistant: null,
+            delegatedTasks: [],
+            currentEvent: "user",
+            priorAttempts,
+            target: {
+              providerThreadId: "pt",
+              nativeThreadId: "native",
+              attemptId: name,
+              resetRunId: null,
+              compactionId: null,
+            },
+          }),
+        );
+      const opposite = yield* Store.create(local.db, {
+        ...fields,
+        title: "局部特例",
+        recallWhen: "指定范围",
+        want: entry.avoid,
+        avoid: entry.want,
+      });
+      local.entries.push(opposite);
+      yield* link(entry.id, opposite.id);
+      const first = yield* run("first");
+      expect(first?.note).toContain(entry.want);
+      expect(first?.note).not.toContain(opposite.title);
+      expect(first?.note).not.toContain(conditional.want);
+      yield* first!.accepted;
+      yield* link(peer.id, entry.id);
+      const second = yield* run("second", { first: "first" });
+      expect(second?.note).not.toContain(entry.want);
+      expect(second?.note).toContain(peer.want);
+      expect(second?.note).not.toContain(third.want);
+      yield* second!.accepted;
+      const [row] = yield* local.db<{
+        selection_meta: string;
+        selected: string;
+      }>`SELECT selection_meta,selected FROM vibeboss_taste_runs WHERE run_id='second'`;
+      expect(JSON.parse(row!.selected)).toEqual([peer.id]);
+      expect(JSON.parse(row!.selection_meta)).toMatchObject({
+        present: [entry.id],
+        sources: { [peer.id]: ["related:" + entry.id] },
+      });
+      expect((yield* run("third", { first: "first", second: "second" }))?.note).toBe("");
+      const reverse = yield* run("reverse", {}, peer.recallWhen);
+      expect(reverse?.note).toContain(entry.want);
+      expect(reverse?.note).toContain(third.want);
+      expect(
+        (yield* run("opposite", {}, entry.recallWhen + "，这次不要" + peer.want))?.note,
+      ).not.toContain(peer.want);
+      yield* link(entry.id, peer.id, false);
+      expect((yield* run("disconnected"))?.note).not.toContain(peer.want);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "shares four judge calls with related vetoes and rereads blocked, stale and retired peers",
+  () =>
+    Effect.gen(function* () {
+      const { local, entry, thread, peer, third, conditional, link } = yield* linkedFixture;
+      yield* link(entry.id, peer.id);
+      yield* backfillQuestions(local.db, () =>
+        Effect.succeed(
+          JSON.stringify({
+            questions: local.entries.map((e) => ({ id: e.id, question: "本轮涉及此项吗？" })),
+          }),
+        ),
+      );
+      const run = Effect.fn(function* (mode: "pass" | "veto" | "lost" | "both" | "unlink") {
+        let calls = 0;
+        const entered = yield* Deferred.make<void>();
+        const release = Promise.withResolvers<void>();
+        const mock: typeof fetch = async (url, init) => {
+          const { questions } = (await new Request(url, init).json()) as {
+            questions: Record<string, unknown>;
+          };
+          calls++;
+          const original = "scene:doc" in questions;
+          if (!original && mode === "lost") return new Response(null, { status: 503 });
+          if (!original && mode === "unlink") {
+            Deferred.doneUnsafe(entered, Effect.void);
+            await release.promise;
+          }
+          return Response.json({
+            answers: Object.fromEntries(
+              Object.keys(questions).map((id) => [
+                id,
+                {
+                  type: "noul",
+                  noul:
+                    id === "entry:" + entry.id ||
+                    (mode === "both" && id === "entry:" + peer.id) ||
+                    (mode === "veto" && id === "relatedConflict:" + peer.id)
+                      ? 1
+                      : 0,
+                },
+              ]),
+            ),
+          });
+        };
+        const pending = yield* Recall.forTurn(local, thread, RunId.make(mode), "做份新说明").pipe(
+          Effect.provideService(FetchHttpClient.Fetch, mock),
+          Effect.forkChild,
+        );
+        if (mode === "unlink") {
+          yield* Deferred.await(entered);
+          yield* link(entry.id, peer.id, false);
+          release.resolve();
+        }
+        const sel = yield* Fiber.join(pending);
+        expect(calls).toBe(4);
+        expect(sel?.note).toContain(entry.want);
+        expect(sel?.note).not.toContain(conditional.want);
+        return sel!.note;
+      });
+      const once = yield* run("pass");
+      expect(once).toContain(peer.want);
+      expect(once).not.toContain(third.want);
+      expect(yield* run("veto")).not.toContain(peer.want);
+      expect(yield* run("lost")).not.toContain(peer.want);
+      const both = yield* run("both");
+      expect(both.split(peer.want)).toHaveLength(2);
+      expect(both).toContain(third.want);
+      expect(yield* run("unlink")).not.toContain(peer.want);
+      yield* link(entry.id, peer.id);
+      yield* local.db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.version',2) WHERE id=${peer.id}`;
+      expect(yield* run("pass")).not.toContain(peer.want);
+      yield* local.db`UPDATE vibeboss_taste_entries SET body=json_set(body,'$.version',1,'$.supersededBy','other') WHERE id=${peer.id}`;
+      expect(yield* run("pass")).not.toContain(peer.want);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "keeps direct and assigned design hits ahead of relations, without expanding overflow or design alone",
+  () =>
+    Effect.gen(function* () {
+      const { entry, peer, third, conditional } = yield* linkedFixture;
+      const picks = [
+        { entry, sources: ["original"] },
+        { entry: peer, sources: ["designMember"] },
+      ];
+      const budget = packPicks(picks, new Set()).note.length;
+      const edges = new Map([
+        [entry.id, [third]],
+        [peer.id, [conditional]],
+      ]);
+      const packed = packWithRelations(picks, edges, new Set(), new Map(), () => true, budget);
+      expect(packed.selected).toEqual([entry.id, peer.id]);
+      expect(packed.overBudget).toEqual([third.id]);
+      const huge = { ...entry, want: "字".repeat(2000) };
+      const short = packWithRelations(
+        [{ entry: huge, sources: ["prepared"] }, picks[1]!],
+        edges,
+        new Set(),
+        new Map(),
+        () => true,
+      );
+      expect(short.selected).toEqual([peer.id]);
+      expect(short.overBudget).toEqual([entry.id]);
+      const overlap = packWithRelations(
+        [
+          { entry, sources: ["original"] },
+          { entry: peer, sources: ["prepared"] },
+        ],
+        new Map([
+          [entry.id, [third]],
+          [peer.id, [third]],
+        ]),
+        new Set(),
+        new Map(),
+        () => true,
+      );
+      expect(overlap.selected).toEqual([entry.id, peer.id, third.id]);
+    }).pipe(Effect.provide(services)),
 );
 
 it.effect("does not flag a deduplicated week as a selection failure", () =>

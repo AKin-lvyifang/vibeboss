@@ -67,7 +67,7 @@ type Manifest = {
   cases: Array<{ id: string; group: string; weight: number }>;
 };
 
-function history(db: NodeSqlite.DatabaseSync, since: string, cutoff: string) {
+export function history(db: NodeSqlite.DatabaseSync, since: string, cutoff: string) {
   const rows = db
     .prepare(`
     SELECT t.thread_id AS thread, t.run_id AS run,t.at,t.latency_ms AS latency,r.ordinal,
@@ -109,7 +109,7 @@ export function loadTurns(db: NodeSqlite.DatabaseSync, dir: string) {
   });
 }
 
-function bucket(t: Turn) {
+export function bucket(t: Turn) {
   if (t.source === "notification") return "notification";
   if (t.source === "question") return "return";
   if (t.latency >= 4900 || t.text.length > 2000) return "hard";
@@ -145,7 +145,12 @@ function diverse(rows: Turn[], key: (row: Turn) => string) {
     .map((x) => x.row);
 }
 
-function samplePool(pool: Turn[], size: number) {
+export function samplePool(
+  pool: Turn[],
+  size: number,
+  previous: Readonly<Record<string, number>> = {},
+) {
+  const total = size + Object.values(previous).reduce((a, b) => a + b, 0);
   const quotas = { user: 100, assignment: 120, return: 80, discussion: 50, hard: 50 };
   const picks = new Set<Turn>();
   const layers = Object.groupBy(pool, bucket);
@@ -164,8 +169,8 @@ function samplePool(pool: Turn[], size: number) {
   };
   for (const [layer, quota] of Object.entries(quotas)) {
     const ordered = rotate(layers[layer] ?? []);
-    const required = Math.floor((size * quota) / 400);
-    for (const row of ordered.slice(0, required)) picks.add(row);
+    const required = Math.max(0, Math.floor((total * quota) / 400) - (previous[layer] ?? 0));
+    for (const row of ordered.slice(0, Math.min(required, size - picks.size))) picks.add(row);
   }
   for (const row of rotate(pool)) {
     if (picks.size >= size) break;

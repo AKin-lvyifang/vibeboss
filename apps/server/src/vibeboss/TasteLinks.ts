@@ -25,6 +25,43 @@ const pair = (a: string, b: string) =>
   a < b ? { left_id: a, right_id: b } : { left_id: b, right_id: a };
 export const connected = (db: Db, id: string) =>
   db<Link>`SELECT * FROM vibeboss_taste_links WHERE left_id=${id} OR right_id=${id}`;
+// Re-read after the model returns: links can be disconnected without changing
+// either endpoint's public version. Never walk outward from the result.
+export const neighbors = Effect.fn("TasteLinks.neighbors")(
+  function* (db: Db, seeds: readonly string[], entries: readonly TasteEntry[]) {
+    const edges = new Map<string, TasteEntry[]>();
+    if (!seeds.length) return edges;
+    const byId = new Map(entries.filter(Store.isActive).map((e) => [e.id, e]));
+    const rows = yield* db<{
+      seed: string;
+      peer: string;
+      source_version: number;
+      peer_version: number;
+    }>`WITH edges(seed,peer) AS (
+    SELECT left_id,right_id FROM vibeboss_taste_links WHERE origin!='blocked' AND left_id IN ${db.in(seeds)}
+    UNION ALL SELECT right_id,left_id FROM vibeboss_taste_links WHERE origin!='blocked' AND right_id IN ${db.in(seeds)}
+  ) SELECT seed,peer,json_extract(s.body,'$.version') source_version,json_extract(p.body,'$.version') peer_version
+    FROM edges JOIN vibeboss_taste_entries s ON s.id=seed JOIN vibeboss_taste_entries p ON p.id=peer
+    WHERE s.scene_checked=1 AND p.scene_checked=1 AND json_extract(s.body,'$.supersededBy') IS NULL
+      AND json_extract(p.body,'$.supersededBy') IS NULL ORDER BY seed,peer`;
+    for (const row of rows) {
+      const peer = byId.get(row.peer);
+      if (
+        !peer ||
+        peer.exception?.trim() ||
+        peer.version !== row.peer_version ||
+        byId.get(row.seed)?.version !== row.source_version
+      )
+        continue;
+      const peers = edges.get(row.seed) ?? [];
+      peers.push(peer);
+      edges.set(row.seed, peers);
+    }
+    return edges;
+  },
+  Effect.orElseSucceed(() => new Map<string, TasteEntry[]>()),
+);
+
 export const other = (row: Link, id: string) => (row.left_id === id ? row.right_id : row.left_id);
 export const put = (
   db: Db,

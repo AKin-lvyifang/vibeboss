@@ -1,6 +1,8 @@
 import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { selectJudged } from "../../apps/server/src/vibeboss/TasteSelection.ts";
+import { excludedThreads } from "./fresh.ts";
+import { hash, samplePool, bucket, type Turn } from "./sample.ts";
 import { gradeAcceptance } from "./acceptance.ts";
 import { cases } from "./cases.ts";
 import type { Answer } from "./label.ts";
@@ -15,6 +17,48 @@ import {
 } from "./replay.ts";
 import { comparison, evaluate } from "./score.ts";
 import { demoRuns, networkCommand, signalCounts, signalRows } from "./signals.ts";
+
+it("excludes old roots, siblings and descendants across partial lineage and moved runs", () => {
+  const families = [
+    { thread: "member", parent: "old", root: null },
+    { thread: "nested", parent: "member", root: null },
+    { thread: "moved", parent: null, root: "other" },
+    { thread: "sibling", parent: "other", root: null },
+    { thread: "fresh", parent: "independent", root: null },
+  ];
+  const denied = excludedThreads(
+    families,
+    [{ thread: "moved", id: "known", group: hash("other") }],
+    [{ id: "known", group: hash("old") }],
+  );
+  expect([...denied].sort()).toEqual(["member", "moved", "nested", "old", "other", "sibling"]);
+});
+
+it("fills the first sample's missing strata without exceeding the requested count", () => {
+  const pool = ["user", "assignment", "return", "discussion", "hard"].map((kind, i): Turn => ({
+    source: kind === "discussion" || kind === "hard" ? "user" : kind,
+    text: kind === "discussion" ? "为什么" : "message",
+    latency: kind === "hard" ? 5000 : 0,
+    thread: kind,
+    run: kind,
+    project: kind,
+    root: kind,
+    ordinal: 1,
+    at: "",
+    startedAt: "",
+    message: kind,
+    tasks: null,
+    event: null,
+    id: String(i),
+    group: kind,
+  }));
+  expect(
+    samplePool(pool, 2, { user: 100, assignment: 119, return: 80, discussion: 49, hard: 50 }).map(
+      bucket,
+    ),
+  ).toEqual(["assignment", "discussion"]);
+  expect(samplePool(pool, 1, { user: 399 })).toHaveLength(1);
+});
 
 const entry = {
   id: "map",

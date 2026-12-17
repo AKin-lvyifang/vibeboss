@@ -67,6 +67,18 @@ export function mentions(text: string, entry: Subject & Pick<TasteEntry, "recall
   );
 }
 
+// Ordinary keyword hits still apply when the user requests the same subject.
+export function rejectsWanted(text: string, entry: Subject) {
+  const request = normalized(text);
+  const desired = normalized(entry.want);
+  return (
+    desired.length >= 2 &&
+    ["不要", "禁止", "避免", "不用", "不允许", "别"].some((prefix) =>
+      request.includes(prefix + desired),
+    )
+  );
+}
+
 export function overlaps(entry: TasteEntry, direct: readonly TasteEntry[]) {
   const words = subjects(entry);
   return direct.some(

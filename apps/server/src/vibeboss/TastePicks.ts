@@ -77,6 +77,37 @@ export function packPicks(
   return { note, selected, overBudget };
 }
 
+// Freeze the independent hits before adding neighbors. A confirmed same-version
+// hit is still a seed. A line that didn't fit, or a signal alone, is not.
+export function packWithRelations<T extends Memory>(
+  picks: readonly { entry: T; sources: string[] }[],
+  neighbors: ReadonlyMap<string, readonly T[]>,
+  present: ReadonlySet<string>,
+  retired: ReadonlyMap<string, readonly string[]>,
+  allowed: (entry: T) => boolean,
+  budget = NOTE_BUDGET,
+) {
+  const base = packPicks(picks, present, budget, retired);
+  const seen = new Set(picks.map((p) => p.entry.id));
+  const usable = new Set([...present, ...base.selected]);
+  const additions: { entry: T; sources: string[] }[] = [];
+  for (const { entry, sources } of picks) {
+    if (
+      !usable.has(entry.id) ||
+      !sources.some((s) => s === "original" || s === "prepared" || s === "keyword")
+    )
+      continue;
+    for (const peer of neighbors.get(entry.id) ?? []) {
+      if (seen.has(peer.id) || !allowed(peer)) continue;
+      seen.add(peer.id);
+      additions.push({ entry: peer, sources: ["related:" + entry.id] });
+    }
+  }
+  if (!additions.length) return { ...base, picks };
+  const all = [...picks, ...additions];
+  return { ...packPicks(all, present, budget, retired), picks: all };
+}
+
 const secretPatterns = [
   /-----BEGIN [\w ]*PRIVATE KEY-----/iu,
   /\b(?:sk-[\w-]{12,}|gh[pousr]_[\w-]{16,}|github_pat_[\w-]{12,}|AKIA[A-Z0-9]{16}|xox[baprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{8,}\.[\w-]+\.[\w-]+)/u,

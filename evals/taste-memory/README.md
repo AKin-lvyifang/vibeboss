@@ -22,6 +22,17 @@ The sampler reads accepted taste deliveries and matching thread, run and message
 
 A stable hash assigns a root conversation and all descendants to `tune` or `accept` (approximately 1:3). The default sizes are 100 and 400. `--split notifications` returns all other notifications separately for structural review. Within the first two splits, target proportions per 400 draws are 100 ordinary user requests, 120 assignments or revisions, 80 returns or questions, 50 likely discussions and 50 long or near-timeout cases. A request over 2,000 characters or a historical wait of at least 4.9 seconds counts as difficult. Interleaving days, projects, conversations and topics reduces runs of similar work. Shortfalls use the remaining pool. These are sampling heuristics. Reviewers establish the actual deliverables.
 
+### Isolated follow-up samples
+
+Run `fresh` from `evals/` with a separate read-only copy of `statev2.sqlite` and its matching WAL and shared-memory files under `<private run root>/<snapshot name>/snapshot/`. Use an ordinary file without write bits, never a link. The command accepts no online options. It opens the copy with `mode=ro` and query-only transactions. Follow-up commands for that manifest also use the named copy.
+
+```sh
+node taste-memory/run.ts fresh --snapshot copy --out new-main --baseline pilot,previous,notifications --since <UTC-start> --cutoff <UTC-end> --samples 400
+node taste-memory/run.ts fresh --snapshot copy --out earlier --baseline pilot,previous,notifications --complement new-main --since <earlier-start> --cutoff <earlier-end> --samples <shortfall>
+```
+
+Include all earlier splits, including tuning and notification manifests. The sampler excludes matching case IDs and entire conversation families before drawing. It also excludes commands, notifications, missing handoffs and detected credential patterns. It writes only a hashed manifest and aggregate counts. No hash split is applied to the remaining families. If the pool falls short, report the actual count. An optional complement also excludes the first sample, targets its remaining strata and writes a separate manifest. Report different periods separately. A sparse sampling window cannot establish effectiveness across projects.
+
 ### Local catalog and privacy
 
 Create `conditions.json` in the parent of the run directories, keyed by every classified memory ID in the current catalog. This synthetic example shows the format.

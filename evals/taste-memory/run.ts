@@ -20,6 +20,7 @@ import {
   replay,
   type Replay,
 } from "./replay.ts";
+import { fresh, openSnapshot } from "./fresh.ts";
 import { packets, freeze } from "./label.ts";
 import { score } from "./score.ts";
 import { acceptance } from "./acceptance.ts";
@@ -49,11 +50,14 @@ const { values, positionals } = NodeUtil.parseArgs({
     "scene-threshold": { type: "string" },
     "item-threshold": { type: "string" },
     baseline: { type: "string" },
+    snapshot: { type: "string" },
+    complement: { type: "string" },
     protocol: { type: "string" },
   },
 });
 function loadPrivateRun(dir: string, command: string, saved?: Replay) {
-  const db = database();
+  const sampleInfo = read<{ split: string; snapshot?: string }>(dir, "sample.json");
+  const db = sampleInfo.split === "fresh" ? openSnapshot(sampleInfo.snapshot) : database();
   try {
     const arms = command === "replay" ? parseArms(values.arms) : [];
     const file = conditionFile(values.conditions ?? saved?.conditionsFile, arms);
@@ -69,9 +73,22 @@ async function recall(command: string) {
   const dir = directory(values.out);
   if (
     positionals.length !== 1 ||
-    !["sample", "replay", "label", "freeze", "score", "acceptance"].includes(command)
+    !["fresh", "sample", "replay", "label", "freeze", "score", "acceptance"].includes(command)
   )
     throw Error("Unknown recall command.");
+  if (command === "fresh") {
+    if (
+      Object.keys(values).some(
+        (key) =>
+          !["out", "snapshot", "complement", "baseline", "since", "cutoff", "samples"].includes(
+            key,
+          ),
+      )
+    )
+      throw Error("Fresh sampling is offline only.");
+    return fresh(dir, values);
+  }
+  if (values.snapshot || values.complement) throw Error("Use fresh to sample a snapshot.");
   if (command === "acceptance") {
     if (Object.keys(values).some((key) => !["out", "baseline", "signals"].includes(key)))
       throw Error(

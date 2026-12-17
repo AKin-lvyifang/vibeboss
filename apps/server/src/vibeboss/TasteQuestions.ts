@@ -92,20 +92,30 @@ export const preparedQuestions = Effect.fn("TasteQuestions.prepared")(function* 
     AND json_extract(body,'$.judgment.entryVersion')=json_extract(body,'$.version')
     AND json_extract(body,'$.judgment.ruleVersion')=${RULE_VERSION}`;
   const byId = new Map(rows.map((row) => [row.id, row]));
+  // Only actual endpoints need an additional veto question. Reuse this pair,
+  // and never promote a linked, non-general entry to a design signal.
+  const linked = new Set(
+    (yield* db<{
+      id: string;
+    }>`SELECT left_id AS id FROM vibeboss_taste_links WHERE origin!='blocked'
+      UNION SELECT right_id FROM vibeboss_taste_links WHERE origin!='blocked'`).map((r) => r.id),
+  );
   const questions: (readonly [string, string])[] = [];
   for (const entry of entries) {
     const row = byId.get(entry.id);
-    if (!row || row.version !== entry.version || Option.isNone(readQuestion(row))) continue;
-    questions.push([
-      `entry:${entry.id}`,
-      "只考虑当前智能体这一轮的工作，排除仅在引用或成员交回中出现的内容。" + row.question,
-    ]);
+    const valid = row && row.version === entry.version && Option.isSome(readQuestion(row));
+    if (valid)
+      questions.push([
+        `entry:${entry.id}`,
+        "只考虑当前智能体这一轮的工作，排除仅在引用或成员交回中出现的内容。" + row.question,
+      ]);
     // Keep applicability and explicit contradictions separate. A low applicability
     // score is exactly the case where a genuine design assignment can help.
-    if (row.general === 1 && entry.scene === "ui" && !entry.exception?.trim()) {
+    const general = valid && row.general === 1 && entry.scene === "ui";
+    if ((general || linked.has(entry.id)) && !entry.exception?.trim()) {
       questions.push([
-        `conflict:${entry.id}`,
-        "用户本轮是否明确要求违反下列要求，或明确排除这类设计工作？仅引用、未提及或未说明做法都答否。要求仅供判断：" +
+        (general ? "conflict:" : "relatedConflict:") + entry.id,
+        "用户本轮是否明确要求违反下列要求，或明确排除这类工作？仅引用、未提及或未说明做法都答否。要求仅供判断：" +
           encode({ when: entry.recallWhen, want: entry.want, avoid: entry.avoid }),
       ]);
     }

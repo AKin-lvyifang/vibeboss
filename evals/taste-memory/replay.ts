@@ -188,7 +188,7 @@ function contextKey(db: NodeSqlite.DatabaseSync, t: Turn, boundary: number) {
     : null;
 }
 
-function reconstruct(db: NodeSqlite.DatabaseSync, t: Turn) {
+export function reconstruct(db: NodeSqlite.DatabaseSync, t: Turn) {
   const legacy = legacyInput(db, t);
   const { previousUser, previousAssistant, boundary } = previous(db, t);
   const delegatedTasks = tasksAt(db, t);

@@ -11,7 +11,14 @@ import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore
 import type { TurnContext } from "./TasteContext.ts";
 import { preparedQuestions } from "./TasteQuestions.ts";
 import * as Design from "./TasteDesign.ts";
-import { averageScores, packPicks, qualifiesDesign, sensitive, unionPicks } from "./TastePicks.ts";
+import { neighbors } from "./TasteLinks.ts";
+import {
+  averageScores,
+  packWithRelations,
+  qualifiesDesign,
+  sensitive,
+  unionPicks,
+} from "./TastePicks.ts";
 import { delivery, presentEntries } from "./TasteDelivery.ts";
 import * as Judge from "./JudgeModel.ts";
 import * as Store from "./TasteStore.ts";
@@ -144,6 +151,7 @@ const select = Effect.fn("TasteRecall.select")(
     let toolCandidates: TasteEntry[] = [];
     let assigned = false;
     let ui = 0;
+    let prepared: Scores = {};
     let validJudgments = 0;
     let timedOut = false;
     if (model) {
@@ -179,14 +187,14 @@ const select = Effect.fn("TasteRecall.select")(
       outcomes.prepared = b.outcomes;
       validJudgments = (a.scores ? 2 : 0) + (b.scores ? 2 : 0);
       timedOut = !validJudgments && [...a.outcomes, ...b.outcomes].includes("timeout");
-      const prepared = b.scores ?? {};
-      // A prepared conflict question exists only for a verified, versioned general UI rule.
+      prepared = b.scores ?? {};
+      // Only a versioned general UI rule gets "conflict:". Relationship checks use their own key.
       // No category threshold is applied to direct hits.
       const checked = new Set(questions.map(([id]) => id));
       const veto = (entry: TasteEntry) => {
         const id = "conflict:" + entry.id;
         return (
-          (prepared[id] ?? 0) >= 0.5 ||
+          (prepared[id] ?? prepared["relatedConflict:" + entry.id] ?? 0) >= 0.5 ||
           (!returned && checked.has(id) && Design.mentions(text, entry))
         );
       };
@@ -212,7 +220,11 @@ const select = Effect.fn("TasteRecall.select")(
       timedOut = (yield* DateTime.now).epochMilliseconds >= deadline;
       picks = timedOut
         ? []
-        : pool.wordMatches.slice(0, 5).map((entry) => ({ entry, sources: ["keyword"] }));
+        : pool.wordMatches
+            .slice(0, 5)
+            // A user naming a forbidden preference can itself create a keyword hit.
+            .filter((entry) => returned || !Design.rejectsWanted(text, entry))
+            .map((entry) => ({ entry, sources: ["keyword"] }));
     }
     // Also check active rules already in this receiving context, including a
     // prior direct hit that wasn't selected again this turn.
@@ -225,23 +237,45 @@ const select = Effect.fn("TasteRecall.select")(
             retired: new Map<string, string[]>(),
             retiredIds: new Set<string>(),
           };
+    const edges = yield* neighbors(
+      state.db,
+      picks.map((p) => p.entry.id),
+      entries,
+    );
     const specific = [...picks.map((p) => p.entry), ...entries.filter((e) => present.has(e.id))];
     toolCandidates = toolCandidates.filter((e) => !Design.overlaps(e, specific));
     if (assigned) {
       for (const entry of toolCandidates) picks.push({ entry, sources: ["designMember"] });
       toolCandidates = [];
     }
+    const {
+      note,
+      selected,
+      overBudget,
+      picks: matched,
+    } = packWithRelations(picks, edges, present, retired, (entry) => {
+      if ((!returned && Design.mentions(text, entry)) || Design.overlaps(entry, specific))
+        return false;
+      if (!model) return true;
+      const conflict = prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
+      return conflict !== undefined && conflict < 0.5;
+    });
     const current = () =>
       !Deferred.isDoneUnsafe(state.stop) &&
-      picks.every(({ entry }) =>
+      matched.every(({ entry }) =>
         state.entries.some(
           (e) => e.id === entry.id && e.version === entry.version && Store.isActive(e),
         ),
       );
-    const entryVersions = Object.fromEntries(picks.map(({ entry }) => [entry.id, entry.version]));
-    const design = Design.forTools(state.stop, ui, toolCandidates, present, retiredIds);
+    const entryVersions = Object.fromEntries(matched.map(({ entry }) => [entry.id, entry.version]));
+    const design = Design.forTools(
+      state.stop,
+      ui,
+      toolCandidates.filter((e) => !Object.hasOwn(entryVersions, e.id)),
+      present,
+      retiredIds,
+    );
     if (!current()) return null;
-    const { note, selected, overBudget } = packPicks(picks, present, undefined, retired);
     const latencyMs = (yield* DateTime.now).epochMilliseconds - started;
     const status = timedOut
       ? "timeout"
@@ -267,7 +301,7 @@ const select = Effect.fn("TasteRecall.select")(
         state.stop,
         threadId,
         runId,
-        picks.map((p) => p.entry.id),
+        matched.map((p) => p.entry.id),
         selected,
         latencyMs,
         {
@@ -278,7 +312,7 @@ const select = Effect.fn("TasteRecall.select")(
           ...(design ? { design } : {}),
           overBudget,
           outcomes,
-          sources: Object.fromEntries(picks.map(({ entry, sources }) => [entry.id, sources])),
+          sources: Object.fromEntries(matched.map(({ entry, sources }) => [entry.id, sources])),
         },
       ),
     } satisfies Selection;
