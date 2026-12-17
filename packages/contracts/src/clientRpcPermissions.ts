@@ -29,6 +29,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vibebossTodaySetDone]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTodaySetModel]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteCreate]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossTasteSetRelation]: AuthSettingsWriteScope,
+  [WS_METHODS.vibebossTasteRestore]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteUpdate]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossTasteRemove]: AuthSettingsWriteScope,
   [WS_METHODS.vibebossJudgeTest]: AuthSettingsWriteScope,

@@ -22,6 +22,18 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "vibeboss:taste.list",
       tag: WS_METHODS.vibebossTasteList,
     }),
+    tasteDetail: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:taste.detail",
+      tag: WS_METHODS.vibebossTasteDetail,
+    }),
+    tasteSetRelation: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.setRelation",
+      tag: WS_METHODS.vibebossTasteSetRelation,
+    }),
+    tasteRestore: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.restore",
+      tag: WS_METHODS.vibebossTasteRestore,
+    }),
     tasteUpdate: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:taste.update",
       tag: WS_METHODS.vibebossTasteUpdate,
@@ -190,6 +202,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
     editKnowledgePoint: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:knowledge-edit-point",
       tag: WS_METHODS.vibebossKnowledgeEditPoint,
+    }),
+    editKnowledgeTopic: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-edit-topic",
+      tag: WS_METHODS.vibebossKnowledgeEditTopic,
     }),
     undoKnowledgeChange: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:knowledge-undo-change",

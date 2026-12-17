@@ -4,6 +4,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Config from "../../../config.ts";
+import * as Recall from "../../../vibeboss/TasteRecall.ts";
+import * as Design from "../../../vibeboss/TasteDesign.ts";
 import * as DemoFiles from "../../../vibeboss/DemoFiles.ts";
 import * as Slots from "../../../vibeboss/DemoSlots.ts";
 
@@ -69,6 +72,26 @@ const demoPanel = Effect.gen(function* () {
   return {
     panel,
     workspaceFor,
+    supplement: Effect.fn("DemoPanel.supplement")(function* (via: Design.ToolSignal) {
+      const root = (yield* Config.ServerConfig).stateDir;
+      const state = Recall.active(root);
+      if (
+        !state?.settings.judgeModel ||
+        !caller.activeRunId ||
+        !Recall.enabled(root) ||
+        scope.client ||
+        caller.providerInstanceId !== id
+      )
+        return {};
+      const tasteMemory = yield* Design.supplement(
+        db,
+        state.stop,
+        caller.id,
+        caller.activeRunId,
+        via,
+      );
+      return tasteMemory ? { tasteMemory } : {};
+    }),
     actor: {
       id: caller.id,
       reservation,
@@ -79,10 +102,20 @@ const demoPanel = Effect.gen(function* () {
 });
 export const layer = McpToolAccess.toLayer(DemoToolkit, {
   demo_open: McpToolAccess.actsAsCaller((input) =>
-    Effect.flatMap(demoPanel, ({ panel, actor }) => Slots.open(panel, actor, input)),
+    Effect.gen(function* () {
+      const { panel, actor, supplement } = yield* demoPanel;
+      const receipt = yield* Slots.open(panel, actor, input);
+      if (input.agent || input.waiting) return receipt;
+      return { ...receipt, ...(yield* supplement("demo_open")) };
+    }),
   ),
   demo_progress: McpToolAccess.actsAsCaller((input) =>
-    Effect.flatMap(demoPanel, ({ panel, actor }) => Slots.progress(panel, actor, input)),
+    Effect.gen(function* () {
+      const { panel, actor, supplement } = yield* demoPanel;
+      const { firstOwnProgress, ...receipt } = yield* Slots.progress(panel, actor, input);
+      if (!firstOwnProgress) return receipt;
+      return { ...receipt, ...(yield* supplement("demo_progress")) };
+    }),
   ),
   demo_submit: McpToolAccess.actsAsCaller((input) =>
     Effect.flatMap(demoPanel, ({ panel, actor, workspaceFor }) =>

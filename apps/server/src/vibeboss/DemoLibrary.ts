@@ -68,6 +68,8 @@ const Draft = Schema.Struct({
   hint: Schema.NullOr(Slot),
   taskId: Schema.optionalKey(Schema.String),
   reservedFor: Schema.optionalKey(Schema.String),
+  waitingOnly: Schema.optionalKey(Schema.Boolean),
+  reportedProgress: Schema.optionalKey(Schema.Boolean),
   legacySlot: Schema.optionalKey(Slot),
 });
 export type Draft = typeof Draft.Type;

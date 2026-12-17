@@ -4,6 +4,8 @@ import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
+  RunId,
   WS_METHODS,
   WsRpcGroup,
   demoVersionPagePath,
@@ -26,6 +28,13 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import * as Deferred from "effect/Deferred";
+import { FetchHttpClient } from "effect/http";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as Recall from "../../../vibeboss/TasteRecall.ts";
+import * as Store from "../../../vibeboss/TasteStore.ts";
+import { backfillQuestions } from "../../../vibeboss/TasteQuestions.ts";
+import * as Config from "../../../config.ts";
 import * as RpcAuthorization from "../../../auth/RpcAuthorization.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -85,6 +94,7 @@ const provider = (instanceId: ProviderInstanceId, driver: string, displayName: s
 
 const callAs = (workspaceRoot: string, caller: OrchestrationV2ThreadShell, family = shells) => {
   const dependencies = Layer.mergeAll(
+    Config.layerTest(workspaceRoot, workspaceRoot).pipe(Layer.provide(NodeServices.layer)),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment"),
       requestNamespace: "thread",
@@ -483,4 +493,293 @@ it.effect(
       });
       expect(yield* fs.exists(path.join(root, ".vibeboss"))).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(demoTest)),
+);
+
+// Exercise the actual tool schema and ownership checks with synthetic preferences.
+const designServices = Layer.merge(demoTest, Layer.mock(SecretResolver.SecretResolver)({}));
+const recallingDesign = Effect.gen(function* () {
+  const panel = yield* designRound;
+  const { db } = panel;
+  const { stateDir: root } = yield* Config.deriveServerPaths(panel.root, undefined);
+  const base = {
+    scene: "ui" as const,
+    title: "布局",
+    want: "使用连续布局",
+    avoid: "嵌套面板",
+    recallWhen: "设计界面",
+  };
+  const general = yield* Store.create(db, base);
+  const specific = yield* Store.create(db, {
+    ...base,
+    title: "原稿",
+    want: "原文件修改",
+    recallWhen: "改已有稿",
+  });
+  const conditional = yield* Store.create(db, {
+    ...base,
+    title: "配色",
+    want: "用浅色",
+    exception: "暗色页面",
+  });
+  const entries = yield* Store.entries(db);
+  yield* backfillQuestions(db, () =>
+    Effect.succeed(
+      JSON.stringify({
+        questions: entries.map((e) => ({
+          id: e.id,
+          question: "本轮设计页面吗？",
+          generalUi: e.id !== specific.id,
+        })),
+      }),
+    ),
+  );
+  const state = {
+    db,
+    entries,
+    stop: yield* Deferred.make<void>(),
+    resolver: yield* SecretResolver.SecretResolver,
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      tasteMemoryEnabled: true,
+      judgeModel: {
+        protocol: "systemone" as const,
+        model: "test",
+        baseUrl: "https://judge.test",
+        apiKey: "mock-design-" + general.id,
+      },
+    },
+  };
+  Recall.activate(root, state);
+  yield* Effect.addFinalizer(() => Effect.sync(() => Recall.deactivate(root)));
+  yield* db`CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT,run_id TEXT,provider_thread_id TEXT,status TEXT,payload_json TEXT)`;
+  yield* db`CREATE TABLE orchestration_v2_projection_provider_threads (thread_id TEXT,provider_thread_id TEXT,payload_json TEXT)`;
+  yield* db`CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT,provider_thread_id TEXT,turn_item_id TEXT,type TEXT,status TEXT,updated_at TEXT)`;
+  const start = Effect.fn(function* (
+    caller: ThreadId,
+    text: string,
+    ui: readonly [number, number],
+    opts: {
+      taskId?: string;
+      direct?: boolean;
+      specificHit?: boolean;
+      conflict?: boolean;
+      incomplete?: boolean;
+    } = {},
+  ) {
+    const runId = RunId.make("run");
+    const remoteId = "pt:" + caller;
+    yield* db`DELETE FROM orchestration_v2_projection_runs WHERE thread_id=${caller}`;
+    yield* db`DELETE FROM orchestration_v2_projection_provider_threads WHERE thread_id=${caller}`;
+    yield* db`INSERT INTO orchestration_v2_projection_runs VALUES(${caller},${runId},${remoteId},'running','{"activeAttemptId":"current"}')`;
+    yield* db`INSERT INTO orchestration_v2_projection_provider_threads VALUES(${caller},${remoteId},'{"nativeThreadRef":{"nativeId":"native"}}')`;
+    let calls = 0;
+    const mock: typeof fetch = async (url, init) => {
+      const { questions } = (await new Request(url, init).json()) as {
+        questions: Record<string, { instructions: string }>;
+      };
+      calls++;
+      const ids = Object.keys(questions);
+      const original = ids.includes("scene:ui");
+      const reverse = ids.at(-1) === "scene:ui";
+      if (reverse && opts.incomplete) return new Response(null, { status: 503 });
+      if (!original) {
+        expect(questions["conflict:" + general.id]?.instructions).toContain(general.avoid);
+        expect(ids.filter((id) => id.startsWith("conflict:"))).toHaveLength(1);
+      }
+      return Response.json({
+        answers: Object.fromEntries(
+          ids.map((id) => [
+            id,
+            {
+              type: "noul",
+              noul:
+                id === "scene:ui"
+                  ? ui[reverse ? 1 : 0]
+                  : (id === "entry:" + general.id && opts.direct) ||
+                      (id === "entry:" + specific.id && opts.specificHit)
+                    ? 1
+                    : id === "conflict:" + general.id && opts.conflict
+                      ? 1
+                      : 0,
+            },
+          ]),
+        ),
+      });
+    };
+    const selection = yield* Recall.forTurn(
+      state,
+      caller,
+      runId,
+      text,
+      Effect.succeed({
+        currentEvent: opts.taskId ? "assignment" : "user",
+        previousUser: null,
+        previousAssistant: null,
+        delegatedTasks: [],
+        ...(opts.taskId ? { designAssignment: { parentId: lead, taskId: opts.taskId } } : {}),
+        target: {
+          attemptId: "current",
+          providerThreadId: remoteId,
+          nativeThreadId: "native",
+          resetRunId: null,
+          compactionId: null,
+        },
+      }),
+    ).pipe(Effect.provideService(FetchHttpClient.Fetch, mock));
+    expect(calls).toBe(4);
+    if (!selection) throw new Error("Missing selection");
+    yield* selection.accepted;
+    return selection;
+  });
+  return { ...panel, start, general, specific, conditional, base };
+});
+
+it.effect(
+  "uses a bound first assignment and both UI scores, leaving cover artwork and narrow rules out",
+  () =>
+    Effect.gen(function* () {
+      const { assign, start, db, general, specific, conditional } = yield* recallingDesign;
+      const child = yield* assign("art", codex);
+      const { task_id: taskId } = (yield* Slots.binding(db, child.id))!;
+      for (const score of [0.2, 0.36]) {
+        const header = yield* start(child.id, "设计活动头图", [score, score], { taskId });
+        expect(header.note).toBe("");
+        expect(yield* open(child)).not.toHaveProperty("tasteMemory");
+      }
+      expect((yield* start(child.id, "设计界面", [1, 0.79], { taskId })).note).toBe("");
+      expect((yield* start(child.id, "设计界面", [1, 1], { taskId, incomplete: true })).note).toBe(
+        "",
+      );
+      expect((yield* start(child.id, "设计界面", [1, 1], { taskId: "stale" })).note).toBe("");
+      const screen = yield* start(child.id, "设计首页", [1, 0.8], { taskId });
+      expect(screen.note).toContain(general.want);
+      expect(screen.note).not.toContain(specific.want);
+      expect(screen.note).not.toContain(conditional.want);
+      expect(yield* open(child)).not.toHaveProperty("tasteMemory");
+      expect(yield* db`SELECT entry_versions FROM vibeboss_taste_design_attempts`).toEqual([]);
+      const [delivery] = yield* db<{
+        selection_meta: string;
+      }>`SELECT selection_meta FROM vibeboss_taste_runs`;
+      expect(JSON.parse(delivery!.selection_meta).sources[general.id]).toEqual(["designMember"]);
+      expect(JSON.stringify(yield* Store.list(db, true, true))).not.toContain("generalUi");
+    }).pipe(Effect.scoped, Effect.provide(designServices)),
+);
+
+it.effect(
+  "never supplements a proxy open or progress, but returns an own draft reminder once outside delivery counters",
+  () =>
+    Effect.gen(function* () {
+      const { assign, db, asLead, start, general } = yield* recallingDesign;
+      yield* start(lead, "画一个页面", [0.95, 0.99]);
+      const before = yield* db`SELECT * FROM vibeboss_taste_runs`;
+      const delegated = yield* open(asLead, { agent: "codex" });
+      const waiting = yield* open(asLead, { waiting: true });
+      const child = yield* assign("other", codex);
+      const childDraft = yield* open(child);
+      for (const draft of [delegated, waiting, childDraft]) {
+        expect(draft).not.toHaveProperty("tasteMemory");
+        const progress = yield* asLead.call(
+          asLead.toolkit.handle("demo_progress", { draftId: draft.draftId, progress: 25 }),
+        );
+        expect(progress).toMatchObject({ progress: 25 });
+        expect(progress).not.toHaveProperty("tasteMemory");
+      }
+      const own = yield* open(asLead);
+      expect(own.tasteMemory).toContain(general.want);
+      expect(yield* open(asLead)).not.toHaveProperty("tasteMemory");
+      expect(
+        yield* asLead.call(
+          asLead.toolkit.handle("demo_progress", { draftId: own.draftId, progress: 10 }),
+        ),
+      ).not.toHaveProperty("tasteMemory");
+      expect(yield* db`SELECT via FROM vibeboss_taste_design_attempts`).toEqual([
+        { via: "demo_open" },
+      ]);
+      expect(yield* db`SELECT * FROM vibeboss_taste_runs`).toEqual(before);
+      expect((yield* Store.get(db, general.id))?.weeklyHits).toHaveLength(0);
+    }).pipe(Effect.scoped, Effect.provide(designServices)),
+);
+
+it.effect("only the owner's first progress can supplement a draft opened before the signal", () =>
+  Effect.gen(function* () {
+    const { db, asLead, start, general } = yield* recallingDesign;
+    const draft = yield* open(asLead);
+    const progress = () =>
+      asLead.call(asLead.toolkit.handle("demo_progress", { draftId: draft.draftId, progress: 30 }));
+    yield* start(lead, "改一个页面", [1, 1]);
+    expect(yield* progress()).toMatchObject({ tasteMemory: expect.stringContaining(general.want) });
+    yield* start(lead, "继续", [1, 1]);
+    expect(yield* progress()).not.toHaveProperty("tasteMemory");
+    expect(yield* db`SELECT via FROM vibeboss_taste_design_attempts`).toEqual([
+      { via: "demo_progress" },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(designServices)),
+);
+
+it.effect(
+  "vetoes explicit conflicts for a design member and its tools even with a positive direct score",
+  () =>
+    Effect.gen(function* () {
+      const { assign, start, db, asLead, general, specific } = yield* recallingDesign;
+      const child = yield* assign("conflict", codex);
+      const taskId = (yield* Slots.binding(db, child.id))!.task_id;
+      for (const [message, conflict] of [
+        ["卡片里需要另一层面板", true],
+        ["这次必须用嵌套面板", false],
+        ["这次不要使用连续布局", false],
+        ["设置页只用嵌套面板", false],
+        ["只做活动宣传头图，不设计界面", false],
+        ["这次不要用连续布局", false],
+      ] as const) {
+        for (const direct of [false, true]) {
+          const sel = yield* start(child.id, message, [1, 1], { taskId, direct, conflict });
+          expect(sel.note).toBe("");
+          expect(yield* open(child)).not.toHaveProperty("tasteMemory");
+        }
+        yield* start(lead, message, [1, 1], { conflict });
+        expect(yield* open(asLead)).not.toHaveProperty("tasteMemory");
+      }
+      const aligned = yield* start(child.id, "这次不要用嵌套面板", [1, 1], { taskId });
+      expect(aligned.note).toBe("");
+      const narrow = yield* start(child.id, "改一下设置页", [1, 1], { taskId, specificHit: true });
+      expect(narrow.note).toContain(specific.want);
+      expect(narrow.note).not.toContain(general.want);
+      yield* start(lead, "改一下设置页", [1, 1], { specificHit: true });
+      expect(yield* open(asLead)).not.toHaveProperty("tasteMemory");
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_design_attempts`).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(designServices)),
+);
+
+it.effect(
+  "rechecks the accepted attempt, remaining budget, current version and enable cycle before supplementing",
+  () =>
+    Effect.gen(function* () {
+      const { start, asLead, general, root, db, base } = yield* recallingDesign;
+      const select = () => start(lead, "画设置页面", [1, 1]);
+      const noNote = () =>
+        open(asLead).pipe(Effect.map((draft) => expect(draft).not.toHaveProperty("tasteMemory")));
+      const initial = yield* select();
+      yield* initial.dropped;
+      yield* noNote();
+      yield* select();
+      yield* db`UPDATE orchestration_v2_projection_runs SET payload_json='{"activeAttemptId":"new"}'`;
+      yield* noNote();
+      yield* select();
+      yield* db`UPDATE vibeboss_taste_runs SET selection_meta=json_set(selection_meta,'$.noteChars',1999)`;
+      yield* noNote();
+      yield* select();
+      yield* db`INSERT INTO orchestration_v2_projection_turn_items VALUES(${lead},${"pt:" + lead},'c','compaction','completed','2026-01-01')`;
+      yield* noNote();
+      yield* db`DELETE FROM orchestration_v2_projection_turn_items`;
+      yield* select();
+      yield* Store.change(db, {
+        id: general.id,
+        expectedVersion: general.version,
+        fields: { ...base, title: "手改" },
+      });
+      yield* noNote();
+      Recall.stopCycle((yield* Config.deriveServerPaths(root, undefined)).stateDir);
+      yield* noNote();
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_design_attempts`).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(designServices)),
 );

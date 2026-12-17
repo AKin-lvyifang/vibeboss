@@ -51,6 +51,9 @@ describe("RPC authorization scopes", () => {
   it("protects global taste and rules queries on the server", () => {
     for (const tag of [
       WS_METHODS.vibebossTasteList,
+      WS_METHODS.vibebossTasteDetail,
+      WS_METHODS.vibebossTasteSetRelation,
+      WS_METHODS.vibebossTasteRestore,
       WS_METHODS.vibebossTasteTurnInjections,
       WS_METHODS.vibebossRulesHistory,
       WS_METHODS.vibebossPersonalMemoryRestore,

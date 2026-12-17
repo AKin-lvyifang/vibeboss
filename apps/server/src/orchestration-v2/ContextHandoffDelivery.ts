@@ -157,7 +157,13 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       });
       if (injected) {
         yield* persist("injected");
-        return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+        return {
+          context: "",
+          delivered: Effect.void,
+          unsent: Effect.void,
+          inlineHandoffs: [],
+          injectedBytes: historyCost(selected.messages, selected.context),
+        };
       }
     } else {
       yield* persist("pending");

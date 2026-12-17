@@ -120,7 +120,11 @@ type ConversationQuote = {
   messageId: string;
   quote: string;
 };
-export type ConversationPoint = Omit<Proposal, "sources"> & {
+export type ConversationPoint = Omit<Proposal, "sources" | "relations"> & {
+  topic?: string;
+  coverage: readonly Proposal["sources"][number][];
+  relations: readonly { relation: string; id: string }[];
+  seedIds: readonly number[];
   sources: [ConversationQuote, ...ConversationQuote[]];
   target: { id: string; digest: string } | null;
 };
@@ -174,15 +178,31 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
   lib: Library,
   points: Candidate[],
 ) {
+  const retained = new Set<number>();
+  const staged = new Map<string, Change>();
+  const result = () => ({ changes: [...staged.values()], retained });
+  if (!points.length) return result();
   const sql = yield* SqlClient.SqlClient;
   yield* rebuild(lib.root);
   const facts = yield* matchFacts(lib);
-  const staged = new Map<string, Change>();
   const links = new Map<string, Candidate>();
   for (const point of points) {
-    const [blocked] = yield* sql`SELECT 1 FROM vibeboss_kb_exclusions WHERE library=${lib.key}
-      AND fact IN ${sql.in(factKeys(point))} AND quote_digest IN ${sql.in(point.sources.map((s) => quoteKey(s.quote)))} LIMIT 1`;
-    if (blocked) continue;
+    const quotes = point.sources.map((s) => quoteKey(s.quote));
+    const blocked = yield* sql<{
+      quote_digest: string;
+    }>`SELECT DISTINCT quote_digest FROM vibeboss_kb_exclusions WHERE library=${lib.key}
+      AND fact IN ${sql.in(factKeys(point))} AND quote_digest IN ${sql.in(quotes)}`;
+    if (blocked.length) {
+      // A synthesized paragraph cannot safely be split by dropping its citation.
+      // Keep just the new sentences for the next pass, without the undone wording.
+      if ("seedIds" in point) {
+        const excluded = new Set(blocked.map((r) => r.quote_digest));
+        point.seedIds.forEach((seq, i) => {
+          if (!excluded.has(quotes[i]!)) retained.add(seq);
+        });
+      }
+      continue;
+    }
     const ids = facts.find(point);
     const [id] = ids;
     const prior = id ? staged.get(id) : undefined;
@@ -197,7 +217,8 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
     const parsed = previous ? parseGenerated(previous) : null;
     const { category, body, sources, relations, title, type, scope, aliases } = point;
     const origin = sources[0];
-    const fields = { title, type, scope, aliases };
+    const topic = ("target" in point ? point.topic : undefined) ?? parsed?.header.topic;
+    const fields = { title, type, scope, aliases, ...(topic ? { topic } : {}) };
     if ("target" in point && point.target && point.target.id !== id)
       return yield* invalid("知识点对应关系已变化，请重新整理。");
     // A previous citation supports a fallback only for unchanged wording.
@@ -213,7 +234,18 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
         kind: "point",
         ...(id ? { id } : {}),
         revision: (parsed?.header.revision ?? 0) + (prior ? 0 : 1),
-        sources: [...sources, ...earlier],
+        sources: [
+          ...sources,
+          ...("coverage" in point
+            ? point.coverage.filter(
+                (c) =>
+                  !earlier.some(
+                    (s) => s.kind === "document" && s.path === c.path && s.revision === c.revision,
+                  ),
+              )
+            : []),
+          ...earlier,
+        ],
       },
       body,
     );
@@ -262,23 +294,32 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
     facts.remember(category, point, next.id);
   }
   // Allocate the whole batch first so a reference to a later item resolves too.
-  if (!links.size) return [...staged.values()];
+  if (!links.size) return result();
   const valid = yield* linkTargets(lib);
   for (const [id, point] of links) {
     const item = staged.get(id);
     if (!item?.after || item.skip) continue;
     const lines = new Set<string>();
-    for (const { relation, title, scope } of point.relations) {
-      const ids = facts.find({ ...point, title, aliases: [], scope: scope ?? point.scope });
+    for (const link of point.relations) {
+      // Inherited links keep their original id. Never redirect a missing target by name.
+      const ids =
+        "id" in link
+          ? new Set([link.id])
+          : facts.find({
+              ...point,
+              title: link.title,
+              aliases: [],
+              scope: link.scope ?? point.scope,
+            });
       const [target] = ids;
       if (!target || target === id || ids.size !== 1) continue;
       const upcoming = staged.get(target);
       if ((!upcoming || upcoming.skip) && !(yield* valid(target, point.category))) continue;
-      lines.add(`${relation} → [[${target}]]`);
+      lines.add(`${link.relation} → [[${target}]]`);
     }
     if (lines.size) item.after += "\n" + [...lines].join("\n") + "\n";
   }
-  return [...staged.values()];
+  return result();
 });
 
 // Avoid holding a file or database lock while waiting for the model. Re-read the
@@ -319,8 +360,7 @@ export const split = Effect.fn("KnowledgePoints.split")(
           sources.push(progress);
           points.push(...items);
         }
-        if (sources.length)
-          yield* publish(lib, points.length ? yield* plan(lib, points) : [], sources);
+        if (sources.length) yield* publish(lib, (yield* plan(lib, points)).changes, sources);
         if (sources.length)
           yield* sql`DELETE FROM vibeboss_kb_split_retries WHERE library=${lib.key} AND path IN ${sql.in(sources.map((source) => source.path))}`;
         return { failed: candidates.length - sources.length };

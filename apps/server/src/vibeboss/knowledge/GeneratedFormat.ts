@@ -40,9 +40,10 @@ const Header = Schema.Struct({
   aliases: Schema.Array(nonblank),
   type: Schema.Literals(["术语", "口径", "规则", "流程", "问答", "主题"]),
   scope: nonblank,
+  topic: Schema.optionalKey(nonblank),
   sources: Schema.NonEmptyArray(Source),
 });
-type Header = typeof Header.Type;
+export type Header = typeof Header.Type;
 const decode = Schema.decodeUnknownOption(Header, { onExcessProperty: "error" });
 const prefix = (kind: Header["kind"]) => (kind === "point" ? "K-" : "T-");
 const relationLine = /^(组成|属性|计算|约束|来源|影响|相关|取代)\s*→\s*\[\[([^\]]+)\]\]$/u;
