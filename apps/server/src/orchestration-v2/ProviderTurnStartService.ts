@@ -3289,11 +3289,8 @@ export const layer: Layer.Layer<
                   runningSequence,
                   remainingChars,
                 );
-          let taste = null;
-          if (selectTaste) {
-            taste = yield* selectTaste;
-            if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
-          } else {
+          const selected = selectTaste ? yield* selectTaste : null;
+          if (!selectTaste) {
             yield* Effect.annotateCurrentSpan(
               "tasteRecall.skipped",
               compact
@@ -3308,10 +3305,9 @@ export const layer: Layer.Layer<
             );
           }
           const knowledgeAttempt = activeMemory && bytes > 0 ? finishKnowledge : null;
-          if (knowledgeAttempt) {
-            yield* knowledgeAttempt.ready(runningSequence);
-            if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
-          }
+          if (knowledgeAttempt) yield* knowledgeAttempt.ready(runningSequence);
+          if ((selectTaste || knowledgeAttempt) && !(yield* isCurrentAttemptInStatus("running")))
+            return yield* Effect.interrupt;
           const pickKnowledge = knowledgeAttempt
             ? yield* knowledgeAttempt.select(
                 runningRun,
@@ -3320,6 +3316,9 @@ export const layer: Layer.Layer<
                 runningSequence,
               )
             : null;
+          // Unlinking during knowledge selection or the last status read doesn't change
+          // entry versions. Rebuild both the note and its receipts before sharing space.
+          let taste = selected?.recheck ? yield* selected.recheck : selected;
           if (taste && !taste.current()) taste = null;
           const preferred = taste?.note ?? "";
           const knowledge =

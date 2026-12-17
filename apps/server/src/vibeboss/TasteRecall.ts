@@ -316,11 +316,12 @@ const select = Effect.fn("TasteRecall.select")(
             retired: new Map<string, string[]>(),
             retiredIds: new Set<string>(),
           };
-    const edges = yield* neighbors(
+    const readEdges = neighbors(
       state.db,
       picks.map((p) => p.entry.id),
       entries,
     );
+    const edges = yield* readEdges;
     const specific = [...picks.map((p) => p.entry), ...entries.filter((e) => present.has(e.id))];
     const score = (entry: TasteEntry) =>
       Math.max(original["entry:" + entry.id] ?? 0, prepared["entry:" + entry.id] ?? 0);
@@ -337,89 +338,102 @@ const select = Effect.fn("TasteRecall.select")(
       }
       toolCandidates = [];
     }
-    const {
-      note,
-      selected,
-      overBudget,
-      picks: matched,
-    } = packWithRelations(
-      picks,
-      edges,
-      present,
-      retired,
-      (entry) => {
-        if (!returned && Design.mentions(text, entry)) return false;
-        if (!model) return true;
-        const conflict =
-          prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
-        return conflict !== undefined && conflict < 0.5;
-      },
-      TurnMemory.budget(context.remainingChars).taste,
-      (peers) => Design.supplements(peers, specific, score),
-    );
-    const current = () =>
-      !Deferred.isDoneUnsafe(state.stop) &&
-      sameJudge(settings, state.settings) &&
-      matched.every(({ entry }) =>
-        state.entries.some(
-          (e) => e.id === entry.id && e.version === entry.version && Store.isActive(e),
-        ),
-      );
-    const entryVersions = Object.fromEntries(matched.map(({ entry }) => [entry.id, entry.version]));
-    const design = Design.forTools(
-      state.stop,
-      ui,
-      // A later tool cannot retract a relationship already sent with the prompt.
-      designCandidates([
-        ...specific,
-        ...matched.filter((p) => selected.includes(p.entry.id)).map((p) => p.entry),
-      ]).filter((e) => !Object.hasOwn(entryVersions, e.id)),
-      present,
-      retiredIds,
-    );
-    if (!current()) return null;
-    // Keep measuring the selector's own work, excluding idle time after a
-    // prefetched result was ready and before the provider needed it.
+    // Exclude the provider's final status read from the selector's latency.
     const latencyMs = prefetchedMs + (yield* DateTime.now).epochMilliseconds - started;
-    const status = timedOut
-      ? "timeout"
-      : model && !validJudgments
-        ? "failed"
-        : selected.length
-          ? "selected"
-          : "empty";
-    const meta = {
-      strategy: model ? ("judge" as const) : ("keyword" as const),
-      status,
-      validJudgments,
-      keywordHits: pool.wordMatches.length,
-      selectedCount: selected.length,
-      noteChars: note.length,
-    } as const;
-    yield* Effect.annotateCurrentSpan(meta);
-    return {
-      note,
-      current,
-      ...delivery(
-        state.db,
-        state.stop,
-        threadId,
-        runId,
-        matched.map((p) => p.entry.id),
+    // Rebuild both the prompt and its receipt from the same links. Relations can
+    // change without changing either entry's version while the run is checked.
+    const build = Effect.fnUntraced(function* (links: Effect.Success<typeof readEdges>) {
+      const {
+        note,
         selected,
-        latencyMs,
-        {
-          ...meta,
-          entryVersions,
-          target: context.target,
-          present: [...present].filter((id) => Object.hasOwn(entryVersions, id)),
-          ...(design ? { design } : {}),
-          overBudget,
-          outcomes,
-          sources: Object.fromEntries(matched.map(({ entry, sources }) => [entry.id, sources])),
+        overBudget,
+        picks: matched,
+      } = packWithRelations(
+        picks,
+        links,
+        present,
+        retired,
+        (entry) => {
+          if (!returned && Design.mentions(text, entry)) return false;
+          if (!model) return true;
+          const conflict =
+            prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
+          return conflict !== undefined && conflict < 0.5;
         },
-      ),
-    } satisfies TurnMemory.Selection;
+        TurnMemory.budget(context.remainingChars).taste,
+        (peers) => Design.supplements(peers, specific, score),
+      );
+      const current = () =>
+        !Deferred.isDoneUnsafe(state.stop) &&
+        sameJudge(settings, state.settings) &&
+        matched.every(({ entry }) =>
+          state.entries.some(
+            (e) => e.id === entry.id && e.version === entry.version && Store.isActive(e),
+          ),
+        );
+      const entryVersions = Object.fromEntries(
+        matched.map(({ entry }) => [entry.id, entry.version]),
+      );
+      const design = Design.forTools(
+        state.stop,
+        ui,
+        // A later tool cannot retract a relationship already sent with the prompt.
+        designCandidates([
+          ...specific,
+          ...matched.filter((p) => selected.includes(p.entry.id)).map((p) => p.entry),
+        ]).filter((e) => !Object.hasOwn(entryVersions, e.id)),
+        present,
+        retiredIds,
+      );
+      if (!current()) return null;
+      const status = timedOut
+        ? "timeout"
+        : model && !validJudgments
+          ? "failed"
+          : selected.length
+            ? "selected"
+            : "empty";
+      const meta = {
+        strategy: model ? ("judge" as const) : ("keyword" as const),
+        status,
+        validJudgments,
+        keywordHits: pool.wordMatches.length,
+        selectedCount: selected.length,
+        noteChars: note.length,
+      } as const;
+      yield* Effect.annotateCurrentSpan(meta);
+      return {
+        note,
+        current,
+        ...delivery(
+          state.db,
+          state.stop,
+          threadId,
+          runId,
+          matched.map((p) => p.entry.id),
+          selected,
+          latencyMs,
+          {
+            ...meta,
+            entryVersions,
+            target: context.target,
+            present: [...present].filter((id) => Object.hasOwn(entryVersions, id)),
+            ...(design ? { design } : {}),
+            overBudget,
+            outcomes,
+            sources: Object.fromEntries(matched.map(({ entry, sources }) => [entry.id, sources])),
+          },
+        ),
+      } satisfies TurnMemory.Selection;
+    });
+    const selection = yield* build(edges);
+    if (!selection) return null;
+    return {
+      ...selection,
+      recheck: edges.size
+        ? readEdges.pipe(Effect.flatMap(build), Effect.withSpan("TasteRecall.recheck"))
+        : null,
+    };
   },
   Effect.onInterrupt(() => Effect.annotateCurrentSpan("status", "cancelled")),
 );

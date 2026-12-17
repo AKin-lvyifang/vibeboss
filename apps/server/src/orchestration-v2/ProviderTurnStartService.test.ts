@@ -40,11 +40,13 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
+import * as TasteLinks from "../vibeboss/TasteLinks.ts";
 import { backfillQuestions } from "../vibeboss/TasteQuestions.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import { packPicks } from "../vibeboss/TastePicks.ts";
@@ -1364,6 +1366,120 @@ const scoringState = Effect.gen(function* () {
   return { root, entry, state, settings, db };
 });
 
+function traceTaste() {
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+      return span;
+    },
+  });
+  const ended = () => spans.filter((s) => s.status._tag === "Ended");
+  return {
+    tracer,
+    selected: () => ended().some((s) => s.name === "TasteRecall.select"),
+    counts: () =>
+      ended()
+        .filter((s) => s.attributes.has("tasteRecall.earlyRequests"))
+        .map((s) => [
+          s.attributes.get("tasteRecall.earlyRequests"),
+          s.attributes.get("tasteRecall.unusedRequests"),
+        ]),
+  };
+}
+
+const linkPeer = Effect.fn("test.linkPeer")(function* (
+  root: string,
+  { db, entry }: Effect.Success<typeof scoringState>,
+) {
+  const peer = yield* TasteStore.create(db, {
+    scene: "ui",
+    title: "来源标注",
+    recallWhen: "报表",
+    want: "附上出处",
+    avoid: "省去出处",
+  });
+  const link = (connected: boolean) =>
+    TasteLinks.setRelation(db, {
+      id: entry.id,
+      relatedId: peer.id,
+      expectedVersion: entry.version,
+      expectedRelatedVersion: peer.version,
+      connected,
+    });
+  yield* link(true);
+  yield* TasteRecall.refresh(root, false);
+  return { peer, unlink: link(false) };
+});
+
+effectIt.effect.each(["accepted", "interrupted"] as const)(
+  "rechecks links and counts early requests once when provider startup is %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const fixture = yield* scoringState;
+      const { root, state, db, entry } = fixture;
+      TasteRecall.activate(root, state);
+      const { peer, unlink } = yield* linkPeer(root, fixture);
+      const trace = traceTaste();
+      const h = makeLocalCommandHarness({
+        text: "设计界面",
+        sideChat: { contextRun: "delivered" },
+      });
+      const readRun = h.getRun.getMockImplementation()!;
+      let disconnected = false;
+      h.getRun.mockImplementation((...args) =>
+        Effect.gen(function* () {
+          if (!disconnected && trace.selected()) {
+            expect(h.startTurn).not.toHaveBeenCalled();
+            yield* unlink.pipe(Effect.orDie);
+            disconnected = true;
+          }
+          return yield* readRun(...args);
+        }),
+      );
+      if (outcome === "interrupted") h.startTurn.mockImplementation(() => Effect.interrupt);
+      let calls = 0;
+      const exit = yield* h.start.pipe(
+        Effect.withTracer(trace.tracer),
+        Effect.provideService(FetchHttpClient.Fetch, async (url, init) => {
+          calls++;
+          const { questions } = (await new Request(url, init).json()) as {
+            questions: Record<string, unknown>;
+          };
+          return Response.json({
+            answers: Object.fromEntries(
+              Object.keys(questions).map((id) => [
+                id,
+                { type: "noul", noul: id === "entry:" + entry.id ? 1 : 0 },
+              ]),
+            ),
+          });
+        }),
+        Effect.exit,
+      );
+      expect(disconnected).toBe(true);
+      expect(calls).toBe(4);
+      expect(trace.counts()).toEqual([[calls, outcome === "accepted" ? 0 : calls]]);
+      expect(exit._tag).toBe(outcome === "accepted" ? "Success" : "Failure");
+      expect(h.startTurn).toHaveBeenCalledOnce();
+      const text = h.startTurn.mock.calls[0]![0].message.text;
+      expect(text).toContain(entry.want);
+      expect(text).not.toContain(peer.want);
+      const rows = yield* db<{
+        matched: string;
+        selected: string;
+        selection_meta: string;
+      }>`SELECT matched, selected, selection_meta FROM vibeboss_taste_runs`;
+      expect(rows).toHaveLength(outcome === "accepted" ? 1 : 0);
+      if (outcome === "accepted") {
+        expect(JSON.parse(rows[0]!.matched)).toEqual([entry.id]);
+        expect(JSON.parse(rows[0]!.selected)).toEqual([entry.id]);
+        expect(rows[0]!.selection_meta).not.toContain(peer.id);
+      }
+    }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
+);
+
 // Same final projection and mock answers. For the serial control, enable the
 // judge only when preparation finishes so both arms use the real delivery path.
 effectIt.effect.each([
@@ -1766,8 +1882,12 @@ effectIt.effect.each(["stop event", "judge response"] as const)(
       const requested = yield* Deferred.make<void>();
       const response = Promise.withResolvers<Response>();
       let aborted = false;
+      const trace = traceTaste();
+      let calls = 0;
       const pending = yield* harness.start.pipe(
+        Effect.withTracer(trace.tracer),
         Effect.provideService(FetchHttpClient.Fetch, (_url, init) => {
+          calls++;
           init?.signal?.addEventListener(
             "abort",
             () => {
@@ -1804,6 +1924,8 @@ effectIt.effect.each(["stop event", "judge response"] as const)(
       const exit = yield* Fiber.join(pending);
       expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
       expect(aborted).toBe(first === "stop event");
+      expect(calls).toBeGreaterThan(0);
+      expect(trace.counts()).toEqual([[calls, calls]]);
       expect(harness.startTurn).not.toHaveBeenCalled();
       expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
     }).pipe(
@@ -1823,15 +1945,23 @@ effectIt.effect.each([
   "changed during status read",
   "stopped",
   "both",
+  "linked after knowledge wait",
+  "unlinked after knowledge wait",
 ] as const)("delivers knowledge only after the actual session is ready (%s)", (mode) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-judge-" });
-    const { db, state, entry } = yield* scoringState;
-    if (mode === "both") {
+    const fixture = yield* scoringState;
+    const { db, state, entry } = fixture;
+    const withLink =
+      mode === "linked after knowledge wait" || mode === "unlinked after knowledge wait";
+    const both = mode === "both" || withLink;
+    if (both) {
       TasteRecall.activate(root, state);
       yield* Effect.addFinalizer(() => Effect.sync(() => TasteRecall.deactivate(root)));
     }
+    const linked = withLink ? yield* linkPeer(root, fixture) : null;
+    const trace = traceTaste();
     const harness = makeLocalCommandHarness({
       text: "设计界面按钮，说明退订比例",
       stateDir: root,
@@ -1859,11 +1989,16 @@ effectIt.effect.each([
     const calls: string[] = [];
     const stop = yield* Deferred.make<OrchestrationV2StoredEvent>();
     const active = yield* Deferred.make<void>();
-    harness.stream.mockImplementation(() => {
-      if (harness.events.some((e) => e.type === "run.updated"))
-        Deferred.doneUnsafe(active, Effect.void);
-      return Stream.fromEffect(Deferred.await(stop));
-    });
+    harness.stream.mockImplementation(() =>
+      Stream.fromEffect(
+        Effect.gen(function* () {
+          // A stop listener can be constructed before the status read. Wait for subscription.
+          if ((!linked || trace.selected()) && harness.events.some((e) => e.type === "run.updated"))
+            yield* Deferred.succeed(active, undefined);
+          return yield* Deferred.await(stop);
+        }),
+      ),
+    );
     let aborted = false;
     const mock: typeof fetch = async (url, init) => {
       const packet = (await new Request(url, init).json()) as {
@@ -1873,7 +2008,12 @@ effectIt.effect.each([
       if (!keys.includes(point.id)) {
         calls.push("taste");
         return Response.json({
-          answers: Object.fromEntries(keys.map((k) => [k, { type: "noul", noul: 1 }])),
+          answers: Object.fromEntries(
+            keys.map((k) => [
+              k,
+              { type: "noul", noul: !linked || k === "entry:" + entry.id ? 1 : 0 },
+            ]),
+          ),
         });
       }
       calls.push("knowledge");
@@ -1891,6 +2031,7 @@ effectIt.effect.each([
       return finish.promise;
     };
     const pending = yield* harness.start.pipe(
+      Effect.withTracer(trace.tracer),
       Effect.provideService(FetchHttpClient.Fetch, mock),
       Effect.exit,
       Effect.forkChild,
@@ -1911,13 +2052,19 @@ effectIt.effect.each([
     } else if (mode === "closed") yield* set(false);
     else {
       if (mode === "changed") yield* fs.writeFileString(point.path, point.text + "用户已修改。");
-      if (mode === "changed during status read") {
+      if (
+        mode === "changed during status read" ||
+        (mode === "unlinked after knowledge wait" && linked)
+      ) {
+        // Arm the last status read after taste selection, before the knowledge judge replies.
         yield* Deferred.await(active);
+        expect(harness.startTurn).not.toHaveBeenCalled();
         const getRun = harness.getRun.getMockImplementation()!;
+        const change: Effect.Effect<void> = linked
+          ? Effect.orDie(linked.unlink)
+          : Effect.orDie(fs.writeFileString(point.path, point.text + "文件被改写。"));
         harness.getRun.mockImplementationOnce((...args) =>
-          fs
-            .writeFileString(point.path, point.text + "文件被改写。")
-            .pipe(Effect.orDie, Effect.andThen(getRun(...args))),
+          change.pipe(Effect.andThen(getRun(...args))),
         );
       }
       finish.resolve(
@@ -1930,19 +2077,35 @@ effectIt.effect.each([
     }
     yield* Fiber.join(pending);
     expect(calls.filter((c) => c === "knowledge")).toHaveLength(1);
-    expect(calls.filter((c) => c === "taste")).toHaveLength(mode === "both" ? 4 : 0);
+    expect(calls.filter((c) => c === "taste")).toHaveLength(both ? 4 : 0);
     if (mode === "stopped") expect(harness.startTurn).not.toHaveBeenCalled();
     else expect(harness.startTurn).toHaveBeenCalledOnce();
     if (mode === "stopped" || mode === "closed" || mode === "timeout") expect(aborted).toBe(true);
     const text = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
-    const sent = ["yes", "both", "unavailable", "timeout"].includes(mode);
+    const sent = both || ["yes", "unavailable", "timeout"].includes(mode);
     expect(text.includes("排除测试订单")).toBe(sent);
     if (mode === "closed") expect(text).not.toContain("<knowledge_base>");
     if (mode === "changed during status read")
       expect(yield* fs.readFileString(point.path)).toContain("文件被改写。");
-    if (mode === "both") expect(text).toContain(entry.want);
+    if (both) expect(text).toContain(entry.want);
+    if (linked) {
+      const kept = mode === "linked after knowledge wait";
+      expect(text.includes(linked.peer.want)).toBe(kept);
+      const rows = yield* db<{
+        matched: string;
+        selected: string;
+        selection_meta: string;
+      }>`SELECT matched,selected,selection_meta FROM vibeboss_taste_runs`;
+      expect(rows).toHaveLength(1);
+      for (const list of [rows[0]!.matched, rows[0]!.selected]) {
+        expect(JSON.parse(list)).toContain(entry.id);
+        expect(JSON.parse(list).includes(linked.peer.id)).toBe(kept);
+      }
+      if (!kept) expect(rows[0]!.selection_meta).not.toContain(linked.peer.id);
+      expect(trace.counts()).toEqual([[4, 0]]);
+    }
     expect(yield* db`SELECT method FROM vibeboss_kb_deliveries`).toEqual(
-      sent ? [{ method: mode === "yes" || mode === "both" ? "judge" : "fallback" }] : [],
+      sent ? [{ method: mode === "yes" || both ? "judge" : "fallback" }] : [],
     );
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
 );
