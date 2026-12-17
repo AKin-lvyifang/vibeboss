@@ -8,13 +8,13 @@ import {
   type ServerConfig,
   type VibeBossDemoSnapshot,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { useRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
 import { useSurfaceVisible } from "~/lib/vibebossSurfaceVisibility";
-import { serverEnvironment } from "~/state/server";
 import { environmentSession } from "~/state/session";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -66,7 +66,14 @@ it("opens a stream for the visible authorized workspace and releases it on hide"
   const registry = stack.adopt(
     AtomRegistry.make({
       timeoutResolution: 10,
-      initialValues: [[serverEnvironment.configValueAtom(thread.environmentId), config]],
+      // This component test has no host. Supply its bootstrap config to the real config selector.
+      initialValues: [
+        Atom.initialValue(
+          environmentSession.initialConfigAtom(thread.environmentId),
+          AsyncResult.success(Option.some(config)),
+          { skipInitialRun: true },
+        ),
+      ],
     }),
     (value) => value.dispose(),
   );

@@ -10,13 +10,13 @@ import {
   type VibeBossDemoVersion,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { environmentSession } from "~/state/session";
-import { serverEnvironment } from "~/state/server";
 import { vibeBossEnvironment } from "~/state/vibeboss";
 import { DemoPanel } from "./DemoPanel";
 import { DemoVersionsButton } from "./DemoVersionsButton";
@@ -67,7 +67,14 @@ it("opens the library, marks shown versions and places a version in a slot", asy
   ];
   const registry = stack.adopt(
     AtomRegistry.make({
-      initialValues: [[serverEnvironment.configValueAtom(thread.environmentId), config]],
+      // This component test has no host. Supply its bootstrap config to the real config selector.
+      initialValues: [
+        Atom.initialValue(
+          environmentSession.initialConfigAtom(thread.environmentId),
+          AsyncResult.success(Option.some(config)),
+          { skipInitialRun: true },
+        ),
+      ],
     }),
     (value) => value.dispose(),
   );
