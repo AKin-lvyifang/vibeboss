@@ -1,7 +1,13 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { tunnelPaths, type TunnelReply } from "../../../packages/contracts/src/vibebossTunnel.ts";
 import { authenticate, Failure, now, type Settings } from "./auth.ts";
-import { CandidateUnavailable, cloudflare, type Provider, type Tunnel } from "./cloudflare.ts";
+import {
+  AccountUnavailable,
+  CandidateUnavailable,
+  cloudflare,
+  type Provider,
+  type Tunnel,
+} from "./cloudflare.ts";
 
 const offlineSeconds = 86400;
 const productLimit = 150;
@@ -60,8 +66,7 @@ async function exclusive<T>(env: Settings, run: (api: Provider, owner: string) =
   try {
     return await run(cloudflare(env, owner), owner);
   } catch (error) {
-    if (error instanceof Failure && error.message === "upstream-unavailable")
-      resume = now() + error.retry;
+    if (error instanceof AccountUnavailable) resume = now() + error.retry;
     throw error;
   } finally {
     await env.DB.prepare("UPDATE gate SET deadline=0,owner=NULL,resume=? WHERE owner=?")
@@ -126,24 +131,19 @@ function owns(
 }
 
 type Needs = { slot: boolean; dns: boolean; tunnel: boolean };
-async function capacity(db: D1Database, api: Provider, needs: Needs) {
+async function atCapacity(db: D1Database, api: Provider, needs: Needs) {
   const count = await db
     .prepare("SELECT count(*) AS n FROM allocations WHERE state!='released'")
     .first<number>("n");
   if (count === null) throw new Failure(503, "capacity-unknown", 30);
-  const provider = await api.capacity(needs);
-  return {
-    full: count + Number(needs.slot) > productLimit || provider.full,
-    tight: (needs.slot && count * 10 >= productLimit * 9) || provider.tight,
-  };
+  const providerFull = await api.atCapacity(needs);
+  return providerFull || count + Number(needs.slot) > productLimit;
 }
 
 async function admit(db: D1Database, api: Provider, owner: string, needs: Needs) {
-  let space = await capacity(db, api, needs);
-  // A retry already owns its slot. Only reclaim again if a missing resource is blocked.
-  if ((space.full || (needs.slot && space.tight)) && (await reclaimOne(db, api, owner)))
-    space = await capacity(db, api, needs);
-  if (space.full) throw new Failure(409, "full", 60);
+  if (!(await atCapacity(db, api, needs))) return;
+  if (!(await reclaimOne(db, api, owner)) || (await atCapacity(db, api, needs)))
+    throw new Failure(409, "full", 60);
 }
 
 function observation(row: Allocation, tunnel: Tunnel | null | undefined) {
@@ -172,12 +172,11 @@ function observation(row: Allocation, tunnel: Tunnel | null | undefined) {
 // Record both the initial inspection and the last check, including a return to service.
 // A missing or foreign tunnel is inconclusive: rotate it behind known rows without inventing activity.
 async function inspect(db: D1Database, api: Provider, owner: string, row: Allocation) {
-  const candidate = row.state !== "releasing";
   let tunnel;
   try {
     tunnel = row.tunnel
-      ? await api.getTunnel(row.tunnel, candidate)
-      : await api.findTunnel(row.name, candidate);
+      ? await api.getTunnel(row.tunnel, "candidate")
+      : await api.findTunnel(row.name, "candidate");
   } catch (error) {
     if (!(error instanceof CandidateUnavailable)) throw error;
     // A whole batch can fail again after cooldown. Put unchecked machines ahead of those retries.
@@ -202,7 +201,7 @@ async function inspect(db: D1Database, api: Provider, owner: string, row: Alloca
       .run()
       .catch(() => null);
     // Preserve Retry-After through the account gate when this tunnel's cooldown was not saved.
-    if (!recorded?.meta.changes) throw new Failure(503, "upstream-unavailable", error.retry || 5);
+    if (!recorded?.meta.changes) throw new AccountUnavailable(error.retry || 5);
     return;
   }
   const seen = observation(row, tunnel);

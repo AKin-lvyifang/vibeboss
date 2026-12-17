@@ -26,12 +26,28 @@ interface Page<T> extends ErrorBody {
   result: T;
   result_info?: { total_count: number };
 }
-// Only the candidate scan may skip a failed lookup. Rechecks and mutations fail closed.
+
+export class AccountUnavailable extends Failure {
+  constructor(retry: number) {
+    super(503, "upstream-unavailable", retry);
+  }
+}
+
 export class CandidateUnavailable {
   readonly retry: number;
   constructor(retry: number) {
     this.retry = retry;
   }
+}
+
+function validTunnel(tunnel: Tunnel | null) {
+  return (
+    typeof tunnel?.id === "string" &&
+    tunnel.id.length > 0 &&
+    typeof tunnel.name === "string" &&
+    tunnel.name.length > 0 &&
+    (tunnel.connections === undefined || Array.isArray(tunnel.connections))
+  );
 }
 
 const authCodes = new Set(["10000", "9109", "7403", "10002"]);
@@ -48,7 +64,8 @@ export function cloudflare(env: Settings, owner: string) {
     method: string,
     path: string,
     body?: unknown,
-    mode: "required" | "optional" | "candidate" = "required",
+    mode: "required" | "optional" | "candidate" | "capacity" = "required",
+    validateCandidate?: (result: T) => boolean,
   ): Promise<Page<T>> {
     const time = now();
     const locked = await env.DB.prepare(
@@ -58,13 +75,11 @@ export function cloudflare(env: Settings, owner: string) {
       .run();
     if (!locked.meta.changes) throw new Failure(409, "busy", 2);
     const signal = AbortSignal.timeout(8000);
-    const failed = (cause: unknown): never => {
-      if (
-        mode === "candidate" &&
-        (signal.aborted || (cause instanceof Error && cause.name === "TimeoutError"))
-      )
-        throw new CandidateUnavailable(0);
-      throw new Failure(503, "upstream-unavailable", 5);
+    // Scope failures by the operation, including transport errors and non-JSON replies.
+    const unavailable = (retry: number): never => {
+      if (mode === "candidate") throw new CandidateUnavailable(retry);
+      if (mode === "capacity") throw new AccountUnavailable(retry);
+      throw new Failure(503, "upstream-unavailable", retry);
     };
     // @effect-diagnostics-next-line globalFetch:off -- workerd routes this through the Worker outbound binding, including offline tests.
     const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
@@ -76,10 +91,14 @@ export function cloudflare(env: Settings, owner: string) {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: "manual",
       signal,
-    }).catch(failed);
+    }).catch(() => unavailable(5));
     const { status } = response;
-    const page = response.ok ? ((await response.json().catch(failed)) as Page<T>) : null;
-    if (page?.success) return page;
+    const page = response.ok ? ((await response.json().catch(() => null)) as Page<T> | null) : null;
+    if (
+      page?.success === true &&
+      (mode !== "candidate" || !validateCandidate || validateCandidate(page.result))
+    )
+      return page;
 
     const raw = response.headers.get("retry-after");
     const retry = Math.max(
@@ -90,14 +109,12 @@ export function cloudflare(env: Settings, owner: string) {
           ? Math.ceil(Date.parse(raw) / 1000) - time
           : 5,
     );
-    // The account capacity check precedes the scan. Only explicit auth codes promote a candidate 403.
-    const candidateForbidden = mode === "candidate" && status === 403;
-    if (
-      status === 401 ||
-      status === 429 ||
-      (!candidateForbidden && response.headers.has("www-authenticate"))
-    )
-      throw new Failure(503, "upstream-unavailable", retry);
+    if (mode === "candidate" || mode === "capacity") {
+      if (!response.bodyUsed) await response.body?.cancel().catch(() => undefined);
+      unavailable(retry);
+    }
+    if (status === 401 || status === 429 || response.headers.has("www-authenticate"))
+      unavailable(retry);
     const bodyError = page ?? ((await response.json().catch(() => null)) as ErrorBody | null);
     if (
       isAuthCode(bodyError?.code) ||
@@ -106,40 +123,31 @@ export function cloudflare(env: Settings, owner: string) {
     )
       throw new Failure(503, "upstream-unavailable", retry);
     if (status === 404 && mode === "optional") return { success: true, result: null as T };
-    if (mode === "candidate" && [403, 404, 408, 503, 504].includes(status))
-      throw new CandidateUnavailable(retry);
     if (status === 403 || status >= 500) throw new Failure(503, "upstream-unavailable", retry);
     throw new Failure(502, "upstream-rejected", 15);
   }
-  const getTunnel = async (id: string, candidate = false) =>
-    (
-      await call<Tunnel | null>(
-        "GET",
-        tunnels + "/" + id,
-        undefined,
-        candidate ? "candidate" : "optional",
-      )
-    ).result;
-  const findTunnel = async (name: string, candidate = false) => {
+  const getTunnel = async (id: string, mode: "optional" | "candidate" = "optional") =>
+    (await call<Tunnel | null>("GET", tunnels + "/" + id, undefined, mode, validTunnel)).result;
+  const findTunnel = async (name: string, mode: "required" | "candidate" = "required") => {
     const page = await call<Tunnel[]>(
       "GET",
       tunnels + "?is_deleted=false&name=" + name,
       undefined,
-      candidate ? "candidate" : "required",
+      mode,
+      (rows) => Array.isArray(rows) && rows.every(validTunnel),
     );
     return page.result.find((t) => t.name === name && !t.deleted_at);
   };
   const findRecords = async (host: string) =>
     (await call<RecordInfo[]>("GET", records + "?name=" + host)).result;
   return {
-    async capacity(needs: { dns: boolean; tunnel: boolean }) {
-      let tight = false,
-        full = false;
+    async atCapacity(needs: { dns: boolean; tunnel: boolean }) {
+      let full = false;
       for (const [path, limit, needed] of [
         [records + "?per_page=5", env.DNS_LIMIT, needs.dns],
         [tunnels + "?is_deleted=false&per_page=5", env.TUNNEL_LIMIT, needs.tunnel],
       ] as const) {
-        const page = await call<unknown[]>("GET", path);
+        const page = await call<unknown[]>("GET", path, undefined, "capacity");
         const count = page.result_info?.total_count;
         if (
           count === undefined ||
@@ -150,10 +158,9 @@ export function cloudflare(env: Settings, owner: string) {
         )
           throw new Failure(503, "capacity-unknown", 30);
         if (!needed) continue;
-        tight ||= count * 10 >= Number(limit) * 9;
         full ||= count >= Number(limit);
       }
-      return { tight, full };
+      return full;
     },
     findTunnel,
     getTunnel,

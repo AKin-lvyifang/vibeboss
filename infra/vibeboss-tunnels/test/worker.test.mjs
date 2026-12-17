@@ -249,7 +249,7 @@ run(
 );
 for (const resource of ["product", "dns", "tunnel"]) {
   run(
-    resource + " pressure reclaims exactly the oldest offline machine on demand",
+    resource + " exhaustion reclaims exactly the oldest offline machine on demand",
     async ({ api, db, register, send, call, cron }) => {
       const first = await call("claim");
       const second = await register();
@@ -265,7 +265,7 @@ for (const resource of ["product", "dns", "tunnel"]) {
       if (resource === "product") {
         await db
           .prepare(
-            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<133) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<148) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
           )
           .run();
         await db
@@ -273,8 +273,8 @@ for (const resource of ["product", "dns", "tunnel"]) {
             "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed) SELECT environment,0,'ready',environment,environment,1,unixepoch() FROM invites WHERE length(environment)<4",
           )
           .run();
-      } else if (resource === "dns") api.otherDns = 178;
-      else api.otherTunnels = 898;
+      } else if (resource === "dns") api.otherDns = 198;
+      else api.otherTunnels = 998;
       await cron();
       NodeAssert.equal(api.tunnels.size, 2);
       const third = await register();
@@ -282,6 +282,7 @@ for (const resource of ["product", "dns", "tunnel"]) {
       NodeAssert.equal(api.tunnels.size, 2);
       NodeAssert.equal((await call("renew")).code, 409);
       NodeAssert.equal((await send(second.request(request("renew")))).code, 200);
+      NodeAssert.equal((await send(third.request(request("release")))).status, "released");
       NodeAssert.equal((await call("claim", 1)).hostname, first.hostname);
       NodeAssert.equal((await call("release", 0)).code, 409);
     },
@@ -481,7 +482,7 @@ run(
       connections: [],
       conns_inactive_at: "2020-01-01T00:00:00Z",
     });
-    api.otherDns = 178;
+    api.otherDns = 198;
     NodeAssert.equal((await send(c.request(request("claim", 0, 5773)))).status, "ready");
     NodeAssert.ok(api.tunnels.has(recent.id));
     NodeAssert.ok(!api.tunnels.has(oldest.id));
@@ -584,7 +585,7 @@ run(
 );
 
 run(
-  "a constant-size swap in a 900-tunnel account cannot hide the oldest D1 machine",
+  "a constant-size swap in a 1000-tunnel account cannot hide the oldest D1 machine",
   async ({ call, api, register, send, db }) => {
     await call("claim");
     const second = await register(),
@@ -602,11 +603,11 @@ run(
       connections: [],
       conns_inactive_at: "2020-01-01T00:00:00Z",
     });
-    api.otherTunnels = 898;
+    api.otherTunnels = 998;
     const base = api.handle;
     const pages = [];
     const outside = (i) => ({ id: "external-" + i, name: "external-" + i });
-    const list = Array.from({ length: 898 }, (_, i) => outside(i));
+    const list = Array.from({ length: 998 }, (_, i) => outside(i));
     list.splice(99, 0, recent, oldest);
     api.handle = async (req) => {
       const page = Number(new URL(req.url).searchParams.get("page"));
@@ -614,12 +615,12 @@ run(
       pages.push(page);
       if (page === 2) {
         list.shift();
-        list.push(outside(901));
+        list.push(outside(1001));
       }
       return Response.json({
         success: true,
         result: list.slice((page - 1) * 100, page * 100),
-        result_info: { page, per_page: 100, count: 100, total_count: 900, total_pages: 9 },
+        result_info: { page, per_page: 100, count: 100, total_count: 1000, total_pages: 10 },
       });
     };
     NodeAssert.equal((await send(next.request(request("claim", 0, 5773)))).status, "ready");
@@ -689,29 +690,22 @@ run(
 );
 
 run(
-  "a rate limit on an individual candidate stops admission and respects the provider delay",
-  async ({ api, db, call, register, send }) => {
-    await call("claim");
-    await db.prepare("UPDATE allocations SET renewed=0").run();
-    const [old] = api.tunnels.values();
-    api.otherDns = 199;
+  "a rate limit on an individual candidate prevents a repeat lookup without pausing other claims",
+  async ({ api, db, call }) => {
+    await seedMachines(db, api, 1);
+    api.otherTunnels = 999;
     const base = api.handle;
-    let calls = 0;
+    let failures = 0;
     api.handle = async (req) => {
-      calls++;
-      return new URL(req.url).pathname.endsWith("/" + old.id)
-        ? new Response(null, { status: 429, headers: { "retry-after": "70" } })
-        : base(req);
+      if (detailId(req) !== "1") return base(req);
+      failures++;
+      return new Response(null, { status: 429, headers: { "retry-after": "900" } });
     };
-    const next = await register();
-    const claim = () => send(next.request(request("claim")));
-    const first = await claim();
-    NodeAssert.equal(first.status, "upstream-unavailable");
-    NodeAssert.equal(first.retry, "70");
-    const before = calls;
-    NodeAssert.equal((await claim()).status, "busy");
-    NodeAssert.equal(calls, before);
-    NodeAssert.ok(!old.rotated && api.tunnels.has(old.id));
+    for (let i = 0; i < 2; i++) NodeAssert.equal((await call("claim")).status, "full");
+    NodeAssert.equal(failures, 1);
+    NodeAssert.equal(api.writes.length, 0);
+    api.otherTunnels--;
+    NodeAssert.equal((await call("claim")).status, "ready");
   },
 );
 
@@ -781,7 +775,6 @@ run(
   async ({ db, api, call }) => {
     await seedMachines(db, api, 135);
     await db.prepare("UPDATE allocations SET renewed=unixepoch() WHERE environment!='1'").run();
-    const start = await db.prepare("SELECT unixepoch() AS t").first("t");
     NodeAssert.equal((await call("claim")).status, "ready");
     NodeAssert.equal(api.tunnels.size, 136);
     NodeAssert.equal(
@@ -793,7 +786,7 @@ run(
       .prepare("SELECT renewed,last_alive FROM allocations WHERE environment='1'")
       .first();
     NodeAssert.equal(first.renewed, 1);
-    NodeAssert.ok(first.last_alive >= start);
+    NodeAssert.equal(first.last_alive, first.renewed);
   },
 );
 
@@ -1084,6 +1077,13 @@ function detailId(req) {
     : undefined;
 }
 
+function denied(status, code) {
+  return Response.json(
+    { success: false, errors: [{ code }] },
+    { status, headers: { "retry-after": "900" } },
+  );
+}
+
 for (const [status, code] of [
   [429],
   [401],
@@ -1093,46 +1093,124 @@ for (const [status, code] of [
   [403, "9109"],
   [403, 7403],
   [400, 10002],
+  [200, 10000],
 ]) {
   run(
-    `global failure ${status}${code ? "/" + code : ""} stops the scan even after a reclaimable tunnel was found`,
+    `must progress at full capacity despite a persistent detail error ${status}${code ? "/" + code : ""}`,
     async ({ db, api, call }) => {
-      const down = await seedMachines(db, api, 3);
-      api.otherTunnels = 997;
+      const down = await seedMachines(db, api, 2);
+      api.otherTunnels = 998;
       down(1, 96);
-      down(3, 120);
+      const start = await db.prepare("SELECT unixepoch() AS t").first("t");
+      await db
+        .prepare("UPDATE allocations SET renewed=? WHERE environment='2'")
+        .bind(start - 48 * 3600)
+        .run();
       const base = api.handle;
       const checked = [];
-      let calls = 0;
       api.handle = async (req) => {
-        calls++;
         const id = detailId(req);
         if (id) checked.push(id);
-        if (id === "2") {
-          const body = code ? JSON.stringify({ errors: [{ code: 5403 }, { code }] }) : null;
-          return new Response(body, { status, headers: { "retry-after": "77" } });
+        return id === "2" ? denied(status, code) : base(req);
+      };
+      NodeAssert.equal((await call("claim")).status, "ready");
+      NodeAssert.deepEqual(checked, ["1", "2", "1"]);
+      NodeAssert.ok(!api.tunnels.has("1") && api.tunnels.has("2"));
+      const row = await db
+        .prepare("SELECT state,inspect_after,observed_alive FROM allocations WHERE environment='2'")
+        .first();
+      NodeAssert.equal(row.state, "ready");
+      NodeAssert.ok(row.inspect_after >= start + 900);
+      NodeAssert.equal(row.observed_alive, 0);
+      NodeAssert.equal(await db.prepare("SELECT resume FROM gate").first("resume"), 0);
+    },
+  );
+}
+
+for (const [status, code] of [[403, 10000], [500]]) {
+  run(
+    `free slot at 900/1000 admits the next computer without querying a broken ${status} tunnel`,
+    async ({ db, api, call, register, send }) => {
+      await call("claim");
+      const [old] = api.tunnels.values();
+      await db.prepare("UPDATE allocations SET renewed=unixepoch()-48*3600").run();
+      api.otherTunnels = 899;
+      const base = api.handle;
+      let reads = 0;
+      api.handle = async (req) => {
+        if (new URL(req.url).pathname.endsWith("/" + old.id)) {
+          reads++;
+          return denied(status, code);
         }
         return base(req);
       };
-      const first = await call("claim");
-      NodeAssert.equal(first.status, "upstream-unavailable");
-      NodeAssert.equal(first.retry, "77");
-      NodeAssert.deepEqual(checked, ["1", "2"]);
-      NodeAssert.equal(api.writes.length, 0);
-      const before = calls;
-      NodeAssert.equal((await call("claim")).status, "busy");
-      NodeAssert.equal(calls, before);
-      NodeAssert.equal(
-        await db.prepare("SELECT sum(inspect_failures) AS n FROM allocations").first("n"),
-        0,
-      );
+      const next = await register();
+      NodeAssert.equal((await send(next.request(request("claim")))).status, "ready");
+      NodeAssert.equal(reads, 0);
+      NodeAssert.equal(api.tunnels.size, 2);
+      NodeAssert.ok(api.tunnels.has(old.id) && !old.rotated && !old.disconnected);
     },
   );
 }
 
 run(
-  "mixed candidate failures always reach the only eligible tunnel within the scan budget",
-  async ({ db, api, call }) => {
+  "a returning owner's failed lookup does not pause unrelated claims",
+  async ({ call, api, register, send }) => {
+    NodeAssert.equal((await call("claim")).status, "ready");
+    const [old] = api.tunnels.values();
+    const base = api.handle;
+    api.handle = async (req) =>
+      new URL(req.url).pathname.endsWith("/" + old.id) ? denied(503) : base(req);
+    const result = await call("claim");
+    NodeAssert.equal(result.status, "upstream-unavailable");
+    NodeAssert.equal(result.retry, "900");
+    const next = await register();
+    NodeAssert.equal((await send(next.request(request("claim")))).status, "ready");
+    NodeAssert.ok(api.tunnels.has(old.id) && !old.rotated);
+  },
+);
+
+for (const fault of ["HTTP 500", "malformed connections"]) {
+  run(
+    `a recheck failure (${fault}) preserves the first tunnel and allows the next eligible one`,
+    async ({ db, api, call }) => {
+      const down = await seedMachines(db, api, 2);
+      api.otherTunnels = 998;
+      down(1, 120);
+      down(2, 96);
+      const start = await db.prepare("SELECT unixepoch() AS t").first("t");
+      const base = api.handle;
+      const checked = [];
+      api.handle = async (req) => {
+        const id = detailId(req);
+        if (id) checked.push(id);
+        if (id !== "1" || checked.length === 1) return base(req);
+        if (fault === "HTTP 500") return denied(500);
+        return Response.json(
+          { success: true, result: { ...api.tunnels.get(id), connections: { invalid: true } } },
+          { headers: { "retry-after": "900" } },
+        );
+      };
+      NodeAssert.equal((await call("claim")).status, "ready");
+      NodeAssert.deepEqual(checked, ["1", "2", "1", "2"]);
+      const first = api.tunnels.get("1");
+      NodeAssert.ok(first && !first.rotated && !first.disconnected && !api.tunnels.has("2"));
+      const state = await db
+        .prepare(
+          "SELECT state,inspect_failures,inspect_after FROM allocations WHERE environment='1'",
+        )
+        .first();
+      NodeAssert.equal(state.state, "ready");
+      NodeAssert.equal(state.inspect_failures, 1);
+      NodeAssert.ok(state.inspect_after >= start + 900);
+    },
+  );
+}
+
+run(
+  "mixed candidate failures must allow progress both before and at every hard limit",
+  async ({ db, api, call, register, send }) => {
+    const next = await register();
     // Use a fixed seed so a failing mix can be replayed exactly.
     let seed = 0x6f1241;
     const pick = (n) => {
@@ -1149,7 +1227,15 @@ run(
       api.records.clear();
       api.writes.length = 0;
       const count = 6 + pick(35);
-      const down = await seedMachines(db, api, count);
+      const limit = ["product", "dns", "tunnel"][trial % 3];
+      const down = await seedMachines(db, api, limit === "product" ? 149 : count);
+      if (limit === "product")
+        await db
+          .prepare(
+            "UPDATE allocations SET renewed=unixepoch() WHERE CAST(environment AS INTEGER)>?",
+          )
+          .bind(count)
+          .run();
       const ids = Array.from({ length: count }, (_, i) => String(i + 1));
       const take = () => ids.splice(pick(ids.length), 1)[0];
       const target = take();
@@ -1169,22 +1255,41 @@ run(
         connections: [],
         conns_inactive_at: "2020-01-01T00:00:00Z",
       });
-      api.otherTunnels = 1000 - api.tunnels.size;
-      const statuses = [403, 404, 408, 503, 504];
+      api.records.set("owned", {
+        id: "owned",
+        name: target,
+        type: "CNAME",
+        content: target + ".cfargotunnel.com",
+        proxied: true,
+        comment: "name-" + target,
+      });
+      api.otherDns = limit === "dns" ? 198 : 0;
+      api.otherTunnels = limit === "tunnel" ? 999 - api.tunnels.size : 0;
+      const statuses = [200, 400, 401, 403, 404, 408, 418, 429, 500, 502, 503, 504, "malformed"];
       const faults = new Map(ids.map((id) => [id, statuses[pick(statuses.length)]]));
       const protectedIds = [...api.tunnels.keys()].filter((id) => id !== target);
       const checked = [];
       api.handle = async (req) => {
         const id = detailId(req);
         if (id) checked.push(id);
-        if (faults.has(id)) return new Response(null, { status: faults.get(id) });
+        if (faults.has(id)) {
+          const status = faults.get(id);
+          return status === "malformed"
+            ? new Response("not json")
+            : denied(status, status % 2 ? 10000 : undefined);
+        }
         return base(req);
       };
-      const label = `trial ${trial}, eligible ${target}, ${faults.size} faults`;
+      const label = `trial ${trial}, ${limit}, eligible ${target}, ${faults.size} faults`;
+      // Fill the last slot, then repeat with the very same fault set at the hard limit.
+      NodeAssert.equal((await call("claim")).status, "ready", label);
+      NodeAssert.deepEqual(checked, [], label);
+      NodeAssert.ok(api.tunnels.has(target) && api.records.has("owned"), label);
+      api.writes.length = 0;
       let opened = false;
       for (let attempt = 0; attempt < Math.ceil(count / 10); attempt++) {
         checked.length = 0;
-        const { status } = await call("claim");
+        const { status } = await send(next.request(request("claim")));
         NodeAssert.ok(new Set(checked).size <= 10 && checked.length <= 11, label);
         for (const id of protectedIds) {
           const saved = api.tunnels.get(id);
@@ -1192,7 +1297,7 @@ run(
         }
         if (status === "ready") {
           NodeAssert.equal(checked.filter((id) => id === target).length, 2, label);
-          NodeAssert.ok(!api.tunnels.has(target), label);
+          NodeAssert.ok(!api.tunnels.has(target) && !api.records.has("owned"), label);
           opened = true;
           break;
         }
@@ -1210,6 +1315,9 @@ run(
 for (const [status, code] of [
   [401],
   [403],
+  [429],
+  [500],
+  [503],
   [403, 10000],
   [200, "9109"],
   [400, 7403],
