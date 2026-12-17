@@ -257,7 +257,11 @@ for (const resource of ["product", "dns", "tunnel"]) {
       offline.status = "down";
       offline.conns_inactive_at = "2020-01-01T00:00:00Z";
       await send(second.request(request("claim", 0, 4774)));
-      await db.prepare("UPDATE allocations SET renewed=port").run();
+      await db
+        .prepare(
+          "UPDATE allocations SET renewed=unixepoch()-CASE port WHEN 3773 THEN 96 ELSE 48 END*3600",
+        )
+        .run();
       if (resource === "product") {
         await db
           .prepare(
@@ -294,7 +298,7 @@ run(
     await db.prepare("UPDATE allocations SET renewed=unixepoch()-86390").run();
     NodeAssert.equal((await claim()).status, "full");
     for (const status of ["healthy", "degraded", undefined, "down", "inactive"]) {
-      await db.prepare("UPDATE allocations SET renewed=0,reap_after=0").run();
+      await db.prepare("UPDATE allocations SET renewed=0,observed_alive=0,reap_after=0").run();
       row.status = status;
       if (status === "down") row.conns_inactive_at = "2999-01-01T00:00:00Z";
       if (status === "inactive")
@@ -514,6 +518,11 @@ run(
     NodeAssert.equal((await send(c.request(request("claim", 0, 5773)))).status, "ready");
     NodeAssert.ok(!back.rotated && !back.disconnected && api.tunnels.has(back.id));
     NodeAssert.ok(!api.tunnels.has(next.id));
+    const confirmed = await db
+      .prepare("SELECT renewed,last_alive FROM allocations WHERE port=3773")
+      .first();
+    NodeAssert.equal(confirmed.renewed, 3773);
+    NodeAssert.ok(confirmed.last_alive > confirmed.renewed);
     NodeAssert.equal((await call("renew")).status, "renewed");
   },
 );
@@ -619,26 +628,42 @@ run(
   },
 );
 
+async function seedMachines(db, api, count) {
+  await db
+    .prepare(
+      "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
+    )
+    .bind(count)
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO allocations(environment,generation,state,hostname,name,tunnel,port,renewed) SELECT environment,0,'ready',environment,'name-'||environment,environment,1,CAST(environment AS INTEGER) FROM invites WHERE length(environment)<4",
+    )
+    .run();
+  for (let i = 1; i <= count; i++)
+    api.tunnels.set(String(i), {
+      id: String(i),
+      name: "name-" + i,
+      status: "healthy",
+      connections: [{}],
+    });
+  const now = await db.prepare("SELECT unixepoch() AS t").first("t");
+  return (id, hours) => {
+    const since = now - hours * 3600;
+    Object.assign(api.tunnels.get(String(id)), {
+      status: "down",
+      connections: [],
+      conns_inactive_at: new Date(since * 1000).toISOString(),
+    });
+    return since;
+  };
+}
+
 run(
   "ten ineligible D1 candidates defer the claim, then give the next batch a turn",
   async ({ call, api, db }) => {
-    await db
-      .prepare(
-        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<11) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
-      )
-      .run();
-    await db
-      .prepare(
-        "INSERT INTO allocations(environment,generation,state,hostname,name,tunnel,port,renewed) SELECT environment,0,'ready',environment,'name-'||environment,environment,1,CAST(environment AS INTEGER) FROM invites WHERE length(environment)<4",
-      )
-      .run();
-    for (let i = 1; i <= 11; i++)
-      api.tunnels.set(String(i), {
-        id: String(i),
-        name: "name-" + i,
-        status: i === 11 ? "down" : "healthy",
-        conns_inactive_at: "2020-01-01T00:00:00Z",
-      });
+    const down = await seedMachines(db, api, 11);
+    down(11, 96);
     api.tunnels.set("external", {
       id: "external",
       name: "external",
@@ -750,3 +775,185 @@ for (const change of [
     },
   );
 }
+
+run(
+  "135 slots with a stale but connected desktop still admit desktop 136",
+  async ({ db, api, call }) => {
+    await seedMachines(db, api, 135);
+    await db.prepare("UPDATE allocations SET renewed=unixepoch() WHERE environment!='1'").run();
+    const start = await db.prepare("SELECT unixepoch() AS t").first("t");
+    NodeAssert.equal((await call("claim")).status, "ready");
+    NodeAssert.equal(api.tunnels.size, 136);
+    NodeAssert.equal(
+      await db.prepare("SELECT COUNT(*) AS n FROM allocations WHERE state='ready'").first("n"),
+      136,
+    );
+    NodeAssert.ok(api.tunnels.has("1"));
+    const first = await db
+      .prepare("SELECT renewed,last_alive FROM allocations WHERE environment='1'")
+      .first();
+    NodeAssert.equal(first.renewed, 1);
+    NodeAssert.ok(first.last_alive >= start);
+  },
+);
+
+for (const condition of ["connected", "disconnected two hours ago", "missing at provider"]) {
+  run(
+    "full quota reaches machine 71 despite 70 machines " + condition,
+    async ({ db, api, call }) => {
+      const down = await seedMachines(db, api, 71);
+      for (let i = 1; i <= 70; i++) {
+        if (condition === "disconnected two hours ago") down(i, 2);
+        if (condition === "missing at provider") api.tunnels.delete(String(i));
+      }
+      down(71, 96);
+      api.otherTunnels = 1000 - api.tunnels.size;
+      const attempts = [];
+      for (const wait of [0, 61, 61, 61, 61, 81, 161, 301]) {
+        if (wait)
+          await db
+            .prepare("UPDATE allocations SET reap_after=max(0,reap_after-?)")
+            .bind(wait)
+            .run();
+        attempts.push((await call("claim")).status);
+      }
+      NodeAssert.deepEqual(attempts, [...Array(7).fill("full"), "ready"]);
+      NodeAssert.ok(!api.tunnels.has("71"));
+      NodeAssert.equal(api.tunnels.size + api.otherTunnels, 1000);
+      NodeAssert.equal(api.writes.filter((action) => action === "PATCH cfd_tunnel").length, 1);
+    },
+  );
+}
+
+run(
+  "previously observed disconnects rank machine 11 ahead of machine 1 across batches",
+  async ({ db, api, call, register, send }) => {
+    const down = await seedMachines(db, api, 12);
+    api.otherTunnels = 988;
+    const recent = down(1, 48),
+      oldest = down(11, 96);
+    // Two even older machines consume the first two reclaims while 1 and 11 are observed.
+    down(2, 168);
+    down(12, 192);
+    const next = async () => send((await register()).request(request("claim")));
+    NodeAssert.equal((await call("claim")).status, "ready");
+    NodeAssert.ok(!api.tunnels.has("2"));
+    NodeAssert.equal((await next()).status, "ready");
+    NodeAssert.ok(!api.tunnels.has("12") && api.tunnels.has("1") && api.tunnels.has("11"));
+    const known = await db
+      .prepare(
+        "SELECT environment,last_alive FROM allocations WHERE environment IN ('1','11') ORDER BY last_alive",
+      )
+      .all();
+    NodeAssert.deepEqual(known.results, [
+      { environment: "11", last_alive: oldest },
+      { environment: "1", last_alive: recent },
+    ]);
+    const checked = [];
+    api.onRead = async (row) => {
+      checked.push(row.id);
+    };
+    NodeAssert.equal((await next()).status, "ready");
+    NodeAssert.equal(checked[0], "11");
+    NodeAssert.ok(!api.tunnels.has("11") && api.tunnels.has("1"));
+  },
+);
+
+test("0003 backfills every allocation from renewal and preserves pending release checkpoints", async (t) => {
+  const { db, api, upgrade, mf } = await fixture(undefined, 2);
+  t.onTestFinished(() => mf.dispose());
+  await seedMachines(db, api, 4);
+  await db
+    .prepare(`UPDATE allocations SET reap_after=600,
+   state=CASE environment WHEN '2' THEN 'pending' WHEN '3' THEN 'releasing' WHEN '4' THEN 'released' ELSE 'ready' END,
+   step=CASE environment WHEN '3' THEN -1 ELSE 0 END`)
+    .run();
+  await upgrade();
+  const rows = await db
+    .prepare(
+      "SELECT state,step,renewed,last_alive,reap_after FROM allocations ORDER BY environment",
+    )
+    .all();
+  NodeAssert.deepEqual(
+    rows.results.map((r) => [r.state, r.step, r.renewed, r.last_alive, r.reap_after]),
+    [
+      ["ready", 0, 1, 1, 0],
+      ["pending", 0, 2, 2, 0],
+      ["releasing", -1, 3, 3, 600],
+      ["released", 0, 4, 4, 600],
+    ],
+  );
+  await db.prepare("UPDATE allocations SET renewed=5 WHERE environment='1'").run();
+  NodeAssert.equal(
+    await db
+      .prepare("SELECT last_alive FROM allocations WHERE environment='1'")
+      .first("last_alive"),
+    5,
+  );
+});
+
+run(
+  "an older provider timestamp cannot outrank a more recent desktop renewal",
+  async ({ call, api, db }) => {
+    const down = await seedMachines(db, api, 2);
+    api.otherTunnels = 998;
+    down(1, 120);
+    const renewed = await db
+      .prepare(
+        "UPDATE allocations SET renewed=unixepoch()-36*3600 WHERE environment='1' RETURNING renewed",
+      )
+      .first("renewed");
+    down(2, 48);
+    NodeAssert.equal((await call("claim")).status, "ready");
+    NodeAssert.ok(api.tunnels.has("1") && !api.tunnels.has("2"));
+    NodeAssert.equal(
+      await db
+        .prepare("SELECT last_alive FROM allocations WHERE environment='1'")
+        .first("last_alive"),
+      renewed,
+    );
+  },
+);
+
+run(
+  "recent disconnects and live connections remain protected when later reports are older",
+  async ({ call, api, db }) => {
+    const down = await seedMachines(db, api, 2);
+    api.otherTunnels = 998;
+    const recent = down(1, 2);
+    down(2, 30);
+    api.tunnels.get("2").connections = [{}];
+    const start = await db.prepare("SELECT unixepoch() AS t").first("t");
+    NodeAssert.equal((await call("claim")).status, "full");
+    const rows = await db.prepare("SELECT last_alive FROM allocations ORDER BY environment").all();
+    NodeAssert.equal(rows.results[0].last_alive, recent);
+    NodeAssert.ok(rows.results[1].last_alive >= start);
+    down(1, 90);
+    down(2, 90);
+    const reads = [];
+    api.onRead = async (t) => {
+      reads.push(t.id);
+    };
+    NodeAssert.equal((await call("claim")).status, "full");
+    NodeAssert.deepEqual(reads, []);
+    NodeAssert.equal(api.writes.length, 0);
+  },
+);
+
+run("the oldest confirmed heartbeat wins even for an unused tunnel", async ({ call, api, db }) => {
+  const down = await seedMachines(db, api, 2);
+  api.otherTunnels = 998;
+  Object.assign(api.tunnels.get("1"), {
+    status: "inactive",
+    connections: [],
+    created_at: "2020-01-01T00:00:00Z",
+  });
+  down(2, 48);
+  await db
+    .prepare(
+      "UPDATE allocations SET renewed=unixepoch()-CASE environment WHEN '1' THEN 72 ELSE 96 END*3600",
+    )
+    .run();
+  NodeAssert.equal((await call("claim")).status, "ready");
+  NodeAssert.ok(!api.tunnels.has("1") && api.tunnels.has("2"));
+});

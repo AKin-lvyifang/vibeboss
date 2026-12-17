@@ -20,6 +20,7 @@ type Allocation = {
   dns: string | null;
   port: number;
   renewed: number;
+  last_alive: number;
   step: number;
   pending_from: number | null;
 };
@@ -77,9 +78,9 @@ async function update(
 ) {
   const next = { ...row, ...patch };
   const result = await db
-    .prepare(`UPDATE allocations SET generation=?,state=?,hostname=?,tunnel=?,dns=?,port=?,renewed=?,step=?,pending_from=?
+    .prepare(`UPDATE allocations SET generation=?,state=?,hostname=?,tunnel=?,dns=?,port=?,renewed=max(renewed,?),step=?,pending_from=?
  WHERE environment=? AND generation=? AND state=? AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)
- AND (?=0 OR renewed<=?)`)
+ AND (?=0 OR last_alive<=?)`)
     .bind(
       next.generation,
       next.state,
@@ -145,49 +146,73 @@ async function admit(db: D1Database, api: Provider, owner: string, needs: Needs)
   if (space.full) throw new Failure(409, "full", 60);
 }
 
-function offlineSince(row: Allocation, tunnel: Tunnel | null | undefined) {
-  if (!tunnel) return !row.tunnel && row.state === "pending" ? row.renewed : undefined;
-  if (
-    tunnel.deleted_at ||
-    tunnel.name !== row.name ||
-    (row.tunnel && row.tunnel !== tunnel.id) ||
-    tunnel.connections?.length
-  )
+function observation(row: Allocation, tunnel: Tunnel | null | undefined) {
+  if (!tunnel) {
+    // A claim interrupted before creation can leave only a reserved product slot.
+    return !row.tunnel && (row.state === "pending" || row.step === reclaimPending)
+      ? { since: row.renewed, estimated: true }
+      : undefined;
+  }
+  if (tunnel.deleted_at || tunnel.name !== row.name || (row.tunnel && row.tunnel !== tunnel.id))
     return;
+  if (tunnel.connections?.length || tunnel.status === "healthy" || tunnel.status === "degraded")
+    return { online: true };
   if (tunnel.status !== "inactive" && tunnel.status !== "down") return;
-  // Never-connected tunnels have no disconnect event. A previously connected one must have one.
-  const stamp =
-    tunnel.conns_inactive_at ?? (tunnel.status === "inactive" ? tunnel.created_at : undefined);
-  if (!stamp) return tunnel.status === "inactive" ? row.renewed : undefined;
-  const seconds = Date.parse(stamp) / 1000;
-  return seconds <= now() - offlineSeconds ? seconds : undefined;
+  if (!tunnel.conns_inactive_at) {
+    if (tunnel.status !== "inactive") return;
+    // Creation bounds a never-connected tunnel's age but does not confirm a connection.
+    const since = tunnel.created_at ? Date.parse(tunnel.created_at) / 1000 : row.renewed;
+    if (since <= now() - offlineSeconds) return { since, estimated: true };
+    return;
+  }
+  const since = Date.parse(tunnel.conns_inactive_at) / 1000;
+  if (Number.isFinite(since) && since < now() + 1) return { since, estimated: false };
+}
+
+// Record both the initial inspection and the last check, including a return to service.
+// A missing or foreign tunnel is inconclusive: rotate it behind known rows without inventing activity.
+async function inspect(db: D1Database, api: Provider, owner: string, row: Allocation) {
+  const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
+  const seen = observation(row, tunnel);
+  const time = now();
+  const observed = seen?.online ? time : seen?.estimated ? 0 : Math.ceil(seen?.since ?? 0);
+  const lastAlive = await db
+    .prepare(`UPDATE allocations SET observed_alive=max(observed_alive,?),reap_after=?
+    WHERE environment=? AND name=? AND generation=? AND state=?
+      AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)
+    RETURNING last_alive`)
+    .bind(
+      observed,
+      seen ? 0 : time,
+      row.environment,
+      row.name,
+      row.generation,
+      row.state,
+      owner,
+      time,
+    )
+    .first<number>("last_alive");
+  if (lastAlive === null || seen?.since === undefined || lastAlive > time - offlineSeconds) return;
+  return { row, tunnel, since: seen.since, lastAlive };
 }
 
 async function reclaimOne(db: D1Database, api: Provider, owner: string) {
   const { results } = await db
     .prepare(`SELECT * FROM allocations
-    WHERE state IN ('ready','pending') AND renewed<=? AND reap_after<=?
-    ORDER BY renewed,environment LIMIT ?`)
-    .bind(now() - offlineSeconds, now(), candidateLimit)
+    WHERE state IN ('ready','pending') AND last_alive<=?
+    ORDER BY reap_after,last_alive,environment LIMIT ?`)
+    .bind(now() - offlineSeconds, candidateLimit)
     .all<Allocation>();
-  if (!results.length) return false;
-  // A provider-wide list can skip the oldest machine when another customer changes a page.
   const candidates = [];
   for (const row of results) {
-    const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
-    const since = offlineSince(row, tunnel);
-    if (since !== undefined)
-      candidates.push({
-        row,
-        tunnel,
-        since,
-        estimated: !tunnel?.conns_inactive_at && !tunnel?.created_at,
-      });
+    const candidate = await inspect(db, api, owner, row);
+    if (candidate) candidates.push(candidate);
   }
   candidates.sort(
     (a, b) =>
-      Number(a.estimated) - Number(b.estimated) ||
-      a.since - b.since ||
+      // A zero timestamp carries no confirmed activity to compare with dated candidates.
+      Number(!a.lastAlive) - Number(!b.lastAlive) ||
+      a.lastAlive - b.lastAlive ||
       a.row.environment.localeCompare(b.row.environment),
   );
   for (const { row, tunnel, since } of candidates) {
@@ -211,15 +236,7 @@ async function reclaimOne(db: D1Database, api: Provider, owner: string) {
     }
     if (await finishReclaim(db, api, owner, closing, since)) return true;
   }
-  if (results.length === candidateLimit) {
-    // An entire batch with stale renewals can still be connected. Let the next claim look past it.
-    await db
-      .prepare(`UPDATE allocations SET reap_after=? WHERE state IN ('ready','pending')
-       AND renewed<=? AND name IN (SELECT value FROM json_each(?))`)
-      .bind(now() + 600, now() - offlineSeconds, JSON.stringify(results.map((row) => row.name)))
-      .run();
-  }
-  throw new Failure(409, "full", 60);
+  return false;
 }
 
 async function finishReclaim(
@@ -234,17 +251,16 @@ async function finishReclaim(
     state: row.step === reclaimReady ? "ready" : "pending",
     step: 0,
   };
-  const tunnel = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
-  const since = offlineSince(previous, tunnel);
+  const check = await inspect(db, api, owner, row);
   if (
-    since === undefined ||
-    (expectedSince !== undefined && since !== expectedSince) ||
-    (tunnel?.id ?? null) !== row.tunnel
+    !check ||
+    (expectedSince !== undefined && check.since !== expectedSince) ||
+    (check.tunnel?.id ?? null) !== row.tunnel
   ) {
     await update(db, row, owner, previous);
     return false;
   }
-  await finishRelease(db, api, owner, row, tunnel ?? null);
+  await finishRelease(db, api, owner, row, check.tunnel ?? null);
   return true;
 }
 
@@ -269,7 +285,7 @@ async function claim(
       .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed)
     SELECT ?,?,'pending',?,?,?,? WHERE EXISTS(SELECT 1 FROM gate WHERE owner=? AND deadline>?)
     ON CONFLICT(environment) DO UPDATE SET state='pending',name=excluded.name,
-    port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0,pending_from=NULL,reap_after=0
+    port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0,pending_from=NULL,reap_after=0,observed_alive=0
     WHERE allocations.state='released' AND allocations.generation=excluded.generation RETURNING *`)
       .bind(environment, generation, host, "vb-" + random(), port, now(), owner, now())
       .first<Allocation>();
@@ -415,7 +431,7 @@ async function handle(req: Request, env: Settings): Promise<TunnelReply> {
     case "renew": {
       const result = await db
         .prepare(
-          "UPDATE allocations SET renewed=? WHERE environment=? AND state='ready' AND generation=?",
+          "UPDATE allocations SET renewed=max(renewed,?),reap_after=0 WHERE environment=? AND state='ready' AND generation=?",
         )
         .bind(now(), environment, input.generation)
         .run();

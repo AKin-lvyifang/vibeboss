@@ -104,9 +104,9 @@ grep -Fq "$VIBEBOSS_TUNNEL_ISSUER" "$CFG"
 
 模板中的 DNS_LIMIT 和 TUNNEL_LIMIT 是包含已有业务的总上限。默认按 200 和 1000 计算，若需要调低来预留容量，部署前在临时配置中调整。
 
-### 4. 应用并验证两个迁移
+### 4. 发布 Worker 之前先应用并验证 D1 迁移
 
-已有数据时，先在 D1 控制台确认可用的恢复点。Wrangler 依次执行未应用的 0001_tunnels.sql 和 0002_recovery.sql。第二个迁移增加换端口失败恢复和延后回收所需的字段。下列检查只读取迁移名称。
+已有数据时，先在 D1 控制台确认可用的恢复点。首次部署按顺序应用 0001、0002 和 0003。已执行前两项的环境只需补 `0003_last_alive.sql`，确认成功后再发布新 Worker。迁移保留原地址、登记和释放进度，清除旧的候选批次暂缓时间。老记录的 `last_alive` 初始值等于 `renewed`。下列检查只返回迁移名称和异常记录总数。
 
 ```bash
 issuer_wrangler d1 migrations list "$DB_NAME" --remote
@@ -114,7 +114,10 @@ issuer_wrangler d1 migrations apply "$DB_NAME" --remote
 issuer_wrangler d1 migrations list "$DB_NAME" --remote
 issuer_wrangler d1 execute "$DB_NAME" --remote --json \
   --command "SELECT name FROM d1_migrations ORDER BY id" |
-  jq -e '[.[].results[].name] == ["0001_tunnels.sql","0002_recovery.sql"]'
+  jq -e '[.[].results[].name] == ["0001_tunnels.sql","0002_recovery.sql","0003_last_alive.sql"]'
+issuer_wrangler d1 execute "$DB_NAME" --remote --json \
+  --command "SELECT count(*) AS invalid FROM allocations WHERE last_alive IS NULL OR last_alive < renewed" |
+  jq -e '.[0].results[0].invalid == 0'
 ```
 
 ### 5. 发布 Worker 并设置运行时 secret

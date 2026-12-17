@@ -12,14 +12,12 @@ const { outputFiles } = await build({
   write: false,
 });
 const directory = import.meta.dirname + "/../migrations";
-const sql = (
-  await Promise.all(
-    (await NodeFSP.readdir(directory))
-      .filter((name) => name.endsWith(".sql"))
-      .sort()
-      .map((name) => NodeFSP.readFile(directory + "/" + name, "utf8")),
-  )
-).join("\n");
+const migrations = await Promise.all(
+  (await NodeFSP.readdir(directory))
+    .filter((name) => name.endsWith(".sql"))
+    .sort()
+    .map((name) => NodeFSP.readFile(directory + "/" + name, "utf8")),
+);
 const digest = (value) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const audience = "https://issuer.test";
@@ -131,7 +129,7 @@ export function provider() {
   };
   return state;
 }
-export async function fixture(issuer = audience) {
+export async function fixture(issuer = audience, version = migrations.length) {
   const api = provider();
   const mf = new Miniflare({
     modules: true,
@@ -150,13 +148,16 @@ export async function fixture(issuer = audience) {
     outboundService: (req) => api.handle(req),
   });
   const db = await mf.getD1Database("DB");
-  await db.batch(
-    sql
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => db.prepare(s)),
-  );
+  const apply = async (scripts) =>
+    db.batch(
+      scripts
+        .join("\n")
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => db.prepare(s)),
+    );
+  await apply(migrations.slice(0, version));
   const send = async ({ path, body, proof }) => {
     const response = await mf.dispatchFetch(audience + path, {
       method: "POST",
@@ -191,6 +192,7 @@ export async function fixture(issuer = audience) {
     register,
     invite,
     mf,
+    upgrade: () => apply(migrations.slice(version)),
     cron: async () => {
       const worker = await mf.getWorker();
       await worker.scheduled();
