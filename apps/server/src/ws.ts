@@ -3986,7 +3986,7 @@ const layerWsRpc = (
                                 }),
                               ),
                               Effect.map((result) => result.transcription),
-                              Effect.timeout("3 minutes"),
+                              Effect.timeout("10 minutes"),
                             ),
                   ),
                 ),
@@ -4092,7 +4092,7 @@ const layerWsRpc = (
                               }),
                             ),
                             Effect.map((result) => result.transcription),
-                            Effect.timeout("3 minutes"),
+                            Effect.timeout("10 minutes"),
                           ),
                     (file, extension) =>
                       VibeBossKnowledgeText.extractExcerpt(file, extension).pipe(

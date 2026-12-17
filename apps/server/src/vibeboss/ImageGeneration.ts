@@ -76,7 +76,7 @@ const failure = (code: ImageGenerationError["code"]) => new ImageGenerationError
 
 function withTimeout<A, R>(
   effect: Effect.Effect<A, ImageGenerationError, R>,
-  duration: "25 seconds" | "2 minutes",
+  duration: "25 seconds" | "10 minutes",
 ) {
   return effect.pipe(
     Effect.timeoutOrElse({
@@ -192,7 +192,7 @@ const make = Effect.gen(function* () {
     const connection = yield* connect(settings, config);
     return yield* withTimeout(
       generateProviderImage(connection, { model: config.model, ...input }),
-      "2 minutes",
+      "10 minutes",
     ).pipe(Effect.provideService(HttpClient.HttpClient, http));
   });
 
