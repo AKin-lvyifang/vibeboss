@@ -1549,3 +1549,110 @@ it.effect("merges topic documents before paging and invalidates the old page aft
     assert.strictEqual(found.docs[0]?.generated?.protected, true);
   }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "only charges the owner of a failed recovery while an independent conversation can publish",
+  () =>
+    Effect.gen(function* () {
+      const { run, send, select, sql, peer, overview } = yield* setup;
+      yield* select(true, null, peer.id, true);
+      yield* send("取消率改按入住日计算。");
+      yield* send("乙的退款按原路退回。", { threadId: peer.id });
+      yield* TestClock.adjust("30 minutes");
+      const calls: string[] = [];
+      const process = yield* makeRound((p) => {
+        const data = input(p);
+        const s = data.seeds[0]!;
+        calls.push(s.text);
+        return s.text.startsWith("乙")
+          ? Effect.succeed(
+              answer(data, [
+                { ...rate, title: "退款路径", aliases: [], body: "原路退回。", seeds: [s.id] },
+              ]),
+            )
+          : single(p);
+      });
+      yield* sql`CREATE TRIGGER outage BEFORE INSERT ON vibeboss_kb_files WHEN NEW.title='取消率' BEGIN SELECT RAISE(ABORT,'one row only'); END`;
+      const due = yield* poll();
+      yield* run(process([...due].sort((a, b) => a.thread_id.localeCompare(b.thread_id))));
+      assert.deepStrictEqual(calls, ["取消率改按入住日计算。", "乙的退款按原路退回。"]);
+      assert.deepStrictEqual(yield* sql`SELECT thread_id,attempts FROM vibeboss_kb_schedule`, [
+        { thread_id: "business", attempts: 1 },
+      ]);
+      assert.strictEqual((yield* run(getOverview({ threadId: peer.id }))).pendingCount, 0);
+      yield* TestClock.adjust("10 minutes");
+      yield* run(process(yield* poll()));
+      assert.deepStrictEqual(yield* sql`SELECT attempts FROM vibeboss_kb_schedule`, [
+        { attempts: 2 },
+      ]);
+      yield* sql`DROP TRIGGER outage`;
+      yield* TestClock.adjust("30 minutes");
+      yield* run(process(yield* poll()));
+      assert.strictEqual((yield* overview).pendingCount, 0);
+      assert.lengthOf(calls, 2);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("retries valid new input when a deferred excerpt expires during generation", () =>
+  Effect.gen(function* () {
+    const { run, send, select, overview, scope } = yield* setup;
+    yield* select(true);
+    yield* send("取消率口径待定。");
+    yield* run(organizeNow(scope, (p) => Effect.succeed(answer(input(p), [], ["deferred"]))));
+    yield* TestClock.adjust(7 * 86400000 - 31 * 60000);
+    const fresh = "取消率按入住日计算。";
+    yield* send(fresh);
+    yield* TestClock.adjust("30 minutes");
+    const started = yield* Deferred.make<void>();
+    const gate = yield* Deferred.make<void>();
+    const calls: string[][] = [];
+    const process = yield* makeRound((p) =>
+      Effect.gen(function* () {
+        const data = input(p);
+        calls.push(data.seeds.map((s) => s.text));
+        if (data.seeds.length === 1) return yield* single(p);
+        yield* Deferred.succeed(started, undefined);
+        yield* Deferred.await(gate);
+        return answer(data, [{ ...rate, seeds: [data.seeds[1]!.id] }], ["other", "business"]);
+      }),
+    );
+    const tick = run(poll().pipe(Effect.flatMap(process)));
+    const task = yield* tick.pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("1 minute");
+    yield* poll();
+    yield* Deferred.succeed(gate, undefined);
+    yield* Fiber.join(task);
+    assert.strictEqual((yield* overview).pendingCount, 1);
+    yield* TestClock.adjust("1 minute");
+    yield* tick;
+    assert.deepStrictEqual(calls, [["取消率口径待定。", fresh], [fresh]]);
+    assert.strictEqual((yield* overview).pendingCount, 0);
+    assert.strictEqual((yield* overview).lastUpdate?.notice, "知识库已更新 1 项");
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+it.effect("does not charge a preflight library error before calling the model", () =>
+  Effect.gen(function* () {
+    const { run, send, select, sql, overview } = yield* setup;
+    yield* select(true);
+    yield* send("取消率改按入住日计算。");
+    yield* TestClock.adjust("30 minutes");
+    let calls = 0;
+    const round = yield* makeRound((p) => {
+      calls++;
+      return single(p);
+    });
+    const tick = run(poll().pipe(Effect.flatMap(round)));
+    yield* sql`ALTER TABLE vibeboss_kb_topics RENAME TO unavailable`;
+    yield* tick;
+    assert.strictEqual(calls, 0);
+    assert.deepStrictEqual(yield* sql`SELECT attempts FROM vibeboss_kb_schedule`, [
+      { attempts: 0 },
+    ]);
+    yield* sql`ALTER TABLE unavailable RENAME TO vibeboss_kb_topics`;
+    yield* TestClock.adjust("1 minute");
+    yield* tick;
+    assert.strictEqual(calls, 1);
+    assert.strictEqual((yield* overview).pendingCount, 0);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);

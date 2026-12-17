@@ -53,6 +53,9 @@ export const makeRound = Effect.fn("KnowledgeWorker.makeRound")(function* (
         const result = yield* organizeNow({ threadId: job.thread_id }, ask, job);
         if (
           (result.status === "disabled" || result.status === "empty") &&
+          // A deferred sentence can expire while the model is working.
+          // Discard the stale answer but do not park still-authorized new input.
+          result.pendingCount === 0 &&
           before === selections &&
           version === configRevision &&
           (yield* ready(job))

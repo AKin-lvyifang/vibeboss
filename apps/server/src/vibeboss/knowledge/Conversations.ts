@@ -138,7 +138,7 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
   if (!parsed) return yield* invalid("整理结果无法对应原话，已保留原话。");
   return yield* exclusive(
     Effect.gen(function* () {
-      yield* resume(lib);
+      yield* resume(lib, job?.thread_id);
       const { changes, retained } = yield* plan(lib, parsed.points);
       const corrections: Array<ConversationRun["corrections"][number]> = [];
       for (const change of changes) {
@@ -211,8 +211,8 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
   });
   running = lib.key;
   return yield* Effect.gen(function* () {
-    const restored = yield* exclusive(resume(lib));
-    // Recovery covers the entire library. Only return this caller's visible
+    const restored = yield* exclusive(resume(lib, job?.thread_id, job ? retry : undefined));
+    // Manual recovery covers the entire library. Only return this caller's visible
     // conversation updates, never a document job or a manual undo.
     for (const { id } of restored) {
       const [batch] = (yield* listUpdates({ ...input, updateId: id })).updates;
@@ -233,10 +233,16 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
     for (const group of groups) {
       const threadId = group[0]!.thread_id;
       if (interrupted.has(threadId)) continue;
-      const attempt = yield* organizeBatch(lib, group, ask, changed, job).pipe(Effect.result);
+      // Reading the shared index may fail before this conversation has made an attempt.
+      let attempted = false;
+      const request: Ask = (prompt) => {
+        attempted = true;
+        return ask(prompt);
+      };
+      const attempt = yield* organizeBatch(lib, group, request, changed, job).pipe(Effect.result);
       if (attempt._tag === "Failure" || attempt.success === null) {
         if (attempt._tag === "Failure") {
-          yield* retry;
+          if (attempted) yield* retry;
           failedCount++;
         }
         interrupted.add(threadId);
@@ -248,8 +254,6 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
     if (!updateIds.length) return result(failedCount ? "failed" : "disabled", count);
     return result(interrupted.size ? "partial" : "committed", count);
   }).pipe(
-    // A previous batch may still be awaiting file or index recovery before the first prompt.
-    Effect.tapError(() => retry),
     Effect.scoped,
     Effect.ensuring(
       Effect.sync(() => {

@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { forkParked } from "../../serverActivation.ts";
 import { readFolder } from "../Knowledge.ts";
@@ -246,11 +247,22 @@ const finish = Effect.fn("KnowledgePoints.finish")(function* (lib: Library, upda
   );
 });
 
-export const resume = Effect.fn("KnowledgePoints.resume")(function* (lib: Library) {
+export const resume = Effect.fn("KnowledgePoints.resume")(function* (
+  lib: Library,
+  thread?: string,
+  onFailure?: Effect.Effect<void, SqlError, SqlClient.SqlClient>,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const pending = yield* sql<{ id: string }>`SELECT id FROM vibeboss_kb_updates
-    WHERE library=${lib.key} AND status='pending' ORDER BY seq`;
-  for (const row of pending) yield* finish(lib, row.id);
+  // An automatic attempt can retry only its own journal, never a document,
+  // a manual undo or a failed write belonging to another conversation.
+  const pending = yield* sql<{ id: string }>`SELECT u.id FROM vibeboss_kb_updates u
+    WHERE u.library=${lib.key} AND u.status='pending' AND (${thread ?? null} IS NULL OR EXISTS(
+      SELECT 1 FROM vibeboss_kb_conversations c JOIN vibeboss_kb_seed_receipts r
+        ON c.library=r.library AND c.update_id=r.update_id
+      WHERE c.library=u.library AND c.update_id=u.id AND c.thread_id=${thread ?? null}
+    )) ORDER BY u.seq`;
+  for (const row of pending)
+    yield* finish(lib, row.id).pipe(Effect.tapError(() => onFailure ?? Effect.void));
   return pending;
 });
 
