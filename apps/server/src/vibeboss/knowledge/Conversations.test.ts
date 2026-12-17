@@ -470,6 +470,7 @@ it.effect.each(["undo", "replacement", "another correction"])(
         const current = (yield* run(listUpdates({ originalPath: doc, ...scope }))).updates;
         assert.lengthOf(current, 1);
         assert.strictEqual(current[0]!.source, "manual");
+        assert.strictEqual(current[0]!.counts.revised, 1);
         assert.strictEqual(current[0]!.notice, null);
         assert.strictEqual(current[0]!.id, restored.updateId);
         assert.strictEqual((yield* run(getOverview(scope))).totals.points, 1);
@@ -1308,6 +1309,55 @@ it.effect(
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "counts a restored topic as one manual revision outside the generating conversation",
+  () =>
+    Effect.gen(function* () {
+      const { submit, run, scope, overview, sql } = yield* topicSetup;
+      const batch = yield* submit(...examples);
+      const topic = batch.items.find((i) => i.kind === "topic")!;
+      const edit = yield* run(
+        editTopic({ ...topic, topic: { title: "我的取消规则", body: "手动修改了退款时效。" } }),
+      );
+      const restored = yield* run(undoChange(edit));
+      assert.strictEqual(restored.topic?.after?.revision, 3);
+      const updateId = restored.updateId;
+      const checkHistory = Effect.gen(function* () {
+        const record = (yield* run(listUpdates({ updateId }))).updates[0]!;
+        assert.strictEqual(record.source, "manual");
+        assert.strictEqual(record.notice, null);
+        assert.strictEqual(record.items[0]!.action, "undo");
+        assert.strictEqual(record.items[0]!.title, topicName);
+        const { threadId, threadTitle, projectId, projectTitle, counts } = record;
+        assert.deepStrictEqual(
+          { threadId, threadTitle, projectId, projectTitle, counts },
+          {
+            threadId: null,
+            threadTitle: null,
+            projectId: null,
+            projectTitle: null,
+            counts: { added: 0, revised: 1, topics: 1, conflicts: 0, skipped: 0, deferred: 0 },
+          },
+        );
+        assert.isEmpty((yield* run(listUpdates({ ...scope, updateId }))).updates);
+        const scoped = yield* overview;
+        assert.strictEqual(scoped.totals.updates, 1);
+        assert.strictEqual(scoped.lastUpdate?.id, batch.id);
+        assert.strictEqual(scoped.totals.topics, 0);
+        const global = yield* run(getOverview({}));
+        assert.strictEqual(global.totals.updates, 3);
+        assert.strictEqual(global.totals.topics, 1);
+        assert.strictEqual(global.lastUpdate?.id, updateId);
+      });
+      yield* checkHistory;
+      // Older versions copied the triggering thread onto the manual restore.
+      yield* sql`INSERT INTO vibeboss_kb_conversations(library,update_id,thread_id,thread_title,project_id,project_title,deferred,reworded)
+        SELECT library,${updateId},thread_id,thread_title,project_id,project_title,0,0
+        FROM vibeboss_kb_conversations WHERE update_id=${batch.id}`;
+      yield* checkHistory;
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
 it.effect.each(["external", "editor", "undo"])(
   "protects a topic after %s and keeps its points independent",
   (mode) =>
@@ -1319,6 +1369,8 @@ it.effect.each(["external", "editor", "undo"])(
       if (mode === "undo") {
         const undo = yield* run(undoChange(item));
         assert.strictEqual(undo.topic?.after, null);
+        const [removal] = (yield* run(listUpdates({ updateId: undo.updateId }))).updates;
+        assert.strictEqual(removal!.counts.revised, 0);
         assert.isEmpty((yield* state).docs);
         assert.strictEqual((yield* overview).totals.points, 3);
         yield* submit(fieldsFor("保证金", "保证金为三百元。", "个人知识"));
