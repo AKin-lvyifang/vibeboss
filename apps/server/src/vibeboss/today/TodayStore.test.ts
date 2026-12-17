@@ -2,6 +2,7 @@ import { ProviderInstanceId, type VibeBossTodayTodo } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -227,6 +228,34 @@ it.effect("fails open outside macOS, on probe errors and at the shared 800ms dea
   }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
 );
 
+it.effect("returns at 800ms while the interrupted wake probe finishes slow cleanup once", () =>
+  Effect.gen(function* () {
+    let cleanups = 0;
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.gen(function* () {
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            cleanups++;
+          }).pipe(Effect.delay("500 millis")),
+        );
+        return yield* Effect.never;
+      }),
+    );
+    const check = yield* TodayWake.isAwake().pipe(
+      Effect.provide(ProcessRunner.layer),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.forkChild,
+    );
+    yield* TestClock.adjust("800 millis");
+    const atDeadline = { returned: check.pollUnsafe() !== undefined, cleanups };
+    yield* TestClock.adjust("500 millis");
+    assert.isTrue(yield* Fiber.join(check));
+    assert.strictEqual(cleanups, 1);
+    assert.deepStrictEqual(atDeadline, { returned: true, cleanups: 0 });
+  }),
+);
+
 const timeout: Agent.RunResult = { code: 1, timedOut: true, stderr: "", stdout: "" };
 const reply = (result: string): Agent.RunResult => ({
   code: 0,
@@ -234,6 +263,87 @@ const reply = (result: string): Agent.RunResult => ({
   stderr: "",
   stdout: JSON.stringify({ result }),
 });
+
+it.effect("switching from daily to workdays cannot restart an exhausted Friday", () =>
+  Effect.gen(function* () {
+    clock("2026-12-11T20:01:00");
+    using _installed = vi.spyOn(Agent, "installed").mockReturnValue(true);
+    using _auth = vi.spyOn(Agent, "signedIn").mockResolvedValue(true);
+    using cli = vi.spyOn(Agent, "run").mockResolvedValue(timeout);
+    yield* Insight.setSchedule(daily);
+    const starts: string[] = [];
+    for (const time of [
+      "2026-12-11T20:01",
+      "2026-12-11T20:41",
+      "2026-12-11T21:21",
+      "2026-12-12T20:01",
+      "2026-12-13T20:01",
+      "2026-12-13T20:13",
+      "2026-12-13T20:25",
+      "2026-12-13T20:37",
+      "2026-12-14T08:01",
+    ]) {
+      vi.setSystemTime(time);
+      if (time === "2026-12-13T20:13") yield* Insight.setSchedule({ ...daily, days: "workdays" });
+      const date = yield* Insight.insightDue();
+      if (date === null) continue;
+      const run = yield* Insight.launchInsight(date, "auto");
+      if (run !== null) {
+        starts.push(date);
+        yield* Fiber.join(run);
+      }
+    }
+    assert.strictEqual(starts.filter((date) => date === "2026-12-11").length, 3);
+    assert.strictEqual(cli.mock.calls.length, 5);
+    assert.strictEqual((yield* Today.readStore()).insightAutoAttempts?.["2026-12-11"]?.count, 3);
+  }).pipe(Effect.provide(insightLayers)),
+);
+
+it.effect("honors a disabled schedule saved while an automatic start reads published reports", () =>
+  Effect.gen(function* () {
+    clock("2026-12-17T20:01:00");
+    using _installed = vi.spyOn(Agent, "installed").mockReturnValue(true);
+    using _auth = vi.spyOn(Agent, "signedIn").mockResolvedValue(true);
+    using cli = vi.spyOn(Agent, "run").mockResolvedValue(timeout);
+    yield* Insight.setSchedule(daily);
+    const date = yield* Insight.insightDue();
+    assert.strictEqual(date, "2026-12-17");
+    const fs = yield* FileSystem.FileSystem;
+    const dir = (yield* Today.files).insights;
+    const reading = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const paused = FileSystem.make({
+      ...fs,
+      readDirectory: (path, options) =>
+        path === dir
+          ? Deferred.succeed(reading, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.andThen(fs.readDirectory(path, options)),
+            )
+          : fs.readDirectory(path, options),
+    });
+    const pending = yield* Insight.launchInsight(date!, "auto").pipe(
+      Effect.provideService(FileSystem.FileSystem, paused),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(reading);
+    yield* Insight.setSchedule({ ...daily, enabled: false });
+    yield* Deferred.succeed(resume, undefined);
+    const run = yield* Fiber.join(pending);
+    if (run !== null) yield* Fiber.join(run);
+    const store = yield* Today.readStore();
+    assert.deepStrictEqual(
+      {
+        enabled: store.insightSchedule?.enabled,
+        launched: run !== null,
+        calls: cli.mock.calls.length,
+        attempts: store.insightAutoAttempts,
+      },
+      { enabled: false, launched: false, calls: 0, attempts: undefined },
+    );
+    assert.isNull((yield* Insight.insights(date)).running);
+  }).pipe(Effect.provide(insightLayers)),
+);
 
 it.effect(
   "persists a long failure under the original report date and waits from its finish across midnight",

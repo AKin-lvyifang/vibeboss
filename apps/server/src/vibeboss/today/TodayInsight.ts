@@ -404,6 +404,27 @@ export const writeReport = Effect.fn("TodayInsight.writeReport")(function* (
   }
 });
 
+const todayInUse = Effect.fn("TodayInsight.todayInUse")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Today.files;
+  return yield* fs
+    .exists(paths.store)
+    .pipe(Effect.mapError((cause) => new VibeBossError({ detail: "无法检查待办存档", cause })));
+});
+
+const scheduledDate = (
+  store: Effect.Success<ReturnType<typeof Today.readStore>>,
+  published: readonly string[],
+  now: Date,
+) =>
+  dueInsightDate(
+    now,
+    store.insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE,
+    published,
+    store.insightAutoAttempts,
+    store.insightEnabledSince,
+  );
+
 /** Manual and scheduled starts must claim the same writer before any asynchronous checks. */
 export const launchInsight = Effect.fn("TodayInsight.launchInsight")(function* (
   date: string,
@@ -430,9 +451,15 @@ export const launchInsight = Effect.fn("TodayInsight.launchInsight")(function* (
       if (auto) return null;
       return yield* new VibeBossError({ detail: blocked });
     }
-    // A manual run can finish while the wake probe is in flight.
-    if (auto && (yield* scheduledDate()) !== date) return null;
+    // The writer claim stabilizes published reports, but the schedule can still change
+    // while listing them. Recheck it under the same lock that spends the attempt.
+    if (auto && !(yield* todayInUse())) return null;
+    const published = auto ? yield* reportDays(true) : [];
+    let accepted = false;
     yield* Today.modifyStore((store) => {
+      const now = new Date();
+      if (auto && scheduledDate(store, published, now) !== date) return store;
+      accepted = true;
       const next = auto
         ? {
             ...store,
@@ -440,7 +467,7 @@ export const launchInsight = Effect.fn("TodayInsight.launchInsight")(function* (
               store.insightAutoAttempts,
               date,
               "started",
-              new Date().toISOString(),
+              now.toISOString(),
             ),
           }
         : store;
@@ -450,6 +477,7 @@ export const launchInsight = Effect.fn("TodayInsight.launchInsight")(function* (
         ? { ...next, insightError: null }
         : next;
     });
+    if (!accepted) return null;
     pastErrors.delete(date);
     const context = yield* Effect.context<
       | FileSystem.FileSystem
@@ -508,31 +536,13 @@ export const startInsight = Effect.fn("TodayInsight.startInsight")(function* (
   return yield* insights(date);
 });
 
-const scheduledDate = Effect.fn("TodayInsight.scheduledDate")(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const paths = yield* Today.files;
-  const active = yield* fs
-    .exists(paths.store)
-    .pipe(Effect.mapError((cause) => new VibeBossError({ detail: "无法检查待办存档", cause })));
-  if (!active) return null;
-  const store = yield* Today.readStore();
-  const schedule = store.insightSchedule ?? DEFAULT_INSIGHT_SCHEDULE;
-  if (!schedule.enabled) return null;
-  const published = yield* reportDays(true);
-  return dueInsightDate(
-    new Date(),
-    schedule,
-    published,
-    store.insightAutoAttempts,
-    store.insightEnabledSince,
-  );
-});
-
 export const insightDue = Effect.fn("TodayInsight.insightDue")(function* () {
   if (running !== null) return null;
   const { added, binary } = yield* Today.doubaoAgent;
-  if (!added || !LarkAgent.installed(binary)) return null;
-  const date = yield* scheduledDate();
+  if (!added || !LarkAgent.installed(binary) || !(yield* todayInUse())) return null;
+  const store = yield* Today.readStore();
+  if (store.insightSchedule?.enabled === false) return null;
+  const date = scheduledDate(store, yield* reportDays(true), new Date());
   if (date === null || !(yield* TodayWake.isAwake())) return null;
   return date;
 });

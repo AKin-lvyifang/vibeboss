@@ -188,15 +188,22 @@ it("prioritizes today, then considers only the preceding plan day even across a 
   assert.isNull(dueInsightDate(due, { ...schedule, enabled: false }, []));
 });
 
-it("keeps the two newest report dates even when the last run was a backfill", () => {
+it("retains a Friday backfill's cooldown across weekend runs and expires records after seven local days", () => {
   const attempts = recordInsightAttempt(
     {
-      "2026-12-10": { count: 2, lastAt: "2026-12-10T20:01:00" },
-      "2026-12-14": { count: 1, lastAt: "2026-12-14T20:01:00" },
+      "2026-12-06": { count: 1, lastAt: "2026-12-06T22:00:00" },
+      "2026-12-07": { count: 1, lastAt: "2026-12-07T08:01:00" },
+      "2026-12-12": { count: 2, lastAt: "2026-12-12T20:01:00" },
+      "2026-12-13": { count: 1, lastAt: "2026-12-13T20:01:00" },
     },
     "2026-12-11",
     "started",
-    "2026-12-14T20:15:00",
+    "2026-12-13T20:13:00",
   );
-  assert.deepStrictEqual(Object.keys(attempts).sort(), ["2026-12-11", "2026-12-14"]);
+  const due = (time: string) =>
+    dueInsightDate(new Date(time), DEFAULT_INSIGHT_SCHEDULE, [], attempts);
+  assert.isNull(due("2026-12-13T20:25:00"));
+  assert.strictEqual(due("2026-12-13T20:43:00"), "2026-12-11");
+  assert.isUndefined(attempts["2026-12-06"]);
+  assert.isDefined(attempts["2026-12-07"]);
 });

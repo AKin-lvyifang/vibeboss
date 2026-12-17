@@ -327,6 +327,7 @@ export function scheduledAt(schedule: VibeBossTodayInsightSchedule, now: Date): 
 
 type AutoAttempts = Readonly<Record<string, { readonly count: number; readonly lastAt: string }>>;
 const RETRY_DELAY = 30 * 60_000;
+const ATTEMPT_DAYS = 7;
 
 /** Today's slot and the immediately preceding plan day share the same per-report budget. */
 export function dueInsightDate(
@@ -364,9 +365,9 @@ export function recordInsightAttempt(
 ): AutoAttempts {
   const count = (attempts?.[date]?.count ?? 0) + (event === "started" ? 1 : 0);
   const next = { ...attempts, [date]: { count, lastAt } };
-  return Object.fromEntries(
-    Object.entries(next)
-      .sort(([a], [b]) => b.localeCompare(a))
-      .slice(0, 2),
-  );
+  // Weekend runs on "daily" must not evict Friday when the user switches back to "workdays".
+  const earliest = new Date(lastAt);
+  earliest.setDate(earliest.getDate() - (ATTEMPT_DAYS - 1));
+  const cutoff = localDate(earliest);
+  return Object.fromEntries(Object.entries(next).filter(([day]) => day >= cutoff));
 }

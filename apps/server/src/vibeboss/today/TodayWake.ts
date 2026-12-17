@@ -1,5 +1,7 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as ProcessRunner from "../../processRunner.ts";
 
 // Query all displays so a closed laptop with an active external display can still run.
@@ -34,6 +36,16 @@ export const isAwake = Effect.fn("TodayWake.isAwake")(
     });
     return displays.code !== 0 || !/^[1-9]\d* 0$/.test(displays.stdout.trim());
   },
-  Effect.timeout("800 millis"),
+  // Time out the wait, not the probe's finalizers. A deadline or caller cancellation
+  // interrupts the detached probe and lets ProcessRunner finish releasing its child.
+  (probe) =>
+    Effect.acquireUseRelease(
+      Effect.forkDetach(probe),
+      (fiber) => Fiber.join(fiber).pipe(Effect.timeout("800 millis")),
+      (fiber, exit) =>
+        Exit.isFailure(exit)
+          ? Effect.forkDetach(Fiber.interrupt(fiber)).pipe(Effect.asVoid)
+          : Effect.void,
+    ),
   Effect.orElseSucceed(() => true),
 );
