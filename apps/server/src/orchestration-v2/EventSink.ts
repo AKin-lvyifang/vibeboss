@@ -35,6 +35,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import * as KnowledgeSeeds from "../vibeboss/knowledge/SeedHook.ts";
+import { makeDispatchGuards } from "../vibeboss/RunDispatch.ts";
+import * as TurnReceipts from "../vibeboss/TurnReceipts.ts";
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "./WireProjection.ts";
@@ -101,6 +103,7 @@ type EffectCancellation = Omit<
 >;
 
 export interface EventSinkV2Shape {
+  readonly watchDispatch: ReturnType<typeof makeDispatchGuards>["watch"];
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
     source: Stream.Stream<A, E, R>,
@@ -313,6 +316,7 @@ const layerBase: Layer.Layer<
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
+    const dispatch = makeDispatchGuards();
     // Channels per thread, counted rather than set: a released channel can close after its replacement opens.
     const threadChannelCounts = new Map<ThreadId, number>();
     const liveEventsByThread = yield* RcMap.make({
@@ -586,7 +590,11 @@ const layerBase: Layer.Layer<
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
+        for (const { event } of storedEvents)
+          if (event.type === "run.updated") dispatch.update(event.payload);
         yield* projectionStore.applyStoredEvents(storedEvents);
+        for (const { event } of storedEvents)
+          if (event.type === "run.updated") yield* TurnReceipts.settle(sql, event.payload);
         // Read lineage here, on the connection this transaction holds; see makeRunOutcomeRecorder.
         return yield* runOutcomes.prepare(storedEvents);
       });
@@ -1558,6 +1566,7 @@ const layerBase: Layer.Layer<
               }),
           ),
         ),
+      watchDispatch: dispatch.watch,
       writeIfRunCurrent: (input) =>
         writeIfRunCurrentEffect(input).pipe(
           Effect.mapError(

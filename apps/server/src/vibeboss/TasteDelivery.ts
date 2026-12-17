@@ -23,6 +23,25 @@ type Delivery = {
   latency_ms: number;
 };
 
+export const countDelivery = Effect.fn("TasteDelivery.count")(function* (
+  db: SqlClient.SqlClient,
+  row: Pick<Delivery, "at" | "matched" | "selected">,
+  delta: number,
+) {
+  const sent = new Set(yield* decodeIds(row.selected));
+  for (const entryId of new Set([...(yield* decodeIds(row.matched)), ...sent])) {
+    const entry = yield* Store.get(db, entryId);
+    if (entry)
+      yield* Store.save(
+        db,
+        Store.counted(entry, Store.weekOf(row.at), {
+          tasks: delta,
+          injections: sent.has(entryId) ? delta : 0,
+        }),
+      );
+  }
+});
+
 export function delivery(
   db: SqlClient.SqlClient,
   cycleEnded: Deferred.Deferred<void>,
@@ -36,51 +55,40 @@ export function delivery(
   const id = NodeCrypto.randomUUID();
   let recorded = false;
   let previous: Delivery | undefined;
-  const count = Effect.fn("TasteDelivery.count")(function* (row: Delivery, delta: number) {
-    const sent = new Set(yield* decodeIds(row.selected));
-    for (const entryId of new Set([...(yield* decodeIds(row.matched)), ...sent])) {
-      const entry = yield* Store.get(db, entryId);
-      if (entry)
-        yield* Store.save(
-          db,
-          Store.counted(entry, Store.weekOf(row.at), {
-            tasks: delta,
-            injections: sent.has(entryId) ? delta : 0,
-          }),
-        );
-    }
-  });
   const put = (
     row: Delivery,
-  ) => db`INSERT INTO vibeboss_taste_runs(thread_id,run_id,matched,selected,at,latency_ms,delivered,delivery_id,selection_meta)
-    VALUES(${threadId},${runId},${row.matched},${row.selected},${row.at},${row.latency_ms},1,${row.delivery_id},${row.selection_meta})
+    pending: string | null = null,
+  ) => db`INSERT INTO vibeboss_taste_runs(thread_id,run_id,matched,selected,at,latency_ms,delivered,delivery_id,selection_meta,pending_attempt)
+    VALUES(${threadId},${runId},${row.matched},${row.selected},${row.at},${row.latency_ms},${pending === null ? 1 : 0},${row.delivery_id},${row.selection_meta},${pending})
     ON CONFLICT(thread_id,run_id) DO UPDATE SET matched=excluded.matched, selected=excluded.selected,
-    at=excluded.at,latency_ms=excluded.latency_ms,delivered=1,delivery_id=excluded.delivery_id,selection_meta=excluded.selection_meta`;
-  const accepted = Effect.gen(function* () {
-    if (recorded || Deferred.isDoneUnsafe(cycleEnded)) return;
-    previous = yield* db.withTransaction(
-      Effect.gen(function* () {
-        if (Deferred.isDoneUnsafe(cycleEnded)) return;
-        const [old] =
-          yield* db<Delivery>`SELECT delivery_id,selection_meta,matched,selected,at,latency_ms FROM vibeboss_taste_runs
+    at=excluded.at,latency_ms=excluded.latency_ms,delivered=excluded.delivered,pending_attempt=excluded.pending_attempt,delivery_id=excluded.delivery_id,selection_meta=excluded.selection_meta`;
+  const record = Effect.fn("TasteDelivery.record")(
+    function* (pending: string | null) {
+      if (recorded || Deferred.isDoneUnsafe(cycleEnded)) return;
+      previous = yield* db.withTransaction(
+        Effect.gen(function* () {
+          if (Deferred.isDoneUnsafe(cycleEnded)) return;
+          const [old] =
+            yield* db<Delivery>`SELECT delivery_id,selection_meta,matched,selected,at,latency_ms FROM vibeboss_taste_runs
         WHERE thread_id=${threadId} AND run_id=${runId} AND delivered=1`;
-        const row = {
-          delivery_id: id,
-          selection_meta: encodeMeta({ schemaVersion: 2, ...meta, deliveryId: id }),
-          matched: encodeIds(matched),
-          selected: encodeIds(selected),
-          at: DateTime.formatIso(yield* DateTime.now),
-          latency_ms: latencyMs,
-        };
-        // The visible run and its statistics refer to the same accepted attempt, even on a retry.
-        if (old) yield* count(old, -1);
-        yield* put(row);
-        yield* count(row, 1);
-        return old;
-      }),
-    );
-    recorded = true;
-  }).pipe(
+          if (old && pending !== null) return;
+          const row = {
+            delivery_id: id,
+            selection_meta: encodeMeta({ schemaVersion: 2, ...meta, deliveryId: id }),
+            matched: encodeIds(matched),
+            selected: encodeIds(selected),
+            at: DateTime.formatIso(yield* DateTime.now),
+            latency_ms: latencyMs,
+          };
+          // The visible run and its statistics refer to the same accepted attempt, even on a retry.
+          if (old) yield* countDelivery(db, old, -1);
+          yield* put(row, pending);
+          if (pending === null) yield* countDelivery(db, row, 1);
+          return old;
+        }),
+      );
+      recorded = true;
+    },
     Effect.raceFirst(Deferred.await(cycleEnded)),
     Effect.catchCause(() => Effect.logWarning("Could not record accepted taste memory delivery")),
   );
@@ -88,21 +96,21 @@ export function delivery(
     if (!recorded) return;
     yield* db.withTransaction(
       Effect.gen(function* () {
-        const [row] = yield* db<Delivery>`DELETE FROM vibeboss_taste_runs
+        const [row] = yield* db<Delivery & { delivered: number }>`DELETE FROM vibeboss_taste_runs
         WHERE thread_id=${threadId} AND run_id=${runId} AND delivery_id=${id}
-        RETURNING delivery_id,selection_meta,matched,selected,at,latency_ms`;
+        RETURNING delivered,delivery_id,selection_meta,matched,selected,at,latency_ms`;
         if (!row) return;
-        yield* count(row, -1);
+        if (row.delivered) yield* countDelivery(db, row, -1);
         if (previous) {
           yield* put(previous);
-          yield* count(previous, 1);
+          yield* countDelivery(db, previous, 1);
         }
       }),
     );
   }).pipe(
     Effect.catchCause(() => Effect.logWarning("Could not restore dropped taste memory delivery")),
   );
-  return { accepted, dropped };
+  return { accepted: record(null), pending: record, dropped };
 }
 
 // Only an actual send is evidence. A later "already present" observation cannot extend its lifetime.

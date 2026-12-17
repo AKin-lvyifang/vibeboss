@@ -1009,6 +1009,13 @@ function makeLocalCommandHarness(input: {
           prepareProviderHandoff,
         }),
         Layer.mock(EventSink.EventSinkV2)({
+          watchDispatch: (run, attempt) =>
+            Effect.succeed(() =>
+              projection.runs.some(
+                (item) =>
+                  item.id === run && item.activeAttemptId === attempt && item.status === "running",
+              ),
+            ),
           latestSequence: () => Effect.succeed(events.length),
           stream,
           writeIfRunCurrent,
@@ -1932,6 +1939,12 @@ effectIt.effect.each([
       expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual(
         taste ? [{ selected: JSON.stringify([entry.id]) }] : [],
       );
+      expect(yield* db`SELECT delivered FROM vibeboss_taste_runs`).toEqual(
+        taste ? [{ delivered: 0 }] : [],
+      );
+      expect(yield* db`SELECT delivered FROM vibeboss_kb_deliveries`).toEqual(
+        delivered ? [{ delivered: 0 }] : [],
+      );
       yield* harness.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!();
       expect(yield* db`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
       expect(yield* db`SELECT selected FROM vibeboss_taste_runs`).toEqual([]);
@@ -2044,6 +2057,8 @@ effectIt.effect.each([
   "linked after knowledge wait",
   "unlinked after knowledge wait",
   "stopped during recheck",
+  "stopped after snapshot",
+  "stopped on acceptance",
 ] as const)("delivers knowledge only after the actual session is ready (%s)", (mode) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -2056,7 +2071,12 @@ effectIt.effect.each([
       mode === "unlinked after knowledge wait" ||
       mode === "stopped during recheck";
     const disableTaste = mode === "taste disabled during knowledge wait";
-    const both = mode === "both" || withLink || disableTaste;
+    const both =
+      mode === "both" ||
+      withLink ||
+      disableTaste ||
+      mode === "stopped after snapshot" ||
+      mode === "stopped on acceptance";
     if (both) {
       TasteRecall.activate(
         root,
@@ -2112,6 +2132,8 @@ effectIt.effect.each([
       );
     };
     const trace = traceTaste(mode === "stopped during recheck" ? interrupt : undefined);
+    if (mode === "stopped on acceptance")
+      harness.startTurn.mockImplementation(() => Effect.sync(harness.interruptRun));
     harness.stream.mockImplementation(() =>
       Stream.fromEffect(
         Effect.gen(function* () {
@@ -2189,6 +2211,20 @@ effectIt.effect.each([
           change.pipe(Effect.andThen(getRun(...args))),
         );
       }
+      if (mode === "stopped after snapshot") {
+        yield* Deferred.await(active);
+        const read = harness.getRun.getMockImplementation()!;
+        let reads = 0;
+        harness.getRun.mockImplementation((...args) =>
+          read(...args).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (++reads === 2) interrupt();
+              }),
+            ),
+          ),
+        );
+      }
       finish.resolve(
         mode === "unavailable"
           ? new Response(null, { status: 503 })
@@ -2200,7 +2236,13 @@ effectIt.effect.each([
     const exit = yield* Fiber.join(pending);
     expect(calls.filter((c) => c === "knowledge")).toHaveLength(1);
     expect(calls.filter((c) => c === "taste")).toHaveLength(both ? 4 : 0);
-    if (mode === "stopped during recheck") {
+    if (mode === "stopped on acceptance") {
+      expect(harness.startTurn).toHaveBeenCalledOnce();
+      expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
+      expect(yield* db`SELECT 1 FROM vibeboss_kb_deliveries`).toEqual([]);
+      return;
+    }
+    if (mode === "stopped during recheck" || mode === "stopped after snapshot") {
       expect(Deferred.isDoneUnsafe(stop)).toBe(true);
       expect(harness.startTurn).not.toHaveBeenCalled();
       expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);

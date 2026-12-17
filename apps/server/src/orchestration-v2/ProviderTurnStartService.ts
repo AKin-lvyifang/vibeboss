@@ -39,6 +39,7 @@ import { GUIDE_INSTRUCTIONS, isGuide } from "../vibeboss/TastePrompts.ts";
 import * as TasteParallel from "../vibeboss/TasteParallel.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
 import * as TurnMemory from "../vibeboss/TurnMemory.ts";
+import * as TurnReceipts from "../vibeboss/TurnReceipts.ts";
 import * as KnowledgeTurn from "../vibeboss/knowledge/TurnRecall.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -505,6 +506,7 @@ export const layer: Layer.Layer<
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const beginKnowledge = yield* KnowledgeTurn.make;
+    const recordReceipts = yield* TurnReceipts.makeRecorder;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -3161,6 +3163,7 @@ export const layer: Layer.Layer<
           }
         }
       }
+      const dispatchCurrent = yield* eventSink.watchDispatch(run.id, attempt.id);
       const runningWrite = yield* eventSink.writeIfRunCurrent({
         threadId: projection.thread.id,
         runId: run.id,
@@ -3322,8 +3325,8 @@ export const layer: Layer.Layer<
           // Unlinking during knowledge selection or the preceding status read doesn't change
           // entry versions. Rebuild both the note and its receipts before sharing space.
           let taste = selected?.recheck ? yield* selected.recheck : selected;
-          // A fast recheck can finish before the stop listener runs. Keep this the
-          // final async read before dispatch, including on a recovered session.
+          // A snapshot can only veto. The writer also invalidates dispatch
+          // synchronously if this attempt ends while the read is returning.
           if (!(yield* isCurrentAttemptInStatus("running"))) return yield* Effect.interrupt;
           if (taste && !taste.current()) taste = null;
           const preferred = taste?.note ?? "";
@@ -3361,6 +3364,7 @@ export const layer: Layer.Layer<
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
           const text = slashCommand ? userText : withInlineContext(context, requestText);
+          if (!dispatchCurrent()) return yield* Effect.interrupt;
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -3411,7 +3415,11 @@ export const layer: Layer.Layer<
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
               if (memory) {
-                yield* memory.accepted;
+                yield* recordReceipts(
+                  attempt.id,
+                  Effect.suspend(() => projectionStore.getRun(run.threadId, run.id)),
+                  memory.pending,
+                );
                 droppedMemory = memory.dropped;
               }
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
