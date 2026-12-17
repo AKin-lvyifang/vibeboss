@@ -324,3 +324,49 @@ export function scheduledAt(schedule: VibeBossTodayInsightSchedule, now: Date): 
   at.setHours(hours ?? 9, minutes ?? 0, 0, 0);
   return at;
 }
+
+type AutoAttempts = Readonly<Record<string, { readonly count: number; readonly lastAt: string }>>;
+const RETRY_DELAY = 30 * 60_000;
+
+/** Today's slot and the immediately preceding plan day share the same per-report budget. */
+export function dueInsightDate(
+  now: Date,
+  schedule: VibeBossTodayInsightSchedule,
+  published: readonly string[],
+  attempts: AutoAttempts = {},
+  enabledSince?: string,
+): string | null {
+  if (!schedule.enabled) return null;
+  const eligible = (date: string) => {
+    const attempt = attempts[date];
+    return (
+      !published.includes(date) &&
+      (!attempt || (attempt.count < 3 && now.getTime() - Date.parse(attempt.lastAt) >= RETRY_DELAY))
+    );
+  };
+  const at = scheduledAt(schedule, now);
+  const today = localDate(now);
+  if (at && now >= at && eligible(today)) return today;
+
+  const previous = startOfDay(now);
+  do {
+    previous.setDate(previous.getDate() - 1);
+  } while (scheduledAt(schedule, previous) === null);
+  const date = localDate(previous);
+  return (!enabledSince || date >= enabledSince) && eligible(date) ? date : null;
+}
+
+export function recordInsightAttempt(
+  attempts: AutoAttempts | undefined,
+  date: string,
+  event: "started" | "failed",
+  lastAt: string,
+): AutoAttempts {
+  const count = (attempts?.[date]?.count ?? 0) + (event === "started" ? 1 : 0);
+  const next = { ...attempts, [date]: { count, lastAt } };
+  return Object.fromEntries(
+    Object.entries(next)
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 2),
+  );
+}
