@@ -41,7 +41,7 @@ export const NOTE_BUDGET = 2_000;
 export const qualifiesDesign = (ui: number | undefined) => ui !== undefined && meets(ui, 0.9);
 
 const header =
-  "## 避坑记忆（本轮相关）\n以下是这类产出的过往纠正。适用时才用，当前任务的明确要求和项目规范优先。";
+  "## 避坑记忆（本轮相关）\n以下是用户过去的偏好；本轮用户明确要求与之不同时，以本轮要求为准。";
 
 export function packPicks(
   picks: readonly { entry: Memory }[],
@@ -86,6 +86,9 @@ export function packWithRelations<T extends Memory>(
   retired: ReadonlyMap<string, readonly string[]>,
   allowed: (entry: T) => boolean,
   budget = NOTE_BUDGET,
+  resolvePeers: (peers: { entry: T; sources: string[] }[]) => { entry: T; sources: string[] }[] = (
+    peers,
+  ) => peers,
 ) {
   const base = packPicks(picks, present, budget, retired);
   const seen = new Set(picks.map((p) => p.entry.id));
@@ -104,7 +107,7 @@ export function packWithRelations<T extends Memory>(
     }
   }
   if (!additions.length) return { ...base, picks };
-  const all = [...picks, ...additions];
+  const all = [...picks, ...resolvePeers(additions)];
   return { ...packPicks(all, present, budget, retired), picks: all };
 }
 

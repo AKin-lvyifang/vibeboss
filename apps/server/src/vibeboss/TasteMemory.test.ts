@@ -39,6 +39,7 @@ import type { TurnContext } from "./TasteContext.ts";
 import { packPicks, packWithRelations } from "./TastePicks.ts";
 import { backfillQuestions } from "./TasteQuestions.ts";
 import * as Judge from "./JudgeModel.ts";
+import { supplements } from "./TasteDesign.ts";
 import * as Links from "./TasteLinks.ts";
 import * as Store from "./TasteStore.ts";
 import * as Recall from "./TasteRecall.ts";
@@ -660,6 +661,23 @@ it.effect("limits keyword seeds to five and skips a whole oversized entry before
     expect(JSON.parse(row!.selected)).toHaveLength(4);
     expect(JSON.parse(row!.selection_meta).overBudget).toEqual(["index-0"]);
   }).pipe(Effect.provide(services)),
+);
+
+it.effect(
+  "keeps both direct instructions but only the best scoring optional reminder per subject",
+  () =>
+    Effect.gen(function* () {
+      const { entry } = yield* recallFixture;
+      const a = { ...entry, id: "a", want: "显示来源", avoid: "隐藏来源" };
+      const b = { ...entry, id: "b", want: a.avoid, avoid: a.want };
+      const both = [{ entry: a }, { entry: b }];
+      const { note, selected } = packPicks(both, new Set());
+      expect(selected).toEqual(["a", "b"]);
+      expect(note).toContain("以下是用户过去的偏好；本轮用户明确要求与之不同时，以本轮要求为准。");
+      expect(packPicks(both, new Set(), note.length - 1).selected).toEqual(["a"]);
+      expect(supplements(both, [], (e) => (e.id === "b" ? 0.3 : 0.2))).toEqual([{ entry: b }]);
+      expect(supplements([{ entry: b }], [a], () => 1)).toEqual([]);
+    }).pipe(Effect.provide(services)),
 );
 
 const linkedFixture = Effect.gen(function* () {

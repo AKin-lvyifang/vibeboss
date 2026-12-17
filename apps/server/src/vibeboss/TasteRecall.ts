@@ -151,6 +151,7 @@ const select = Effect.fn("TasteRecall.select")(
     let toolCandidates: TasteEntry[] = [];
     let assigned = false;
     let ui = 0;
+    let original: Scores = {};
     let prepared: Scores = {};
     let validJudgments = 0;
     let timedOut = false;
@@ -187,6 +188,7 @@ const select = Effect.fn("TasteRecall.select")(
       outcomes.prepared = b.outcomes;
       validJudgments = (a.scores ? 2 : 0) + (b.scores ? 2 : 0);
       timedOut = !validJudgments && [...a.outcomes, ...b.outcomes].includes("timeout");
+      original = a.scores ?? {};
       prepared = b.scores ?? {};
       // Only a versioned general UI rule gets "conflict:". Relationship checks use their own key.
       // No category threshold is applied to direct hits.
@@ -198,7 +200,7 @@ const select = Effect.fn("TasteRecall.select")(
           (!returned && checked.has(id) && Design.mentions(text, entry))
         );
       };
-      picks = unionPicks(entries, a.scores ?? {}, prepared).filter(({ entry }) => !veto(entry));
+      picks = unionPicks(entries, original, prepared).filter(({ entry }) => !veto(entry));
       ui = a.scores?.["scene:ui"] ?? 0;
       if (qualifiesDesign(ui) && context.target && b.scores) {
         const direct = new Set(picks.map(({ entry }) => entry.id));
@@ -243,9 +245,19 @@ const select = Effect.fn("TasteRecall.select")(
       entries,
     );
     const specific = [...picks.map((p) => p.entry), ...entries.filter((e) => present.has(e.id))];
-    toolCandidates = toolCandidates.filter((e) => !Design.overlaps(e, specific));
+    const score = (entry: TasteEntry) =>
+      Math.max(original["entry:" + entry.id] ?? 0, prepared["entry:" + entry.id] ?? 0);
+    const designCandidates = (earlier: readonly TasteEntry[]) =>
+      Design.supplements(
+        toolCandidates.map((entry) => ({ entry })),
+        earlier,
+        score,
+      ).map((p) => p.entry);
     if (assigned) {
-      for (const entry of toolCandidates) picks.push({ entry, sources: ["designMember"] });
+      for (const entry of designCandidates(specific)) {
+        picks.push({ entry, sources: ["designMember"] });
+        specific.push(entry);
+      }
       toolCandidates = [];
     }
     const {
@@ -253,13 +265,21 @@ const select = Effect.fn("TasteRecall.select")(
       selected,
       overBudget,
       picks: matched,
-    } = packWithRelations(picks, edges, present, retired, (entry) => {
-      if ((!returned && Design.mentions(text, entry)) || Design.overlaps(entry, specific))
-        return false;
-      if (!model) return true;
-      const conflict = prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
-      return conflict !== undefined && conflict < 0.5;
-    });
+    } = packWithRelations(
+      picks,
+      edges,
+      present,
+      retired,
+      (entry) => {
+        if (!returned && Design.mentions(text, entry)) return false;
+        if (!model) return true;
+        const conflict =
+          prepared["relatedConflict:" + entry.id] ?? prepared["conflict:" + entry.id];
+        return conflict !== undefined && conflict < 0.5;
+      },
+      undefined,
+      (peers) => Design.supplements(peers, specific, score),
+    );
     const current = () =>
       !Deferred.isDoneUnsafe(state.stop) &&
       matched.every(({ entry }) =>
@@ -271,7 +291,11 @@ const select = Effect.fn("TasteRecall.select")(
     const design = Design.forTools(
       state.stop,
       ui,
-      toolCandidates.filter((e) => !Object.hasOwn(entryVersions, e.id)),
+      // A later tool cannot retract a relationship already sent with the prompt.
+      designCandidates([
+        ...specific,
+        ...matched.filter((p) => selected.includes(p.entry.id)).map((p) => p.entry),
+      ]).filter((e) => !Object.hasOwn(entryVersions, e.id)),
       present,
       retiredIds,
     );

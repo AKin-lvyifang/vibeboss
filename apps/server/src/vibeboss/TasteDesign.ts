@@ -93,6 +93,23 @@ export function overlaps(entry: TasteEntry, direct: readonly TasteEntry[]) {
   );
 }
 
+// Independent hits are never collapsed. Optional reminders compete both with
+// earlier tiers and with the higher-scoring survivors in their own tier.
+export function supplements<T extends { entry: TasteEntry }>(
+  candidates: readonly T[],
+  earlier: readonly TasteEntry[],
+  score: (entry: TasteEntry) => number,
+) {
+  const kept = [...earlier];
+  return candidates
+    .toSorted((a, b) => score(b.entry) - score(a.entry))
+    .filter(({ entry }) => {
+      if (overlaps(entry, kept)) return false;
+      kept.push(entry);
+      return true;
+    });
+}
+
 export function forTools(
   stop: Stop,
   ui: number,
