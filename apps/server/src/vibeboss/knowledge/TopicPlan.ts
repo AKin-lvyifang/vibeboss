@@ -127,8 +127,8 @@ export const planTopics = Effect.fn("KnowledgeTopics.plan")(function* (
     digest: string;
     protected: number;
   }>`SELECT f.entry_id,f.path,f.digest,f.protected
-    FROM vibeboss_kb_files f JOIN vibeboss_kb_topics t ON t.library=f.library AND t.entry_id=f.entry_id
-    WHERE f.library=${lib.key}`;
+    FROM vibeboss_kb_files f LEFT JOIN vibeboss_kb_topics t ON t.library=f.library AND t.entry_id=f.entry_id
+    WHERE f.library=${lib.key} AND (f.kind='topic' OR t.entry_id IS NOT NULL)`;
   if (!touched.size && !indexed.length) return [];
   const live = yield* scan(lib.root);
   const add = (file: File) => {

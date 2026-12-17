@@ -96,6 +96,30 @@ export const scan = Effect.fn("VibeBossKnowledgeFiles.scan")(function* (library:
   return { candidates, duplicates, excluded };
 });
 
+// A frozen topic keeps its original header, even after a source is withdrawn.
+// Resolve surviving references the same way for counts, documents and sync.
+export function topicReferences(
+  file: Candidate,
+  candidates: ReadonlyMap<string, Candidate>,
+  visible: (member: Candidate) => boolean,
+) {
+  const category = file.path.split("/")[0];
+  return file.header.sources.flatMap((source) => {
+    if (source.kind !== "point") return [];
+    const member = candidates.get(source.id);
+    if (
+      !member ||
+      member.path.split("/")[0] !== category ||
+      !member.header.sources.some((s) => s.kind === "conversation") ||
+      !visible(member)
+    )
+      return [];
+    return [
+      { id: source.id, revision: source.revision, title: member.header.title, path: member.path },
+    ];
+  });
+}
+
 // The last *committed* change is the baseline, never a hash from an earlier index scan.
 // A pending batch hides all its files until recovery verifies every write.
 export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
@@ -143,17 +167,26 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
       yield* sql`DELETE FROM vibeboss_kb_files WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_aliases WHERE library=${library}`;
       yield* sql`DELETE FROM vibeboss_kb_links WHERE library=${library}`;
+      const visible = (file: Candidate) =>
+        !hiddenIds.has(file.header.id) &&
+        !hiddenPaths.has(file.path) &&
+        history.get(file.header.id)?.after_digest !== null;
       let indexed = 0;
       for (const [id, file] of candidates) {
         const record = history.get(id);
-        if (hiddenIds.has(id) || hiddenPaths.has(file.path) || record?.after_digest === null) {
+        const manual = !record || record.manual === 1 || record.after_digest !== file.digest;
+        const h = file.header;
+        if (!visible(file)) {
           excluded.push(file.path);
           continue;
         }
-        const manual = !record || record.manual === 1 || record.after_digest !== file.digest;
-        const h = file.header;
         const topic = h.topic ?? (h.kind === "topic" ? h.title : undefined);
-        if (topic)
+        // Keep the file indexed for editing and recovery even when the last
+        // member is gone. Only the active topic disappears from the overview.
+        if (
+          topic &&
+          (h.kind !== "topic" || !manual || topicReferences(file, candidates, visible).length)
+        )
           yield* sql`INSERT INTO vibeboss_kb_topics(library,entry_id,topic) VALUES(${library},${id},${topic})`;
         yield* sql`INSERT INTO vibeboss_kb_files (library,entry_id,path,kind,title,type,scope,revision,digest,protected)
         VALUES (${library},${id},${file.path},${h.kind},${h.title},${h.type},${h.scope},${h.revision},${file.digest},${manual ? 1 : 0})`;

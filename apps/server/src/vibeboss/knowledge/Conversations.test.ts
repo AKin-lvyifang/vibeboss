@@ -1345,6 +1345,44 @@ it.effect.each(["external", "editor", "undo"])(
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
+it.effect.each(["app", "external"])(
+  "keeps a frozen topic visible until its final reference is withdrawn (%s)",
+  (editor) =>
+    Effect.gen(function* () {
+      const { submit, run, state, folder, path, fs } = yield* topicSetup;
+      const batch = yield* submit(...examples);
+      const item = batch.items.find((i) => i.kind === "topic")!;
+      const file = path.join(folder, item.path);
+      const manual = "人工保留的特殊条款。";
+      if (editor === "app")
+        yield* run(editTopic({ ...item, topic: { title: topicName, body: manual } }));
+      else yield* fs.writeFileString(file, (yield* fs.readFileString(file)) + manual);
+      const frozen = yield* fs.readFileString(file);
+      const members = batch.items.filter((i) => i.kind === "point");
+      assert.lengthOf(members, 3);
+      for (const [i, member] of members.entries()) {
+        yield* run(undoChange(member));
+        const remaining = members.slice(i + 1);
+        const visible = remaining.length ? 1 : 0;
+        const docs = (yield* state).docs;
+        assert.lengthOf(docs, visible);
+        assert.strictEqual((yield* run(getOverview({}))).totals.topics, visible);
+        assert.lengthOf((yield* run(Knowledge.listDocuments({ query: topicName }))).docs, visible);
+        assert.strictEqual((yield* run(Knowledge.prepareFeishuSync())).pending, visible);
+        if (visible) {
+          assert.isTrue(docs[0]!.generated!.protected);
+          assert.sameMembers(
+            docs[0]!.generated!.points.map((p) => p.id),
+            remaining.map((p) => p.entryId),
+          );
+        }
+        assert.strictEqual(yield* fs.readFileString(file), frozen);
+        const last = (yield* run(listUpdates({ limit: 1 }))).updates[0]!;
+        assert.strictEqual(last.items.find((i) => i.kind === "topic")?.reason, "已手改，未更新");
+      }
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
 it.effect(
   "uploads only a sanitized topic snapshot and accepts receipts for the exact library version",
   () =>

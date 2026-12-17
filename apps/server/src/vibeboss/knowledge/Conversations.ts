@@ -61,7 +61,10 @@ export const getOverview = Effect.fn("KnowledgeConversation.getOverview")(functi
   const [counts] = yield* sql<{ points: number; topics: number; updates: number }>`SELECT
     (SELECT count(*) FROM vibeboss_kb_updates u LEFT JOIN vibeboss_kb_conversations c ON c.library=u.library AND c.update_id=u.id
        WHERE u.library=${lib.key} AND u.status='committed' AND (${thread ?? null} IS NULL OR c.thread_id=${thread ?? null})) AS updates,
-    count(*) FILTER(WHERE kind='point') AS points,count(*) FILTER(WHERE kind='topic') AS topics
+    count(*) FILTER(WHERE kind='point') AS points,
+    count(*) FILTER(WHERE kind='topic' AND EXISTS(
+      SELECT 1 FROM vibeboss_kb_topics t WHERE t.library=f.library AND t.entry_id=f.entry_id
+    )) AS topics
     FROM vibeboss_kb_files f WHERE f.library=${lib.key} AND ${visible} AND (${thread ?? null} IS NULL OR EXISTS(
       SELECT 1 FROM vibeboss_kb_conversations c JOIN vibeboss_kb_changes h ON c.library=h.library AND c.update_id=h.update_id
        WHERE c.library=f.library AND c.thread_id=${thread ?? null} AND h.entry_id=f.entry_id AND h.after_digest=f.digest))`;

@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { digest } from "./GeneratedFormat.ts";
-import { identifyLibrary, scan } from "./GeneratedIndex.ts";
+import { identifyLibrary, scan, topicReferences } from "./GeneratedIndex.ts";
 import { fileInfo } from "./Inventory.ts";
 
 type Receipt = { path: string; url: string; at: string; token?: string | undefined };
@@ -68,21 +68,11 @@ const topics = Effect.fn("KnowledgeTopics.documents")(function* (
     if (!file || file.path !== row.path || file.digest !== row.digest) continue;
     const h = file.header;
     const category = file.path.split("/")[0]!;
-    const refs = h.sources.flatMap((s) => {
-      if (s.kind !== "point") return [];
-      const member = candidates.get(s.id);
-      const index = valid.get(s.id);
-      if (
-        !member ||
-        !index ||
-        index.digest !== member.digest ||
-        index.path !== member.path ||
-        member.path.split("/")[0] !== category
-      )
-        return [];
-      return [{ id: s.id, revision: s.revision, title: member.header.title, path: member.path }];
+    const refs = topicReferences(file, candidates, (member) => {
+      const index = valid.get(member.header.id);
+      return index?.digest === member.digest && index.path === member.path;
     });
-    if (refs.length !== h.sources.length) continue;
+    if (!refs.length || (!row.protected && refs.length !== h.sources.length)) continue;
     const info = yield* fileInfo(path.join(lib.root, file.path));
     if (!info.isFile()) continue;
     const modifiedAt = info.mtime.toISOString();
