@@ -31,24 +31,54 @@ export type Plan = typeof plan.Type;
 const decode = Schema.decodeEffect(Schema.fromJsonString(plan));
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-// Check only a verb followed by an exact phrase from the rule. Paraphrases
-// and scope belong to the separate conflict question in the prepared pair.
-const requires =
-  /(?:必须|一定要|务必|明确要求|请|坚持|就要|改成|改为|我要|一律|需要|\bmust|\bplease|\buse)(?:使用|用|采用|保留|做成|改用|是| use)?\s*$/iu;
-const rejects =
-  /(?:不要|不用|避免|别|禁止|不允许|不能|不得|无需|不需要|不必|\bdo not|\bdon't|\bnever|\bavoid)(?:使用|用|采用|保留|做成| use)?\s*$/iu;
+// A general reminder is optional. When the task or a more specific rule
+// already names its subject, leave the direction to that instruction.
+type Subject = Pick<TasteEntry, "want" | "avoid">;
+const normalized = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s\p{P}]/gu, "");
+function subjects(entry: Subject) {
+  return [entry.want, entry.avoid]
+    .flatMap((field) =>
+      field
+        .split(/[，,。；;、\n]/u)
+        .map((part) =>
+          normalized(
+            part
+              .trim()
+              .replace(
+                /^(?:不要|禁止|允许|避免|必须|无需|不得|请勿|never |avoid )?(?:使用|采用|改用|用|use )?/iu,
+                "",
+              ),
+          ),
+        ),
+    )
+    .filter((word) => word.length >= 2);
+}
 
-export function conflicts(text: string, entry: Pick<TasteEntry, "want" | "avoid">) {
-  function directed(phrase: string, negative: boolean) {
-    const target = phrase.trim();
-    if (target.length < 2) return false;
-    for (let i = text.indexOf(target); i >= 0; i = text.indexOf(target, i + target.length)) {
-      const prefix = text.slice(Math.max(0, i - 32), i);
-      if (rejects.test(prefix) ? negative : !negative && requires.test(prefix)) return true;
-    }
-    return false;
-  }
-  return directed(entry.avoid, false) || directed(entry.want, true);
+export function mentions(text: string, entry: Subject & Pick<TasteEntry, "recallWhen">) {
+  const task = normalized(text);
+  const scope = normalized(entry.recallWhen);
+  return (
+    (scope.length >= 2 && task.includes("不" + scope)) ||
+    subjects(entry).some((word) => task.includes(word))
+  );
+}
+
+export function overlaps(entry: TasteEntry, direct: readonly TasteEntry[]) {
+  const words = subjects(entry);
+  return direct.some(
+    (other) =>
+      other.id !== entry.id &&
+      (words.some((word) =>
+        [other.title, other.want, other.avoid].some((field) => normalized(field).includes(word)),
+      ) ||
+        subjects(other).some((word) =>
+          [entry.title, entry.want, entry.avoid].some((field) => normalized(field).includes(word)),
+        )),
+  );
 }
 
 export function forTools(

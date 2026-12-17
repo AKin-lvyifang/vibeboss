@@ -545,7 +545,7 @@ const recallingDesign = Effect.gen(function* () {
         protocol: "systemone" as const,
         model: "test",
         baseUrl: "https://judge.test",
-        apiKey: "mock-design",
+        apiKey: "mock-design-" + general.id,
       },
     },
   };
@@ -561,6 +561,7 @@ const recallingDesign = Effect.gen(function* () {
     opts: {
       taskId?: string;
       direct?: boolean;
+      specificHit?: boolean;
       conflict?: boolean;
       incomplete?: boolean;
     } = {},
@@ -594,7 +595,8 @@ const recallingDesign = Effect.gen(function* () {
               noul:
                 id === "scene:ui"
                   ? ui[reverse ? 1 : 0]
-                  : id === "entry:" + general.id && opts.direct
+                  : (id === "entry:" + general.id && opts.direct) ||
+                      (id === "entry:" + specific.id && opts.specificHit)
                     ? 1
                     : id === "conflict:" + general.id && opts.conflict
                       ? 1
@@ -718,13 +720,16 @@ it.effect(
   "vetoes explicit conflicts for a design member and its tools even with a positive direct score",
   () =>
     Effect.gen(function* () {
-      const { assign, start, db, asLead, general } = yield* recallingDesign;
+      const { assign, start, db, asLead, general, specific } = yield* recallingDesign;
       const child = yield* assign("conflict", codex);
       const taskId = (yield* Slots.binding(db, child.id))!.task_id;
       for (const [message, conflict] of [
         ["卡片里需要另一层面板", true],
         ["这次必须用嵌套面板", false],
         ["这次不要使用连续布局", false],
+        ["设置页只用嵌套面板", false],
+        ["只做活动宣传头图，不设计界面", false],
+        ["这次不要用连续布局", false],
       ] as const) {
         for (const direct of [false, true]) {
           const sel = yield* start(child.id, message, [1, 1], { taskId, direct, conflict });
@@ -735,7 +740,12 @@ it.effect(
         expect(yield* open(asLead)).not.toHaveProperty("tasteMemory");
       }
       const aligned = yield* start(child.id, "这次不要用嵌套面板", [1, 1], { taskId });
-      expect(aligned.note).toContain(general.want);
+      expect(aligned.note).toBe("");
+      const narrow = yield* start(child.id, "改一下设置页", [1, 1], { taskId, specificHit: true });
+      expect(narrow.note).toContain(specific.want);
+      expect(narrow.note).not.toContain(general.want);
+      yield* start(lead, "改一下设置页", [1, 1], { specificHit: true });
+      expect(yield* open(asLead)).not.toHaveProperty("tasteMemory");
       expect(yield* db`SELECT 1 FROM vibeboss_taste_design_attempts`).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(designServices)),
 );

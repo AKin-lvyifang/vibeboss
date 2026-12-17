@@ -142,6 +142,7 @@ const select = Effect.fn("TasteRecall.select")(
     const outcomes: Record<string, readonly string[]> = {};
     let picks: { entry: TasteEntry; sources: string[] }[];
     let toolCandidates: TasteEntry[] = [];
+    let assigned = false;
     let ui = 0;
     let validJudgments = 0;
     let timedOut = false;
@@ -186,7 +187,7 @@ const select = Effect.fn("TasteRecall.select")(
         const id = "conflict:" + entry.id;
         return (
           (prepared[id] ?? 0) >= 0.5 ||
-          (!returned && checked.has(id) && Design.conflicts(text, entry))
+          (!returned && checked.has(id) && Design.mentions(text, entry))
         );
       };
       picks = unionPicks(entries, a.scores ?? {}, prepared).filter(({ entry }) => !veto(entry));
@@ -203,18 +204,32 @@ const select = Effect.fn("TasteRecall.select")(
               !veto(entry),
           )
           .sort((left, right) => left.id.localeCompare(right.id));
-        if (
-          extra.length &&
-          (yield* Design.assigned(state.db, threadId, context.designAssignment))
-        ) {
-          for (const entry of extra) picks.push({ entry, sources: ["designMember"] });
-        } else toolCandidates = extra;
+        toolCandidates = extra;
+        assigned =
+          !!extra.length && (yield* Design.assigned(state.db, threadId, context.designAssignment));
       }
     } else {
       timedOut = (yield* DateTime.now).epochMilliseconds >= deadline;
       picks = timedOut
         ? []
         : pool.wordMatches.slice(0, 5).map((entry) => ({ entry, sources: ["keyword"] }));
+    }
+    // Also check active rules already in this receiving context, including a
+    // prior direct hit that wasn't selected again this turn.
+    const allVersions = Object.fromEntries(entries.map((e) => [e.id, e.version]));
+    const { present, retired, retiredIds } =
+      picks.length || toolCandidates.length
+        ? yield* presentEntries(state.db, threadId, context, allVersions)
+        : {
+            present: new Set<string>(),
+            retired: new Map<string, string[]>(),
+            retiredIds: new Set<string>(),
+          };
+    const specific = [...picks.map((p) => p.entry), ...entries.filter((e) => present.has(e.id))];
+    toolCandidates = toolCandidates.filter((e) => !Design.overlaps(e, specific));
+    if (assigned) {
+      for (const entry of toolCandidates) picks.push({ entry, sources: ["designMember"] });
+      toolCandidates = [];
     }
     const current = () =>
       !Deferred.isDoneUnsafe(state.stop) &&
@@ -224,19 +239,6 @@ const select = Effect.fn("TasteRecall.select")(
         ),
       );
     const entryVersions = Object.fromEntries(picks.map(({ entry }) => [entry.id, entry.version]));
-    // Potential later tool supplements do not count as matches, tasks or injections.
-    const allVersions = {
-      ...entryVersions,
-      ...Object.fromEntries(toolCandidates.map((e) => [e.id, e.version])),
-    };
-    const { present, retired, retiredIds } =
-      picks.length || toolCandidates.length
-        ? yield* presentEntries(state.db, threadId, context, allVersions)
-        : {
-            present: new Set<string>(),
-            retired: new Map<string, string[]>(),
-            retiredIds: new Set<string>(),
-          };
     const design = Design.forTools(state.stop, ui, toolCandidates, present, retiredIds);
     if (!current()) return null;
     const { note, selected, overBudget } = packPicks(picks, present, undefined, retired);
