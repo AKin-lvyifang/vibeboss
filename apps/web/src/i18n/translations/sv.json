@@ -23205,16 +23205,6 @@
   "0a603e11bba89531": "Fjärråtkomst-inloggningen lästes inte in. Kontrollera anslutningen och försök igen.",
   "b6e2f809ad93b694": "Ansluter till Fjärråtkomst",
   "20f8a24ecc4b1cec": "Logga in på Fjärråtkomst med kontot som den här miljön är länkad till.",
-  "d1c3f32b32cbcf77": [
-    "Hämta en från Använd VibeBoss i en annan app (MCP), Inställningar → Delning och åtkomst eller",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " på den här datorn."
-  ],
   "6eed848eabf4fe7d": "Skicka den här rapporten till VibeBoss-teamet?",
   "dacd2a085ffc70b9": "Öppna med standardappen",
   "1a9cc049273928a6": ["Stäng av ", ["server"], " för agenter i VibeBoss"],
@@ -23547,8 +23537,6 @@
   "adae9536fe5ed3dc": "Fjärråtkomst-enheter",
   "5b72a0d5e8ee3d1f": "Ingen enhet har anslutit via Fjärråtkomst än.",
   "3056dc6a32039010": "Kör bara WSL-backenden. VibeBoss startar om när detta ändras.",
-  "145b69e686ffe71b": "Låt dina andra enheter ansluta till VibeBoss via nätverket. Parkoppla enheter för att ge dem åtkomst. VibeBoss startas om.",
-  "656b6762c2d975d7": "Enheter som är anslutna via ditt lokala nätverk kopplas från. Befintliga tunnlar, som Fjärråtkomst eller Tailscale HTTPS, fortsätter att fungera. VibeBoss startas om.",
   "69970983fb626293": "VibeBoss startar om med Windows-backenden. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen och blir tillgängliga igen när du aktiverar WSL igen.",
   "86a21f71052a93e7": "WSL-backenden stoppas. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen, men de är inte tillgängliga i VibeBoss förrän du aktiverar WSL igen.",
   "e0f201b87d672c71": "VibeBoss startar om WSL-backenden på den nya distributionen. Sessioner som fortfarande körs på den nuvarande distributionen avbryts.",

@@ -25031,16 +25031,6 @@
   "0a603e11bba89531": "Logowanie Dostęp zdalny nie zostało wczytane. Sprawdź połączenie, a następnie spróbuj ponownie.",
   "b6e2f809ad93b694": "Łączenie z Dostęp zdalny",
   "20f8a24ecc4b1cec": "Zaloguj się do Dostęp zdalny kontem, z którym powiązane jest to środowisko.",
-  "d1c3f32b32cbcf77": [
-    "Uzyskaj go w opcji Użyj VibeBoss w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " na tym komputerze."
-  ],
   "6eed848eabf4fe7d": "Wysłać ten raport zespołowi VibeBoss?",
   "dacd2a085ffc70b9": "Otwórz w domyślnej aplikacji",
   "1a9cc049273928a6": ["Wyłącz ", ["server"], " dla agentów w VibeBoss"],
@@ -25380,8 +25370,6 @@
   "adae9536fe5ed3dc": "Urządzenia Dostęp zdalny",
   "5b72a0d5e8ee3d1f": "Żadne urządzenie nie połączyło się jeszcze przez Dostęp zdalny.",
   "3056dc6a32039010": "Uruchamia tylko backend WSL. VibeBoss uruchamia się ponownie po zmianie.",
-  "145b69e686ffe71b": "Pozwól swoim innym urządzeniom łączyć się z VibeBoss przez sieć. Sparuj urządzenia, aby nadać im dostęp. VibeBoss uruchomi się ponownie.",
-  "656b6762c2d975d7": "Urządzenia połączone przez sieć lokalną zostaną rozłączone. Istniejące tunele, takie jak Dostęp zdalny czy Tailscale HTTPS, będą nadal działać. VibeBoss uruchomi się ponownie.",
   "69970983fb626293": "VibeBoss uruchomi się ponownie na backendzie Windows. Wątki i projekty otwarte na WSL pozostają bezpieczne w dystrybucji i będą znów dostępne po ponownym włączeniu WSL.",
   "86a21f71052a93e7": "Backend WSL zatrzyma się. Wątki i projekty otwarte na WSL pozostają bezpieczne w dystrybucji, ale będą niedostępne w VibeBoss do czasu ponownego włączenia WSL.",
   "e0f201b87d672c71": "VibeBoss uruchomi ponownie backend WSL na nowej dystrybucji. Sesje działające na obecnej dystrybucji zostaną przerwane.",

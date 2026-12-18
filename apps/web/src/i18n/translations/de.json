@@ -23416,16 +23416,6 @@
   "0a603e11bba89531": "Die Fernzugriff-Anmeldung wurde nicht geladen. Prüfe deine Verbindung und versuche es erneut.",
   "b6e2f809ad93b694": "Verbindung mit Fernzugriff",
   "20f8a24ecc4b1cec": "Melde dich bei Fernzugriff mit dem Konto an, mit dem diese Umgebung verknüpft ist.",
-  "d1c3f32b32cbcf77": [
-    "Hol dir einen über „VibeBoss in einer anderen App verwenden (MCP)“, Einstellungen → Freigabe & Zugriff oder",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " auf diesem Rechner."
-  ],
   "6eed848eabf4fe7d": "Diesen Bericht an das VibeBoss-Team senden?",
   "dacd2a085ffc70b9": "Mit Standard-App öffnen",
   "1a9cc049273928a6": [["server"], " für Agenten in VibeBoss deaktivieren"],
@@ -23759,8 +23749,6 @@
   "adae9536fe5ed3dc": "Fernzugriff-Geräte",
   "5b72a0d5e8ee3d1f": "Noch kein Gerät hat sich über Fernzugriff verbunden.",
   "3056dc6a32039010": "Nur das WSL-Backend ausführen. VibeBoss startet neu, wenn sich dies ändert.",
-  "145b69e686ffe71b": "Lass deine anderen Geräte sich über das Netzwerk mit VibeBoss verbinden. Kopple Geräte, um ihnen Zugriff zu geben. VibeBoss wird neu gestartet.",
-  "656b6762c2d975d7": "Über dein lokales Netzwerk verbundene Geräte werden getrennt. Bestehende Tunnel wie Fernzugriff oder Tailscale HTTPS funktionieren weiter. VibeBoss wird neu gestartet.",
   "69970983fb626293": "VibeBoss startet mit dem Windows-Backend neu. Threads und Projekte, die in WSL geöffnet wurden, bleiben sicher in der Distribution und sind wieder verfügbar, wenn du WSL erneut aktivierst.",
   "86a21f71052a93e7": "Das WSL-Backend wird gestoppt. Threads und Projekte, die in WSL geöffnet wurden, bleiben sicher in der Distribution, sind in VibeBoss aber nicht verfügbar, bis du WSL erneut aktivierst.",
   "e0f201b87d672c71": "VibeBoss startet das WSL-Backend mit der neuen Distribution neu. Sitzungen, die noch in der aktuellen Distribution laufen, werden unterbrochen.",

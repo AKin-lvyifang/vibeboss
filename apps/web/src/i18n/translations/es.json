@@ -23357,16 +23357,6 @@
   "0a603e11bba89531": "No se cargó el inicio de sesión de acceso remoto. Comprueba tu conexión y vuelve a intentarlo.",
   "b6e2f809ad93b694": "Conectando con acceso remoto",
   "20f8a24ecc4b1cec": "Inicia sesión en acceso remoto con la cuenta a la que está vinculado este entorno.",
-  "d1c3f32b32cbcf77": [
-    "Obtén uno en Usar VibeBoss en otra app (MCP), Ajustes → Compartir y acceso, o con",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " en esta máquina."
-  ],
   "6eed848eabf4fe7d": "¿Enviar este informe al equipo de VibeBoss?",
   "dacd2a085ffc70b9": "Abrir con la app predeterminada",
   "1a9cc049273928a6": ["Desactivar ", ["server"], " para los agentes en VibeBoss"],
@@ -23695,8 +23685,6 @@
   "adae9536fe5ed3dc": "Dispositivos de acceso remoto",
   "5b72a0d5e8ee3d1f": "Aún no se ha conectado ningún dispositivo a través de acceso remoto.",
   "3056dc6a32039010": "Ejecuta solo el backend de WSL. VibeBoss se reinicia cuando esto cambia.",
-  "145b69e686ffe71b": "Permite que tus otros dispositivos se conecten a VibeBoss por la red. Empareja dispositivos para darles acceso. VibeBoss se reiniciará.",
-  "656b6762c2d975d7": "Los dispositivos conectados por tu red local se desconectarán. Los túneles existentes, como acceso remoto o HTTPS de Tailscale, siguen funcionando. VibeBoss se reiniciará.",
   "69970983fb626293": "VibeBoss se reiniciará con el backend de Windows. Los hilos y proyectos abiertos en WSL siguen a salvo dentro de la distro y vuelven a estar disponibles cuando reactives WSL.",
   "86a21f71052a93e7": "El backend de WSL se detendrá. Los hilos y proyectos abiertos en WSL siguen a salvo dentro de la distro, pero no estarán disponibles en VibeBoss hasta que reactives WSL.",
   "e0f201b87d672c71": "VibeBoss reiniciará el backend de WSL en la nueva distro. Las sesiones que sigan en ejecución en la distro actual se interrumpirán.",

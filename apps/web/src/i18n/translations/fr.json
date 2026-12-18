@@ -23452,16 +23452,6 @@
   "0a603e11bba89531": "La connexion accès à distance ne s’est pas chargée. Vérifiez votre connexion, puis réessayez.",
   "b6e2f809ad93b694": "Connexion à accès à distance",
   "20f8a24ecc4b1cec": "Connectez-vous à accès à distance avec le compte auquel cet environnement est associé.",
-  "d1c3f32b32cbcf77": [
-    "Obtenez-en un via Utiliser VibeBoss dans une autre app (MCP), Paramètres → Partage et accès, ou",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " sur cette machine."
-  ],
   "6eed848eabf4fe7d": "Envoyer ce rapport à l'équipe VibeBoss ?",
   "dacd2a085ffc70b9": "Ouvrir avec l’app par défaut",
   "1a9cc049273928a6": ["Désactiver ", ["server"], " pour les agents dans VibeBoss"],
@@ -23794,8 +23784,6 @@
   "adae9536fe5ed3dc": "Appareils accès à distance",
   "5b72a0d5e8ee3d1f": "Aucun appareil ne s’est encore connecté via accès à distance.",
   "3056dc6a32039010": "Exécuter uniquement le backend WSL. VibeBoss redémarre quand ce paramètre change.",
-  "145b69e686ffe71b": "Permettez à vos autres appareils de se connecter à VibeBoss via le réseau. Appairez des appareils pour leur donner accès. VibeBoss va redémarrer.",
-  "656b6762c2d975d7": "Les appareils connectés via votre réseau local seront déconnectés. Les tunnels existants, comme accès à distance ou Tailscale HTTPS, continuent de fonctionner. VibeBoss va redémarrer.",
   "69970983fb626293": "VibeBoss va redémarrer sur le backend Windows. Les fils et projets ouverts dans WSL restent en sécurité dans la distribution et redeviennent disponibles quand vous réactivez WSL.",
   "86a21f71052a93e7": "Le backend WSL va s’arrêter. Les fils et projets ouverts dans WSL restent en sécurité dans la distribution, mais ils seront indisponibles dans VibeBoss jusqu’à ce que vous réactiviez WSL.",
   "e0f201b87d672c71": "VibeBoss va redémarrer le backend WSL sur la nouvelle distribution. Les sessions encore en cours sur la distribution actuelle seront interrompues.",

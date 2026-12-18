@@ -23052,16 +23052,6 @@
   "0a603e11bba89531": "Remote Access sign-in did not load. Check your connection, then try again.",
   "b6e2f809ad93b694": "Connecting to Remote Access",
   "20f8a24ecc4b1cec": "Sign in to Remote Access with the account this environment is linked to.",
-  "d1c3f32b32cbcf77": [
-    "Get one from Use VibeBoss in another app (MCP), Settings → Sharing & access, or",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " on this machine."
-  ],
   "6eed848eabf4fe7d": "Send this report to the VibeBoss team?",
   "dacd2a085ffc70b9": "Open with default app",
   "1a9cc049273928a6": ["Turn off ", ["server"], " for agents in VibeBoss"],
@@ -23396,8 +23386,6 @@
   "adae9536fe5ed3dc": "Remote Access devices",
   "5b72a0d5e8ee3d1f": "No device has connected through Remote Access yet.",
   "3056dc6a32039010": "Run only the WSL backend. VibeBoss restarts when this changes.",
-  "145b69e686ffe71b": "Let your other devices connect to VibeBoss over the network. Pair devices to give them access. VibeBoss will restart.",
-  "656b6762c2d975d7": "Devices connected over your local network will disconnect. Existing tunnels, such as Remote Access or Tailscale HTTPS, keep working. VibeBoss will restart.",
   "69970983fb626293": "VibeBoss will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.",
   "86a21f71052a93e7": "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in VibeBoss until you re-enable WSL.",
   "e0f201b87d672c71": "VibeBoss will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.",
