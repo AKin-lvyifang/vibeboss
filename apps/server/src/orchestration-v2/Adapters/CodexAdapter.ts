@@ -3060,7 +3060,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ) {
             if (
               isDelegatedAppThread(context.input.appThread) ||
-              !(yield* promptSuggestionsEnabled)
+              !(yield* promptSuggestionsEnabled) ||
+              codexRouteChangeError(egress)
             ) {
               return;
             }
@@ -4506,16 +4507,18 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   Effect.filterOrElse(
                     (response) => !(response === null),
                     (_response) =>
-                      client.raw
-                        .request("thread/resume", {
-                          threadId: input.nativeThreadId,
-                          excludeTurns: true,
-                        })
-                        .pipe(Effect.flatMap(decodeCodexChildModel)),
+                      codexRouteChangeError(egress)
+                        ? Effect.succeed(null)
+                        : client.raw
+                            .request("thread/resume", {
+                              threadId: input.nativeThreadId,
+                              excludeTurns: true,
+                            })
+                            .pipe(Effect.flatMap(decodeCodexChildModel)),
                   ),
                   Effect.timeout("5 seconds"),
                   Effect.flatMap((response) =>
-                    response.thread.id === input.nativeThreadId &&
+                    response?.thread.id === input.nativeThreadId &&
                     !subagentSelections.has(input.nativeThreadId)
                       ? updateSubagentSelection(
                           input.nativeThreadId,
@@ -9001,7 +9004,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
           if (mcpCounts) yield* mcpCounts.resuming(threadId);
-          const resume = client.raw.request("thread/resume", { threadId, ...params });
+          // A resume can automatically continue an active goal, including on retry.
+          const resume = Effect.gen(function* () {
+            const routeError = codexRouteChangeError(egress);
+            if (routeError) return yield* routeError;
+            return yield* client.raw.request("thread/resume", { threadId, ...params });
+          });
           return yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {
@@ -9329,6 +9337,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             // A goal already blocked before `/goal resume` is the one the user asked to reactivate.
             const goalAfterStart = goalsByNativeThread.get(threadId);
             if (goalAfterStart !== goalBeforeStart && goalAfterStart?.status === "blocked") return;
+            // The first turn was already accepted. Do not retry it or activate further turns.
+            if (codexRouteChangeError(egress)) return;
             const { goal } = yield* client.request("thread/goal/set", {
               threadId,
               status: "active",
@@ -9526,9 +9536,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               goalsByNativeThread.set(threadId, providerGoalFromCodex(goal));
               return yield* completeGoalCommandTurn(turnInput, null);
             }
+            const routeError = codexRouteChangeError(egress);
+            if (routeError) return yield* routeError;
             if (command.type === "set") {
               goalUpdatesHeld.add(threadId);
               if (current !== null) yield* client.request("thread/goal/clear", { threadId });
+              const afterClear = codexRouteChangeError(egress);
+              if (afterClear) return yield* afterClear;
               // Keep paused until our turn starts so Codex cannot start one first.
               const { goal } = yield* client.request("thread/goal/set", {
                 threadId,
@@ -9993,7 +10007,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 new Map(current).set(threadId, { turnInput }),
               );
               // Clear on interruption; a late turn/started must not be adopted after an interrupted start.
-              yield* client.request("thread/compact/start", { threadId }).pipe(
+              yield* Effect.gen(function* () {
+                const routeError = codexRouteChangeError(egress);
+                if (routeError) return yield* routeError;
+                return yield* client.request("thread/compact/start", { threadId });
+              }).pipe(
                 Effect.onError(() =>
                   Ref.update(pendingRootTurns, (current) => {
                     const next = new Map(current);
@@ -10180,8 +10198,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               } satisfies CodexSteerUpdate;
               pendingSteers.set(clientUserMessageId, pendingSteer);
               yield* emitProviderEvent(pendingSteer);
-              yield* client
-                .request("turn/steer", {
+              yield* Effect.gen(function* () {
+                // Even emitting the pending receipt can yield while the user switches egress.
+                const routeError = codexRouteChangeError(egress);
+                if (routeError) {
+                  yield* emitSystemNotice(
+                    activeTurn,
+                    `egress-steer:${clientUserMessageId}`,
+                    "Codex",
+                    routeError.detail,
+                    "warning",
+                  );
+                  return yield* routeError;
+                }
+                return yield* client.request("turn/steer", {
                   clientUserMessageId,
                   expectedTurnId: activeTurn.nativeTurnId,
                   input: [
@@ -10192,15 +10222,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     ...codexInput,
                   ],
                   threadId,
-                })
-                .pipe(
-                  // A steer Codex did not take is not waiting to be read; the caller handles the failure.
-                  Effect.onError(() =>
-                    pendingSteers.delete(clientUserMessageId)
-                      ? emitProviderEvent({ ...pendingSteer, status: "completed" })
-                      : Effect.void,
-                  ),
-                );
+                });
+              }).pipe(
+                // A steer Codex did not take is not waiting to be read; the caller handles the failure.
+                Effect.onError(() =>
+                  pendingSteers.delete(clientUserMessageId)
+                    ? emitProviderEvent({ ...pendingSteer, status: "completed" })
+                    : Effect.void,
+                ),
+              );
               if (unsentNotes.length > 0) {
                 yield* Ref.update(additionalContextByThread, (current) => {
                   const next = new Map(current);
@@ -10844,6 +10874,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 );
               }),
           ),
+          runtimeResponseBlockReason: () =>
+            codexRouteChangeError(egress)
+              ? "Codex 出口已切换。请停止当前回复，再用新出口重发。\nThe Codex egress changed. Stop the current turn, then resend on the new route."
+              : undefined,
           respondToRuntimeRequest: Effect.fn("CodexAdapter.respondToRuntimeRequest")(
             function* (requestInput) {
               const pending = (yield* Ref.get(pendingRuntimeRequests)).get(
@@ -10857,6 +10891,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     `No pending Codex runtime request ${requestInput.requestId}.`,
                   ),
                 });
+              }
+              // The route can change between accepting the response and delivering it.
+              if (
+                pending.type === "user_input" ||
+                (requestInput.decision !== "decline" && requestInput.decision !== "cancel")
+              ) {
+                const routeError = codexRouteChangeError(egress);
+                if (routeError) return yield* routeError;
               }
               if (pending.type === "user_input") {
                 if (requestInput.answers === undefined) {

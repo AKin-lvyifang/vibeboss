@@ -13264,6 +13264,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.decision === "decline" || command.decision === "cancel"
           ? ("cancelled" as const)
           : ("completed" as const);
+      // Live answers and grants resume the waiting process. Leave the card actionable on
+      // an egress change, so the user can still decline, cancel, or stop the turn.
+      if (
+        providerSessionId !== null &&
+        providerSession?.driver === "codex" &&
+        resolvedNodeStatus === "completed"
+      ) {
+        const session = yield* providerSessions
+          .get(providerSessionId)
+          .pipe(mapDispatchError(command));
+        const reason = Option.getOrUndefined(session)?.runtimeResponseBlockReason?.();
+        if (reason)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: reason,
+          });
+      }
       let answerModel: ModelSelection | undefined;
       const replies: string[] = [];
       if (

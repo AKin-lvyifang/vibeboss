@@ -12,6 +12,8 @@ import {
 } from "./ProviderTextDeltaCoalescer.ts";
 import {
   CheckpointId,
+  CommandId,
+  ProjectId,
   CodexSettings,
   EnvironmentId,
   MessageId,
@@ -66,6 +68,9 @@ import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachme
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
+import * as Orchestrator from "../Orchestrator.ts";
+import * as ProjectionStore from "../ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import { CODEX_DEFAULT_INSTANCE_ID, CODEX_DRIVER_KIND } from "./CodexAdapterSupport.ts";
 import * as CodexAdapter from "./CodexAdapter.ts";
@@ -971,31 +976,40 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  const proxy = "http://127.0.0.1:7897";
+  const publishDirect = () =>
+    publishEgress({
+      source: "direct",
+      version: "first",
+      http: null,
+      https: null,
+      sameRoute: () => true,
+    });
+  const publishProxy = () =>
+    publishEgress({
+      source: "custom",
+      version: "second",
+      http: proxy,
+      https: proxy,
+      sameRoute: () => true,
+    });
+
   it.effect(
     "blocks turn/start on a loaded retired Codex process and accepts the proxy process",
     () =>
       Effect.gen(function* () {
         const original = currentEgress();
         try {
-          publishEgress({
-            source: "direct",
-            version: "first",
-            http: null,
-            https: null,
-            sameRoute: () => true,
-          });
+          publishDirect();
           const old = yield* openCodexHarness();
-          const proxy = "http://127.0.0.1:7897";
-          publishEgress({
-            source: "custom",
-            version: "second",
-            http: proxy,
-            https: proxy,
-            sameRoute: () => true,
-          });
+          publishProxy();
           assert.isTrue(yield* Effect.isFailure(old.thread.startTurn("Do not send")));
           assert.isFalse(
             old.controller.requests().some((request) => request.method === "turn/start"),
+          );
+          assert.isTrue(yield* Effect.isFailure(old.thread.compact("/compact")));
+          assert.isFalse(
+            old.controller.requests().some((r) => r.method === "thread/compact/start"),
           );
           const fresh = yield* openCodexHarness();
           assert.equal(fresh.launchEnvironment?.HTTPS_PROXY, proxy);
@@ -1003,6 +1017,252 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           assert.isTrue(
             fresh.controller.requests().some((request) => request.method === "turn/start"),
           );
+        } finally {
+          publishEgress(original);
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.live(
+    "rejects a retired steer once and delivers the queued message and manual resend via the new proxy",
+    () =>
+      Effect.gen(function* () {
+        const scenario = { name: "codex-steer-egress" };
+        const serverConfig = yield* ProviderReplayHarness.makeReplayServerConfig(scenario.name);
+        const release = yield* Deferred.make<void>();
+        const starts: Array<{ proxy: string | undefined; prompt: string; thread: string }> = [];
+        const steers: unknown[] = [];
+        const adapter = yield* CodexAdapter.makeCodexAdapter({
+          instanceId: CODEX_DEFAULT_INSTANCE_ID,
+          settings: DEFAULT_CODEX_SETTINGS,
+          environment: {},
+          clientFactory: {
+            open: ({ environment }) =>
+              makeFakeCodexClient({
+                onTurnStart: ({ threadId, turnId, controller, prompt }) =>
+                  Effect.gen(function* () {
+                    starts.push({ proxy: environment?.HTTPS_PROXY, prompt, thread: threadId });
+                    if (starts.length === 1) yield* Deferred.await(release);
+                    yield* controller.emitTextTurn({ threadId, turnId, text: "Done" });
+                  }),
+                onRequest: (method, params, _controller, fallback) => {
+                  if (method === "turn/steer") steers.push(params);
+                  return fallback();
+                },
+              }).pipe(Effect.map(({ client }) => client)),
+          },
+          digest: yield* Digest.Digest,
+          fileSystem: yield* FileSystem.FileSystem,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          serverConfig,
+          sampleUsage: yield* CodexSampleUsage.CodexSampleUsage.pipe(
+            Effect.provide(CodexSampleUsage.layer),
+            Effect.provideService(ServerConfig, serverConfig),
+          ),
+        });
+        const layer = ProviderReplayHarness.layerWithRegistry(
+          scenario,
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { serverConfig },
+        );
+        const original = currentEgress();
+        try {
+          publishDirect();
+          yield* Effect.gen(function* () {
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const store = yield* ProjectionStore.ProjectionStoreV2;
+            const threadId = ThreadId.make("thread:steer-egress");
+            const projection = store.getThreadProjection(threadId);
+            const waitFor = (until: (value: Effect.Success<typeof projection>) => boolean) =>
+              orchestrator.streamDomainEventsFrom(0).pipe(
+                Stream.filter((event) => event.threadId === threadId),
+                Stream.mapEffect(() => projection),
+                Stream.filter(until),
+                Stream.runHead,
+                Effect.map(Option.getOrThrow),
+              );
+            yield* orchestrator.dispatch({
+              type: "thread.create",
+              commandId: CommandId.make("create-steer-egress"),
+              threadId,
+              projectId: ProjectId.make("project:steer-egress"),
+              title: "Steer egress",
+              modelSelection: CODEX_TEST_MODEL_SELECTION,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              createdBy: "user",
+              creationSource: "web",
+            });
+            const send = (
+              id: string,
+              text: string,
+              dispatchMode:
+                | { type: "start_immediately" | "queue_after_active" }
+                | { type: "steer_active"; targetRunId: RunId },
+            ) =>
+              orchestrator.dispatch({
+                type: "message.dispatch",
+                commandId: CommandId.make(id),
+                threadId,
+                messageId: MessageId.make(id),
+                text,
+                attachments: [],
+                dispatchMode,
+                createdBy: "user",
+                creationSource: "web",
+              });
+            yield* send("first", "Initial prompt", { type: "start_immediately" });
+            const running = yield* waitFor(
+              (p) =>
+                p.runs[0]?.status === "running" &&
+                p.providerTurns.some((t) => t.status === "running"),
+            );
+            yield* send("queued", "Queued prompt", { type: "queue_after_active" });
+            publishProxy();
+            yield* send("steer", "Extra instruction", {
+              type: "steer_active",
+              targetRunId: running.runs[0]!.id,
+            });
+            const notices = (p: Effect.Success<typeof projection>) =>
+              p.turnItems.filter(
+                (item) =>
+                  item.type === "system_notice" &&
+                  item.message.includes("探测期间出口已切换，请重发"),
+              );
+            const blocked = yield* waitFor((p) => steers.length > 0 || notices(p).length > 0);
+            assert.isEmpty(steers);
+            assert.equal(blocked.runs[0]?.status, "running");
+            yield* Deferred.succeed(release, undefined);
+            yield* waitFor((p) => p.runs[1]?.status === "completed");
+            yield* send("resend", "Extra instruction", { type: "start_immediately" });
+            const final = yield* waitFor((p) => p.runs[2]?.status === "completed");
+            assert.lengthOf(notices(final), 1);
+            assert.isEmpty(steers);
+            assert.deepEqual(
+              final.runs.map((r) => r.status),
+              ["completed", "completed", "completed"],
+            );
+            assert.deepEqual(
+              starts.map((s) => s.proxy),
+              [undefined, proxy, proxy],
+            );
+            assert.equal(starts[0]!.thread, starts[1]!.thread);
+            assert.equal(starts[1]!.thread, starts[2]!.thread);
+            assert.include(starts[1]!.prompt, "Queued prompt");
+            assert.notInclude(starts[1]!.prompt, "Extra instruction");
+            assert.include(starts[2]!.prompt, "Extra instruction");
+          }).pipe(Effect.provide(layer));
+        } finally {
+          publishEgress(original);
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("rechecks the route after awaiting a steer setting and still allows Stop", () =>
+    Effect.gen(function* () {
+      const original = currentEgress();
+      try {
+        publishDirect();
+        const entered = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const old = yield* openCodexHarness({
+          client: {
+            onTurnStart: () => Effect.never,
+            onTurnInterrupt: ({ threadId, turnId, controller }) =>
+              controller.completeTurn({ threadId, turnId, status: "interrupted" }),
+            onRequest: (method, _params, _ctrl, fallback) =>
+              method === "thread/settings/update"
+                ? Deferred.succeed(entered, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(fallback()),
+                  )
+                : fallback(),
+          },
+        });
+        const turn = yield* old.thread.startTurn("Initial");
+        yield* turn.awaitStarted();
+        const steer = yield* Effect.forkChild(
+          Effect.result(
+            turn.steer("Follow up", {
+              modelSelection: {
+                ...CODEX_TEST_MODEL_SELECTION,
+                options: [{ id: "serviceTier", value: "fast" }],
+              },
+            }),
+          ),
+        );
+        yield* Deferred.await(entered);
+        publishProxy();
+        yield* Deferred.succeed(release, undefined);
+        assert.equal((yield* Fiber.join(steer))._tag, "Failure");
+        assert.isFalse(old.controller.requests().some((r) => r.method === "turn/steer"));
+        yield* turn.interrupt();
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        assert.isTrue(old.controller.requests().some((r) => r.method === "turn/interrupt"));
+      } finally {
+        publishEgress(original);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["question", "approval"] as const)(
+    "blocks a live %s response on a retired process without disabling cancellation",
+    (kind) =>
+      Effect.gen(function* () {
+        const original = currentEgress();
+        try {
+          publishDirect();
+          let reply: unknown;
+          const old = yield* openCodexHarness({
+            client: {
+              onTurnStart: ({ threadId, turnId, controller }) =>
+                Effect.gen(function* () {
+                  const item = { threadId, turnId, itemId: "pending" };
+                  reply =
+                    kind === "question"
+                      ? yield* controller.sendServerRequest("item/tool/requestUserInput", {
+                          ...item,
+                          isBlocking: true,
+                          questions: [
+                            { id: "choice", header: "Choice", question: "Which?", options: [] },
+                          ],
+                        })
+                      : yield* controller.sendServerRequest(
+                          "item/commandExecution/requestApproval",
+                          {
+                            ...item,
+                            command: "echo hello",
+                            startedAtMs: 0,
+                            networkApprovalContext: { host: "example.com", protocol: "https" },
+                          },
+                        );
+                  yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+                }),
+              onTurnInterrupt: ({ threadId, turnId, controller }) =>
+                controller.completeTurn({ threadId, turnId, status: "interrupted" }),
+            },
+          });
+          const turn = yield* old.thread.startTurn("Initial");
+          const { id: requestId } = yield* turn.awaitRequest();
+          assert.isUndefined(old.harness.session.runtimeResponseBlockReason?.());
+          publishProxy();
+          assert.include(old.harness.session.runtimeResponseBlockReason?.(), "出口已切换");
+          const response =
+            kind === "question"
+              ? turn.respond({ requestId, answers: { choice: ["A"] } })
+              : turn.respond({ requestId, decision: "accept" });
+          assert.isTrue(yield* Effect.isFailure(response));
+          assert.isUndefined(reply);
+          if (kind === "question") {
+            yield* turn.interrupt();
+            assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+          } else {
+            yield* turn.respond({ requestId, decision: "cancel" });
+            yield* turn.awaitTerminal();
+            assert.deepEqual(reply, { decision: "cancel" });
+          }
         } finally {
           publishEgress(original);
         }
