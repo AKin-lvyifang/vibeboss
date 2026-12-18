@@ -1,9 +1,11 @@
 import { showMigrationProgress } from "./lib/vibebossBoot";
 import { showBootError } from "./lib/bootError";
+import { trackHomeScreenInstall } from "./components/vibeboss/homeScreenInstall";
 import { chunkLoadState, handleChunkLoadErrors } from "./lib/chunkReloadGuard";
 
 handleChunkLoadErrors();
 if (window.desktopBridge) showMigrationProgress(window.desktopBridge);
+trackHomeScreenInstall();
 
 // Safari has no Symbol.dispose, so a lowered `using` finds no disposer there and throws.
 for (const name of ["dispose", "asyncDispose"] as const) {

@@ -45,6 +45,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { VibeBossHomeScreenGuide } from "./vibeboss/VibeBossHomeScreenGuide";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -547,7 +548,7 @@ export function AppSidebarLayout({
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
-          <>
+          <VibeBossHomeScreenGuide>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
               side="left"
@@ -578,7 +579,7 @@ export function AppSidebarLayout({
                 sidebarMaximumWidth,
               )}
             />
-          </>
+          </VibeBossHomeScreenGuide>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />

@@ -25499,5 +25499,30 @@
   "be6dea34e50efaf5": "Fazer upgrade",
   "60f40ba36b76de2a": "Recomendado",
   "1f293886eff75258": "Cadastre-se agora e ganhe US$ 5 de crédito grátis. Cole a chave aqui e funciona na hora, deixando a memória muito mais útil.",
-  "cb00f3bf3eec8d39": "Cadastrar"
+  "cb00f3bf3eec8d39": "Cadastrar",
+  "41fe962b554fbca6": "You can add to the Home Screen from the sidebar.",
+  "07f914bc0633d755": "You can install from the sidebar.",
+  "ad1b88ca3ccd3468": "Open sidebar",
+  "6759f4c70136add9": "Add to Home Screen",
+  "4788a050a50d3251": "Add to home screen",
+  "8a9a9563cc0772db": "Home Screen shortcut",
+  "929be0758e24486f": "Home screen shortcut",
+  "a6cbd7e5cf038456": "Maybe later",
+  "7802a4f0cb01da3f": "Show where to tap Share in Safari",
+  "2b49fcc1d8865607": "Chrome menu",
+  "4d2431a92d20f8b8": [
+    "Tap ",
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " Share"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " Add to Home Screen"
+  ]
 }

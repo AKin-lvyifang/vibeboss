@@ -24270,5 +24270,30 @@
   "be6dea34e50efaf5": "업그레이드",
   "60f40ba36b76de2a": "추천",
   "1f293886eff75258": "지금 가입하면 5달러 무료 크레딧을 받을 수 있습니다. 키를 여기에 붙여 넣으면 바로 사용할 수 있고 메모리가 훨씬 유용해집니다.",
-  "cb00f3bf3eec8d39": "가입하기"
+  "cb00f3bf3eec8d39": "가입하기",
+  "41fe962b554fbca6": "You can add to the Home Screen from the sidebar.",
+  "07f914bc0633d755": "You can install from the sidebar.",
+  "ad1b88ca3ccd3468": "Open sidebar",
+  "6759f4c70136add9": "Add to Home Screen",
+  "4788a050a50d3251": "Add to home screen",
+  "8a9a9563cc0772db": "Home Screen shortcut",
+  "929be0758e24486f": "Home screen shortcut",
+  "a6cbd7e5cf038456": "Maybe later",
+  "7802a4f0cb01da3f": "Show where to tap Share in Safari",
+  "2b49fcc1d8865607": "Chrome menu",
+  "4d2431a92d20f8b8": [
+    "Tap ",
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " Share"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " Add to Home Screen"
+  ]
 }
