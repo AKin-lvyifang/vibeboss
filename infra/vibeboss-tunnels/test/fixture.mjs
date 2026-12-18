@@ -187,7 +187,11 @@ export function provider() {
   };
   return state;
 }
-export async function fixture(issuer = audience, version = migrations.length) {
+export async function fixture(
+  issuer = audience,
+  version = migrations.length,
+  domain = "tunnel.test",
+) {
   const api = provider();
   const mf = new Miniflare({
     modules: true,
@@ -199,7 +203,7 @@ export async function fixture(issuer = audience, version = migrations.length) {
       ECHOINK_KEYS: keySet,
       ACCOUNT: "local",
       ZONE: "local",
-      DOMAIN: "tunnel.test",
+      DOMAIN: domain,
       AUDIENCE: issuer,
       DNS_LIMIT: "200",
       TUNNEL_LIMIT: "1000",
@@ -218,8 +222,8 @@ export async function fixture(issuer = audience, version = migrations.length) {
         .map((s) => db.prepare(s)),
     );
   await apply(migrations.slice(0, version));
-  const send = async ({ path, body, proof, entitlement }) => {
-    const response = await mf.dispatchFetch(audience + path, {
+  const send = async ({ path, body, proof, entitlement, origin = issuer }) => {
+    const response = await mf.dispatchFetch(origin + path, {
       method: "POST",
       headers: {
         "X-VibeBoss-Proof": proof,

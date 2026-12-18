@@ -44,11 +44,10 @@ const decode = Schema.decodeUnknownEffect(
       generation: Schema.optionalKey(Schema.Int),
       iat: Schema.Int,
       jti: Schema.String.check(Schema.isPattern(/^[\w-]{22,80}$/)),
-      aud: Schema.String.check(
-        Schema.isPattern(
-          /^https:\/\/vibeboss\.io$|^https:\/\/vibeboss-tunnels\.[a-z0-9-]+\.workers\.dev$|^http:\/\/127\.0\.0\.1:\d{1,5}$/,
-        ),
-      ),
+      aud: Schema.Union([
+        Schema.Literals(["https://vibeboss.io", "https://tunnels.vibeboss.io"]),
+        Schema.String.check(Schema.isPattern(/^http:\/\/127\.0\.0\.1:\d{1,5}$/)),
+      ]),
     }),
   ),
 );

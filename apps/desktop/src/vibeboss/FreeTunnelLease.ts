@@ -80,7 +80,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   const request = yield* makeClient();
   const work = yield* FiberHandle.make<void>();
   const checks = yield* Queue.sliding<void>(1);
-  const production = "https://vibeboss-tunnels.lvyifang123.workers.dev";
+  const production = "https://tunnels.vibeboss.io";
   const issuer = options.packaged
     ? production
     : Option.getOrElse(
@@ -90,8 +90,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         () => production,
       );
   const valid =
-    /^https:\/\/vibeboss-tunnels\.[a-z0-9-]+\.workers\.dev$/.test(issuer) ||
-    (!options.packaged && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(issuer));
+    issuer === production || (!options.packaged && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(issuer));
   const filePath = path.join(options.stateDir, "vibeboss-free-tunnel.json");
   let state: State = { enabled: false, enrolled: false, pendingRelease: false, generation: 0 };
   let access: { lease: string; until: number } | undefined;

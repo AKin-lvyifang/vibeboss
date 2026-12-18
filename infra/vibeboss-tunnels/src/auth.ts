@@ -81,7 +81,7 @@ function parseBody(body: string, path: string): TunnelRequest {
   return request;
 }
 async function verify(req: Request, env: Settings, body: string) {
-  const path = new URL(req.url).pathname;
+  const { origin, pathname: path } = new URL(req.url);
   const proof = req.headers.get("X-VibeBoss-Proof") ?? "";
   const [header, data, sig, ...more] = proof.split(".");
   const bad = new Failure(401, "invalid-proof");
@@ -94,6 +94,7 @@ async function verify(req: Request, env: Settings, body: string) {
     meta.alg !== "EdDSA" ||
     p.v !== 1 ||
     p.aud !== env.AUDIENCE ||
+    origin !== env.AUDIENCE ||
     p.path !== path ||
     p.method !== "POST" ||
     typeof p.environmentId !== "string" ||
