@@ -63,6 +63,8 @@ const IPV6_HINT_EN =
 const SETTINGS_HINT_ZH = "去「设置 → 网络出口」检测出口后再试。";
 const SETTINGS_HINT_EN = "Open Settings → Network egress to check the egress, then retry.";
 
+const serviceNames = { anthropic: "Claude", openai: "Codex", antigravity: "Antigravity" };
+
 export function judgeClaudeEgress(input: {
   readonly service?: EgressService;
   readonly enabled: boolean;
@@ -70,12 +72,7 @@ export function judgeClaudeEgress(input: {
   readonly probe: TraceProbe;
   readonly ipv6?: EgressIpv6Check | undefined;
 }): ClaudeEgressVerdict {
-  const name =
-    input.service === "openai"
-      ? "Codex"
-      : input.service === "antigravity"
-        ? "Antigravity"
-        : "Claude";
+  const name = serviceNames[input.service ?? "anthropic"];
   const prefix = name === "Claude" ? CLAUDE_EGRESS_BLOCKED_PREFIX : `已拦截 ${name}：`;
   if (!input.enabled) {
     return {
@@ -235,19 +232,13 @@ const liveIpv6: Ipv6Inputs = {
 interface GuardConfig {
   readonly enabled: boolean;
   readonly allowedRegions: string;
-  /** Changes whenever anything that moves or judges the egress changes. */
-  readonly key: string;
+  readonly routeKey: string;
 }
 
 const guardConfig = (settings: ServerSettings): GuardConfig => ({
   enabled: settings.claudeEgressGuardEnabled,
   allowedRegions: settings.claudeEgressAllowedRegions,
-  key: JSON.stringify([
-    settings.networkEgressMode,
-    settings.networkEgressProxyUrl,
-    settings.claudeEgressGuardEnabled,
-    settings.claudeEgressAllowedRegions,
-  ]),
+  routeKey: JSON.stringify([settings.networkEgressMode, settings.networkEgressProxyUrl]),
 });
 
 export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
@@ -261,9 +252,14 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
   });
   const states = { anthropic: makeState(), openai: makeState(), antigravity: makeState() };
   let revision = 0;
+  let awaitingInstall = false;
+  const clearPasses = () => {
+    for (const state of Object.values(states)) state.passed.clear();
+  };
   const invalidate = () => {
     revision++;
-    for (const state of Object.values(states)) state.passed.clear();
+    awaitingInstall = false;
+    clearPasses();
   };
 
   const probeService = Effect.fnUntraced(function* (
@@ -273,6 +269,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     measuredProxy: string | undefined,
     origin: URL | null,
     echo: string,
+    request: Fetcher,
   ): Effect.fn.Return<TraceProbe> {
     if (!origin || !["http:", "https:"].includes(origin.protocol))
       return { ok: false, error: "无法确认服务地址 / Unknown service address" };
@@ -289,15 +286,15 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     return (!same && !echoVia) || route?.error
       ? { ok: false as const, error: route?.error ?? "无法确认同一出口 / Route unknown" }
       : yield* service === "antigravity"
-          ? fetcher(target, GUARD_PROBE_TIMEOUT, via).pipe(
+          ? request(target, GUARD_PROBE_TIMEOUT, via).pipe(
               Effect.flatMap((answer) =>
                 googleReachable(answer.status)
-                  ? probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via)
+                  ? probeTrace(request, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via)
                   : Effect.fail("Google HTTP " + answer.status),
               ),
               Effect.catch((error) => Effect.succeed<TraceProbe>({ ok: false, error })),
             )
-          : probeTrace(fetcher, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via);
+          : probeTrace(request, echo, GUARD_PROBE_TIMEOUT, echoVia ?? via);
   });
 
   const ensureService = Effect.fn("VibeBossEgressGuard.ensureService")(function* (
@@ -306,6 +303,21 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     route?: EgressRoute,
   ) {
     if (!config?.enabled) return;
+    // Pin the check before waiting for a permit. Only policy changes may reuse this route.
+    const startedAtRevision = revision;
+    const startedVersion = currentEgress()?.version;
+    const changed = () =>
+      awaitingInstall ||
+      revision !== startedAtRevision ||
+      currentEgress()?.version !== startedVersion;
+    const name = serviceNames[service];
+    const retry = `已拦截 ${name}：探测期间出口已切换，请重发。\nBlocked ${name}: Egress changed during the check, please retry.`;
+    const assertCurrent = Effect.suspend(() =>
+      changed() ? Effect.fail(new ClaudeEgressBlockedError({ detail: retry })) : Effect.void,
+    );
+    // Recheck at dispatch, including Google's follow-up echo after the reachability request.
+    const request: Fetcher = (...args) =>
+      Effect.suspend(() => (changed() ? Effect.fail(retry) : fetcher(...args)));
     const state = states[service];
     const readProxy = service === "antigravity" ? route?.readAntigravityEchoProxy : undefined;
     const origin = URL.parse(target);
@@ -314,14 +326,18 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     const direct = path === "direct" ? ipv6 : undefined;
     const key = [target, route?.version, typeof path === "string" ? path : path.status].join("\n");
     const now = yield* Clock.currentTimeMillis;
+    yield* assertCurrent;
     if (!direct && !readProxy && state.proxy === undefined && (state.passed.get(key) ?? 0) > now)
       return;
 
     yield* state.gate.withPermit(
       Effect.gen(function* () {
-        for (let current = config; current?.enabled; current = config) {
-          const startedAtRevision = revision;
+        for (;;) {
+          yield* assertCurrent;
+          const current = config;
+          if (!current?.enabled) return;
           const proxy = readProxy ? yield* Effect.promise(() => readProxy(target)) : undefined;
+          yield* assertCurrent;
           if (state.proxy !== proxy) {
             state.passed.clear();
             state.proxy = proxy;
@@ -337,16 +353,19 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
           if (readProxy && proxy === undefined) {
             probe = { ok: false, error: "无法确认同一出口 / Route unknown" };
           } else if (!cached) {
-            const ordinary = probeService(service, target, route, proxy, origin, echo);
+            const ordinary = probeService(service, target, route, proxy, origin, echo, request);
             if (direct && fingerprint !== undefined) {
+              const fetchIpv6: Ipv6Inputs["fetch"] = (url) =>
+                Effect.suspend(() => (changed() ? Effect.fail(retry) : direct.fetch(url)));
               [probe, extra] = yield* Effect.all(
-                [ordinary, probeIpv6(fingerprint, direct.fetch, echo, current.allowedRegions)],
+                [ordinary, probeIpv6(fingerprint, fetchIpv6, echo, current.allowedRegions)],
                 { concurrency: "unbounded" },
               );
             } else {
               probe = yield* ordinary;
             }
             if (readProxy) {
+              yield* assertCurrent;
               const confirmed = yield* Effect.promise(() => readProxy(target));
               if (confirmed !== proxy) {
                 state.passed.clear();
@@ -359,7 +378,8 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
             }
           }
           const checkedAt = yield* Clock.currentTimeMillis;
-          if (config?.key !== current.key) continue;
+          yield* assertCurrent;
+          if (config !== current) continue;
           if (direct && !cached && ipv6Fingerprint(direct.interfaces) !== fingerprint) {
             state.passed.clear();
             state.fingerprint = undefined;
@@ -368,8 +388,6 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
               error: "探测期间 IPv6 地址已切换 / IPv6 address changed during the check",
             };
           }
-          if (revision !== startedAtRevision)
-            probe = { ok: false, error: "探测期间出口已切换 / Egress changed during the check" };
           if (!probe) return;
           const verdict = judgeClaudeEgress({ ...current, service, probe, ipv6: extra });
           if (!verdict.allowed)
@@ -387,7 +405,17 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     configure: (settings: ServerSettings) =>
       Effect.sync(() => {
         const next = guardConfig(settings);
-        if (config?.key !== next.key) invalidate();
+        if (config && config.routeKey !== next.routeKey) {
+          // Settings arrive before NetworkEgress finishes selecting and installing the new route.
+          revision++;
+          awaitingInstall = currentEgress() !== undefined;
+        } else if (
+          config?.enabled === next.enabled &&
+          config.allowedRegions === next.allowedRegions
+        ) {
+          return;
+        }
+        clearPasses();
         config = next;
       }),
     invalidate,

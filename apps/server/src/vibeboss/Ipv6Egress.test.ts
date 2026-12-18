@@ -3,7 +3,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ClaudeEgressCheckResult } from "@t3tools/contracts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { PinnedEgress, type EgressRoute } from "@t3tools/shared/VibeBossEgress";
+import {
+  currentEgress,
+  publishEgress,
+  PinnedEgress,
+  type EgressRoute,
+} from "@t3tools/shared/VibeBossEgress";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -324,6 +329,121 @@ describe("IPv6 echo and verdict", () => {
         ).toBeUndefined();
       }
       expect(state.requests).toBe(6);
+    }),
+  );
+});
+
+describe("egress switch during a guard check", () => {
+  const initial = { ...settings, networkEgressMode: "direct" as const };
+  const custom = proxied("custom");
+  const next = { ...settings, networkEgressMode: "proxy" as const, networkEgressProxyUrl: proxy };
+
+  it.effect.each(["installed", "pending", "version only"] as const)(
+    "rejects in-flight and queued sends without retrying direct probes (%s)",
+    (phase) =>
+      Effect.gen(function* () {
+        const original = currentEgress();
+        const entered = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<void>();
+        const calls: string[] = [];
+        const guard = makeClaudeEgressGuard(
+          (_url, _timeout, via) =>
+            Effect.sync(() => {
+              calls.push(via ?? "default");
+              return echo("DE", "192.0.2.1");
+            }),
+          {
+            interfaces: () => ({ en0: [address(sample)] }),
+            fetch: () =>
+              Effect.gen(function* () {
+                calls.push("IPv6");
+                yield* Deferred.succeed(entered, undefined);
+                yield* Deferred.await(finish);
+                return echo("DE");
+              }),
+          },
+        );
+        try {
+          publishEgress(direct);
+          yield* guard.configure(initial);
+          const first = yield* Effect.forkChild(Effect.result(guard.ensure));
+          yield* Deferred.await(entered);
+          const queued = yield* Effect.forkChild(Effect.result(guard.ensure), {
+            startImmediately: true,
+          });
+          expect(calls.toSorted()).toEqual(["IPv6", "direct"]);
+          calls.length = 0;
+          if (phase !== "version only") yield* guard.configure(next);
+          if (phase !== "pending") publishEgress(custom);
+          if (phase === "installed") guard.invalidate();
+          yield* Deferred.succeed(finish, undefined);
+          const results = [yield* Fiber.join(first), yield* Fiber.join(queued)];
+          if (phase === "pending") results.push(yield* Effect.result(guard.ensure));
+          expect(calls).toEqual([]);
+          for (const result of results) {
+            expect(result).toMatchObject({
+              _tag: "Failure",
+              failure: { detail: expect.stringContaining("探测期间出口已切换，请重发") },
+            });
+          }
+          if (phase === "pending") {
+            publishEgress(custom);
+            guard.invalidate();
+          }
+          yield* guard.ensure;
+          expect(calls).toEqual([proxy]);
+        } finally {
+          publishEgress(original);
+        }
+      }),
+  );
+
+  it.effect("stops the second direct Google request when only the proxy URL changes", () =>
+    Effect.gen(function* () {
+      const reached = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const calls: string[] = [];
+      const guard = makeClaudeEgressGuard((url, timeout) =>
+        Effect.gen(function* () {
+          calls.push(url);
+          yield* Deferred.succeed(reached, undefined);
+          yield* Deferred.await(finish);
+          return yield* normal(url, timeout);
+        }),
+      );
+      yield* guard.configure(initial);
+      const pending = yield* Effect.forkChild(
+        Effect.isFailure(guard.ensureService("antigravity", google, direct)),
+      );
+      yield* Deferred.await(reached);
+      yield* guard.configure({ ...initial, networkEgressProxyUrl: proxy });
+      yield* Deferred.succeed(finish, undefined);
+      expect(yield* Fiber.join(pending)).toBe(true);
+      expect(calls).toEqual([google]);
+    }),
+  );
+
+  it.effect("keeps a guard-only disable effective while an echo is pending", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const guard = makeClaudeEgressGuard(normal, {
+        interfaces: () => ({ en0: [address(sample)] }),
+        fetch: () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(finish);
+            return echo("CN");
+          }),
+      });
+      yield* guard.configure(initial);
+      const pending = yield* Effect.forkChild(guard.ensureService("anthropic", target, direct));
+      yield* Deferred.await(entered);
+      yield* guard.configure({ ...initial, claudeEgressGuardEnabled: false });
+      yield* Deferred.succeed(finish, undefined);
+      yield* Fiber.join(pending);
+      yield* guard.configure(initial);
+      expect(yield* Effect.isFailure(guard.ensureService("anthropic", target, direct))).toBe(true);
     }),
   );
 });
