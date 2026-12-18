@@ -356,7 +356,7 @@ export type VibeBossKnowledgeCloudCatalogTask = typeof VibeBossKnowledgeCloudCat
 // Generated point history is distinct from the original-document move log.
 export const KnowledgePointFields = Schema.Struct({
   title: Schema.NonEmptyString,
-  type: Schema.Literals(["术语", "口径", "规则", "流程", "问答"]),
+  type: Schema.Literals(["术语", "口径", "规则", "流程", "问答", "原理"]),
   aliases: Schema.Array(Schema.NonEmptyString),
   scope: Schema.NonEmptyString,
   body: Schema.NonEmptyString,
@@ -381,6 +381,9 @@ const KnowledgeVersion = Schema.Struct({
         kind: Schema.Literal("conversation"),
         threadId: Schema.String,
         messageId: Schema.String,
+        role: Schema.optionalKey(Schema.Literals(["user", "assistant"])),
+        confirmedBy: Schema.optionalKey(Schema.String),
+        confirmedAt: Schema.optionalKey(Schema.String),
         quote: Schema.String,
       }),
       Schema.Struct({ kind: Schema.Literal("point"), id: Schema.String, revision: Schema.Int }),
@@ -411,6 +414,8 @@ const KnowledgeCorrection = Schema.Struct({
 });
 export type KnowledgeCorrection = typeof KnowledgeCorrection.Type;
 const KnowledgeChangeSummary = Schema.Struct({
+  origin: Schema.optionalKey(Schema.Literals(["user", "confirmed_ai"])),
+  confirmedAt: Schema.optionalKey(Schema.String),
   ...KnowledgeChangeInput.fields,
   kind: Schema.optionalKey(Schema.Literals(["point", "topic"])),
   title: Schema.String,
@@ -449,6 +454,7 @@ export const KnowledgeUpdatesInput = Schema.Struct({
 });
 export type KnowledgeUpdatesInput = typeof KnowledgeUpdatesInput.Type;
 const KnowledgeUpdate = Schema.Struct({
+  truncatedReplies: Schema.optionalKey(Schema.Int),
   id: Schema.String,
   createdAt: Schema.String,
   source: Schema.Literals(["document", "conversation", "manual"]),

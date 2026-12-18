@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- globally unique durable batch identifiers.
 import * as NodeCrypto from "node:crypto";
+import { briefConfirmation } from "./Confirmation.ts";
 import { type KnowledgeCorrection, VibeBossError } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,6 +31,7 @@ export type Change = {
   skip?: string;
 };
 export type ConversationRun = {
+  truncatedReplies: number;
   job?: Job;
   threadId: string;
   threadTitle: string;
@@ -193,6 +195,12 @@ const exclude = Effect.fn("KnowledgePoints.exclude")(function* (
   );
   for (const source of removed.sources) {
     if (source.kind === "point" || retained.has(quoteKey(source.quote))) continue;
+    if (
+      source.kind === "conversation" &&
+      source.role !== "assistant" &&
+      briefConfirmation(source.quote)
+    )
+      continue;
     for (const fact of factKeys(removed)) {
       yield* sql`INSERT OR IGNORE INTO vibeboss_kb_exclusions(library,fact,quote_digest,update_id)
         VALUES(${key},${fact},${quoteKey(source.quote)},${update})`;
@@ -311,8 +319,8 @@ export const publish = Effect.fn("KnowledgePoints.publish")(function* (
       if (conversation) {
         const { threadId, threadTitle, projectId, projectTitle, completed, deferred, corrections } =
           conversation;
-        yield* sql`INSERT INTO vibeboss_kb_conversations(library,update_id,thread_id,thread_title,project_id,project_title,deferred,reworded)
-          VALUES(${key},${update},${threadId},${threadTitle},${projectId},${projectTitle},${deferred.length},${conversation.reworded ? 1 : 0})`;
+        yield* sql`INSERT INTO vibeboss_kb_conversations(library,update_id,thread_id,thread_title,project_id,project_title,deferred,reworded,truncated_replies)
+          VALUES(${key},${update},${threadId},${threadTitle},${projectId},${projectTitle},${deferred.length},${conversation.reworded ? 1 : 0},${conversation.truncatedReplies})`;
         for (const c of corrections)
           yield* sql`INSERT INTO vibeboss_kb_corrections(library,update_id,entry_id,path,revision,original,replacement,changed_at)
             VALUES(${key},${update},${c.entryId},${c.path},${c.revision},${c.original},${c.replacement},${c.changedAt})`;

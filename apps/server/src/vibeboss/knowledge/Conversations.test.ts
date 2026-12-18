@@ -9,6 +9,8 @@ import {
   MessageId,
   RunId,
   ThreadId,
+  TurnItemId,
+  type OrchestrationV2TurnItem,
   VibeBossError,
   type OrchestrationV2ConversationMessage,
 } from "@t3tools/contracts";
@@ -27,6 +29,8 @@ import {
   makeThread,
   makeMessage,
   makeRun,
+  makeDynamicToolItem,
+  turnItemUpdatedEvent,
   runEvent,
   threadCreatedEvent,
   messageUpdatedEvent,
@@ -38,6 +42,8 @@ import { setSelection } from "../KnowledgeSelection.ts";
 import { searchPassages, readDocument } from "../KnowledgeSearch.ts";
 import { poll } from "./ConversationSchedule.ts";
 import { makeRound, startWith } from "./ConversationWorker.ts";
+import { candidates, pack } from "./TurnPoints.ts";
+import { parseGenerated } from "./GeneratedFormat.ts";
 import { recover } from "./GeneratedJournal.ts";
 import { getOverview, organizeNow } from "./Conversations.ts";
 import { editPoint, editTopic, getChange, listUpdates, undoChange } from "./PointHistory.ts";
@@ -58,7 +64,7 @@ const rate = {
   body: "按入住日计算。",
 };
 type Input = {
-  seeds: { id: number; text: string }[];
+  seeds: { id: number; text: string; role: "user" | "assistant"; truncated?: boolean }[];
   known: { id: string; title: string; originals: string[] }[];
 };
 const input = (prompt: string): Input => JSON.parse(prompt.split("\n").at(-1)!);
@@ -129,9 +135,110 @@ const setup = Effect.gen(function* () {
         effects: [],
       });
     });
+  const reply = (
+    text: string,
+    options: {
+      threadId?: ThreadId;
+      status?: "completed" | "interrupted" | "failed";
+      noise?: boolean;
+      unphased?: boolean;
+    } = {},
+  ) =>
+    Effect.gen(function* () {
+      const id = options.threadId ?? threadId;
+      yield* TestClock.adjust("1 second");
+      const at = yield* DateTime.now;
+      const run = makeRun(id, RunId.make("r-" + counter), at, {
+        ordinal: counter,
+        userMessageId: MessageId.make("m-" + counter),
+        status: options.status ?? "completed",
+      });
+      const item: Extract<OrchestrationV2TurnItem, { type: "assistant_message" }> = {
+        id: TurnItemId.make("i-" + counter),
+        threadId: id,
+        runId: run.id,
+        type: "assistant_message",
+        messageId: MessageId.make("a-" + counter),
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        parentItemId: null,
+        nativeItemRef: null,
+        title: null,
+        ordinal: 1,
+        text,
+        ...(options.unphased ? {} : { phase: "final_answer" as const }),
+        streaming: false,
+        status: "completed",
+        startedAt: at,
+        updatedAt: at,
+        completedAt: at,
+      };
+      const noise = options.noise
+        ? [
+            turnItemUpdatedEvent("comment-" + counter, {
+              ...item,
+              id: TurnItemId.make("comment-" + counter),
+              text: "还在查。",
+              phase: "commentary",
+              ordinal: 2,
+            }),
+            turnItemUpdatedEvent(
+              "tool-" + counter,
+              makeDynamicToolItem(id, TurnItemId.make("tool-" + counter), at, {
+                runId: run.id,
+                ordinal: 3,
+                output: { text: "工具结果。" },
+              }),
+            ),
+            turnItemUpdatedEvent("async-" + counter, {
+              ...item,
+              id: TurnItemId.make("async-" + counter),
+              text: "通知。",
+              delivery: "async",
+              ordinal: 4,
+            }),
+            turnItemUpdatedEvent("progress-" + counter, {
+              ...item,
+              id: TurnItemId.make("progress-" + counter),
+              text: "中间结果。",
+              phase: "partial_answer",
+              ordinal: 5,
+            }),
+          ]
+        : [];
+      yield* sink.write({
+        events: [
+          runEvent("begin-" + counter, "run.created", {
+            ...run,
+            status: "running",
+            completedAt: null,
+          }),
+          turnItemUpdatedEvent("answer-" + counter, item),
+          ...noise,
+          runEvent("end-" + counter, "run.updated", run),
+        ],
+      });
+      yield* TestClock.adjust("1 second");
+      return run;
+    });
   const overview = run(getOverview(scope));
   const updates = run(listUpdates({}));
-  return { fs, path, sql, folder, thread, peer, run, scope, send, select, overview, updates };
+  return {
+    fs,
+    path,
+    sql,
+    folder,
+    thread,
+    peer,
+    run,
+    scope,
+    send,
+    reply,
+    select,
+    overview,
+    updates,
+  };
 });
 
 it.effect("only captures fresh owner messages when a local category was enabled at dispatch", () =>
@@ -1827,4 +1934,393 @@ it.effect("does not charge a preflight library error before calling the model", 
     assert.strictEqual(calls, 1);
     assert.strictEqual((yield* overview).pendingCount, 0);
   }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+const policy = { ...rate, type: "规则", title: "担保扣款", aliases: [], body: "逾期扣首晚。" };
+const confirm = (prompt: string) => {
+  const data = input(prompt);
+  const [ai, user] = data.seeds;
+  return Effect.succeed(
+    answer(
+      data,
+      [{ ...policy, seeds: [ai!.id], confirmedBy: user!.id }],
+      ["business", "confirmation"],
+    ),
+  );
+};
+
+it.effect(
+  "publishes a confirmed rule with both quotations and labels search and turn context",
+  () =>
+    Effect.gen(function* () {
+      const { run, scope, send, reply, select, updates, fs, path, folder, overview } = yield* setup;
+      yield* select(true);
+      yield* send("好");
+      yield* reply(policy.body, { noise: true });
+      const confirmation = "对，就按这个";
+      const at = DateTime.formatIso(yield* DateTime.now);
+      yield* send(confirmation);
+      const result = yield* run(organizeNow(scope, confirm));
+      assert.strictEqual(result.status, "committed");
+      const history = yield* updates;
+      assert.isTrue(isKnowledgeUpdates(history));
+      const item = history.updates[0]!.items[0]!;
+      assert.strictEqual(item.origin, "confirmed_ai");
+      assert.strictEqual(item.confirmedAt, at);
+      assert.deepStrictEqual((yield* overview).lastUpdate?.items[0], item);
+      const detail = yield* run(getChange(item));
+      assert.isTrue(isChange(detail));
+      assert.deepStrictEqual(detail.after?.sources, [
+        {
+          kind: "conversation",
+          role: "assistant",
+          threadId: scope.threadId,
+          messageId: "a-1",
+          quote: policy.body,
+          confirmedBy: "m-2",
+          confirmedAt: at,
+        },
+        {
+          kind: "conversation",
+          role: "user",
+          threadId: scope.threadId,
+          messageId: "m-2",
+          quote: confirmation,
+        },
+      ]);
+      const text = yield* fs.readFileString(path.join(folder, item.path));
+      assert.deepStrictEqual(parseGenerated(text)?.header.sources, detail.after?.sources);
+      assert.isNull(parseGenerated(text.replace("confirmedBy: m-2", "confirmedBy: missing")));
+      const [hit] = (yield* run(searchPassages(policy.title, 5, null))).results;
+      assert.include(hit!.cite, "AI 结论，已确认");
+      const grant = yield* run(Seeds.threadAccess(scope.threadId));
+      const groups = yield* run(candidates(grant!, policy.title, "", false));
+      const packed = pack(groups, new Map(), 1600, 6400);
+      assert.include(packed.note, "AI 结论，已确认");
+      assert.isEmpty(pack(groups, new Map(), packed.note.length - 1, 6400).note);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "keeps an unanswered rule idle across a topic switch and expires it after seven days",
+  () =>
+    Effect.gen(function* () {
+      const { run, scope, send, reply, select, overview, updates, sql } = yield* setup;
+      yield* select(true);
+      yield* send("好");
+      yield* reply(policy.body, { unphased: true });
+      assert.strictEqual((yield* overview).deferredCount, 1);
+      assert.strictEqual((yield* run(organizeNow(scope, null))).status, "empty");
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_schedule`);
+      yield* send("明天开会吗？");
+      const result = yield* run(
+        organizeNow(scope, (prompt) =>
+          Effect.succeed(answer(input(prompt), [], ["deferred", "other"])),
+        ),
+      );
+      assert.strictEqual(result.status, "committed");
+      assert.isEmpty((yield* updates).updates[0]!.items);
+      assert.isEmpty((yield* run(searchPassages(policy.title, 5, null))).results);
+      yield* TestClock.adjust("7 days");
+      yield* poll();
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seeds`);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps only the owner's correction when an AI rule is refuted", () =>
+  Effect.gen(function* () {
+    const { run, scope, send, reply, select, updates } = yield* setup;
+    yield* select(true);
+    yield* send("好");
+    yield* reply(policy.body);
+    const correction = "不对，逾期扣两晚。";
+    yield* send(correction);
+    yield* run(
+      organizeNow(scope, (prompt) => {
+        const data = input(prompt);
+        return Effect.succeed(
+          answer(
+            data,
+            [{ ...policy, body: "逾期扣两晚。", seeds: [data.seeds[1]!.id] }],
+            ["superseded", "business"],
+          ),
+        );
+      }),
+    );
+    const item = (yield* updates).updates[0]!.items[0]!;
+    assert.strictEqual(item.origin, "user");
+    const detail = yield* run(getChange(item));
+    assert.strictEqual(detail.after?.body, "逾期扣两晚。");
+    assert.deepStrictEqual(
+      detail.after?.sources.map((s) => s.kind === "conversation" && s.quote),
+      [correction],
+    );
+    assert.include((yield* run(searchPassages(policy.title, 5, null))).results[0]!.cite, "你说的");
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("combines several turns into a principle only after the last AI claim is confirmed", () =>
+  Effect.gen(function* () {
+    const { run, scope, send, reply, select, updates } = yield* setup;
+    yield* select(true);
+    yield* send("好");
+    yield* reply("酒店按入住日释放库存。");
+    yield* send("那取消率也应该跟着库存统计吗？");
+    yield* reply("按入住日计算取消率才对应实际释放的库存。");
+    yield* send("对，就是这个原因");
+    const organize = (index: number) =>
+      run(
+        organizeNow(scope, (prompt) => {
+          const data = input(prompt);
+          assert.deepStrictEqual(
+            data.seeds.map((s) => s.role),
+            ["assistant", "user", "assistant", "user"],
+          );
+          const [first, , last] = data.seeds;
+          return Effect.succeed(
+            answer(
+              data,
+              [
+                {
+                  ...rate,
+                  type: "原理",
+                  body: last!.text,
+                  seeds: [first!.id, last!.id],
+                  confirmedBy: data.seeds[index]!.id,
+                },
+              ],
+              [
+                "business",
+                index === 1 ? "confirmation" : "other",
+                "business",
+                index === 3 ? "confirmation" : "other",
+              ],
+            ),
+          );
+        }),
+      );
+    assert.strictEqual((yield* organize(1)).status, "failed");
+    assert.strictEqual((yield* organize(3)).status, "committed");
+    const item = (yield* updates).updates[0]!.items[0]!;
+    const detail = yield* run(getChange(item));
+    assert.strictEqual(detail.after?.type, "原理");
+    assert.deepStrictEqual(
+      detail.after?.sources.map((s) => s.kind === "conversation" && s.messageId),
+      ["a-1", "a-2", "m-3"],
+    );
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("does not promote general knowledge on 懂了 or a request to continue", () =>
+  Effect.gen(function* () {
+    const { run, scope, send, reply, select, updates, overview } = yield* setup;
+    yield* select(true);
+    yield* send("好");
+    yield* reply("百分比就是比值乘以百分之一百。");
+    for (const text of ["懂了", "好", "继续"]) yield* send(text);
+    assert.strictEqual((yield* overview).deferredCount, 1);
+    assert.strictEqual((yield* run(organizeNow(scope, null))).status, "empty");
+    assert.isEmpty((yield* updates).updates);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "rejects AI-only evidence and a bare confirmation offered as a fact, keeping both seeds",
+  () =>
+    Effect.gen(function* () {
+      const { run, scope, send, reply, select, updates, sql } = yield* setup;
+      yield* select(true);
+      yield* send("好");
+      yield* reply(policy.body);
+      yield* send("对");
+      for (const index of [0, 1]) {
+        const failure = yield* run(
+          organizeNow(scope, (prompt) => {
+            const data = input(prompt);
+            return Effect.succeed(
+              answer(
+                data,
+                [{ ...policy, seeds: [data.seeds[index]!.id] }],
+                index ? ["other", "business"] : ["business", "other"],
+              ),
+            );
+          }),
+        );
+        assert.strictEqual(failure.status, "failed");
+      }
+      assert.isEmpty((yield* updates).updates);
+      assert.lengthOf(yield* sql`SELECT seq FROM vibeboss_kb_seeds`, 2);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("ignores child threads, guests, imports, interrupted and failed runs", () =>
+  Effect.gen(function* () {
+    const { thread, send, reply, select, sql } = yield* setup;
+    const sink = yield* EventSinkV2;
+    const child = makeThread(ThreadId.make("child"), yield* DateTime.now, {
+      projectId: thread.projectId,
+      lineage: {
+        rootThreadId: thread.id,
+        parentThreadId: thread.id,
+        relationshipToParent: "subagent",
+      },
+    });
+    yield* sink.write({ events: [threadCreatedEvent("child-created", child)] });
+    yield* select(true);
+    yield* select(true, null, child.id);
+    yield* send("子会话的提问。", { threadId: child.id });
+    yield* reply("子会话的回答。", { threadId: child.id });
+    yield* send("转发。", { senderThreadId: child.id });
+    yield* reply("访客的回复。");
+    yield* send("导入。", {}, "thread.import");
+    yield* reply("导入的回答。");
+    for (const status of ["interrupted", "failed"] as const) {
+      yield* send("好");
+      yield* reply("已停止。", { status });
+    }
+    assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seeds`);
+    assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_reply_grants`);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("requires permission at dispatch and completion and cannot replay a revoked reply", () =>
+  Effect.gen(function* () {
+    const { send, reply, select, sql, run, scope } = yield* setup;
+    const sink = yield* EventSinkV2;
+    yield* select(false);
+    yield* send("开关没开。");
+    yield* select(true);
+    yield* reply("发出时没有权限。");
+    yield* send("好");
+    yield* select(false);
+    const revoked = yield* reply("完成时没有权限。");
+    yield* select(true, ["业务知识"]);
+    yield* sink.write({ events: [runEvent("repeated", "run.updated", revoked)] });
+    assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seeds`);
+    yield* send("好");
+    yield* select(true);
+    const completed = yield* reply(policy.body);
+    yield* sink.write({ events: [runEvent("checkpoint", "run.updated", completed)] });
+    const grant = yield* run(Seeds.threadAccess(scope.threadId));
+    const seeds = yield* run(Seeds.pending(grant!.library));
+    assert.deepStrictEqual(
+      seeds.map((s) => [s.role, s.text, s.categories]),
+      [["assistant", policy.body, ["业务知识"]]],
+    );
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("undo excludes the original rule without blocking OK on a different rule", () =>
+  Effect.gen(function* () {
+    const { send, reply, select, run, scope, updates, sql } = yield* setup;
+    yield* select(true);
+    const agree = (body: string) =>
+      Effect.gen(function* () {
+        yield* send("好");
+        yield* reply(body);
+        yield* send("OK");
+        const result = yield* run(
+          organizeNow(scope, (prompt) => {
+            const data = input(prompt);
+            return Effect.succeed(
+              answer(
+                data,
+                [{ ...policy, body, seeds: [data.seeds[0]!.id], confirmedBy: data.seeds[1]!.id }],
+                ["business", "confirmation"],
+              ),
+            );
+          }),
+        );
+        assert.strictEqual(result.status, "committed");
+        return (yield* updates).updates[0]!.items;
+      });
+    const [item] = yield* agree(policy.body);
+    yield* run(undoChange(item!));
+    assert.isEmpty(yield* agree(policy.body));
+    assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seeds`);
+    const other = "仅节假日扣两晚。";
+    const [next] = yield* agree(other);
+    assert.strictEqual((yield* run(getChange(next!))).after?.body, other);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("moves an entire reply at the 8000-character batch boundary with its confirmation", () =>
+  Effect.gen(function* () {
+    const { send, reply, select, run, scope, updates } = yield* setup;
+    yield* select(true);
+    for (const letter of ["甲", "乙", "丙"]) yield* send(letter.repeat(1900));
+    yield* reply(policy.body.padEnd(1930, "例"));
+    yield* send("对");
+    const calls: Input[] = [];
+    const result = yield* run(
+      organizeNow(scope, (prompt) => {
+        const data = input(prompt);
+        calls.push(data);
+        if (calls.length === 1)
+          return Effect.succeed(
+            answer(
+              data,
+              [],
+              data.seeds.map(() => "other"),
+            ),
+          );
+        return Effect.succeed(
+          answer(
+            data,
+            [{ ...policy, seeds: [data.seeds[0]!.id], confirmedBy: data.seeds[2]!.id }],
+            ["business", "other", "confirmation"],
+          ),
+        );
+      }),
+    );
+    assert.strictEqual(result.status, "committed");
+    assert.deepStrictEqual(
+      calls.map((c) => c.seeds.map((s) => s.role)),
+      [
+        ["user", "user", "user"],
+        ["assistant", "assistant", "user"],
+      ],
+    );
+    assert.strictEqual((yield* updates).updates[0]!.items[0]!.origin, "confirmed_ai");
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "caps replies at 3000, requires specific confirmation after truncation and reports it once",
+  () =>
+    Effect.gen(function* () {
+      const { send, reply, select, run, scope, updates } = yield* setup;
+      yield* select(true);
+      yield* send("好");
+      yield* reply(policy.body.padEnd(3000, "例") + "不收录这部分。");
+      yield* send("对");
+      const organize = run(
+        organizeNow(scope, (prompt) => {
+          const data = input(prompt);
+          const ai = data.seeds.filter((s) => s.role === "assistant");
+          assert.deepStrictEqual(
+            ai.map((s) => [s.text.length, s.truncated]),
+            [
+              [1000, true],
+              [1000, true],
+              [1000, true],
+            ],
+          );
+          const confirmation = data.seeds.at(-1)!;
+          return Effect.succeed(
+            answer(
+              data,
+              [{ ...policy, seeds: [ai[0]!.id], confirmedBy: confirmation.id }],
+              data.seeds.map((s) =>
+                s === ai[0] ? "business" : s === confirmation ? "confirmation" : "other",
+              ),
+            ),
+          );
+        }),
+      );
+      assert.strictEqual((yield* organize).status, "failed");
+      yield* send("我确认担保订单逾期扣首晚。");
+      assert.strictEqual((yield* organize).status, "committed");
+      assert.strictEqual((yield* updates).updates[0]!.truncatedReplies, 1);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );

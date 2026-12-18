@@ -94,18 +94,41 @@ function batches(seeds: Seed[]) {
   for (const rows of groups.values()) {
     let batch: Seed[] = [];
     let size = 0;
+    // A reply is never the tail of a batch. Reserve space for its next owner
+    // sentence first. Older unanswered replies stay deferred when they cannot fit.
+    const waiting: Seed[][] = [];
     for (const seed of rows) {
-      const cost = seed.text.length + 64;
+      if (seed.role === "assistant") {
+        const last = waiting.at(-1);
+        if (last && last[0]!.turn_item_id === seed.turn_item_id) last.push(seed);
+        else waiting.push([seed]);
+        continue;
+      }
+      let cost = seed.text.length + 64;
+      let categories = seed.categories;
+      const unit = [seed];
+      for (let i = waiting.length - 1; i >= 0; i--) {
+        const reply = waiting[i]!;
+        const head = reply[0]!;
+        if (head.created_at >= seed.created_at) continue;
+        const shared = categories.filter((c) => head.categories.includes(c));
+        if (!shared.length) continue;
+        const extra = reply.reduce((n, item) => n + item.text.length + 64, 0);
+        if (cost + extra > 8000) break;
+        categories = shared;
+        cost += extra;
+        unit.unshift(...reply);
+        waiting.splice(i, 1);
+      }
       if (
         batch.length &&
-        (size + cost > 8000 ||
-          JSON.stringify(seed.categories) !== JSON.stringify(batch[0]!.categories))
+        (size + cost > 8000 || JSON.stringify(categories) !== JSON.stringify(batch[0]!.categories))
       ) {
         batches.push(batch);
         batch = [];
         size = 0;
       }
-      batch.push(seed);
+      batch.push(...unit.map((s) => ({ ...s, categories })));
       size += cost;
     }
     if (batch.length) batches.push(batch);
@@ -176,6 +199,8 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
             threadTitle: first.thread_title,
             projectTitle: first.project_title,
             reworded: parsed.reworded,
+            truncatedReplies: new Set(seeds.filter((s) => s.truncated).map((s) => s.turn_item_id))
+              .size,
             deferred: parsed.deferred,
             completed: parsed.completed.filter((seq) => !retained.has(seq)),
             corrections,

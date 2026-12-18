@@ -800,3 +800,23 @@ it.effect("does not write a link to a point that lost its only original", () =>
     assert.include(text, formula);
   }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("extracts a business principle from an imported document", () =>
+  Effect.gen(function* () {
+    const { add, folder, run, updates } = yield* setup;
+    const body = "酒店按入住日归集取消率，才能和当日可售库存对应。";
+    yield* add("principle.md", body);
+    const result = yield* run(
+      split(folder, (prompt) => {
+        assert.include(prompt, "原理");
+        return Effect.succeed(
+          answer({ ...cancellation, type: "原理", body, quotes: [{ quote: body }] }),
+        );
+      }),
+    );
+    assert.strictEqual(result.failed, 0);
+    const item = (yield* updates).updates[0]!.items[0]!;
+    assert.isUndefined(item.origin);
+    assert.strictEqual((yield* run(getChange(item))).after?.type, "原理");
+  }).pipe(Effect.scoped, provide, Effect.provide(NodeServices.layer)),
+);

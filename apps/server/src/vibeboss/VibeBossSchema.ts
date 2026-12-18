@@ -11,6 +11,7 @@ import * as KnowledgeSchedule168 from "./knowledge/168_KnowledgeSchedule.ts";
 import * as KnowledgeTopics169 from "./knowledge/169_KnowledgeTopics.ts";
 import * as KnowledgeDeliveries170 from "./knowledge/170_KnowledgeDeliveries.ts";
 import * as TurnReceipts171 from "./171_TurnReceipts.ts";
+import * as KnowledgeReplies172 from "./knowledge/172_KnowledgeReplies.ts";
 
 // Match both fields so upstream migrations with the same numbers are never removed.
 // 0.1.40 used 126/127. Pre-merge memory builds used 152/153 for the tables now at 162/163.
@@ -85,6 +86,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
   if (yield* KnowledgeTopics169.pending) return true;
   if (yield* KnowledgeDeliveries170.pending) return true;
   if (yield* TurnReceipts171.pending) return true;
+  if (yield* KnowledgeReplies172.pending) return true;
   return false;
 });
 
@@ -132,6 +134,7 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       yield* KnowledgeTopics169.ensure;
       yield* KnowledgeDeliveries170.ensure;
       yield* TurnReceipts171.ensure;
+      yield* KnowledgeReplies172.ensure;
     }),
   );
 });

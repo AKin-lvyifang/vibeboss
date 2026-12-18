@@ -8,8 +8,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { getIndexSnapshot } from "../Knowledge.ts";
 import { extensionOf, GENERATED_DIR, sanitizeSegment } from "../KnowledgeNaming.ts";
 import { supportsBody } from "../KnowledgeText.ts";
+import { briefConfirmation } from "./Confirmation.ts";
 import { type Ask, extract, type Proposal, type Source } from "./DocumentChunks.ts";
-import { digest, parseGenerated, plainBody, renderGenerated } from "./GeneratedFormat.ts";
+import {
+  type Header,
+  digest,
+  parseGenerated,
+  plainBody,
+  renderGenerated,
+} from "./GeneratedFormat.ts";
 import { canReplace, identifyLibrary, rebuild } from "./GeneratedIndex.ts";
 import {
   type Change,
@@ -114,12 +121,7 @@ export const withPending = Effect.fn("KnowledgePoints.withPending")(function* (
 
 // Index both the current names and the last published names. Renaming a point in
 // another editor must not let an automatic update recreate it under its old name.
-type ConversationQuote = {
-  kind: "conversation";
-  threadId: string;
-  messageId: string;
-  quote: string;
-};
+type ConversationQuote = Extract<Header["sources"][number], { kind: "conversation" }>;
 export type ConversationPoint = Omit<Proposal, "sources" | "relations"> & {
   topic?: string;
   coverage: readonly Proposal["sources"][number][];
@@ -198,7 +200,12 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
       if ("seedIds" in point) {
         const excluded = new Set(blocked.map((r) => r.quote_digest));
         point.seedIds.forEach((seq, i) => {
-          if (!excluded.has(quotes[i]!)) retained.add(seq);
+          const quote = point.sources[i]!;
+          if (
+            !excluded.has(quotes[i]!) &&
+            !(quote.role !== "assistant" && briefConfirmation(quote.quote))
+          )
+            retained.add(seq);
         });
       }
       continue;
