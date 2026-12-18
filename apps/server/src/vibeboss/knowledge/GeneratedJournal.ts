@@ -352,7 +352,7 @@ export const recover = Effect.fn("KnowledgePoints.recover")(function* () {
   const lib = yield* identifyLibrary(folder);
   yield* resume(lib);
   const sql = yield* SqlClient.SqlClient;
-  // The first startup after migration 162 may have an existing file index but no body terms.
+  // The first startup after migration 166 may have an existing file index but no body terms.
   const [unindexed] = yield* sql`SELECT 1 FROM vibeboss_kb_files f
     WHERE f.library=${lib.key} AND NOT EXISTS (
       SELECT 1 FROM vibeboss_kb_terms t WHERE t.library=f.library AND t.entry_id=f.entry_id

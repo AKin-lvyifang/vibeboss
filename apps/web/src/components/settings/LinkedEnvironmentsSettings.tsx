@@ -664,11 +664,12 @@ export function LinkEnvironmentDialog({
                   <T>Pairing code</T>
                 </span>
                 <Input
+                  data-broadcast-field
                   value={pairingCode}
                   onChange={(event) => setPasted({ key: targetKey, code: event.target.value })}
                   placeholder={
                     machine === null
-                      ? gt`From Sharing & access there, or t3 pair`
+                      ? gt`From “Sharing & access” on the other computer`
                       : gt`Paste the code`
                   }
                   disabled={busy}

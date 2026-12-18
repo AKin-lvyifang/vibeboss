@@ -52,16 +52,6 @@
     ["organization"],
     " não permite comandos de layout de worktree de projetos."
   ],
-  "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
-  "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",
-  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho.",
-  "635aaa88695b599b": [
-    "Prepara o contexto enquanto o agente trabalha com ",
-    ["providers"],
-    ". No ",
-    ["openCode"],
-    ", as alterações entram em vigor na próxima vez que o VibeBoss iniciar o servidor. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno."
-  ],
   "5d32a2f2dc3fa825": "Usar padrão",
   "9166fb07e13f1ba7": "Quando você voltar",
   "6df173423afc9e8e": "Antes de o cache expirar (beta)",
@@ -1355,46 +1345,6 @@
       {
         "one": ["Tentou enviar ", ["count"], " mensagem"],
         "other": ["Tentou enviar ", ["count"], " mensagens"]
-      }
-    ]
-  ],
-  "59e2a35b5e51007b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Escreveu ", ["count"], " relatório de feedback do VibeBoss"],
-        "other": ["Escreveu ", ["count"], " relatórios de feedback do VibeBoss"]
-      }
-    ]
-  ],
-  "f13233220df241e4": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou escrever ", ["count"], " relatório de feedback do VibeBoss"],
-        "other": ["Tentou escrever ", ["count"], " relatórios de feedback do VibeBoss"]
-      }
-    ]
-  ],
-  "095a2ef577e079f7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Pesquisou ferramentas do VibeBoss ", ["count"], " vez"],
-        "other": ["Pesquisou ferramentas do VibeBoss ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "99c51b3d99f1b9ba": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou pesquisar ferramentas do VibeBoss ", ["count"], " vez"],
-        "other": ["Tentou pesquisar ferramentas do VibeBoss ", ["count"], " vezes"]
       }
     ]
   ],
@@ -2768,30 +2718,6 @@
   "b55a208cde6310e5": [["host"], " não respondeu a tempo"],
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
   "8f820ec6dbabefd2": ["Este dispositivo não consegue acessar o túnel de ", ["host"]],
-  "bb54c41bcdcd711b": [
-    "Em ",
-    ["host"],
-    ", verifique Configurações > Compartilhamento e acesso ou execute `t3 connect status`."
-  ],
-  "d8acbd125d2486c5": [
-    "Em um dispositivo já conectado a ",
-    ["host"],
-    ", abra Configurações > Compartilhamento e acesso e aprove o dispositivo que mostra ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "Em um dispositivo já conectado a ",
-    ["host"],
-    ", abra Configurações > Compartilhamento e acesso e aprove este dispositivo."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Ou execute `t3 auth connect-device approve ",
-    ["code"],
-    "` em ",
-    ["host"],
-    "."
-  ],
   "1bac9f2b328d0f1a": [
     "Ative data e hora automáticas neste dispositivo e em ",
     ["host"],
@@ -3040,32 +2966,6 @@
   "5ccb5d6ac62fb4c4": "Não foi possível criar a prova DPoP da solicitação ao relay.",
   "3d04fa76db44a4c8": ["Esta conexão exige ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " não está conectado."],
-  "0521142bfed308ba": [
-    "O endpoint do ambiente remoto ",
-    ["url"],
-    " retornou o status não declarado ",
-    ["status"],
-    "."
-  ],
-  "9457c6afcbccb4fb": [
-    "O endpoint do ambiente remoto ",
-    ["url"],
-    " atingiu o tempo limite após ",
-    ["timeoutMs"],
-    " ms."
-  ],
-  "62111f83eab9de94": [
-    "O endpoint do ambiente remoto retornou uma resposta inválida de ",
-    ["url"],
-    "."
-  ],
-  "35348754fe18ee78": [
-    "Falha ao buscar o endpoint do ambiente remoto ",
-    ["url"],
-    " (",
-    ["cause"],
-    ")."
-  ],
   "699cbc0e36dd2d82": [["host"], " não conseguiu estabelecer uma conexão WebSocket."],
   "b98f498706dbc6e7": [["host"], " parou de responder por ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " desconectou."],
@@ -3386,20 +3286,7 @@
   "bc5b3e98befaf0e5": ["O ambiente ", ["environmentId"], " está offline."],
   "a73d2c3ed489108b": ["O ambiente ", ["environmentId"], " está bloqueado."],
   "c1600e511e771dce": ["O ambiente ", ["environmentId"], " não está conectado."],
-  "90164b8a5bf68c9f": [
-    "Não foi possível confirmar que o servidor voltou em t3@",
-    ["version"],
-    ". Reconecte para verificar o resultado da atualização."
-  ],
-  "0c081aa150cccda2": [
-    "A atualização t3@",
-    ["version"],
-    " terminou antes de o servidor aceitar a reinicialização."
-  ],
   "a21dc78925a16ea3": "O app para desktop voltou sem instalar a atualização preparada.",
-  "a39fc2719a7760d6": ["A atualização t3@", ["version"], " foi aplicada."],
-  "94a4108f41bb9fa7": ["A atualização t3@", ["version"], " foi revertida."],
-  "b0e78051d0f50f7d": ["A atualização t3@", ["version"], " falhou."],
   "271334d88b8554f9": "Falha ao atualizar o servidor.",
   "65a0c52354e19a48": [
     "Esta build ",
@@ -3441,7 +3328,6 @@
     "."
   ],
   "bea831d808c58a30": "Falha ao atualizar o servidor:",
-  "418a32fc5f42d483": "Ferramentas do VibeBoss",
   "4794fd5ae2302a97": ["Sempre permitidas: ", ["count"]],
   "7d58eea9b7b3617b": "Não foi possível sincronizar os dados do ambiente.",
   "1f18ce565b54190e": [
@@ -5465,34 +5351,6 @@
         "inProgress": "Enviando uma mensagem",
         "other": "Enviando uma mensagem",
         "stopped": "Parou de enviar uma mensagem"
-      }
-    ]
-  ],
-  "b0f3872dd22533eb": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Escreveu feedback do VibeBoss",
-        "declined": "Recusou-se a escrever feedback do VibeBoss",
-        "failed": "Falha ao escrever feedback do VibeBoss",
-        "inProgress": "Escrevendo feedback do VibeBoss",
-        "other": "Escrevendo feedback do VibeBoss",
-        "stopped": "Parou de escrever feedback do VibeBoss"
-      }
-    ]
-  ],
-  "883feb7997808d83": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Pesquisou ferramentas do VibeBoss",
-        "declined": "Recusou-se a pesquisar ferramentas do VibeBoss",
-        "failed": "Falha ao pesquisar ferramentas do VibeBoss",
-        "inProgress": "Pesquisando ferramentas do VibeBoss",
-        "other": "Pesquisando ferramentas do VibeBoss",
-        "stopped": "Parou de pesquisar ferramentas do VibeBoss"
       }
     ]
   ],
@@ -9227,6 +9085,8 @@
   "cd4d7b3556bc9fdf": "A imagem colada ainda não terminou de ser copiada. Cole novamente em instantes.",
   "3a630343c380cc91": "A saída do terminal não pode ser adicionada à resposta de uma pergunta.",
   "f18898795b277134": "Responda ou dispense a pergunta primeiro e depois adicione ao chat.",
+  "f375755981ab2e2b": "Resolva os nomes de chave duplicados antes de enviar.",
+  "32137d14e14a2f21": "Proteja ou remova as chaves pendentes antes de enviar.",
   "8178a60ae9696668": "Atualize este servidor para enviar arquivos com respostas a perguntas",
   "ed9c6eb7c5321dcf": "Anexe novamente o arquivo interrompido ou remova-o",
   "9c1fd8d1616cfe23": "Anexe novamente os arquivos interrompidos ou remova-os",
@@ -9248,6 +9108,8 @@
   "bbe74fb72b580e54": "Não foi possível adicionar a pasta",
   "3d8f1885a3a44cc6": "Só é possível referenciar pastas em um servidor rodando neste computador",
   "06b27eebdd3f33be": "Não foi possível abrir o seletor de pastas",
+  "107939c6a1f8b95e": "Esta resposta exige uma seleção. Confira as chaves coladas no rascunho depois de responder.",
+  "ceb38970ff933095": "Não foi possível proteger todas as chaves. Tente novamente.",
   "e09777ac514010b6": "Carregando o contexto da thread…",
   "479375e8d537cea3": [
     [
@@ -9280,6 +9142,8 @@
   "dda50387fe076103": "Escolha um projeto acima para iniciar uma thread",
   "94722bcbd8fb621e": "Ative um provedor nas Configurações para enviar uma mensagem",
   "aa043d5d3cbc027c": "Usar prompt sugerido",
+  "6f4555929091e289": "Proteger chave",
+  "c26bcadea290b1d5": ["Proteger todas (", ["count"], ")"],
   "f8f53a7be3e36bb7": [
     "Mudar para",
     " ",
@@ -10026,6 +9890,11 @@
   "c49793ad30124210": "Maximizar painel",
   "624adfca6a962529": ["Restaurar tamanho do painel (", ["shortcut"], ")"],
   "045ede436cff0fe1": ["Maximizar painel (", ["shortcut"], ")"],
+  "e899a947a2091ee6": "Nome da chave",
+  "0754bbb9be3c7dbc": "Colar como está",
+  "9b20df3e21a3d401": "Renomear",
+  "8cbef9d49220e19b": "Nome de chave duplicado",
+  "8322e484448eb9c1": "Substituir a existente",
   "6235ffd3f9e6e53e": "A API da área de transferência não está disponível ao copiar o plano.",
   "b2087513c8c98673": "Falha ao copiar o plano para a área de transferência.",
   "4ec45d8f95fdcfe2": "Não foi possível copiar o plano",
@@ -10165,6 +10034,7 @@
   "6f0e108a57a89d78": "Pull requests indisponíveis",
   "9d4dd7d1d3c2c1bf": "Issues indisponíveis",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
+  "fe7cbb7c366db384": "A chave completa aparecerá no rascunho e, se você o enviar, no histórico do chat.",
   "993dcd04611f9571": "Salvar com segurança",
   "c4e024a0269050de": ["Excluir o chat paralelo \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Isso apaga permanentemente o histórico dele.",
@@ -10333,7 +10203,6 @@
       }
     ]
   ],
-  "84abaaf04253aea5": "O trabalho espera por uma CPU livre ou pelo disco, então os agentes ficam lentos.",
   "74e11fa4858279e7": "Memória",
   "1c528b5b00db717f": [["available"], " disponíveis"],
   "2a38ecc77815d9a8": "Os agentes ficam esperando enquanto o sistema libera memória.",
@@ -11334,6 +11203,7 @@
   "742ce4cd7cd769fd": "Alguns anexos não foram restaurados",
   "6ca648b265e746d8": "O item guardado pode voltar",
   "989a6088ad746efc": "O armazenamento do navegador rejeitou a exclusão, então este prompt pode reaparecer após recarregar.",
+  "fca93266dde179b4": "Proteja ou remova as chaves pendentes antes de guardar o rascunho.",
   "b345a9b725d6628f": "Guarde novamente quando o chip carregar.",
   "eb62502ae9bd9efb": "Ainda comprimindo uma imagem colada.",
   "007822d7fd32df98": "Guarde novamente quando a compressão terminar.",
@@ -13342,6 +13212,12 @@
       }
     }
   ],
+  "8ee720af9d54a762": "Prévia indisponível",
+  "21143872c444ccc5": "Não foi possível carregar os artefatos",
+  "8a1f9bbe21d7c3c8": "Previous",
+  "5eb8c8980296dbfb": "Next",
+  "c317fa79a76d4963": "Source",
+  "552a619e54d5a384": "Nenhum artefato para esta revisão",
   "92bb23bf0e906311": ["Este branch está desatualizado em relação a ", ["baseBranch"], "."],
   "03183bdbc98d63e5": [
     [
@@ -13722,6 +13598,7 @@
   "024ec064a9f0b185": "Guia",
   "74e3163daa24f352": "Linha do tempo",
   "260d3f90ee2189e8": "Código",
+  "fbbc0fcfaa7c13a2": "Artefatos",
   "2b93a48530141456": "Não foi possível copiar o comando de checkout",
   "3024842038c65a19": [
     "A API da área de transferência não está disponível ao copiar a referência ",
@@ -15285,11 +15162,6 @@
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "92d06a062c5b5236": "Adicionar ambiente",
   "57523972fdd8efe5": "Pareie esta máquina novamente por outro endereço, como o nome dela no Tailscale. Ele se junta às rotas existentes em vez de adicionar uma segunda máquina.",
-  "063bcb497a48e505": [
-    "Crie um código de pareamento em ",
-    ["environment"],
-    ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
-  ],
   "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
   "6376c778fad07067": "Informe o host do backend e um código de pareamento.",
   "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
@@ -15423,8 +15295,11 @@
   "8945d4f46f6f548f": "Redefinir a exibição do esforço para o padrão",
   "ed11c79aa6b8865d": "Exibição do esforço",
   "09e3374ce6e149d0": "Palavra (padrão)",
+  "45b09710cf223ed7": "Oculta na tela os e-mails, endereços IP e chaves de API detectados. Alguns detalhes podem continuar visíveis. O texto enviado e copiado permanece inalterado.",
   "b39959839820cb3f": "Formata matemática em LaTeX, como $x^2$ ou \\[x^2\\], nas mensagens e nas pré-visualizações de Markdown. O editor de mensagens mantém o código TeX editável.",
   "fbf55f7b88a7ed01": "Redefinir a renderização de matemática para o padrão",
+  "a81738c75c1f0847": "Modo de transmissão",
+  "2b918a120ee107fa": "streaming compartilhamento de tela privacidade segredos",
   "742e09370bcf1022": "Renderizar matemática",
   "d63c0bde4186681f": "Define a velocidade de abertura e fechamento dos painéis.",
   "a7bf434e6b31c8fd": "Duração da animação dos painéis",
@@ -15461,16 +15336,6 @@
       "v": "v"
     }
   ],
-  "71b051cc106b540c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " escopo"],
-        "other": [["count"], " escopos"]
-      }
-    ]
-  ],
   "e7daed778fd4247a": [["label"], ": mostrar ", ["scopes"]],
   "04f729dd1a840032": "Não foi possível copiar o link do app hospedado",
   "6c7942597907c88b": "Não foi possível copiar a URL de pareamento",
@@ -15479,7 +15344,6 @@
   "66a7329b9fd2f45f": "Mostrando o valor completo.",
   "327d060c2cf9c51c": "Link de pareamento",
   "21a479a4e2ae9e93": ["Link criado às ", ["time"]],
-  "9e63ae73ea8df3f1": "Escopos do link de pareamento",
   "dbe183a9dbab32db": "Mostrar link",
   "ed2bb78baf496744": "Link de pareamento do app hospedado",
   "1beaf4a85c14844b": "Código de pareamento",
@@ -15497,7 +15361,6 @@
   "e29138233134f2b1": "Celular",
   "b496347fa0c25ab7": "Tablet",
   "cf351d5d12aa11e4": "Bot",
-  "3d9febf0b185622d": "Escopos do cliente",
   "c01765f188188dcf": "Falha ao criar a URL de pareamento.",
   "78664316c3e044ca": "Não foi possível criar a URL de pareamento",
   "dd875ef79956ae6a": "Revogar os outros",
@@ -15509,7 +15372,6 @@
   "d15bc134303f23f2": "Padrão",
   "814f90c6276141ed": "Configurar",
   "deac3ea8d60804a3": "Desativar",
-  "568aae4a722512f5": "Escopos concedidos",
   "95e792b0c8b0121a": "Crie um novo link para compartilhar a partir deste cliente.",
   "c70997735272aa6c": "Copie o token e faça o pareamento em outro cliente usando o host acessível deste backend.",
   "13488d9b83ff07dc": "Compartilhar",
@@ -15520,9 +15382,7 @@
   "ee9249732796c1e0": "Usar em outro app (MCP)",
   "fd10d26cf062a1f3": "Criar link",
   "1565dfce5dec4b82": "Criar link de pareamento",
-  "b40e476b23c85e10": "Gera um link de uso único que outro dispositivo pode usar para parear com este backend como cliente autorizado.",
   "f9688fef8cc2ff10": "Rótulo do cliente (opcional)",
-  "f65d50129cd76fd7": "Limite o que o cliente pareado pode fazer.",
   "4e3d361728cb9b37": "Somente leitura",
   "e9b142be5c4b1e9a": "Selecione pelo menos uma permissão.",
   "3ac47fc45cfe7327": "Este cliente pode criar ou revogar o acesso de outros dispositivos.",
@@ -15789,6 +15649,20 @@
   "e2965944edd98775": "Não foi possível instalar o t3",
   "53d25c6a8148e181": "Não foi possível remover o t3",
   "c5e4d388ae5d901d": "Não foi possível adicionar o t3 ao PATH",
+  "985671631c3dd1db": [
+    "Instalado no WSL (",
+    ["distro"],
+    ") em ",
+    ["path"],
+    ". Abra um novo terminal do WSL para usá-lo."
+  ],
+  "b5de56eab5cea1d8": [
+    "Instalado no WSL (",
+    ["distro"],
+    ") em ",
+    ["path"],
+    ", que ainda não está no seu PATH. Adicione a pasta dele ao PATH para executar `t3`."
+  ],
   "497204e7b2dfae2d": ["Instalado em ", ["path"], ". Abra um novo terminal para usá-lo."],
   "08a21c563e58a6e1": [
     "Instalado em ",
@@ -16102,7 +15976,6 @@
   "a6fb12d3c1a0859c": "Tentar atualizar novamente",
   "72dea87608e4858d": ["Atualizar para ", ["version"]],
   "8989a7161d9ee018": "Permite que outros dispositivos abram os servidores locais desta máquina: abas do navegador carregadas no dispositivo, Abrir neste dispositivo e encaminhamento de portas. Desativado: as abas do navegador são transmitidas desta máquina.",
-  "5eb790ca0f90e09a": "Permitir o túnel de pré-visualização",
   "a353886ba6693ab7": "Clientes autorizados",
   "320abbac2c297ca3": "Ativar o acesso à rede?",
   "e3f8e8aa11137a18": "Desativar o acesso à rede?",
@@ -17030,7 +16903,6 @@
   "8c876bf61f962449": "Mostra uma próxima mensagem prevista no editor vazio após um turno, nos provedores que oferecem suporte. Tab a usa na web e no desktop, Espaço no celular. Cada uma é uma requisição extra em cache no seu plano. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
   "ab8c13ed56c1c28b": "Sugerir próximo prompt",
   "bfe8496c33b2169d": "Compactação em segundo plano",
-  "852ebe984f8fd78c": "Ilustrar respostas complexas",
   "889c35cc22f62748": "Gateway MCP",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "eaa192350a5a77de": "Checkout rápido de worktree",
@@ -17134,7 +17006,6 @@
     ["target"],
     " com acesso total, então obtém o código de pareamento. Nenhum código para colar."
   ],
-  "d7417ba9f3a49bf5": "Em Compartilhamento e acesso de lá, ou t3 pair",
   "6cb06b0b48367329": ["Vincular também ", ["target"], " de volta a ", ["source"]],
   "0af6c0790a164197": [
     "Os agentes de ",
@@ -17244,10 +17115,6 @@
   "0be6b2546df12f66": "Parar",
   "7dbd7e8943e8931f": "Abrindo microfone…",
   "efa31f38b611e912": "Não foi possível reproduzir esta gravação. Tente gravar novamente.",
-  "5e863511e8af63b1": "iPhone e iPad",
-  "9c44d877725e13a7": "Conecte-se ao seu servidor pelo celular ou tablet.",
-  "a70037f5ab490816": ["Link da ", ["store"]],
-  "cdcdc54a444a3636": "Escaneie com a câmera do celular.",
   "8f3543ce0f2efc8f": "As notificações exigem um navegador compatível via HTTPS ou o app desktop. A opção só som continua disponível.",
   "ef17f1556922239b": "As notificações não estão disponíveis neste navegador. A opção só som continua disponível.",
   "9ee6f063bf6f5ed6": "Permita notificações nas configurações do navegador ou do sistema e escolha esta opção novamente. A opção só som continua disponível.",
@@ -20462,7 +20329,6 @@
   "12036a935185b94f": "Conecte um ambiente para salvar esta configuração.",
   "a13bf104e9658b64": "Conecte os checkouts selecionados ou atualize os ambientes deles para redefinir esta substituição.",
   "ccbf9b85953438d9": "Conecte os ambientes para redefinir estas substituições.",
-  "d4d4c40e249a6254": "Esta configuração não existe mais na versão do VibeBoss que este ambiente executa.",
   "bb07d11abf370eed": "Detalhes da política de segundo plano",
   "0a8e9faa011e7f80": ["Redefinir ", ["title"], " para o padrão"],
   "c0b6755ebd063022": "Redefinir a substituição para o padrão",
@@ -20557,7 +20423,6 @@
   "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocompletar completar prever próximo prompt mensagem claude codex texto fantasma",
   "c6fcc247fc1ddb08": "Redefinir a sugestão do próximo prompt para o padrão",
-  "7e334ba01cb542c9": "beta ilustração automática desenhar diagramas gráficos respostas complexas",
   "68cb5aca87d53d1d": "beta mcp servidor gateway login entrar oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulador emulador ios android pool lease gateway",
@@ -20620,7 +20485,6 @@
   "44d8a71d6a8af6ff": "canal de versões estável latest nightly pré-lançamento",
   "57e546f4a6e5972e": "Comando t3",
   "53950e7deed2d40e": "cli terminal shell path instalar linha de comando",
-  "91b2507cf21becbe": "App móvel",
   "9fd00997254ee3c0": "celular tablet iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Página de boas-vindas",
   "52cc0414cbdbfbcf": "integração configuração primeira execução primeiros passos agentes importar projetos",
@@ -20693,7 +20557,6 @@
   "8ff171e5aaff7018": "Reter webhooks enquanto offline",
   "60669bf712200346": "webhook automações offline fila caixa de correio t3 connect",
   "2871d7ead7da3488": "celular notificações push live activities nuvem túnel",
-  "918229b38ab2c831": "Túnel de pré-visualização",
   "f3ad6fb1c4a347e5": "localhost loopback encaminhamento de portas abrir neste dispositivo abas navegador transmitir segurança port forwarding",
   "c9830652a255727f": "conexões servidor backend local remoto acesso administrativo permissões escopo links de pareamento código qr clientes autorizados sessões revogar endpoint",
   "7a08bf5ecf7df3eb": "vincular par outra máquina vps agentes trabalham lá transferir código de pareamento",
@@ -20793,17 +20656,25 @@
   "c153f5c952ec25fd": [["count"], " máquinas precisam de atenção"],
   "dbf65348c52b51c2": [["count"], " máquinas estão com pouca memória"],
   "a7bebb258ce00a08": [["count"], " máquinas estão quase sem espaço em disco"],
+  "5941295d99a5750d": ["Espera por E/S de disco em ", ["count"], " máquinas"],
   "363c45212a7c270b": [["count"], " máquinas estão sobrecarregadas"],
   "a5f1381358ff85c4": "Pouca memória",
   "17cd422cc04c96ad": [["name"], " está com pouca memória"],
   "73c1c19ec2b2398d": "Quase sem espaço em disco",
   "ac73cf5a2fe2e009": [["name"], " está quase sem espaço em disco"],
+  "761dcc4ab9495a43": "Espera por E/S de disco",
+  "7a223883fd320bba": ["Espera por E/S de disco em ", ["name"]],
   "d931ea4a823c5243": "Máquina sobrecarregada",
   "20de429f218cecde": [["name"], " está sobrecarregado"],
   "cc68f10e6c5a1150": "Os agentes ficam esperando enquanto o sistema libera memória, então podem parar de responder. Parar o maior agente ajuda os demais.",
-  "86bfd4007360f1b2": "Os agentes falham quando o disco enche. Remova os worktrees de que você não precisa mais.",
-  "79c1175191d93fb9": "O trabalho espera por uma CPU livre a maior parte do tempo, então agentes e builds ficam lentos.",
-  "a6932d527b6e3772": "O trabalho espera por leituras e gravações no disco a maior parte do tempo, então os agentes ficam lentos.",
+  "79b5a1fc7175fd2e": "Os agentes falham quando o disco enche. Remova os worktrees de que você não precisa mais.",
+  "1a163bf42c1c7258": [
+    "Restam ",
+    ["free"],
+    " onde o VibeBoss guarda seus dados e worktrees. Os agentes falham quando ele enche. Remova os worktrees de que você não precisa mais."
+  ],
+  "a2ef71d438eccb33": "Algumas tarefas aguardam uma CPU livre.",
+  "17fa2f20e4ca5c3f": "Algumas tarefas aguardam a conclusão de leituras ou gravações em disco.",
   "3bcac46e6636e88c": [
     [
       "count",
@@ -22401,6 +22272,9 @@
   "dad537d19fd2b20d": [["free"], " livres de ", ["total"]],
   "5e392fe6184a9cfd": [["percent"], "% usado"],
   "41301931ddd142c7": [["used"], " de ", ["total"], " usados, ", ["free"], " livres"],
+  "1e8399e4f616e26d": "E/S de disco",
+  "e8b1eff0331c7115": "Espera alta",
+  "4c87b38125336ea7": "Espera moderada",
   "8c4d63afc3ec27fc": "Pouco espaço em disco",
   "efe351f7ec99eea8": "Não foi possível ler esta resposta.",
   "15dd6ee655517763": "Não foi possível retomar a leitura.",
@@ -22818,7 +22692,6 @@
     ]
   ],
   "c9dfe145a351c5d0": "Widget da Tela de Início",
-  "ffb92bdf80f3713a": "Widgets da Tela de Início não são compatíveis com esta plataforma. A próxima versão do app VibeBoss para celular poderá adicionar este widget.",
   "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
   "6bfbb7478e35f0f6": "dicionário",
   "08af79b31299d04c": [
@@ -22838,6 +22711,140 @@
       ]
     }
   ],
+  "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
+  "c626556267b04869": "O ditado não foi enviado. Proteja ou remova as chaves do rascunho original e envie novamente.",
+  "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",
+  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho.",
+  "1774ab1bf4f8947d": "Largura de painel compartilhada",
+  "0a29678f5952bd2d": "direito lateral painel diff alterações navegador redimensionar tamanho cada todas threads",
+  "b782e83d7a9d58a7": "Usa uma única largura do painel direito em todas as threads. Quando desativado, cada thread mantém sua própria largura.",
+  "73002d07c97d5cdf": "Redefinir a largura de painel compartilhada para o padrão",
+  "7617d40445b3d64c": "Usar a mesma largura do painel direito em todas as threads",
+  "635aaa88695b599b": [
+    "Prepara o contexto enquanto o agente trabalha com ",
+    ["providers"],
+    ". No ",
+    ["openCode"],
+    ", as alterações entram em vigor na próxima vez que o VibeBoss iniciar o servidor. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno."
+  ],
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Escreveu ", ["count"], " relatório de feedback do VibeBoss"],
+        "other": ["Escreveu ", ["count"], " relatórios de feedback do VibeBoss"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou escrever ", ["count"], " relatório de feedback do VibeBoss"],
+        "other": ["Tentou escrever ", ["count"], " relatórios de feedback do VibeBoss"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pesquisou ferramentas do VibeBoss ", ["count"], " vez"],
+        "other": ["Pesquisou ferramentas do VibeBoss ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou pesquisar ferramentas do VibeBoss ", ["count"], " vez"],
+        "other": ["Tentou pesquisar ferramentas do VibeBoss ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "c2545e738ac1f4ee": "Não foi possível conectar ao computador. Verifique a rede e confirme que o VibeBoss está em execução no computador.",
+  "ab853f412f372d47": "O computador retornou uma resposta inesperada. Verifique o endereço e confirme que o VibeBoss está em execução.",
+  "d0fd14d92fe39fb7": [
+    "Não foi possível confirmar que o servidor voltou em VibeBoss ",
+    ["version"],
+    ". Reconecte para verificar o resultado da atualização."
+  ],
+  "55e71635d89decc3": [
+    "A atualização VibeBoss ",
+    ["version"],
+    " terminou antes de o servidor aceitar a reinicialização."
+  ],
+  "0065c71fa5fa55bb": ["A atualização VibeBoss ", ["version"], " foi aplicada."],
+  "97b80bf7df2ec6c0": ["A atualização VibeBoss ", ["version"], " foi revertida."],
+  "5dbffb3b35e5c91f": ["A atualização VibeBoss ", ["version"], " falhou."],
+  "418a32fc5f42d483": "Ferramentas do VibeBoss",
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Escreveu feedback do VibeBoss",
+        "declined": "Recusou-se a escrever feedback do VibeBoss",
+        "failed": "Falha ao escrever feedback do VibeBoss",
+        "inProgress": "Escrevendo feedback do VibeBoss",
+        "other": "Escrevendo feedback do VibeBoss",
+        "stopped": "Parou de escrever feedback do VibeBoss"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pesquisou ferramentas do VibeBoss",
+        "declined": "Recusou-se a pesquisar ferramentas do VibeBoss",
+        "failed": "Falha ao pesquisar ferramentas do VibeBoss",
+        "inProgress": "Pesquisando ferramentas do VibeBoss",
+        "other": "Pesquisando ferramentas do VibeBoss",
+        "stopped": "Parou de pesquisar ferramentas do VibeBoss"
+      }
+    ]
+  ],
+  "d8f83dfa47e6b5b0": "In VibeBoss on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
+  "586c592413a2f460": [
+    "Create a pairing code on ",
+    ["environment"],
+    ", in its Settings → Sharing & access, and enter it here."
+  ],
+  "22025713a8172c0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " escopo"],
+        "other": [["count"], " escopos"]
+      }
+    ]
+  ],
+  "ebb95c889c1a0177": "Escopos do link de pareamento",
+  "45efeef3eeeed1b1": "Escopos do cliente",
+  "746f6b4c54358308": "Change relay settings or disconnect this environment from the relay.",
+  "d5f5e92ed41190cf": "Set up or replace the relay and its trusted pairing credential issuer.",
+  "06c026d2828f9e1e": "Escopos concedidos",
+  "3677f46b6a2bc158": "Pair phone",
+  "e737271d7302a6a6": "Permitir que outros dispositivos acessem os serviços locais",
+  "5d3f24369fe876b4": "Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.",
+  "1cc3f014bfc1710e": "Local network connections will close. VibeBoss will restart and restore enabled remote connections.",
+  "852ebe984f8fd78c": "Ilustrar respostas complexas",
+  "39c23216cdd0ec39": "From “Sharing & access” on the other computer",
+  "4cc4b2cd0d6ce92f": "VibeBoss mobile app",
+  "7547ac6f9e780140": "Download link",
+  "d4d4c40e249a6254": "Esta configuração não existe mais na versão do VibeBoss que este ambiente executa.",
+  "7e334ba01cb542c9": "beta ilustração automática desenhar diagramas gráficos respostas complexas",
+  "e13018cbdf64c7be": "phone mobile QR pairing Cloudflare tunnel",
+  "d744523ebdeb0b57": "Acesso a serviços locais",
+  "ffb92bdf80f3713a": "Widgets da Tela de Início não são compatíveis com esta plataforma. A próxima versão do app VibeBoss para celular poderá adicionar este widget.",
   "bdb7c4a9d5519580": [["organization"], " gerencia as atualizações do VibeBoss."],
   "1803f8669316db86": [
     ["organization"],
@@ -22922,9 +22929,26 @@
   "f7cbf40872dcbd9e": ["O Acesso remoto não conseguiu acessar o túnel de ", ["host"]],
   "2af736523173e082": ["O VibeBoss em ", ["host"], " não aceitou este dispositivo"],
   "2024bc475e2d04cd": ["O VibeBoss em ", ["host"], " não respondeu"],
+  "083fb18ae707ab8a": [
+    "Em ",
+    ["host"],
+    ", abra Configurações → Compartilhamento e acesso para verificar a conexão."
+  ],
   "acaa50af4437f740": "Conecte este dispositivo à internet. O VibeBoss se reconecta sozinho.",
   "25db8352c92b58ad": "Aguarde um momento. O VibeBoss tenta novamente sozinho.",
   "11440deac3bbb481": "Se continuar aguardando, recarregue ou reinicie o VibeBoss neste dispositivo.",
+  "9e3c88a2b92d60d6": [
+    "Em um dispositivo já conectado a ",
+    ["host"],
+    ", abra Configurações → Compartilhamento e acesso e aprove o dispositivo que mostra ",
+    ["code"],
+    "."
+  ],
+  "15324bf6bbf861da": [
+    "Em um dispositivo já conectado a ",
+    ["host"],
+    ", abra Configurações → Compartilhamento e acesso e aprove este dispositivo."
+  ],
   "39536a9d15298e3d": ["Atualize o VibeBoss em ", ["host"], "."],
   "247e083600b63c6b": [
     "A sessão deste dispositivo em ",
@@ -23374,16 +23398,6 @@
   "0a603e11bba89531": "O login do Acesso remoto não carregou. Verifique sua conexão e tente novamente.",
   "b6e2f809ad93b694": "Conectando ao Acesso remoto",
   "20f8a24ecc4b1cec": "Entre no Acesso remoto com a conta à qual este ambiente está vinculado.",
-  "d1c3f32b32cbcf77": [
-    "Obtenha um em Usar o VibeBoss em outro app (MCP), Configurações → Compartilhamento ou com",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " nesta máquina."
-  ],
   "6eed848eabf4fe7d": "Enviar este relatório para a equipe do VibeBoss?",
   "dacd2a085ffc70b9": "Abrir com o app padrão",
   "1a9cc049273928a6": ["Desativar ", ["server"], " para os agentes no VibeBoss"],
@@ -23706,6 +23720,11 @@
     ["path"],
     " roda primeiro em um novo terminal. Remova-o para usar o do VibeBoss."
   ],
+  "ae8104ac4d630f39": [
+    "Execute o CLI do VibeBoss como `t3` em qualquer terminal no WSL (",
+    ["distro"],
+    ")."
+  ],
   "fe9fe4953fb98a31": "Execute o CLI do VibeBoss como `t3` em qualquer terminal.",
   "2c99eb36cc932f86": ["Gerenciado pelo VibeBoss · v", ["version"], "."],
   "6d263ae0ec590c90": "Gerenciado pelo VibeBoss.",
@@ -23716,8 +23735,6 @@
   "adae9536fe5ed3dc": "Dispositivos do Acesso remoto",
   "5b72a0d5e8ee3d1f": "Nenhum dispositivo se conectou pelo Acesso remoto ainda.",
   "3056dc6a32039010": "Executa só o backend do WSL. O VibeBoss reinicia quando isto muda.",
-  "145b69e686ffe71b": "Permita que seus outros dispositivos se conectem ao VibeBoss pela rede. Pareie os dispositivos para dar acesso a eles. O VibeBoss será reiniciado.",
-  "656b6762c2d975d7": "Os dispositivos conectados pela sua rede local serão desconectados. Os túneis existentes, como Acesso remoto ou Tailscale HTTPS, continuam funcionando. O VibeBoss será reiniciado.",
   "69970983fb626293": "O VibeBoss será reiniciado no backend do Windows. As threads e os projetos abertos no WSL ficam seguros dentro da distro e voltam a ficar disponíveis quando você reativar o WSL.",
   "86a21f71052a93e7": "O backend do WSL vai parar. As threads e os projetos abertos no WSL ficam seguros dentro da distro, mas ficam indisponíveis no VibeBoss até você reativar o WSL.",
   "e0f201b87d672c71": "O VibeBoss vai reiniciar o backend do WSL na nova distro. As sessões ainda em execução na distro atual serão interrompidas.",
@@ -24137,6 +24154,36 @@
   "9be2cb4daa54f7f3": "Memory model not saved",
   "f53ca35941875e94": "Use a separate memory model",
   "a5cb60371e386492": "Modelo e nível de raciocínio",
+  "b3c0dc86a2fae2cf": "Phone access (Cloudflare)",
+  "717f4d1c554b44bd": "Cloudflare",
+  "88d6a2ac9dce85f1": "Desativado",
+  "98b94b446101bc17": "Organization policy does not allow remote access. Contact an administrator about phone access.",
+  "c72964d2d2f84674": "Installing Cloudflare connector…",
+  "b700919b0b439148": "Online",
+  "941b063904125594": "Could not reach this domain. Check the domain and service URL in Cloudflare.",
+  "5b9d03b5a6e55fb5": "This domain points to another computer. Check the service URL in Cloudflare.",
+  "ec86d0cc975f481a": "The local service URL changed. Update it in Cloudflare, then click “Edit” to save again.",
+  "2fc510b093229a7e": "Could not read or save phone access settings. Check system keychain access and try again.",
+  "0dfc4126378693d5": "Could not install the Cloudflare connector. Check the network connection and try again.",
+  "9731e1135e845309": "Remote connection stopped. Click “Edit” to check the configuration and try again.",
+  "b0a71729308513ba": "Connection settings are invalid. Click “Edit” to update them.",
+  "08bf1f9d50cf731a": "Connection settings are invalid. Click “Configure” to enter them again.",
+  "b8ef4dcc83874b63": "Could not load phone access status. Try again later.",
+  "b1f60475bb7e137a": "Phone access",
+  "ac7743fca8d4af60": "Check your invitation code or try again later.",
+  "bd0b859bede1b554": "Todas as conexões gratuitas estão em uso. O VibeBoss se conectará automaticamente quando houver uma vaga.",
+  "beea94ec5aafab72": "Reconnecting to the free service…",
+  "c132e34363f02ad1": "Disconnecting the free service. VibeBoss will retry when online.",
+  "f68df4f79947522c": "The free service is not configured on this computer.",
+  "af1653db64e7b308": "Waiting for the public address to become available…",
+  "546b41b8eb8327a9": "Your Cloudflare tunnel",
+  "a23afc5939c4c060": "VibeBoss free connection",
+  "80402f005e28ec4c": "Cloudflare decrypts traffic before forwarding it to your computer.",
+  "68b97fa98aac3832": "Use free connection",
+  "e2eff685973515d4": "Enter your invitation code once to connect this computer.",
+  "321d0410147a1eb1": "Invitation code",
+  "9dbc0d056cc7bde7": "Connect this computer",
+  "ec0488088169a10d": "Advanced · Cloudflare tunnel",
   "67e3f6bfdb22f98d": "Network egress",
   "afb75e93e3d0dd2a": "Applies to VibeBoss requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
   "6d694402cab46648": "Reset network egress to default",
@@ -24218,11 +24265,6 @@
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
   "d1cd1fbeb69b7099": "O VibeBoss não conseguiu ler o caminho da pasta.",
-  "2bb5893061f0d1b8": [
-    "Restam ",
-    ["free"],
-    " onde o VibeBoss guarda seus dados e worktrees. Os agentes falham quando ele enche. Remova os worktrees de que você não precisa mais."
-  ],
   "e1ac91925ddaaa5f": "To confirm",
   "0fce4ffdf8dad6ef": "Needs you",
   "329c70a0d1fc62cc": "Unread",
@@ -24641,6 +24683,22 @@
   "4a2bad8c7cc9ecbd": "Open folder",
   "55ebc3c9be38a959": "Archive",
   "be53fcb88a74fd09": "Edit",
+  "45c510dbbad480c0": [
+    "In Cloudflare, set the domain’s service URL to ",
+    ["origin"],
+    ". While this computer is on, keep VibeBoss running to connect the tunnel automatically."
+  ],
+  "a45d12c342bd575d": "e.g. phone.example.com",
+  "c377b714359ee2d2": "Leave blank to keep saved token",
+  "5983f1644b9f1743": "Paste token only (no command)",
+  "d5567d5883229fc0": "Could not delete the configuration. Check file permissions on this computer and try again.",
+  "f4343a50fff029be": "Could not save tunnel settings. Check the domain, token, and system keychain, then try again.",
+  "33d8e5a2f5dbd00e": "Cloudflare tunnel",
+  "727ec3d32bc9129f": "Domain",
+  "a4c2952c1f53953f": "Tunnel token",
+  "e87e9f7cd61981f8": "Traffic passes through Cloudflare. Use a dedicated tunnel.",
+  "9b0ca051d8bcb47c": "Delete configuration",
+  "def49c45703c6565": "Save and connect",
   "4d0348847916f105": "Lead",
   "8bcb9de16aca7240": "VibeBoss",
   "09d0221b49a3d657": "No memory yet. Codex memory found.",
@@ -24873,7 +24931,6 @@
   "aba29e77e52bca46": "Delete",
   "96dbbb3b88ebb77e": "Auto-rewritten",
   "6ff7be0a6a729fed": "Corrections each week",
-  "c317fa79a76d4963": "Source",
   "3c0a8a882eb7adf2": "In your words",
   "450ef5559124bc0d": "Added by hand",
   "4c9457d7cf887b0a": "Add pitfall memory",
@@ -25023,8 +25080,6 @@
   "49e2875580aef565": ["VibeBoss needs access to ", ["what"], " to show your meetings."],
   "2595997e75c72d23": "Conectar calendário",
   "d9610359e93336f7": "Open System Settings",
-  "8a1f9bbe21d7c3c8": "Previous",
-  "5eb8c8980296dbfb": "Next",
   "559b9c2584333c37": "View",
   "29dee37f2f93f5d4": "Canceled",
   "91539402205a1fb2": "All day",
@@ -25615,5 +25670,30 @@
   "4aa328c924192636": "Tema",
   "b25926ac5cb72269": "Documentos de tema",
   "f963f277f7802dda": "Temas",
-  "f6725a89e6496b8d": "Abrir arquivo"
+  "f6725a89e6496b8d": "Abrir arquivo",
+  "41fe962b554fbca6": "Você pode adicionar o VibeBoss à Tela de Início pela barra lateral.",
+  "07f914bc0633d755": "Você pode instalar o VibeBoss pela barra lateral.",
+  "ad1b88ca3ccd3468": "Abrir barra lateral",
+  "6759f4c70136add9": "Adicionar à Tela de Início",
+  "4788a050a50d3251": "Adicionar à tela inicial",
+  "8a9a9563cc0772db": "Atalho na Tela de Início",
+  "929be0758e24486f": "Atalho na tela inicial",
+  "a6cbd7e5cf038456": "Mais tarde",
+  "7802a4f0cb01da3f": "Mostrar onde tocar em Compartilhar no Safari",
+  "2b49fcc1d8865607": "Menu do Chrome",
+  "4d2431a92d20f8b8": [
+    "Toque em ",
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " Compartilhar"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " Adicionar à Tela de Início"
+  ]
 }

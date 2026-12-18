@@ -1,23 +1,24 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import ensureTasteLinks from "../persistence/Migrations/152_VibeBossTasteLinks.ts";
-import ensureTasteDesignAttempts from "../persistence/Migrations/153_VibeBossTasteDesignAttempts.ts";
-import * as KnowledgeFiles160 from "./knowledge/160_KnowledgeFiles.ts";
-import * as KnowledgePoints161 from "./knowledge/161_KnowledgePoints.ts";
-import * as KnowledgeChunks162 from "./knowledge/162_KnowledgeChunks.ts";
-import * as KnowledgeSeeds163 from "./knowledge/163_KnowledgeSeeds.ts";
-import * as KnowledgeSchedule164 from "./knowledge/164_KnowledgeSchedule.ts";
-import * as KnowledgeTopics165 from "./knowledge/165_KnowledgeTopics.ts";
-import * as KnowledgeDeliveries166 from "./knowledge/166_KnowledgeDeliveries.ts";
-import * as TurnReceipts167 from "./167_TurnReceipts.ts";
+import ensureTasteLinks from "../persistence/Migrations/162_VibeBossTasteLinks.ts";
+import ensureTasteDesignAttempts from "../persistence/Migrations/163_VibeBossTasteDesignAttempts.ts";
+import * as KnowledgeFiles164 from "./knowledge/164_KnowledgeFiles.ts";
+import * as KnowledgePoints165 from "./knowledge/165_KnowledgePoints.ts";
+import * as KnowledgeChunks166 from "./knowledge/166_KnowledgeChunks.ts";
+import * as KnowledgeSeeds167 from "./knowledge/167_KnowledgeSeeds.ts";
+import * as KnowledgeSchedule168 from "./knowledge/168_KnowledgeSchedule.ts";
+import * as KnowledgeTopics169 from "./knowledge/169_KnowledgeTopics.ts";
+import * as KnowledgeDeliveries170 from "./knowledge/170_KnowledgeDeliveries.ts";
+import * as TurnReceipts171 from "./171_TurnReceipts.ts";
 
-// VibeBoss tables live outside the shared migration ids so upstream migrations never collide.
-// Older VibeBoss tables predate the shared migration ledger.
-// 0.1.40 recorded them as migrations 126/127; releasing those ids lets upstream's run.
+// Match both fields so upstream migrations with the same numbers are never removed.
+// 0.1.40 used 126/127. Pre-merge memory builds used 152/153 for the tables now at 162/163.
 const RELEASED_MIGRATIONS = [
   [126, "VibeBossTaste"],
   [127, "VibeBossTasteDelivery"],
+  [152, "VibeBossTasteLinks"],
+  [153, "VibeBossTasteDesignAttempts"],
 ] as const;
 
 export const isVibeBossLegacyMigration = (id: number, name: string) =>
@@ -76,14 +77,14 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
     schema.hasSceneChecked !== 1
   )
     return true;
-  if (yield* KnowledgeFiles160.pending) return true;
-  if (yield* KnowledgePoints161.pending) return true;
-  if (yield* KnowledgeChunks162.pending) return true;
-  if (yield* KnowledgeSeeds163.pending) return true;
-  if (yield* KnowledgeSchedule164.pending) return true;
-  if (yield* KnowledgeTopics165.pending) return true;
-  if (yield* KnowledgeDeliveries166.pending) return true;
-  if (yield* TurnReceipts167.pending) return true;
+  if (yield* KnowledgeFiles164.pending) return true;
+  if (yield* KnowledgePoints165.pending) return true;
+  if (yield* KnowledgeChunks166.pending) return true;
+  if (yield* KnowledgeSeeds167.pending) return true;
+  if (yield* KnowledgeSchedule168.pending) return true;
+  if (yield* KnowledgeTopics169.pending) return true;
+  if (yield* KnowledgeDeliveries170.pending) return true;
+  if (yield* TurnReceipts171.pending) return true;
   return false;
 });
 
@@ -103,7 +104,7 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_retries (message_id TEXT PRIMARY KEY, retry_at TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_state (id INTEGER PRIMARY KEY CHECK(id=1), since TEXT NOT NULL, enabled INTEGER NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_settlements (entry_id TEXT NOT NULL, week TEXT NOT NULL, rewritten INTEGER NOT NULL, PRIMARY KEY(entry_id, week))`;
-      // Repair a missing table even when the ledger already includes migration 152.
+      // Repair a missing table even when the ledger already includes migration 162.
       yield* ensureTasteLinks;
 
       yield* ensureTasteDesignAttempts;
@@ -123,14 +124,14 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
         yield* sql`ALTER TABLE vibeboss_taste_runs ADD COLUMN selection_meta TEXT`;
       }
 
-      yield* KnowledgeFiles160.ensure;
-      yield* KnowledgePoints161.ensure;
-      yield* KnowledgeChunks162.ensure;
-      yield* KnowledgeSeeds163.ensure;
-      yield* KnowledgeSchedule164.ensure;
-      yield* KnowledgeTopics165.ensure;
-      yield* KnowledgeDeliveries166.ensure;
-      yield* TurnReceipts167.ensure;
+      yield* KnowledgeFiles164.ensure;
+      yield* KnowledgePoints165.ensure;
+      yield* KnowledgeChunks166.ensure;
+      yield* KnowledgeSeeds167.ensure;
+      yield* KnowledgeSchedule168.ensure;
+      yield* KnowledgeTopics169.ensure;
+      yield* KnowledgeDeliveries170.ensure;
+      yield* TurnReceipts171.ensure;
     }),
   );
 });

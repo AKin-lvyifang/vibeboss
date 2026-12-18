@@ -108,7 +108,7 @@ export async function runJourney(
   // The app ignores the pairing link until its JS has loaded and shown the workspace. An
   // error dialog on the way is a finding: record it, dismiss it, and keep going.
   const loaded = (snapshot: Snapshot) =>
-    findLabel(snapshot, /Add environment|New (chat|thread)/i) !== undefined;
+    findLabel(snapshot, /Connect computer|Add environment|New (chat|thread)/i) !== undefined;
   const errorDialog = (snapshot: Snapshot) =>
     findLabel(snapshot, /^(Dismiss|OK|Close)$/) !== undefined
       ? findLabel(snapshot, /^Could not|failed|went wrong/i)
@@ -143,7 +143,7 @@ export async function runJourney(
   let threads: Snapshot | null = null;
   for (let attempt = 1; attempt <= 2 && !threads; attempt++) {
     const pairing = new URLSearchParams({ pairingUrl: await pair(), autoConnect: "1" });
-    await device.openUrl(`t3code-dev://connections/new?${pairing}`);
+    await device.openUrl(`vibeboss-dev://connections/new?${pairing}`);
     threads = await settle(
       (snapshot) => threadRow(snapshot) !== undefined,
       "the paired thread list",

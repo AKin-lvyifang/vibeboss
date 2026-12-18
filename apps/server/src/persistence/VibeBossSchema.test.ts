@@ -143,6 +143,56 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "replays upstream 152 and 153 over a pre-merge memory database without losing links",
+    () =>
+      Effect.gen(function* () {
+        const { layer, filename } = yield* openTemporaryDatabase;
+        yield* Effect.gen(function* () {
+          yield* runMigrations({ toMigrationInclusive: 151 });
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+          (152, 'VibeBossTasteLinks'), (153, 'VibeBossTasteDesignAttempts')`;
+          yield* sql`CREATE TABLE vibeboss_taste_links (
+          left_id TEXT, right_id TEXT, origin TEXT, reason TEXT, operation_id TEXT,
+          PRIMARY KEY(left_id, right_id))`;
+          yield* sql`INSERT INTO vibeboss_taste_links VALUES ('a','b','manual','keep','op')`;
+        }).pipe(Effect.provide(layer));
+        expect(
+          runServicePreflight({
+            databasePath: filename,
+            launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+          }).status,
+        ).toBe("ready");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          expect(yield* runMigrations()).toEqual(migrationManifest.filter(([id]) => id > 151));
+          expect(yield* sql`SELECT reason FROM vibeboss_taste_links`).toEqual([{ reason: "keep" }]);
+          expect(
+            yield* sql`SELECT name FROM sqlite_schema WHERE type='index' AND name IN (
+            'orchestration_v2_projection_threads_guest_share_idx',
+            'orchestration_events_v2_run_updated_idx')`,
+          ).toHaveLength(2);
+          yield* expectCurrentSchema;
+          expect(yield* runMigrations()).toEqual([]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps upstream 152 and 153 when upgrading the main database at 161", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: 161 });
+        expect(yield* runMigrations()).toEqual([
+          [162, "VibeBossTasteLinks"],
+          [163, "VibeBossTasteDesignAttempts"],
+        ]);
+        yield* expectCurrentSchema;
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("detects a missing selection_meta even with a current migration ledger", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;
@@ -187,7 +237,7 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
   );
 
   it.effect(
-    "upgrades the point journal at 160 without losing a pending update or claiming an upstream id",
+    "upgrades the point journal at 164 without losing a pending update or claiming an upstream id",
     () =>
       Effect.gen(function* () {
         const { layer } = yield* openTemporaryDatabase;
@@ -210,7 +260,7 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("adds chunk checkpoints to a 161 database without dropping deferred originals", () =>
+  it.effect("adds chunk checkpoints to a 165 database without dropping deferred originals", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;
       yield* Effect.gen(function* () {
@@ -234,7 +284,7 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("adds conversation history to a 162 database without losing document checkpoints", () =>
+  it.effect("adds conversation history to a 166 database without losing document checkpoints", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;
       yield* Effect.gen(function* () {
@@ -257,7 +307,7 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("schedules only undecided work on upgrade from 163 and preserves retry deadlines", () =>
+  it.effect("schedules only undecided work on upgrade from 167 and preserves retry deadlines", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;
       yield* Effect.gen(function* () {
@@ -277,7 +327,7 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
           { thread_id: "new", next_at: 1800000 },
         ]);
         yield* sql`UPDATE vibeboss_kb_schedule SET attempts=3,next_at=9000000`;
-        // Simulate the next (164 -> 165) upgrade with a live retry deadline.
+        // Simulate the next (168 -> 169) upgrade with a live retry deadline.
         yield* sql`DROP TABLE vibeboss_kb_topics`;
         yield* sql`DROP TABLE vibeboss_kb_topic_exclusions`;
         expect(yield* hasPendingMigrations()).toBe(true);
@@ -308,7 +358,7 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         expect(yield* runMigrations()).toEqual([]);
         yield* expectCurrentSchema;
         expect(yield* sql`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
-        // A 166 database has accepted receipts, but no pending state yet.
+        // A 170 database has accepted receipts, but no pending state yet.
         yield* sql`DROP INDEX vibeboss_kb_pending_run`;
         yield* sql`ALTER TABLE vibeboss_kb_deliveries DROP COLUMN delivered`;
         yield* sql`ALTER TABLE vibeboss_taste_runs DROP COLUMN pending_attempt`;

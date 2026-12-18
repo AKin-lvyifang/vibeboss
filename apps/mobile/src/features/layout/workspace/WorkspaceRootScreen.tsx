@@ -1,18 +1,19 @@
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
-import { WORKSPACE_TAB_LABELS, useEnabledNavigationTabs } from "./navigation-tabs";
+import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
 import { WorkspaceSettingsList } from "../../settings/SettingsRouteScreen";
 import { WorkspaceSectionToolbar, useSectionHeaderCompose } from "./WorkspaceSectionToolbar";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useNavigation } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { use } from "react";
 import { View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useVibeBossWorkspaceHeader } from "../../../vibeboss/VibeBossWorkspace";
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -53,24 +54,17 @@ import {
 import { openSettings } from "../../settings/settings-navigation";
 import { holdLaunchSplashForHomeRows } from "../../home/home-launch-splash";
 
-const TAB_TITLES = WORKSPACE_TAB_LABELS;
 // The iOS splash shows art and fades out, so it waits until Home has drawn something to fade into.
 const releaseLaunchSplash = holdLaunchSplashForHomeRows();
 
 function WorkspaceRootTitle(props: {
   readonly columnWidth: number;
+  readonly title: string;
   readonly onOpenEnvironments: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const { state, settingsOpen } = useWorkspaceTabs()!;
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
-  const enabled = useEnabledNavigationTabs();
-  const tabTitle = settingsOpen
-    ? gt`Settings`
-    : enabled.length
-      ? m(TAB_TITLES[state.selectedTab])
-      : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
@@ -79,7 +73,7 @@ function WorkspaceRootTitle(props: {
             <SharedSlotTitle tab={state.selectedTab} />
           ) : (
             <CompactBrandTitle
-              accessibilityLabel={gt`${{ product: "VibeBoss" }}, ${{ title: tabTitle }}`}
+              accessibilityLabel={gt`${{ product: "VibeBoss" }}, ${{ title: props.title }}`}
               fit
             />
           )
@@ -92,8 +86,6 @@ function WorkspaceRootTitle(props: {
 }
 
 function WorkspaceRootContent() {
-  const gt = useGT();
-  const m = useMessages();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
   const { layout, startNewTask } = useAdaptiveWorkspaceLayout();
@@ -120,9 +112,11 @@ function WorkspaceRootContent() {
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
+  const { title, backdrop } = useVibeBossWorkspaceHeader(workspace, enabled, headerOnly);
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
+      title={title}
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
     />
   );
@@ -161,19 +155,9 @@ function WorkspaceRootContent() {
         onLayout={releaseLaunchSplash}
       >
         <NativeStackScreenOptions
-          optionsVersion={[
-            settingsOpen,
-            state.selectedTab,
-            width,
-            sidebarNavigation,
-            enabled.length,
-          ]}
+          optionsVersion={[settingsOpen, state.selectedTab, width, sidebarNavigation, title]}
           options={{
-            title: settingsOpen
-              ? gt`Settings`
-              : enabled.length
-                ? m(TAB_TITLES[state.selectedTab])
-                : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`,
+            title,
             headerShown: true,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,
             headerStyle: NATIVE_LIQUID_GLASS_SUPPORTED
@@ -211,6 +195,7 @@ function WorkspaceRootContent() {
             />
           )}
         </SafeAreaInsetsContext>
+        {backdrop}
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceTabDock placement="column" />
         ) : null}

@@ -1,3 +1,8 @@
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import * as HttpServer from "effect/http/HttpServer";
+import * as Cookies from "effect/http/Cookies";
+import * as Option from "effect/Option";
+import * as SessionStore from "./SessionStore.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -36,39 +41,44 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
 
-const layerConfig = Layer.effect(
-  ServerConfig.ServerConfig,
-  Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
-    return {
-      ...config,
-      mode: "web",
-      devUrl: new URL("http://127.0.0.1:5173"),
-      devAuthToken: Redacted.make(DEV_TOKEN),
-    } satisfies ServerConfig.ServerConfig["Service"];
-  }),
-).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-http-test-" })));
+function authLayers(mode: "web" | "desktop") {
+  const layerConfig = Layer.effect(
+    ServerConfig.ServerConfig,
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      return {
+        ...config,
+        mode,
+        devUrl: new URL("http://127.0.0.1:5173"),
+        devAuthToken: Redacted.make(DEV_TOKEN),
+      } satisfies ServerConfig.ServerConfig["Service"];
+    }),
+  ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-http-test-" })));
 
-const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
-  Layer.provide(ManagedPolicy.layerTest()),
-  Layer.provide(SqlitePersistence.layerMemory),
-  Layer.provide(ServerSecretStore.layer),
-  Layer.provide(ServerEnvironment.layerIdentity),
-  Layer.provide(layerConfig),
-);
-const layerRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
-  Layer.provide(AuthHttp.layer),
-  Layer.provide(AuthHttp.layerAuthenticatedAuth),
-  Layer.provideMerge(layerEnvironmentAuth),
-  Layer.provide(layerConfig),
-  Layer.provideMerge(
-    HttpPlatform.layer.pipe(
-      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-      Layer.provideMerge(Etag.layerWeak),
+  const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
+    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerEnvironment.layerIdentity),
+    Layer.provide(layerConfig),
+  );
+  const layerRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
+    Layer.provide(AuthHttp.layer),
+    Layer.provide(AuthHttp.layerAuthenticatedAuth),
+    Layer.provideMerge(layerEnvironmentAuth),
+    Layer.provide(layerConfig),
+    Layer.provideMerge(
+      HttpPlatform.layer.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(Etag.layerWeak),
+      ),
     ),
-  ),
-  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-);
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+
+  return { layerConfig, layerEnvironmentAuth, layerRoutes };
+}
+const { layerConfig, layerEnvironmentAuth, layerRoutes } = authLayers("web");
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const postJson = (path: string, body: unknown, headers?: Readonly<Record<string, string>>) =>
@@ -311,4 +321,91 @@ it.effect("reports expired and revoked sessions on 401 without revealing unverif
     });
     expect(forgedReply.body).not.toHaveProperty("credentialFailureReason");
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "renews only admitted free browser sessions and rejects old, forged and revoked copies",
+  () =>
+    Effect.gen(function* () {
+      const desktop = authLayers("desktop");
+      const services = yield* Layer.build(
+        HttpRouter.serve(desktop.layerRoutes, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.provideMerge(desktop.layerEnvironmentAuth),
+          Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(desktop.layerConfig))),
+          Layer.provideMerge(NodeHttpServer.layerTest),
+        ),
+      );
+      const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+      const sessions = Context.get(services, SessionStore.SessionStore);
+      const client = yield* HttpServer.makeTestClient.pipe(
+        Effect.provide(NodeHttpClient.layerNodeHttp),
+        Effect.provide(services),
+      );
+      const pair = yield* auth.issuePairingCredential({ scopes: ["orchestration:read"] });
+      const browser = yield* auth.createBrowserSession(pair.credential, { deviceType: "desktop" });
+      const host = "vb-" + "a".repeat(32) + ".vibeboss.io";
+      const name = sessions.publicCookieName!;
+      const read = Effect.fnUntraced(function* (
+        value: string,
+        domain = host,
+        key = name,
+        origin = "https://" + domain,
+      ) {
+        const response = yield* client.execute(
+          HttpClientRequest.get("/api/auth/session").pipe(
+            HttpClientRequest.setHeaders({
+              host: domain,
+              "x-forwarded-proto": "https",
+              origin,
+              cookie: key + "=" + value,
+            }),
+          ),
+        );
+        const body = yield* response.json;
+        return {
+          body,
+          renewed: Option.getOrUndefined(Cookies.getValue(response.cookies, name)),
+          cache: response.headers["cache-control"],
+        };
+      });
+      yield* TestClock.adjust("29 days");
+      sessions.mobileAccess?.update(1, "phone.example.org", false);
+      expect((yield* read(browser.sessionToken, "phone.example.org")).renewed === undefined).toBe(
+        true,
+      );
+      const local = yield* read(browser.sessionToken, "localhost", sessions.cookieName);
+      expect(local.body).toMatchObject({ authenticated: true });
+      expect(local.renewed === undefined).toBe(true);
+      sessions.mobileAccess?.update(2, host, true);
+      expect(
+        (yield* read(browser.sessionToken, host, name, "https://other.example.org")).body,
+      ).toMatchObject({ authenticated: false });
+      const forged = yield* read(browser.sessionToken + "x");
+      expect(forged.body).toMatchObject({ authenticated: false });
+      expect(forged.renewed === undefined).toBe(true);
+      const renewed = yield* read(browser.sessionToken);
+      expect(renewed.body).toMatchObject({ authenticated: true, scopes: ["orchestration:read"] });
+      expect(renewed.cache).toBe("no-store");
+      expect(!!renewed.renewed && renewed.renewed !== browser.sessionToken).toBe(true);
+      const original = yield* sessions.verify(browser.sessionToken);
+      const current = yield* sessions.verify(renewed.renewed!);
+      expect(current.sessionId === original.sessionId).toBe(true);
+      expect(current.expiresAt?.epochMilliseconds).toBe(
+        (yield* DateTime.now).epochMilliseconds + 30 * 86400000,
+      );
+      yield* TestClock.adjust("2 days");
+      expect((yield* read(browser.sessionToken)).body).toMatchObject({ authenticated: false });
+      sessions.mobileAccess?.update(3, null);
+      sessions.mobileAccess?.update(4, host, true);
+      const again = yield* read(renewed.renewed!);
+      expect(again.body).toMatchObject({ authenticated: true });
+      yield* auth.revokeSession(current.sessionId);
+      expect((yield* read(again.renewed!)).body).toMatchObject({ authenticated: false });
+      const unused = yield* auth.createBrowserSession(
+        (yield* auth.issuePairingCredential()).credential,
+        { deviceType: "desktop" },
+      );
+      yield* TestClock.adjust("30 days");
+      expect((yield* read(unused.sessionToken)).body).toMatchObject({ authenticated: false });
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

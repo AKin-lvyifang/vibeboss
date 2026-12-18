@@ -48,11 +48,25 @@ vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],
 }));
+vi.mock("expo-paste-input", () => ({
+  TextInputWrapper: ({
+    children,
+    onPaste,
+  }: {
+    children: ReactNode;
+    onPaste: (payload: { type: "text"; value: string }) => void;
+  }) => (
+    <div onPaste={(event) => onPaste({ type: "text", value: event.clipboardData.getData("text") })}>
+      {children}
+    </div>
+  ),
+}));
 vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
+vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/AppText", () => ({
@@ -61,15 +75,24 @@ vi.mock("../../components/ui/AppText", () => ({
     accessibilityLabel,
     value,
     onChangeText,
+    onEndEditing,
+    onSubmitEditing,
   }: {
     accessibilityLabel: string;
     value: string;
     onChangeText: (value: string) => void;
+    onEndEditing?: (event: { nativeEvent: { text: string } }) => void;
+    onSubmitEditing?: (event: { nativeEvent: { text: string } }) => void;
   }) => (
     <input
       aria-label={accessibilityLabel}
       value={value}
       onChange={(event) => onChangeText(event.currentTarget.value)}
+      onBlur={(event) => onEndEditing?.({ nativeEvent: { text: event.currentTarget.value } })}
+      onKeyDown={(event) => {
+        if (event.key === "Enter")
+          onSubmitEditing?.({ nativeEvent: { text: event.currentTarget.value } });
+      }}
     />
   ),
 }));
@@ -132,7 +155,7 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
 
 import { ConnectionsNewRouteScreen } from "./ConnectionsNewRouteScreen";
 
-it("splits a pasted pairing link and preserves the code during address edits", () => {
+it("waits for completed address edits, splits pasted links and preserves manual codes", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("__DEV__", false);
   harness.pendingConnectionError = null;
@@ -141,8 +164,10 @@ it("splits a pasted pairing link and preserves the code during address edits", (
 
   try {
     act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
-    const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
-    const code = container.querySelector<HTMLInputElement>('input[aria-label="Code"]')!;
+    const address = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Computer address"]',
+    )!;
+    const code = container.querySelector<HTMLInputElement>('input[aria-label="Pairing code"]')!;
     const enter = (input: HTMLInputElement, value: string) => {
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -153,14 +178,57 @@ it("splits a pasted pairing link and preserves the code during address edits", (
       });
     };
 
-    enter(code, "manual-code");
-    enter(address, "  http://100.82.53.91:3773/pair#token=test-pairing-code\n");
-    expect(address.value).toBe("http://100.82.53.91:3773");
-    expect(code.value).toBe("test-pairing-code");
+    const url = "http://192.0.2.1:3773/#token=demo1234";
+    const link = `vibeboss://pair?pairingUrl=${encodeURIComponent(url)}`;
+    const typeLink = () => {
+      enter(code, "manual-code");
+      enter(address, "");
+      for (const char of link) enter(address, address.value + char);
+      expect(address.value).toBe(link);
+      expect(code.value).toBe("manual-code");
+    };
+
+    for (const finish of [
+      new FocusEvent("focusout", { bubbles: true }),
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    ]) {
+      typeLink();
+      act(() => {
+        address.dispatchEvent(finish);
+      });
+      expect(address.value).toBe("http://192.0.2.1:3773");
+      expect(code.value).toBe("demo1234");
+    }
+    expect(harness.connectPress).not.toHaveBeenCalled();
+
+    typeLink();
+    harness.connectPress.mockResolvedValueOnce({ ok: true, error: null });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!.click(),
+    );
+    expect(harness.connectPress).toHaveBeenCalledWith(url, undefined);
+
+    const pasted = "  http://100.82.53.91:3773/pair#token=test-pairing-code\n";
+    for (const pasteFirst of [true, false]) {
+      enter(address, "");
+      enter(code, "manual-code");
+      if (!pasteFirst) enter(address, pasted);
+      act(() => {
+        const event = new Event("paste", { bubbles: true });
+        Object.defineProperty(event, "clipboardData", { value: { getData: () => pasted } });
+        address.dispatchEvent(event);
+      });
+      if (pasteFirst) enter(address, pasted);
+      expect(address.value).toBe("http://100.82.53.91:3773");
+      expect(code.value).toBe("test-pairing-code");
+    }
 
     enter(code, "replacement-code");
     for (const value of ["", "100.82.53.92:3773", "http://100.82.53.92:3773/"]) {
       enter(address, value);
+      act(() => {
+        address.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
       expect(address.value).toBe(value);
       expect(code.value).toBe("replacement-code");
     }

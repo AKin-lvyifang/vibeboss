@@ -244,7 +244,12 @@ export const make = DesktopLifecycle.of({
         execPath: channelSwitch?.execPath ?? (yield* HostProcess.ExecutablePath),
         args: channelSwitch
           ? []
-          : args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
+          : args
+              .slice(1)
+              .filter(
+                (arg) =>
+                  !arg.toLowerCase().startsWith(appLinkPrefix) && !/^vibeboss(?:-dev)?:/i.test(arg),
+              ),
       });
       yield* electronApp.exit(0);
     }).pipe(

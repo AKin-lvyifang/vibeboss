@@ -149,6 +149,10 @@ export interface Preferences {
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
+  readonly roundAvatar?: boolean;
+  readonly avatarImage?: string | null;
+  readonly splashAnimation?: boolean;
+  readonly splashImage?: string | null;
   readonly themeMode?: MobileThemeMode;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
   readonly baseFontSize?: number;
@@ -193,6 +197,7 @@ export interface Preferences {
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
   readonly threadRowLayoutSetAt?: string;
+  readonly sidebarThreadGroupTint?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
   /** Set once the Labs page's unstable-features warning is accepted. */
@@ -277,6 +282,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
+    roundAvatar?: boolean;
+    avatarImage?: string | null;
+    splashAnimation?: boolean;
+    splashImage?: string | null;
     themeMode?: MobileThemeMode;
     androidNavigationStyle?: AndroidNavigationStyle;
     baseFontSize?: number;
@@ -311,6 +320,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSwipes?: ThreadSwipePreferences;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadRowLayoutSetAt?: string;
+    sidebarThreadGroupTint?: boolean;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     labsWarningAccepted?: boolean;
@@ -414,6 +424,19 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.codeFontSize = parsed.codeFontSize;
   }
   if (typeof parsed.codeWordBreak === "boolean") preferences.codeWordBreak = parsed.codeWordBreak;
+  if (typeof parsed.roundAvatar === "boolean") preferences.roundAvatar = parsed.roundAvatar;
+  if (typeof parsed.splashAnimation === "boolean")
+    preferences.splashAnimation = parsed.splashAnimation;
+  for (const key of ["avatarImage", "splashImage"] as const) {
+    const name = parsed[key];
+    if (name === null) preferences[key] = null;
+    else if (
+      typeof name === "string" &&
+      name.startsWith(`vibeboss-${key}-`) &&
+      /^[a-zA-Z0-9-]+\.png$/.test(name)
+    )
+      preferences[key] = name;
+  }
   if (typeof parsed.usageLimitsShowUsed === "boolean")
     preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.mathRenderingEnabled === "boolean")
@@ -516,6 +539,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadRowLayoutSetAt === "string") {
     preferences.threadRowLayoutSetAt = parsed.threadRowLayoutSetAt;
+  }
+  if (typeof parsed.sidebarThreadGroupTint === "boolean") {
+    preferences.sidebarThreadGroupTint = parsed.sidebarThreadGroupTint;
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;

@@ -851,6 +851,112 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect(
+      "upgrades an existing phone login after the first restart changes the desktop port",
+      () =>
+        Effect.gen(function* () {
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const pair = yield* auth.issuePairingCredential();
+          const browser = yield* auth.createBrowserSession(pair.credential, requestMetadata);
+          const host = "phone.example.org";
+          sessions.mobileAccess?.update(1, host);
+          const req = {
+            url: "/api/auth/session",
+            protocol: "https",
+            headers: { host },
+            cookies: { t3_session_46863: browser.sessionToken },
+          } as never;
+          expect((yield* auth.getSessionState(req)).authenticated).toBe(true);
+          yield* auth.authenticateWebSocketUpgrade(req, "rpc");
+          sessions.mobileAccess?.update(2, null);
+          expect((yield* auth.getSessionState(req)).authenticated).toBe(false);
+        }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "desktop" }))),
+    );
+    it.effect("uses stable names only for the active phone hostname over public HTTPS", () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const check = (host: string, protocol = "https") => {
+          const request = {
+            url: "/",
+            protocol,
+            headers: { host },
+            cookies: { t3_session_46863: "synthetic" },
+          } as never;
+          return [
+            SessionStore.browserCookieName(sessions, request) === sessions.cookieName,
+            SessionStore.previousCookieName(sessions, request) === undefined,
+          ];
+        };
+        expect(check("phone.example.org")).toEqual([true, true]);
+        sessions.mobileAccess?.update(1, "phone.example.org");
+        expect(check("phone.example.org")).toEqual([false, false]);
+        for (const host of [
+          "127.0.0.1",
+          "localhost",
+          "192.168.1.23",
+          "host.local",
+          "other.example.org",
+          "phone.example.org:7443",
+        ]) {
+          expect(check(host)).toEqual([true, true]);
+        }
+        expect(check("phone.example.org", "http")).toEqual([true, true]);
+        sessions.mobileAccess?.update(2, "next.example.org");
+        expect(check("phone.example.org")).toEqual([true, true]);
+        expect(check("next.example.org")).toEqual([false, false]);
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "desktop" }))),
+    );
+
+    it.effect(
+      "keeps managed requests closed until admission and rejects delayed opens after shutdown",
+      () =>
+        Effect.gen(function* () {
+          const { mobileAccess } = yield* SessionStore.SessionStore;
+          const host = "vb-" + "a".repeat(32) + ".vibeboss.io";
+          const incoming = {
+            protocol: "https",
+            url: "/.well-known/t3/environment",
+            headers: { host },
+          } as never;
+          expect(mobileAccess?.blocked(incoming)).toBe(true);
+          expect(mobileAccess?.update(1, host)).toBe(true);
+          expect(mobileAccess?.blocked(incoming)).toBe(false);
+          expect(mobileAccess?.update(2, null)).toBe(true);
+          expect(mobileAccess?.update(1, host)).toBe(false);
+          expect(mobileAccess?.blocked(incoming)).toBe(true);
+          expect(mobileAccess?.update(3, "host.local")).toBe(false);
+          expect(mobileAccess?.update(4, "192.168.0.1")).toBe(false);
+        }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "desktop" }))),
+    );
+
+    it.effect("revokes a public desktop session for HTTP and WebSocket upgrades together", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const pair = yield* auth.issuePairingCredential();
+        const browser = yield* auth.createBrowserSession(pair.credential, requestMetadata);
+        const url = "https://phone.example.org";
+        const base = {
+          url: "/ws",
+          protocol: "https",
+          headers: { host: "phone.example.org", origin: url },
+        };
+        sessions.mobileAccess?.update(1, "phone.example.org");
+        const name = SessionStore.browserCookieName(sessions, base as never);
+        expect(name.startsWith("__Host-")).toBe(true);
+        const req = { ...base, cookies: { [name]: browser.sessionToken } } as never;
+        const state = yield* auth.getSessionState(req);
+        expect(state.authenticated).toBe(true);
+        expect(state.auth.sessionCookieName === name).toBe(true);
+        const session = yield* auth.authenticateHttpRequest(req);
+        yield* auth.authenticateWebSocketUpgrade(req, "rpc");
+        yield* auth.revokeSession(session.sessionId);
+        expect((yield* auth.getSessionState(req)).authenticated).toBe(false);
+        expect(yield* Effect.isFailure(auth.authenticateWebSocketUpgrade(req, "rpc"))).toBe(true);
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "desktop" }))),
+    );
+
     it.effect("accepts cookie sessions on socket upgrades only from the app's own origins", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

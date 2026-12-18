@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./VibeBossThreadHandoff": "./src/vibeboss/ThreadHandoff.ts",
     "./VibeBossSidebarRowLayout": "./src/vibeboss/SidebarRowLayout.ts",
     "./VibeBossDoubao": "./src/vibeboss/Doubao.ts",
+    "./VibeBossCloudflaredRuntime": "./src/vibeboss/CloudflaredRuntime.ts",
     "./VibeBossProxyAddress": "./src/vibeboss/ProxyAddress.ts",
     "./VibeBossEgress": "./src/vibeboss/Egress.ts",
     "./VibeBossNpmNodeShim": "./src/vibeboss/NpmNodeShim.ts",
@@ -31,6 +33,7 @@
       "types": "./src/pullRequestAnchor.ts",
       "import": "./src/pullRequestAnchor.ts"
     },
+    "./pullRequestArtifact": "./src/pullRequestArtifact.ts",
     "./changedFileKind": {
       "types": "./src/changedFileKind.ts",
       "import": "./src/changedFileKind.ts"
@@ -275,6 +278,10 @@
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"
     },
+    "./VibeBossTunnelProof": {
+      "types": "./src/vibeboss/TunnelProof.ts",
+      "import": "./src/vibeboss/TunnelProof.ts"
+    },
     "./desktopBootstrapToken": {
       "types": "./src/desktopBootstrapToken.ts",
       "import": "./src/desktopBootstrapToken.ts"
@@ -386,6 +393,10 @@
     "./composerContextReferences": {
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"
+    },
+    "./questionAnswers": {
+      "types": "./src/questionAnswers.ts",
+      "import": "./src/questionAnswers.ts"
     },
     "./diffExcerpt": {
       "types": "./src/diffExcerpt.ts",
@@ -811,6 +822,7 @@
     "remark-math": "6.0.0",
     "remark-parse": "catalog:",
     "remark-rehype": "catalog:",
+    "unicode-segmenter": "0.17.3",
     "unified": "catalog:",
     "yaml": "catalog:"
   },

@@ -51,16 +51,6 @@
     ["organization"],
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
-  "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
-  "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
-  "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
-  "635aaa88695b599b": [
-    "Förbered kontexten medan agenten arbetar med ",
-    ["providers"],
-    ". För ",
-    ["openCode"],
-    " börjar ändringarna gälla nästa gång VibeBoss startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
-  ],
   "5d32a2f2dc3fa825": "Använd standard",
   "9166fb07e13f1ba7": "När du kommer tillbaka",
   "6df173423afc9e8e": "Innan cachen går ut (beta)",
@@ -1350,46 +1340,6 @@
       {
         "one": ["Försökte skicka ", ["count"], " meddelande"],
         "other": ["Försökte skicka ", ["count"], " meddelanden"]
-      }
-    ]
-  ],
-  "59e2a35b5e51007b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Skrev ", ["count"], " VibeBoss-feedbackrapport"],
-        "other": ["Skrev ", ["count"], " VibeBoss-feedbackrapporter"]
-      }
-    ]
-  ],
-  "f13233220df241e4": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapport"],
-        "other": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapporter"]
-      }
-    ]
-  ],
-  "095a2ef577e079f7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Sökte bland VibeBoss-verktyg ", ["count"], " gång"],
-        "other": ["Sökte bland VibeBoss-verktyg ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "99c51b3d99f1b9ba": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gång"],
-        "other": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gånger"]
       }
     ]
   ],
@@ -2775,30 +2725,6 @@
   "b55a208cde6310e5": [["host"], " svarade inte i tid"],
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
   "8f820ec6dbabefd2": ["Den här enheten når inte tunneln för ", ["host"]],
-  "bb54c41bcdcd711b": [
-    "Öppna Inställningar > Delning och åtkomst på ",
-    ["host"],
-    " eller kör `t3 connect status`."
-  ],
-  "d8acbd125d2486c5": [
-    "Öppna Inställningar > Delning och åtkomst på en enhet som redan är ansluten till ",
-    ["host"],
-    " och godkänn enheten som visar ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "Öppna Inställningar > Delning och åtkomst på en enhet som redan är ansluten till ",
-    ["host"],
-    " och godkänn den här enheten."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Eller kör `t3 auth connect-device approve ",
-    ["code"],
-    "` på ",
-    ["host"],
-    "."
-  ],
   "1bac9f2b328d0f1a": [
     "Aktivera automatiskt datum och tid på den här enheten och på ",
     ["host"],
@@ -3039,22 +2965,6 @@
   "5ccb5d6ac62fb4c4": "Kunde inte skapa DPoP-bevis för relä-begäran.",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " är inte ansluten."],
-  "0521142bfed308ba": [
-    "Fjärrmiljöns slutpunkt ",
-    ["url"],
-    " returnerade odeklarerad status ",
-    ["status"],
-    "."
-  ],
-  "9457c6afcbccb4fb": [
-    "Fjärrmiljöns slutpunkt ",
-    ["url"],
-    " nådde tidsgränsen efter ",
-    ["timeoutMs"],
-    " ms."
-  ],
-  "62111f83eab9de94": ["Fjärrmiljöns slutpunkt returnerade ett ogiltigt svar från ", ["url"], "."],
-  "35348754fe18ee78": ["Kunde inte hämta fjärrmiljöns slutpunkt ", ["url"], " (", ["cause"], ")."],
   "699cbc0e36dd2d82": [["host"], " kunde inte upprätta en WebSocket-anslutning."],
   "b98f498706dbc6e7": [["host"], " slutade svara i ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " kopplades från."],
@@ -3355,20 +3265,7 @@
   "bc5b3e98befaf0e5": ["Miljön ", ["environmentId"], " är offline."],
   "a73d2c3ed489108b": ["Miljön ", ["environmentId"], " är blockerad."],
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
-  "90164b8a5bf68c9f": [
-    "Kunde inte bekräfta att servern startade igen på t3@",
-    ["version"],
-    ". Anslut igen för att kontrollera resultatet av uppdateringen."
-  ],
-  "0c081aa150cccda2": [
-    "Uppdateringen till t3@",
-    ["version"],
-    " avslutades innan servern godkände omstarten."
-  ],
   "a21dc78925a16ea3": "Skrivbordsappen startade igen utan att installera den förberedda uppdateringen.",
-  "a39fc2719a7760d6": ["Uppdateringen till t3@", ["version"], " genomfördes."],
-  "94a4108f41bb9fa7": ["Uppdateringen till t3@", ["version"], " återställdes."],
-  "b0e78051d0f50f7d": ["Uppdateringen till t3@", ["version"], " misslyckades."],
   "271334d88b8554f9": "Serveruppdateringen misslyckades.",
   "65a0c52354e19a48": [
     "Den här ",
@@ -3410,7 +3307,6 @@
     " igen."
   ],
   "bea831d808c58a30": "Serveruppdateringen misslyckades:",
-  "418a32fc5f42d483": "VibeBoss-verktyg",
   "4794fd5ae2302a97": ["Alltid tillåtna: ", ["count"]],
   "7d58eea9b7b3617b": "Kunde inte synkronisera miljöns data.",
   "1f18ce565b54190e": [
@@ -5430,34 +5326,6 @@
         "inProgress": "Skickar ett meddelande",
         "other": "Skickar ett meddelande",
         "stopped": "Slutade skicka ett meddelande"
-      }
-    ]
-  ],
-  "b0f3872dd22533eb": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skrev VibeBoss-feedback",
-        "declined": "Avböjde att skriva VibeBoss-feedback",
-        "failed": "Kunde inte skriva VibeBoss-feedback",
-        "inProgress": "Skriver VibeBoss-feedback",
-        "other": "Skriver VibeBoss-feedback",
-        "stopped": "Slutade skriva VibeBoss-feedback"
-      }
-    ]
-  ],
-  "883feb7997808d83": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Sökte bland VibeBoss-verktyg",
-        "declined": "Avböjde att söka bland VibeBoss-verktyg",
-        "failed": "Kunde inte söka bland VibeBoss-verktyg",
-        "inProgress": "Söker bland VibeBoss-verktyg",
-        "other": "Söker bland VibeBoss-verktyg",
-        "stopped": "Slutade söka bland VibeBoss-verktyg"
       }
     ]
   ],
@@ -9143,6 +9011,8 @@
   "cd4d7b3556bc9fdf": "Den inklistrade bilden har inte kopierats klart. Klistra in igen om en stund.",
   "3a630343c380cc91": "Terminalutdata kan inte läggas till i ett svar på en fråga.",
   "f18898795b277134": "Svara på eller stäng frågan först och lägg sedan till det i chatten.",
+  "f375755981ab2e2b": "Åtgärda dubbla nyckelnamn innan du skickar.",
+  "32137d14e14a2f21": "Skydda eller ta bort väntande nycklar innan du skickar.",
   "8178a60ae9696668": "Uppdatera servern för att skicka filer med svar på frågor",
   "ed9c6eb7c5321dcf": "Bifoga den avbrutna filen igen eller ta bort den",
   "9c1fd8d1616cfe23": "Bifoga de avbrutna filerna igen eller ta bort dem",
@@ -9164,6 +9034,8 @@
   "bbe74fb72b580e54": "Det gick inte att lägga till mappen",
   "3d8f1885a3a44cc6": "Mappar kan bara refereras på en server som körs på den här datorn",
   "06b27eebdd3f33be": "Kunde inte öppna mappväljaren",
+  "107939c6a1f8b95e": "Du måste göra ett val. Granska de inklistrade nycklarna i utkastet när du har svarat.",
+  "ceb38970ff933095": "Det gick inte att skydda alla nycklar. Försök igen.",
   "e09777ac514010b6": "Läser in trådkontext…",
   "479375e8d537cea3": [
     [
@@ -9196,6 +9068,8 @@
   "dda50387fe076103": "Välj ett projekt ovan för att starta en tråd",
   "94722bcbd8fb621e": "Aktivera en leverantör i Inställningar för att skicka ett meddelande",
   "aa043d5d3cbc027c": "Använd föreslagen prompt",
+  "6f4555929091e289": "Skydda nyckel",
+  "c26bcadea290b1d5": ["Skydda alla (", ["count"], ")"],
   "f8f53a7be3e36bb7": [
     "Byt till",
     " ",
@@ -9946,6 +9820,11 @@
   "c49793ad30124210": "Maximera panelen",
   "624adfca6a962529": ["Återställ panelens storlek (", ["shortcut"], ")"],
   "045ede436cff0fe1": ["Maximera panelen (", ["shortcut"], ")"],
+  "e899a947a2091ee6": "Nyckelnamn",
+  "0754bbb9be3c7dbc": "Klistra in som den är",
+  "9b20df3e21a3d401": "Byt namn",
+  "8cbef9d49220e19b": "Dubblett av nyckelnamn",
+  "8322e484448eb9c1": "Ersätt befintlig",
   "6235ffd3f9e6e53e": "Urklipps-API:t är inte tillgängligt vid kopiering av planen.",
   "b2087513c8c98673": "Kunde inte kopiera planen till urklipp.",
   "4ec45d8f95fdcfe2": "Kunde inte kopiera planen",
@@ -10089,6 +9968,7 @@
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
   "d11234c744676a1e": ["Visa ", ["label"]],
+  "fe7cbb7c366db384": "Hela nyckeln visas i utkastet och i chatthistoriken om du skickar det.",
   "993dcd04611f9571": "Spara säkert",
   "c4e024a0269050de": ["Ta bort sidochatten ”", ["title"], "”?"],
   "a64b88f40d61fcbb": "Det här rensar dess konversationshistorik permanent.",
@@ -10258,7 +10138,6 @@
       }
     ]
   ],
-  "84abaaf04253aea5": "Arbetet väntar på en ledig processor eller på disken, så agenterna går långsamt.",
   "74e11fa4858279e7": "Minne",
   "1c528b5b00db717f": [["available"], " tillgängligt"],
   "2a38ecc77815d9a8": "Agenterna väntar hela tiden medan systemet frigör minne.",
@@ -11258,6 +11137,7 @@
   "742ce4cd7cd769fd": "Vissa bilagor återställdes inte",
   "6ca648b265e746d8": "Den undanlagda prompten kan komma tillbaka",
   "989a6088ad746efc": "Webbläsarens lagring avvisade raderingen, så prompten kan dyka upp igen efter en omladdning.",
+  "fca93266dde179b4": "Skydda eller ta bort väntande nycklar innan du lägger undan utkastet.",
   "b345a9b725d6628f": "Lägg undan igen när dess etikett har lästs in.",
   "eb62502ae9bd9efb": "Komprimerar fortfarande en inklistrad bild.",
   "007822d7fd32df98": "Lägg undan igen när komprimeringen är klar.",
@@ -13252,6 +13132,12 @@
       }
     }
   ],
+  "8ee720af9d54a762": "Förhandsvisning saknas",
+  "21143872c444ccc5": "Det gick inte att läsa in artefakterna",
+  "8a1f9bbe21d7c3c8": "Previous",
+  "5eb8c8980296dbfb": "Next",
+  "c317fa79a76d4963": "Source",
+  "552a619e54d5a384": "Inga artefakter för den här versionen",
   "92bb23bf0e906311": ["Den här grenen är inaktuell jämfört med ", ["baseBranch"], "."],
   "03183bdbc98d63e5": [
     [
@@ -13630,6 +13516,7 @@
   "024ec064a9f0b185": "Guide",
   "74e3163daa24f352": "Tidslinje",
   "260d3f90ee2189e8": "Kod",
+  "fbbc0fcfaa7c13a2": "Artefakter",
   "2b93a48530141456": "Kunde inte kopiera utcheckningskommandot",
   "3024842038c65a19": [
     "Urklipps-API:t är inte tillgängligt vid kopiering av referensen till ",
@@ -15178,11 +15065,6 @@
   "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
   "92d06a062c5b5236": "Lägg till miljö",
   "57523972fdd8efe5": "Parkoppla den här datorn igen via en annan adress, till exempel dess Tailscale-namn. Den ansluter till de befintliga rutterna i stället för att lägga till en andra dator.",
-  "063bcb497a48e505": [
-    "Skapa en parkopplingskod på ",
-    ["environment"],
-    ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
-  ],
   "b8202934a70c3f04": "Parkoppla en annan miljö med den här klienten.",
   "6376c778fad07067": "Ange en backend-värd och en parkopplingskod.",
   "b9ef8b708adba03c": "Använd lokal SSH-konfiguration, agent och tunnlar för backenden.",
@@ -15316,8 +15198,11 @@
   "8945d4f46f6f548f": "Återställ visning av ansträngning till standard",
   "ed11c79aa6b8865d": "Visning av ansträngning",
   "09e3374ce6e149d0": "Ord (standard)",
+  "45b09710cf223ed7": "Dölj identifierade e-postadresser, IP-adresser och API-nycklar på skärmen. Vissa uppgifter kan fortfarande synas. Text som skickas och kopieras förblir oförändrad.",
   "b39959839820cb3f": "Typsätt LaTeX-matematik, till exempel $x^2$ eller \\[x^2\\], i meddelanden och Markdown-förhandsvisningar. Inmatningsfältet behåller TeX-källan redigerbar.",
   "fbf55f7b88a7ed01": "Återställ matematikrendering till standard",
+  "a81738c75c1f0847": "Sändningsläge",
+  "2b918a120ee107fa": "strömning skärmdelning integritet hemligheter",
   "742e09370bcf1022": "Rendera matematik",
   "d63c0bde4186681f": "Ange hur snabbt paneler öppnas och stängs.",
   "a7bf434e6b31c8fd": "Animationstid för paneler",
@@ -15354,16 +15239,6 @@
       "v": "v"
     }
   ],
-  "71b051cc106b540c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " omfång"],
-        "other": [["count"], " omfång"]
-      }
-    ]
-  ],
   "e7daed778fd4247a": [["label"], ": visa ", ["scopes"]],
   "04f729dd1a840032": "Kunde inte kopiera länken till webbappen",
   "6c7942597907c88b": "Kunde inte kopiera parkopplings-URL:en",
@@ -15372,7 +15247,6 @@
   "66a7329b9fd2f45f": "Visar hela värdet i stället.",
   "327d060c2cf9c51c": "Parkopplingslänk",
   "21a479a4e2ae9e93": ["Länken skapades ", ["time"]],
-  "9e63ae73ea8df3f1": "Omfång för parkopplingslänken",
   "dbe183a9dbab32db": "Visa länk",
   "ed2bb78baf496744": "Parkopplingslänk för webbappen",
   "1beaf4a85c14844b": "Parkopplingskod",
@@ -15390,7 +15264,6 @@
   "e29138233134f2b1": "Mobil",
   "b496347fa0c25ab7": "Surfplatta",
   "cf351d5d12aa11e4": "Bot",
-  "3d9febf0b185622d": "Klientomfång",
   "c01765f188188dcf": "Det gick inte att skapa parkopplings-URL.",
   "78664316c3e044ca": "Kunde inte skapa parkopplings-URL",
   "dd875ef79956ae6a": "Återkalla andra",
@@ -15402,7 +15275,6 @@
   "d15bc134303f23f2": "Standard",
   "814f90c6276141ed": "Konfigurera",
   "deac3ea8d60804a3": "Inaktivera",
-  "568aae4a722512f5": "Beviljade omfång",
   "95e792b0c8b0121a": "Skapa en ny länk att dela från den här klienten.",
   "c70997735272aa6c": "Kopiera token och parkoppla från en annan klient med den här backendens nåbara värd.",
   "13488d9b83ff07dc": "Dela",
@@ -15413,9 +15285,7 @@
   "ee9249732796c1e0": "Använd i en annan app (MCP)",
   "fd10d26cf062a1f3": "Skapa länk",
   "1565dfce5dec4b82": "Skapa parkopplingslänk",
-  "b40e476b23c85e10": "Generera en engångslänk som en annan enhet kan använda för att parkoppla med den här backenden som auktoriserad klient.",
   "f9688fef8cc2ff10": "Klientetikett (valfritt)",
-  "f65d50129cd76fd7": "Begränsa vad den parkopplade klienten kan göra.",
   "4e3d361728cb9b37": "Endast läsning",
   "e9b142be5c4b1e9a": "Välj minst en behörighet.",
   "3ac47fc45cfe7327": "Den här klienten kan skapa eller återkalla åtkomst för andra enheter.",
@@ -15682,6 +15552,20 @@
   "e2965944edd98775": "Kunde inte installera t3",
   "53d25c6a8148e181": "Kunde inte ta bort t3",
   "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
+  "985671631c3dd1db": [
+    "Installerad i WSL (",
+    ["distro"],
+    ") i ",
+    ["path"],
+    ". Öppna en ny WSL-terminal för att använda den."
+  ],
+  "b5de56eab5cea1d8": [
+    "Installerad i WSL (",
+    ["distro"],
+    ") i ",
+    ["path"],
+    ", som inte finns i din PATH än. Lägg till mappen i din PATH för att köra `t3`."
+  ],
   "497204e7b2dfae2d": ["Installerad i ", ["path"], ". Öppna en ny terminal för att använda den."],
   "08a21c563e58a6e1": [
     "Installerad i ",
@@ -15991,7 +15875,6 @@
   "a6fb12d3c1a0859c": "Försök uppdatera igen",
   "72dea87608e4858d": ["Uppdatera till ", ["version"]],
   "8989a7161d9ee018": "Låter andra enheter öppna den här datorns lokala servrar: webbläsarflikar som läses in på enheten, Öppna på den här enheten och portvidarebefordran. Av: webbläsarflikar strömmas från den här datorn.",
-  "5eb790ca0f90e09a": "Tillåt förhandsgranskningstunneln",
   "a353886ba6693ab7": "Auktoriserade klienter",
   "320abbac2c297ca3": "Aktivera nätverksåtkomst?",
   "e3f8e8aa11137a18": "Inaktivera nätverksåtkomst?",
@@ -16918,7 +16801,6 @@
   "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",
-  "852ebe984f8fd78c": "Illustrera komplexa svar",
   "889c35cc22f62748": "MCP-gateway",
   "a9a30551ce8c448f": "Simlock-enhetsvärdar",
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
@@ -17023,7 +16905,6 @@
     ["target"],
     " med full åtkomst och hämtar därför parkopplingskoden. Ingen kod att klistra in."
   ],
-  "d7417ba9f3a49bf5": "Från Delning och åtkomst där, eller t3 pair",
   "6cb06b0b48367329": ["Länka även ", ["target"], " tillbaka till ", ["source"]],
   "0af6c0790a164197": ["Agenter på ", ["target"], " kan då också arbeta på ", ["source"], "."],
   "390b19792f7b1601": [
@@ -17127,10 +17008,6 @@
   "0be6b2546df12f66": "Stoppa",
   "7dbd7e8943e8931f": "Öppnar mikrofonen…",
   "efa31f38b611e912": "Kunde inte spela upp inspelningen. Försök spela in igen.",
-  "5e863511e8af63b1": "iPhone och iPad",
-  "9c44d877725e13a7": "Anslut till din server från din telefon eller surfplatta.",
-  "a70037f5ab490816": ["Länk till ", ["store"]],
-  "cdcdc54a444a3636": "Skanna med telefonens kamera.",
   "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",
   "9ee6f063bf6f5ed6": "Tillåt aviseringar i webbläsarens eller systemets inställningar och välj sedan det här alternativet igen. Endast ljud är fortfarande tillgängligt.",
@@ -20345,7 +20222,6 @@
   "12036a935185b94f": "Anslut en miljö för att spara inställningen.",
   "a13bf104e9658b64": "Anslut de valda utcheckningarna, eller uppdatera deras miljöer, för att återställa åsidosättningen.",
   "ccbf9b85953438d9": "Anslut miljöerna för att återställa åsidosättningarna.",
-  "d4d4c40e249a6254": "Den här inställningen finns inte längre i den VibeBoss-version som den här miljön kör.",
   "bb07d11abf370eed": "Detaljer om bakgrundspolicy",
   "0a8e9faa011e7f80": ["Återställ ", ["title"], " till standard"],
   "c0b6755ebd063022": "Återställ åsidosättning till standard",
@@ -20440,7 +20316,6 @@
   "ab8f35e31aabf233": "beta komprimera komprimering kontext kontextfönster sammanfatta paus codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autokomplettering komplettering förutsäg nästa prompt meddelande claude codex spöktext",
   "c6fcc247fc1ddb08": "Återställ förslag på nästa prompt till standard",
-  "7e334ba01cb542c9": "beta automatiska illustrationer rita diagram grafer komplexa svar",
   "68cb5aca87d53d1d": "beta mcp server gateway logga in oauth token claude codex anslutning proxy",
   "6c09c8eca7fa5da8": "Simlock-enhetsvärdar (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
@@ -20503,7 +20378,6 @@
   "44d8a71d6a8af6ff": "versionskanal stabil latest nightly förhandsversion",
   "57e546f4a6e5972e": "Kommandot t3",
   "53950e7deed2d40e": "cli terminal skal sökväg installera kommandorad",
-  "91b2507cf21becbe": "Mobilapp",
   "9fd00997254ee3c0": "telefon surfplatta iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Välkomstsida",
   "52cc0414cbdbfbcf": "introduktion konfiguration första start kom igång agenter importera projekt",
@@ -20576,7 +20450,6 @@
   "8ff171e5aaff7018": "Håll kvar webhooks i offlineläge",
   "60669bf712200346": "webhook automatiseringar offline kö brevlåda t3 connect",
   "2871d7ead7da3488": "mobil pushaviseringar liveaktiviteter live activities moln tunnel",
-  "918229b38ab2c831": "Förhandsgranskningstunnel",
   "f3ad6fb1c4a347e5": "localhost loopback portvidarebefordran öppna på den här enheten webbläsarflikar strömma säkerhet port forwarding",
   "c9830652a255727f": "anslutningar server backend lokal fjärråtkomst administrativa behörigheter omfång parkopplingslänkar qr-kod auktoriserade klienter sessioner återkalla slutpunkt",
   "7a08bf5ecf7df3eb": "länka peer annan dator vps agenter arbetar där överlämning parkopplingskod",
@@ -20678,17 +20551,24 @@
   "c153f5c952ec25fd": [["count"], " datorer behöver uppmärksamhet"],
   "dbf65348c52b51c2": [["count"], " datorer har ont om minne"],
   "a7bebb258ce00a08": [["count"], " datorer har nästan slut på diskutrymme"],
+  "5941295d99a5750d": ["Väntan på disk-I/O på ", ["count"], " datorer"],
   "363c45212a7c270b": [["count"], " datorer är överbelastade"],
   "a5f1381358ff85c4": "Ont om minne",
   "17cd422cc04c96ad": [["name"], " har ont om minne"],
   "73c1c19ec2b2398d": "Nästan slut på diskutrymme",
   "ac73cf5a2fe2e009": [["name"], " har nästan slut på diskutrymme"],
+  "761dcc4ab9495a43": "Väntan på disk-I/O",
+  "7a223883fd320bba": ["Väntan på disk-I/O på ", ["name"]],
   "d931ea4a823c5243": "Datorn är överbelastad",
   "20de429f218cecde": [["name"], " är överbelastad"],
   "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
-  "86bfd4007360f1b2": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
-  "79c1175191d93fb9": "Arbetet väntar på en ledig processor större delen av tiden, så agenter och byggen går långsamt.",
-  "a6932d527b6e3772": "Arbetet väntar på läsningar och skrivningar till disken större delen av tiden, så agenterna går långsamt.",
+  "79b5a1fc7175fd2e": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
+  "1a163bf42c1c7258": [
+    ["free"],
+    " kvar där VibeBoss sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
+  ],
+  "a2ef71d438eccb33": "Vissa uppgifter väntar på en ledig processor.",
+  "17fa2f20e4ca5c3f": "Vissa uppgifter väntar på att läsning eller skrivning till disken ska bli klar.",
   "3bcac46e6636e88c": [
     [
       "count",
@@ -22251,6 +22131,9 @@
   "dad537d19fd2b20d": [["free"], " ledigt av ", ["total"]],
   "5e392fe6184a9cfd": [["percent"], "% använt"],
   "41301931ddd142c7": [["used"], " av ", ["total"], " använt, ", ["free"], " ledigt"],
+  "1e8399e4f616e26d": "Disk-I/O",
+  "e8b1eff0331c7115": "Lång väntetid",
+  "4c87b38125336ea7": "Förhöjd väntetid",
   "8c4d63afc3ec27fc": "Ont om diskutrymme",
   "efe351f7ec99eea8": "Det gick inte att läsa upp det här svaret.",
   "15dd6ee655517763": "Det gick inte att återuppta uppläsningen.",
@@ -22668,7 +22551,6 @@
     ]
   ],
   "c9dfe145a351c5d0": "Hemskärmswidget",
-  "ffb92bdf80f3713a": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av VibeBoss-appen för telefonen kan lägga till den här widgeten.",
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
@@ -22688,6 +22570,140 @@
       ]
     }
   ],
+  "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
+  "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",
+  "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
+  "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
+  "1774ab1bf4f8947d": "Delad panelbredd",
+  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
+  "b782e83d7a9d58a7": "Använd samma bredd för högerpanelen i varje tråd. När avstängt behåller varje tråd sin egen bredd.",
+  "73002d07c97d5cdf": "Återställ delad panelbredd till standard",
+  "7617d40445b3d64c": "Använd samma bredd för högerpanelen i varje tråd",
+  "635aaa88695b599b": [
+    "Förbered kontexten medan agenten arbetar med ",
+    ["providers"],
+    ". För ",
+    ["openCode"],
+    " börjar ändringarna gälla nästa gång VibeBoss startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+  ],
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skrev ", ["count"], " VibeBoss-feedbackrapport"],
+        "other": ["Skrev ", ["count"], " VibeBoss-feedbackrapporter"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapport"],
+        "other": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapporter"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sökte bland VibeBoss-verktyg ", ["count"], " gång"],
+        "other": ["Sökte bland VibeBoss-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gång"],
+        "other": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "c2545e738ac1f4ee": "Det gick inte att ansluta till datorn. Kontrollera nätverket och att VibeBoss körs på datorn.",
+  "ab853f412f372d47": "Datorn skickade ett oväntat svar. Kontrollera adressen och att VibeBoss körs.",
+  "d0fd14d92fe39fb7": [
+    "Kunde inte bekräfta att servern startade igen på VibeBoss ",
+    ["version"],
+    ". Anslut igen för att kontrollera resultatet av uppdateringen."
+  ],
+  "55e71635d89decc3": [
+    "Uppdateringen till VibeBoss ",
+    ["version"],
+    " avslutades innan servern godkände omstarten."
+  ],
+  "0065c71fa5fa55bb": ["Uppdateringen till VibeBoss ", ["version"], " genomfördes."],
+  "97b80bf7df2ec6c0": ["Uppdateringen till VibeBoss ", ["version"], " återställdes."],
+  "5dbffb3b35e5c91f": ["Uppdateringen till VibeBoss ", ["version"], " misslyckades."],
+  "418a32fc5f42d483": "VibeBoss-verktyg",
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev VibeBoss-feedback",
+        "declined": "Avböjde att skriva VibeBoss-feedback",
+        "failed": "Kunde inte skriva VibeBoss-feedback",
+        "inProgress": "Skriver VibeBoss-feedback",
+        "other": "Skriver VibeBoss-feedback",
+        "stopped": "Slutade skriva VibeBoss-feedback"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sökte bland VibeBoss-verktyg",
+        "declined": "Avböjde att söka bland VibeBoss-verktyg",
+        "failed": "Kunde inte söka bland VibeBoss-verktyg",
+        "inProgress": "Söker bland VibeBoss-verktyg",
+        "other": "Söker bland VibeBoss-verktyg",
+        "stopped": "Slutade söka bland VibeBoss-verktyg"
+      }
+    ]
+  ],
+  "d8f83dfa47e6b5b0": "In VibeBoss on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
+  "586c592413a2f460": [
+    "Create a pairing code on ",
+    ["environment"],
+    ", in its Settings → Sharing & access, and enter it here."
+  ],
+  "22025713a8172c0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " omfång"],
+        "other": [["count"], " omfång"]
+      }
+    ]
+  ],
+  "ebb95c889c1a0177": "Omfång för parkopplingslänken",
+  "45efeef3eeeed1b1": "Klientomfång",
+  "746f6b4c54358308": "Change relay settings or disconnect this environment from the relay.",
+  "d5f5e92ed41190cf": "Set up or replace the relay and its trusted pairing credential issuer.",
+  "06c026d2828f9e1e": "Beviljade omfång",
+  "3677f46b6a2bc158": "Pair phone",
+  "e737271d7302a6a6": "Tillåt andra enheter att komma åt lokala tjänster",
+  "5d3f24369fe876b4": "Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.",
+  "1cc3f014bfc1710e": "Local network connections will close. VibeBoss will restart and restore enabled remote connections.",
+  "852ebe984f8fd78c": "Illustrera komplexa svar",
+  "39c23216cdd0ec39": "From “Sharing & access” on the other computer",
+  "4cc4b2cd0d6ce92f": "VibeBoss mobile app",
+  "7547ac6f9e780140": "Download link",
+  "d4d4c40e249a6254": "Den här inställningen finns inte längre i den VibeBoss-version som den här miljön kör.",
+  "7e334ba01cb542c9": "beta automatiska illustrationer rita diagram grafer komplexa svar",
+  "e13018cbdf64c7be": "phone mobile QR pairing Cloudflare tunnel",
+  "d744523ebdeb0b57": "Åtkomst till lokala tjänster",
+  "ffb92bdf80f3713a": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av VibeBoss-appen för telefonen kan lägga till den här widgeten.",
   "bdb7c4a9d5519580": [["organization"], " hanterar uppdateringar av VibeBoss."],
   "1803f8669316db86": [
     ["organization"],
@@ -22772,9 +22788,26 @@
   "f7cbf40872dcbd9e": ["Fjärråtkomst kunde inte nå tunneln för ", ["host"]],
   "2af736523173e082": ["VibeBoss på ", ["host"], " godtog inte den här enheten"],
   "2024bc475e2d04cd": ["VibeBoss på ", ["host"], " svarade inte"],
+  "083fb18ae707ab8a": [
+    "Öppna Inställningar → Delning och åtkomst på ",
+    ["host"],
+    " för att kontrollera anslutningen."
+  ],
   "acaa50af4437f740": "Anslut den här enheten till internet. VibeBoss återansluter av sig själv.",
   "25db8352c92b58ad": "Vänta en stund. VibeBoss försöker igen av sig själv.",
   "11440deac3bbb481": "Om den fortsätter att vänta, läs in igen eller starta om VibeBoss på den här enheten.",
+  "9e3c88a2b92d60d6": [
+    "Öppna Inställningar → Delning och åtkomst på en enhet som redan är ansluten till ",
+    ["host"],
+    " och godkänn enheten som visar ",
+    ["code"],
+    "."
+  ],
+  "15324bf6bbf861da": [
+    "Öppna Inställningar → Delning och åtkomst på en enhet som redan är ansluten till ",
+    ["host"],
+    " och godkänn den här enheten."
+  ],
   "39536a9d15298e3d": ["Uppdatera VibeBoss på ", ["host"], "."],
   "247e083600b63c6b": [
     "Den här enhetens session på ",
@@ -23224,16 +23257,6 @@
   "0a603e11bba89531": "Fjärråtkomst-inloggningen lästes inte in. Kontrollera anslutningen och försök igen.",
   "b6e2f809ad93b694": "Ansluter till Fjärråtkomst",
   "20f8a24ecc4b1cec": "Logga in på Fjärråtkomst med kontot som den här miljön är länkad till.",
-  "d1c3f32b32cbcf77": [
-    "Hämta en från Använd VibeBoss i en annan app (MCP), Inställningar → Delning och åtkomst eller",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    " på den här datorn."
-  ],
   "6eed848eabf4fe7d": "Skicka den här rapporten till VibeBoss-teamet?",
   "dacd2a085ffc70b9": "Öppna med standardappen",
   "1a9cc049273928a6": ["Stäng av ", ["server"], " för agenter i VibeBoss"],
@@ -23556,6 +23579,7 @@
     ["path"],
     " körs först i en ny terminal. Ta bort den för att använda VibeBosss."
   ],
+  "ae8104ac4d630f39": ["Kör VibeBosss CLI som `t3` från valfri terminal i WSL (", ["distro"], ")."],
   "fe9fe4953fb98a31": "Kör VibeBosss CLI som `t3` från valfri terminal.",
   "2c99eb36cc932f86": ["Hanteras av VibeBoss · v", ["version"], "."],
   "6d263ae0ec590c90": "Hanteras av VibeBoss.",
@@ -23566,8 +23590,6 @@
   "adae9536fe5ed3dc": "Fjärråtkomst-enheter",
   "5b72a0d5e8ee3d1f": "Ingen enhet har anslutit via Fjärråtkomst än.",
   "3056dc6a32039010": "Kör bara WSL-backenden. VibeBoss startar om när detta ändras.",
-  "145b69e686ffe71b": "Låt dina andra enheter ansluta till VibeBoss via nätverket. Parkoppla enheter för att ge dem åtkomst. VibeBoss startas om.",
-  "656b6762c2d975d7": "Enheter som är anslutna via ditt lokala nätverk kopplas från. Befintliga tunnlar, som Fjärråtkomst eller Tailscale HTTPS, fortsätter att fungera. VibeBoss startas om.",
   "69970983fb626293": "VibeBoss startar om med Windows-backenden. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen och blir tillgängliga igen när du aktiverar WSL igen.",
   "86a21f71052a93e7": "WSL-backenden stoppas. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen, men de är inte tillgängliga i VibeBoss förrän du aktiverar WSL igen.",
   "e0f201b87d672c71": "VibeBoss startar om WSL-backenden på den nya distributionen. Sessioner som fortfarande körs på den nuvarande distributionen avbryts.",
@@ -23978,6 +24000,36 @@
   "9be2cb4daa54f7f3": "Memory model not saved",
   "f53ca35941875e94": "Use a separate memory model",
   "a5cb60371e386492": "Modell och tankenivå",
+  "b3c0dc86a2fae2cf": "Phone access (Cloudflare)",
+  "717f4d1c554b44bd": "Cloudflare",
+  "88d6a2ac9dce85f1": "Av",
+  "98b94b446101bc17": "Organization policy does not allow remote access. Contact an administrator about phone access.",
+  "c72964d2d2f84674": "Installing Cloudflare connector…",
+  "b700919b0b439148": "Online",
+  "941b063904125594": "Could not reach this domain. Check the domain and service URL in Cloudflare.",
+  "5b9d03b5a6e55fb5": "This domain points to another computer. Check the service URL in Cloudflare.",
+  "ec86d0cc975f481a": "The local service URL changed. Update it in Cloudflare, then click “Edit” to save again.",
+  "2fc510b093229a7e": "Could not read or save phone access settings. Check system keychain access and try again.",
+  "0dfc4126378693d5": "Could not install the Cloudflare connector. Check the network connection and try again.",
+  "9731e1135e845309": "Remote connection stopped. Click “Edit” to check the configuration and try again.",
+  "b0a71729308513ba": "Connection settings are invalid. Click “Edit” to update them.",
+  "08bf1f9d50cf731a": "Connection settings are invalid. Click “Configure” to enter them again.",
+  "b8ef4dcc83874b63": "Could not load phone access status. Try again later.",
+  "b1f60475bb7e137a": "Phone access",
+  "ac7743fca8d4af60": "Check your invitation code or try again later.",
+  "bd0b859bede1b554": "Alla kostnadsfria anslutningar är upptagna. VibeBoss ansluter automatiskt när en plats blir ledig.",
+  "beea94ec5aafab72": "Reconnecting to the free service…",
+  "c132e34363f02ad1": "Disconnecting the free service. VibeBoss will retry when online.",
+  "f68df4f79947522c": "The free service is not configured on this computer.",
+  "af1653db64e7b308": "Waiting for the public address to become available…",
+  "546b41b8eb8327a9": "Your Cloudflare tunnel",
+  "a23afc5939c4c060": "VibeBoss free connection",
+  "80402f005e28ec4c": "Cloudflare decrypts traffic before forwarding it to your computer.",
+  "68b97fa98aac3832": "Use free connection",
+  "e2eff685973515d4": "Enter your invitation code once to connect this computer.",
+  "321d0410147a1eb1": "Invitation code",
+  "9dbc0d056cc7bde7": "Connect this computer",
+  "ec0488088169a10d": "Advanced · Cloudflare tunnel",
   "67e3f6bfdb22f98d": "Network egress",
   "afb75e93e3d0dd2a": "Applies to VibeBoss requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
   "6d694402cab46648": "Reset network egress to default",
@@ -24059,10 +24111,6 @@
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
   "d1cd1fbeb69b7099": "VibeBoss kunde inte läsa mappens sökväg.",
-  "2bb5893061f0d1b8": [
-    ["free"],
-    " kvar där VibeBoss sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
-  ],
   "e1ac91925ddaaa5f": "To confirm",
   "0fce4ffdf8dad6ef": "Needs you",
   "329c70a0d1fc62cc": "Unread",
@@ -24477,6 +24525,22 @@
   "4a2bad8c7cc9ecbd": "Open folder",
   "55ebc3c9be38a959": "Archive",
   "be53fcb88a74fd09": "Edit",
+  "45c510dbbad480c0": [
+    "In Cloudflare, set the domain’s service URL to ",
+    ["origin"],
+    ". While this computer is on, keep VibeBoss running to connect the tunnel automatically."
+  ],
+  "a45d12c342bd575d": "e.g. phone.example.com",
+  "c377b714359ee2d2": "Leave blank to keep saved token",
+  "5983f1644b9f1743": "Paste token only (no command)",
+  "d5567d5883229fc0": "Could not delete the configuration. Check file permissions on this computer and try again.",
+  "f4343a50fff029be": "Could not save tunnel settings. Check the domain, token, and system keychain, then try again.",
+  "33d8e5a2f5dbd00e": "Cloudflare tunnel",
+  "727ec3d32bc9129f": "Domain",
+  "a4c2952c1f53953f": "Tunnel token",
+  "e87e9f7cd61981f8": "Traffic passes through Cloudflare. Use a dedicated tunnel.",
+  "9b0ca051d8bcb47c": "Delete configuration",
+  "def49c45703c6565": "Save and connect",
   "4d0348847916f105": "Lead",
   "8bcb9de16aca7240": "VibeBoss",
   "09d0221b49a3d657": "No memory yet. Codex memory found.",
@@ -24709,7 +24773,6 @@
   "aba29e77e52bca46": "Delete",
   "96dbbb3b88ebb77e": "Auto-rewritten",
   "6ff7be0a6a729fed": "Corrections each week",
-  "c317fa79a76d4963": "Source",
   "3c0a8a882eb7adf2": "In your words",
   "450ef5559124bc0d": "Added by hand",
   "4c9457d7cf887b0a": "Add pitfall memory",
@@ -24859,8 +24922,6 @@
   "49e2875580aef565": ["VibeBoss needs access to ", ["what"], " to show your meetings."],
   "2595997e75c72d23": "Anslut kalender",
   "d9610359e93336f7": "Open System Settings",
-  "8a1f9bbe21d7c3c8": "Previous",
-  "5eb8c8980296dbfb": "Next",
   "559b9c2584333c37": "View",
   "29dee37f2f93f5d4": "Canceled",
   "91539402205a1fb2": "All day",
@@ -25450,5 +25511,30 @@
   "4aa328c924192636": "Ämne",
   "b25926ac5cb72269": "Ämnesdokument",
   "f963f277f7802dda": "Ämnen",
-  "f6725a89e6496b8d": "Öppna fil"
+  "f6725a89e6496b8d": "Öppna fil",
+  "41fe962b554fbca6": "Du kan lägga till VibeBoss på hemskärmen via sidofältet.",
+  "07f914bc0633d755": "Du kan installera VibeBoss via sidofältet.",
+  "ad1b88ca3ccd3468": "Öppna sidofältet",
+  "6759f4c70136add9": "Lägg till på hemskärmen",
+  "4788a050a50d3251": "Lägg till på startskärmen",
+  "8a9a9563cc0772db": "Genväg på hemskärmen",
+  "929be0758e24486f": "Genväg på startskärmen",
+  "a6cbd7e5cf038456": "Senare",
+  "7802a4f0cb01da3f": "Visa var du trycker på Dela i Safari",
+  "2b49fcc1d8865607": "Chrome-menyn",
+  "4d2431a92d20f8b8": [
+    "Tryck på ",
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " Dela"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " Lägg till på hemskärmen"
+  ]
 }

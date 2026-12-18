@@ -30,6 +30,7 @@ const ACTION_END_INSET = 4;
 export interface WorkspaceAppBarProps {
   readonly title: string;
   readonly titleContent?: ReactNode;
+  readonly backdrop?: ReactNode;
   readonly search?: {
     readonly accessibilityLabel: string;
     readonly active: boolean;
@@ -169,6 +170,7 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
   ) : null;
   return (
     <View className="bg-header" style={{ paddingTop, paddingBottom }}>
+      {props.backdrop}
       {searching ? (
         <View
           className="flex-row items-center gap-1"
@@ -189,6 +191,7 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
       ) : (
         <View>
           <NativeAppBar
+            transparent={props.backdrop != null}
             title={
               <RNHostView matchContents={{ vertical: true }}>
                 <View

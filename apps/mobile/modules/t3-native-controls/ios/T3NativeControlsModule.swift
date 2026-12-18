@@ -18,6 +18,14 @@ public final class T3NativeControlsModule: Module {
 
   public func definition() -> ModuleDefinition {
     Events("videoPlaybackChange")
+    AsyncFunction("currentAppIcon") { () -> String? in
+      UIApplication.shared.alternateIconName
+    }.runOnQueue(.main)
+    AsyncFunction("setAppIcon") { (name: String?, promise: Promise) in
+      UIApplication.shared.setAlternateIconName(name) { error in
+        if let error { promise.reject(error) } else { promise.resolve() }
+      }
+    }.runOnQueue(.main)
     Constants {
       if #available(iOS 26.0, *) {
         return [

@@ -17,6 +17,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
+import * as MobileAccess from "../vibeboss/MobileAccess.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
@@ -135,6 +136,12 @@ function layerPool(
   } = {},
 ): Layer.Layer<DesktopBackendPool.DesktopBackendPool> {
   return DesktopBackendPool.layer.pipe(
+    Layer.provide(
+      Layer.succeed(MobileAccess.MobileAccess, {
+        backendChanged: () => Effect.void,
+        execute: () => Effect.die("unexpected tunnel command"),
+      }),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         DesktopEnvironment.layer({

@@ -11,7 +11,6 @@ import * as CliError from "effect/cli/CliError";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
-import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AutomaticPort from "./automaticPort.ts";
 import {
@@ -43,7 +42,9 @@ const runServerCommand = Effect.fnUntraced(function* (
   },
 ) {
   // Before config resolution, which claims a port and creates directories.
-  const { runServer } = yield* Effect.promise(() => import("../server.ts"));
+  const [{ runServer }, DatabaseMaintenance] = yield* Effect.promise(() =>
+    Promise.all([import("../server.ts"), import("../persistence/DatabaseMaintenance.ts")]),
+  );
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
@@ -103,7 +104,7 @@ const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCom
 export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
   Command.withShortDescription("Run VibeBoss in this terminal, with no browser."),
   Command.withDescription(
-    "Run VibeBoss in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
+    "Run VibeBoss in this terminal without opening a browser, and print pairing details. The background service does not print credentials. Use Settings → Sharing & access in VibeBoss to pair another device.",
   ),
   Command.withHandler((flags) =>
     runServerCommand(

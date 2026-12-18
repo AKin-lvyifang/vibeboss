@@ -336,7 +336,6 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
           Effect.andThen(
             Effect.fail(
               new RemoteEnvironmentAuthTimeoutError({
-                requestUrl: requestUrlFor(httpBaseUrl),
                 timeoutMs: input.timeoutMs,
               }),
             ),

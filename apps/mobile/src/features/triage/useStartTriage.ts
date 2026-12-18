@@ -6,7 +6,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import * as Clipboard from "expo-clipboard";
 import { useMessages, useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -20,8 +19,6 @@ import {
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { usePrepareTriage } from "./usePrepareTriage";
 
-const CLI_COMMAND = "npx t3 triage";
-
 /**
  * In-app `t3 triage`, as on web: the server writes the session files and
  * clones the matching source, then a No project draft opens with the prompt.
@@ -34,21 +31,7 @@ export function useStartTriage() {
   const prepare = usePrepareTriage();
   const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
 
-  const fail = (message: string) =>
-    Dialog.alert(
-      gt`Could not start triage`,
-      gt`${{ message }} Run ${{ command: CLI_COMMAND }} in a terminal on that machine instead.`,
-      [
-        {
-          text: gt`Copy command`,
-          onPress: () =>
-            void Clipboard.setStringAsync(CLI_COMMAND).catch(() =>
-              Dialog.alert(gt`Could not copy`, gt`Type ${{ command: CLI_COMMAND }} instead.`),
-            ),
-        },
-        { text: gt`OK`, style: "cancel" },
-      ],
-    );
+  const fail = (message: string) => Dialog.alert(gt`Could not start triage`, message);
   const errorMessage = (error: unknown, fallback: string) =>
     error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : fallback;
 

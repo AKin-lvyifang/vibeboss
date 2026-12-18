@@ -21,6 +21,13 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
+const connectionMessage = msg(
+  "Could not connect to the computer. Check the network and make sure VibeBoss is running on the computer.",
+);
+const invalidResponseMessage = msg(
+  "The computer returned an unexpected response. Check the address and make sure VibeBoss is running.",
+);
+
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
 export class RemoteEnvironmentAuthFetchError extends Schema.TaggedError<RemoteEnvironmentAuthFetchError>()(
@@ -45,7 +52,6 @@ export class RemoteEnvironmentAuthUndeclaredStatusError extends Schema.TaggedErr
   "RemoteEnvironmentAuthUndeclaredStatusError",
   {
     status: Schema.Number,
-    requestUrl: Schema.String,
   },
 ) {
   override get message(): string {
@@ -53,16 +59,13 @@ export class RemoteEnvironmentAuthUndeclaredStatusError extends Schema.TaggedErr
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg`Remote environment endpoint ${{ url: this.requestUrl }} returned undeclared status ${{ status: String(this.status) }}.`,
-    ];
+    return [invalidResponseMessage];
   }
 }
 
 export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<RemoteEnvironmentAuthTimeoutError>()(
   "RemoteEnvironmentAuthTimeoutError",
   {
-    requestUrl: Schema.String,
     timeoutMs: Schema.Number,
   },
 ) {
@@ -71,9 +74,7 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg`Remote environment endpoint ${{ url: this.requestUrl }} timed out after ${{ timeoutMs: String(this.timeoutMs) }}ms.`,
-    ];
+    return [connectionMessage];
   }
 }
 
@@ -165,46 +166,26 @@ const failRemoteRequest = (
   requestUrl: string,
   cause: unknown,
 ): Effect.Effect<never, RemoteEnvironmentRequestError> => {
-  if (isRemoteEnvironmentAuthTimeoutError(cause)) {
-    return Effect.fail(cause);
-  }
-  if (isEnvironmentHttpCommonError(cause)) {
-    return Effect.fail(cause);
-  }
-  if (Schema.isSchemaError(cause)) {
-    return Effect.fail(
-      new RemoteEnvironmentAuthInvalidJsonError({
-        ...translatableMessage(
-          msg`Remote environment endpoint returned an invalid response from ${{ url: requestUrl }}.`,
-        ),
-        cause,
-      }),
-    );
-  }
-  if (HttpClientError.isHttpClientError(cause) && cause.response !== undefined) {
-    const response = cause.response;
-    if (response.status < 200 || response.status >= 300) {
-      return Effect.fail(
-        new RemoteEnvironmentAuthUndeclaredStatusError({ requestUrl, status: response.status }),
-      );
-    }
-    return Effect.fail(
-      new RemoteEnvironmentAuthInvalidJsonError({
-        ...translatableMessage(
-          msg`Remote environment endpoint returned an invalid response from ${{ url: requestUrl }}.`,
-        ),
-        cause,
-      }),
-    );
-  }
-  return Effect.fail(
-    new RemoteEnvironmentAuthFetchError({
-      ...translatableMessage(
-        msg`Failed to fetch remote environment endpoint ${{ url: requestUrl }} (${{ cause: String(cause) }}).`,
-      ),
-      cause,
-    }),
-  );
+  if (isEnvironmentHttpCommonError(cause)) return Effect.fail(cause);
+  const response = HttpClientError.isHttpClientError(cause) ? cause.response : undefined;
+  const error = isRemoteEnvironmentAuthTimeoutError(cause)
+    ? cause
+    : response && (response.status < 200 || response.status >= 300)
+      ? new RemoteEnvironmentAuthUndeclaredStatusError({ status: response.status })
+      : response || Schema.isSchemaError(cause)
+        ? new RemoteEnvironmentAuthInvalidJsonError({
+            ...translatableMessage(invalidResponseMessage),
+            cause,
+          })
+        : new RemoteEnvironmentAuthFetchError({
+            ...translatableMessage(connectionMessage),
+            cause,
+          });
+  return Effect.logDebug("Environment HTTP request failed", {
+    url: HttpObservability.redactConfiguredUrl(requestUrl.split("#", 1)[0] ?? ""),
+    reason: error._tag,
+    status: response?.status,
+  }).pipe(Effect.andThen(Effect.fail(error)));
 };
 
 const REMOTE_REQUEST_HEDGE_DELAY = Duration.seconds(2);
@@ -239,7 +220,7 @@ export const executeEnvironmentHttpRequest = <A, E, R>(
     Effect.timeoutOption(Duration.millis(timeoutMs)),
     Effect.flatMap(
       Option.match({
-        onNone: () => Effect.fail(new RemoteEnvironmentAuthTimeoutError({ requestUrl, timeoutMs })),
+        onNone: () => Effect.fail(new RemoteEnvironmentAuthTimeoutError({ timeoutMs })),
         onSome: Effect.succeed,
       }),
     ),

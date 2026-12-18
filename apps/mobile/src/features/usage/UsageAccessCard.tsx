@@ -101,12 +101,12 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
     <View>
       <EmptyState
         variant="plain"
-        title={gt`Show agent usage?`}
-        detail={gt`T3 Code reads these from each agent, system-wide. Pick which agents to allow.`}
+        title={gt`Agent usage access`}
+        detail={gt`VibeBoss reads usage data from the selected agents on this computer.`}
       />
       <View className="gap-5">
         <SettingsSection
-          footer={gt`You can change this for each agent in web or desktop Settings → Providers.`}
+          footer={gt`Change access for each agent in Settings → Providers on desktop or web.`}
         >
           {prompts.map((prompt) => {
             const key = promptKey(prompt);

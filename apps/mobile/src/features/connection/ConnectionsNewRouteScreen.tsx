@@ -1,6 +1,9 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
+import { TextInputWrapper } from "expo-paste-input";
+import { useVibeBossPairingInput } from "../../vibeboss/useVibeBossPairingInput";
+import { VibeBossConnectButton, VibeBossPairingScreen } from "../../vibeboss/VibeBossPairingScreen";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -22,10 +25,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
-import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import { extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -71,6 +73,7 @@ export function ConnectionsNewRouteScreen({
 }
 
 type PairingFormProps = {
+  readonly initial?: boolean;
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
@@ -86,7 +89,8 @@ function CloudPairingForm(props: PairingFormProps) {
   );
 }
 
-function PairingForm({
+export function PairingForm({
+  initial,
   routePairingUrl,
   routeFor,
   linked,
@@ -98,9 +102,6 @@ function PairingForm({
     useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
-  const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
-  const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
@@ -131,28 +132,17 @@ function PairingForm({
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
-  const connectDisabled = connecting || hostInput.trim().length === 0;
-
   const clearError = () => {
     setSubmitError(null);
     setOwnAttempt(true);
   };
 
-  const handleHostChange = (value: string) => {
-    const pairing = parsePairingUrl(value);
-    if (pairing.code) {
-      setHostInput(pairing.host);
-      setCodeInput(pairing.code);
-    } else {
-      setHostInput(value);
-    }
-    clearError();
-  };
-
-  const handleCodeChange = (value: string) => {
-    setCodeInput(value);
-    clearError();
-  };
+  const input = useVibeBossPairingInput(
+    routePairingUrl || connectionPairingUrl,
+    linked?.host,
+    clearError,
+  );
+  const connectDisabled = connecting || input.address.value.trim().length === 0;
 
   const handleScanPress = async () => {
     const permission = await requestCameraPermission();
@@ -180,9 +170,7 @@ function PairingForm({
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
-      const { host, code } = parsePairingUrl(pairingUrl);
-      setHostInput(host);
-      setCodeInput(code);
+      input.setFields(parsePairingUrl(pairingUrl));
       onChangeConnectionPairingUrl(pairingUrl);
       setScannerPaused(true);
       setScannerLocked(false);
@@ -201,7 +189,7 @@ function PairingForm({
   };
 
   const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+    const pairingUrl = input.submissionUrl();
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
@@ -216,7 +204,7 @@ function PairingForm({
         ? Haptics.NotificationFeedbackType.Success
         : Haptics.NotificationFeedbackType.Error,
     );
-    if (outcome.ok) {
+    if (outcome.ok && !initial) {
       // Replacing with Home would nest it inside any sheet below; return to the opener.
       if (!navigation.canGoBack()) {
         navigation.dispatch(StackActions.replace("Home"));
@@ -232,7 +220,7 @@ function PairingForm({
       <Button
         fullWidth
         tone="primary"
-        label={gt`Sign in to ${{ product: "T3 Connect" }}`}
+        label={gt`Sign in to ${{ product: "VibeBoss Connect" }}`}
         disabled={account === "loading"}
         onPress={openAccount}
       />
@@ -243,7 +231,8 @@ function PairingForm({
   ) : null;
 
   return (
-    <SettingsScreen
+    <VibeBossPairingScreen
+      initial={initial}
       title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
       actions={[
         {
@@ -284,7 +273,7 @@ function PairingForm({
 
           <View collapsable={false} className="gap-2">
             <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-              {gt`Or enter the address and code`}
+              <T>Manual entry</T>
             </Text>
             <View
               collapsable={false}
@@ -293,20 +282,19 @@ function PairingForm({
                 pairingConnectionError ? "border-danger-foreground" : "border-transparent",
               )}
             >
-              <PairingInputRow
-                label={gt`Address`}
-                keyboardType="url"
-                placeholder="192.168.1.100:3773"
-                value={hostInput}
-                onChangeText={handleHostChange}
-              />
+              <TextInputWrapper onPaste={input.onPaste}>
+                <PairingInputRow
+                  label={gt`Computer address`}
+                  keyboardType="url"
+                  placeholder={gt`e.g. ${{ address: "192.168.1.100:3773" }}`}
+                  {...input.address}
+                />
+              </TextInputWrapper>
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow
-                label={gt({ context: "pairing code field" })`Code`}
-                placeholder={gt`Pairing code`}
+                label={gt`Pairing code`}
                 returnKeyType="go"
-                value={codeInput}
-                onChangeText={handleCodeChange}
+                {...input.code}
                 onSubmitEditing={() => {
                   if (!connectDisabled) void handleSubmit();
                 }}
@@ -321,16 +309,22 @@ function PairingForm({
             >
               {pairingConnectionError ??
                 (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+                  ? gt`Open Settings → Sharing & access in VibeBoss on ${{ environment: linked.label }} to create a pairing code, then enter it here.`
+                  : gt`Open Settings → Sharing & access in VibeBoss on your computer to get a pairing code.`)}
             </Text>
           </View>
 
+          <VibeBossConnectButton
+            initial={initial}
+            disabled={connectDisabled}
+            loading={connecting}
+            onPress={() => void handleSubmit()}
+          />
           {account === "signed-in" ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
       </ScrollView>
-    </SettingsScreen>
+    </VibeBossPairingScreen>
   );
 }
 
@@ -347,7 +341,7 @@ function PairingScanCard(props: {
 }) {
   const gt = useGT();
   const light = useAppearancePreferences().themeAppearance === "light";
-  const hint = gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
+  const hint = gt`Scan the QR code on your computer`;
   if (props.compact && !props.cameraActive) {
     return (
       <View className="overflow-hidden rounded-[26px] border-continuous">
@@ -417,20 +411,13 @@ function PairingScanCard(props: {
           }}
         >
           {props.cameraActive ? null : (
-            <>
-              <SymbolView
-                name="qrcode.viewfinder"
-                size={44}
-                tintColorClassName={light ? "accent-black/60" : "accent-white/70"}
-                type="monochrome"
-                weight="light"
-              />
-              <Text
-                className={cn("font-t3-medium text-sm", light ? "text-black/70" : "text-white/80")}
-              >
-                <T>Tap to scan</T>
-              </Text>
-            </>
+            <SymbolView
+              name="qrcode.viewfinder"
+              size={44}
+              tintColorClassName={light ? "accent-black/60" : "accent-white/70"}
+              type="monochrome"
+              weight="light"
+            />
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
@@ -475,7 +462,7 @@ function PairingInputRow({
       <Text
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        className="w-20 text-base leading-[23px] text-foreground-muted"
+        className="w-[42%] max-w-[150px] text-base leading-[23px] text-foreground-muted"
       >
         {label}
       </Text>

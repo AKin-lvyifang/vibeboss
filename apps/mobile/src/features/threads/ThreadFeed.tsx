@@ -169,7 +169,6 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  Image,
   ScrollView,
   Platform,
   type LayoutChangeEvent,
@@ -193,6 +192,7 @@ import {
   filePreviewSourceIdentifier,
   remoteAttachmentImageSource,
 } from "../../lib/filePreviewGallery";
+import { VibeBossPendingImage } from "../../vibeboss/VibeBossPendingImage";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import {
   isFileBackedComposerAttachment,
@@ -356,6 +356,7 @@ import {
   agentWorkingDirectories,
   findAgentReplyFile,
   needsWorkspaceBasenameLookup,
+  pickCaseInsensitiveLinkMatch,
   pickProjectLinkMatch,
   pickWorkspaceLinkMatch,
   WORKSPACE_BASENAME_LOOKUP_LIMIT,
@@ -1056,6 +1057,9 @@ function MessageAttachmentFile(props: {
   );
 }
 
+const threadImageRenderers = { LocalImage: MessageImage, UploadedImage: MessageAttachmentImage };
+export type ThreadImageRenderers = typeof threadImageRenderers;
+
 const handoffProps = (handoff: SentImageHandoff | undefined) => (handoff ? { handoff } : {});
 
 function UserMessageMedia(props: {
@@ -1085,40 +1089,30 @@ function UserMessageMedia(props: {
       const image = isImageAttachment(attachment);
       return {
         image,
-        content:
-          image && attachment.uploadedAttachmentId ? (
-            <MessageAttachmentImage
-              environmentId={props.environmentId}
-              attachmentId={attachment.uploadedAttachmentId}
-              name={attachment.name}
-              mimeType={attachment.mimeType}
-              {...imageProps(index)}
-              {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
-              onImageLoad={(loaded) => rememberSentImage(props.messageId, index, loaded)}
-              onPressPreview={props.onPressPreview}
-            />
-          ) : !image ? (
-            <UserMessageVideo
-              environmentId={props.environmentId}
-              messageId={props.messageId}
-              index={index}
-              local={isFileBackedComposerAttachment(attachment) ? attachment : null}
-              uploaded={
-                attachment.uploadedAttachmentId === undefined
-                  ? null
-                  : { ...attachment, type: "file", id: attachment.uploadedAttachmentId }
-              }
-              onPlaybackStart={props.onPlaybackStart}
-            />
-          ) : (
-            <PendingMessageImage
-              attachment={attachment}
-              {...imageProps(index)}
-              {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
-              onImageLoad={(image) => rememberSentImage(props.messageId, index, image)}
-              onPressPreview={props.onPressPreview}
-            />
-          ),
+        content: !image ? (
+          <UserMessageVideo
+            environmentId={props.environmentId}
+            messageId={props.messageId}
+            index={index}
+            local={isFileBackedComposerAttachment(attachment) ? attachment : null}
+            uploaded={
+              attachment.uploadedAttachmentId === undefined
+                ? null
+                : { ...attachment, type: "file", id: attachment.uploadedAttachmentId }
+            }
+            onPlaybackStart={props.onPlaybackStart}
+          />
+        ) : (
+          <VibeBossPendingImage
+            {...threadImageRenderers}
+            environmentId={props.environmentId}
+            attachment={attachment}
+            {...imageProps(index)}
+            {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
+            onImageLoad={(image) => rememberSentImage(props.messageId, index, image)}
+            onPressPreview={props.onPressPreview}
+          />
+        ),
       };
     }),
     ...props.attachments.map((attachment, index) => ({
@@ -1192,43 +1186,6 @@ function UserMessageMedia(props: {
         </View>
       ))}
     </View>
-  );
-}
-
-function PendingMessageImage(props: {
-  readonly attachment: QueuedThreadMessage["attachments"][number];
-  readonly className: string;
-  readonly maxWidth?: number;
-  readonly height?: number;
-  readonly handoff?: SentImageHandoff;
-  readonly onImageLoad?: (image: SentImageHandoff) => void;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
-}) {
-  const gt = useGT();
-  const withGallery = useFilePreviewGallery();
-  const { attachment, handoff } = props;
-  const fileBacked = isFileBackedComposerAttachment(attachment);
-  const preview = useLocalAttachmentPreview(fileBacked ? attachment : null);
-  // The composer already showed this image; reuse its pixels and shape instead of a blank box.
-  const uri =
-    handoff?.uri ?? (fileBacked ? preview.uri : (attachment.dataUrl ?? attachment.previewUri));
-  return (
-    <MessageImage
-      key={attachment.id}
-      source={uri == null ? undefined : { uri }}
-      className={props.className}
-      maxWidth={props.maxWidth}
-      height={props.height}
-      accessibilityLabel={gt`Open ${{ name: attachment.name }}`}
-      {...handoffProps(handoff)}
-      onLoad={(size) => {
-        if (uri) props.onImageLoad?.({ uri, aspectRatio: size.width / size.height });
-      }}
-      onPress={() => {
-        const source = composerImageGallery([attachment])[0];
-        if (source) props.onPressPreview(withGallery(source));
-      }}
-    />
   );
 }
 
@@ -2749,6 +2706,7 @@ function renderFeedEntry(
     }
     if (isUser) {
       const enterAnimated = isFreshTimestamp(message.createdAt);
+      const bubbleContentMaxWidth = props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2;
       const foldRowId = presentation.attribution === "agent" ? `agent:${message.id}` : null;
       // A linked environment's agent sent it from a thread there.
       const senderRef =
@@ -2904,38 +2862,15 @@ function renderFeedEntry(
                   }
                 >
                   {pendingBubbleAttachments.map((attachment) =>
-                    attachment.type === "image" && attachment.uploadedAttachmentId ? (
-                      <MessageAttachmentImage
+                    attachment.type === "image" ? (
+                      <VibeBossPendingImage
+                        {...threadImageRenderers}
                         key={attachment.id}
                         environmentId={props.environmentId}
-                        attachmentId={attachment.uploadedAttachmentId}
-                        name={attachment.name}
-                        mimeType={attachment.mimeType}
+                        attachment={attachment}
                         className="h-[140px] w-[180px] rounded-[14px]"
                         onPressPreview={props.onPressPreview}
                       />
-                    ) : attachment.type === "image" ? (
-                      <Pressable
-                        key={attachment.id}
-                        accessibilityRole="imagebutton"
-                        accessibilityLabel={m(msg`Open ${{ name: attachment.name }}`)}
-                        onPress={() => {
-                          const source = composerImageGallery([attachment])[0];
-                          if (source)
-                            props.onPressPreview({
-                              ...source,
-                              gallery: composerImageGallery(
-                                entry.pendingMessage?.attachments ?? [],
-                                props.environmentId,
-                              ),
-                            });
-                        }}
-                      >
-                        <Image
-                          source={{ uri: attachment.previewUri }}
-                          style={{ width: 180, height: 140, borderRadius: 14 }}
-                        />
-                      </Pressable>
                     ) : voiceMessageDuration(attachment) !== null ? (
                       <ThreadInlineFilePreview
                         key={attachment.id}
@@ -2982,10 +2917,16 @@ function renderFeedEntry(
                     </View>
                   ) : null}
                   {renderedText.trim().length > 0 ? (
-                    <MarkdownImageAvailableWidthContext
-                      value={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
-                    >
+                    <MarkdownImageAvailableWidthContext value={bubbleContentMaxWidth}>
                       <CollapsibleUserMessageBody
+                        foldKey={
+                          // Linked titles can change the line count without updating the message.
+                          hasThreadLinks(renderedText)
+                            ? null
+                            : `${props.environmentId}\0${message.id}\0${message.updatedAt}\0${renderedText.length}\0${message.context?.records.length ?? 0}`
+                        }
+                        availableWidth={bubbleContentMaxWidth}
+                        typographyKey={`${props.workRowSizing.textSizeKey}:${styles.nativeTextStyle.fontFamily ?? ""}:${styles.nativeTextStyle.monoFontFamily}`}
                         collapsible={foldRowId === null}
                         expanded={props.expandedWorkRows[`message:${message.id}`] ?? false}
                         onToggle={() =>
@@ -3874,6 +3815,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       const own = await searchRoot(workspaceRoot);
       let match = pickWorkspaceLinkMatch(relativePath, workspaceRoot, own.entries);
       const otherProject = match === null;
+      let projectSearches: ReadonlyArray<typeof own> = [];
       if (otherProject) {
         const threadProjectId = appAtomRegistry.get(
           environmentThreadShells.threadShellAtom(
@@ -3890,10 +3832,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               : [],
           );
         if (otherRoots.length > 0) {
-          const projectSearches = await Promise.all(otherRoots.map(searchRoot));
+          projectSearches = await Promise.all(otherRoots.map(searchRoot));
           match = pickProjectLinkMatch(relativePath, [own, ...projectSearches]);
         }
       }
+      const caseInsensitiveMatch = () =>
+        pickCaseInsensitiveLinkMatch(relativePath, own, projectSearches);
       if (match === null && reply !== undefined && !signal.aborted) {
         // An unresolved project lookup falls back to the agent's working directories.
         const original = await metadataOf(originalPath);
@@ -3939,9 +3883,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             [() => visited, delegates],
             literalFile,
             searchRoot,
-          )) ?? relativePath
+          )) ??
+          caseInsensitiveMatch() ??
+          relativePath
         );
       }
+      if (match === null) match = caseInsensitiveMatch();
       if (!match || match === relativePath || signal.aborted) return relativePath;
       const metadata = await metadataOf(originalPath);
       // Another project's file never replaces a thread-local file the search missed.

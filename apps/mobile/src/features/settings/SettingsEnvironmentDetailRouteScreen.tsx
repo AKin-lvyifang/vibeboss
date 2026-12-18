@@ -142,11 +142,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       return;
     Dialog.alert(
       environment
-        ? gt`Update ${{ environment: environment.environmentLabel }}?`
-        : gt`Update environment?`,
+        ? gt`Update VibeBoss on ${{ environment: environment.environmentLabel }}`
+        : gt`Update VibeBoss`,
       capabilities.serverSelfUpdate === "desktop-managed"
-        ? gt`Install ${{ product: "VibeBoss" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running threads may be interrupted.`
-        : gt`Install ${{ product: "VibeBoss" }} ${{ version: targetVersion }}. The server will restart and reconnect. Running threads may be interrupted.`,
+        ? gt`Installing ${{ product: "VibeBoss" }} ${{ version: targetVersion }} will close and relaunch the desktop app. Running threads may be interrupted.`
+        : gt`Installing ${{ product: "VibeBoss" }} ${{ version: targetVersion }} will restart the app on that computer and reconnect. Running threads may be interrupted.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {

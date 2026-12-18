@@ -11,7 +11,7 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { AppText as Text } from "../../../components/ui/AppText";
 import { LoadingStrip } from "../../../components/ui/LoadingStrip";
 import { SymbolView } from "../../../components/ui/AppSymbol";
-import { isLegalDocumentUrl, LEGAL_URL } from "../lib/legal-document-url";
+import { isLegalDocumentUrl, LEGAL_URL, SITE_HOME } from "../lib/legal-document-url";
 import { webViewDecelerationRate } from "../../../lib/webViewDecelerationRate";
 
 interface SettingsLegalDocumentRouteScreenProps {
@@ -24,6 +24,7 @@ export function SettingsLegalDocumentRouteScreen({
   documentUrl,
 }: SettingsLegalDocumentRouteScreenProps) {
   const gt = useGT();
+  const [sourceUrl, setSourceUrl] = useState(documentUrl);
   const [reloadKey, setReloadKey] = useState(0);
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -99,7 +100,7 @@ export function SettingsLegalDocumentRouteScreen({
       {loadProgress > 0 && loadProgress < 1 ? <LoadingStrip progress={loadProgress} /> : null}
       <WebView
         key={reloadKey}
-        source={{ uri: documentUrl }}
+        source={{ uri: sourceUrl }}
         contentInsetAdjustmentBehavior="automatic"
         originWhitelist={["http://*", "https://*", "mailto:*"]}
         cacheEnabled={false}
@@ -138,6 +139,10 @@ export function SettingsLegalDocumentRouteScreen({
         }}
         onHttpError={(event) => {
           if (!isLegalDocumentUrl(event.nativeEvent.url)) return;
+          if (event.nativeEvent.statusCode === 404 && event.nativeEvent.url === LEGAL_URL) {
+            setSourceUrl(SITE_HOME);
+            return;
+          }
           setLoadProgress(0);
           setLoadError(gt`The server returned status ${{ status: event.nativeEvent.statusCode }}.`);
         }}

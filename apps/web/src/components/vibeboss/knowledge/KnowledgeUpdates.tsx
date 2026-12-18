@@ -84,7 +84,7 @@ function monthDay(iso: string): string {
  * names the original it read; item paths are generated files, so without a call-limit record the
  * original is read from the first item's sources (see `UpdateName`).
  */
-export function updateName(update: KnowledgeUpdate): string {
+function updateName(update: KnowledgeUpdate): string {
   if (update.threadTitle) return update.threadTitle;
   if (update.threadId) return update.threadId;
   if (update.source === "manual" && update.items[0]) return update.items[0].title;

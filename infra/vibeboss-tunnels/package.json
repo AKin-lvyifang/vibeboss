@@ -1,0 +1,19 @@
+{
+  "name": "@t3tools/vibeboss-tunnels",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "invite": "node scripts/invite.ts",
+    "test": "vp test run --config ../../vite.config.ts --dir test"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260601.1",
+    "@effect/platform-node": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260515.0",
+    "vite-plus": "catalog:"
+  }
+}

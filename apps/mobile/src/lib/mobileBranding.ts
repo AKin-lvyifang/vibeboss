@@ -1,3 +1,5 @@
+export const CONNECT_NAME = "VibeBoss Connect";
+
 export type MobileStageLabel = "Dev" | "Nightly";
 
 export function resolveMobileStageLabel(appVariant: unknown): MobileStageLabel | null {

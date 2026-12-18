@@ -23,7 +23,9 @@ const roots = [
   "apps/server/src",
   "apps/desktop/src",
   "apps/web/src/i18n/translations",
-  // Not apps/mobile catalogs: VibeBoss ships no mobile app, so they stay generated from upstream source.
+  "apps/mobile/src",
+  "apps/mobile/modules",
+  "apps/mobile/plugins",
   ...readdirSync("packages").map((name) => join("packages", name, "src")),
 ];
 // Packaging scripts write text users see (macOS permission prompts, app description). Only their
@@ -31,30 +33,14 @@ const roots = [
 // The boot error page renders before i18n loads, so its literals are the copy users see.
 const literalOnlyFiles = ["scripts/build-desktop-artifact.ts", "apps/web/src/lib/bootError.ts"];
 const mobileBrandTitle = "apps/mobile/src/components/CompactBrandTitle.tsx";
-const mobileCopyFiles = [
+const nitroCopyFiles = [
   "apps/mobile-nitro/Modules/T3UIKit/ios/ImageViewer.swift",
   "apps/mobile-nitro/ios/ReactNitro/Info.plist",
   "apps/mobile-nitro/src/ui/uikit.ts",
-  "apps/mobile/app.config.ts",
-  "apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt",
-  "apps/mobile/modules/t3-native-controls/ios/T3NativeControlsModule.swift",
-  "apps/mobile/src/components/BrandMark.tsx",
-  mobileBrandTitle,
-  "apps/mobile/src/features/cloud/HostRequestsSection.tsx",
-  "apps/mobile/src/features/home/HomeRouteScreen.tsx",
-  "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx",
-  "apps/mobile/src/features/read-aloud/playback.ts",
-  "apps/mobile/src/features/settings/ReadAloudSection.tsx",
-  "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
-  "apps/mobile/src/features/settings/SettingsVoiceRouteScreen.tsx",
-  "apps/mobile/src/features/settings/ThreadSettingsSections.tsx",
-  "apps/mobile/src/features/threads/ThreadFeed.tsx",
-  "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
-  "apps/mobile/src/features/threads/useFileChipShare.ts",
-  "apps/mobile/src/state/mediaActions.ts",
-  "apps/mobile/src/state/use-thread-composer-state.ts",
 ];
 const webCopyFiles = [
+  "apps/web/index.html",
+  "apps/web/public/manifest.webmanifest",
   "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
   "apps/web/src/components/usage/UsageLimitsPooled.tsx",
   "apps/web/vite/desktopFrontend.ts",
@@ -63,6 +49,7 @@ const webCopyFiles = [
   "apps/web/src/components/cloud/HostRequests.tsx",
   "apps/web/src/components/onboarding/WelcomePage.tsx",
   "apps/web/src/components/onboarding/FirstRunGate.tsx",
+  "apps/web/src/components/settings/CliCommandSettingsRow.tsx",
   "apps/web/src/components/settings/ReadAloudSettingsSection.tsx",
   "apps/web/src/components/settings/RenameEnvironmentDialog.tsx",
   "apps/web/src/components/chat/McpSignInCard.tsx",
@@ -130,6 +117,29 @@ const rename = (text: string) =>
 const renameLiterals = (text: string) =>
   text.replace(/"(?:[^"\\\n]|\\.)*"/g, (literal) => literal.replace(/T3 Code/g, "VibeBoss"));
 
+// Keep protocol IDs, internal keys and fonts stable. GT also scans shared code and the
+// Nitro client, so cloud-only strings from those sources can still occur in the catalogs.
+const renameMobile = (source: string) =>
+  source.replace(/^(?!\s*(?:\/\/|\*|\/\*|\{\/\*)).*$/gm, (line) =>
+    line
+      .replace(/\bT3[ -]Code\b/g, "VibeBoss")
+      .replace(/\bT3\b/g, "VibeBoss")
+      .replace(/\bt3code(?=(?:-dev|-preview)?:\/\/)/gi, "vibeboss")
+      .replace(/https:\/\/t3\.codes\b/g, "https://vibeboss.io")
+      .replace(/\bt3 pair\b/g, "vibeboss pair")
+      .replace(/\bt3\/(?!\/)/g, "vibeboss/")
+      .replace(/(?<!# |=== ["']|!== ["']|[\w@./-])t3code(?![\w./-]| dpop key check)/g, "VibeBoss"),
+  );
+
+// Never invent a replacement CLI command or rename a real settings file. Flag these
+// messages for an author to rewrite, including the ones pulled in from shared packages.
+const mobileCopyIssues: string[] = [];
+const checkMobileCopy = (path: string, source: string, pattern: RegExp) => {
+  for (const [index, line] of source.split("\n").entries()) {
+    if (pattern.test(line)) mobileCopyIssues.push(`${path}:${index + 1}`);
+  }
+};
+
 const pending: string[] = [];
 const apply = (path: string, transform: (text: string) => string) => {
   const before = readFileSync(path, "utf8");
@@ -148,16 +158,62 @@ const walk = (dir: string) => {
   }
   for (const name of entries) {
     // triage/ must stay byte-identical to upstream's .github/triage/PLAYBOOK.md.
-    if (name === "node_modules" || name === "dist" || name === "triage") continue;
+    if (
+      name === "node_modules" ||
+      name === "dist" ||
+      (name === "triage" && !dir.startsWith("apps/mobile/"))
+    )
+      continue;
     const path = join(dir, name);
+    if (dir.startsWith("apps/mobile/") && /^(?:Vendor|build|test|__tests__|\.gradle)$/.test(name))
+      continue;
     if (statSync(path).isDirectory()) walk(path);
-    else if (extensions.test(name)) {
+    else if (dir === "apps/mobile/src/i18n/translations") {
+      // GT's English source index also contains Nitro-only messages. The Expo app loads
+      // English from source and every other language from these catalogs.
+      if (name === "en.json") {
+        // Only Nitro's two existing repository settings messages refer to the legacy filename.
+        checkMobileCopy(
+          path,
+          readFileSync(path, "utf8"),
+          /^(?!\s*"(?:750644884d474a34|daf7725a67ee91fe)":).*\bt3(?:code)?\b/,
+        );
+      } else {
+        apply(path, (text) => {
+          const renamed = renameMobile(rename(text));
+          checkMobileCopy(path, renamed, /\bt3(?:code)?\b/i);
+          return renamed;
+        });
+      }
+    } else if (dir.startsWith("apps/mobile/")) {
+      if (!/\.test\./.test(name) && /\.(?:tsx?|jsx?|cjs|swift|kt|xml)$/.test(name)) {
+        apply(path, (text) => {
+          const renamed = renameMobile(text);
+          checkMobileCopy(
+            path,
+            renamed,
+            /^(?!\s*(?:\/\/|\*|\/\*)).*\bt3(?:@|\.json\b|\s+(?:auth|connect)\b)/,
+          );
+          return renamed;
+        });
+      }
+    } else if (extensions.test(name)) {
       apply(path, rename);
     }
   }
 };
 roots.forEach(walk);
-[...mobileCopyFiles, ...webCopyFiles].forEach((path) =>
+apply("apps/mobile/app.config.ts", (source) =>
+  renameMobile(
+    source
+      .replaceAll("com.t3tools.t3code", "io.vibeboss.app")
+      .replace(/scheme: "t3code/g, 'scheme: "vibeboss'),
+  ),
+);
+apply("apps/mobile/package.json", (source) =>
+  source.replaceAll("--scheme t3code", "--scheme vibeboss"),
+);
+[...nitroCopyFiles, ...webCopyFiles].forEach((path) =>
   apply(path, (text) => text.replaceAll("T3 Code", "VibeBoss")),
 );
 // German compounds join the product name to nouns such as "Tools" with hyphens.
@@ -186,6 +242,12 @@ for (const path of [...removedFiles.filter((file) => existsSync(file)), ...stray
 }
 
 let failed = false;
+if (mobileCopyIssues.length > 0) {
+  console.error(
+    `vibeboss-rebrand: rewrite old mobile product, file or command references in the source and translations:\n${mobileCopyIssues.join("\n")}`,
+  );
+  failed = true;
+}
 // The upstream compact header draws "T3" as a graphic beside "Code", outside the text rules.
 if (/<T3Wordmark\b/.test(readFileSync(mobileBrandTitle, "utf8"))) {
   console.error(`vibeboss-rebrand: restore the VibeBoss heading in ${mobileBrandTitle}`);

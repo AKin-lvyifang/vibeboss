@@ -226,25 +226,32 @@ const sessionCookieOptions = (request: HttpServerRequest.HttpServerRequest) => (
   secure: Option.exists(requestUrl(request), (url) => url.protocol === "https:"),
 });
 
-const appendSessionCookie = (
-  request: HttpServerRequest.HttpServerRequest,
-  cookieName: string,
-  token: string,
-  expiresAt: DateTime.DateTime,
-) =>
-  Effect.fromResult(
-    Cookies.set(Cookies.empty, cookieName, token, {
-      ...sessionCookieOptions(request),
-      expires: DateTime.toDate(expiresAt),
-    }),
-  ).pipe(
-    Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")),
-    Effect.flatMap((cookies) =>
-      HttpEffect.appendPreResponseHandler((_request, response) =>
-        Effect.succeed(HttpServerResponse.mergeCookies(response, cookies)),
-      ),
+const appendSessionCookie = Effect.fn("environment.auth.upgradeCookie")(
+  function* (
+    request: HttpServerRequest.HttpServerRequest,
+    cookieName: string,
+    token: string,
+    expiresAt: DateTime.DateTime,
+    previousName?: string,
+  ) {
+    const options = sessionCookieOptions(request);
+    const cookies = yield* Effect.fromResult(
+      Cookies.set(Cookies.empty, cookieName, token, {
+        ...options,
+        expires: DateTime.toDate(expiresAt),
+      }),
+    );
+    if (previousName)
+      return yield* Effect.fromResult(Cookies.expireCookie(cookies, previousName, options));
+    return cookies;
+  },
+  Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")),
+  Effect.flatMap((cookies) =>
+    HttpEffect.appendPreResponseHandler((_request, response) =>
+      Effect.succeed(HttpServerResponse.mergeCookies(response, cookies)),
     ),
-  );
+  ),
+);
 
 export const requireEnvironmentScope = Effect.fn("environment.auth.requireScope")(function* (
   scope: AuthEnvironmentScope,
@@ -307,23 +314,44 @@ export const layer = HttpApiBuilder.group(
             const result = yield* serverAuth.getSessionState(request);
             const credential = EnvironmentAuth.selectRequestCredential(
               request,
-              sessions.cookieName,
-              sessions.legacyCookieName,
+              SessionStore.browserCookieName(sessions, request),
+              SessionStore.previousCookieName(sessions, request),
             );
             if (
-              credential?.source === "legacy-cookie" &&
-              result.authenticated &&
-              result.sessionMethod === "browser-session-cookie" &&
-              result.expiresAt
-            ) {
+              !result.authenticated ||
+              result.sessionMethod !== "browser-session-cookie" ||
+              !result.expiresAt ||
+              (credential?.source !== "cookie" && credential?.source !== "legacy-cookie")
+            )
+              return result;
+            const legacy = credential.source === "legacy-cookie";
+            const sameOrigin =
+              request.headers["sec-fetch-site"] === "same-origin" ||
+              (request.headers["sec-fetch-site"] === undefined &&
+                Option.exists(requestUrl(request), (url) => url.origin === request.headers.origin));
+            const renewal =
+              sameOrigin && sessions.mobileAccess?.acceptsFree(request)
+                ? yield* sessions.renewBrowser(credential.token).pipe(
+                    Effect.catchIf(SessionStore.isSessionCredentialInvalidError, () =>
+                      Effect.succeed(null),
+                    ),
+                    Effect.catch(() => failEnvironmentInternal("browser_session_issuance_failed")),
+                  )
+                : undefined;
+            if (renewal === null) return { authenticated: false, auth: result.auth };
+            if (legacy || renewal) {
               yield* appendSessionCookie(
                 request,
-                sessions.cookieName,
-                credential.token,
-                result.expiresAt,
+                SessionStore.browserCookieName(sessions, request),
+                renewal?.token ?? credential.token,
+                renewal?.expiresAt ?? result.expiresAt,
+                legacy && sessions.mobileAccess?.accepts(request)
+                  ? SessionStore.previousCookieName(sessions, request)
+                  : undefined,
               );
               yield* appendCredentialResponseHeaders;
             }
+            if (renewal) return { ...result, expiresAt: renewal.expiresAt };
             return result;
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
@@ -339,8 +367,8 @@ export const layer = HttpApiBuilder.group(
             const request = yield* HttpServerRequest.HttpServerRequest;
             const previousCredential = EnvironmentAuth.selectRequestCredential(
               request,
-              sessions.cookieName,
-              sessions.legacyCookieName,
+              SessionStore.browserCookieName(sessions, request),
+              SessionStore.previousCookieName(sessions, request),
             );
             const result = yield* serverAuth.createBrowserSession(
               args.payload.credential,
@@ -350,7 +378,8 @@ export const layer = HttpApiBuilder.group(
                 ? previousCredential.token
                 : undefined,
             );
-            const cookieName = result.cookieName ?? sessions.cookieName;
+            const cookieName =
+              result.cookieName ?? SessionStore.browserCookieName(sessions, request);
             const selectedCookie = yield* Effect.fromResult(
               Cookies.set(Cookies.empty, cookieName, result.sessionToken, {
                 ...sessionCookieOptions(request),
@@ -361,7 +390,7 @@ export const layer = HttpApiBuilder.group(
               ? yield* Effect.fromResult(
                   Cookies.expireCookie(
                     selectedCookie,
-                    sessions.cookieName,
+                    SessionStore.browserCookieName(sessions, request),
                     sessionCookieOptions(request),
                   ),
                 ).pipe(Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")))

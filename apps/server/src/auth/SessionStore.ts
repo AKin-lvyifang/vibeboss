@@ -22,6 +22,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
+import type { HttpServerRequest } from "effect/http";
+import { makeMobileIngress } from "../vibeboss/MobileIngress.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
@@ -402,6 +404,8 @@ export class SessionStore extends Context.Service<
   SessionStore,
   {
     readonly cookieName: string;
+    readonly publicCookieName?: string;
+    readonly mobileAccess?: ReturnType<typeof makeMobileIngress>;
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
       readonly ttl?: Duration.Duration;
@@ -432,6 +436,12 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<
       IssuedSession,
       SessionCredentialError | ServerAuthInvalidCredentialError | ServerAuthInternalError
+    >;
+    readonly renewBrowser: (
+      token: string,
+    ) => Effect.Effect<
+      { readonly token: string; readonly expiresAt: DateTime.Utc } | undefined,
+      SessionCredentialError
     >;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
     /**
@@ -579,6 +589,7 @@ const make = Effect.gen(function* () {
   } as const;
   const cookieName = resolveSessionCookieName(cookieInput);
   const legacyCookieName = resolveLegacySessionCookieName(cookieInput);
+  const secureName = resolveSessionCookieName({ ...cookieInput, publicHttps: true });
   const devAuth = resolveReusableDevAuth(serverConfig);
   if (devAuth) {
     yield* authSessions
@@ -823,6 +834,21 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const readSignedClaims = Effect.fnUntraced(function* (token: string) {
+    const [encodedPayload, signature, extra] = token.split(".");
+    if (!encodedPayload || !signature || extra !== undefined) {
+      return yield* new MalformedSessionTokenError({});
+    }
+
+    if (!(yield* signer.verify(encodedPayload, signature))) {
+      return yield* new InvalidSessionTokenSignatureError({});
+    }
+
+    return yield* decodeSessionClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
+      Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
+    );
+  });
+
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
     function* (token) {
       if (devAuth?.matches(token)) {
@@ -861,19 +887,7 @@ const make = Effect.gen(function* () {
           scopes: row.value.scopes,
         } satisfies VerifiedSession;
       }
-      const [encodedPayload, signature, extra] = token.split(".");
-      if (!encodedPayload || !signature || extra !== undefined) {
-        return yield* new MalformedSessionTokenError({});
-      }
-
-      if (!(yield* signer.verify(encodedPayload, signature))) {
-        return yield* new InvalidSessionTokenSignatureError({});
-      }
-
-      const claims = yield* decodeSessionClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
-        Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
-      );
-
+      const claims = yield* readSignedClaims(token);
       const observedAt = yield* DateTime.now;
       const expiresAt = DateTime.make(claims.exp);
       if (Option.isNone(expiresAt)) {
@@ -962,18 +976,42 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const renewBrowser: SessionStore["Service"]["renewBrowser"] = Effect.fn(
+    "SessionStore.renewBrowser",
+  )(function* (token) {
+    const claims = yield* readSignedClaims(token);
+    if (
+      claims.method !== "browser-session-cookie" ||
+      claims.sub !== "one-time-token" ||
+      claims.jkt ||
+      claims.plk
+    )
+      return;
+    const now = yield* DateTime.now;
+    // Unlike a proof-bound renewal, a copied browser credential must expire on its own deadline.
+    if (claims.exp <= now.epochMilliseconds)
+      return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
+    const next = yield* extend(
+      claims.sid,
+      DateTime.add(now, { milliseconds: Duration.toMillis(DEFAULT_SESSION_TTL) }),
+      Duration.seconds(1),
+    );
+    if (Option.isNone(next))
+      return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
+    if (next.value.epochMilliseconds <= claims.exp) return;
+    return {
+      token: yield* signClaims({
+        ...claims,
+        iat: now.epochMilliseconds,
+        exp: next.value.epochMilliseconds,
+      }),
+      expiresAt: next.value,
+    };
+  });
+
   const renew: SessionStore["Service"]["renew"] = Effect.fn("SessionStore.renew")(
     function* (token, input) {
-      const [encodedPayload, signature, extra] = token.split(".");
-      if (!encodedPayload || !signature || extra !== undefined) {
-        return yield* new MalformedSessionTokenError({});
-      }
-      if (!(yield* signer.verify(encodedPayload, signature))) {
-        return yield* new InvalidSessionTokenSignatureError({});
-      }
-      const claims = yield* decodeSessionClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
-        Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
-      );
+      const claims = yield* readSignedClaims(token);
       // The token's own expiry is ignored here: the session row's expiry is the renewal window.
       if (claims.rnw !== 1 || claims.jkt !== input.proofKeyThumbprint) {
         return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
@@ -1337,9 +1375,13 @@ const make = Effect.gen(function* () {
 
   return SessionStore.of({
     cookieName,
+    ...(secureName !== cookieName
+      ? { publicCookieName: secureName, mobileAccess: makeMobileIngress() }
+      : {}),
     legacyCookieName,
     issue,
     renew,
+    renewBrowser,
     extend,
     verify,
     issueWebSocketToken,
@@ -1359,3 +1401,27 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+
+export function browserCookieName(
+  sessions: SessionStore["Service"],
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  return sessions.publicCookieName && sessions.mobileAccess?.accepts(request)
+    ? sessions.publicCookieName
+    : sessions.cookieName;
+}
+
+export function previousCookieName(
+  sessions: SessionStore["Service"],
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  if (browserCookieName(sessions, request) === sessions.cookieName)
+    return sessions.legacyCookieName;
+  if (request.cookies[sessions.cookieName]) return sessions.cookieName;
+  // Only upgrade the old desktop format on this exact phone origin. Ambiguous profiles must re-pair.
+  const candidates = Object.keys(request.cookies).filter(
+    (name) =>
+      /^t3_session_[1-9]\d{0,4}$/.test(name) && Number(name.slice("t3_session_".length)) <= 65535,
+  );
+  return candidates.length === 1 ? candidates[0] : undefined;
+}

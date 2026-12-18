@@ -42,16 +42,6 @@
     ["organization"],
     "의 정책상 프로젝트의 워크트리 레이아웃 명령을 사용할 수 없습니다."
   ],
-  "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
-  "215ec8bfe5df602c": "스킬 지침을 아직 이 메시지에 삽입하는 중입니다.",
-  "3f03e263cdc77407": "초안에 표시되면 다시 보내세요.",
-  "635aaa88695b599b": [
-    "에이전트가 ",
-    ["providers"],
-    " 사용 중에 컨텍스트를 준비합니다. ",
-    ["openCode"],
-    "에서는 다음에 VibeBoss가 서버를 시작할 때 변경 사항이 적용됩니다. Codex 테스트에서 대기 시간이 7~8초에서 약 20ms으로 줄었습니다. Codex는 원격 압축 v2가 필요하며 다음 턴에 변경 사항을 적용합니다."
-  ],
   "5d32a2f2dc3fa825": "기본값 사용",
   "9166fb07e13f1ba7": "돌아왔을 때",
   "6df173423afc9e8e": "캐시가 만료되기 전(베타)",
@@ -1224,42 +1214,6 @@
       "plural",
       {
         "other": ["메시지 ", ["count"], "개 보내기 시도함"]
-      }
-    ]
-  ],
-  "59e2a35b5e51007b": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["VibeBoss 피드백 ", ["count"], "건을 작성함"]
-      }
-    ]
-  ],
-  "f13233220df241e4": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["VibeBoss 피드백 ", ["count"], "건 작성 시도"]
-      }
-    ]
-  ],
-  "095a2ef577e079f7": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["VibeBoss 도구 ", ["count"], "회 검색함"]
-      }
-    ]
-  ],
-  "99c51b3d99f1b9ba": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["VibeBoss 도구 검색 ", ["count"], "회 시도"]
       }
     ]
   ],
@@ -2445,27 +2399,6 @@
   "b55a208cde6310e5": [["host"], "이(가) 제시간에 응답하지 않았습니다"],
   "0e7c41f9168ff3d4": "이 기기에서 연결을 준비할 수 없습니다",
   "8f820ec6dbabefd2": ["이 기기에서 ", ["host"], "의 터널에 연결할 수 없습니다"],
-  "bb54c41bcdcd711b": [
-    ["host"],
-    "에서 설정 > 공유 및 액세스를 확인하거나 `t3 connect status`를 실행하세요."
-  ],
-  "d8acbd125d2486c5": [
-    ["host"],
-    "에 이미 연결된 기기에서 설정 > 공유 및 액세스를 열고 ",
-    ["code"],
-    "이(가) 표시된 기기를 승인하세요."
-  ],
-  "da67210520c11ad7": [
-    ["host"],
-    "에 이미 연결된 기기에서 설정 > 공유 및 액세스를 열고 이 기기를 승인하세요."
-  ],
-  "f3e316ff9ac84c8f": [
-    "또는 ",
-    ["host"],
-    "에서 `t3 auth connect-device approve ",
-    ["code"],
-    "`를 실행하세요."
-  ],
   "1bac9f2b328d0f1a": [
     "이 기기와 ",
     ["host"],
@@ -2682,28 +2615,6 @@
   "5ccb5d6ac62fb4c4": "릴레이 요청 DPoP 증명을 만들 수 없습니다.",
   "3d04fa76db44a4c8": ["이 연결에는 ", ["scope"], "이(가) 필요합니다."],
   "849d98121b8e81c5": [["host"], "이(가) 연결되어 있지 않습니다."],
-  "0521142bfed308ba": [
-    "원격 환경 엔드포인트 ",
-    ["url"],
-    "이(가) 선언되지 않은 상태 ",
-    ["status"],
-    "을(를) 반환했습니다."
-  ],
-  "9457c6afcbccb4fb": [
-    "원격 환경 엔드포인트 ",
-    ["url"],
-    "이(가) ",
-    ["timeoutMs"],
-    "ms 후 시간 초과되었습니다."
-  ],
-  "62111f83eab9de94": ["원격 환경 엔드포인트가 ", ["url"], "에서 잘못된 응답을 반환했습니다."],
-  "35348754fe18ee78": [
-    "원격 환경 엔드포인트 ",
-    ["url"],
-    "을(를) 가져오지 못했습니다(",
-    ["cause"],
-    ")."
-  ],
   "699cbc0e36dd2d82": [["host"], "에서 WebSocket 연결을 설정할 수 없습니다."],
   "b98f498706dbc6e7": [["host"], "이(가) ", ["seconds"], "초 동안 응답하지 않습니다."],
   "6fe3385a8943d5ae": [["host"], " 연결이 끊어졌습니다."],
@@ -3014,20 +2925,7 @@
   "bc5b3e98befaf0e5": ["환경 ", ["environmentId"], "이(가) 오프라인입니다."],
   "a73d2c3ed489108b": ["환경 ", ["environmentId"], "이(가) 차단되었습니다."],
   "c1600e511e771dce": ["환경 ", ["environmentId"], "이(가) 연결되어 있지 않습니다."],
-  "90164b8a5bf68c9f": [
-    "서버가 t3@",
-    ["version"],
-    "(으)로 다시 시작되었는지 확인할 수 없습니다. 업데이트 결과를 확인하려면 다시 연결하세요."
-  ],
-  "0c081aa150cccda2": [
-    "서버가 다시 시작을 수락하기 전에 t3@",
-    ["version"],
-    " 업데이트가 종료되었습니다."
-  ],
   "a21dc78925a16ea3": "준비된 업데이트를 설치하지 않고 데스크톱 앱이 다시 시작되었습니다.",
-  "a39fc2719a7760d6": ["t3@", ["version"], " 업데이트가 적용되었습니다."],
-  "94a4108f41bb9fa7": ["t3@", ["version"], " 업데이트가 롤백되었습니다."],
-  "b0e78051d0f50f7d": ["t3@", ["version"], " 업데이트에 실패했습니다."],
   "271334d88b8554f9": "서버 업데이트에 실패했습니다.",
   "65a0c52354e19a48": [
     "이 ",
@@ -3069,7 +2967,6 @@
     "(으)로 전환을 다시 시도하세요."
   ],
   "bea831d808c58a30": "서버 업데이트에 실패했습니다:",
-  "418a32fc5f42d483": "VibeBoss 도구",
   "4794fd5ae2302a97": ["항상 허용 ", ["count"], "개"],
   "7d58eea9b7b3617b": "환경 데이터를 동기화할 수 없습니다.",
   "1f18ce565b54190e": [
@@ -5050,34 +4947,6 @@
         "inProgress": "메시지 보내기 중",
         "other": "메시지 보내기 중",
         "stopped": "메시지 보내기 중지됨"
-      }
-    ]
-  ],
-  "b0f3872dd22533eb": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss 피드백 작성 완료",
-        "declined": "VibeBoss 피드백 작성 거부됨",
-        "failed": "VibeBoss 피드백 작성 실패",
-        "inProgress": "VibeBoss 피드백 작성 중",
-        "other": "VibeBoss 피드백 작성 중",
-        "stopped": "VibeBoss 피드백 작성 중지됨"
-      }
-    ]
-  ],
-  "883feb7997808d83": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss 도구 검색 완료",
-        "declined": "VibeBoss 도구 검색 거부됨",
-        "failed": "VibeBoss 도구 검색 실패",
-        "inProgress": "VibeBoss 도구 검색 중",
-        "other": "VibeBoss 도구 검색 중",
-        "stopped": "VibeBoss 도구 검색 중지됨"
       }
     ]
   ],
@@ -8597,6 +8466,8 @@
   "cd4d7b3556bc9fdf": "붙여넣은 이미지가 아직 복사되지 않았습니다. 잠시 후 다시 붙여넣으세요.",
   "3a630343c380cc91": "질문 답변에는 터미널 출력을 추가할 수 없습니다.",
   "f18898795b277134": "먼저 질문에 답하거나 닫은 후 채팅에 추가하세요.",
+  "f375755981ab2e2b": "전송하기 전에 중복된 키 이름을 해결하세요.",
+  "32137d14e14a2f21": "전송하기 전에 대기 중인 키를 보호하거나 삭제하세요.",
   "8178a60ae9696668": "질문 답변과 함께 파일을 보내려면 이 서버를 업데이트하세요",
   "ed9c6eb7c5321dcf": "중단된 파일을 다시 첨부하거나 제거하세요",
   "9c1fd8d1616cfe23": "중단된 파일을 다시 첨부하거나 제거하세요",
@@ -8618,6 +8489,8 @@
   "bbe74fb72b580e54": "폴더를 추가할 수 없습니다",
   "3d8f1885a3a44cc6": "폴더는 이 컴퓨터에서 실행 중인 서버에서만 참조할 수 있습니다",
   "06b27eebdd3f33be": "폴더 선택기를 열 수 없습니다",
+  "107939c6a1f8b95e": "이 답변에는 선택이 필요합니다. 답변한 후 초안에서 붙여넣은 키를 확인하세요.",
+  "ceb38970ff933095": "일부 키를 보호하지 못했습니다. 다시 시도하세요.",
   "e09777ac514010b6": "스레드 컨텍스트를 불러오는 중…",
   "479375e8d537cea3": [
     [
@@ -8649,6 +8522,8 @@
   "dda50387fe076103": "스레드를 시작하려면 위에서 프로젝트를 선택하세요",
   "94722bcbd8fb621e": "메시지를 보내려면 설정에서 제공자를 사용하도록 설정하세요",
   "aa043d5d3cbc027c": "제안된 프롬프트 사용",
+  "6f4555929091e289": "키 보호",
+  "c26bcadea290b1d5": ["모두 보호(", ["count"], ")"],
   "f8f53a7be3e36bb7": [
     {
       "i": 1,
@@ -9376,6 +9251,11 @@
   "c49793ad30124210": "패널 최대화",
   "624adfca6a962529": ["패널 크기 복원(", ["shortcut"], ")"],
   "045ede436cff0fe1": ["패널 최대화(", ["shortcut"], ")"],
+  "e899a947a2091ee6": "키 이름",
+  "0754bbb9be3c7dbc": "그대로 붙여넣기",
+  "9b20df3e21a3d401": "이름 변경",
+  "8cbef9d49220e19b": "중복된 키 이름",
+  "8322e484448eb9c1": "기존 키 교체",
   "6235ffd3f9e6e53e": "계획을 복사하는 중 클립보드 API를 사용할 수 없습니다.",
   "b2087513c8c98673": "계획을 클립보드에 복사하지 못했습니다.",
   "4ec45d8f95fdcfe2": "계획을 복사할 수 없습니다",
@@ -9505,6 +9385,7 @@
   "6f0e108a57a89d78": "풀 리퀘스트를 사용할 수 없음",
   "9d4dd7d1d3c2c1bf": "이슈를 사용할 수 없음",
   "d11234c744676a1e": [["label"], " 표시"],
+  "fe7cbb7c366db384": "키 전체가 초안에 표시되며 전송하면 채팅 기록에도 남습니다.",
   "993dcd04611f9571": "안전하게 저장",
   "c4e024a0269050de": ["사이드 채팅 \"", ["title"], "\"을(를) 삭제할까요?"],
   "a64b88f40d61fcbb": "대화 기록이 영구적으로 삭제됩니다.",
@@ -9663,7 +9544,6 @@
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "사용할 수 없음",
   "9086c514bf648d6b": ["CPU ", ["count"], "개"],
-  "84abaaf04253aea5": "작업이 여유 CPU나 디스크를 기다리고 있어 에이전트가 느리게 실행됩니다.",
   "74e11fa4858279e7": "메모리",
   "1c528b5b00db717f": [["available"], " 사용 가능"],
   "2a38ecc77815d9a8": "시스템이 메모리를 확보하는 동안 에이전트가 계속 기다리고 있습니다.",
@@ -10639,6 +10519,7 @@
   "742ce4cd7cd769fd": "일부 첨부 파일이 복원되지 않았습니다",
   "6ca648b265e746d8": "임시 저장함 항목이 다시 나타날 수 있습니다",
   "989a6088ad746efc": "브라우저 저장소가 삭제를 거부해서 새로 고친 후 이 프롬프트가 다시 나타날 수 있습니다.",
+  "fca93266dde179b4": "임시 보관하기 전에 대기 중인 키를 보호하거나 삭제하세요.",
   "b345a9b725d6628f": "칩이 확인되면 다시 임시 저장하세요.",
   "eb62502ae9bd9efb": "붙여 넣은 이미지를 아직 압축하는 중입니다.",
   "007822d7fd32df98": "압축이 끝나면 다시 임시 저장하세요.",
@@ -12589,6 +12470,12 @@
     " ",
     "활동을 불러올 수 없습니다"
   ],
+  "8ee720af9d54a762": "미리보기를 사용할 수 없습니다",
+  "21143872c444ccc5": "아티팩트를 불러올 수 없습니다",
+  "8a1f9bbe21d7c3c8": "Previous",
+  "5eb8c8980296dbfb": "Next",
+  "c317fa79a76d4963": "Source",
+  "552a619e54d5a384": "이 리비전에는 아티팩트가 없습니다",
   "92bb23bf0e906311": ["이 브랜치는 ", ["baseBranch"], "보다 오래되었습니다."],
   "03183bdbc98d63e5": [
     [
@@ -12959,6 +12846,7 @@
   "024ec064a9f0b185": "가이드",
   "74e3163daa24f352": "타임라인",
   "260d3f90ee2189e8": "코드",
+  "fbbc0fcfaa7c13a2": "아티팩트",
   "2b93a48530141456": "체크아웃 명령을 복사할 수 없습니다",
   "3024842038c65a19": [
     [
@@ -14377,10 +14265,6 @@
   "5cfe84c84ebab779": [["environment"], "에 연결"],
   "92d06a062c5b5236": "환경 추가",
   "57523972fdd8efe5": "Tailscale 이름 같은 다른 주소로 이 머신을 다시 페어링하세요. 두 번째 머신을 추가하는 대신 기존 경로에 합쳐집니다.",
-  "063bcb497a48e505": [
-    ["environment"],
-    "의 설정 → 공유 및 액세스에서 또는 `t3 auth pairing create`로 페어링 코드를 만든 다음 여기에 입력하세요."
-  ],
   "b8202934a70c3f04": "이 클라이언트에 다른 환경을 페어링합니다.",
   "6376c778fad07067": "백엔드 호스트와 페어링 코드를 입력하세요.",
   "b9ef8b708adba03c": "백엔드에 로컬 SSH 구성, 에이전트, 터널을 사용합니다.",
@@ -14511,8 +14395,11 @@
   "8945d4f46f6f548f": "추론 수준 표시 기본값으로 재설정",
   "ed11c79aa6b8865d": "추론 수준 표시",
   "09e3374ce6e149d0": "단어(기본값)",
+  "45b09710cf223ed7": "감지된 이메일 주소, IP 주소 및 API 키를 화면에서 숨깁니다. 일부 정보는 계속 표시될 수 있습니다. 전송하거나 복사한 텍스트는 변경되지 않습니다.",
   "b39959839820cb3f": "메시지와 Markdown 미리 보기에서 $x^2$ 또는 \\[x^2\\] 같은 LaTeX 수식을 조판합니다. 입력창에서는 TeX 소스를 편집할 수 있게 유지합니다.",
   "fbf55f7b88a7ed01": "수식 렌더링 기본값으로 재설정",
+  "a81738c75c1f0847": "방송 모드",
+  "2b918a120ee107fa": "스트리밍 화면 공유 개인정보 비밀",
   "742e09370bcf1022": "수식 렌더링",
   "d63c0bde4186681f": "패널이 열리고 닫히는 속도를 설정합니다.",
   "a7bf434e6b31c8fd": "패널 애니메이션 지속 시간",
@@ -14549,15 +14436,6 @@
     },
     " 생성됨"
   ],
-  "71b051cc106b540c": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["범위 ", ["count"], "개"]
-      }
-    ]
-  ],
   "e7daed778fd4247a": [["label"], ": ", ["scopes"], " 표시"],
   "04f729dd1a840032": "호스팅된 앱 링크를 복사할 수 없습니다",
   "6c7942597907c88b": "페어링 URL을 복사할 수 없습니다",
@@ -14566,7 +14444,6 @@
   "66a7329b9fd2f45f": "대신 전체 값을 표시합니다.",
   "327d060c2cf9c51c": "페어링 링크",
   "21a479a4e2ae9e93": [["time"], "에 링크 생성됨"],
-  "9e63ae73ea8df3f1": "페어링 링크 범위",
   "dbe183a9dbab32db": "링크 표시",
   "ed2bb78baf496744": "호스팅된 앱 페어링 링크",
   "1beaf4a85c14844b": "페어링 코드",
@@ -14584,7 +14461,6 @@
   "e29138233134f2b1": "모바일",
   "b496347fa0c25ab7": "태블릿",
   "cf351d5d12aa11e4": "봇",
-  "3d9febf0b185622d": "클라이언트 범위",
   "c01765f188188dcf": "페어링 URL을 만들지 못했습니다.",
   "78664316c3e044ca": "페어링 URL을 만들 수 없습니다",
   "dd875ef79956ae6a": "다른 항목 취소",
@@ -14596,7 +14472,6 @@
   "d15bc134303f23f2": "기본값",
   "814f90c6276141ed": "설정",
   "deac3ea8d60804a3": "사용 안 함",
-  "568aae4a722512f5": "부여된 범위",
   "95e792b0c8b0121a": "이 클라이언트에서 공유할 새 링크를 만드세요.",
   "c70997735272aa6c": "토큰을 복사한 후 이 백엔드에 접근 가능한 호스트를 사용해 다른 클라이언트에서 페어링하세요.",
   "13488d9b83ff07dc": "공유",
@@ -14607,9 +14482,7 @@
   "ee9249732796c1e0": "다른 앱에서 사용(MCP)",
   "fd10d26cf062a1f3": "링크 만들기",
   "1565dfce5dec4b82": "페어링 링크 만들기",
-  "b40e476b23c85e10": "다른 기기가 승인된 클라이언트로 이 백엔드와 페어링할 수 있는 일회용 링크를 생성합니다.",
   "f9688fef8cc2ff10": "클라이언트 레이블(선택 사항)",
-  "f65d50129cd76fd7": "페어링된 클라이언트가 할 수 있는 작업을 제한합니다.",
   "4e3d361728cb9b37": "읽기 전용",
   "e9b142be5c4b1e9a": "권한을 하나 이상 선택하세요.",
   "3ac47fc45cfe7327": "이 클라이언트는 다른 기기의 액세스를 만들거나 취소할 수 있습니다.",
@@ -14861,6 +14734,20 @@
   "e2965944edd98775": "t3를 설치할 수 없습니다",
   "53d25c6a8148e181": "t3를 제거할 수 없습니다",
   "c5e4d388ae5d901d": "t3를 PATH에 추가할 수 없습니다",
+  "985671631c3dd1db": [
+    "WSL (",
+    ["distro"],
+    ")의 ",
+    ["path"],
+    "에 설치되었습니다. 사용하려면 새 WSL 터미널을 여세요."
+  ],
+  "b5de56eab5cea1d8": [
+    "WSL (",
+    ["distro"],
+    ")의 ",
+    ["path"],
+    "에 설치되었지만 아직 PATH에 없습니다. `t3`를 실행하려면 해당 폴더를 PATH에 추가하세요."
+  ],
   "497204e7b2dfae2d": [["path"], "에 설치되었습니다. 사용하려면 새 터미널을 여세요."],
   "08a21c563e58a6e1": [
     ["path"],
@@ -15163,7 +15050,6 @@
   "a6fb12d3c1a0859c": "업데이트 다시 시도",
   "72dea87608e4858d": [["version"], "(으)로 업데이트"],
   "8989a7161d9ee018": "다른 기기에서 이 컴퓨터의 로컬 서버를 열 수 있게 합니다: 기기에서 불러오는 브라우저 탭, 이 기기에서 열기, 포트 포워딩. 끄면 브라우저 탭이 이 컴퓨터에서 스트리밍됩니다.",
-  "5eb790ca0f90e09a": "미리보기 터널 허용",
   "a353886ba6693ab7": "승인된 클라이언트",
   "320abbac2c297ca3": "네트워크 액세스를 켤까요?",
   "e3f8e8aa11137a18": "네트워크 액세스를 끌까요?",
@@ -16070,7 +15956,6 @@
   "8c876bf61f962449": "지원하는 제공자에서는 턴이 끝난 뒤 빈 입력창에 예상되는 다음 메시지를 표시합니다. 웹과 데스크톱에서는 Tab, 모바일에서는 스페이스로 사용합니다. 제안마다 요금제에서 캐시된 요청이 하나 더 발생합니다. 열려 있는 스레드는 변경 사항을 반영하려면 다시 시작해야 할 수 있습니다.",
   "ab8c13ed56c1c28b": "다음 프롬프트 제안",
   "bfe8496c33b2169d": "백그라운드 압축",
-  "852ebe984f8fd78c": "복잡한 답변을 자동으로 시각화",
   "889c35cc22f62748": "MCP 게이트웨이",
   "a9a30551ce8c448f": "Simlock 기기 호스트",
   "eaa192350a5a77de": "빠른 워크트리 체크아웃",
@@ -16169,7 +16054,6 @@
     ["target"],
     "에 전체 액세스로 연결되어 있어 페어링 코드를 가져옵니다. 붙여 넣을 코드가 없습니다."
   ],
-  "d7417ba9f3a49bf5": "그곳의 공유 및 액세스 또는 t3 pair에서",
   "6cb06b0b48367329": [["target"], "에서 ", ["source"], "(으)로도 반대 방향 연결"],
   "0af6c0790a164197": [
     "그러면 ",
@@ -16277,10 +16161,6 @@
   "0be6b2546df12f66": "중지",
   "7dbd7e8943e8931f": "마이크 여는 중…",
   "efa31f38b611e912": "이 녹음을 재생할 수 없습니다. 다시 녹음해 보세요.",
-  "5e863511e8af63b1": "iPhone 및 iPad",
-  "9c44d877725e13a7": "휴대폰이나 태블릿에서 서버에 연결하세요.",
-  "a70037f5ab490816": [["store"], " 링크"],
-  "cdcdc54a444a3636": "휴대폰 카메라로 스캔하세요.",
   "8f3543ce0f2efc8f": "알림을 사용하려면 HTTPS로 접속한 지원 브라우저나 데스크톱 앱이 필요합니다. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
   "ef17f1556922239b": "이 브라우저에서는 알림을 사용할 수 없습니다. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
   "9ee6f063bf6f5ed6": "브라우저 또는 시스템 설정에서 알림을 허용한 뒤 이 옵션을 다시 선택하세요. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
@@ -19418,7 +19298,6 @@
   "12036a935185b94f": "이 설정을 저장하려면 환경을 연결하세요.",
   "a13bf104e9658b64": "이 재정의를 재설정하려면 선택한 체크아웃을 연결하거나 해당 환경을 업데이트하세요.",
   "ccbf9b85953438d9": "이 재정의를 재설정하려면 환경을 연결하세요.",
-  "d4d4c40e249a6254": "이 설정은 이 환경에서 실행 중인 VibeBoss 버전에 더 이상 없습니다.",
   "bb07d11abf370eed": "백그라운드 정책 세부 정보",
   "0a8e9faa011e7f80": [["title"], " 기본값으로 재설정"],
   "c0b6755ebd063022": "재정의 기본값으로 재설정",
@@ -19513,7 +19392,6 @@
   "ab8f35e31aabf233": "베타 압축 컨텍스트 컨텍스트 창 요약 멈춤 Codex Claude Pi OpenCode",
   "d2f2aa0fd4e21fc9": "tab complete Tab 완성 자동 완성 다음 프롬프트 다음 메시지 예측 Claude Codex 고스트 텍스트",
   "c6fcc247fc1ddb08": "다음 프롬프트 제안을 기본값으로 재설정",
-  "7e334ba01cb542c9": "베타 자동 시각화 그림 그리기 도표 차트 복잡한 답변",
   "68cb5aca87d53d1d": "베타 mcp 서버 게이트웨이 로그인 oauth 토큰 claude codex 커넥터 프록시",
   "6c09c8eca7fa5da8": "Simlock 기기 호스트(알파)",
   "f64cfb78d6194173": "베타 알파 simlock callstack 시뮬레이터 에뮬레이터 iOS Android 풀 임대 게이트웨이",
@@ -19576,7 +19454,6 @@
   "44d8a71d6a8af6ff": "릴리스 채널 안정 latest nightly 사전 릴리스",
   "57e546f4a6e5972e": "t3 명령",
   "53950e7deed2d40e": "CLI 터미널 셸 경로 설치 명령줄",
-  "91b2507cf21becbe": "모바일 앱",
   "9fd00997254ee3c0": "휴대폰 태블릿 iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "시작 페이지",
   "52cc0414cbdbfbcf": "온보딩 설정 첫 실행 시작하기 에이전트 프로젝트 가져오기",
@@ -19649,7 +19526,6 @@
   "8ff171e5aaff7018": "오프라인 동안 웹후크 보관",
   "60669bf712200346": "웹후크 자동화 오프라인 대기열 메일함 원격 접속",
   "2871d7ead7da3488": "모바일 푸시 알림 실시간 현황 클라우드 터널",
-  "918229b38ab2c831": "미리보기 터널",
   "f3ad6fb1c4a347e5": "localhost 루프백 포트 포워딩 이 기기에서 열기 브라우저 탭 스트리밍 보안 port forwarding",
   "c9830652a255727f": "연결 서버 백엔드 로컬 원격 액세스 관리 권한 범위 페어링 링크 QR 코드 인증된 클라이언트 세션 취소 엔드포인트",
   "7a08bf5ecf7df3eb": "다른 머신 연결 피어 vps 에이전트 원격 작업 넘기기 페어링 코드",
@@ -19737,17 +19613,25 @@
   "c153f5c952ec25fd": [["count"], "대의 머신에 조치가 필요합니다"],
   "dbf65348c52b51c2": [["count"], "대의 머신에 메모리가 부족합니다"],
   "a7bebb258ce00a08": [["count"], "대의 머신에 디스크 공간이 거의 없습니다"],
+  "5941295d99a5750d": ["머신 ", ["count"], "대에서 디스크 I/O 대기 중"],
   "363c45212a7c270b": [["count"], "대의 머신이 과부하 상태입니다"],
   "a5f1381358ff85c4": "메모리 부족",
   "17cd422cc04c96ad": [["name"], "의 메모리 부족"],
   "73c1c19ec2b2398d": "디스크 공간이 거의 없음",
   "ac73cf5a2fe2e009": [["name"], "의 디스크 공간이 거의 없음"],
+  "761dcc4ab9495a43": "디스크 I/O 대기",
+  "7a223883fd320bba": [["name"], "에서 디스크 I/O 대기 중"],
   "d931ea4a823c5243": "머신 과부하",
   "20de429f218cecde": [["name"], " 과부하"],
   "cc68f10e6c5a1150": "시스템이 메모리를 확보하는 동안 에이전트가 계속 기다리므로 응답하지 않을 수 있습니다. 가장 큰 에이전트를 중지하면 나머지에 도움이 됩니다.",
-  "86bfd4007360f1b2": "디스크가 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요.",
-  "79c1175191d93fb9": "작업이 대부분의 시간 동안 여유 CPU를 기다리고 있어 에이전트와 빌드가 느리게 실행됩니다.",
-  "a6932d527b6e3772": "작업이 대부분의 시간 동안 디스크 읽기와 쓰기를 기다리고 있어 에이전트가 느리게 실행됩니다.",
+  "79b5a1fc7175fd2e": "디스크가 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요.",
+  "1a163bf42c1c7258": [
+    "VibeBoss가 데이터와 워크트리를 보관하는 곳에 ",
+    ["free"],
+    " 남았습니다. 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요."
+  ],
+  "a2ef71d438eccb33": "일부 작업이 CPU를 사용할 수 있을 때까지 기다리고 있습니다.",
+  "17fa2f20e4ca5c3f": "일부 작업이 디스크 읽기 또는 쓰기가 끝날 때까지 기다리고 있습니다.",
   "3bcac46e6636e88c": [["count"], "코어"],
   "c49a17fe2c9e1346": "알림 닫기",
   "4845d80ee1fe19a3": "해소될 때까지",
@@ -21228,6 +21112,9 @@
   "dad537d19fd2b20d": [["total"], " 중 ", ["free"], " 남음"],
   "5e392fe6184a9cfd": [["percent"], "% 사용 중"],
   "41301931ddd142c7": [["total"], " 중 ", ["used"], " 사용 중, ", ["free"], " 남음"],
+  "1e8399e4f616e26d": "디스크 I/O",
+  "e8b1eff0331c7115": "대기 시간 김",
+  "4c87b38125336ea7": "대기 시간 다소 김",
   "8c4d63afc3ec27fc": "디스크 공간 부족",
   "efe351f7ec99eea8": "이 응답을 읽을 수 없습니다.",
   "15dd6ee655517763": "읽기를 다시 시작할 수 없습니다.",
@@ -21625,7 +21512,6 @@
     ]
   ],
   "c9dfe145a351c5d0": "홈 화면 위젯",
-  "ffb92bdf80f3713a": "이 플랫폼에서는 홈 화면 위젯을 지원하지 않습니다. VibeBoss 휴대폰 앱의 다음 버전에서 이 위젯을 추가할 수 있습니다.",
   "a0a40e4f3b7652dd": [["label"], " 항목"],
   "6bfbb7478e35f0f6": "사전",
   "08af79b31299d04c": [
@@ -21645,6 +21531,135 @@
       "v": "v"
     }
   ],
+  "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
+  "c626556267b04869": "받아쓰기 내용이 전송되지 않았습니다. 원래 초안에서 키를 안전하게 저장하거나 삭제한 후 다시 보내세요.",
+  "215ec8bfe5df602c": "스킬 지침을 아직 이 메시지에 삽입하는 중입니다.",
+  "3f03e263cdc77407": "초안에 표시되면 다시 보내세요.",
+  "1774ab1bf4f8947d": "공유 패널 너비",
+  "0a29678f5952bd2d": "오른쪽 사이드 패널 diff 변경 사항 브라우저 크기 조절 크기 모든 각 스레드 panel width",
+  "b782e83d7a9d58a7": "모든 스레드에서 동일한 오른쪽 패널 너비를 사용합니다. 끄면 각 스레드가 자체 너비를 유지합니다.",
+  "73002d07c97d5cdf": "공유 패널 너비 기본값으로 재설정",
+  "7617d40445b3d64c": "모든 스레드에서 동일한 오른쪽 패널 너비 사용",
+  "635aaa88695b599b": [
+    "에이전트가 ",
+    ["providers"],
+    " 사용 중에 컨텍스트를 준비합니다. ",
+    ["openCode"],
+    "에서는 다음에 VibeBoss가 서버를 시작할 때 변경 사항이 적용됩니다. Codex 테스트에서 대기 시간이 7~8초에서 약 20ms으로 줄었습니다. Codex는 원격 압축 v2가 필요하며 다음 턴에 변경 사항을 적용합니다."
+  ],
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 피드백 ", ["count"], "건을 작성함"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 피드백 ", ["count"], "건 작성 시도"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 도구 ", ["count"], "회 검색함"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["VibeBoss 도구 검색 ", ["count"], "회 시도"]
+      }
+    ]
+  ],
+  "c2545e738ac1f4ee": "컴퓨터에 연결할 수 없습니다. 네트워크를 확인하고 컴퓨터에서 VibeBoss가 실행 중인지 확인하세요.",
+  "ab853f412f372d47": "컴퓨터에서 예상치 못한 응답을 보냈습니다. 주소가 맞는지, VibeBoss가 실행 중인지 확인하세요.",
+  "d0fd14d92fe39fb7": [
+    "서버가 VibeBoss ",
+    ["version"],
+    "(으)로 다시 시작되었는지 확인할 수 없습니다. 업데이트 결과를 확인하려면 다시 연결하세요."
+  ],
+  "55e71635d89decc3": [
+    "서버가 다시 시작을 수락하기 전에 VibeBoss ",
+    ["version"],
+    " 업데이트가 종료되었습니다."
+  ],
+  "0065c71fa5fa55bb": ["VibeBoss ", ["version"], " 업데이트가 적용되었습니다."],
+  "97b80bf7df2ec6c0": ["VibeBoss ", ["version"], " 업데이트가 롤백되었습니다."],
+  "5dbffb3b35e5c91f": ["VibeBoss ", ["version"], " 업데이트에 실패했습니다."],
+  "418a32fc5f42d483": "VibeBoss 도구",
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss 피드백 작성 완료",
+        "declined": "VibeBoss 피드백 작성 거부됨",
+        "failed": "VibeBoss 피드백 작성 실패",
+        "inProgress": "VibeBoss 피드백 작성 중",
+        "other": "VibeBoss 피드백 작성 중",
+        "stopped": "VibeBoss 피드백 작성 중지됨"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss 도구 검색 완료",
+        "declined": "VibeBoss 도구 검색 거부됨",
+        "failed": "VibeBoss 도구 검색 실패",
+        "inProgress": "VibeBoss 도구 검색 중",
+        "other": "VibeBoss 도구 검색 중",
+        "stopped": "VibeBoss 도구 검색 중지됨"
+      }
+    ]
+  ],
+  "d8f83dfa47e6b5b0": "In VibeBoss on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
+  "586c592413a2f460": [
+    "Create a pairing code on ",
+    ["environment"],
+    ", in its Settings → Sharing & access, and enter it here."
+  ],
+  "22025713a8172c0d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["범위 ", ["count"], "개"]
+      }
+    ]
+  ],
+  "ebb95c889c1a0177": "페어링 링크 범위",
+  "45efeef3eeeed1b1": "클라이언트 범위",
+  "746f6b4c54358308": "Change relay settings or disconnect this environment from the relay.",
+  "d5f5e92ed41190cf": "Set up or replace the relay and its trusted pairing credential issuer.",
+  "06c026d2828f9e1e": "부여된 범위",
+  "3677f46b6a2bc158": "Pair phone",
+  "e737271d7302a6a6": "다른 기기에서 로컬 서비스에 접근하도록 허용",
+  "5d3f24369fe876b4": "Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.",
+  "1cc3f014bfc1710e": "Local network connections will close. VibeBoss will restart and restore enabled remote connections.",
+  "852ebe984f8fd78c": "복잡한 답변을 자동으로 시각화",
+  "39c23216cdd0ec39": "From “Sharing & access” on the other computer",
+  "4cc4b2cd0d6ce92f": "VibeBoss mobile app",
+  "7547ac6f9e780140": "Download link",
+  "d4d4c40e249a6254": "이 설정은 이 환경에서 실행 중인 VibeBoss 버전에 더 이상 없습니다.",
+  "7e334ba01cb542c9": "베타 자동 시각화 그림 그리기 도표 차트 복잡한 답변",
+  "e13018cbdf64c7be": "phone mobile QR pairing Cloudflare tunnel",
+  "d744523ebdeb0b57": "로컬 서비스 접근",
+  "ffb92bdf80f3713a": "이 플랫폼에서는 홈 화면 위젯을 지원하지 않습니다. VibeBoss 휴대폰 앱의 다음 버전에서 이 위젯을 추가할 수 있습니다.",
   "bdb7c4a9d5519580": [["organization"], "에서 VibeBoss 업데이트를 관리합니다."],
   "1803f8669316db86": [
     ["organization"],
@@ -21729,9 +21744,20 @@
   "f7cbf40872dcbd9e": ["원격 접속에서 ", ["host"], "의 터널에 연결할 수 없습니다"],
   "2af736523173e082": [["host"], "의 VibeBoss가 이 기기를 수락하지 않았습니다"],
   "2024bc475e2d04cd": [["host"], "의 VibeBoss가 응답하지 않았습니다"],
+  "083fb18ae707ab8a": [["host"], "에서 설정 → 공유 및 액세스를 열어 연결 상태를 확인하세요."],
   "acaa50af4437f740": "이 기기를 인터넷에 연결하세요. VibeBoss가 자동으로 다시 연결합니다.",
   "25db8352c92b58ad": "잠시 기다리세요. VibeBoss가 자동으로 다시 시도합니다.",
   "11440deac3bbb481": "계속 대기 중이면 이 기기에서 VibeBoss를 새로 고치거나 다시 시작하세요.",
+  "9e3c88a2b92d60d6": [
+    ["host"],
+    "에 이미 연결된 기기에서 설정 → 공유 및 액세스를 열고 ",
+    ["code"],
+    "이(가) 표시된 기기를 승인하세요."
+  ],
+  "15324bf6bbf861da": [
+    ["host"],
+    "에 이미 연결된 기기에서 설정 → 공유 및 액세스를 열고 이 기기를 승인하세요."
+  ],
   "39536a9d15298e3d": [["host"], "의 VibeBoss를 업데이트하세요."],
   "247e083600b63c6b": [
     "이 기기의 ",
@@ -22166,16 +22192,6 @@
   "0a603e11bba89531": "원격 접속 로그인을 불러오지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
   "b6e2f809ad93b694": "원격 접속에 연결하는 중",
   "20f8a24ecc4b1cec": "이 환경이 연결된 계정으로 원격 접속에 로그인하세요.",
-  "d1c3f32b32cbcf77": [
-    "다른 앱에서 VibeBoss 사용(MCP), 설정 → 공유 및 액세스, 또는 이 머신의",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3 auth pairing create"
-    },
-    "에서 받으세요."
-  ],
   "6eed848eabf4fe7d": "이 보고서를 VibeBoss 팀에 보낼까요?",
   "dacd2a085ffc70b9": "기본 앱으로 열기",
   "1a9cc049273928a6": ["VibeBoss 에이전트에서 ", ["server"], " 끄기"],
@@ -22493,6 +22509,11 @@
     ["path"],
     "의 다른 t3가 먼저 실행됩니다. VibeBoss의 t3를 사용하려면 해당 항목을 제거하세요."
   ],
+  "ae8104ac4d630f39": [
+    "WSL (",
+    ["distro"],
+    ")의 어느 터미널에서나 VibeBoss의 CLI를 `t3`로 실행합니다."
+  ],
   "fe9fe4953fb98a31": "어느 터미널에서나 VibeBoss의 CLI를 `t3`로 실행합니다.",
   "2c99eb36cc932f86": ["VibeBoss에서 관리 · v", ["version"], "."],
   "6d263ae0ec590c90": "VibeBoss에서 관리합니다.",
@@ -22503,8 +22524,6 @@
   "adae9536fe5ed3dc": "원격 접속 기기",
   "5b72a0d5e8ee3d1f": "아직 원격 접속로 연결된 기기가 없습니다.",
   "3056dc6a32039010": "WSL 백엔드만 실행합니다. 이 설정을 바꾸면 VibeBoss가 다시 시작됩니다.",
-  "145b69e686ffe71b": "다른 기기가 네트워크를 통해 VibeBoss에 연결할 수 있게 합니다. 기기를 페어링하여 액세스 권한을 부여하세요. VibeBoss가 다시 시작됩니다.",
-  "656b6762c2d975d7": "로컬 네트워크로 연결된 기기의 연결이 끊어집니다. 원격 접속나 Tailscale HTTPS 같은 기존 터널은 계속 작동합니다. VibeBoss가 다시 시작됩니다.",
   "69970983fb626293": "VibeBoss가 Windows 백엔드로 다시 시작됩니다. WSL에서 연 스레드와 프로젝트는 배포판 안에 안전하게 남아 있으며 WSL을 다시 켜면 다시 사용할 수 있습니다.",
   "86a21f71052a93e7": "WSL 백엔드가 중지됩니다. WSL에서 연 스레드와 프로젝트는 배포판 안에 안전하게 남아 있지만 WSL을 다시 켤 때까지 VibeBoss에서 사용할 수 없습니다.",
   "e0f201b87d672c71": "VibeBoss가 새 배포판에서 WSL 백엔드를 다시 시작합니다. 현재 배포판에서 실행 중인 세션은 중단됩니다.",
@@ -22913,6 +22932,36 @@
   "9be2cb4daa54f7f3": "Memory model not saved",
   "f53ca35941875e94": "Use a separate memory model",
   "a5cb60371e386492": "모델과 사고 수준",
+  "b3c0dc86a2fae2cf": "Phone access (Cloudflare)",
+  "717f4d1c554b44bd": "Cloudflare",
+  "88d6a2ac9dce85f1": "꺼짐",
+  "98b94b446101bc17": "Organization policy does not allow remote access. Contact an administrator about phone access.",
+  "c72964d2d2f84674": "Installing Cloudflare connector…",
+  "b700919b0b439148": "Online",
+  "941b063904125594": "Could not reach this domain. Check the domain and service URL in Cloudflare.",
+  "5b9d03b5a6e55fb5": "This domain points to another computer. Check the service URL in Cloudflare.",
+  "ec86d0cc975f481a": "The local service URL changed. Update it in Cloudflare, then click “Edit” to save again.",
+  "2fc510b093229a7e": "Could not read or save phone access settings. Check system keychain access and try again.",
+  "0dfc4126378693d5": "Could not install the Cloudflare connector. Check the network connection and try again.",
+  "9731e1135e845309": "Remote connection stopped. Click “Edit” to check the configuration and try again.",
+  "b0a71729308513ba": "Connection settings are invalid. Click “Edit” to update them.",
+  "08bf1f9d50cf731a": "Connection settings are invalid. Click “Configure” to enter them again.",
+  "b8ef4dcc83874b63": "Could not load phone access status. Try again later.",
+  "b1f60475bb7e137a": "Phone access",
+  "ac7743fca8d4af60": "Check your invitation code or try again later.",
+  "bd0b859bede1b554": "무료 연결이 모두 사용 중입니다. 자리가 나면 자동으로 연결됩니다.",
+  "beea94ec5aafab72": "Reconnecting to the free service…",
+  "c132e34363f02ad1": "Disconnecting the free service. VibeBoss will retry when online.",
+  "f68df4f79947522c": "The free service is not configured on this computer.",
+  "af1653db64e7b308": "Waiting for the public address to become available…",
+  "546b41b8eb8327a9": "Your Cloudflare tunnel",
+  "a23afc5939c4c060": "VibeBoss free connection",
+  "80402f005e28ec4c": "Cloudflare decrypts traffic before forwarding it to your computer.",
+  "68b97fa98aac3832": "Use free connection",
+  "e2eff685973515d4": "Enter your invitation code once to connect this computer.",
+  "321d0410147a1eb1": "Invitation code",
+  "9dbc0d056cc7bde7": "Connect this computer",
+  "ec0488088169a10d": "Advanced · Cloudflare tunnel",
   "67e3f6bfdb22f98d": "Network egress",
   "afb75e93e3d0dd2a": "Applies to VibeBoss requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
   "6d694402cab46648": "Reset network egress to default",
@@ -22994,11 +23043,6 @@
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
   "d1cd1fbeb69b7099": "VibeBoss가 폴더 경로를 읽을 수 없습니다.",
-  "2bb5893061f0d1b8": [
-    "VibeBoss가 데이터와 워크트리를 보관하는 곳에 ",
-    ["free"],
-    " 남았습니다. 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요."
-  ],
   "e1ac91925ddaaa5f": "To confirm",
   "0fce4ffdf8dad6ef": "Needs you",
   "329c70a0d1fc62cc": "Unread",
@@ -23413,6 +23457,22 @@
   "4a2bad8c7cc9ecbd": "Open folder",
   "55ebc3c9be38a959": "Archive",
   "be53fcb88a74fd09": "Edit",
+  "45c510dbbad480c0": [
+    "In Cloudflare, set the domain’s service URL to ",
+    ["origin"],
+    ". While this computer is on, keep VibeBoss running to connect the tunnel automatically."
+  ],
+  "a45d12c342bd575d": "e.g. phone.example.com",
+  "c377b714359ee2d2": "Leave blank to keep saved token",
+  "5983f1644b9f1743": "Paste token only (no command)",
+  "d5567d5883229fc0": "Could not delete the configuration. Check file permissions on this computer and try again.",
+  "f4343a50fff029be": "Could not save tunnel settings. Check the domain, token, and system keychain, then try again.",
+  "33d8e5a2f5dbd00e": "Cloudflare tunnel",
+  "727ec3d32bc9129f": "Domain",
+  "a4c2952c1f53953f": "Tunnel token",
+  "e87e9f7cd61981f8": "Traffic passes through Cloudflare. Use a dedicated tunnel.",
+  "9b0ca051d8bcb47c": "Delete configuration",
+  "def49c45703c6565": "Save and connect",
   "4d0348847916f105": "Lead",
   "8bcb9de16aca7240": "VibeBoss",
   "09d0221b49a3d657": "No memory yet. Codex memory found.",
@@ -23645,7 +23705,6 @@
   "aba29e77e52bca46": "Delete",
   "96dbbb3b88ebb77e": "Auto-rewritten",
   "6ff7be0a6a729fed": "Corrections each week",
-  "c317fa79a76d4963": "Source",
   "3c0a8a882eb7adf2": "In your words",
   "450ef5559124bc0d": "Added by hand",
   "4c9457d7cf887b0a": "Add pitfall memory",
@@ -23795,8 +23854,6 @@
   "49e2875580aef565": ["VibeBoss needs access to ", ["what"], " to show your meetings."],
   "2595997e75c72d23": "캘린더 연결",
   "d9610359e93336f7": "Open System Settings",
-  "8a1f9bbe21d7c3c8": "Previous",
-  "5eb8c8980296dbfb": "Next",
   "559b9c2584333c37": "View",
   "29dee37f2f93f5d4": "Canceled",
   "91539402205a1fb2": "All day",
@@ -24386,5 +24443,29 @@
   "4aa328c924192636": "주제",
   "b25926ac5cb72269": "주제 문서",
   "f963f277f7802dda": "주제",
-  "f6725a89e6496b8d": "파일 열기"
+  "f6725a89e6496b8d": "파일 열기",
+  "41fe962b554fbca6": "사이드바에서 홈 화면에 추가할 수 있습니다.",
+  "07f914bc0633d755": "사이드바에서 설치할 수 있습니다.",
+  "ad1b88ca3ccd3468": "사이드바 열기",
+  "6759f4c70136add9": "홈 화면에 추가",
+  "4788a050a50d3251": "홈 화면에 추가",
+  "8a9a9563cc0772db": "홈 화면 바로가기",
+  "929be0758e24486f": "홈 화면 바로가기",
+  "a6cbd7e5cf038456": "나중에",
+  "7802a4f0cb01da3f": "Safari에서 공유 버튼 위치 보기",
+  "2b49fcc1d8865607": "Chrome 메뉴",
+  "4d2431a92d20f8b8": [
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " 공유 탭하기"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " 홈 화면에 추가"
+  ]
 }

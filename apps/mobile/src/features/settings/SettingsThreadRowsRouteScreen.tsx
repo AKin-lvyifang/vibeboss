@@ -89,12 +89,12 @@ function useSampleChipContent(): ThreadRowItemContent {
     title,
     titleClassName: "text-base font-t3-medium text-foreground",
     project: {
-      title: "t3code",
-      projectIcon: { kind: "monogram", text: "T3", color: "blue" },
+      title: "VibeBoss",
+      projectIcon: { kind: "monogram", text: "VB", color: "blue" },
       workspaceRoot: null,
       faviconPath: null,
     },
-    branch: "t3/mobile-workflows",
+    branch: "vibeboss/mobile-workflows",
     isWorktree: true,
     issues: [{ displayKey: "#41" }, { displayKey: "#42" }],
     pr: presentThreadPr(
@@ -103,7 +103,7 @@ function useSampleChipContent(): ThreadRowItemContent {
         title,
         url: "https://example.com/pull/18642",
         baseRef: "main",
-        headRef: "t3/mobile-workflows",
+        headRef: "vibeboss/mobile-workflows",
         state: "merged",
       },
       null,
@@ -252,7 +252,21 @@ export function SettingsThreadRowsRouteScreen() {
     resolve: m,
     now: previewNow,
     random: seed === null ? null : seededPreviewRandom(seed),
-  });
+  }).map((sample) => ({
+    ...sample,
+    project:
+      sample.project.id === "preview-project-app"
+        ? {
+            ...sample.project,
+            title: "VibeBoss",
+            projectIcon: { kind: "monogram" as const, text: "VB", color: "blue" as const },
+          }
+        : sample.project,
+    thread: {
+      ...sample.thread,
+      branch: sample.thread.branch?.replace(/^t3\//, "vibeboss/") ?? null,
+    },
+  }));
 
   const swipes = (ready ? preferences.value.threadSwipes : undefined) ?? DEFAULT_THREAD_SWIPES;
   const swipeLabels = {

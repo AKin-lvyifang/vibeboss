@@ -79,7 +79,7 @@ export function rejectsWanted(text: string, entry: Subject) {
   );
 }
 
-export function overlaps(entry: TasteEntry, direct: readonly TasteEntry[]) {
+function overlaps(entry: TasteEntry, direct: readonly TasteEntry[]) {
   const words = subjects(entry);
   return direct.some(
     (other) =>

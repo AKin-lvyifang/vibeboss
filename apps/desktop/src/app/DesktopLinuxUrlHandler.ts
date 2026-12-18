@@ -91,7 +91,7 @@ export function renderUrlHandlerDesktopEntry(input: {
     "Terminal=false",
     "NoDisplay=true",
     "StartupNotify=false",
-    `MimeType=x-scheme-handler/${input.scheme};`,
+    `MimeType=x-scheme-handler/${input.scheme};x-scheme-handler/${input.scheme.replace(/^t3code/, "vibeboss")};`,
     "",
   ].join("\n");
 }

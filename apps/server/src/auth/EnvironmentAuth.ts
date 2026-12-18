@@ -896,8 +896,8 @@ export const make = Effect.gen(function* () {
   const resolveRequestCredential = (request: HttpServerRequest.HttpServerRequest) => {
     const selectedCredential = selectRequestCredential(
       request,
-      sessions.cookieName,
-      sessions.legacyCookieName,
+      SessionStore.browserCookieName(sessions, request),
+      SessionStore.previousCookieName(sessions, request),
     );
     const hasAuthorization = request.headers.authorization !== undefined;
     const devCookieToken = devAuth ? request.cookies[devAuth.cookieName] : undefined;
@@ -974,7 +974,10 @@ export const make = Effect.gen(function* () {
         (session) =>
           ({
             authenticated: true,
-            auth: descriptor,
+            auth: {
+              ...descriptor,
+              sessionCookieName: SessionStore.browserCookieName(sessions, request),
+            },
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             sessionId: session.sessionId,
@@ -984,7 +987,10 @@ export const make = Effect.gen(function* () {
       Effect.catchIf(isServerAuthCredentialError, () =>
         Effect.succeed({
           authenticated: false,
-          auth: descriptor,
+          auth: {
+            ...descriptor,
+            sessionCookieName: SessionStore.browserCookieName(sessions, request),
+          },
         } satisfies AuthSessionState),
       ),
       Effect.withSpan("EnvironmentAuth.getSessionState"),

@@ -21,6 +21,7 @@ const SESSION_COOKIE_NAME = "t3_session";
 
 /** Cookies span ports; use separate names for servers sharing a hostname. */
 export function resolveSessionCookieName(input: {
+  readonly publicHttps?: boolean;
   readonly mode: "web" | "desktop";
   readonly port: number;
   readonly host: string | undefined;
@@ -29,6 +30,12 @@ export function resolveSessionCookieName(input: {
   readonly development: boolean;
 }): string {
   if (input.mode === "desktop") {
+    if (input.publicHttps) {
+      return (
+        "__Host-vb-" +
+        NodeCrypto.createHash("sha256").update(input.environmentId).digest("hex").slice(0, 32)
+      );
+    }
     return `${SESSION_COOKIE_NAME}_${input.port}`;
   }
 
