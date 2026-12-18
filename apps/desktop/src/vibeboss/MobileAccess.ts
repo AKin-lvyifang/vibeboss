@@ -67,8 +67,8 @@ function publicDomain(value: string) {
     : null;
 }
 
-export const probeMobileEndpoint = Effect.fn("MobileAccess.probe")(
-  function* (localUrl: string, domain: string) {
+const compareEnvironments = Effect.fn("MobileAccess.probe")(
+  function* (localUrl: string, target: string) {
     const client = yield* HttpClient.HttpClient;
     const descriptor = (origin: string) =>
       client
@@ -78,7 +78,7 @@ export const probeMobileEndpoint = Effect.fn("MobileAccess.probe")(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)),
         );
     const local = yield* descriptor(localUrl);
-    const remote = yield* descriptor("https://" + domain);
+    const remote = yield* descriptor(target);
     return local.environmentId === remote.environmentId
       ? ("online" as const)
       : ("wrong-server" as const);
@@ -88,8 +88,11 @@ export const probeMobileEndpoint = Effect.fn("MobileAccess.probe")(
   Effect.orElseSucceed(() => "offline" as const),
 );
 
+export const probeMobileEndpoint = (localUrl: string, domain: string) =>
+  compareEnvironments(localUrl, "https://" + domain);
+
 const make = Effect.gen(function* () {
-  const { stateDir, baseDir, isPackaged } = yield* DesktopEnvironment.DesktopEnvironment;
+  const { stateDir, baseDir, isPackaged, platform } = yield* DesktopEnvironment.DesktopEnvironment;
   const policy = yield* DesktopManagedPolicy.DesktopManagedPolicy;
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
   const path = yield* Path.Path;
@@ -134,15 +137,38 @@ const make = Effect.gen(function* () {
           : yield* binaries.install.pipe(Effect.orElseSucceed(() => null));
       if (!executable) return yield* set("install-error");
       const secret = backendSecret;
+      let retryAfter = 0;
       const admission = (hostname: string | null) =>
         secret
-          ? updateIngress(config.localUrl, secret, hostname, managed)
+          ? updateIngress(config.localUrl, secret, hostname, managed).pipe(
+              Effect.map((result) => {
+                if (result === true) return true;
+                retryAfter = result.retryAfter;
+                return false;
+              }),
+            )
           : Effect.succeed(!managed);
+      // A WSL primary can be addressed by distro IP while cloudflared uses Windows loopback.
+      const backend = new URL(config.localUrl);
+      const connectorOrigin =
+        managed && platform === "win32" && backend.protocol === "http:"
+          ? new URL("http://127.0.0.1:" + backend.port).origin
+          : config.localUrl;
+      let wrongBackend = false;
+      const beforeSpawn = Effect.gen(function* () {
+        if (!(yield* admission(null))) return false;
+        if (connectorOrigin === config.localUrl) return true;
+        const identity = yield* compareEnvironments(config.localUrl, connectorOrigin).pipe(
+          Effect.provideService(HttpClient.HttpClient, client),
+        );
+        wrongBackend = identity === "wrong-server";
+        return identity === "online";
+      });
       yield* Effect.addFinalizer(() => admission(null).pipe(Effect.asVoid));
       yield* set("starting");
       const running = yield* SubscriptionRef.make(false);
       const runtime = yield* CloudflaredRuntime.make({
-        beforeSpawn: admission(null),
+        beforeSpawn,
         requestRecovery: () => checkLease ?? Effect.void,
         onProcessChange: (active) =>
           active
@@ -160,7 +186,11 @@ const make = Effect.gen(function* () {
         providerKind: "cloudflare_tunnel",
         connectorToken: token,
       });
-      if (started.status !== "running") return yield* set("process-error");
+      if (started.status !== "running") {
+        if (wrongBackend) return yield* set("wrong-server");
+        yield* set("process-error");
+        return { retryAfter };
+      }
 
       // A running connector may still be waiting for DNS or pointing at a different computer.
       const probe = Effect.gen(function* () {
@@ -171,10 +201,11 @@ const make = Effect.gen(function* () {
             const info = yield* runtime.inspectConnector;
             if (
               (info?.hostname && info.hostname !== config.domain) ||
-              (info?.origin && info.origin !== config.localUrl)
+              (info?.origin && info.origin !== connectorOrigin)
             ) {
+              if (admitted) yield* admission(null);
               yield* set("wrong-server");
-              return true;
+              return "wrong-server" as const;
             }
             if (
               !info?.readyConnections ||
@@ -185,7 +216,7 @@ const make = Effect.gen(function* () {
             ) {
               if (admitted && !(yield* admission(null))) {
                 yield* set("process-error");
-                return true;
+                return "retry" as const;
               }
               if (admitted || info?.readyConnections === 0) yield* checkLease;
               admitted = false;
@@ -197,26 +228,30 @@ const make = Effect.gen(function* () {
           if (!admitted) {
             if (!(yield* admission(config.domain))) {
               yield* set("process-error");
-              return true;
+              return "retry" as const;
             }
             admitted = true;
           }
           const result = yield* probeMobileEndpoint(config.localUrl, config.domain).pipe(
             Effect.provideService(HttpClient.HttpClient, client),
           );
+          if (result === "wrong-server") {
+            yield* admission(null);
+            yield* set(result);
+            return result;
+          }
           yield* set(result);
-          if (result === "wrong-server") return true;
           if (managed && result === "offline") yield* checkLease;
           yield* Effect.sleep(result === "online" ? "30 seconds" : "5 seconds");
         }
       });
-      yield* SubscriptionRef.changes(running).pipe(
+      const exit = yield* SubscriptionRef.changes(running).pipe(
         Stream.switchMap((active) =>
-          Stream.fromEffect(active ? probe : set("process-error").pipe(Effect.as(false))),
+          active ? Stream.fromEffect(probe) : Stream.fromEffectDrain(set("process-error")),
         ),
-        Stream.takeUntil((wrongServer) => wrongServer),
-        Stream.runDrain,
+        Stream.runHead,
       );
+      if (Option.getOrUndefined(exit) === "retry") return { retryAfter };
     },
     // Read transport events for recovery, but never forward connector output to desktop logs.
     Effect.provideService(Logger.CurrentLoggers, new Set()),
@@ -257,7 +292,7 @@ const make = Effect.gen(function* () {
     if (saved.localUrl !== localUrl) return yield* set("port-changed");
     if (publicDomain(saved.domain) !== saved.domain) return yield* set("invalid");
     yield* set("starting");
-    yield* FiberHandle.run(handle, run(saved));
+    yield* FiberHandle.run(handle, run(saved).pipe(Effect.asVoid));
   });
 
   const backendChanged = Effect.fn("MobileAccess.backendChanged")(

@@ -27,6 +27,16 @@ const Receipt = Schema.Struct({
 });
 const Failure = Schema.Struct({ error: Schema.String });
 
+const retryAfterSeconds = Effect.fnUntraced(function* (
+  response: HttpClientResponse.HttpClientResponse,
+) {
+  const raw = response.headers["retry-after"]?.trim() ?? "";
+  const seconds = /^\d+$/.test(raw)
+    ? Number(raw)
+    : Math.ceil((Date.parse(raw) - (yield* Clock.currentTimeMillis)) / 1000);
+  return Number.isFinite(seconds) ? Math.max(2, seconds) : 5;
+});
+
 export const makeClient = Effect.fnUntraced(function* () {
   const client = yield* HttpClient.HttpClient;
   const mac = yield* Mac.Mac;
@@ -73,14 +83,10 @@ export const makeClient = Effect.fnUntraced(function* () {
         const { error } = yield* HttpClientResponse.schemaBodyJson(Failure)(response).pipe(
           Effect.orElseSucceed(() => ({ error: "unavailable" })),
         );
-        const raw = response.headers["retry-after"]?.trim() ?? "";
-        const seconds = /^\d+$/.test(raw)
-          ? Number(raw)
-          : Math.ceil((Date.parse(raw) - (yield* Clock.currentTimeMillis)) / 1000);
         return {
           status: "failed" as const,
           error: action === "register" && error === "invalid-request" ? "invite-required" : error,
-          delay: Number.isFinite(seconds) ? Math.max(2, seconds) : 5,
+          delay: yield* retryAfterSeconds(response),
         };
       }
       if (action === "claim") {
@@ -118,11 +124,13 @@ export const makeIngressClient = Effect.fnUntraced(function* () {
           HttpClientRequest.setHeader("x-vibeboss-local", signature),
         ),
       );
-      return response.status === 204;
+      return response.status === 204
+        ? (true as const)
+        : { retryAfter: yield* retryAfterSeconds(response) };
     },
     Effect.scoped,
     Effect.timeout("3 seconds"),
     Effect.withTracerEnabled(false),
-    Effect.orElseSucceed(() => false),
+    Effect.orElseSucceed(() => ({ retryAfter: 0 })),
   );
 });

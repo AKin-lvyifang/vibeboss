@@ -36,7 +36,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   run: (
     config: { localUrl: string; domain: string; encryptedToken: string; enabled: boolean },
     checkLease: Effect.Effect<void>,
-  ) => Effect.Effect<void>;
+  ) => Effect.Effect<void | { readonly retryAfter: number }>;
 }) {
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
   const fs = yield* FileSystem.FileSystem;
@@ -114,6 +114,11 @@ export const makeLease = Effect.fnUntraced(function* (options: {
     if (state.pendingRelease) yield* FiberHandle.run(work, release);
   });
   const checkLease = Queue.offer(checks, undefined).pipe(Effect.asVoid);
+  const nextRetry = Effect.fnUntraced(function* (previous: number, retryAfter: number) {
+    const backoff = Math.min(300, Math.max(60, previous * 2));
+    const jitter = yield* Random.nextIntBetween(0, backoff * 100);
+    return { backoff, wait: Math.max(backoff * 1000 + jitter, retryAfter * 1000) };
+  });
   const renew = Effect.gen(function* () {
     let earliest = 0;
     let backoff = 0;
@@ -132,15 +137,25 @@ export const makeLease = Effect.fnUntraced(function* (options: {
       } else if (response.status === "failed" && response.error === "stale-generation") {
         return "recover" as const;
       } else {
-        backoff = Math.min(300, Math.max(60, backoff * 2));
-        const jitter = yield* Random.nextIntBetween(0, backoff * 100);
-        earliest =
-          now +
-          Math.max(
-            backoff * 1000 + jitter,
-            response.status === "failed" ? response.delay * 1000 : 0,
-          );
+        const retry = yield* nextRetry(backoff, response.status === "failed" ? response.delay : 0);
+        backoff = retry.backoff;
+        earliest = now + retry.wait;
       }
+    }
+  });
+  // Keep the lease renewal live across failed starts. A stale lease must still cancel the wait.
+  const runConnector = Effect.fnUntraced(function* (encryptedToken: string) {
+    let backoff = 0;
+    while (true) {
+      const exit = yield* options.run(
+        { localUrl: local, domain, encryptedToken, enabled: true },
+        checkLease,
+      );
+      if (!exit) return;
+      const retry = yield* nextRetry(backoff, exit.retryAfter);
+      backoff = retry.backoff;
+      yield* Effect.sleep(retry.wait);
+      yield* checkLease;
     }
   });
   const connect = Effect.fnUntraced(
@@ -174,10 +189,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
             encryptedToken,
           });
           yield* Queue.clear(checks);
-          const exit = yield* Effect.raceFirst(
-            options.run({ localUrl: local, domain, encryptedToken, enabled: true }, checkLease),
-            renew,
-          );
+          const exit = yield* Effect.raceFirst(runConnector(encryptedToken), renew);
           if (exit !== "recover") return;
           domain = "";
           yield* options.set("starting");
