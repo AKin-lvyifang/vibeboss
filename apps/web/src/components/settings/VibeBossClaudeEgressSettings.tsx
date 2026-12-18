@@ -203,7 +203,7 @@ export function EgressIpv6Line({ ipv6 }: { ipv6: EgressIpv6Check }) {
     (ipv6.status === "unknown" && ipv6.stage === "echo");
   const text: ReactNode =
     ipv6.status === "proxied" ? (
-      gt`Uses the proxy; this computer's IPv6 is not checked separately`
+      gt`Uses the proxy; the proxy's exit is what counts`
     ) : ipv6.status === "none" ? (
       gt`This computer has no public IPv6`
     ) : ipv6.status === "unreachable" ? (

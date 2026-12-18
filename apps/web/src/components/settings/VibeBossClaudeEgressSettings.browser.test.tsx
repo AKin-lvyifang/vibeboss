@@ -9,7 +9,7 @@ const trace = (ip: string, loc: string) => ({ ip, loc, colo: "FRA" });
 const cases: ReadonlyArray<{ ipv6: EgressIpv6Check; text: string; bad: boolean }> = [
   {
     ipv6: { status: "proxied" },
-    text: "Uses the proxy; this computer's IPv6 is not checked separately",
+    text: "Uses the proxy; the proxy's exit is what counts",
     bad: false,
   },
   { ipv6: { status: "none" }, text: "This computer has no public IPv6", bad: false },
