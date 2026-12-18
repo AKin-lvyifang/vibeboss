@@ -20,7 +20,10 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as Policy from "../app/DesktopManagedPolicy.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
-import { ElectronSafeStorage } from "../electron/ElectronSafeStorage.ts";
+import {
+  ElectronSafeStorage,
+  ElectronSafeStorageEncryptError,
+} from "../electron/ElectronSafeStorage.ts";
 import * as Mobile from "./MobileAccess.ts";
 import * as Config from "../../../server/src/config.ts";
 import * as Auth from "../../../server/src/auth/EnvironmentAuth.ts";
@@ -29,8 +32,11 @@ import * as Secrets from "../../../server/src/auth/ServerSecretStore.ts";
 import * as Environment from "../../../server/src/environment/ServerEnvironment.ts";
 import * as Sqlite from "../../../server/src/persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../../server/src/policy/ManagedPolicy.ts";
-import { CLOUDFLARED_VERSION } from "../../../../packages/shared/src/relayClient.ts";
+import * as Runtime from "@t3tools/shared/VibeBossCloudflaredRuntime";
+import * as RelayClient from "@t3tools/shared/relayClient";
 import { fixture, machine } from "../../../../infra/vibeboss-tunnels/test/fixture.mjs";
+
+const { CLOUDFLARED_VERSION } = RelayClient;
 
 const issuer = "http://127.0.0.1:49154";
 const local = new URL("http://127.0.0.1:3773");
@@ -74,7 +80,7 @@ function connector(launched, attempts, fault) {
           registered = true;
           if (fault("running-exit")) lifetime = Effect.sleep("10 seconds");
         }
-        yield* Queue.offer(launched, undefined);
+        yield* Queue.offer(launched, command.command);
       }
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(pid++),
@@ -135,6 +141,10 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
     const full = yield* Queue.unbounded();
     const ingress = yield* Queue.unbounded();
     const renewed = yield* Queue.unbounded();
+    const setupFaults = yield* Queue.unbounded();
+    const claims = [];
+    const encryptions = [];
+    const saves = [];
     let renewals = 0;
     const clock = yield* Clock.Clock;
     let lastFault = 0;
@@ -181,6 +191,19 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           return HttpClientResponse.fromWeb(req, new Response(null, { status: 204 }));
         }
         if (url.origin === issuer) {
+          if (url.pathname.endsWith("/claim")) {
+            claims.push(yield* Clock.currentTimeMillis);
+            if (fault("claim")) {
+              yield* Queue.offer(setupFaults, "claim");
+              return HttpClientResponse.fromWeb(
+                req,
+                new Response(null, {
+                  status: 503,
+                  headers: { "retry-after": String(90 * claims.length) },
+                }),
+              );
+            }
+          }
           if (url.pathname.endsWith("/renew")) {
             renewals++;
             if (options.renew) return yield* options.renew(reply, resume);
@@ -257,6 +280,23 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
       Layer.succeed(FileSystem.FileSystem, {
         ...fs,
         stat: (path) => (path === binary ? Effect.succeed(binaryInfo) : fs.stat(path)),
+        readLink: (path) =>
+          Effect.suspend(() => {
+            if (path.endsWith("vibeboss-free-tunnel.json") && encryptions.length) {
+              saves.push(clock.currentTimeMillisUnsafe());
+              if (fault("save")) {
+                Queue.offerUnsafe(setupFaults, "save");
+                return Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "Busy",
+                    module: "FileSystem",
+                    method: "readLink",
+                  }),
+                );
+              }
+            }
+            return fs.readLink(path);
+          }),
       }),
       Layer.succeed(HttpClient.HttpClient, http),
       Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, connector(started, attempts, fault)),
@@ -268,9 +308,25 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           }),
       }),
       Layer.succeed(ElectronSafeStorage, {
-        isEncryptionAvailable: Effect.succeed(true),
+        isEncryptionAvailable: Effect.sync(() => {
+          if (fault("locked")) {
+            Queue.offerUnsafe(setupFaults, "locked");
+            return false;
+          }
+          return true;
+        }),
         selectedStorageBackend: Effect.succeedNone,
-        encryptString: (v) => Effect.succeed(new TextEncoder().encode(v)),
+        encryptString: (v) =>
+          Effect.suspend(() => {
+            encryptions.push(clock.currentTimeMillisUnsafe());
+            if (options.failEncryptionAt === encryptions.length || fault("encrypt")) {
+              Queue.offerUnsafe(setupFaults, "encrypt");
+              return Effect.fail(
+                new ElectronSafeStorageEncryptError({ cause: "temporarily unavailable" }),
+              );
+            }
+            return Effect.succeed(new TextEncoder().encode(v));
+          }),
         decryptString: (v) => Effect.succeed(new TextDecoder().decode(v)),
       }),
     );
@@ -310,6 +366,11 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
         send,
         current: () => current,
         renewals: () => renewals,
+        setupFaults,
+        backend,
+        claims,
+        encryptions,
+        saves,
         lastFault: () => lastFault,
         online,
         failures,
@@ -422,6 +483,157 @@ it.effect("stops the connector and its retry timer when the issuer revokes acces
   ),
 );
 
+it.effect("resumes an enabled lease after the keychain was locked at backend restart", () =>
+  withFreeTunnel({}, ({ connected, failures, mobile, backend, setupFaults, claims, status }) =>
+    Effect.gen(function* () {
+      const original = yield* connected;
+      failures.push("locked");
+      yield* mobile.backendChanged(backend, "test-only");
+      NodeAssert.equal(yield* Queue.take(setupFaults), "locked");
+      yield* TestClock.adjust("59 seconds");
+      NodeAssert.equal(claims.length, 1);
+      NodeAssert.equal((yield* status).phase, "storage-error");
+      yield* TestClock.adjust("8 seconds");
+      NodeAssert.equal(yield* connected, original);
+    }),
+  ),
+);
+
+it.effect.each(["disable", "revocation"])("cancels a pending encryption retry on %s", (stop) =>
+  withFreeTunnel(
+    {
+      failEncryptionAt: 1,
+      renew: (reply) => Effect.succeed(reply({ error: "invite-required" }, 403)),
+    },
+    ({ setupFaults, mobile, resume, encryptions, attempts, renewals }) =>
+      Effect.gen(function* () {
+        NodeAssert.equal(yield* Queue.take(setupFaults), "encrypt");
+        if (stop === "disable") yield* mobile.execute({ action: "disable" });
+        resume();
+        yield* TestClock.adjust("2 hours");
+        NodeAssert.equal(yield* Queue.size(attempts), 0);
+        NodeAssert.equal(encryptions.length, 1);
+        NodeAssert.equal(renewals(), stop === "disable" ? 0 : 1);
+      }),
+  ),
+);
+
+it.effect.each(["initial claim", "reissue"])(
+  "recovers from an encryption failure after %s without claiming twice",
+  (stage) => {
+    const reissue = stage === "reissue";
+    let stale = reissue;
+    return withFreeTunnel(
+      {
+        failEncryptionAt: reissue ? 3 : 1,
+        renew: (reply) =>
+          Effect.sync(() => {
+            if (!stale) return reply({ status: "renewed", generation: 1 });
+            stale = false;
+            return reply({ error: "stale-generation" }, 409);
+          }),
+      },
+      ({ setupFaults, claims, encryptions, connected, resume, status, renewals, started }) =>
+        Effect.gen(function* () {
+          if (reissue) {
+            yield* connected;
+            resume();
+          }
+          NodeAssert.equal(yield* Queue.take(setupFaults), "encrypt");
+          yield* TestClock.adjust("59 seconds");
+          NodeAssert.equal((yield* status).phase, "storage-error");
+          NodeAssert.equal(yield* Queue.size(started), 0);
+          yield* TestClock.adjust("8 seconds");
+          NodeAssert.ok(
+            encryptions.length > (reissue ? 3 : 1),
+            "credential encryption never retried",
+          );
+          yield* connected;
+          resume();
+          yield* TestClock.adjust("61 seconds");
+          NodeAssert.equal((yield* status).phase, "online");
+          NodeAssert.ok(renewals() >= (reissue ? 2 : 1));
+          NodeAssert.equal(claims.length, reissue ? 2 : 1);
+        }),
+    );
+  },
+);
+
+it.effect("retries saving encrypted credentials without reclaiming or encrypting again", () =>
+  withFreeTunnel(
+    { failures: ["save"] },
+    ({ setupFaults, claims, encryptions, saves, connected, status }) =>
+      Effect.gen(function* () {
+        NodeAssert.equal(yield* Queue.take(setupFaults), "save");
+        yield* TestClock.adjust("1 second");
+        NodeAssert.equal((yield* status).phase, "storage-error");
+        yield* TestClock.adjust("66 seconds");
+        NodeAssert.equal(saves.length, 2, "saving credentials never retried");
+        yield* connected;
+        NodeAssert.equal(claims.length, 1);
+        NodeAssert.equal(encryptions.length, 2);
+      }),
+  ),
+);
+
+it.effect(
+  "retries a failed owner upgrade after ten minutes without replacing the live process",
+  () =>
+    Effect.gen(function* () {
+      const launched = yield* Queue.unbounded();
+      const attempts = yield* Queue.unbounded();
+      const downloads = [];
+      const managed = (version) => ({
+        status: "available",
+        source: "managed",
+        version,
+        executablePath: "/managed/" + version,
+      });
+      let binary = managed("2026.10.3");
+      const old = binary.executablePath;
+      const runtime = yield* Runtime.make({ restartMode: "owner" }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          connector(launched, attempts, () => false),
+        ),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((req) =>
+            Effect.succeed(HttpClientResponse.fromWeb(req, Response.json({ readyConnections: 1 }))),
+          ),
+        ),
+        Effect.provideService(RelayClient.RelayClient, {
+          resolve: Effect.sync(() => binary),
+          install: Effect.gen(function* () {
+            downloads.push(yield* Clock.currentTimeMillis);
+            if (downloads.length === 1)
+              return yield* Effect.fail(
+                new RelayClient.RelayClientInstallError({
+                  reason: "download_failed",
+                  message: "interrupted",
+                }),
+              );
+            binary = managed(CLOUDFLARED_VERSION);
+            return binary;
+          }),
+          pruneManagedVersions: Effect.void,
+        }),
+      );
+      const config = { providerKind: "cloudflare_tunnel", connectorToken: machine().environmentId };
+      const first = yield* runtime.applyConfig(config);
+      NodeAssert.equal(yield* Queue.take(launched), old);
+      yield* TestClock.adjust("599 seconds");
+      NodeAssert.deepEqual(downloads, [0]);
+      yield* TestClock.adjust("21 minutes");
+      NodeAssert.deepEqual(downloads, [0, 600000]);
+      NodeAssert.equal(yield* Queue.size(launched), 0);
+      NodeAssert.equal((yield* runtime.applyConfig(config)).pid, first.pid);
+      yield* runtime.applyConfig(null);
+      yield* runtime.applyConfig(config);
+      NodeAssert.equal(yield* Queue.take(launched), managed(CLOUDFLARED_VERSION).executablePath);
+    }).pipe(Effect.provide(Services.layer)),
+);
+
 const stages = ["busy", "pre-register", "forward", "open", "close", "running-exit", "stalled"];
 it.effect.each(Array.from({ length: 10 }, (_, i) => i))(
   "recovers from 20 finite fault sequences without a retry storm (seed %i)",
@@ -429,7 +641,13 @@ it.effect.each(Array.from({ length: 10 }, (_, i) => i))(
     Effect.gen(function* () {
       const issuer = yield* makeIssuer;
       for (let round = 0; round < 20; round++) {
-        const failures = [];
+        const failedClaims = yield* Random.nextIntBetween(0, 2);
+        const failedEncryptions = yield* Random.nextIntBetween(0, 2);
+        const setup = [
+          ...Array(failedClaims).fill("claim"),
+          ...Array(failedEncryptions).fill("encrypt"),
+        ];
+        const failures = [...setup];
         const count = yield* Random.nextIntBetween(2, 6);
         for (let i = 0; i < count; i++) failures.push(yield* Random.choice(stages));
         const rejected = yield* Random.nextIntBetween(1, 3);
@@ -452,6 +670,9 @@ it.effect.each(Array.from({ length: 10 }, (_, i) => i))(
           { issuer, wsl: true, failures, renew },
           ({
             ingress,
+            setupFaults,
+            claims,
+            encryptions,
             forwarding,
             failures: remaining,
             lastFault,
@@ -462,7 +683,17 @@ it.effect.each(Array.from({ length: 10 }, (_, i) => i))(
             resume,
           }) =>
             Effect.gen(function* () {
+              for (const stage of setup) {
+                NodeAssert.equal(yield* Queue.take(setupFaults), stage, label);
+                // Stop at Retry-After so the real Worker can answer before its simulated HTTP timeout.
+                yield* TestClock.adjust(stage === "claim" ? 90_000 * claims.length : "330 seconds");
+              }
               yield* Queue.take(ingress);
+              NodeAssert.equal(claims.length, failedClaims + 1, label);
+              for (let i = 1; i < claims.length; i++)
+                NodeAssert.ok(claims[i] - claims[i - 1] >= 90_000 * i, label);
+              for (let i = 1; i <= failedEncryptions; i++)
+                NodeAssert.ok(encryptions[i] - encryptions[i - 1] >= 60_000, label);
               resume();
               yield* TestClock.adjust("45 minutes");
               NodeAssert.deepEqual(remaining, [], label);
