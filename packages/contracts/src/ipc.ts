@@ -17,6 +17,10 @@ import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from
 import type { EditorId } from "./editor.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
 
+import type {
+  VibeBossMobileAccessCommand,
+  VibeBossMobileAccessState,
+} from "./vibebossMobileAccess.ts";
 import type { VibeBossHudAction, VibeBossHudSnapshot } from "./vibebossHud.ts";
 import { VibeBossLocalizedReleaseNote, type VibeBossWhatsNew } from "./vibebossWhatsNew.ts";
 import type {
@@ -1240,6 +1244,7 @@ export interface DesktopBridge {
     readonly enabled: boolean;
     readonly port?: number;
   }) => Promise<DesktopServerExposureState>;
+  mobileAccess?: (command: VibeBossMobileAccessCommand) => Promise<VibeBossMobileAccessState>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;
   getWslState: () => Promise<DesktopWslState>;
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;

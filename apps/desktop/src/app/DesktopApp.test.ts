@@ -28,6 +28,7 @@ vi.mock("../backend/DesktopBackendRecoveryProcess.ts", () => ({
 }));
 vi.mock("./DesktopStartupRecovery.ts", () => ({ listen: Effect.void }));
 
+import * as MobileAccess from "../vibeboss/MobileAccess.ts";
 import * as DesktopApp from "./DesktopApp.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
@@ -101,6 +102,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
     const runApp = DesktopApp.program
       .pipe(
         Effect.provide(NodeCrypto.layer),
+        Effect.provideService(MobileAccess.MobileAccess, {
+          backendChanged: () => Effect.void,
+          execute: () => Effect.die("unexpected tunnel command"),
+        }),
         Effect.provideService(DesktopAppIdentity.DesktopAppIdentity, {
           resolveUserDataPath: Effect.succeed("/isolated/userdata"),
           configure: stub.record("identity"),

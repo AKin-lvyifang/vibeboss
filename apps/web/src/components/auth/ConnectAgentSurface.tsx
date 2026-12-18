@@ -353,8 +353,8 @@ export function McpConsent({
             />
             <p className="text-xs text-muted-foreground">
               <T>
-                Get one from Use VibeBoss in another app (MCP), Settings → Sharing & access, or{" "}
-                <code>t3 auth pairing create</code> on this machine.
+                In VibeBoss on this computer, open Settings → Sharing & access and choose Use in
+                another app (MCP).
               </T>
             </p>
           </div>

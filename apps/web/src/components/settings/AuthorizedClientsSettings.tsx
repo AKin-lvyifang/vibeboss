@@ -11,6 +11,7 @@ import {
   AuthOrchestrationReadScope,
   AuthFilesystemReadScope,
   AuthRelayConfigureScope,
+  AuthRelayWriteScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
@@ -90,8 +91,8 @@ function AccessScopeSummary({
   const scopeCountLabel = gt`${plural(
     { count: scopes.length },
     {
-      one: part`${{ count: scopes.length }} scope`,
-      other: part`${{ count: scopes.length }} scopes`,
+      one: part`${{ count: scopes.length }} permission`,
+      other: part`${{ count: scopes.length }} permissions`,
     },
   )}`;
 
@@ -118,7 +119,7 @@ function AccessScopeSummary({
         className="w-max max-w-80 whitespace-normal"
       >
         <p className="mb-1 font-medium">
-          <T>Granted scopes</T>
+          <T>Granted permissions</T>
         </p>
         <div className="flex flex-col gap-0.5">
           {scopes.map((scope) => (
@@ -302,7 +303,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               {formatExpiresInLabel(pairingLink.expiresAt, nowMs, m)}
             </SharedTooltipTrigger>
             <span aria-hidden> · </span>
-            <AccessScopeSummary scopes={pairingLink.scopes} label={gt`Pairing link scopes`} />
+            <AccessScopeSummary scopes={pairingLink.scopes} label={gt`Pairing link permissions`} />
           </p>
           {!credential ? (
             <p className="text-2xs text-muted-foreground/70">
@@ -586,7 +587,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
                 <span aria-hidden> · </span>
               </>
             ) : null}
-            <AccessScopeSummary scopes={clientSession.scopes} label={gt`Client scopes`} />
+            <AccessScopeSummary scopes={clientSession.scopes} label={gt`Client permissions`} />
           </p>
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
@@ -607,6 +608,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
 });
 
 type AuthorizedClientsHeaderActionProps = {
+  mobileOnly?: boolean;
   environmentId: EnvironmentId;
   onPairingLinkCreated: (result: AuthPairingCredentialResult) => void;
   clientSessions: ReadonlyArray<ServerClientSessionRecord> | null;
@@ -617,6 +619,7 @@ type AuthorizedClientsHeaderActionProps = {
 
 export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderAction({
   environmentId,
+  mobileOnly = false,
   onPairingLinkCreated,
   clientSessions,
   isRevokingOtherClients,
@@ -697,24 +700,28 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <Button
-        size="xs-multiline"
-        className="max-w-full"
-        variant="outline"
-        onClick={() => openUseInAnotherApp(environmentId)}
-      >
-        <PlugIcon className="size-3" />
-        <T>Use in another app (MCP)</T>
-      </Button>
-      <Button
-        size="xs-multiline"
-        className="max-w-full"
-        variant="destructive-outline"
-        disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
-        onClick={() => void onRevokeOtherClients()}
-      >
-        {isRevokingOtherClients ? gt`Revoking…` : gt`Revoke others`}
-      </Button>
+      {mobileOnly ? null : (
+        <>
+          <Button
+            size="xs-multiline"
+            className="max-w-full"
+            variant="outline"
+            onClick={() => openUseInAnotherApp(environmentId)}
+          >
+            <PlugIcon className="size-3" />
+            <T>Use in another app (MCP)</T>
+          </Button>
+          <Button
+            size="xs-multiline"
+            className="max-w-full"
+            variant="destructive-outline"
+            disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
+            onClick={() => void onRevokeOtherClients()}
+          >
+            {isRevokingOtherClients ? gt`Revoking…` : gt`Revoke others`}
+          </Button>
+        </>
+      )}
       {pairingDenial !== undefined ? (
         <ManagedControl reason={pairingDenial}>
           <Button size="xs-multiline" className="max-w-full" variant="default" disabled>
@@ -731,8 +738,17 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
           <DialogTrigger
             render={
               <Button size="xs-multiline" className="max-w-full" variant="default">
-                <PlusIcon className="size-3" />
-                <T>Create link</T>
+                {mobileOnly ? (
+                  <>
+                    <QrCodeIcon className="size-3" />
+                    <T>Pair phone</T>
+                  </>
+                ) : (
+                  <>
+                    <PlusIcon className="size-3" />
+                    <T>Create link</T>
+                  </>
+                )}
               </Button>
             }
           />
@@ -742,12 +758,6 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             <DialogTitle>
               <T>Create pairing link</T>
             </DialogTitle>
-            <DialogDescription>
-              <T>
-                Generate a one-time link that another device can use to pair with this backend as an
-                authorized client.
-              </T>
-            </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <label className="block">
@@ -771,14 +781,9 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             </label>
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-xs font-medium text-foreground">
-                    <T>Permissions</T>
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    <T>Limit what the paired client can do.</T>
-                  </p>
-                </div>
+                <h3 className="text-xs font-medium text-foreground">
+                  <T>Permissions</T>
+                </h3>
                 <div className="flex gap-1">
                   <Button
                     size="xs"
@@ -831,7 +836,11 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                           {m(title)}
                         </span>
                         <span className="block text-xs leading-snug text-muted-foreground">
-                          {m(description)}
+                          {scope === AuthRelayWriteScope
+                            ? gt`Change relay settings or disconnect this environment from the relay.`
+                            : scope === AuthRelayConfigureScope
+                              ? gt`Set up or replace the relay and its trusted pairing credential issuer.`
+                              : m(description)}
                         </span>
                         {terminalSelected && scope === AuthTerminalOperateScope ? (
                           <span className="block text-xs text-warning">

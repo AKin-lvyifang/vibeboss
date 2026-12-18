@@ -14,6 +14,8 @@ export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "/settings/tools",
 ]);
 
+export const VIBEBOSS_MOBILE_DOWNLOAD_URL: string = "";
+
 /** Setting rows VibeBoss has no use for (switches all off by default); hidden from the page and search. */
 export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "guest-links",
@@ -22,7 +24,7 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "simlock-hosts",
   "agent-feedback",
   "cli-command",
-  "mobile-app",
+  ...(!VIBEBOSS_MOBILE_DOWNLOAD_URL ? ["mobile-app"] : []),
   "workflows-beta",
   "workflow-skipped-runs",
   // Rows keep VibeBoss's own layout; the upstream row editor stays out of the way.

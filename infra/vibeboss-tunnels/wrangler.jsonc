@@ -1,0 +1,26 @@
+{
+  "name": "vibeboss-tunnels",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-05-15",
+  "account_id": "REPLACE_ACCOUNT_ID",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vibeboss-tunnels",
+      "database_id": "REPLACE_DATABASE_ID",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "vars": {
+    "ACCOUNT": "REPLACE_ACCOUNT_ID",
+    "ZONE": "REPLACE_ZONE_ID",
+    "DOMAIN": "vibeboss.io",
+    "AUDIENCE": "https://vibeboss-tunnels.REPLACE_SUBDOMAIN.workers.dev",
+    "DNS_LIMIT": "200",
+    "TUNNEL_LIMIT": "1000",
+  },
+}

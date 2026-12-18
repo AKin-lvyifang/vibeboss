@@ -139,3 +139,21 @@ describe("session cookie isolation", () => {
     expect(first).not.toBe(second);
   });
 });
+
+it("preserves a public HTTPS desktop session across ports without merging loopback or different environments", () => {
+  const name = (port: number, publicHttps: boolean, environmentId = "env-one") =>
+    resolveSessionCookieName({
+      mode: "desktop",
+      port,
+      environmentId,
+      instanceKey: "profile",
+      host: "127.0.0.1",
+      development: false,
+      publicHttps,
+    });
+  expect(name(3773, true) === name(3774, true)).toBe(true);
+  expect(name(3773, true).startsWith("__Host-")).toBe(true);
+  expect(name(3773, true) === name(3773, true, "env-two")).toBe(false);
+  expect(name(3773, false) === name(3774, false)).toBe(false);
+  expect(name(3773, true) === name(3773, false)).toBe(false);
+});

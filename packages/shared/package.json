@@ -5,6 +5,7 @@
   "exports": {
     "./VibeBossSidebarRowLayout": "./src/vibeboss/SidebarRowLayout.ts",
     "./VibeBossDoubao": "./src/vibeboss/Doubao.ts",
+    "./VibeBossCloudflaredRuntime": "./src/vibeboss/CloudflaredRuntime.ts",
     "./VibeBossProxyAddress": "./src/vibeboss/ProxyAddress.ts",
     "./VibeBossEgress": "./src/vibeboss/Egress.ts",
     "./VibeBossNpmNodeShim": "./src/vibeboss/NpmNodeShim.ts",
@@ -274,6 +275,10 @@
     "./dpop": {
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"
+    },
+    "./VibeBossTunnelProof": {
+      "types": "./src/vibeboss/TunnelProof.ts",
+      "import": "./src/vibeboss/TunnelProof.ts"
     },
     "./desktopBootstrapToken": {
       "types": "./src/desktopBootstrapToken.ts",

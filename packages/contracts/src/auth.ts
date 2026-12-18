@@ -147,6 +147,9 @@ export function sessionHasLegacyPermissions(session: SessionGrantInput): boolean
   return (
     session.authenticated &&
     permissions !== undefined &&
+    // The retired review scope cannot be selected in new grants. Parent scopes alone
+    // also describe valid narrow pairings and are not evidence of a legacy session.
+    permissions.includes(AuthReviewWriteScope) &&
     permissions.every((scope) => legacyScopes.has(scope)) &&
     Object.values(legacyParents).some((parent) => permissions.includes(parent))
   );

@@ -7599,32 +7599,8 @@
   "37ffd185e5561e0e": "Could not load Remote Access data.",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " n’est pas connecté."],
-  "0521142bfed308ba": [
-    "Le point de terminaison distant de l’environnement ",
-    ["url"],
-    " a renvoyé un statut non déclaré ",
-    ["status"],
-    "."
-  ],
-  "9457c6afcbccb4fb": [
-    "Le point de terminaison distant de l’environnement ",
-    ["url"],
-    " a expiré après ",
-    ["timeoutMs"],
-    " ms."
-  ],
-  "62111f83eab9de94": [
-    "Le point de terminaison distant de l’environnement a renvoyé une réponse non valide depuis ",
-    ["url"],
-    "."
-  ],
-  "35348754fe18ee78": [
-    "Impossible de joindre le point de terminaison distant de l’environnement ",
-    ["url"],
-    " (",
-    ["cause"],
-    ")."
-  ],
+  "c2545e738ac1f4ee": "Connexion à l’ordinateur impossible. Vérifiez le réseau et assurez-vous que VibeBoss est en cours d’exécution sur l’ordinateur.",
+  "ab853f412f372d47": "L’ordinateur a renvoyé une réponse inattendue. Vérifiez l’adresse et assurez-vous que VibeBoss est en cours d’exécution.",
   "699cbc0e36dd2d82": [["host"], " n’a pas pu établir de connexion WebSocket."],
   "b98f498706dbc6e7": [["host"], " ne répond plus depuis ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " est déconnecté."],

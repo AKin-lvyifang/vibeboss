@@ -410,6 +410,90 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.provide(layerSessionStore())),
   );
 
+  it.effect("a renewed browser grant survives reopening the same local database", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const original = yield* makeDiskSessionStoreLayer(base);
+      const client = yield* Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const issued = yield* sessions.issue({ subject: "one-time-token" });
+        yield* TestClock.adjust("29 days");
+        const renewal = yield* sessions.renewBrowser(issued.token);
+        if (!renewal) return yield* Effect.die("Expected a renewed browser session");
+        return { sessionId: issued.sessionId, renewal };
+      }).pipe(Effect.provide(original), Effect.scoped);
+      yield* TestClock.adjust("2 days");
+      const reopened = yield* makeDiskSessionStoreLayer(base);
+      yield* Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const verified = yield* sessions.verify(client.renewal.token);
+        expect(verified.sessionId === client.sessionId).toBe(true);
+      }).pipe(Effect.provide(reopened), Effect.scoped);
+    }),
+  );
+
+  it.effect("concurrent browser renewals keep one grant and cannot outlive revocation", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const first = yield* sessions.issue({ subject: "one-time-token" });
+      const invalidated = yield* Deferred.make<void>();
+      const socket = yield* sessions
+        .awaitInvalidation(first.sessionId)
+        .pipe(
+          Effect.andThen(Deferred.succeed(invalidated, undefined)),
+          Effect.forkChild({ startImmediately: true }),
+        );
+      yield* TestClock.adjust("29 days");
+      const updates = yield* Effect.all(
+        [sessions.renewBrowser(first.token), sessions.renewBrowser(first.token)],
+        { concurrency: "unbounded" },
+      );
+      expect(
+        updates.every(
+          (update) =>
+            update &&
+            update.expiresAt.epochMilliseconds === updates[0]?.expiresAt.epochMilliseconds,
+        ),
+      ).toBe(true);
+      expect((yield* sessions.listActive()).length).toBe(1);
+      yield* TestClock.adjust("2 days");
+      expect(yield* Effect.isFailure(sessions.renewBrowser(first.token))).toBe(true);
+      expect(yield* Deferred.isDone(invalidated)).toBe(false);
+      const [raced] = yield* Effect.all(
+        [
+          sessions.renewBrowser(updates[0]!.token).pipe(Effect.option),
+          sessions.revoke(first.sessionId),
+        ],
+        { concurrency: "unbounded" },
+      );
+      yield* Fiber.join(socket);
+      const latest = Option.getOrUndefined(raced);
+      if (latest) expect(yield* Effect.isFailure(sessions.verify(latest.token))).toBe(true);
+      expect(yield* Effect.isFailure(sessions.renewBrowser(updates[1]!.token))).toBe(true);
+      expect((yield* sessions.listActive()).length).toBe(0);
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
+
+  it.effect("rejects a lapsed database grant and does not roll desktop or bearer sessions", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const browser = yield* sessions.issue({ subject: "one-time-token" });
+      const desktop = yield* sessions.issue({ subject: "desktop-bootstrap" });
+      const app = yield* sessions.issue({
+        subject: "one-time-token",
+        method: "bearer-access-token",
+      });
+      yield* TestClock.adjust("1 day");
+      yield* sql`UPDATE auth_sessions SET expires_at=issued_at WHERE session_id=${browser.sessionId}`;
+      expect(yield* Effect.isFailure(sessions.renewBrowser(browser.token))).toBe(true);
+      for (const other of [desktop, app]) {
+        expect((yield* sessions.renewBrowser(other.token)) === undefined).toBe(true);
+      }
+    }).pipe(Effect.provide(Layer.mergeAll(layerSessionStore(), SqlitePersistence.layerMemory))),
+  );
+
   it.effect("keeps the previous desktop session valid when replacement fails", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
