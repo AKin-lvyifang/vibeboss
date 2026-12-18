@@ -20,6 +20,10 @@ run(
     const register = { action: "register" };
     const b = machine();
     const first = b.request(register);
+    NodeAssert.equal(
+      (await send({ ...first, origin: "https://vibeboss-tunnels.lvyifang123.workers.dev" })).status,
+      "invalid-proof",
+    );
     NodeAssert.equal((await send(first)).code, 200);
     NodeAssert.equal((await send(first)).status, "replayed");
     NodeAssert.equal((await send(b.request({ ...register, invite: "legacy" }))).code, 400);

@@ -17,6 +17,10 @@ A local Wrangler process can still make real outbound requests. Use the Miniflar
 
 ## Deployment checklist
 
+**切换签发地址时，先备好桌面新版。** 在同一发布窗口部署 Worker，将 `AUDIENCE` 切到 `https://tunnels.vibeboss.io`，用新版验证签名登记和领取成功后立即发桌面版。期间旧版会在下次登记或续约时断线，必须升级才能恢复。
+
+只切域名时复用原 Worker 和 D1。第 3 步找不到原库就停止。第 4 步在临时配置中保留原验签公钥，确认已应用 0004 后跳过迁移。第 5 步跳过 `secret put`，沿用现有运行令牌。匿名探测返回 401 只能说明请求被拒绝，仍需验证带签名的请求。
+
 以下命令只用于已获授权的部署。先在本分支根目录安装工作区依赖，使用仓库指定的 Node 和 pnpm，并准备 Bash、curl、jq、git。只在第一次使用这台电脑时安装固定版本的 Wrangler。安装阶段不要注入令牌。
 
 ```bash
@@ -26,16 +30,20 @@ npm install --prefix infra/vibeboss-tunnels/.wrangler/tools --no-save --no-packa
 
 ### 1. 准备两个独立的 API 令牌
 
-在 Cloudflare 的 My Profile → API Tokens → Create Token → Create Custom Token 创建。按行限定到同一目标账号和已激活的 vibeboss.io 域名区。先在 Workers & Pages 确认账号已开通 workers.dev 子域名。确认本次只使用专属 Worker 和同名 D1 库，检查 150 台产品上限、账号隧道余量和域名区 DNS 余量，给其他业务预留容量。
+在 Cloudflare 的 My Profile → API Tokens → Create Token → Create Custom Token 创建。按行限定到同一目标账号和已激活的 vibeboss.io 域名区。确认本次只使用专属 Worker 和同名 D1 库，检查 150 台产品上限、账号隧道余量和域名区 DNS 余量，给其他业务预留容量。
 
-| 环境变量               | 目标账号权限                      | 仅 vibeboss.io 域名区 | 用途                                                      |
-| ---------------------- | --------------------------------- | --------------------- | --------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN` | Workers Scripts → Edit，D1 → Edit | Zone → Read           | 查询账号与域名区 ID、部署脚本、写入 secret、管理 D1       |
-| `TUNNEL_API_TOKEN`     | Cloudflare Tunnel → Edit          | DNS → Edit            | 仅作为同名 Worker secret 运行。此权限涉及整个域名区的 DNS |
+| 环境变量               | 目标账号权限                      | 仅 vibeboss.io 域名区              | 用途                                                      |
+| ---------------------- | --------------------------------- | ---------------------------------- | --------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN` | Workers Scripts → Edit，D1 → Edit | Zone → Read，Workers Routes → Edit | 查询域名区、部署脚本和自定义域名、写入 secret、管理 D1    |
+| `TUNNEL_API_TOKEN`     | Cloudflare Tunnel → Edit          | DNS → Edit                         | 仅作为同名 Worker secret 运行。此权限涉及整个域名区的 DNS |
 
-[查询域名区](https://developers.cloudflare.com/api/zones/methods/list/) 需要 Zone Read。本清单从同一条记录读取账号 ID，无需列出所有账号。仅用 workers.dev 发布，无需 Workers Routes Edit。[查询子域名](https://developers.cloudflare.com/api/workers/subdomains/methods/get/)、[写入 secret](https://developers.cloudflare.com/api/workers/secrets/methods/update/) 和 [创建 D1](https://developers.cloudflare.com/api/d1/methods/create/) 都使用部署令牌。[创建隧道](https://developers.cloudflare.com/api/tunnels/methods/create/) 和 [写 DNS](https://developers.cloudflare.com/api/dns/records/methods/create/) 使用运行令牌。
+[查询域名区](https://developers.cloudflare.com/api/zones/methods/list/) 需要 Zone Read。本清单从同一条记录读取账号 ID，无需列出所有账号。[用 Wrangler 变更自定义域名](https://developers.cloudflare.com/workers/authorization/) 需要目标域名区的 Workers Routes Edit。[写入 secret](https://developers.cloudflare.com/api/workers/secrets/methods/update/) 和 [创建 D1](https://developers.cloudflare.com/api/d1/methods/create/) 也使用部署令牌。[创建隧道](https://developers.cloudflare.com/api/tunnels/methods/create/) 和 [写 DNS](https://developers.cloudflare.com/api/dns/records/methods/create/) 使用运行令牌。
 
-### 2. 查账号、域名区和公开地址
+### 2. 核对自定义域名，查账号和域名区
+
+打开 Workers & Pages → vibeboss-tunnels → Settings → Domains & Routes，确认 `tunnels.vibeboss.io` 已绑定到这个 Worker，证书已生效。已绑定就不用再添加。首次部署时确认域名没有被其他服务占用，让 Wrangler 按 `routes` 中的 `custom_domain: true` [创建域名和证书](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)，再回到这里核对。不要手动添加 CNAME。
+
+`workers_dev: true` 与现有路由设置一致。Worker 只接受请求地址和签名中的 `aud` 均匹配 `AUDIENCE` 的请求，不能通过 workers.dev 登记、领取、续约或释放。
 
 从本分支根目录开始。用安全方式将两个环境变量注入一个新的 Bash 会话，以下各段在这个会话内顺序执行。不要把令牌写入命令、历史、配置文件或日志。任一命令失败就停止，修正后重跑。示例使用本机代理，若网络环境不同，先调整 PROXY。
 
@@ -66,9 +74,7 @@ ZONE=$(issuer_get "zones?name=$DOMAIN&status=active" |
     if length == 1 then .[0] else error("expected exactly one active zone") end')
 ACCOUNT_ID=$(jq -er '.account.id | select(test("^[a-f0-9]{32}$"))' <<<"$ZONE")
 ZONE_ID=$(jq -er '.id | select(test("^[a-f0-9]{32}$"))' <<<"$ZONE")
-SUBDOMAIN=$(issuer_get "accounts/$ACCOUNT_ID/workers/subdomain" |
-  jq -er '.subdomain | select(test("^[a-z0-9-]+$"))')
-export VIBEBOSS_TUNNEL_ISSUER="https://vibeboss-tunnels.$SUBDOMAIN.workers.dev"
+export VIBEBOSS_TUNNEL_ISSUER="https://tunnels.vibeboss.io"
 printf 'Worker address: %s\n' "$VIBEBOSS_TUNNEL_ISSUER"
 ```
 
@@ -96,10 +102,10 @@ if [[ -z "$DB_ID" ]]; then
 fi
 [[ "$DB_ID" =~ ^[a-fA-F0-9-]{36}$ ]] || exit 1
 sed -e "s/REPLACE_ACCOUNT_ID/$ACCOUNT_ID/g" -e "s/REPLACE_ZONE_ID/$ZONE_ID/g" \
-    -e "s/REPLACE_DATABASE_ID/$DB_ID/g" -e "s/REPLACE_SUBDOMAIN/$SUBDOMAIN/g" \
+    -e "s/REPLACE_DATABASE_ID/$DB_ID/g" \
     wrangler.jsonc > "$CFG"
 if grep -q REPLACE_ "$CFG"; then exit 1; fi
-grep -Fq "$VIBEBOSS_TUNNEL_ISSUER" "$CFG"
+grep -Fq "\"AUDIENCE\": \"$VIBEBOSS_TUNNEL_ISSUER\"" "$CFG"
 ```
 
 模板中的 DNS_LIMIT 和 TUNNEL_LIMIT 是包含已有业务的总上限。默认按 200 和 1000 计算，若需要调低来预留容量，部署前在临时配置中调整。
@@ -141,7 +147,7 @@ STATUS=$(curl -q -sS --proxy "$PROXY" -o /dev/null -w '%{http_code}' \
 
 ### 6. 用同一个 Bash 会话启动隔离桌面版
 
-桌面只需要第 2 步导出的公开地址，必须与 AUDIENCE 完全一致，不带结尾斜线或路径。启动前清除两个管理令牌，避免被桌面及其子进程继承。已有的桌面进程不会自动接收新环境变量。以下命令使用本分支、独立数据目录和新端口，不接管其他开发实例。先检查预演输出的目录和两个端口均独立，重启验收沿用原来的 VB_HOME。
+正式包固定使用 `https://tunnels.vibeboss.io`，忽略环境变量。以下开发版使用第 2 步的地址，必须与 AUDIENCE 完全一致，不带结尾斜线或路径。启动前清除两个管理令牌，避免被桌面及其子进程继承。已有的桌面进程不会自动接收新环境变量。以下命令使用本分支、独立数据目录和新端口，不接管其他开发实例。先检查预演输出的目录和两个端口均独立，重启验收沿用原来的 VB_HOME。
 
 ```bash
 cd "$ROOT"

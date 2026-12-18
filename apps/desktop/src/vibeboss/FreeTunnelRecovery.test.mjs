@@ -5,6 +5,7 @@ import * as Services from "@effect/platform-node/NodeServices";
 import {
   Clock,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   PlatformError,
@@ -51,7 +52,8 @@ import { fixture, machine } from "../../../../infra/vibeboss-tunnels/test/fixtur
 const { CLOUDFLARED_VERSION } = RelayClient;
 
 const localIssuer = "http://127.0.0.1:49154";
-const productionIssuer = "https://vibeboss-tunnels.lvyifang123.workers.dev";
+const productionIssuer = "https://tunnels.vibeboss.io";
+const retiredIssuer = "https://vibeboss-tunnels.lvyifang123.workers.dev";
 const local = new URL("http://127.0.0.1:3773");
 const authLayer = Auth.layer.pipe(
   Layer.provide(ManagedPolicy.layerTest()),
@@ -123,7 +125,9 @@ function connector(launched, attempts, fault) {
 
 const makeIssuer = Effect.fnUntraced(function* (issuer = localIssuer) {
   const f = yield* Effect.acquireRelease(
-    Effect.promise(() => fixture(issuer)),
+    Effect.promise(() =>
+      fixture(issuer, undefined, issuer === productionIssuer ? "vibeboss.io" : "tunnel.test"),
+    ),
     (f) => Effect.promise(() => f.mf.dispose()),
   );
   const desktop = machine();
@@ -141,7 +145,6 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
     const issuer = options.packaged ? productionIssuer : localIssuer;
     const { f, desktop, other, send } = options.issuer ?? (yield* makeIssuer(issuer));
     const { api, db } = f;
-    if (options.packaged) api.otherDns = 200;
     const auth = yield* Auth.EnvironmentAuth;
     const sessions = yield* SessionStore;
     const fs = yield* FileSystem.FileSystem;
@@ -230,7 +233,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
                 : action === "claim"
                   ? { action, generation, port: 3773 }
                   : { action, generation },
-              { aud: body().aud },
+              { aud: site.proofAudience ?? body().aud },
               releasing ? null : entitlement,
             ),
           );
@@ -398,7 +401,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
     const config = DesktopConfig.layerTest({
       T3CODE_HOME: dir,
       T3CODE_CLOUDFLARED_PATH: binary,
-      ...(options.packaged ? {} : { VIBEBOSS_TUNNEL_ISSUER: issuer }),
+      VIBEBOSS_TUNNEL_ISSUER: options.issuerOverride ?? (options.packaged ? undefined : issuer),
     });
     const environment = DesktopEnvironment.layer({
       dirname: dir,
@@ -420,8 +423,9 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
         ...fs,
         stat: (path) => (path === binary ? Effect.succeed(binaryInfo) : fs.stat(path)),
         readLink: (path) =>
-          Effect.suspend(() => {
+          Effect.withFiber((writer) => {
             if (path.endsWith("vibeboss-free-tunnel.json") && encryptions.length) {
+              if (site.leaseWriters) Queue.offerUnsafe(site.leaseWriters, writer);
               saves.push(clock.currentTimeMillisUnsafe());
               if (fault("save")) {
                 Queue.offerUnsafe(setupFaults, "save");
@@ -512,6 +516,11 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
         sessions,
         api,
         db,
+        expireLine: Effect.promise(async () => {
+          await db.prepare("UPDATE allocations SET access_until=0").run();
+          await f.cron();
+          NodeAssert.equal(api.tunnels.size, 0);
+        }),
         send,
         current: () => current,
         renewals: () => renewals,
@@ -1185,15 +1194,73 @@ it.effect("refreshes after three hours and detects a rebind on wake", () =>
   ),
 );
 
-it.effect("a packaged desktop registers and claims with the built-in Worker audience", () =>
-  withFreeTunnel({ packaged: true }, ({ full, status, claims }) =>
+it.effect("a development desktop refuses a retired Worker address", () =>
+  withFreeTunnel({ issuerOverride: retiredIssuer }, ({ mobile, claims }) =>
     Effect.gen(function* () {
-      yield* Queue.take(full);
-      yield* TestClock.adjust("0 millis");
-      NodeAssert.equal((yield* status).phase, "full");
-      NodeAssert.equal(claims.length, 1);
+      const result = yield* mobile.execute({ action: "free" });
+      NodeAssert.equal(result.phase, "unconfigured");
+      NodeAssert.equal(result.enabled, false);
+      NodeAssert.equal(claims.length, 0);
     }),
   ),
+);
+
+it.effect("a packaged desktop uses the new issuer and reclaims an expired line on startup", () =>
+  withFreeTunnel({ packaged: true }, ({ connected, mobile, backend, expireLine, current }) =>
+    Effect.gen(function* () {
+      const address = yield* connected;
+      const previous = current().id;
+      yield* mobile.backendChanged(null);
+      yield* expireLine;
+      yield* mobile.backendChanged(backend, "test-only");
+      NodeAssert.equal(yield* connected, address);
+      NodeAssert.notEqual(current().id, previous);
+    }),
+  ),
+);
+
+it.effect.each([false, true])(
+  "can turn on again after an obsolete proof (already released: %s)",
+  (released) =>
+    withFreeTunnel(
+      { packaged: true, issuerOverride: retiredIssuer },
+      ({
+        connected,
+        site,
+        resume,
+        releases,
+        mobile,
+        backend,
+        status,
+        checked,
+        current,
+        expireLine,
+      }) =>
+        Effect.gen(function* () {
+          const address = yield* connected;
+          const previous = current().id;
+          site.proofAudience = retiredIssuer;
+          resume();
+          yield* Queue.take(releases);
+          yield* TestClock.adjust("0 millis");
+          NodeAssert.equal((yield* status).phase, "pending-release");
+          NodeAssert.equal((yield* status).enabled, false);
+          yield* mobile.backendChanged(null);
+          if (released) yield* expireLine;
+          yield* Queue.clear(checked);
+          site.proofAudience = undefined;
+          site.leaseWriters = yield* Queue.unbounded();
+          yield* mobile.backendChanged(backend, "test-only");
+          // The release request can finish before its receipt is persisted and the switch is usable.
+          yield* Fiber.join(yield* Queue.take(site.leaseWriters));
+          yield* Queue.take(checked);
+          yield* TestClock.adjust("0 millis");
+          NodeAssert.equal((yield* status).phase, "off");
+          yield* mobile.execute({ action: "free" });
+          NodeAssert.equal(yield* connected, address);
+          NodeAssert.notEqual(current().id, previous);
+        }),
+    ),
 );
 
 it.effect(
@@ -1273,8 +1340,13 @@ it.effect(
       }
       const register = { action: "register", aud: productionIssuer };
       NodeAssert.equal(yield* request(register), null);
+      for (const aud of [retiredIssuer, "https://tunnels.vibeboss.io.example.org"]) {
+        NodeAssert.equal(yield* request({ ...register, entitlementHash: hash, aud }), null);
+      }
       const signed = yield* request({ ...register, entitlementHash: hash });
-      NodeAssert.equal(check(signed, "vibeboss-free-tunnel+jwt").entitlementHash, hash);
+      const claims = check(signed, "vibeboss-free-tunnel+jwt");
+      NodeAssert.equal(claims.aud, productionIssuer);
+      NodeAssert.equal(claims.entitlementHash, hash);
       NodeAssert.deepEqual(JSON.parse(signed.body), { action: "register" });
       const recovery = yield* request({ ...register, purpose: "release" });
       NodeAssert.deepEqual(JSON.parse(recovery.body), { action: "register", purpose: "release" });
