@@ -11,6 +11,7 @@ import { fetchWithDispatcher } from "./UndiciFetch.ts";
 import {
   CLAUDE_EGRESS_BLOCKED_PREFIX,
   type EgressService,
+  type EgressIpv6Check,
   type ClaudeEgressCheckResult,
   type ClaudeEgressVerdict,
 } from "@t3tools/contracts";
@@ -29,6 +30,7 @@ import {
   checkRoutes,
   egressProxy,
   googleReachable,
+  ipv6Route,
   type Fetcher,
   probeTrace,
   makePacResolver,
@@ -37,19 +39,27 @@ import {
   type TraceProbe,
 } from "./EgressRoute.ts";
 
-export { type Fetcher, parseTrace, type TraceProbe } from "./EgressRoute.ts";
+import {
+  CLOUDFLARE_TRACE,
+  ipv4FirstConnect,
+  ipv6Connect,
+  ipv6Fingerprint,
+  networkInterfaces,
+  parseAllowedRegions,
+  probeIpv6,
+  regionRisk,
+  type Ipv6Inputs,
+} from "./Ipv6Egress.ts";
+export { type Fetcher, type TraceProbe } from "./EgressRoute.ts";
+export { parseTrace } from "./Ipv6Egress.ts";
 
-/** Claude does not serve mainland China, Hong Kong or Macau. */
-const UNSUPPORTED_REGIONS: ReadonlySet<string> = new Set(["CN", "HK", "MO"]);
 const GUARD_PROBE_TIMEOUT = Duration.seconds(5);
 const PASS_CACHE_MS = 60_000;
 
-function parseAllowedRegions(value: string): ReadonlyArray<string> {
-  return value
-    .split(/[\s,，;]+/u)
-    .map((code) => code.trim().toUpperCase())
-    .filter((code) => /^[A-Z]{2}$/u.test(code));
-}
+const IPV6_HINT_ZH =
+  "可以在代理软件里打开 IPv6 接管或关闭 IPv6，或在「系统设置 → 网络 → Wi-Fi → 详细信息 → TCP/IP」把「配置 IPv6」改成「仅本地链接」。";
+const IPV6_HINT_EN =
+  "Enable IPv6 routing in your proxy app or turn off IPv6, or set “Configure IPv6” to “Link-local only” in System Settings → Network → Wi-Fi → Details → TCP/IP.";
 
 const SETTINGS_HINT_ZH = "去「设置 → 网络出口」检测出口后再试。";
 const SETTINGS_HINT_EN = "Open Settings → Network egress to check the egress, then retry.";
@@ -59,6 +69,7 @@ export function judgeClaudeEgress(input: {
   readonly enabled: boolean;
   readonly allowedRegions: string;
   readonly probe: TraceProbe;
+  readonly ipv6?: EgressIpv6Check | undefined;
 }): ClaudeEgressVerdict {
   const name =
     input.service === "openai"
@@ -88,7 +99,9 @@ export function judgeClaudeEgress(input: {
     };
   }
   const { ip, loc } = probe.trace;
-  if (UNSUPPORTED_REGIONS.has(loc)) {
+  const allowed = parseAllowedRegions(input.allowedRegions);
+  const risk = regionRisk(loc, allowed);
+  if (risk === "unsupported_region") {
     return {
       allowed: false,
       reason: "unsupported_region",
@@ -97,8 +110,7 @@ export function judgeClaudeEgress(input: {
       message: `${prefix}出口 IP ${ip}（${loc}）属于已拦截的地区。${SETTINGS_HINT_ZH}\nBlocked ${name}: egress IP ${ip} (${loc}) is in a blocked region. ${SETTINGS_HINT_EN}`,
     };
   }
-  const allowed = parseAllowedRegions(input.allowedRegions);
-  if (allowed.length > 0 && !allowed.includes(loc)) {
+  if (risk === "not_in_allowed_regions") {
     const list = allowed.join(", ");
     return {
       allowed: false,
@@ -106,6 +118,32 @@ export function judgeClaudeEgress(input: {
       ip,
       region: loc,
       message: `${prefix}出口 IP ${ip}（${loc}）不在允许的地区（${list}）里。${SETTINGS_HINT_ZH}\nBlocked ${name}: egress IP ${ip} (${loc}) is not in the allowed regions (${list}). ${SETTINGS_HINT_EN}`,
+    };
+  }
+  const ipv6 = input.ipv6;
+  if (ipv6?.status === "unknown" && ipv6.stage === "echo") {
+    return {
+      allowed: false,
+      reason: "unreachable",
+      detail: "ipv6_leak",
+      ip: null,
+      region: null,
+      message: `${prefix}无法确认 IPv6 出口地区（${ipv6.error}）。请重新检测。${IPV6_HINT_ZH}\nBlocked ${name}: could not verify the IPv6 egress region (${ipv6.error}). Check again. ${IPV6_HINT_EN}`,
+    };
+  }
+  if (ipv6?.status === "ok" && ipv6.risk !== "none") {
+    const { ip: address, loc: region } = ipv6.data;
+    const blocked = ipv6.risk === "unsupported_region";
+    const list = allowed.join(", ");
+    const why = blocked ? "属于已拦截的地区" : `不在允许的地区（${list}）里`;
+    const reason = blocked ? "is in a blocked region" : `is not in the allowed regions (${list})`;
+    return {
+      allowed: false,
+      reason: ipv6.risk,
+      detail: "ipv6_leak",
+      ip: address,
+      region,
+      message: `${prefix}检测到 IPv6 出口风险，IPv6 出口 ${address}（${region}）${why}。${IPV6_HINT_ZH}\nBlocked ${name}: IPv6 egress risk detected. The IPv6 egress ${address} (${region}) ${reason}. ${IPV6_HINT_EN}`,
     };
   }
   return {
@@ -148,7 +186,7 @@ const viaAgent = (via: string): Undici.Dispatcher => {
   const undici = loadUndici();
   const agent =
     via === "direct"
-      ? new undici.Agent({ allowH2: false })
+      ? new undici.Agent({ allowH2: false, connect: ipv4FirstConnect() })
       : new undici.EnvHttpProxyAgent({
           httpProxy: via,
           httpsProxy: via,
@@ -160,25 +198,39 @@ const viaAgent = (via: string): Undici.Dispatcher => {
   return agent;
 };
 
-const httpFetcher: Fetcher = Effect.fn("VibeBossClaudeEgress.fetch")(
-  function* (url: string, _timeout: Duration.Duration, _via?: string) {
+const fetchAnswer = Effect.fn("VibeBossClaudeEgress.fetch")(
+  function* (url: string, _dispatcher?: Undici.Dispatcher) {
     const http = yield* HttpClient.HttpClient;
     const response = yield* http.get(url, { headers: { "user-agent": "VibeBoss" } });
     return { status: response.status, text: yield* response.text };
   },
-  (effect, _url, timeout, via) =>
+  (effect, _url, dispatcher) =>
     effect.pipe(
-      Effect.timeout(timeout),
       Effect.mapError(errorText),
       // A redirect is an answer too; following one could leave the egress being judged.
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.updateService(FetchHttpClient.Fetch, (fetch) =>
-        via === undefined ? fetch : fetchWithDispatcher(viaAgent(via)),
+        dispatcher === undefined ? fetch : fetchWithDispatcher(dispatcher),
       ),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(FetchHttpClient.layer),
     ),
 );
+
+const httpFetcher: Fetcher = (url, timeout, via) =>
+  Effect.suspend(() => fetchAnswer(url, via === undefined ? undefined : viaAgent(via))).pipe(
+    Effect.timeout(timeout),
+    Effect.mapError((error) => (typeof error === "string" ? error : errorText(error))),
+  );
+
+const liveIpv6: Ipv6Inputs = {
+  interfaces: networkInterfaces,
+  fetch: Effect.acquireUseRelease(
+    Effect.sync(() => new (loadUndici().Agent)({ allowH2: false, connect: ipv6Connect })),
+    (agent) => fetchAnswer(CLOUDFLARE_TRACE, agent),
+    (agent) => Effect.promise(() => agent.destroy().catch(() => undefined)),
+  ),
+};
 
 interface GuardConfig {
   readonly enabled: boolean;
@@ -198,12 +250,13 @@ const guardConfig = (settings: ServerSettings): GuardConfig => ({
   ]),
 });
 
-export function makeClaudeEgressGuard(fetcher: Fetcher) {
+export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
   // Null until settings load; the server applies them before any Claude turn can start.
   let config: GuardConfig | null = null;
   const makeState = () => ({
     gate: Semaphore.makeUnsafe(1),
     proxy: undefined as string | undefined,
+    fingerprint: undefined as string | null | undefined,
     passed: new Map<string, number>(),
   });
   const states = { anthropic: makeState(), openai: makeState(), antigravity: makeState() };
@@ -224,7 +277,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
       return { ok: false, error: "无法确认服务地址 / Unknown service address" };
     const echo =
       service === "antigravity"
-        ? "https://www.cloudflare.com/cdn-cgi/trace"
+        ? CLOUDFLARE_TRACE
         : service === "openai"
           ? origin.origin + "/cdn-cgi/trace"
           : ANTHROPIC_TRACE_URL;
@@ -260,9 +313,12 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     if (!config?.enabled) return;
     const state = states[service];
     const readProxy = service === "antigravity" ? route?.readAntigravityEchoProxy : undefined;
-    const key = [target, route?.version].join("\n");
+    const path = ipv6Route(route, target);
+    const direct = path === "direct" ? ipv6 : undefined;
+    const key = [target, route?.version, typeof path === "string" ? path : path.status].join("\n");
     const now = yield* Clock.currentTimeMillis;
-    if (!readProxy && state.proxy === undefined && (state.passed.get(key) ?? 0) > now) return;
+    if (!direct && !readProxy && state.proxy === undefined && (state.passed.get(key) ?? 0) > now)
+      return;
 
     yield* state.gate.withPermit(
       Effect.gen(function* () {
@@ -273,12 +329,26 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
             state.passed.clear();
             state.proxy = proxy;
           }
+          const fingerprint = direct ? ipv6Fingerprint(direct.interfaces) : undefined;
+          if (direct && fingerprint !== state.fingerprint) {
+            state.passed.clear();
+            state.fingerprint = fingerprint;
+          }
           const cached = (state.passed.get(key) ?? 0) > (yield* Clock.currentTimeMillis);
           let probe: TraceProbe | undefined;
+          let extra: EgressIpv6Check | undefined;
           if (readProxy && proxy === undefined) {
             probe = { ok: false, error: "无法确认同一出口 / Route unknown" };
           } else if (!cached) {
-            probe = yield* probeService(service, target, route, proxy);
+            const ordinary = probeService(service, target, route, proxy);
+            if (direct && fingerprint !== undefined) {
+              [probe, extra] = yield* Effect.all(
+                [ordinary, probeIpv6(fingerprint, direct.fetch, current.allowedRegions)],
+                { concurrency: "unbounded" },
+              );
+            } else {
+              probe = yield* ordinary;
+            }
             if (readProxy) {
               const confirmed = yield* Effect.promise(() => readProxy(target));
               if (confirmed !== proxy) {
@@ -293,13 +363,21 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
           }
           const checkedAt = yield* Clock.currentTimeMillis;
           if (config?.key !== current.key) continue;
+          if (direct && !cached && ipv6Fingerprint(direct.interfaces) !== fingerprint) {
+            state.passed.clear();
+            state.fingerprint = undefined;
+            probe = {
+              ok: false,
+              error: "探测期间 IPv6 地址已切换 / IPv6 address changed during the check",
+            };
+          }
           if (revision !== startedAtRevision)
             probe = { ok: false, error: "探测期间出口已切换 / Egress changed during the check" };
           if (!probe) return;
-          const verdict = judgeClaudeEgress({ ...current, service, probe });
+          const verdict = judgeClaudeEgress({ ...current, service, probe, ipv6: extra });
           if (!verdict.allowed)
             return yield* new ClaudeEgressBlockedError({ detail: verdict.message });
-          state.passed.set(key, checkedAt + PASS_CACHE_MS);
+          if (fingerprint !== null) state.passed.set(key, checkedAt + PASS_CACHE_MS);
           return;
         }
       }),
@@ -322,7 +400,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
   };
 }
 
-const guard = makeClaudeEgressGuard(httpFetcher);
+const guard = makeClaudeEgressGuard(httpFetcher, liveIpv6);
 
 /** Run before anything starts Claude; fails with ClaudeEgressBlockedError when it must not. */
 export const guardEnabled = guard.enabled;
@@ -340,6 +418,7 @@ export const invalidateClaudeEgress = (): void => {
 export const check = Effect.fn("VibeBossClaudeEgress.runCheck")(function* (
   settings: ServerSettings,
   fetcher: Fetcher = httpFetcher,
+  ipv6: Ipv6Inputs = liveIpv6,
 ) {
   const route = yield* leaseEgress;
   const routes = yield* checkRoutes({
@@ -356,42 +435,34 @@ export const check = Effect.fn("VibeBossClaudeEgress.runCheck")(function* (
           ),
     proxy: egressProxy(route ? { HTTPS_PROXY: route.https ?? undefined } : process.env),
     system: yield* readSystemNetwork(),
+    ipv6,
+    allowedRegions: settings.claudeEgressAllowedRegions,
     route,
   });
-  const anthropic = routes.find((route) => route.service === "anthropic");
-  const probe: TraceProbe =
-    anthropic?.exit.status === "ok"
-      ? { ok: true, trace: anthropic.exit.data }
-      : {
-          ok: false,
-          error: anthropic?.exit.status === "failed" ? anthropic.exit.error : "没有探测",
-        };
-  const result: ClaudeEgressCheckResult = {
-    verdicts: routes.map((route) => ({
-      service: route.service,
-      verdict: judgeClaudeEgress({
-        enabled: settings.claudeEgressGuardEnabled,
-        allowedRegions: settings.claudeEgressAllowedRegions,
-        service: route.service,
-        probe:
-          route.exit.status === "ok"
-            ? { ok: true, trace: route.exit.data }
-            : {
-                ok: false,
-                error:
-                  route.exit.status === "failed"
-                    ? route.exit.error
-                    : "无法确认同一出口 / Route unknown",
-              },
-      }),
-    })),
-    checkedAt: DateTime.formatIso(yield* DateTime.now),
-    routes,
+  const verdicts = routes.map((route) => ({
+    service: route.service,
     verdict: judgeClaudeEgress({
       enabled: settings.claudeEgressGuardEnabled,
       allowedRegions: settings.claudeEgressAllowedRegions,
-      probe,
+      service: route.service,
+      ipv6: route.ipv6,
+      probe:
+        route.exit.status === "ok"
+          ? { ok: true, trace: route.exit.data }
+          : {
+              ok: false,
+              error:
+                route.exit.status === "failed"
+                  ? route.exit.error
+                  : "无法确认同一出口 / Route unknown",
+            },
     }),
+  }));
+  const result: ClaudeEgressCheckResult = {
+    verdicts,
+    checkedAt: DateTime.formatIso(yield* DateTime.now),
+    routes,
+    verdict: verdicts.find((item) => item.service === "anthropic")!.verdict,
     guardEnabled: settings.claudeEgressGuardEnabled,
   };
   return result;

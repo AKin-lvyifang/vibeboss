@@ -30,6 +30,7 @@ export type ClaudeEgressVerdictReason = typeof ClaudeEgressVerdictReason.Type;
 export const ClaudeEgressVerdict = Schema.Struct({
   allowed: Schema.Boolean,
   reason: ClaudeEgressVerdictReason,
+  detail: Schema.optionalKey(Schema.Literal("ipv6_leak")),
   ip: Schema.NullOr(Schema.String),
   region: Schema.NullOr(Schema.String),
   /** Ready-to-show explanation, Chinese line then English line. */
@@ -71,6 +72,24 @@ export const EgressDnsEcho = Schema.Struct({
 });
 export type EgressDnsEcho = typeof EgressDnsEcho.Type;
 
+export const EgressIpv6Check = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("proxied") }),
+  Schema.Struct({ status: Schema.Literal("none") }),
+  Schema.Struct({ status: Schema.Literal("unreachable"), error: Schema.String }),
+  Schema.Struct({
+    status: Schema.Literal("unknown"),
+    // An uncertain route skips the extra probe. An invalid reply blocks when the guard is on.
+    stage: Schema.Literals(["route", "echo"]),
+    error: Schema.String,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    data: ClaudeEgressTrace,
+    risk: Schema.Literals(["none", "unsupported_region", "not_in_allowed_regions"]),
+  }),
+]);
+export type EgressIpv6Check = typeof EgressIpv6Check.Type;
+
 export const EgressRouteCheck = Schema.Struct({
   service: EgressService,
   /** The host the service's agent actually connects to. */
@@ -88,6 +107,7 @@ export const EgressRouteCheck = Schema.Struct({
   }),
   exit: CheckItem(ClaudeEgressTrace),
   dns: CheckItem(EgressDnsEcho),
+  ipv6: Schema.optionalKey(EgressIpv6Check),
   /** This machine's resolvers; shown when the lookup happens here. */
   localDns: Schema.Array(Schema.String),
 });
