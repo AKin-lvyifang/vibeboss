@@ -25560,5 +25560,30 @@
   "be6dea34e50efaf5": "Upgrade",
   "60f40ba36b76de2a": "Empfohlen",
   "1f293886eff75258": "Jetzt registrieren und 5 $ Gratisguthaben erhalten. Füge den Schlüssel hier ein, dann funktioniert es sofort und das Gedächtnis wird deutlich nützlicher.",
-  "cb00f3bf3eec8d39": "Registrieren"
+  "cb00f3bf3eec8d39": "Registrieren",
+  "41fe962b554fbca6": "Du kannst VibeBoss über die Seitenleiste zum Home-Bildschirm hinzufügen.",
+  "07f914bc0633d755": "Du kannst VibeBoss über die Seitenleiste installieren.",
+  "ad1b88ca3ccd3468": "Seitenleiste öffnen",
+  "6759f4c70136add9": "Zum Home-Bildschirm",
+  "4788a050a50d3251": "Zum Startbildschirm hinzufügen",
+  "8a9a9563cc0772db": "Kurzbefehl auf dem Home-Bildschirm",
+  "929be0758e24486f": "Verknüpfung auf dem Startbildschirm",
+  "a6cbd7e5cf038456": "Später",
+  "7802a4f0cb01da3f": "Zeigen, wo sich „Teilen“ in Safari befindet",
+  "2b49fcc1d8865607": "Chrome-Menü",
+  "4d2431a92d20f8b8": [
+    "Tippe auf ",
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " Teilen"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " Zum Home-Bildschirm"
+  ]
 }

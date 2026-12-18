@@ -25601,5 +25601,30 @@
   "be6dea34e50efaf5": "Améliorer",
   "60f40ba36b76de2a": "Recommandé",
   "1f293886eff75258": "Inscrivez-vous maintenant pour obtenir 5 $ de crédit gratuit. Collez la clé ici et tout fonctionne aussitôt, pour une mémoire bien plus utile.",
-  "cb00f3bf3eec8d39": "S’inscrire"
+  "cb00f3bf3eec8d39": "S’inscrire",
+  "41fe962b554fbca6": "Vous pouvez ajouter VibeBoss à l’écran d’accueil depuis la barre latérale.",
+  "07f914bc0633d755": "Vous pouvez installer VibeBoss depuis la barre latérale.",
+  "ad1b88ca3ccd3468": "Ouvrir la barre latérale",
+  "6759f4c70136add9": "Sur l’écran d’accueil",
+  "4788a050a50d3251": "Ajouter à l’écran d’accueil",
+  "8a9a9563cc0772db": "Raccourci sur l’écran d’accueil",
+  "929be0758e24486f": "Raccourci sur l’écran d’accueil",
+  "a6cbd7e5cf038456": "Plus tard",
+  "7802a4f0cb01da3f": "Afficher l’emplacement du bouton Partager dans Safari",
+  "2b49fcc1d8865607": "Menu de Chrome",
+  "4d2431a92d20f8b8": [
+    "Touchez ",
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " Partager"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " Sur l’écran d’accueil"
+  ]
 }

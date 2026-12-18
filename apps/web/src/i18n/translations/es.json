@@ -25497,5 +25497,30 @@
   "be6dea34e50efaf5": "Mejorar",
   "60f40ba36b76de2a": "Recomendado",
   "1f293886eff75258": "Regístrate ahora y obtén 5 $ de crédito gratis. Pega aquí la clave y funcionará al instante, haciendo la memoria mucho más útil.",
-  "cb00f3bf3eec8d39": "Registrarse"
+  "cb00f3bf3eec8d39": "Registrarse",
+  "41fe962b554fbca6": "Puedes añadir VibeBoss a la pantalla de inicio desde la barra lateral.",
+  "07f914bc0633d755": "Puedes instalar VibeBoss desde la barra lateral.",
+  "ad1b88ca3ccd3468": "Abrir barra lateral",
+  "6759f4c70136add9": "Añadir a la pantalla de inicio",
+  "4788a050a50d3251": "Añadir a la pantalla de inicio",
+  "8a9a9563cc0772db": "Acceso directo en la pantalla de inicio",
+  "929be0758e24486f": "Acceso directo en la pantalla de inicio",
+  "a6cbd7e5cf038456": "Más tarde",
+  "7802a4f0cb01da3f": "Mostrar dónde tocar Compartir en Safari",
+  "2b49fcc1d8865607": "Menú de Chrome",
+  "4d2431a92d20f8b8": [
+    "Toca ",
+    {
+      "t": "ShareIcon",
+      "i": 1
+    },
+    " Compartir"
+  ],
+  "f64b6acf1f4383e9": [
+    {
+      "t": "SquarePlusIcon",
+      "i": 1
+    },
+    " Añadir a la pantalla de inicio"
+  ]
 }
