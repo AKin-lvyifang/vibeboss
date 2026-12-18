@@ -1,5 +1,6 @@
 import {
   currentEgress,
+  isRetiredEgress,
   leaseEgress,
   loopbackBypass,
   type EgressRoute,
@@ -64,6 +65,11 @@ const SETTINGS_HINT_ZH = "去「设置 → 网络出口」检测出口后再试�
 const SETTINGS_HINT_EN = "Open Settings → Network egress to check the egress, then retry.";
 
 const serviceNames = { anthropic: "Claude", openai: "Codex", antigravity: "Antigravity" };
+
+function routeChangeMessage(service: EgressService) {
+  const name = serviceNames[service];
+  return `已拦截 ${name}：探测期间出口已切换，请重发。\nBlocked ${name}: Egress changed during the check, please retry.`;
+}
 
 export function judgeClaudeEgress(input: {
   readonly service?: EgressService;
@@ -253,6 +259,8 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
   const states = { anthropic: makeState(), openai: makeState(), antigravity: makeState() };
   let revision = 0;
   let awaitingInstall = false;
+  // A process may have leased its route before an async config or history read.
+  const stale = (route: EgressRoute | undefined) => awaitingInstall || isRetiredEgress(route);
   const clearPasses = () => {
     for (const state of Object.values(states)) state.passed.clear();
   };
@@ -307,14 +315,12 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     const startedAtRevision = revision;
     const startedVersion = currentEgress()?.version;
     const changed = () =>
-      awaitingInstall ||
-      revision !== startedAtRevision ||
-      currentEgress()?.version !== startedVersion;
-    const name = serviceNames[service];
-    const retry = `已拦截 ${name}：探测期间出口已切换，请重发。\nBlocked ${name}: Egress changed during the check, please retry.`;
+      stale(route) || revision !== startedAtRevision || currentEgress()?.version !== startedVersion;
+    const retry = routeChangeMessage(service);
     const assertCurrent = Effect.suspend(() =>
       changed() ? Effect.fail(new ClaudeEgressBlockedError({ detail: retry })) : Effect.void,
     );
+    yield* assertCurrent;
     // Recheck at dispatch, including Google's follow-up echo after the reachability request.
     const request: Fetcher = (...args) =>
       Effect.suspend(() => (changed() ? Effect.fail(retry) : fetcher(...args)));
@@ -419,6 +425,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
         config = next;
       }),
     invalidate,
+    stale,
     enabled: () => config?.enabled === true,
     ensureService,
     ensure,
@@ -426,6 +433,13 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
 }
 
 const guard = makeClaudeEgressGuard(httpFetcher, liveIpv6);
+
+// Loaded Codex threads can skip resume, and CLI setup can outlive a completed probe.
+// Keep the final check synchronous with turn/start or spawn.
+export const codexRouteChangeError = (route: EgressRoute | undefined) =>
+  guard.stale(route)
+    ? new ClaudeEgressBlockedError({ detail: routeChangeMessage("openai") })
+    : undefined;
 
 /** Run before anything starts Claude; fails with ClaudeEgressBlockedError when it must not. */
 export const guardEnabled = guard.enabled;

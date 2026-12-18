@@ -1,5 +1,5 @@
 import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
-import { PinnedEgress } from "@t3tools/shared/VibeBossEgress";
+import { currentEgress, publishEgress, PinnedEgress } from "@t3tools/shared/VibeBossEgress";
 import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
@@ -968,6 +968,44 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         assert.notEqual(sessions[0]!.id, sessions[1]!.id);
         assert.equal(sessions[0]!.env?.HTTPS_PROXY, "http://127.0.0.1:8118");
         assert.equal(sessions[1]!.env?.HTTPS_PROXY, "http://127.0.0.1:18763");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "blocks turn/start on a loaded retired Codex process and accepts the proxy process",
+    () =>
+      Effect.gen(function* () {
+        const original = currentEgress();
+        try {
+          publishEgress({
+            source: "direct",
+            version: "first",
+            http: null,
+            https: null,
+            sameRoute: () => true,
+          });
+          const old = yield* openCodexHarness();
+          const proxy = "http://127.0.0.1:7897";
+          publishEgress({
+            source: "custom",
+            version: "second",
+            http: proxy,
+            https: proxy,
+            sameRoute: () => true,
+          });
+          assert.isTrue(yield* Effect.isFailure(old.thread.startTurn("Do not send")));
+          assert.isFalse(
+            old.controller.requests().some((request) => request.method === "turn/start"),
+          );
+          const fresh = yield* openCodexHarness();
+          assert.equal(fresh.launchEnvironment?.HTTPS_PROXY, proxy);
+          yield* fresh.thread.turn("Continue");
+          assert.isTrue(
+            fresh.controller.requests().some((request) => request.method === "turn/start"),
+          );
+        } finally {
+          publishEgress(original);
+        }
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

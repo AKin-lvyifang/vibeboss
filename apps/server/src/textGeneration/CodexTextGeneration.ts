@@ -25,6 +25,7 @@ import {
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
+import { codexRouteChangeError } from "../vibeboss/ClaudeEgress.ts";
 import { checkCodexGenerationEgress } from "../vibeboss/CodexEgress.ts";
 import {
   codexAppServerEnvironment,
@@ -435,6 +436,13 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         forceKillAfter: "1 second",
       });
 
+      const routeError = codexRouteChangeError(route);
+      if (routeError)
+        return yield* new TextGenerationError({
+          operation,
+          detail: routeError.detail,
+          cause: routeError,
+        });
       const child = yield* commandSpawner
         .spawn(command)
         .pipe(

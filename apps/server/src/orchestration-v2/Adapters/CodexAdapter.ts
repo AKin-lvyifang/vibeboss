@@ -1,5 +1,9 @@
 import { checkCodexClientEgress } from "../../vibeboss/CodexEgress.ts";
-import { guardEnabled, ensureServiceEgress } from "../../vibeboss/ClaudeEgress.ts";
+import {
+  codexRouteChangeError,
+  guardEnabled,
+  ensureServiceEgress,
+} from "../../vibeboss/ClaudeEgress.ts";
 import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
@@ -9241,6 +9245,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       turnInput.modelSelection.model,
                     );
             }
+            const routeError = codexRouteChangeError(egress);
+            if (routeError) return yield* routeError;
             pendingTurn.hasPrompt = input.length > 0;
             pendingTurn.startSent = true;
             const turnTrigger = pendingTurn.hasPrompt ? codexTurnTrigger(turnInput) : undefined;

@@ -1,3 +1,8 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Isolate DNS and interface overrides in a loopback-only process.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeProcess from "node:process";
+import * as NodeURL from "node:url";
+import * as NodeUtil from "node:util";
 import { describe, it, expect } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ClaudeEgressCheckResult } from "@t3tools/contracts";
@@ -338,6 +343,52 @@ describe("egress switch during a guard check", () => {
   const custom = proxied("custom");
   const next = { ...settings, networkEgressMode: "proxy" as const, networkEgressProxyUrl: proxy };
 
+  it.each(["client", "generation"])(
+    "blocks stale Codex %s config reads without direct probes and retries via the new proxy",
+    async (entry) => {
+      const fixture = NodeURL.fileURLToPath(
+        new URL("./fixtures/codexEgressSwitch.mjs", import.meta.url),
+      );
+      await NodeUtil.promisify(NodeChildProcess.execFile)(NodeProcess.execPath, [fixture, entry], {
+        timeout: 15000,
+      });
+    },
+  );
+
+  it.effect.each(["anthropic", "antigravity"] as const)(
+    "rejects a retired %s route before checking the cache or probing",
+    (service) =>
+      Effect.gen(function* () {
+        const original = currentEgress();
+        const calls: string[] = [];
+        const { state, ipv6 } = fixture();
+        state.region = "DE";
+        const guard = makeClaudeEgressGuard((url, timeout, via) => {
+          calls.push(via ?? "default");
+          return normal(url, timeout);
+        }, ipv6);
+        const old = { ...direct };
+        const nextRoute = { ...custom, sameRoute: () => true };
+        const send = (route: EgressRoute) =>
+          guard.ensureService(service, service === "anthropic" ? target : google, route);
+        try {
+          publishEgress(old);
+          yield* guard.configure(initial);
+          yield* send(old);
+          calls.length = 0;
+          const before = state.requests;
+          publishEgress(nextRoute);
+          expect(yield* Effect.isFailure(send(old))).toBe(true);
+          expect(calls).toEqual([]);
+          expect(state.requests).toBe(before);
+          yield* send(nextRoute);
+          expect(calls).toEqual(service === "anthropic" ? [proxy] : [proxy, proxy]);
+        } finally {
+          publishEgress(original);
+        }
+      }),
+  );
+
   it.effect.each(["installed", "pending", "version only"] as const)(
     "rejects in-flight and queued sends without retrying direct probes (%s)",
     (phase) =>
@@ -364,7 +415,7 @@ describe("egress switch during a guard check", () => {
           },
         );
         try {
-          publishEgress(direct);
+          publishEgress({ ...direct });
           yield* guard.configure(initial);
           const first = yield* Effect.forkChild(Effect.result(guard.ensure));
           yield* Deferred.await(entered);
