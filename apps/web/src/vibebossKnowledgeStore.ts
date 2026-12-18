@@ -10,7 +10,7 @@ interface KnowledgePageState {
   readonly attempted: string;
   /** Bumped when knowledge update batches change, so open lists and chat notices read again. */
   readonly updatesVersion: number;
-  /** Bumped after a fresh library read, which can commit a topic catch-up batch of its own. */
+  /** Bumped after a fresh library read updates the index of visible files. */
   readonly recordsVersion: number;
 }
 

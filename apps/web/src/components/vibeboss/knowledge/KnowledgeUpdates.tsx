@@ -1,4 +1,5 @@
 // VibeBoss: knowledge update records — batches, their items, and one item's before and after.
+import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   KnowledgeChangeDetail,
@@ -59,7 +60,7 @@ export function useRefreshOnKnowledgeUpdates(refresh: () => void) {
 /** Like `useRefreshOnKnowledgeUpdates`, and also after a fresh library read (see `recordsVersion`). */
 export function useRefreshOnKnowledgeRecords(refresh: () => void) {
   const version = useKnowledgePageStore((state) => state.updatesVersion + state.recordsVersion);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a batch committed elsewhere or by a library read changed server data
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new batch or index refresh changed the visible records
   useEffect(() => {
     if (version > 0) refresh();
   }, [version, refresh]);
@@ -678,6 +679,12 @@ function EditForm(props: {
   );
 }
 
+function useEditPermissions(environmentId: EnvironmentId) {
+  const point = useAtomValue(vibeBossEnvironment.editKnowledgePoint.permissionAtom(environmentId));
+  const topic = useAtomValue(vibeBossEnvironment.editKnowledgeTopic.permissionAtom(environmentId));
+  return { point, topic };
+}
+
 /** One item: what it was, what it became, and the edit and undo it still allows. */
 function ChangeView(props: {
   readonly environmentId: EnvironmentId;
@@ -704,14 +711,22 @@ function ChangeView(props: {
   const data = detail.data;
   const isTopic = data !== null && (data.kind === "topic" || data.topic !== undefined);
   const topicAfter = data?.topic?.after ?? null;
-  const canEdit = data?.current === true && (isTopic ? topicAfter !== null : data.after !== null);
+  const editable = useEditPermissions(props.environmentId);
+  const allowUndo = useAtomValue(
+    vibeBossEnvironment.undoKnowledgeChange.permissionAtom(props.environmentId),
+  );
+  const canEdit =
+    data?.current === true &&
+    (isTopic ? editable.topic && topicAfter !== null : editable.point && data.after !== null);
   const canUndo =
+    allowUndo &&
     data?.current === true &&
     (data.action === "add" || data.action === "revise" || data.action === "edit");
 
   const finishSave = async (
     run: () => Promise<{ _tag: string; value?: KnowledgeChangeDetail }>,
   ) => {
+    if (!canEdit || busy) return;
     setBusy(true);
     const result = await run();
     setBusy(false);
@@ -730,6 +745,7 @@ function ChangeView(props: {
       editTopic({ environmentId: props.environmentId, input: { ...props.change, topic } }),
     );
   const runUndo = async () => {
+    if (!canUndo || busy) return;
     setBusy(true);
     const result = await undo({ environmentId: props.environmentId, input: props.change });
     setBusy(false);
@@ -764,14 +780,14 @@ function ChangeView(props: {
           {data.action === "skipped" && data.reason ? (
             <Field label={<T>Reason</T>}>{data.reason}</Field>
           ) : null}
-          {editing && isTopic && topicAfter ? (
+          {editing && canEdit && isTopic && topicAfter ? (
             <TopicEditForm
               initial={topicAfter}
               busy={busy}
               onCancel={() => setEditing(false)}
               onSave={(topic) => void saveTopic(topic)}
             />
-          ) : editing && !isTopic && data.after ? (
+          ) : editing && canEdit && !isTopic && data.after ? (
             <EditForm
               initial={data.after}
               busy={busy}
@@ -830,12 +846,14 @@ function ChangeView(props: {
 }
 
 function BatchView(props: {
+  readonly environmentId: EnvironmentId;
   readonly update: KnowledgeUpdate;
   readonly onView: (item: KnowledgeItem, edit: boolean) => void;
 }) {
   const gt = useGT();
   const actionLabel = useActionLabel();
   const { update } = props;
+  const editable = useEditPermissions(props.environmentId);
   const counts = [
     [gt({ context: "knowledge change kind" })`Added`, update.counts.added],
     [gt({ context: "knowledge change kind" })`Revised`, update.counts.revised],
@@ -902,7 +920,10 @@ function BatchView(props: {
                     <Button size="xs" variant="ghost" onClick={() => props.onView(item, false)}>
                       <T context="verb, opens a knowledge change">View</T>
                     </Button>
-                    {item.current && item.action !== "skipped" && item.action !== "undo" ? (
+                    {(item.kind === "topic" ? editable.topic : editable.point) &&
+                    item.current &&
+                    item.action !== "skipped" &&
+                    item.action !== "undo" ? (
                       <Button size="xs" variant="ghost" onClick={() => props.onView(item, true)}>
                         <T context="verb, edit a knowledge point">Edit</T>
                       </Button>
@@ -1077,6 +1098,7 @@ export function KnowledgeUpdateSheet(props: {
           />
         ) : update ? (
           <BatchView
+            environmentId={props.environmentId}
             update={update}
             onView={(item, edit) =>
               setChange({ updateId: item.updateId, entryId: item.entryId, edit })
@@ -1096,9 +1118,12 @@ export function KnowledgeUpdateSheet(props: {
 export function useOrganizeKnowledgeNow(environmentId: EnvironmentId | null, threadId?: string) {
   const gt = useGT();
   const organize = useAtomCommand(vibeBossEnvironment.organizeKnowledgeNow);
+  const allowed = useAtomValue(
+    vibeBossEnvironment.organizeKnowledgeNow.permissionAtom(environmentId),
+  );
   const [busy, setBusy] = useState(false);
   const run = async (): Promise<boolean> => {
-    if (environmentId === null || busy) return false;
+    if (environmentId === null || !allowed || busy) return false;
     setBusy(true);
     const result = await organize({
       environmentId,
@@ -1124,7 +1149,7 @@ export function useOrganizeKnowledgeNow(environmentId: EnvironmentId | null, thr
     else toastManager.add({ type: "error", title: gt`Organizing failed. Try again.` });
     return true;
   };
-  return { run, busy };
+  return { run, busy, allowed };
 }
 
 const RUNNING_POLL_MS = 3000;

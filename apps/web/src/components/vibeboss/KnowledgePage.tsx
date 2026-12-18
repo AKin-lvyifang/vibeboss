@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   VibeBossKnowledgeCloudLibrary,
@@ -73,7 +74,7 @@ function fileName(path: string): string {
 
 function OrganizeLog(props: {
   readonly log: ReadonlyArray<VibeBossKnowledgeLogEntry>;
-  readonly busy: boolean;
+  readonly disabled: boolean;
   readonly onUndo: (entry: VibeBossKnowledgeLogEntry) => void;
 }) {
   const gt = useGT();
@@ -109,7 +110,7 @@ function OrganizeLog(props: {
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={props.busy}
+                disabled={props.disabled}
                 aria-label={gt`Undo this organizer run`}
                 onClick={() => props.onUndo(entry)}
               >
@@ -228,6 +229,7 @@ function KnowledgeBody(props: {
   readonly folder: string;
   readonly notice: string | null;
   readonly organizing: boolean;
+  readonly canUndo: boolean;
   readonly onUndo: (entry: VibeBossKnowledgeLogEntry) => void;
   readonly onOpenDoc: (doc: VibeBossKnowledgeDoc) => void;
   readonly onOpenGraph: () => void;
@@ -281,7 +283,7 @@ function KnowledgeBody(props: {
       <Button
         size="sm"
         variant="outline"
-        disabled={organizingNow || overview.data?.enabled === false}
+        disabled={!organizeNow.allowed || organizingNow || overview.data?.enabled === false}
         onClick={() => void runOrganizeNow()}
       >
         {organizingNow ? <Spinner /> : null}
@@ -394,7 +396,11 @@ function KnowledgeBody(props: {
         </p>
       ) : null}
       {filter === ALL && query === "" ? (
-        <OrganizeLog log={props.state.log} busy={props.organizing} onUndo={props.onUndo} />
+        <OrganizeLog
+          log={props.state.log}
+          disabled={!props.canUndo || props.organizing}
+          onUndo={props.onUndo}
+        />
       ) : null}
     </>
   );
@@ -409,6 +415,10 @@ export function KnowledgePage() {
       : vibeBossEnvironment.knowledge({ environmentId, input: { paged: true } }),
   );
   const saveConfig = useAtomCommand(vibeBossEnvironment.saveKnowledgeConfig);
+  const canOrganize = useAtomValue(
+    vibeBossEnvironment.organizeKnowledge.permissionAtom(environmentId),
+  );
+  const canUndo = useAtomValue(vibeBossEnvironment.undoKnowledge.permissionAtom(environmentId));
   const organize = useAtomCommand(vibeBossEnvironment.organizeKnowledge);
   const undo = useAtomCommand(vibeBossEnvironment.undoKnowledge);
   const prepareFeishuSync = useAtomCommand(vibeBossEnvironment.prepareKnowledgeFeishuSync);
@@ -446,7 +456,8 @@ export function KnowledgePage() {
   }, [retryAfter, refresh]);
 
   const runOrganize = async (includeHeld: boolean) => {
-    if (environmentId === null || useKnowledgePageStore.getState().organizing) return;
+    if (environmentId === null || !canOrganize || useKnowledgePageStore.getState().organizing)
+      return;
     setKnowledgePage({ organizing: true, notice: null });
     const result = await organize({ environmentId, input: { includeHeld, paged: true } });
     setKnowledgePage({
@@ -459,7 +470,13 @@ export function KnowledgePage() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- files that appeared in the folder start the organizer once
   useEffect(() => {
     const current = useKnowledgePageStore.getState();
-    if (automaticKey === "" || current.organizing || current.attempted === automaticKey) return;
+    if (
+      !canOrganize ||
+      automaticKey === "" ||
+      current.organizing ||
+      current.attempted === automaticKey
+    )
+      return;
     setKnowledgePage({ attempted: automaticKey });
     void runOrganize(false);
   });
@@ -486,7 +503,7 @@ export function KnowledgePage() {
   const [topicDoc, setTopicDoc] = useState<VibeBossKnowledgeDoc | null>(null);
   useRefreshOnKnowledgeUpdates(refresh);
   const seenState = useRef(data);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fresh read may commit a topic catch-up batch after the records were read
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fresh index can change which topics are visible in the overview
   useEffect(() => {
     if (seenState.current !== undefined && data !== seenState.current) bumpKnowledgeRecords();
     seenState.current = data;
@@ -544,7 +561,7 @@ export function KnowledgePage() {
   };
 
   const runUndo = async (entry: VibeBossKnowledgeLogEntry) => {
-    if (environmentId === null) return;
+    if (environmentId === null || !canUndo) return;
     await undo({ environmentId, input: { logId: entry.id, paged: true } });
     refresh();
   };
@@ -638,6 +655,7 @@ export function KnowledgePage() {
               model={data.config.organizerModel}
               organizing={organizing}
               disabled={
+                !canOrganize ||
                 organizing ||
                 scanIncomplete ||
                 ((data.summary?.unorganized ?? unorganized.length) === 0 &&
@@ -690,6 +708,7 @@ export function KnowledgePage() {
               folder={folder}
               notice={notice}
               organizing={organizing}
+              canUndo={canUndo}
               onUndo={(entry) => void runUndo(entry)}
               onOpenDoc={openDoc}
               onOpenGraph={() => setGraphOpen(true)}

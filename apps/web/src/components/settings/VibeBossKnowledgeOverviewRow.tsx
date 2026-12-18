@@ -61,7 +61,7 @@ export function KnowledgeOverviewRow(props: {
             <Button
               size="xs"
               variant="outline"
-              disabled={busy || props.readOnly}
+              disabled={!organize.allowed || busy || props.readOnly}
               onClick={() => void organize.run()}
             >
               {busy ? <Spinner /> : null}

@@ -287,7 +287,7 @@ export function VibeBossKnowledgeControl(props: {
         {selection.enabled ? (
           <MenuItem
             closeOnClick={false}
-            disabled={organizeNow.busy || overview.data?.running === true}
+            disabled={!organizeNow.allowed || organizeNow.busy || overview.data?.running === true}
             onClick={() => void organizeNow.run()}
           >
             <span className="min-w-0 flex-1">
