@@ -16,6 +16,7 @@
     },
   ],
   "vars": {
+    "ECHOINK_KEYS": { "keys": [] },
     "ACCOUNT": "REPLACE_ACCOUNT_ID",
     "ZONE": "REPLACE_ZONE_ID",
     "DOMAIN": "vibeboss.io",

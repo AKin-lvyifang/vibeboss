@@ -216,12 +216,12 @@ const layerDesktopWslEnvironment = DesktopWslEnvironment.layer.pipe(
 );
 
 const layerDesktopBackend = DesktopBackendPool.layer.pipe(
-  Layer.provideMerge(MobileAccess.layer),
   Layer.provideMerge(DesktopAppIdentity.layer),
   Layer.provideMerge(DesktopBackendConfiguration.layer),
   Layer.provideMerge(layerDesktopWslEnvironment),
   Layer.provideMerge(DesktopWslServerTree.layer),
   Layer.provideMerge(DesktopTelemetryPublisher.layer),
+  Layer.provideMerge(MobileAccess.layer),
   Layer.provideMerge(layerDesktopShellEnvironment),
   Layer.provideMerge(layerDesktopWindow),
 );

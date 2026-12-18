@@ -1093,7 +1093,10 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           const program = runBackendProcess({
             ...config.value,
             ...(spec.trackProcess === undefined ? {} : { trackProcess: spec.trackProcess }),
-            desktopTelemetryStream: desktopTelemetryPublisher.encoded,
+            desktopTelemetryStream:
+              spec.id === PRIMARY_LOCAL_ENVIRONMENT_ID
+                ? (desktopTelemetryPublisher.primaryEncoded ?? desktopTelemetryPublisher.encoded)
+                : desktopTelemetryPublisher.encoded,
             desktopBrowserStream: desktopBrowserHost.events,
             onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
             onDesktopTelemetryControl: (message) =>

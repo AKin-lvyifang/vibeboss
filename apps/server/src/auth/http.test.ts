@@ -391,9 +391,9 @@ it.effect(
       const current = yield* sessions.verify(renewed.renewed!);
       expect(current.sessionId === original.sessionId).toBe(true);
       expect(current.expiresAt?.epochMilliseconds).toBe(
-        (yield* DateTime.now).epochMilliseconds + 30 * 86400000,
+        (yield* DateTime.now).epochMilliseconds + 60 * 86400000,
       );
-      yield* TestClock.adjust("2 days");
+      yield* TestClock.adjust("50 days");
       expect((yield* read(browser.sessionToken)).body).toMatchObject({ authenticated: false });
       sessions.mobileAccess?.update(3, null);
       sessions.mobileAccess?.update(4, host, true);
@@ -401,6 +401,36 @@ it.effect(
       expect(again.body).toMatchObject({ authenticated: true });
       yield* auth.revokeSession(current.sessionId);
       expect((yield* read(again.renewed!)).body).toMatchObject({ authenticated: false });
+      const initial = yield* client.execute(
+        HttpClientRequest.post("/api/auth/browser-session").pipe(
+          HttpClientRequest.setHeaders({
+            host,
+            "x-forwarded-proto": "https",
+            origin: "https://" + host,
+          }),
+          HttpClientRequest.bodyText(
+            encodeJson({ credential: (yield* auth.issuePairingCredential()).credential }),
+            "application/json",
+          ),
+        ),
+      );
+      const first = Option.getOrThrow(Cookies.getValue(initial.cookies, name));
+      const expiry = (yield* DateTime.now).epochMilliseconds + 60 * 86400000;
+      expect((yield* sessions.verify(first)).expiresAt?.epochMilliseconds).toBe(expiry);
+      expect(
+        initial.headers["set-cookie"]?.includes(
+          DateTime.toDate(DateTime.makeUnsafe(expiry)).toUTCString(),
+        ),
+      ).toBe(true);
+      expect((yield* read("")).body).toMatchObject({ authenticated: false });
+      yield* TestClock.adjust("50 days");
+      const afterReturn = yield* read(first);
+      expect(afterReturn.body).toMatchObject({ authenticated: true });
+      expect((yield* sessions.verify(afterReturn.renewed!)).expiresAt?.epochMilliseconds).toBe(
+        expiry + 50 * 86400000,
+      );
+      yield* TestClock.adjust("65 days");
+      expect((yield* read(afterReturn.renewed!)).body).toMatchObject({ authenticated: false });
       const unused = yield* auth.createBrowserSession(
         (yield* auth.issuePairingCredential()).credential,
         { deviceType: "desktop" },

@@ -274,7 +274,8 @@ it.effect(
           Effect.gen(function* () {
             const lease = yield* open;
             yield* lease.load(local.origin, "test-only");
-            yield* lease.start("invite");
+            yield* lease.enable;
+            yield* lease.start({ lease: "test", until: 21600000 });
             yield* Deferred.await(retrying);
             yield* lease.load("");
             yield* lease.stop;
@@ -333,7 +334,8 @@ it.effect("keeps a full lease enabled, retries, and reclaims the original addres
     );
     const lease = yield* open;
     yield* lease.load(local.origin, "test-only");
-    yield* lease.start(yield* random.uuidV4());
+    yield* lease.enable;
+    yield* lease.start({ lease: yield* random.uuidV4(), until: 21600000 });
     assert.equal(yield* Queue.take(attempts), "full");
     assert.isTrue(lease.snapshot().enabled);
     assert.isTrue(lease.snapshot().enrolled);
@@ -401,7 +403,8 @@ it.effect.each(["5", "240", "Thu, 01 Jan 1970 00:04:01 GMT"])(
         ),
       );
       yield* lease.load(local.origin, "test-only");
-      yield* lease.start(yield* random.uuidV4());
+      yield* lease.enable;
+      yield* lease.start({ lease: yield* random.uuidV4(), until: 21600000 });
       const check = yield* Deferred.await(ready);
       yield* check;
       yield* TestClock.adjust("100 millis");

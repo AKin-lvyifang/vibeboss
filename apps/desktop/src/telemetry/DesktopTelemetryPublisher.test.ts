@@ -15,6 +15,7 @@ import type * as Electron from "electron";
 import * as NodeEvents from "node:events";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as MobileAccess from "../vibeboss/MobileAccess.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
@@ -85,6 +86,7 @@ describe("DesktopTelemetryPublisher", () => {
         const layer = DesktopTelemetryPublisher.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
+              Layer.mock(MobileAccess.MobileAccess, {}),
               layerElectronApp([]),
               layerPower,
               layerHistory,

@@ -15,15 +15,17 @@ const run = (name, fn) =>
     await fn({ ...f, a, call: (...args) => f.send(a.request(request(...args))) });
   });
 run(
-  "invite consumed once; invalid signature, altered body/path, stale and duplicate proof fail",
-  async ({ a, send, invite, api }) => {
-    const code = await invite();
+  "only enrolled machines with fresh proofs may use a signed entitlement",
+  async ({ a, send, api }) => {
+    const register = { action: "register" };
     const b = machine();
-    const first = b.request({ action: "register", invite: code });
+    const first = b.request(register);
     NodeAssert.equal((await send(first)).code, 200);
-    NodeAssert.equal((await send(first)).code, 401);
+    NodeAssert.equal((await send(first)).status, "replayed");
+    NodeAssert.equal((await send(b.request({ ...register, invite: "legacy" }))).code, 400);
+    NodeAssert.equal((await send(b.request(register, {}, null))).code, 401);
     NodeAssert.equal(
-      (await send(machine().request({ action: "register", invite: code }))).code,
+      (await send(machine().request({ ...register, purpose: "release" }))).code,
       403,
     );
     const input = request("claim");
@@ -62,12 +64,12 @@ run(
 run("last of 150 slots is reserved exactly once", async ({ db, register, call, send, api }) => {
   await db
     .prepare(
-      "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<149) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
+      "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<149) INSERT INTO machines(environment,fingerprint) SELECT i,i FROM n",
     )
     .run();
   await db
     .prepare(
-      "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed) SELECT environment,0,'ready',environment,environment,1,unixepoch() FROM invites WHERE length(environment)<4",
+      "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed,access_until) SELECT environment,0,'ready',environment,environment,1,unixepoch(),unixepoch()+3600 FROM machines WHERE length(environment)<4",
     )
     .run();
   const b = await register();
@@ -177,7 +179,7 @@ run(
   },
 );
 run(
-  "an existing 0002 release and invitation binding survive an issuer upgrade",
+  "an existing release and machine binding survive an issuer upgrade",
   async ({ db, call, a, send, api }) => {
     const hostname = "vb-" + "b".repeat(32) + ".tunnel.test";
     await db.prepare("INSERT INTO reserved_hosts VALUES(?)").bind(hostname).run();
@@ -265,12 +267,12 @@ for (const resource of ["product", "dns", "tunnel"]) {
       if (resource === "product") {
         await db
           .prepare(
-            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<148) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<148) INSERT INTO machines(environment,fingerprint) SELECT i,i FROM n",
           )
           .run();
         await db
           .prepare(
-            "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed) SELECT environment,0,'ready',environment,environment,1,unixepoch() FROM invites WHERE length(environment)<4",
+            "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed,access_until) SELECT environment,0,'ready',environment,environment,1,unixepoch(),unixepoch()+3600 FROM machines WHERE length(environment)<4",
           )
           .run();
       } else if (resource === "dns") api.otherDns = 198;
@@ -313,15 +315,68 @@ run(
   },
 );
 run(
-  "new enrollments are limited per IP per day without blocking returning machines",
-  async ({ a, send, register, invite }) => {
-    await register();
-    await register();
+  "both signatures, purpose, device, key rotation, entitlement limits and jti are enforced",
+  async ({ a, send, db, api }) => {
+    const now = await db.prepare("SELECT unixepoch() AS t").first("t");
+    const input = request("claim");
+    const lease = a.entitlement();
+    const altered = (value) => {
+      const i = value.lastIndexOf(".") + 1;
+      return value.slice(0, i) + (value[i] === "a" ? "b" : "a") + value.slice(i + 1);
+    };
+    const valid = a.request(input, {}, lease);
+    for (const invalid of [
+      { ...valid, proof: altered(valid.proof) },
+      { ...valid, entitlement: a.entitlement() },
+      ...[
+        null,
+        altered(lease),
+        a.entitlement({}, { typ: "JWT" }),
+        a.entitlement({}, { kid: "unknown" }),
+        a.entitlement({}, { alg: "ES384" }),
+        ...[
+          { scope: "other" },
+          { aud: "other" },
+          { iss: "other" },
+          { bindingVersion: 0 },
+          { deviceId: "" },
+          { kind: "trial" },
+          { entitlementExp: now + 100 },
+          { kind: "subscription", entitlementExp: now + 200 },
+          { iat: now + 300, exp: now + 400 },
+          { exp: now + 30000 },
+          { kind: "trial", entitlementExp: now * 1000, exp: now + 500 },
+        ].map((patch) => a.entitlement(patch)),
+      ].map((value) => a.request(input, {}, value)),
+    ])
+      NodeAssert.equal((await send(invalid)).code, 401);
     NodeAssert.equal(
-      (await send(machine().request({ action: "register", invite: await invite() }))).code,
-      403,
+      (await send(a.request(input, {}, a.entitlement({ iat: now - 200, exp: now })))).status,
+      "access-expired",
     );
-    NodeAssert.equal((await send(a.request({ action: "register" }))).code, 200);
+    NodeAssert.equal(
+      (await send(machine().request({ action: "register" }, {}, lease))).status,
+      "device-mismatch",
+    );
+    NodeAssert.equal(api.requests, 0);
+    NodeAssert.equal((await send(valid)).status, "ready");
+    const renew = request("renew");
+    NodeAssert.equal(
+      (await send(a.request(renew, { jti: "repeat-0123456789abcdef" }, lease))).status,
+      "renewed",
+    );
+    const previous = a.entitlement(
+      { kind: "trial", entitlementExp: now + 500, exp: now + 500 },
+      { kid: "previous" },
+    );
+    NodeAssert.equal(
+      (await send(a.request(renew, { jti: "repeat-0123456789abcdef" }, previous))).status,
+      "replayed",
+    );
+    NodeAssert.equal((await send(a.request(renew, {}, previous))).status, "renewed");
+    NodeAssert.ok(
+      (await db.prepare("SELECT access_until FROM allocations").first("access_until")) > now + 500,
+    );
   },
 );
 run(
@@ -632,13 +687,13 @@ run(
 async function seedMachines(db, api, count) {
   await db
     .prepare(
-      "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?) INSERT INTO invites(digest,environment,fingerprint) SELECT i,i,i FROM n",
+      "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?) INSERT INTO machines(environment,fingerprint) SELECT i,i FROM n",
     )
     .bind(count)
     .run();
   await db
     .prepare(
-      "INSERT INTO allocations(environment,generation,state,hostname,name,tunnel,port,renewed) SELECT environment,0,'ready',environment,'name-'||environment,environment,1,CAST(environment AS INTEGER) FROM invites WHERE length(environment)<4",
+      "INSERT INTO allocations(environment,generation,state,hostname,name,tunnel,port,renewed,access_until) SELECT environment,0,'ready',environment,'name-'||environment,environment,1,CAST(environment AS INTEGER),unixepoch()+3600 FROM machines WHERE length(environment)<4",
     )
     .run();
   for (let i = 1; i <= count; i++)
@@ -853,15 +908,24 @@ run(
 );
 
 test("0003 backfills every allocation from renewal and preserves pending release checkpoints", async (t) => {
-  const { db, api, upgrade, mf } = await fixture(undefined, 2);
+  const { db, upgrade, mf } = await fixture(undefined, 2);
   t.onTestFinished(() => mf.dispose());
-  await seedMachines(db, api, 4);
+  await db
+    .prepare(
+      "INSERT INTO invites(digest,environment,fingerprint) VALUES(1,1,1),(2,2,2),(3,3,3),(4,4,4)",
+    )
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed) SELECT environment,0,'ready',environment,environment,1,CAST(environment AS INTEGER) FROM invites",
+    )
+    .run();
   await db
     .prepare(`UPDATE allocations SET reap_after=600,
    state=CASE environment WHEN '2' THEN 'pending' WHEN '3' THEN 'releasing' WHEN '4' THEN 'released' ELSE 'ready' END,
    step=CASE environment WHEN '3' THEN -1 ELSE 0 END`)
     .run();
-  await upgrade();
+  await upgrade(3);
   const rows = await db
     .prepare(
       "SELECT state,step,renewed,last_alive,reap_after FROM allocations ORDER BY environment",
@@ -1221,7 +1285,7 @@ run(
     for (let trial = 0; trial < 64; trial++) {
       await db.batch([
         db.prepare("DELETE FROM allocations"),
-        db.prepare("DELETE FROM invites WHERE length(environment)<4"),
+        db.prepare("DELETE FROM machines WHERE length(environment)<4"),
       ]);
       api.tunnels.clear();
       api.records.clear();
@@ -1460,5 +1524,269 @@ run(
     await db.prepare("UPDATE gate SET resume=resume-900").run();
     NodeAssert.equal((await call("claim")).status, "ready");
     NodeAssert.ok(api.tunnels.has("149") && !api.tunnels.has("150"));
+  },
+);
+
+test("0004 keeps ownership and release progress but grants no access to legacy machines", async (t) => {
+  const { db, mf, api, send, upgrade, cron } = await fixture(undefined, 3);
+  t.onTestFinished(() => mf.dispose());
+  const a = machine("a");
+  await db.batch([
+    db
+      .prepare(
+        "INSERT INTO invites(digest,environment,fingerprint) VALUES ('1','a',?),('2','b','b'),('3','c','c'),('4','d','d'),('5','e','e'),('unused',NULL,NULL)",
+      )
+      .bind(a.fingerprint),
+    db.prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,tunnel,dns,port,renewed,step,pending_from,reap_after,observed_alive,inspect_after,inspect_failures)
+      SELECT environment,7,CASE environment WHEN 'a' THEN 'ready' WHEN 'b' THEN 'released' WHEN 'c' THEN 'pending' ELSE 'releasing' END,
+        environment||'.test','owner-'||environment,environment,environment,3773,11,
+        CASE environment WHEN 'b' THEN 4 WHEN 'd' THEN 2 WHEN 'e' THEN -1 ELSE 0 END,
+        6,10,15,70,2 FROM invites WHERE environment IS NOT NULL`),
+    db.prepare("INSERT INTO reserved_hosts SELECT hostname FROM allocations"),
+    db
+      .prepare("INSERT INTO proofs VALUES(?, 'repeat-0123456789abcdef',unixepoch()+200)")
+      .bind(a.fingerprint),
+  ]);
+  const identity = `SELECT environment,generation,state,hostname,name,tunnel,dns,port,renewed,pending_from,last_alive,observed_alive,inspect_after,inspect_failures FROM allocations ORDER BY environment`;
+  const before = (await db.prepare(identity).all()).results;
+  await upgrade();
+  NodeAssert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
+  NodeAssert.deepEqual((await db.prepare(identity).all()).results, before);
+  NodeAssert.equal(await db.prepare("SELECT count(*) n FROM machines").first("n"), 5);
+  NodeAssert.equal(
+    await db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='invites'").first("n"),
+    0,
+  );
+  NodeAssert.equal(
+    await db
+      .prepare("SELECT count(*) n FROM allocations WHERE access_until IS NOT NULL")
+      .first("n"),
+    0,
+  );
+  NodeAssert.deepEqual(
+    (
+      await db
+        .prepare(
+          "SELECT step,reap_after FROM allocations WHERE state='releasing' ORDER BY environment",
+        )
+        .all()
+    ).results,
+    [
+      { step: 2, reap_after: 10 },
+      { step: 0, reap_after: 0 },
+    ],
+  );
+  NodeAssert.equal(
+    (await send(a.request({ action: "register" }, { jti: "repeat-0123456789abcdef" }))).status,
+    "replayed",
+  );
+  NodeAssert.equal(
+    (await send(a.request({ action: "register", invite: "unused" }, {}, null))).code,
+    400,
+  );
+  NodeAssert.equal((await send(a.request(request("claim", 7), {}, null))).code, 401);
+  NodeAssert.equal(
+    (await send(machine("a").request({ action: "register" }))).status,
+    "device-mismatch",
+  );
+  const lookup = await send(a.request({ action: "register", purpose: "release" }));
+  NodeAssert.equal(lookup.leaseId, "owner-a");
+  NodeAssert.equal(await db.prepare("SELECT count(*) n FROM account_bindings").first("n"), 0);
+  api.tunnels.set("a", { id: "a", name: "owner-a", status: "healthy", connections: [{}] });
+  await cron();
+  NodeAssert.equal(api.tunnels.size, 0);
+  NodeAssert.equal(
+    await db.prepare("SELECT count(*) n FROM allocations WHERE state='released'").first("n"),
+    5,
+  );
+  const known = await send(a.request({ action: "register" }));
+  NodeAssert.equal(known.generation, 8);
+  NodeAssert.equal((await send(a.request(request("claim", 8)))).hostname, "a.test");
+  NodeAssert.equal(await db.prepare("SELECT count(*) n FROM reserved_hosts").first("n"), 5);
+});
+
+run(
+  "higher binding fences an in-flight renewal before disconnect and retries the interrupted switch",
+  async ({ a, send, call, api, db }) => {
+    const original = await call("claim");
+    const [old] = api.tunnels.values();
+    const delayed = a.request(request("renew"));
+    const b = machine("new-host", a.account, 2);
+    const enroll = { action: "register" };
+    const handle = api.handle;
+    let late;
+    api.handle = async (req) => {
+      if (!late && req.method === "DELETE" && new URL(req.url).pathname.endsWith("/connections")) {
+        late = await send(delayed);
+        api.fail = 503;
+      }
+      return handle(req);
+    };
+    const [racing, switching] = await Promise.all([call("renew"), send(b.request(enroll))]);
+    NodeAssert.ok(["renewed", "binding-superseded"].includes(racing.status));
+    NodeAssert.equal(switching.code, 503);
+    NodeAssert.equal(late.status, "binding-superseded");
+    NodeAssert.equal(old.rotated, true);
+    NodeAssert.equal(api.tunnels.size, 1);
+    NodeAssert.equal(await db.prepare("SELECT step FROM allocations").first("step"), 1);
+    NodeAssert.equal((await call("renew")).status, "binding-superseded");
+    NodeAssert.equal((await send(a.request(enroll))).status, "binding-superseded");
+    NodeAssert.equal((await send(a.request({ ...enroll, purpose: "release" }))).code, 200);
+    NodeAssert.equal(
+      (await send(machine("other", a.account, 2).request(enroll))).status,
+      "device-mismatch",
+    );
+    const next = await send(b.request(request("claim")));
+    NodeAssert.equal(next.status, "ready");
+    NodeAssert.equal(old.disconnected, true);
+    NodeAssert.equal(api.tunnels.size, 1);
+    NodeAssert.equal(api.writes.filter((v) => v === "PATCH cfd_tunnel").length, 1);
+    NodeAssert.ok(
+      api.writes.indexOf("DELETE cfd_tunnel") < api.writes.lastIndexOf("POST cfd_tunnel"),
+    );
+    NodeAssert.equal((await call("claim")).status, "binding-superseded");
+    NodeAssert.equal((await send(b.request(request("release")))).status, "released");
+    NodeAssert.equal((await call("renew")).status, "binding-superseded");
+    const back = a.entitlement({ bindingVersion: 3 });
+    NodeAssert.equal(
+      (await send(a.request(request("claim", 1), {}, back))).hostname,
+      original.hostname,
+    );
+    NodeAssert.equal((await send(b.request(request("renew")))).status, "binding-superseded");
+  },
+);
+
+run(
+  "a direct higher-version claim closes pending work and keeps the highest binding even when full",
+  async ({ a, register, send, call, api, db }) => {
+    const b = await register();
+    api.wrong = true;
+    NodeAssert.equal((await call("claim")).status, "configuration-mismatch");
+    api.wrong = false;
+    api.otherDns = 200;
+    const next = b.entitlement({ sub: a.account, bindingVersion: 2 });
+    NodeAssert.equal((await send(b.request(request("claim"), {}, next))).status, "full");
+    NodeAssert.equal(api.tunnels.size, 0);
+    NodeAssert.equal((await call("claim")).status, "binding-superseded");
+    NodeAssert.equal(
+      await db.prepare("SELECT close_reason FROM allocations").first("close_reason"),
+      "superseded",
+    );
+    api.otherDns = 0;
+    NodeAssert.equal((await send(b.request(request("claim"), {}, next))).status, "ready");
+    NodeAssert.equal((await send(b.request(request("claim")))).status, "device-mismatch");
+    NodeAssert.equal((await send(b.request(request("release")))).status, "released");
+  },
+);
+
+run(
+  "an online line expires without a heartbeat grace period and returns on its own address",
+  async ({ call, db, api, cron, a, send }) => {
+    const first = await call("claim");
+    const [old] = api.tunnels.values();
+    Object.assign(old, { status: "healthy", connections: [{}] });
+    await db.prepare("UPDATE allocations SET access_until=unixepoch()").run();
+    NodeAssert.equal((await call("renew")).status, "stale-generation");
+    await cron();
+    NodeAssert.ok(old.disconnected && old.rotated);
+    NodeAssert.equal(api.tunnels.size + api.records.size, 0);
+    NodeAssert.equal((await call("claim")).status, "stale-generation");
+    NodeAssert.equal((await call("claim", 1)).hostname, first.hostname);
+    const lookup = await send(a.request({ action: "register", purpose: "release" }));
+    NodeAssert.equal(lookup.generation, 1);
+    NodeAssert.ok(lookup.leaseId);
+    NodeAssert.equal((await call("release", 1)).status, "released");
+  },
+);
+
+run(
+  "a stale expiry batch skips renewed deadlines and replacement generations",
+  async ({ api, db, cron, send, register, call }) => {
+    await call("claim");
+    const b = await register(),
+      c = await register();
+    await send(b.request(request("claim", 0, 4773)));
+    await send(c.request(request("claim", 0, 5773)));
+    await db.prepare("UPDATE allocations SET access_until=port").run();
+    const [old, renewed, replaced] = api.tunnels.values();
+    let renewal;
+    api.onRead = async (row) => {
+      if (row.id !== old.id) return;
+      // Simulate a committed extension after the list snapshot, before its per-row compare-and-set.
+      await db
+        .prepare(
+          "UPDATE allocations SET access_until=unixepoch()+60,generation=CASE port WHEN 5773 THEN 1 ELSE generation END WHERE port!=3773",
+        )
+        .run();
+      renewal = await send(b.request(request("renew")));
+    };
+    await cron();
+    NodeAssert.equal(renewal.status, "renewed");
+    NodeAssert.ok(old.disconnected && !renewed.rotated && !replaced.rotated);
+    NodeAssert.equal(api.tunnels.size, 2);
+    NodeAssert.equal((await send(c.request(request("renew", 1)))).status, "renewed");
+  },
+);
+
+run(
+  "expiry drains multiple batches past a failed online line, retries it and observes account backoff",
+  async ({ db, api, cron }) => {
+    await seedMachines(db, api, 5);
+    await db.prepare("UPDATE allocations SET access_until=renewed").run();
+    api.fail = 503;
+    await cron();
+    NodeAssert.deepEqual([...api.tunnels.keys()], ["1"]);
+    const failed = await db
+      .prepare(
+        "SELECT state,reap_after>unixepoch() AS delayed FROM allocations WHERE environment='1'",
+      )
+      .first();
+    NodeAssert.deepEqual(failed, { state: "releasing", delayed: 1 });
+    await db.prepare("UPDATE allocations SET reap_after=0").run();
+    api.fail = 429;
+    await cron();
+    NodeAssert.equal(
+      await db.prepare("SELECT resume>unixepoch() paused FROM gate").first("paused"),
+      1,
+    );
+    const count = api.requests;
+    await db.prepare("UPDATE allocations SET reap_after=0").run();
+    await cron();
+    NodeAssert.equal(api.requests, count);
+    await db.prepare("UPDATE gate SET resume=0").run();
+    await cron();
+    NodeAssert.equal(api.tunnels.size, 0);
+  },
+);
+
+run(
+  "slot 151 recovers expired online capacity before looking for offline machines",
+  async ({ db, api, call }) => {
+    await seedMachines(db, api, 150);
+    await db
+      .prepare(
+        "UPDATE allocations SET renewed=unixepoch(),access_until=CASE environment WHEN '150' THEN 1 ELSE access_until END",
+      )
+      .run();
+    NodeAssert.equal((await call("claim")).status, "ready");
+    NodeAssert.equal(api.tunnels.size, 150);
+    NodeAssert.ok(!api.tunnels.has("150"));
+  },
+);
+
+run(
+  "a late connector response cannot commit ready under a newer account binding",
+  async ({ api, db, call }) => {
+    const handle = api.handle;
+    api.handle = async (req) => {
+      const response = await handle(req);
+      if (new URL(req.url).pathname.endsWith("/token")) {
+        await db.prepare("UPDATE account_bindings SET binding_version=binding_version+1").run();
+      }
+      return response;
+    };
+    NodeAssert.equal((await call("claim")).status, "binding-superseded");
+    NodeAssert.equal(await db.prepare("SELECT state FROM allocations").first("state"), "pending");
+    NodeAssert.equal((await call("renew")).status, "binding-superseded");
   },
 );

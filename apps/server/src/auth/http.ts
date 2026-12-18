@@ -377,6 +377,7 @@ export const layer = HttpApiBuilder.group(
                 EnvironmentAuth.isBrowserCookieCredential(previousCredential.source)
                 ? previousCredential.token
                 : undefined,
+              sessions.mobileAccess?.acceptsFree(request),
             );
             const cookieName =
               result.cookieName ?? SessionStore.browserCookieName(sessions, request);
