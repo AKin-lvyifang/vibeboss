@@ -20,6 +20,7 @@ import {
   invalid,
   type Library,
   publish,
+  reconcileTopics,
   resume,
 } from "./GeneratedJournal.ts";
 import { verifyDocument } from "./Inventory.ts";
@@ -218,7 +219,16 @@ export const organizeNow = Effect.fn("KnowledgeConversation.organizeNow")(functi
   });
   running = lib.key;
   return yield* Effect.gen(function* () {
-    const restored = yield* exclusive(resume(lib, job?.thread_id, job ? retry : undefined));
+    const restored = yield* exclusive(
+      Effect.gen(function* () {
+        const recovered = yield* resume(lib, job?.thread_id, job ? retry : undefined);
+        if (!job && !input.threadId) {
+          const topics = yield* reconcileTopics(lib);
+          if (topics) updateIds.push(topics);
+        }
+        return recovered;
+      }),
+    );
     // Manual recovery covers the entire library. Only return this caller's visible
     // conversation updates, never a document job or a manual undo.
     for (const { id } of restored) {

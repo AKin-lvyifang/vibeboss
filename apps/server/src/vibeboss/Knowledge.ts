@@ -31,7 +31,7 @@ import * as ServerConfig from "../config.ts";
 import { type ScannedFile, fileInfo, fileStamp, scanInventory } from "./knowledge/Inventory.ts";
 import { ORGANIZE_BATCH_SIZE, summarize } from "./knowledge/Presentation.ts";
 import { includeTopics, stageUpload } from "./knowledge/TopicCatalog.ts";
-import { refreshTopics } from "./knowledge/GeneratedJournal.ts";
+import { refreshIndex } from "./knowledge/GeneratedJournal.ts";
 import {
   DEFAULT_CATEGORIES,
   docType,
@@ -398,7 +398,7 @@ const displayed = Effect.fn("VibeBossKnowledge.displayed")(function* (
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   if (Option.isNone(sql)) return state;
   if (fresh && state.scanStatus === "complete") {
-    const refreshed = yield* refreshTopics(folder).pipe(
+    const refreshed = yield* refreshIndex(folder).pipe(
       Effect.provideService(SqlClient.SqlClient, sql.value),
       Effect.result,
     );

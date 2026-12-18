@@ -183,10 +183,8 @@ export const rebuild = Effect.fn("VibeBossKnowledgeFiles.rebuild")(function* (
         const topic = h.topic ?? (h.kind === "topic" ? h.title : undefined);
         // Keep the file indexed for editing and recovery even when the last
         // member is gone. Only the active topic disappears from the overview.
-        if (
-          topic &&
-          (h.kind !== "topic" || !manual || topicReferences(file, candidates, visible).length)
-        )
+        const refs = h.kind === "topic" ? topicReferences(file, candidates, visible) : null;
+        if (topic && (!refs || (refs.length && (manual || refs.length === h.sources.length))))
           yield* sql`INSERT INTO vibeboss_kb_topics(library,entry_id,topic) VALUES(${library},${id},${topic})`;
         yield* sql`INSERT INTO vibeboss_kb_files (library,entry_id,path,kind,title,type,scope,revision,digest,protected)
         VALUES (${library},${id},${file.path},${h.kind},${h.title},${h.type},${h.scope},${h.revision},${file.digest},${manual ? 1 : 0})`;

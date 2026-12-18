@@ -1304,9 +1304,32 @@ it.effect(
       assert.lengthOf((yield* state).docs[0]!.generated!.points, 2);
       for (const p of (yield* state).docs[0]!.generated!.points)
         yield* fs.remove(path.join(folder, p.path));
+      const before = yield* fs.readFileString(file);
       assert.isEmpty((yield* state).docs);
+      assert.strictEqual(yield* fs.readFileString(file), before);
+      assert.strictEqual((yield* run(getOverview({}))).totals.topics, 0);
+      assert.strictEqual((yield* run(organizeNow({}, null))).status, "committed");
       assert.isFalse(yield* fs.exists(file));
     }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("catches up a restored topic in the undo batch, never in a fresh state read", () =>
+  Effect.gen(function* () {
+    const { submit, run, state, folder, path, fs } = yield* topicSetup;
+    const topic = (yield* submit(...examples)).items.find((item) => item.kind === "topic")!;
+    const file = path.join(folder, topic.path);
+    const edit = yield* run(editTopic({ ...topic, topic: { title: topicName, body: "手改版。" } }));
+    const extra = fieldsFor("免赔", "行程取消可以免赔。");
+    yield* submit(extra);
+    const restored = yield* run(undoChange(edit));
+    const before = yield* fs.readFileString(file);
+    const docs = (yield* state).docs;
+    assert.strictEqual(yield* fs.readFileString(file), before);
+    assert.include(before, extra.body);
+    assert.strictEqual(docs[0]?.generated?.updateId, restored.updateId);
+    assert.lengthOf(docs[0]!.generated!.points, 4);
+    assert.strictEqual((yield* run(getOverview({}))).totals.updates, 4);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
 it.effect(
@@ -1581,6 +1604,10 @@ it.effect.each(["partial", "complete", "app edit", "external edit", "aliases onl
             }),
           );
         }
+        if (coverage === "external edit") {
+          assert.isFalse((yield* state).docs.some((d) => d.generated));
+          assert.strictEqual((yield* run(organizeNow({}, null))).status, "committed");
+        }
         const docs = (yield* state).docs;
         const topics = docs.filter((d) => d.generated);
         assert.lengthOf(topics, coverage === "aliases only" ? 0 : 1);
@@ -1652,6 +1679,14 @@ it.effect(
       assert.strictEqual((yield* overview).pendingCount, 3);
       assert.strictEqual((yield* run(Knowledge.prepareFeishuSync())).pending, 0);
       yield* sql`DROP TRIGGER outage`;
+      const [pending] = yield* sql<{
+        path: string;
+      }>`SELECT path FROM vibeboss_kb_changes WHERE entry_id LIKE 'T-%'`;
+      const file = path.join(folder, pending!.path);
+      yield* fs.remove(file);
+      assert.isEmpty((yield* run(Knowledge.getState(true, true))).docs);
+      assert.isFalse(yield* fs.exists(file));
+      assert.strictEqual((yield* overview).pendingCount, 3);
       const finished = yield* run(organizeNow(scope, null));
       assert.strictEqual(finished.status, "committed");
       const latest = (yield* overview).lastUpdate!;

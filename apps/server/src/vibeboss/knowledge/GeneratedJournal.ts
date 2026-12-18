@@ -360,15 +360,23 @@ export const recover = Effect.fn("KnowledgePoints.recover")(function* () {
   if (unindexed) yield* rebuild(lib.root);
 }, exclusive);
 
-// A manual refresh also reconciles external edits, moves and source removals.
-export const refreshTopics = Effect.fn("KnowledgePoints.refreshTopics")(function* (folder: string) {
+// getState can be called with orchestration:read. Rebuild only derived rows,
+// leaving pending batches hidden until a writer can safely replay them.
+export const refreshIndex = Effect.fn("KnowledgePoints.refreshIndex")(function* (folder: string) {
   const lib = yield* identifyLibrary(folder);
   if ((yield* currentLibrary()).key !== lib.key) return;
-  yield* resume(lib);
   yield* rebuild(lib.root);
-  const changes = yield* planTopics(lib, [], [], true);
-  if (changes.length) yield* publish(lib, changes);
 }, exclusive);
+
+// Only a write-authorized, library-wide organize reconciles external edits and removals.
+export const reconcileTopics = Effect.fn("KnowledgePoints.reconcileTopics")(function* (
+  lib: Library,
+) {
+  if ((yield* currentLibrary()).key !== lib.key) return;
+  yield* rebuild(lib.root);
+  const changes = yield* planTopics(lib, [], [], "all");
+  if (changes.length) return yield* publish(lib, changes);
+});
 
 export const start = () =>
   forkParked(

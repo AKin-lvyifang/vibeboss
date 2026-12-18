@@ -14,6 +14,7 @@ import { digest, parseGenerated, renderGenerated } from "./GeneratedFormat.ts";
 import { verifyDocument } from "./Inventory.ts";
 import { threadAccess } from "./Seeds.ts";
 import { rebuild } from "./GeneratedIndex.ts";
+import { planTopics } from "./TopicPlan.ts";
 import {
   currentLibrary,
   exclusive,
@@ -344,6 +345,12 @@ const change = Effect.fn("KnowledgePoints.change")(
         manual = previous?.manual !== 0;
         // Only a point can restore a conversation's correction and its original evidence.
         if (!isTopic) restoredFrom = previous?.update_id;
+        else if (!manual) {
+          // Unfreezing a topic restores automatic sections, including any points
+          // added while frozen. Journal the final text in the undo itself.
+          const [topic] = yield* planTopics(lib, [], [], { restore: input.entryId });
+          if (topic) next = topic.after;
+        }
       }
     }
     const updateId = yield* publish(lib, [

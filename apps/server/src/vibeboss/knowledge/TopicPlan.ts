@@ -134,7 +134,7 @@ export const planTopics = Effect.fn("KnowledgeTopics.plan")(function* (
   lib: Library,
   changes: readonly Change[],
   sources: readonly Progress[],
-  refresh = false,
+  refresh?: "all" | { restore: string },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const touched = new Set<string>();
@@ -222,6 +222,8 @@ export const planTopics = Effect.fn("KnowledgeTopics.plan")(function* (
   for (const [key, g] of groups) {
     if (g.blocked || (!refresh && !touched.has(key) && !categories.has(g.category))) continue;
     const old = g.existing;
+    const restoring = typeof refresh === "object";
+    if (restoring && old?.header.id !== refresh.restore) continue;
     if (!old) {
       if (g.members.length < 3) continue;
       if (mayCreate === undefined) mayCreate = yield* coverage(lib, sources, groups.values());
@@ -245,6 +247,7 @@ export const planTopics = Effect.fn("KnowledgeTopics.plan")(function* (
       .map(({ header: h, body }) => `## ${h.title}\n\n${plainBody(body)}\n\n来源 → [[${h.id}]]`)
       .join("\n\n");
     if (
+      !restoring &&
       old &&
       old.body.trimEnd() === body &&
       old.header.sources.length === refs.length &&
@@ -253,7 +256,7 @@ export const planTopics = Effect.fn("KnowledgeTopics.plan")(function* (
       )
     )
       continue;
-    if (old?.manual) {
+    if (old?.manual && !restoring) {
       if (touched.has(key))
         results.push({
           id: old.header.id,
