@@ -25335,29 +25335,29 @@
   "60f40ba36b76de2a": "Rekommenderas",
   "1f293886eff75258": "Registrera dig nu och få 5 $ i gratis kredit. Klistra in nyckeln här så fungerar det direkt och minnet blir mycket mer användbart.",
   "cb00f3bf3eec8d39": "Registrera dig",
-  "41fe962b554fbca6": "You can add to the Home Screen from the sidebar.",
-  "07f914bc0633d755": "You can install from the sidebar.",
-  "ad1b88ca3ccd3468": "Open sidebar",
-  "6759f4c70136add9": "Add to Home Screen",
-  "4788a050a50d3251": "Add to home screen",
-  "8a9a9563cc0772db": "Home Screen shortcut",
-  "929be0758e24486f": "Home screen shortcut",
-  "a6cbd7e5cf038456": "Maybe later",
-  "7802a4f0cb01da3f": "Show where to tap Share in Safari",
-  "2b49fcc1d8865607": "Chrome menu",
+  "41fe962b554fbca6": "Du kan lägga till VibeBoss på hemskärmen via sidofältet.",
+  "07f914bc0633d755": "Du kan installera VibeBoss via sidofältet.",
+  "ad1b88ca3ccd3468": "Öppna sidofältet",
+  "6759f4c70136add9": "Lägg till på hemskärmen",
+  "4788a050a50d3251": "Lägg till på startskärmen",
+  "8a9a9563cc0772db": "Genväg på hemskärmen",
+  "929be0758e24486f": "Genväg på startskärmen",
+  "a6cbd7e5cf038456": "Senare",
+  "7802a4f0cb01da3f": "Visa var du trycker på Dela i Safari",
+  "2b49fcc1d8865607": "Chrome-menyn",
   "4d2431a92d20f8b8": [
-    "Tap ",
+    "Tryck på ",
     {
       "t": "ShareIcon",
       "i": 1
     },
-    " Share"
+    " Dela"
   ],
   "f64b6acf1f4383e9": [
     {
       "t": "SquarePlusIcon",
       "i": 1
     },
-    " Add to Home Screen"
+    " Lägg till på hemskärmen"
   ]
 }

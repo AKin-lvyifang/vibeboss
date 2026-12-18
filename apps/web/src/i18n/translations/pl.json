@@ -27190,29 +27190,29 @@
   "60f40ba36b76de2a": "Polecane",
   "1f293886eff75258": "Zarejestruj się teraz i odbierz 5 USD darmowego kredytu. Wklej tu klucz, a zadziała od razu i pamięć stanie się dużo bardziej przydatna.",
   "cb00f3bf3eec8d39": "Zarejestruj się",
-  "41fe962b554fbca6": "You can add to the Home Screen from the sidebar.",
-  "07f914bc0633d755": "You can install from the sidebar.",
-  "ad1b88ca3ccd3468": "Open sidebar",
-  "6759f4c70136add9": "Add to Home Screen",
-  "4788a050a50d3251": "Add to home screen",
-  "8a9a9563cc0772db": "Home Screen shortcut",
-  "929be0758e24486f": "Home screen shortcut",
-  "a6cbd7e5cf038456": "Maybe later",
-  "7802a4f0cb01da3f": "Show where to tap Share in Safari",
-  "2b49fcc1d8865607": "Chrome menu",
+  "41fe962b554fbca6": "Możesz dodać VibeBoss do ekranu początkowego z paska bocznego.",
+  "07f914bc0633d755": "Możesz zainstalować VibeBoss z paska bocznego.",
+  "ad1b88ca3ccd3468": "Otwórz pasek boczny",
+  "6759f4c70136add9": "Do ekranu początkowego",
+  "4788a050a50d3251": "Dodaj do ekranu głównego",
+  "8a9a9563cc0772db": "Skrót na ekranie początkowym",
+  "929be0758e24486f": "Skrót na ekranie głównym",
+  "a6cbd7e5cf038456": "Później",
+  "7802a4f0cb01da3f": "Pokaż, gdzie stuknąć Udostępnij w Safari",
+  "2b49fcc1d8865607": "Menu Chrome",
   "4d2431a92d20f8b8": [
-    "Tap ",
+    "Stuknij ",
     {
       "t": "ShareIcon",
       "i": 1
     },
-    " Share"
+    " Udostępnij"
   ],
   "f64b6acf1f4383e9": [
     {
       "t": "SquarePlusIcon",
       "i": 1
     },
-    " Add to Home Screen"
+    " Do ekranu początkowego"
   ]
 }
