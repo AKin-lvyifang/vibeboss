@@ -1437,6 +1437,21 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "persists a conversation reset without a compaction to invalidate prior taste deliveries",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const turn = yield* h.startTurn("Check");
+        yield* h.claude.emitAndWait(F.init({ type: "conversation_reset" }));
+        yield* h.finishTurn();
+        assert.equal(
+          h.lastProviderThread().nativeMetadata?.claudeConversationResetRunId,
+          turn.runId,
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("syncs session title only when changed and retries a timed-out rename next turn", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();

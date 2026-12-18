@@ -178,6 +178,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         ),
       ),
   );
+  it.effect("keeps relation recall opt-in independently of taste memory", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* service.updateSettings({ tasteMemoryEnabled: true });
+      assert.isFalse((yield* service.getSettings).tasteRelationRecallEnabled);
+      for (const tasteRelationRecallEnabled of [true, false]) {
+        yield* service.updateSettings({ tasteRelationRecallEnabled });
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.equal(saved.tasteRelationRecallEnabled, tasteRelationRecallEnabled);
+        assert.isTrue(saved.tasteMemoryEnabled);
+      }
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("persists proactive visuals across reloads when switched off and back on", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

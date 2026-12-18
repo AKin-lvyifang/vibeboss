@@ -300,7 +300,11 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
         return yield* TextGenerationOperations.decodeJsonReply(input, "Antigravity", rawResult);
       }).pipe(
         Effect.scoped,
-        Effect.timeoutOption(ANTIGRAVITY_TIMEOUT_MS),
+        Effect.timeoutOption(
+          operation === "generateTranscriptionPostProcessing"
+            ? (input.responseTimeout ?? ANTIGRAVITY_TIMEOUT_MS)
+            : ANTIGRAVITY_TIMEOUT_MS,
+        ),
         Effect.flatMap(
           Option.match({
             onNone: () =>

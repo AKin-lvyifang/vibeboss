@@ -477,6 +477,12 @@ const migrationEntries = [
     "TimelineHistoryReadIndexes",
     () => import("./Migrations/161_TimelineHistoryReadIndexes.ts"),
   ],
+  [162, "VibeBossTasteLinks", () => import("./Migrations/162_VibeBossTasteLinks.ts")],
+  [
+    163,
+    "VibeBossTasteDesignAttempts",
+    () => import("./Migrations/163_VibeBossTasteDesignAttempts.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

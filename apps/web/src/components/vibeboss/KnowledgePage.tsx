@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   VibeBossKnowledgeCloudLibrary,
@@ -17,7 +18,7 @@ import {
   RefreshCwIcon,
   WaypointsIcon,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -28,7 +29,11 @@ import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
 import { vibeBossEnvironment } from "../../state/vibeboss";
-import { setKnowledgePage, useKnowledgePageStore } from "../../vibebossKnowledgeStore";
+import {
+  bumpKnowledgeRecords,
+  setKnowledgePage,
+  useKnowledgePageStore,
+} from "../../vibebossKnowledgeStore";
 import { Button } from "../ui/button";
 import {
   Empty,
@@ -48,6 +53,13 @@ import { KnowledgeGraphPage } from "./KnowledgeGraph";
 import { KnowledgeList } from "./KnowledgeList";
 import { KnowledgeOverview } from "./KnowledgeOverview";
 import { KnowledgePager, KnowledgePageStatus } from "./knowledge/KnowledgePageItems";
+import {
+  KnowledgeUpdateSheet,
+  KnowledgeUpdatesTable,
+  useKnowledgeOverview,
+  useRefreshOnKnowledgeUpdates,
+  useOrganizeKnowledgeNow,
+} from "./knowledge/KnowledgeUpdates";
 import { useKnowledgeDocuments, useKnowledgeOffset } from "./knowledge/useKnowledgeDocuments";
 import { ReviewModelFields } from "./ReviewModelFields";
 import { useKnowledgeConversation } from "./useKnowledgeConversation";
@@ -62,7 +74,7 @@ function fileName(path: string): string {
 
 function OrganizeLog(props: {
   readonly log: ReadonlyArray<VibeBossKnowledgeLogEntry>;
-  readonly busy: boolean;
+  readonly disabled: boolean;
   readonly onUndo: (entry: VibeBossKnowledgeLogEntry) => void;
 }) {
   const gt = useGT();
@@ -98,7 +110,7 @@ function OrganizeLog(props: {
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={props.busy}
+                disabled={props.disabled}
                 aria-label={gt`Undo this organizer run`}
                 onClick={() => props.onUndo(entry)}
               >
@@ -217,6 +229,7 @@ function KnowledgeBody(props: {
   readonly folder: string;
   readonly notice: string | null;
   readonly organizing: boolean;
+  readonly canUndo: boolean;
   readonly onUndo: (entry: VibeBossKnowledgeLogEntry) => void;
   readonly onOpenDoc: (doc: VibeBossKnowledgeDoc) => void;
   readonly onOpenGraph: () => void;
@@ -236,9 +249,74 @@ function KnowledgeBody(props: {
     ...(filter === ALL ? {} : { category: filter === UNORGANIZED ? null : filter }),
   });
   const scanStatus = page.data?.scanStatus ?? props.state.scanStatus;
+  const [view, setView] = useState<"docs" | "updates">("docs");
+  const overview = useKnowledgeOverview(props.environmentId);
+  const organizeNow = useOrganizeKnowledgeNow(props.environmentId);
+  const [openUpdate, setOpenUpdate] = useState<string | null>(null);
+  const organizingNow = organizeNow.busy || overview.data?.running === true;
+  const runOrganizeNow = async () => {
+    if (await organizeNow.run()) setView("updates");
+  };
+  const viewBar = (
+    <div className="flex flex-wrap items-center gap-3">
+      <ToggleGroup
+        value={[view]}
+        onValueChange={(value) => {
+          const next = value[0] as "docs" | "updates" | undefined;
+          if (next) setView(next);
+        }}
+      >
+        <ToggleGroupItem value="docs">
+          <T>Documents</T>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="updates">
+          <T>Update records</T>
+          <span className="text-muted-foreground">{overview.data?.totals.updates ?? ""}</span>
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <span className="flex-1" />
+      {overview.data ? (
+        <span className="text-muted-foreground text-sm tabular-nums">
+          {gt`${{ count: overview.data.pendingCount }} to organize`}
+        </span>
+      ) : null}
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!organizeNow.allowed || organizingNow || overview.data?.enabled === false}
+        onClick={() => void runOrganizeNow()}
+      >
+        {organizingNow ? <Spinner /> : null}
+        <T>Organize now</T>
+      </Button>
+    </div>
+  );
+  if (view === "updates") {
+    return (
+      <>
+        {viewBar}
+        <KnowledgeUpdatesTable
+          environmentId={props.environmentId}
+          onOpen={(update) => setOpenUpdate(update.id)}
+        />
+        <KnowledgeUpdateSheet
+          environmentId={props.environmentId}
+          target={openUpdate === null ? null : { updateId: openUpdate }}
+          onClose={() => setOpenUpdate(null)}
+        />
+      </>
+    );
+  }
   return (
     <>
-      {allCount > 0 ? <KnowledgeOverview docs={docs} summary={summary} /> : null}
+      {viewBar}
+      {allCount > 0 ? (
+        <KnowledgeOverview
+          docs={docs}
+          summary={summary}
+          {...(overview.data ? { topics: overview.data.totals.topics } : {})}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <ToggleGroup
           className="max-w-full flex-wrap"
@@ -318,7 +396,11 @@ function KnowledgeBody(props: {
         </p>
       ) : null}
       {filter === ALL && query === "" ? (
-        <OrganizeLog log={props.state.log} busy={props.organizing} onUndo={props.onUndo} />
+        <OrganizeLog
+          log={props.state.log}
+          disabled={!props.canUndo || props.organizing}
+          onUndo={props.onUndo}
+        />
       ) : null}
     </>
   );
@@ -333,6 +415,10 @@ export function KnowledgePage() {
       : vibeBossEnvironment.knowledge({ environmentId, input: { paged: true } }),
   );
   const saveConfig = useAtomCommand(vibeBossEnvironment.saveKnowledgeConfig);
+  const canOrganize = useAtomValue(
+    vibeBossEnvironment.organizeKnowledge.permissionAtom(environmentId),
+  );
+  const canUndo = useAtomValue(vibeBossEnvironment.undoKnowledge.permissionAtom(environmentId));
   const organize = useAtomCommand(vibeBossEnvironment.organizeKnowledge);
   const undo = useAtomCommand(vibeBossEnvironment.undoKnowledge);
   const prepareFeishuSync = useAtomCommand(vibeBossEnvironment.prepareKnowledgeFeishuSync);
@@ -361,8 +447,17 @@ export function KnowledgePage() {
           .join("\n"));
   const automaticKey = automatic === "" ? "" : JSON.stringify([environmentId, folder, automatic]);
 
+  const retryAfter = data?.summary?.splitRetryAfterMs;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh when the server retry delay elapses and cancel the timer on navigation
+  useEffect(() => {
+    if (retryAfter === undefined) return;
+    const timer = setTimeout(refresh, retryAfter);
+    return () => clearTimeout(timer);
+  }, [retryAfter, refresh]);
+
   const runOrganize = async (includeHeld: boolean) => {
-    if (environmentId === null || useKnowledgePageStore.getState().organizing) return;
+    if (environmentId === null || !canOrganize || useKnowledgePageStore.getState().organizing)
+      return;
     setKnowledgePage({ organizing: true, notice: null });
     const result = await organize({ environmentId, input: { includeHeld, paged: true } });
     setKnowledgePage({
@@ -375,7 +470,13 @@ export function KnowledgePage() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- files that appeared in the folder start the organizer once
   useEffect(() => {
     const current = useKnowledgePageStore.getState();
-    if (automaticKey === "" || current.organizing || current.attempted === automaticKey) return;
+    if (
+      !canOrganize ||
+      automaticKey === "" ||
+      current.organizing ||
+      current.attempted === automaticKey
+    )
+      return;
     setKnowledgePage({ attempted: automaticKey });
     void runOrganize(false);
   });
@@ -399,17 +500,38 @@ export function KnowledgePage() {
   };
 
   const [graphOpen, setGraphOpen] = useState(false);
-  const openDoc = (doc: VibeBossKnowledgeDoc) => {
+  const [topicDoc, setTopicDoc] = useState<VibeBossKnowledgeDoc | null>(null);
+  useRefreshOnKnowledgeUpdates(refresh);
+  const seenState = useRef(data);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fresh index can change which topics are visible in the overview
+  useEffect(() => {
+    if (seenState.current !== undefined && data !== seenState.current) bumpKnowledgeRecords();
+    seenState.current = data;
+  }, [data]);
+  const openFile = (path: string) => {
     if (environmentId === null || folder === null) return;
     void reveal({
       environmentId,
       input: {
-        cwd: `${folder.replace(/[\\/]+$/, "")}/${doc.path}`,
+        cwd: `${folder.replace(/[\\/]+$/, "")}/${path}`,
         editor: "file-manager",
         reveal: true,
       },
     });
   };
+  // A topic with an update record opens its record; one edited outside the app only has its file.
+  const openDoc = (doc: VibeBossKnowledgeDoc) => {
+    if (doc.generated?.updateId) setTopicDoc(doc);
+    else openFile(doc.path);
+  };
+  const topicTarget =
+    topicDoc?.generated?.updateId != null
+      ? {
+          updateId: topicDoc.generated.updateId,
+          entryId: topicDoc.generated.id,
+          points: topicDoc.generated.points,
+        }
+      : null;
 
   const unsynced =
     data?.summary?.unsynced ??
@@ -439,7 +561,7 @@ export function KnowledgePage() {
   };
 
   const runUndo = async (entry: VibeBossKnowledgeLogEntry) => {
-    if (environmentId === null) return;
+    if (environmentId === null || !canUndo) return;
     await undo({ environmentId, input: { logId: entry.id, paged: true } });
     refresh();
   };
@@ -458,6 +580,13 @@ export function KnowledgePage() {
               state={data}
               onOpen={openDoc}
               onClose={() => setGraphOpen(false)}
+            />
+          ) : null}
+          {environmentId !== null ? (
+            <KnowledgeUpdateSheet
+              environmentId={environmentId}
+              target={topicTarget}
+              onClose={() => setTopicDoc(null)}
             />
           ) : null}
           <KnowledgeCloudPages
@@ -526,9 +655,12 @@ export function KnowledgePage() {
               model={data.config.organizerModel}
               organizing={organizing}
               disabled={
+                !canOrganize ||
                 organizing ||
                 scanIncomplete ||
-                (data.summary?.unorganized ?? unorganized.length) === 0
+                ((data.summary?.unorganized ?? unorganized.length) === 0 &&
+                  !automaticKey &&
+                  retryAfter === undefined)
               }
               onOrganize={() => void runOrganize(true)}
               onModelChange={(model) => void setModel(model)}
@@ -576,6 +708,7 @@ export function KnowledgePage() {
               folder={folder}
               notice={notice}
               organizing={organizing}
+              canUndo={canUndo}
               onUndo={(entry) => void runUndo(entry)}
               onOpenDoc={openDoc}
               onOpenGraph={() => setGraphOpen(true)}

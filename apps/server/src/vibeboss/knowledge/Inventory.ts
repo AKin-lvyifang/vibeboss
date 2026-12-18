@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
-import { INDEX_FILE } from "../KnowledgeNaming.ts";
+import { GENERATED_DIR, INDEX_FILE, inGeneratedDirectory } from "../KnowledgeNaming.ts";
 
 const FILE_BATCH = 32;
 const WATCH_IDLE_MS = 60_000;
@@ -45,7 +45,11 @@ const inventoryCaches = new WeakMap<FileSystem.FileSystem, Map<string, CacheEntr
 const ignoredName = (name: string) => name.startsWith(".") || name.startsWith("~$");
 
 function visiblePath(relative: string) {
-  return relative !== INDEX_FILE && !relative.split("/").some(ignoredName);
+  return (
+    relative !== INDEX_FILE &&
+    !inGeneratedDirectory(relative) &&
+    !relative.split("/").some(ignoredName)
+  );
 }
 
 // Effect's file info lacks ctime. A sync tool can replace equal-length text and restore mtime.
@@ -159,7 +163,7 @@ const scanFolder = Effect.fn("VibeBossKnowledge.scanFolder")(function* (folder: 
         (entry.type === "File" || entry.type === "Unknown"),
     );
     for (const entry of entries.value) {
-      if (entry.type === "Directory" && !ignoredName(entry.name)) {
+      if (entry.type === "Directory" && entry.name !== GENERATED_DIR && !ignoredName(entry.name)) {
         directories.push(relative === "" ? entry.name : `${relative}/${entry.name}`);
       }
     }
@@ -172,7 +176,8 @@ const scanFolder = Effect.fn("VibeBossKnowledge.scanFolder")(function* (folder: 
             const info = yield* fileInfo(path.join(dir, candidate.name)).pipe(Effect.option);
             if (Option.isNone(info)) status = "partial";
             else if (info.value.isFile()) files.push(scannedFile(child, info.value));
-            else if (info.value.isDirectory()) directories.push(child);
+            else if (info.value.isDirectory() && candidate.name !== GENERATED_DIR)
+              directories.push(child);
           }),
         { concurrency: FILE_BATCH, discard: true },
       );

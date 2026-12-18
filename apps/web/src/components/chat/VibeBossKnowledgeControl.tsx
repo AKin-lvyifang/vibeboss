@@ -1,5 +1,12 @@
 // VibeBoss: the composer chip that says whether this conversation loads the knowledge base.
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { useState } from "react";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  VibeBossKnowledgeSelectionState,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LibraryIcon } from "lucide-react";
@@ -20,6 +27,13 @@ import {
 } from "../ui/menu";
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
 import { useComposerMenuProps } from "./composerEventScope";
+import { toastManager } from "../ui/toast";
+import { bumpKnowledgeUpdates } from "../../vibebossKnowledgeStore";
+import {
+  useKnowledgeOverview,
+  useOrganizeKnowledgeNow,
+} from "../vibeboss/knowledge/KnowledgeUpdates";
+import { saveKnowledgeSelection } from "./knowledgeSelectionWrites";
 import { useComposerMenuState } from "./useComposerMenuState";
 
 /**
@@ -84,9 +98,36 @@ export function VibeBossKnowledgeControl(props: {
       ? vibeBossEnvironment.knowledgeSelection({ environmentId: props.environmentId, input })
       : null,
   );
-  const data = menu.data ?? base.data;
+  const key = scopedThreadKey(scopeThreadRef(props.environmentId, props.threadId));
+  const [edit, setEdit] = useState<{
+    key: string;
+    saved: boolean;
+    state: VibeBossKnowledgeSelectionState;
+  } | null>(null);
+  // An older refresh may finish between two writes. Only hand control back
+  // once the query actually acknowledges the last saved selection.
+  // The menu query only adds the category list; it may be cached from an older selection, so
+  // the selection itself always comes from `base`, the query saves are acknowledged against.
+  const data =
+    edit?.key === key
+      ? edit.state
+      : base.data && menu.data
+        ? { ...base.data, categories: menu.data.categories }
+        : base.data;
+  if (edit?.saved && edit.key === key && base.data) {
+    const remote = base.data.selection;
+    const local = edit.state.selection;
+    if (
+      remote.enabled === local.enabled &&
+      JSON.stringify(remote.categories) === JSON.stringify(local.categories) &&
+      JSON.stringify(remote.cloud ?? []) === JSON.stringify(local.cloud ?? [])
+    )
+      setEdit(null);
+  }
   const needsCategories = open && data?.categories.length === 0;
   const setSelection = useAtomCommand(vibeBossEnvironment.setKnowledgeSelection);
+  const overview = useKnowledgeOverview(open ? props.environmentId : null, props.threadId);
+  const organizeNow = useOrganizeKnowledgeNow(props.environmentId, props.threadId);
   // Until a knowledge folder is set there is nothing to load, so the composer shows no chip.
   if (!data?.available) return null;
 
@@ -106,20 +147,34 @@ export function VibeBossKnowledgeControl(props: {
     next: { enabled: boolean; categories: ReadonlyArray<string>; cloud?: ReadonlyArray<string> },
     asProjectDefault = false,
   ) => {
-    await setSelection({
-      environmentId: props.environmentId,
-      input: {
-        ...input,
-        selection: {
-          enabled: next.enabled,
-          categories: next.categories.length === categories.length ? null : [...next.categories],
-          cloud: [...(next.cloud ?? chosenCloud.map((library) => library.id))],
-        },
-        asProjectDefault,
-      },
+    const nextSelection = {
+      enabled: next.enabled,
+      categories: next.categories.length === categories.length ? null : [...next.categories],
+      cloud: [...(next.cloud ?? chosenCloud.map((library) => library.id))],
+    };
+    const snapshot = {
+      key,
+      saved: false,
+      state: { ...data, selection: nextSelection, isProjectDefault: asProjectDefault },
+    };
+    setEdit(snapshot);
+    const saved = await saveKnowledgeSelection(key, async () => {
+      const result = await setSelection({
+        environmentId: props.environmentId,
+        input: { ...input, selection: nextSelection, asProjectDefault },
+      });
+      return result._tag === "Success";
     });
+    if (saved === null) return;
+    setEdit((current) =>
+      current !== snapshot ? current : saved ? { ...snapshot, saved: true } : null,
+    );
+    if (!saved) {
+      toastManager.add({ type: "error", title: gt`The environment request failed.` });
+    }
     base.refresh();
     if (menu.data !== null) menu.refresh();
+    if (saved) bumpKnowledgeUpdates();
   };
 
   return (
@@ -229,6 +284,22 @@ export function VibeBossKnowledgeControl(props: {
           </>
         ) : null}
         <MenuSeparator />
+        {selection.enabled ? (
+          <MenuItem
+            closeOnClick={false}
+            disabled={!organizeNow.allowed || organizeNow.busy || overview.data?.running === true}
+            onClick={() => void organizeNow.run()}
+          >
+            <span className="min-w-0 flex-1">
+              <T>Organize now</T>
+            </span>
+            {overview.data ? (
+              <MenuItemDetail>
+                {gt`${{ count: overview.data.pendingCount }} to organize`}
+              </MenuItemDetail>
+            ) : null}
+          </MenuItem>
+        ) : null}
         {props.projectId === null || (!selection.enabled && data.isProjectDefault) ? null : (
           <MenuItem
             disabled={data.isProjectDefault}

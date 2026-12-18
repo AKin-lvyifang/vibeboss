@@ -14,7 +14,8 @@ import {
 } from "./Knowledge.ts";
 import { type ScannedFile, verifyDocument } from "./knowledge/Inventory.ts";
 import { type KnowledgeIndex, openKnowledgeIndex } from "./KnowledgeIndex.ts";
-import { extensionOf } from "./KnowledgeNaming.ts";
+import { extensionOf, inGeneratedDirectory } from "./KnowledgeNaming.ts";
+import { findPoints, readPoint } from "./knowledge/PointSearch.ts";
 import { extractBody, isPlainText, supportsBody } from "./KnowledgeText.ts";
 
 const INDEX_FILE = "index.sqlite";
@@ -71,12 +72,15 @@ const cite = (name: string, location: string) =>
   ["本地", name, location === "概要" ? "" : location].filter((part) => part !== "").join(" · ");
 
 function indexDocument(file: ScannedFile, summary: string): IndexDocument {
+  const extension = extensionOf(file.path);
   return {
     ...file,
     fileStamp: file.stamp,
-    stamp: JSON.stringify([file.stamp, summary]),
+    stamp: JSON.stringify(
+      extension === "pdf" ? [file.stamp, summary, "pdf-1"] : [file.stamp, summary],
+    ),
     summary,
-    extension: extensionOf(file.path),
+    extension,
   };
 }
 
@@ -424,7 +428,7 @@ const unavailable = {
   truncated: 0,
 } as const;
 
-export const searchPassages = Effect.fn("VibeBossKnowledgeSearch.searchPassages")(function* (
+const originalPassages = Effect.fn("VibeBossKnowledgeSearch.originalPassages")(function* (
   query: string,
   limit: number,
   categories: ReadonlyArray<string> | null,
@@ -465,10 +469,38 @@ export const searchPassages = Effect.fn("VibeBossKnowledgeSearch.searchPassages"
   return result;
 });
 
+export const searchPassages = Effect.fn("VibeBossKnowledgeSearch.searchPassages")(function* (
+  query: string,
+  limit: number,
+  categories: ReadonlyArray<string> | null,
+  relative?: string,
+) {
+  if (query.trim() === "") return yield* new VibeBossError({ detail: "请提供要检索的关键词。" });
+  if (relative !== undefined && !inGeneratedDirectory(relative))
+    return yield* originalPassages(query, limit, categories, relative);
+  if (relative !== undefined) {
+    const results = yield* findPoints(query, limit, categories, relative);
+    if (!results.length) yield* readPoint(relative, categories);
+    return {
+      results,
+      scanStatus: "complete" as const,
+      pending: 0,
+      failed: 0,
+      metadataOnly: 0,
+      truncated: 0,
+    };
+  }
+  const original = yield* originalPassages(query, limit, categories);
+  const hits = yield* findPoints(query, limit, categories).pipe(Effect.result);
+  if (hits._tag === "Failure") return { ...original, failed: original.failed + 1 };
+  return { ...original, results: [...hits.success, ...original.results].slice(0, limit) };
+});
+
 export const readDocument = Effect.fn("VibeBossKnowledgeSearch.readDocument")(function* (
   relative: string,
-  categories: ReadonlyArray<string> | null = null,
+  categories: ReadonlyArray<string> | null,
 ) {
+  if (inGeneratedDirectory(relative)) return yield* readPoint(relative, categories);
   const folder = yield* readFolder();
   if (folder === null) return yield* new VibeBossError({ detail: "还没有设置知识库位置。" });
   const item = yield* requireDocument(folder, relative, categories);
@@ -491,10 +523,19 @@ export const readDocument = Effect.fn("VibeBossKnowledgeSearch.readDocument")(fu
   if (verified.status !== "found" || verified.file.stamp !== item.fileStamp) {
     return yield* new VibeBossError({ detail: "文件在读取期间已变动，请重新读取。" });
   }
+  if (item.extension === "pdf" && !passages.some((p) => p.location !== "概要")) {
+    return yield* new VibeBossError({ detail: "PDF 未提取到可读文字，暂不支持扫描件和加密 PDF。" });
+  }
   let text = "";
   let location = "";
+  let firstPage = "";
+  let lastPage = "";
   for (const passage of passages) {
-    if (passage.location === "概要" && item.summary === "") continue;
+    if (passage.location === "概要" && (item.summary === "" || item.extension === "pdf")) continue;
+    if (item.extension === "pdf" && text.length < READ_CHARS) {
+      firstPage ||= passage.location;
+      lastPage = passage.location;
+    }
     if (passage.location !== location) {
       location = passage.location;
       text += `\n\n## ${location}\n`;
@@ -509,6 +550,6 @@ export const readDocument = Effect.fn("VibeBossKnowledgeSearch.readDocument")(fu
     file,
     text: trimmed.slice(0, READ_CHARS),
     truncated: limited || trimmed.length > READ_CHARS,
-    cite: cite(file, ""),
+    cite: cite(file, firstPage === lastPage ? firstPage : `${firstPage}至${lastPage}`),
   };
 });

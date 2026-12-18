@@ -228,6 +228,7 @@ export function fromRunner(
           ? input.prompt
           : `${input.prompt}\n\n${TRANSCRIPTION_JSON_REPLY_INSTRUCTION}`,
         outputSchema: TranscriptionPostProcessingOutput,
+        responseTimeout: input.responseTimeout,
         modelSelection: input.modelSelection,
       });
     });

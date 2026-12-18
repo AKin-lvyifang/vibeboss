@@ -3254,6 +3254,11 @@ const DESCRIPTION_QUOTE_PAIRS = new Map([
 ]);
 
 export async function extractDocumentText(path: string, extension: string): Promise<string> {
+  if (extension === ".pdf") {
+    if ((await NodeFSP.stat(path)).size > MAX_INPUT) throw new Error("PDF input byte limit");
+    const { pdfText } = await import("../vibeboss/knowledge/PdfText.ts");
+    return pdfText(new Uint8Array(await NodeFSP.readFile(path)), MAX_OUTPUT);
+  }
   let result = "";
   let remaining = MAX_OUTPUT;
   let cellDepth = 0;

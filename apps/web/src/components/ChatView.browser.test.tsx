@@ -9,6 +9,7 @@ import {
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
+  type VibeBossKnowledgeSelection,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -485,6 +486,85 @@ it("a draft opened with a pull request chip starts with the caret after the chip
   // Typed text belongs after the chip; before it, `/` touches the chip's link and reads as a path.
   await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
 });
+
+it.each(["disable", "narrow", "failure"] as const)(
+  "waits for the latest knowledge selection before sending (%s)",
+  async (mode) => {
+    const thread = threadWithHistory("knowledge-" + mode, 1);
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    let selection: VibeBossKnowledgeSelection = { enabled: true, categories: null };
+    const state = () => ({
+      available: true,
+      selection,
+      categories: ["Rates", "Stays", "Refunds"],
+      cloudLibraries: [],
+      isProjectDefault: false,
+    });
+    const requests: VibeBossKnowledgeSelection[] = [];
+    const gate = Promise.withResolvers<void>();
+    using _get = answerRpc(WS_METHODS.vibebossKnowledgeGetSelection, () => Effect.succeed(state()));
+    using _set = answerRpc(
+      WS_METHODS.vibebossKnowledgeSetSelection,
+      (input: { selection: VibeBossKnowledgeSelection }) => {
+        requests.push(input.selection);
+        if (mode === "failure")
+          return Effect.promise(() => gate.promise).pipe(
+            Effect.andThen(Effect.fail(new LaunchRefused())),
+          );
+        return Effect.promise(async () => {
+          if (requests.length === 1) await gate.promise;
+          selection = input.selection;
+          return state();
+        });
+      },
+    );
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    const editor = page.getByTestId("composer-editor");
+    const dispatched = () =>
+      dispatchedCommands().some((command) => command.type === "message.dispatch");
+    await userEvent.click(editor);
+    await insertText("Check the cancellation rule");
+    const chip = page.getByRole("button", { name: "Knowledge: loaded" });
+    await userEvent.click(chip);
+    try {
+      await userEvent.click(
+        page.getByText(mode !== "narrow" ? "Load knowledge in this conversation" : "Rates", {
+          exact: true,
+        }),
+      );
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      if (mode === "narrow") {
+        const stays = page.getByText("Stays", { exact: true });
+        if (!stays.query()) await userEvent.click(chip);
+        await userEvent.click(stays);
+      }
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(editor);
+      await userEvent.keyboard("{Enter}");
+      expect(requests).toHaveLength(1);
+      expect(dispatched()).toBe(false);
+    } finally {
+      gate.resolve();
+    }
+    if (mode === "failure") {
+      await expect.element(page.getByText("Failed to send message.")).toBeVisible();
+      expect(dispatched()).toBe(false);
+      expect(editor.element().textContent).toContain("Check the cancellation rule");
+      return;
+    }
+    await vi.waitFor(() => expect(dispatched()).toBe(true));
+    if (mode === "disable") expect(selection.enabled).toBe(false);
+    else expect(selection.categories).toEqual(["Refunds"]);
+  },
+);
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
   const thread = threadWithHistory("rejected-send", 1);

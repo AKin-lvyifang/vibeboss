@@ -36,6 +36,8 @@ function Stat(props: { readonly label: string; readonly value: number }) {
 export function KnowledgeOverview(props: {
   readonly docs: ReadonlyArray<VibeBossKnowledgeDoc>;
   readonly summary: VibeBossKnowledgeSummary | undefined;
+  /** Generated topic documents, already counted in the files. */
+  readonly topics?: number;
 }) {
   const gt = useGT();
   // The grid ends on the day the page was opened; a page left open overnight keeps that day.
@@ -56,6 +58,7 @@ export function KnowledgeOverview(props: {
     <section className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
       <dl className="flex flex-wrap gap-x-12 gap-y-3">
         <Stat label={gt`Files`} value={props.summary?.total ?? props.docs.length} />
+        {props.topics ? <Stat label={gt`Topic documents`} value={props.topics} /> : null}
         <Stat label={gt`Updated this week`} value={props.summary?.updatedThisWeek ?? thisWeek} />
         <Stat
           label={gt`Unorganized`}

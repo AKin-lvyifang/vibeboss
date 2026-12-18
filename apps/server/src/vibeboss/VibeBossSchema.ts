@@ -1,11 +1,24 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-// VibeBoss tables live outside the shared migration ids so upstream migrations never collide.
-// 0.1.40 recorded them as migrations 126/127; releasing those ids lets upstream's run.
+import ensureTasteLinks from "../persistence/Migrations/162_VibeBossTasteLinks.ts";
+import ensureTasteDesignAttempts from "../persistence/Migrations/163_VibeBossTasteDesignAttempts.ts";
+import * as KnowledgeFiles164 from "./knowledge/164_KnowledgeFiles.ts";
+import * as KnowledgePoints165 from "./knowledge/165_KnowledgePoints.ts";
+import * as KnowledgeChunks166 from "./knowledge/166_KnowledgeChunks.ts";
+import * as KnowledgeSeeds167 from "./knowledge/167_KnowledgeSeeds.ts";
+import * as KnowledgeSchedule168 from "./knowledge/168_KnowledgeSchedule.ts";
+import * as KnowledgeTopics169 from "./knowledge/169_KnowledgeTopics.ts";
+import * as KnowledgeDeliveries170 from "./knowledge/170_KnowledgeDeliveries.ts";
+import * as TurnReceipts171 from "./171_TurnReceipts.ts";
+
+// Match both fields so upstream migrations with the same numbers are never removed.
+// 0.1.40 used 126/127. Pre-merge memory builds used 152/153 for the tables now at 162/163.
 const RELEASED_MIGRATIONS = [
   [126, "VibeBossTaste"],
   [127, "VibeBossTasteDelivery"],
+  [152, "VibeBossTasteLinks"],
+  [153, "VibeBossTasteDesignAttempts"],
 ] as const;
 
 export const isVibeBossLegacyMigration = (id: number, name: string) =>
@@ -35,12 +48,15 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
   const [schema] = yield* sql<{
     readonly tableCount: number;
     readonly hasDeliveryId: number;
+    readonly hasSelectionMeta: number;
     readonly hasSceneChecked: number;
   }>`
     SELECT
       (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name IN (
         'vibeboss_demo_reservations',
         'vibeboss_taste_entries',
+        'vibeboss_taste_links',
+        'vibeboss_taste_design_attempts',
         'vibeboss_taste_runs',
         'vibeboss_taste_messages',
         'vibeboss_taste_retries',
@@ -50,10 +66,26 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
       )) AS tableCount,
       EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_runs') WHERE name = 'delivery_id')
         AS hasDeliveryId,
+      EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_runs') WHERE name = 'selection_meta') AS hasSelectionMeta,
       EXISTS (SELECT 1 FROM pragma_table_info('vibeboss_taste_entries') WHERE name = 'scene_checked')
         AS hasSceneChecked
   `;
-  return schema?.tableCount !== 10 || schema.hasDeliveryId !== 1 || schema.hasSceneChecked !== 1;
+  if (
+    schema?.tableCount !== 12 ||
+    schema.hasDeliveryId !== 1 ||
+    schema.hasSelectionMeta !== 1 ||
+    schema.hasSceneChecked !== 1
+  )
+    return true;
+  if (yield* KnowledgeFiles164.pending) return true;
+  if (yield* KnowledgePoints165.pending) return true;
+  if (yield* KnowledgeChunks166.pending) return true;
+  if (yield* KnowledgeSeeds167.pending) return true;
+  if (yield* KnowledgeSchedule168.pending) return true;
+  if (yield* KnowledgeTopics169.pending) return true;
+  if (yield* KnowledgeDeliveries170.pending) return true;
+  if (yield* TurnReceipts171.pending) return true;
+  return false;
 });
 
 export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function* () {
@@ -67,11 +99,16 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_outbox (id TEXT PRIMARY KEY, body TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_demo_reservations(task_id TEXT PRIMARY KEY, child_id TEXT UNIQUE NOT NULL, parent_id TEXT NOT NULL, root TEXT NOT NULL,slot INTEGER NOT NULL,round_id TEXT NOT NULL,agent TEXT NOT NULL,state TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_entries (id TEXT PRIMARY KEY, body TEXT NOT NULL, scene_checked INTEGER NOT NULL DEFAULT 0)`;
-      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_runs (thread_id TEXT NOT NULL, run_id TEXT NOT NULL, matched TEXT NOT NULL, selected TEXT NOT NULL, latency_ms INTEGER NOT NULL, at TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, delivery_id TEXT, PRIMARY KEY(thread_id, run_id))`;
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_runs (thread_id TEXT NOT NULL, run_id TEXT NOT NULL, matched TEXT NOT NULL, selected TEXT NOT NULL, latency_ms INTEGER NOT NULL, at TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, delivery_id TEXT, selection_meta TEXT, PRIMARY KEY(thread_id, run_id))`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_messages (message_id TEXT PRIMARY KEY, at TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_retries (message_id TEXT PRIMARY KEY, retry_at TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_state (id INTEGER PRIMARY KEY CHECK(id=1), since TEXT NOT NULL, enabled INTEGER NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_settlements (entry_id TEXT NOT NULL, week TEXT NOT NULL, rewritten INTEGER NOT NULL, PRIMARY KEY(entry_id, week))`;
+      // Repair a missing table even when the ledger already includes migration 162.
+      yield* ensureTasteLinks;
+
+      yield* ensureTasteDesignAttempts;
+
       const entryColumns = yield* sql<{
         readonly name: string;
       }>`PRAGMA table_info(vibeboss_taste_entries)`;
@@ -83,6 +120,18 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       if (!columns.some((column) => column.name === "delivery_id")) {
         yield* sql`ALTER TABLE vibeboss_taste_runs ADD COLUMN delivery_id TEXT`;
       }
+      if (!columns.some((column) => column.name === "selection_meta")) {
+        yield* sql`ALTER TABLE vibeboss_taste_runs ADD COLUMN selection_meta TEXT`;
+      }
+
+      yield* KnowledgeFiles164.ensure;
+      yield* KnowledgePoints165.ensure;
+      yield* KnowledgeChunks166.ensure;
+      yield* KnowledgeSeeds167.ensure;
+      yield* KnowledgeSchedule168.ensure;
+      yield* KnowledgeTopics169.ensure;
+      yield* KnowledgeDeliveries170.ensure;
+      yield* TurnReceipts171.ensure;
     }),
   );
 });

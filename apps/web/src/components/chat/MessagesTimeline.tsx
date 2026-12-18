@@ -156,6 +156,11 @@ import { UserMessageRow } from "./TimelineUserMessageRow";
 import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
 import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
 import {
+  KnowledgeNoticeSlot,
+  placeKnowledgeNotices,
+  useKnowledgeNotices,
+} from "./VibeBossKnowledgeNotices";
+import {
   AssistantTimelineRow,
   AssistantMetaTimelineRow,
   ProposedPlanTimelineRow,
@@ -886,6 +891,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ),
     working: isWorking,
   });
+  const knowledgeNoticeList = useKnowledgeNotices({
+    environmentId: activeThreadEnvironmentId,
+    threadId: citationThreadRef?.threadId ?? null,
+    working: isWorking,
+  });
+  const knowledgeNotices = placeKnowledgeNotices(rows, knowledgeNoticeList);
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1590,6 +1601,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
     tasteInjections,
+    knowledgeNotices,
   };
   const compactionAwaitingRow =
     isCompacting &&
@@ -2274,6 +2286,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />
       ) : null}
+      {row.kind === "message" ? <KnowledgeNoticeSlot rowId={row.id} /> : null}
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}

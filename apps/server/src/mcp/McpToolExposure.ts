@@ -75,7 +75,7 @@ const utf8Bytes = (value: unknown): number => {
 };
 
 export const make = (
-  tools: () => ReadonlyArray<SearchableTool>,
+  tools: Effect.Effect<ReadonlyArray<SearchableTool>>,
   announceListChanged: () => Effect.Effect<void>,
 ) => {
   const loaded = new Map<string, Set<string>>();
@@ -101,7 +101,7 @@ export const make = (
       ) {
         terms.push("schedule_task");
       }
-      const found = tools()
+      const found = (yield* tools)
         .filter(
           (tool) =>
             tool.name !== TOOL_SEARCH &&

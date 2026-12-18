@@ -25,16 +25,20 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import { type ScannedFile, fileInfo, fileStamp, scanInventory } from "./knowledge/Inventory.ts";
 import { ORGANIZE_BATCH_SIZE, summarize } from "./knowledge/Presentation.ts";
+import { includeTopics, stageUpload } from "./knowledge/TopicCatalog.ts";
+import { refreshIndex } from "./knowledge/GeneratedJournal.ts";
 import {
   DEFAULT_CATEGORIES,
   docType,
   EXCERPT_CHARS,
   extensionOf,
   INDEX_FILE,
+  inGeneratedDirectory,
   type OrganizeInput,
   organizedPath,
   organizePrompt,
@@ -186,7 +190,10 @@ const loadFeishuRecords = cachedSidecar(FEISHU_LOG_FILE, new Map<string, FeishuR
   const records = new Map<string, FeishuRecord>();
   for (const line of raw.split("\n")) {
     const record = line.trim() === "" ? Option.none() : decodeFeishuRecord(line);
-    if (Option.isSome(record)) records.set(record.value.path, record.value);
+    if (Option.isSome(record)) {
+      records.delete(record.value.path);
+      records.set(record.value.path, record.value);
+    }
   }
   return records;
 });
@@ -382,11 +389,31 @@ export function documentIndexSummary(
     .join(" ");
 }
 
-const responseState = Effect.fn("VibeBossKnowledge.responseState")(function* (
+const displayed = Effect.fn("VibeBossKnowledge.displayed")(function* (
   state: VibeBossKnowledgeState,
+  fresh = false,
+) {
+  const folder = state.config.folder;
+  if (!folder) return state;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(sql)) return state;
+  if (fresh && state.scanStatus === "complete") {
+    const refreshed = yield* refreshIndex(folder).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql.value),
+      Effect.result,
+    );
+    if (refreshed._tag === "Failure") return { ...state, scanStatus: "partial" as const };
+  }
+  return (yield* includeTopics(state, (yield* loadFeishuRecords(folder)).data)).state;
+});
+
+const responseState = Effect.fn("VibeBossKnowledge.responseState")(function* (
+  originals: VibeBossKnowledgeState,
   paged: boolean,
   mode: "summary" | "firstPage" = "summary",
+  fresh = false,
 ) {
+  const state = yield* displayed(originals, fresh);
   if (!paged) return state;
   const summary: VibeBossKnowledgeSummary = summarize(state, yield* Clock.currentTimeMillis);
   const docs = mode === "firstPage" ? state.docs.slice(0, VIBE_BOSS_KNOWLEDGE_PAGE_SIZE) : [];
@@ -398,7 +425,7 @@ export const getState = Effect.fn("VibeBossKnowledge.getState")(function* (
   fresh = false,
 ) {
   const { state } = yield* getIndexSnapshot(!paged || fresh);
-  return yield* responseState(state, paged, "firstPage");
+  return yield* responseState(state, paged, "firstPage", fresh);
 });
 
 export const listDocuments = Effect.fn("VibeBossKnowledge.listDocuments")(function* (
@@ -408,11 +435,13 @@ export const listDocuments = Effect.fn("VibeBossKnowledge.listDocuments")(functi
   never,
   FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
 > {
-  const { state } = yield* getIndexSnapshot();
+  const state = yield* displayed((yield* getIndexSnapshot()).state);
   const summary = summarize(state, yield* Clock.currentTimeMillis);
   return pageKnowledgeDocuments({ ...state, summary }, input);
 });
 
+// A switched folder wakes suspended conversation work without polling the config file.
+export let configRevision = 0;
 export const saveConfig = Effect.fn("VibeBossKnowledge.saveConfig")(function* (
   input: VibeBossKnowledgeConfig,
   paged = false,
@@ -432,16 +461,19 @@ export const saveConfig = Effect.fn("VibeBossKnowledge.saveConfig")(function* (
   }
   const json = yield* encodeConfig(config).pipe(Effect.mapError(fail("保存配置失败")));
   yield* writeText(paths.configPath, `${json}\n`);
+  configRevision++;
   const built = yield* buildState(config, paths.defaultFolder);
   if (folder !== null && built.state.scanStatus === "complete") {
     yield* persist(folder, built.store, built.state.docs);
   }
-  return yield* responseState(built.state, paged);
+  return yield* responseState(built.state, paged, "summary", true);
 });
 
+export const KNOWLEDGE_MODEL_TIMEOUT = "10 minutes";
 export type KnowledgeGenerate = (
   prompt: string,
   model: VibeBossReviewModel | undefined,
+  responseTimeout: typeof KNOWLEDGE_MODEL_TIMEOUT,
 ) => Effect.Effect<string, object>;
 
 export type KnowledgeExtract = (file: string, extension: string) => Effect.Effect<string>;
@@ -508,6 +540,7 @@ export const organize = Effect.fn("VibeBossKnowledge.organize")(function* (
         topics: [...topics],
       }),
       config.organizerModel,
+      KNOWLEDGE_MODEL_TIMEOUT,
     ).pipe(Effect.result);
     if (answer._tag === "Failure") {
       failedBatches++;
@@ -614,6 +647,7 @@ export const undo = Effect.fn("VibeBossKnowledge.undo")(function* (logId: string
   const held = new Set(before.store.held);
   const restoredMoves: Array<{ from: string; to: string }> = [];
   for (const move of entry.moves.toReversed()) {
+    if (inGeneratedDirectory(move.from) || inGeneratedDirectory(move.to)) continue;
     const record = docs[move.to];
     if (record === undefined) continue;
     const taken = yield* fs.exists(absolute(move.from)).pipe(Effect.orElseSucceed(() => true));
@@ -652,6 +686,7 @@ function feishuSyncTask(
   rootPath: string,
   pending: ReadonlyArray<VibeBossKnowledgeDoc>,
   tokens: ReadonlyMap<string, string>,
+  uploads: ReadonlyMap<string, { path: string; token?: string | undefined }>,
 ): string {
   return [
     "# 把知识库同步到飞书",
@@ -686,11 +721,23 @@ function feishuSyncTask(
     "",
     `## 待同步（${pending.length} 个）`,
     "",
-    ...pending.map((doc) =>
-      doc.feishu === "changed"
-        ? `- \`${doc.path}\`（有更新，原链接：${doc.feishuUrl ?? "未知"}，token：${tokens.get(doc.path) ?? "未知"}）`
-        : `- \`${doc.path}\``,
-    ),
+    ...(pending.some((doc) => doc.generated)
+      ? [
+          "主题文档只上传清单中的副本正文。标题和目录按清单标注，记录 path 用副本相对路径。有 token 时更新对应文档，首次上传即使同名也新建。不要读取或上传本地生成目录。",
+          "",
+        ]
+      : []),
+    ...pending.map((doc) => {
+      const upload = uploads.get(doc.path);
+      const note = upload
+        ? `（主题文档，标题 ${JSON.stringify(doc.topic)}，目录 ${JSON.stringify(doc.category + "/主题")}）`
+        : "";
+      const changed =
+        doc.feishu === "changed"
+          ? `（有更新，原链接：${doc.feishuUrl ?? "未知"}，token：${upload?.token ?? tokens.get(doc.path) ?? "未知"}）`
+          : "";
+      return `- \`${upload?.path ?? doc.path}\`${note}${changed}`;
+    }),
     "",
   ].join("\n");
 }
@@ -702,11 +749,18 @@ export const prepareFeishuSync = Effect.fn("VibeBossKnowledge.prepareFeishuSync"
   const config = yield* loadConfig(paths.configPath);
   const folder = config.folder;
   if (folder === null) return yield* new VibeBossError({ detail: "还没有设置知识库位置。" });
-  const { state } = yield* buildState(config, paths.defaultFolder);
+  const { state: originals } = yield* buildState(config, paths.defaultFolder);
+  const records = (yield* loadFeishuRecords(folder)).data;
+  const { state, uploads } = yield* includeTopics(originals, records);
   if (state.scanStatus !== "complete") {
     return yield* new VibeBossError({ detail: "文件清单未能完整读取，刷新后可重新同步。" });
   }
   const pending = state.docs.filter((doc) => doc.organized && doc.feishu !== "synced");
+  for (const doc of pending) {
+    const upload = uploads.get(doc.path);
+    if (upload && !(yield* stageUpload(folder, upload).pipe(Effect.orElseSucceed(() => false))))
+      return yield* new VibeBossError({ detail: "无法准备主题文档上传副本，请检查文件后重试。" });
+  }
   const taskPath = path.join(folder, STORE_DIR, FEISHU_TASK_FILE);
   yield* writeText(
     taskPath,
@@ -716,10 +770,11 @@ export const prepareFeishuSync = Effect.fn("VibeBossKnowledge.prepareFeishuSync"
       path.join(folder, STORE_DIR, FEISHU_ROOT_FILE),
       pending,
       new Map(
-        [...(yield* loadFeishuRecords(folder)).data.values()].flatMap((record) =>
+        [...records.values()].flatMap((record) =>
           record.token === undefined ? [] : [[record.path, record.token] as const],
         ),
       ),
+      uploads,
     ),
   );
   return {

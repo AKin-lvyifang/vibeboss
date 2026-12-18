@@ -12,6 +12,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
+  BookMarkedIcon,
   BrainIcon,
   ChevronRightIcon,
   CircleArrowUpIcon,
@@ -63,6 +64,7 @@ import {
   TasteEntryAsideById,
   TasteMemoryList,
   TasteNewAside,
+  useSupersededTasteList,
   useTasteList,
   type TasteFilter,
 } from "../vibeboss/TasteMemoryPane";
@@ -72,6 +74,7 @@ import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsL
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { MemoryModelRows, useMemoryModelLabel } from "./VibeBossMemoryModelSettings";
+import { KnowledgeOverviewRow } from "./VibeBossKnowledgeOverviewRow";
 import { JudgeModelSettings, useJudgeModelLabel } from "./VibeBossTasteSettings";
 
 export const MEMORY_TABS = ["overview", "personal", "taste", "project"] as const;
@@ -159,11 +162,13 @@ function MemoryPage(props: {
 
   const close = () => setAside(null);
   const tasteEntries = useTasteList(environmentId).data?.entries;
+  const retiredEntries = useSupersededTasteList(environmentId).data?.entries;
   // An entry opened from a thread may be gone by now; the list is enough then.
   const missingEntry =
     aside?.kind === "taste" &&
     tasteEntries !== undefined &&
-    !tasteEntries.some((entry) => entry.id === aside.id);
+    retiredEntries !== undefined &&
+    ![...tasteEntries, ...retiredEntries].some((entry) => entry.id === aside.id);
   const asideContent =
     aside === null || missingEntry ? null : aside.kind === "memory-model" ? (
       <VibeBossAside title={<T>Memory model</T>} onClose={close}>
@@ -196,6 +201,7 @@ function MemoryPage(props: {
         id={aside.id}
         onClose={close}
         onSaved={(scene) => setTasteFilter(followScene(tasteFilter, scene))}
+        onOpen={(id) => setAside({ kind: "taste", id })}
       />
     ) : aside.kind === "taste-new" ? (
       <TasteNewAside
@@ -546,6 +552,21 @@ function OverviewTab(props: {
             </>,
           )}
         />
+        <KnowledgeOverviewRow
+          environmentId={props.environmentId}
+          readOnly={props.readOnly}
+          name={(label, status) =>
+            name(<BookMarkedIcon className="size-4 text-muted-foreground" />, label, status)
+          }
+          controls={controls}
+          modelBadge={
+            <ModelBadge
+              purpose={<TidyPurpose />}
+              model={memoryModel}
+              onClick={() => props.onOpenAside({ kind: "memory-model" })}
+            />
+          }
+        />
       </SettingsSection>
       <SettingsSection
         id="memory"
@@ -555,6 +576,7 @@ function OverviewTab(props: {
             {purpose(<T>Project memory</T>)}
             {purpose(<T>Pitfall memory learning</T>)}
             {purpose(<T>Workflow chart</T>)}
+            {purpose(<T>Knowledge organizing</T>)}
           </span>
         }
       >

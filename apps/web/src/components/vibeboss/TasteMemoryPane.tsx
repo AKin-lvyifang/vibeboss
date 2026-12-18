@@ -3,12 +3,17 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import {
   isTasteScene,
   TASTE_SCENES,
+  type TasteDetail as TasteDetailSchema,
   type TasteEntry,
   type TasteFields as EditableFields,
   type TasteScene,
 } from "@t3tools/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -16,6 +21,7 @@ import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
+import { useTasteReload } from "../../vibebossTasteReload";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { Badge } from "../ui/badge";
@@ -27,13 +33,18 @@ import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { newClientRequestId } from "./memoryProposal.logic";
 import { AsideField, VibeBossAside } from "./VibeBossShared";
 
-type TasteFields = Pick<TasteEntry, "title" | "avoid" | "want" | "recallWhen" | "scene">;
+type TasteDetail = typeof TasteDetailSchema.Type;
+
+type TasteFields = Pick<TasteEntry, "title" | "avoid" | "want" | "recallWhen" | "scene"> & {
+  readonly exception: string;
+};
 type TasteStatus = TasteEntry["status"];
 
 /** What the list shows: everything, one category, entries waiting for one, or those being rewritten. */
-export type TasteFilter = "all" | "unclassified" | "rewriting" | TasteScene;
+export type TasteFilter = "all" | "unclassified" | "rewriting" | "superseded" | TasteScene;
 
 export const TASTE_SCENE_LABELS = {
   ui: msg({ context: "taste memory category" })`UI & prototypes`,
@@ -50,13 +61,18 @@ export const TASTE_SCENE_LABELS = {
 
 /** After an entry lands in `scene`, a list narrowed to one kind moves with it so it stays in view. */
 export function followScene(filter: TasteFilter, scene: TasteScene): TasteFilter {
-  return filter === "all" || filter === "rewriting" ? filter : scene;
+  return filter === "all" || filter === "rewriting" || filter === "superseded" ? filter : scene;
 }
 
 /** A filter is kept only while its button is on screen. */
-function visibleFilter(filter: TasteFilter, entries: readonly TasteEntry[]): TasteFilter {
+function visibleFilter(
+  filter: TasteFilter,
+  entries: readonly TasteEntry[],
+  superseded: number,
+): TasteFilter {
   const keep =
     filter === "all" ||
+    (filter === "superseded" && superseded > 0) ||
     (filter === "unclassified"
       ? entries.some((entry) => entry.scene === null)
       : filter === "rewriting"
@@ -76,6 +92,27 @@ export function useTasteList(environmentId: EnvironmentId) {
   );
 }
 
+/** Entries a newer one replaced: kept to read and restore, never brought to an agent. */
+export function useSupersededTasteList(environmentId: EnvironmentId) {
+  return useEnvironmentQuery(
+    vibeBossEnvironment.tasteList({
+      environmentId,
+      input: { includeUnclassified: true, filter: "superseded" },
+    }),
+  );
+}
+
+function useTasteDetail(environmentId: EnvironmentId, id: string) {
+  return useEnvironmentQuery(vibeBossEnvironment.tasteDetail({ environmentId, input: { id } }));
+}
+
+/** The server's reason a write was refused, such as a newer version on either end. */
+function failureDetail(result: unknown): string | null {
+  if (isAtomCommandInterrupted(result as never)) return null;
+  const error = squashAtomCommandFailure(result as never);
+  return error instanceof Error && error.message !== "" ? error.message : "";
+}
+
 function SceneBadge({ scene }: { scene: TasteScene }) {
   const m = useMessages();
   return (
@@ -89,6 +126,13 @@ function SceneBadge({ scene }: { scene: TasteScene }) {
 function StatusLabel({ entry }: { entry: TasteEntry }) {
   const gt = useGT();
   const { status } = entry;
+  if (entry.supersededBy !== undefined) {
+    return (
+      <span className="text-muted-foreground text-xs">
+        {gt({ context: "a taste memory replaced by a newer one" })`Superseded`}
+      </span>
+    );
+  }
   if (entry.scene === null) {
     return (
       <span className="text-muted-foreground text-xs">
@@ -149,20 +193,23 @@ export function TasteMemoryList(props: {
   const m = useMessages();
   const list = useTasteList(props.environmentId);
   const entries = list.data?.entries ?? [];
-  const filter = visibleFilter(props.filter, entries);
+  const retired = useSupersededTasteList(props.environmentId).data?.entries ?? [];
+  const filter = visibleFilter(props.filter, entries, retired.length);
   const used = TASTE_SCENES.filter((scene) => entries.some((entry) => entry.scene === scene));
   const unclassified = entries.filter((entry) => entry.scene === null).length;
   const rewriting = entries.filter(
     (entry) => entry.scene !== null && entry.status === "rewriting",
   ).length;
   const shown =
-    filter === "all"
-      ? entries
-      : filter === "unclassified"
-        ? entries.filter((entry) => entry.scene === null)
-        : filter === "rewriting"
-          ? entries.filter((entry) => entry.scene !== null && entry.status === "rewriting")
-          : entries.filter((entry) => entry.scene === filter);
+    filter === "superseded"
+      ? retired
+      : filter === "all"
+        ? entries
+        : filter === "unclassified"
+          ? entries.filter((entry) => entry.scene === null)
+          : filter === "rewriting"
+            ? entries.filter((entry) => entry.scene !== null && entry.status === "rewriting")
+            : entries.filter((entry) => entry.scene === filter);
 
   return (
     <div className="overflow-hidden rounded-xl border">
@@ -180,7 +227,7 @@ export function TasteMemoryList(props: {
             <T>Add</T>
           </Button>
         </div>
-        {entries.length > 0 ? (
+        {entries.length > 0 || retired.length > 0 ? (
           <ToggleGroup
             className="flex-wrap"
             value={[filter]}
@@ -205,6 +252,11 @@ export function TasteMemoryList(props: {
                 {gt`${{ count: rewriting }} rewriting`}
               </Toggle>
             ) : null}
+            {retired.length > 0 ? (
+              <Toggle size="xs" value="superseded">
+                {gt`Superseded ${{ count: retired.length }}`}
+              </Toggle>
+            ) : null}
           </ToggleGroup>
         ) : null}
       </div>
@@ -216,7 +268,11 @@ export function TasteMemoryList(props: {
         <p className="p-4 text-destructive text-sm">{list.error}</p>
       ) : shown.length === 0 ? (
         <p className="p-8 text-center text-muted-foreground text-sm">
-          {entries.length === 0 ? <T>No pitfall memory yet</T> : <T>No memories of this kind</T>}
+          {entries.length === 0 && retired.length === 0 ? (
+            <T>No pitfall memory yet</T>
+          ) : (
+            <T>No memories of this kind</T>
+          )}
         </p>
       ) : (
         <ul className="divide-y">
@@ -254,7 +310,11 @@ export function TasteMemoryList(props: {
                   <SceneBadge scene={entry.scene} />
                 )}
                 {entry.scriptable ? <ScriptableMark hint={entry.scriptable} /> : null}
-                {entry.scene === null ? <span className="w-14" /> : <Sparkline entry={entry} />}
+                {entry.scene === null || entry.supersededBy !== undefined ? (
+                  <span className="w-14" />
+                ) : (
+                  <Sparkline entry={entry} />
+                )}
                 <span className="w-12 text-right">
                   <StatusLabel entry={entry} />
                 </span>
@@ -284,12 +344,14 @@ function EntryOrigin(props: { readonly title: string; readonly at: string }) {
 function SceneSelect(props: {
   readonly value: TasteScene | null;
   readonly onChange: (scene: TasteScene) => void;
+  readonly disabled?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   return (
     <Select
       value={props.value}
+      disabled={props.disabled ?? false}
       onValueChange={(next) => {
         if (isTasteScene(next)) props.onChange(next);
       }}
@@ -315,10 +377,17 @@ const sameFields = (a: TasteFields, b: TasteFields) =>
   a.title === b.title &&
   a.avoid === b.avoid &&
   a.want === b.want &&
-  a.recallWhen === b.recallWhen;
+  a.recallWhen === b.recallWhen &&
+  a.exception === b.exception;
 
-const filled = (fields: TasteFields): fields is typeof EditableFields.Type =>
-  isTasteScene(fields.scene) && Object.values(fields).every((value) => value?.trim());
+const filled = (fields: TasteFields): fields is TasteFields & typeof EditableFields.Type =>
+  isTasteScene(fields.scene) &&
+  [fields.title, fields.avoid, fields.want, fields.recallWhen].every((value) => value.trim());
+
+const toFields = (entry: TasteEntry): TasteFields => ({
+  ...entry,
+  exception: entry.exception ?? "",
+});
 
 function trimmed(fields: TasteFields): TasteFields {
   return {
@@ -327,16 +396,21 @@ function trimmed(fields: TasteFields): TasteFields {
     avoid: fields.avoid.trim(),
     want: fields.want.trim(),
     recallWhen: fields.recallWhen.trim(),
+    exception: fields.exception.trim(),
   };
 }
 
 function TextFields(props: {
   readonly value: TasteFields;
   readonly onChange: (next: TasteFields) => void;
+  readonly readOnly?: boolean;
 }) {
+  const readOnly = props.readOnly ?? false;
   const gt = useGT();
-  const set = (key: "avoid" | "want" | "recallWhen") => (event: { target: { value: string } }) =>
-    props.onChange({ ...props.value, [key]: event.target.value });
+  const set =
+    (key: "avoid" | "want" | "recallWhen" | "exception") =>
+    (event: { target: { value: string } }) =>
+      props.onChange({ ...props.value, [key]: event.target.value });
   return (
     <>
       <AsideField label={<T>Avoid</T>}>
@@ -344,6 +418,7 @@ function TextFields(props: {
           size="sm"
           aria-label={gt`Avoid`}
           maxLength={400}
+          readOnly={readOnly}
           value={props.value.avoid}
           onChange={set("avoid")}
         />
@@ -353,6 +428,7 @@ function TextFields(props: {
           size="sm"
           aria-label={gt`Want`}
           maxLength={400}
+          readOnly={readOnly}
           value={props.value.want}
           onChange={set("want")}
         />
@@ -362,8 +438,20 @@ function TextFields(props: {
           size="sm"
           aria-label={gt`Bring it up when`}
           maxLength={240}
+          readOnly={readOnly}
           value={props.value.recallWhen}
           onChange={set("recallWhen")}
+        />
+      </AsideField>
+      <AsideField label={<T>Exception</T>}>
+        <Textarea
+          size="sm"
+          aria-label={gt`Exception`}
+          maxLength={400}
+          placeholder={gt({ context: "empty exception field" })`None`}
+          readOnly={readOnly}
+          value={props.value.exception}
+          onChange={set("exception")}
         />
       </AsideField>
     </>
@@ -397,30 +485,63 @@ function WeeklyBars({ entry }: { entry: TasteEntry }) {
 /** One entry: what to avoid and want can be changed, the rest is kept by the server. */
 function TasteEntryAside(props: {
   readonly environmentId: EnvironmentId;
-  readonly entry: TasteEntry;
+  readonly detail: TasteDetail;
   readonly onClose: () => void;
   readonly onSaved: (scene: TasteScene) => void;
+  readonly onOpen: (id: string) => void;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const list = useTasteList(props.environmentId);
+  const reload = useTasteReload(props.environmentId);
+  const restore = useAtomCommand(vibeBossEnvironment.tasteRestore, { reportFailure: false });
   const update = useAtomCommand(vibeBossEnvironment.tasteUpdate, { reportFailure: false });
   const remove = useAtomCommand(vibeBossEnvironment.tasteRemove, { reportFailure: false });
-  const { entry } = props;
-  const [draft, setDraft] = useState<TasteFields>(entry);
+  const { entry } = props.detail;
+  const retired = entry.supersededBy !== undefined;
+  const [draft, setDraft] = useState<TasteFields>(() => toFields(entry));
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const injections = entry.weeklyHits.reduce((sum, week) => sum + week.injections, 0);
   const next = trimmed(draft);
-  const changed = !sameFields(next, entry);
+  const changed = !sameFields(next, toFields(entry));
 
   const conflict = () => {
     toastManager.add({
       type: "warning",
       title: gt`Not saved. This entry changed meanwhile; the latest is loaded.`,
     });
-    list.refresh();
+    reload([entry.id]);
+  };
+
+  const restoreOld = async () => {
+    const { restoreId } = props.detail;
+    if (restoreId === null) return;
+    setBusy(true);
+    const result = await restore({
+      environmentId: props.environmentId,
+      input: {
+        id: entry.id,
+        expectedVersion: entry.version,
+        restoreId,
+        clientRequestId: newClientRequestId(),
+      },
+    });
+    setBusy(false);
+    const replacement = props.detail.replacement?.id;
+    reload(replacement === undefined ? [entry.id] : [entry.id, replacement]);
+    if (result._tag === "Success") {
+      toastManager.add({ type: "success", title: gt`Restored.` });
+      return;
+    }
+    const detail = failureDetail(result);
+    if (detail === null) return;
+    toastManager.add({
+      type: "warning",
+      title: gt`Not restored. The latest is loaded.`,
+      ...(detail === "" ? {} : { description: detail }),
+    });
   };
 
   const save = async () => {
@@ -437,7 +558,7 @@ function TasteEntryAside(props: {
     }
     toastManager.add({ type: "success", title: gt`Changes saved.` });
     props.onSaved(next.scene);
-    list.refresh();
+    reload([entry.id]);
   };
 
   const destroy = async () => {
@@ -466,21 +587,32 @@ function TasteEntryAside(props: {
       title={<T>Memory details</T>}
       onClose={props.onClose}
       footer={
-        <>
-          <Button
-            size="sm"
-            variant="ghost-destructive"
-            disabled={busy}
-            onClick={destroy}
-            onBlur={() => setConfirmDelete(false)}
-          >
-            {confirmDelete ? <T>Confirm delete</T> : <T>Delete</T>}
-          </Button>
-          <span className="flex-1" />
-          <Button size="sm" disabled={busy || !changed || !filled(next)} onClick={save}>
-            <T>Save</T>
-          </Button>
-        </>
+        retired ? (
+          <>
+            <span className="flex-1" />
+            {props.detail.restoreId === null ? null : (
+              <Button size="sm" disabled={busy} onClick={restoreOld}>
+                {gt({ context: "bring back a superseded taste memory" })`Restore`}
+              </Button>
+            )}
+          </>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              variant="ghost-destructive"
+              disabled={busy}
+              onClick={destroy}
+              onBlur={() => setConfirmDelete(false)}
+            >
+              {confirmDelete ? <T>Confirm delete</T> : <T>Delete</T>}
+            </Button>
+            <span className="flex-1" />
+            <Button size="sm" disabled={busy || !changed || !filled(next)} onClick={save}>
+              <T>Save</T>
+            </Button>
+          </>
+        )
       }
     >
       <div className="flex flex-col gap-2">
@@ -494,7 +626,11 @@ function TasteEntryAside(props: {
         </div>
       </div>
       <AsideField label={<T>Category</T>}>
-        <SceneSelect value={draft.scene} onChange={(scene) => setDraft({ ...draft, scene })} />
+        <SceneSelect
+          value={draft.scene}
+          disabled={retired}
+          onChange={(scene) => setDraft({ ...draft, scene })}
+        />
       </AsideField>
       {entry.scriptable ? (
         <p className="text-muted-foreground text-sm">{entry.scriptable}</p>
@@ -513,7 +649,8 @@ function TasteEntryAside(props: {
           </p>
         </AsideField>
       ) : null}
-      <TextFields value={draft} onChange={setDraft} />
+      <TextFields value={draft} onChange={setDraft} readOnly={retired} />
+      <Relations environmentId={props.environmentId} detail={props.detail} onOpen={props.onOpen} />
       {entry.weeklyHits.length > 0 ? (
         <AsideField label={<T>Corrections each week</T>}>
           <WeeklyBars entry={entry} />
@@ -584,28 +721,176 @@ function TasteEntryAside(props: {
   );
 }
 
-/** The details of one entry by id; nothing while the list loads or once it is gone. */
+/** The details of one entry by id; nothing while it loads or once it is gone. */
 export function TasteEntryAsideById(props: {
   readonly environmentId: EnvironmentId;
   readonly id: string;
   readonly onClose: () => void;
   readonly onSaved: (scene: TasteScene) => void;
+  readonly onOpen: (id: string) => void;
 }) {
-  const list = useTasteList(props.environmentId);
-  const entry = list.data?.entries.find((item) => item.id === props.id);
-  if (!entry) return null;
+  const detail = useTasteDetail(props.environmentId, props.id).data;
+  if (detail === null || detail.entry.id !== props.id) return null;
   return (
     <TasteEntryAside
-      key={`${entry.id}:${entry.version}`}
+      key={`${detail.entry.id}:${detail.entry.version}`}
       environmentId={props.environmentId}
-      entry={entry}
+      detail={detail}
       onClose={props.onClose}
       onSaved={props.onSaved}
+      onOpen={props.onOpen}
     />
   );
 }
 
-const EMPTY_FIELDS: TasteFields = { scene: null, title: "", avoid: "", want: "", recallWhen: "" };
+/** What replaced this entry, what it replaced, and the entries kept beside it. */
+function Relations(props: {
+  readonly environmentId: EnvironmentId;
+  readonly detail: TasteDetail;
+  readonly onOpen: (id: string) => void;
+}) {
+  const gt = useGT();
+  const { entry, replacement, replaces, relations } = props.detail;
+  const active = entry.supersededBy === undefined;
+  const list = useTasteList(props.environmentId);
+  const reload = useTasteReload(props.environmentId);
+  const setRelation = useAtomCommand(vibeBossEnvironment.tasteSetRelation, {
+    reportFailure: false,
+  });
+  const [choosing, setChoosing] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const linked = new Set([entry.id, ...relations.map((row) => row.id)]);
+  const candidates = (list.data?.entries ?? []).filter((item) => !linked.has(item.id));
+  const choice = candidates.find((item) => item.id === picked) ?? candidates[0];
+
+  const send = async (other: { id: string; version: number }, connected: boolean) => {
+    setBusy(true);
+    const result = await setRelation({
+      environmentId: props.environmentId,
+      input: {
+        id: entry.id,
+        expectedVersion: entry.version,
+        relatedId: other.id,
+        expectedRelatedVersion: other.version,
+        connected,
+      },
+    });
+    setBusy(false);
+    reload([entry.id, other.id]);
+    if (result._tag === "Success") {
+      setChoosing(false);
+      setPicked(null);
+      return;
+    }
+    const detail = failureDetail(result);
+    if (detail === null) return;
+    toastManager.add({
+      type: "warning",
+      title: gt`Not saved. The latest is loaded.`,
+      ...(detail === "" ? {} : { description: detail }),
+    });
+  };
+
+  const row = (verb: ReactNode, ref: { id: string; title: string }, remove?: () => void) => (
+    <li key={ref.id} className="flex min-w-0 items-center gap-2 text-sm">
+      <span className="w-12 shrink-0 text-muted-foreground text-xs">{verb}</span>
+      <button
+        type="button"
+        className="min-w-0 flex-1 cursor-pointer truncate text-left hover:underline"
+        onClick={() => props.onOpen(ref.id)}
+      >
+        {ref.title}
+      </button>
+      {remove === undefined ? null : (
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={gt`Disconnect ${{ title: ref.title }}`}
+          disabled={busy}
+          onClick={remove}
+        >
+          <XIcon />
+        </Button>
+      )}
+    </li>
+  );
+
+  return (
+    <AsideField
+      label={
+        <span className="flex items-center justify-between gap-2">
+          <T>Relations</T>
+          {active && candidates.length > 0 ? (
+            <Button size="xs" variant="ghost" onClick={() => setChoosing(!choosing)}>
+              {choosing ? (
+                <T>Cancel</T>
+              ) : (
+                <>
+                  <PlusIcon />
+                  <T>Add related</T>
+                </>
+              )}
+            </Button>
+          ) : null}
+        </span>
+      }
+    >
+      {choosing && choice !== undefined ? (
+        <div className="flex items-center gap-2">
+          <Select value={choice.id} onValueChange={(next) => setPicked(next)}>
+            <SelectTrigger size="sm" aria-label={gt`Related entry`}>
+              <SelectValue>{choice.title}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {candidates.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.title}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Button size="sm" disabled={busy} onClick={() => void send(choice, true)}>
+            {gt({ context: "verb, links a related taste memory" })`Add`}
+          </Button>
+        </div>
+      ) : null}
+      <ul className="flex flex-col gap-1.5">
+        {replacement === null
+          ? null
+          : row(gt({ context: "taste memory relation" })`Superseded by`, replacement)}
+        {replaces.map((ref) => row(gt({ context: "taste memory relation" })`Supersedes`, ref))}
+        {relations.length === 0 ? (
+          <li className="flex items-center gap-2 text-sm">
+            <span className="w-12 shrink-0 text-muted-foreground text-xs">
+              {gt({ context: "taste memory relation" })`Related`}
+            </span>
+            <span className="text-muted-foreground">
+              {gt({ context: "no related taste memory" })`None`}
+            </span>
+          </li>
+        ) : (
+          relations.map((ref) =>
+            row(
+              gt({ context: "taste memory relation" })`Related`,
+              ref,
+              active ? () => void send(ref, false) : undefined,
+            ),
+          )
+        )}
+      </ul>
+    </AsideField>
+  );
+}
+
+const EMPTY_FIELDS: TasteFields = {
+  scene: null,
+  title: "",
+  avoid: "",
+  want: "",
+  recallWhen: "",
+  exception: "",
+};
 
 export function TasteNewAside(props: {
   readonly environmentId: EnvironmentId;

@@ -1711,6 +1711,10 @@ export const ServerSettings = Schema.Struct({
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   tasteMemoryEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Only expands direct hits at delivery time. Writing and browsing links stay independent.
+  tasteRelationRecallEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   tasteJudgeDualOrder: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   judgeModel: Schema.NullOr(VibeBossJudgeModel).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -2479,6 +2483,7 @@ export const ServerSettingsPatch = Schema.Struct({
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   tasteMemoryEnabled: Schema.optionalKey(Schema.Boolean),
+  tasteRelationRecallEnabled: Schema.optionalKey(Schema.Boolean),
   tasteJudgeDualOrder: Schema.optionalKey(Schema.Boolean),
   judgeModel: Schema.optionalKey(Schema.NullOr(VibeBossJudgeModel)),
   memoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),

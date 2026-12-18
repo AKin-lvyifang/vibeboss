@@ -1,3 +1,4 @@
+import type { KnowledgeUpdate } from "../vibeboss/knowledge/KnowledgeUpdates";
 import type { TasteInjectionsIndex } from "../vibeboss/TasteInjectionLine";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
@@ -112,6 +113,8 @@ export interface TimelineRowSharedState {
   workGroupViewState: WorkGroupViewState;
   /** Taste memory this thread's turns and its delegated members' first turns brought in. */
   tasteInjections?: TasteInjectionsIndex;
+  /** Knowledge update lines, by the timeline message they follow. */
+  knowledgeNotices?: ReadonlyMap<string, ReadonlyArray<KnowledgeUpdate>>;
 }
 
 export interface TimelineRowActivityState {

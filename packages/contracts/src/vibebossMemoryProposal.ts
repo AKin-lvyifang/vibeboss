@@ -64,6 +64,13 @@ export const MemoryProposalItem = Schema.Struct({
   allowedActions: Schema.Array(MemoryProposalAction),
   error: Schema.optionalKey(MemoryProposalError),
   syncState: Schema.optionalKey(Schema.Literals(["synced", "pending"])),
+  tasteResult: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literals(["new", "duplicate", "merge", "supersede"]),
+      entryId: id,
+      title: short(60),
+    }),
+  ),
   viewTarget: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
 });
 export type MemoryProposalItem = typeof MemoryProposalItem.Type;

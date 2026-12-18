@@ -98,6 +98,7 @@ import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
+import * as KnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
 import { KnowledgeToolkit } from "./toolkits/knowledge/tools.ts";
 import * as KnowledgeHandlers from "./toolkits/knowledge/handlers.ts";
 import { DemoToolkit } from "./toolkits/demo/tools.ts";
@@ -399,6 +400,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   };
   const lookupScope = yield* Effect.scope;
+  const knowledgeAvailable = yield* KnowledgeHandlers.makeAvailability;
   // Every request reads it, and a remote added mid-thread shows the tools within a minute.
   const forgeOfThread = yield* Cache.make({
     capacity: 1_000,
@@ -514,6 +516,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       threadGroups,
       imageGenerationAvailable,
+      ...(limited.thread === undefined
+        ? {}
+        : {
+            knowledgeAvailable: yield* Effect.cached(knowledgeAvailable(limited.thread.threadId)),
+          }),
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1867,14 +1874,21 @@ const layerToolExposure = Layer.effect(
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     return McpToolExposure.make(
-      () =>
-        server.tools.map(({ tool, annotations }) => ({
+      Effect.gen(function* () {
+        const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+        const knowledge = yield* (
+          Option.getOrUndefined(scope)?.knowledgeAvailable ?? Effect.succeed(false)
+        );
+        return server.tools.map(({ tool, annotations }) => ({
           name: tool.name,
           description: tool.description ?? "",
           inputSchema: tool.inputSchema,
           isEnabled: () =>
-            currentImageToolVisibility(tool.name) && isToolRegistrationEnabled(annotations),
-        })),
+            (knowledge || !Object.hasOwn(KnowledgeToolkit.tools, tool.name)) &&
+            currentImageToolVisibility(tool.name) &&
+            isToolRegistrationEnabled(annotations),
+        }));
+      }),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
   }),
@@ -2043,6 +2057,11 @@ const layerDeferredListing = McpServer.visibility(
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const invocation = Option.getOrUndefined(scope);
       if (!imageToolVisible(target, invocation)) return false;
+      if (
+        Object.hasOwn(KnowledgeToolkit.tools, target) &&
+        !(yield* invocation?.knowledgeAvailable ?? Effect.succeed(false))
+      )
+        return false;
       const providerSessionId = invocation?.thread?.providerSessionId;
       if (
         providerSessionId !== undefined &&
@@ -2136,9 +2155,11 @@ export const layer = layerMcpTransport(
     layerMilestoneEvents,
     Layer.effectDiscard(
       Effect.flatMap(McpServer.McpServer, (server) =>
-        watchImageToolAvailability(() =>
-          server.notifications["notifications/tools/list_changed"]({}),
-        ),
+        Effect.gen(function* () {
+          const notify = () => server.notifications["notifications/tools/list_changed"]({});
+          yield* KnowledgeSelection.watchSelection(notify);
+          yield* watchImageToolAvailability(notify);
+        }),
       ),
     ),
   ).pipe(Layer.provide(ToolFailures.layer)),

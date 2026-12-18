@@ -14,6 +14,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
+import { waitForModel } from "../../testkit/SlowTextGeneration.ts";
 import * as ServerConfig from "../config.ts";
 import {
   SYNTHETIC_CLAUDE_CAPABLE_MODEL,
@@ -128,6 +129,28 @@ const reviewGuideInput = {
 };
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
+  it.effect("honors the knowledge deadline without changing the ordinary three-minute limit", () =>
+    Effect.gen(function* () {
+      const ask = (responseTimeout?: "10 minutes") =>
+        withFakeClaudeEnv(
+          { output: JSON.stringify({ structured_output: { transcription: "organized" } }) },
+          (text) =>
+            text.generateTranscriptionPostProcessing({
+              cwd: process.cwd(),
+              modelSelection: reviewGuideInput.modelSelection,
+              prompt: "Organize this source.",
+              responseTimeout,
+            }),
+        );
+      const normal = yield* waitForModel(ask(), "4 minutes");
+      expect(normal._tag).toBe("Failure");
+      const slow = yield* waitForModel(ask("10 minutes"), "4 minutes");
+      expect(slow._tag === "Success" && slow.success.transcription).toBe("organized");
+      const expired = yield* waitForModel(ask("10 minutes"), "11 minutes");
+      expect(expired._tag).toBe("Failure");
+    }),
+  );
+
   it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -7039,6 +7039,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             current.has(nativeThreadId) ? current : new Set(current).add(nativeThreadId),
           );
         const pdfBudgets = new Map<string, ReturnType<typeof makeClaudeAttachmentBudget>>();
+        const conversationResets = new Map<string, RunId>();
         // Digests of MCP app notes already in each native session's history, by key. Cleared when it
         // compacts; persisted in native metadata so a restarted server does not resend them.
         const deliveredAppContext = new Map<string, ReadonlyMap<string, string>>();
@@ -7483,6 +7484,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           clearedNativeSessions.set(fromId, toId);
           moveMapKey(pdfBudgets, fromId, toId);
           moveMapKey(deliveredAppContext, fromId, toId);
+          moveMapKey(conversationResets, fromId, toId);
           moveMapKey(heldTurnNotificationsByNativeThread, fromId, toId);
           moveMapKey(goalsByNativeThread, fromId, toId);
           moveMapKey(appliedSessionTitles, fromId, toId);
@@ -7567,6 +7569,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const hasAppliedTitle = appliedSessionTitles.has(nativeThreadId);
           const recordedTitle = providerThread.nativeMetadata?.title;
           const delivered = deliveredAppContext.get(nativeThreadId);
+          const reset = conversationResets.get(nativeThreadId);
           if (
             budget === undefined &&
             !hasAppliedTitle &&
@@ -7581,6 +7584,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...providerThread,
             nativeMetadata: {
               ...(delivered === undefined ? providerThread.nativeMetadata : nativeMetadata),
+              ...(reset === undefined ? {} : { claudeConversationResetRunId: reset }),
               ...(delivered === undefined || delivered.size === 0
                 ? {}
                 : { claudeDeliveredAppContext: Object.fromEntries(delivered) }),
@@ -7658,7 +7662,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           reportedStartupPhase === undefined ? reportStartupPhase(undefined) : Effect.void,
         );
 
-        const persistAttachmentBudget = Effect.fnUntraced(function* (nativeThreadId: string) {
+        const persistAdapterNativeMetadata = Effect.fnUntraced(function* (nativeThreadId: string) {
           const resolvedNativeThreadId = resolveAdoptedNativeThreadId(nativeThreadId);
           const providerThread = (yield* Ref.get(lastProviderThreadByNativeThread)).get(
             resolvedNativeThreadId,
@@ -11179,7 +11183,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           if (dropped.pdfReservation.delivered && !dropped.pdfReservation.refunded) {
             dropped.pdfReservation.refund();
-            yield* persistAttachmentBudget(context.nativeThreadId);
+            yield* persistAdapterNativeMetadata(context.nativeThreadId);
           }
           if (context.pendingSteers.size === 0 && context.heldResult !== undefined) {
             yield* finalizeActiveTurn({
@@ -13130,10 +13134,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
           // Every trigger discards the conversation, so reset whatever the trigger is.
           if (message.type === "conversation_reset") {
+            conversationResets.set(context.nativeThreadId, context.input.runId);
             deliveredAppContext.set(context.nativeThreadId, new Map());
             context.appContextOffered = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             context.compactionTokens = 0;
+            yield* persistAdapterNativeMetadata(context.nativeThreadId);
             yield* emitContextUsage(context, 0);
             return;
           }
@@ -13203,7 +13209,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 budget.committed.bytes -= compacted.bytes;
               }
               budget.compacting = null;
-              yield* persistAttachmentBudget(context.nativeThreadId);
+              yield* persistAdapterNativeMetadata(context.nativeThreadId);
             }
             deliveredAppContext.set(context.nativeThreadId, new Map());
             context.appContextOffered = undefined;
@@ -16028,7 +16034,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             const pdfReservation = yield* reserveClaudePdfBudget(
               pdfBudgets.get(nativeThreadId)!,
-              persistAttachmentBudget(nativeThreadId),
+              persistAdapterNativeMetadata(nativeThreadId),
             );
             const promptText = applyClaudePromptEffortPrefix(
               turnInput.message.text,
@@ -16629,7 +16635,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   pagesUsed: CLAUDE_ATTACHMENT_MAX_PAGES,
                   bytesUsed: CLAUDE_ATTACHMENT_MAX_BYTES,
                 }),
-              persistAttachmentBudget(existing.nativeThreadId),
+              persistAdapterNativeMetadata(existing.nativeThreadId),
             );
             yield* awaitSelectionApply;
             // A selection sent with the steer applies to the running turn when the live process can switch to it.

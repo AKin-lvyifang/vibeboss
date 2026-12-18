@@ -22,6 +22,18 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "vibeboss:taste.list",
       tag: WS_METHODS.vibebossTasteList,
     }),
+    tasteDetail: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "vibeboss:taste.detail",
+      tag: WS_METHODS.vibebossTasteDetail,
+    }),
+    tasteSetRelation: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.setRelation",
+      tag: WS_METHODS.vibebossTasteSetRelation,
+    }),
+    tasteRestore: createEnvironmentRpcCommand(runtime, {
+      label: "vibeboss:taste.restore",
+      tag: WS_METHODS.vibebossTasteRestore,
+    }),
     tasteUpdate: createEnvironmentRpcCommand(runtime, {
       label: "vibeboss:taste.update",
       tag: WS_METHODS.vibebossTasteUpdate,
@@ -162,6 +174,42 @@ export function createVibeBossEnvironmentAtoms<R, E>(
     organizeKnowledge: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:knowledge-organize",
       tag: WS_METHODS.vibebossKnowledgeOrganize,
+    }),
+    knowledgeOverview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:knowledge-overview",
+      tag: WS_METHODS.vibebossKnowledgeGetOverview,
+      staleTimeMs: 0,
+    }),
+    organizeKnowledgeNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-organize-now",
+      tag: WS_METHODS.vibebossKnowledgeOrganizeNow,
+    }),
+    knowledgeUpdates: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:knowledge-updates",
+      tag: WS_METHODS.vibebossKnowledgeListUpdates,
+      staleTimeMs: 0,
+    }),
+    // The same list read on demand, to walk every page (for example to collect all conversations).
+    readKnowledgeUpdates: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-read-updates",
+      tag: WS_METHODS.vibebossKnowledgeListUpdates,
+    }),
+    knowledgeChange: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:knowledge-change",
+      tag: WS_METHODS.vibebossKnowledgeGetChange,
+      staleTimeMs: 0,
+    }),
+    editKnowledgePoint: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-edit-point",
+      tag: WS_METHODS.vibebossKnowledgeEditPoint,
+    }),
+    editKnowledgeTopic: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-edit-topic",
+      tag: WS_METHODS.vibebossKnowledgeEditTopic,
+    }),
+    undoKnowledgeChange: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:knowledge-undo-change",
+      tag: WS_METHODS.vibebossKnowledgeUndoChange,
     }),
     undoKnowledge: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:knowledge-undo",

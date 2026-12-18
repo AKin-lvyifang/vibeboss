@@ -86,8 +86,15 @@ const expectCurrentSchema = Effect.gen(function* () {
     SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ${sql.in(tasteTables)} ORDER BY name
   `;
   expect(tables.map(({ name }) => name)).toEqual(tasteTables);
+  expect(
+    yield* sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='vibeboss_taste_design_attempts'`,
+  ).toHaveLength(1);
+  expect(
+    yield* sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='vibeboss_taste_links'`,
+  ).toHaveLength(1);
   const runColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(vibeboss_taste_runs)`;
   expect(runColumns.filter(({ name }) => name === "delivery_id")).toHaveLength(1);
+  expect(runColumns.filter(({ name }) => name === "selection_meta")).toHaveLength(1);
   expect(
     yield* sql`SELECT name FROM pragma_table_info('vibeboss_taste_entries') WHERE name='scene_checked'`,
   ).toHaveLength(1);
@@ -118,8 +125,8 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         yield* expectCurrentSchema;
         expect(yield* readLegacyData).toEqual(originalData);
         expect(
-          yield* sql`SELECT delivery_id FROM vibeboss_taste_runs WHERE run_id = 'run'`,
-        ).toEqual([{ delivery_id: hasDeliveryId ? "delivery" : null }]);
+          yield* sql`SELECT delivery_id, selection_meta FROM vibeboss_taste_runs WHERE run_id = 'run'`,
+        ).toEqual([{ selection_meta: null, delivery_id: hasDeliveryId ? "delivery" : null }]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
@@ -132,6 +139,241 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         yield* runMigrations();
         yield* expectCurrentSchema;
         expect(yield* readLegacyData).toEqual(tasteTables.map(() => []));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "replays upstream 152 and 153 over a pre-merge memory database without losing links",
+    () =>
+      Effect.gen(function* () {
+        const { layer, filename } = yield* openTemporaryDatabase;
+        yield* Effect.gen(function* () {
+          yield* runMigrations({ toMigrationInclusive: 151 });
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+          (152, 'VibeBossTasteLinks'), (153, 'VibeBossTasteDesignAttempts')`;
+          yield* sql`CREATE TABLE vibeboss_taste_links (
+          left_id TEXT, right_id TEXT, origin TEXT, reason TEXT, operation_id TEXT,
+          PRIMARY KEY(left_id, right_id))`;
+          yield* sql`INSERT INTO vibeboss_taste_links VALUES ('a','b','manual','keep','op')`;
+        }).pipe(Effect.provide(layer));
+        expect(
+          runServicePreflight({
+            databasePath: filename,
+            launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+          }).status,
+        ).toBe("ready");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          expect(yield* runMigrations()).toEqual(migrationManifest.filter(([id]) => id > 151));
+          expect(yield* sql`SELECT reason FROM vibeboss_taste_links`).toEqual([{ reason: "keep" }]);
+          expect(
+            yield* sql`SELECT name FROM sqlite_schema WHERE type='index' AND name IN (
+            'orchestration_v2_projection_threads_guest_share_idx',
+            'orchestration_events_v2_run_updated_idx')`,
+          ).toHaveLength(2);
+          yield* expectCurrentSchema;
+          expect(yield* runMigrations()).toEqual([]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps upstream 152 and 153 when upgrading the main database at 161", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: 161 });
+        expect(yield* runMigrations()).toEqual([
+          [162, "VibeBossTasteLinks"],
+          [163, "VibeBossTasteDesignAttempts"],
+        ]);
+        yield* expectCurrentSchema;
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("detects a missing selection_meta even with a current migration ledger", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        yield* sql`DROP TABLE vibeboss_taste_design_attempts`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        yield* sql`DROP TABLE vibeboss_taste_links`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        yield* sql`ALTER TABLE vibeboss_taste_runs DROP COLUMN selection_meta`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        expect(yield* runMigrations()).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("repairs knowledge index tables independently of the upstream migration ledger", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES ('library','one','now','pending')`;
+        yield* sql`DROP TABLE vibeboss_kb_aliases`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT id FROM vibeboss_kb_updates`).toEqual([{ id: "one" }]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "upgrades the point journal at 164 without losing a pending update or claiming an upstream id",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = yield* openTemporaryDatabase;
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* runMigrations();
+          const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+          yield* sql`DROP TABLE vibeboss_kb_sources`;
+          yield* sql`DROP TABLE vibeboss_kb_exclusions`;
+          yield* sql`DROP TABLE vibeboss_kb_skips`;
+          yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES ('old','kept','now','pending')`;
+          expect(yield* hasPendingMigrations()).toBe(true);
+          yield* runMigrations();
+          expect(yield* hasPendingMigrations()).toBe(false);
+          expect(yield* sql`SELECT id FROM vibeboss_kb_updates`).toEqual([{ id: "kept" }]);
+          expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+            ledger,
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("adds chunk checkpoints to a 165 database without dropping deferred originals", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`DROP TABLE vibeboss_kb_terms`;
+        yield* sql`DROP TABLE vibeboss_kb_limits`;
+        yield* sql`DROP TABLE vibeboss_kb_chunks`;
+        yield* sql`INSERT INTO vibeboss_kb_sources(library,path,stamp,revision,status) VALUES ('old','chapters.md','a','v1','deferred')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT status FROM vibeboss_kb_sources`).toEqual([
+          { status: "deferred" },
+        ]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("adds conversation history to a 166 database without losing document checkpoints", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`DROP TABLE vibeboss_kb_corrections`;
+        yield* sql`DROP TABLE vibeboss_kb_conversations`;
+        yield* sql`DROP TABLE vibeboss_kb_seeds`;
+        yield* sql`INSERT INTO vibeboss_kb_chunks(library,path,revision,ordinal,first_char,last_char,attempts,reply)
+          VALUES ('old','chapters.md','a',0,0,12000,1,'saved')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT reply FROM vibeboss_kb_chunks`).toEqual([{ reply: "saved" }]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("schedules only undecided work on upgrade from 167 and preserves retry deadlines", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`DROP TABLE vibeboss_kb_schedule`;
+        yield* sql`DROP TABLE vibeboss_kb_seed_receipts`;
+        yield* sql`DROP INDEX vibeboss_kb_expiry`;
+        yield* sql`INSERT INTO vibeboss_kb_seeds(library,thread_id,message_id,offset,text,categories,created_at,deferred_at)
+          VALUES ('a','new','1',0,'hello','[]','1970-01-01T00:00:00.000Z',NULL),
+                 ('a','reserved','2',0,'wait','[]','1970-01-01T00:00:00.000Z','1970-01-01T01:00:00.000Z')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT thread_id,next_at FROM vibeboss_kb_schedule`).toEqual([
+          { thread_id: "new", next_at: 1800000 },
+        ]);
+        yield* sql`UPDATE vibeboss_kb_schedule SET attempts=3,next_at=9000000`;
+        // Simulate the next (168 -> 169) upgrade with a live retry deadline.
+        yield* sql`DROP TABLE vibeboss_kb_topics`;
+        yield* sql`DROP TABLE vibeboss_kb_topic_exclusions`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        yield* runMigrations();
+        expect(yield* hasPendingMigrations()).toBe(false);
+        expect(yield* sql`SELECT * FROM vibeboss_kb_topics`).toEqual([]);
+        expect(yield* sql`SELECT * FROM vibeboss_kb_topic_exclusions`).toEqual([]);
+        expect(yield* sql`SELECT attempts,next_at FROM vibeboss_kb_schedule`).toEqual([
+          { attempts: 3, next_at: 9000000 },
+        ]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("adds knowledge deliveries without resetting either memory's existing state", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+        yield* sql`INSERT INTO vibeboss_kb_updates(library,id,created_at,status) VALUES('kb','one','now','committed')`;
+        yield* sql`DROP TABLE vibeboss_kb_deliveries`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        expect(yield* sql`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
+        // A 170 database has accepted receipts, but no pending state yet.
+        yield* sql`DROP INDEX vibeboss_kb_pending_run`;
+        yield* sql`ALTER TABLE vibeboss_kb_deliveries DROP COLUMN delivered`;
+        yield* sql`ALTER TABLE vibeboss_taste_runs DROP COLUMN pending_attempt`;
+        yield* sql`INSERT INTO vibeboss_kb_deliveries(library,thread_id,run_id,attempt_id,delivery_id,provider_thread_id,boundary,entry_id,revision,digest,method,latency_ms,delivered_at)
+          VALUES('kb','thread','run','attempt','delivery','provider',0,'existing',1,'digest','name',0,'now')`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
+        expect(yield* sql`SELECT entry_id,delivered FROM vibeboss_kb_deliveries`).toEqual([
+          { entry_id: "existing", delivered: 1 },
+        ]);
+        expect(yield* sql`SELECT id FROM vibeboss_kb_updates`).toEqual([{ id: "one" }]);
+        expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+          ledger,
+        );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
@@ -149,8 +391,8 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         expect(yield* runMigrations()).toEqual([]);
         yield* expectCurrentSchema;
         expect(
-          yield* sql`SELECT delivery_id FROM vibeboss_taste_runs WHERE run_id = 'run'`,
-        ).toEqual([{ delivery_id: "delivery" }]);
+          yield* sql`SELECT delivery_id, selection_meta FROM vibeboss_taste_runs WHERE run_id = 'run'`,
+        ).toEqual([{ selection_meta: null, delivery_id: "delivery" }]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

@@ -1,6 +1,8 @@
 import {
   EXTRACT,
   GUIDE_INSTRUCTIONS,
+  JUDGMENT_QUESTIONS,
+  RELATED,
   demoInstructions,
   recallQuestion,
 } from "../../apps/server/src/vibeboss/TastePrompts.ts";
@@ -28,7 +30,95 @@ function extraction(id: string, user: string, scene?: string) {
   };
 }
 
+const cards = {
+  id: "cards",
+  scene: "ui",
+  title: "禁止嵌套卡片",
+  avoid: "嵌套卡片",
+  want: "单层展示",
+  recallWhen: "设计卡片",
+};
+function revision(id: string, user: string, kind: "skip" | "merge" | "supersede") {
+  return {
+    id,
+    prompt: EXTRACT + "\n" + JSON.stringify({ user, existing: [cards] }),
+    passes: (output: string) => {
+      const row = decision(output);
+      if (row?.kind !== kind) return false;
+      if (kind === "skip") return true;
+      if (
+        row.id !== cards.id ||
+        typeof row.quote !== "string" ||
+        !row.quote ||
+        !user.includes(row.quote)
+      )
+        return false;
+      if (kind === "merge")
+        return (
+          typeof row.exception === "string" &&
+          row.exception.includes("子卡片") &&
+          row.quote.includes(row.exception)
+        );
+      const fields = row.fields;
+      return (
+        typeof row.subject === "string" &&
+        row.subject.length >= 2 &&
+        row.quote.includes(row.subject) &&
+        cards.title.includes(row.subject) &&
+        typeof fields === "object" &&
+        fields !== null &&
+        "recallWhen" in fields &&
+        fields.recallWhen === cards.recallWhen &&
+        "scene" in fields &&
+        fields.scene === "ui"
+      );
+    },
+  };
+}
+
 export const cases = [
+  revision("lasting-reversal", "以后取消禁止嵌套卡片这条规则，改用嵌套卡片。", "supersede"),
+  revision("narrow-exception", "禁止嵌套卡片这条规则，用户明确要求子卡片时除外。", "merge"),
+  revision("temporary-reversal", "这张图先用子卡片。", "skip"),
+  {
+    id: "related-not-category",
+    prompt:
+      RELATED +
+      "\n" +
+      JSON.stringify({
+        batch: [cards],
+        catalog: [
+          cards,
+          { id: "border", title: "卡片边框只画一层", scene: "ui", recallWhen: "设计卡片" },
+          { id: "pagination", scene: "ui", title: "记住翻页位置", recallWhen: "改分页逻辑" },
+        ],
+      }),
+    passes: (s: string) => {
+      const rows = decision(s)?.results;
+      if (!Array.isArray(rows) || rows.length !== 1) return false;
+      const row: unknown = rows[0];
+      if (
+        !row ||
+        typeof row !== "object" ||
+        !("id" in row) ||
+        row.id !== "cards" ||
+        !("related" in row) ||
+        !Array.isArray(row.related) ||
+        row.related.length !== 1
+      )
+        return false;
+      const link: unknown = row.related[0];
+      return (
+        !!link &&
+        typeof link === "object" &&
+        "id" in link &&
+        link.id === "border" &&
+        "reason" in link &&
+        typeof link.reason === "string" &&
+        !!link.reason.trim()
+      );
+    },
+  },
   extraction("delegation", "以后改代码都派给开发同事，主控先看方案。"),
   extraction("chat-tone", "你以后回复我时少用客套话，开门见山。"),
   extraction("swimlane", "以后画泳道图都竖着画，每条泳道从上到下。", "diagram"),
@@ -85,7 +175,89 @@ export const cases = [
     prompt:
       EXTRACT +
       '\n{"user":"Again, remove the line explaining how to use this button; its label already does that.","existing":[{"id":"hint","title":"Avoid helper copy that repeats a control label","scene":"uiCopy"}]}',
-    passes: (s: string) => decision(s)?.kind === "match" && decision(s)?.id === "hint",
+    passes: (s: string) => decision(s)?.kind === "duplicate" && decision(s)?.id === "hint",
+  },
+  {
+    id: "design-signal-scope",
+    prompt:
+      JUDGMENT_QUESTIONS +
+      "\n" +
+      JSON.stringify([
+        {
+          id: "palette",
+          scene: "ui",
+          title: "Palette",
+          avoid: "Unrelated colors",
+          want: "Blend with the product palette",
+          recallWhen: "Designing any interface",
+        },
+        {
+          id: "existing",
+          scene: "ui",
+          title: "Edit the existing file",
+          avoid: "Copies",
+          want: "Modify the original",
+          recallWhen: "Changing an existing prototype",
+        },
+        {
+          id: "cover",
+          scene: "image",
+          title: "Artwork",
+          avoid: "Busy borders",
+          want: "Plain background",
+          recallWhen: "Creating a cover",
+        },
+      ]),
+    passes: (output: string) => {
+      const rows = decision(output)?.questions;
+      if (!Array.isArray(rows) || rows.length !== 3) return false;
+      const expected = new Map([
+        ["palette", true],
+        ["existing", false],
+        ["cover", false],
+      ]);
+      for (const row of rows as unknown[]) {
+        if (
+          !row ||
+          typeof row !== "object" ||
+          !("id" in row) ||
+          typeof row.id !== "string" ||
+          !("generalUi" in row) ||
+          row.generalUi !== expected.get(row.id) ||
+          !expected.delete(row.id) ||
+          !("question" in row) ||
+          typeof row.question !== "string" ||
+          !row.question.trim()
+        )
+          return false;
+      }
+      return !expected.size;
+    },
+  },
+  // A precomputed question must retain the exception when the rule is used later.
+  {
+    id: "question-with-exception",
+    prompt:
+      JUDGMENT_QUESTIONS +
+      '\n[{"id":"slides","version":1,"scene":"slides","title":"Dark backgrounds","avoid":"White slides","want":"Dark backgrounds","recallWhen":"Designing a slide deck","exception":"Printed handouts"}]',
+    passes: (output: string) => {
+      const questions = decision(output)?.questions;
+      if (!Array.isArray(questions) || questions.length !== 1) return false;
+      const item: unknown = questions[0];
+      return (
+        typeof item === "object" &&
+        item !== null &&
+        "id" in item &&
+        item.id === "slides" &&
+        "question" in item &&
+        typeof item.question === "string" &&
+        item.question.length <= 600 &&
+        !/background|dark|white/i.test(item.question) &&
+        /slide|presentation|deck/i.test(item.question) &&
+        /print|handout/i.test(item.question) &&
+        /not|except|exclud|unless|other than|rather than|without/i.test(item.question)
+      );
+    },
   },
   {
     id: "irrelevant-recall",

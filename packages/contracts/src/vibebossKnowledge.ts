@@ -15,6 +15,23 @@ export type VibeBossKnowledgeDocType = typeof VibeBossKnowledgeDocType.Type;
 
 /** One file in the knowledge folder. Paths are relative to the folder, with `/` separators. */
 export const VibeBossKnowledgeDoc = Schema.Struct({
+  generated: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literal("topic"),
+      id: Schema.String,
+      revision: Schema.Int,
+      protected: Schema.Boolean,
+      updateId: Schema.NullOr(Schema.String),
+      points: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          revision: Schema.Int,
+          title: Schema.String,
+          path: Schema.String,
+        }),
+      ),
+    }),
+  ),
   path: Schema.String,
   name: Schema.String,
   type: VibeBossKnowledgeDocType,
@@ -79,6 +96,7 @@ export const VibeBossKnowledgeSummary = Schema.Struct({
   unsynced: Schema.Number,
   hasSynced: Schema.Boolean,
   automaticKey: Schema.String,
+  splitRetryAfterMs: Schema.optionalKey(Schema.Number),
   categories: Schema.Array(VibeBossKnowledgeCount),
   activity: Schema.Array(VibeBossKnowledgeCount),
   updatedThisWeek: Schema.Number,
@@ -334,3 +352,149 @@ export type VibeBossKnowledgeCloudPrepareInput = typeof VibeBossKnowledgeCloudPr
 /** The first message of the conversation that fetches the catalog through the agent's MCP tools. */
 export const VibeBossKnowledgeCloudCatalogTask = Schema.Struct({ prompt: Schema.String });
 export type VibeBossKnowledgeCloudCatalogTask = typeof VibeBossKnowledgeCloudCatalogTask.Type;
+
+// Generated point history is distinct from the original-document move log.
+export const KnowledgePointFields = Schema.Struct({
+  title: Schema.NonEmptyString,
+  type: Schema.Literals(["术语", "口径", "规则", "流程", "问答"]),
+  aliases: Schema.Array(Schema.NonEmptyString),
+  scope: Schema.NonEmptyString,
+  body: Schema.NonEmptyString,
+});
+export type KnowledgePointFields = typeof KnowledgePointFields.Type;
+
+const KnowledgeVersion = Schema.Struct({
+  ...KnowledgePointFields.fields,
+  topic: Schema.optionalKey(Schema.String),
+  revision: Schema.Int,
+  sources: Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal("document"),
+        path: Schema.String,
+        revision: Schema.String,
+        page: Schema.optionalKey(Schema.Int),
+        section: Schema.optionalKey(Schema.String),
+        quote: Schema.String,
+      }),
+      Schema.Struct({
+        kind: Schema.Literal("conversation"),
+        threadId: Schema.String,
+        messageId: Schema.String,
+        quote: Schema.String,
+      }),
+      Schema.Struct({ kind: Schema.Literal("point"), id: Schema.String, revision: Schema.Int }),
+    ]),
+  ),
+});
+export const KnowledgeChangeInput = Schema.Struct({
+  updateId: Schema.NonEmptyString,
+  entryId: Schema.NonEmptyString,
+});
+export type KnowledgeChangeInput = typeof KnowledgeChangeInput.Type;
+export const KnowledgeEditInput = Schema.Struct({
+  ...KnowledgeChangeInput.fields,
+  point: KnowledgePointFields,
+});
+export type KnowledgeEditInput = typeof KnowledgeEditInput.Type;
+export const KnowledgeEditTopicInput = Schema.Struct({
+  ...KnowledgeChangeInput.fields,
+  topic: Schema.Struct({ title: Schema.NonEmptyString, body: Schema.NonEmptyString }),
+});
+export type KnowledgeEditTopicInput = typeof KnowledgeEditTopicInput.Type;
+const KnowledgeCorrection = Schema.Struct({
+  path: Schema.String,
+  revision: Schema.String,
+  original: Schema.String,
+  replacement: Schema.String,
+  changedAt: Schema.String,
+});
+export type KnowledgeCorrection = typeof KnowledgeCorrection.Type;
+const KnowledgeChangeSummary = Schema.Struct({
+  ...KnowledgeChangeInput.fields,
+  kind: Schema.optionalKey(Schema.Literals(["point", "topic"])),
+  title: Schema.String,
+  path: Schema.String,
+  action: Schema.Literals(["add", "revise", "edit", "undo", "skipped"]),
+  reason: Schema.NullOr(Schema.String),
+  current: Schema.Boolean,
+  corrections: Schema.Array(KnowledgeCorrection),
+});
+const KnowledgeTopicVersion = Schema.Struct({
+  ...KnowledgeVersion.fields,
+  type: Schema.Literal("主题"),
+});
+export const KnowledgeChangeDetail = Schema.Struct({
+  ...KnowledgeChangeSummary.fields,
+  topic: Schema.optionalKey(
+    Schema.Struct({
+      before: Schema.NullOr(KnowledgeTopicVersion),
+      after: Schema.NullOr(KnowledgeTopicVersion),
+    }),
+  ),
+  before: Schema.NullOr(KnowledgeVersion),
+  after: Schema.NullOr(KnowledgeVersion),
+});
+export type KnowledgeChangeDetail = typeof KnowledgeChangeDetail.Type;
+export const KnowledgeConversationInput = Schema.Struct({
+  threadId: Schema.optionalKey(Schema.NonEmptyString),
+});
+export type KnowledgeConversationInput = typeof KnowledgeConversationInput.Type;
+export const KnowledgeUpdatesInput = Schema.Struct({
+  ...KnowledgeConversationInput.fields,
+  updateId: Schema.optionalKey(Schema.NonEmptyString),
+  originalPath: Schema.optionalKey(Schema.NonEmptyString),
+  before: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+});
+export type KnowledgeUpdatesInput = typeof KnowledgeUpdatesInput.Type;
+const KnowledgeUpdate = Schema.Struct({
+  id: Schema.String,
+  createdAt: Schema.String,
+  source: Schema.Literals(["document", "conversation", "manual"]),
+  projectId: Schema.NullOr(Schema.String),
+  projectTitle: Schema.NullOr(Schema.String),
+  threadId: Schema.NullOr(Schema.String),
+  threadTitle: Schema.NullOr(Schema.String),
+  reworded: Schema.Boolean,
+  counts: Schema.Struct({
+    added: Schema.Int,
+    revised: Schema.Int,
+    conflicts: Schema.Int,
+    skipped: Schema.Int,
+    deferred: Schema.Int,
+    topics: Schema.optionalKey(Schema.Int),
+  }),
+  notice: Schema.NullOr(Schema.String),
+  items: Schema.Array(KnowledgeChangeSummary),
+  limits: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      reason: Schema.String,
+      calls: Schema.Int,
+      processed: Schema.Int,
+      total: Schema.Int,
+    }),
+  ),
+});
+export const KnowledgeUpdates = Schema.Struct({
+  updates: Schema.Array(KnowledgeUpdate),
+  nextBefore: Schema.NullOr(Schema.Int),
+});
+export type KnowledgeUpdates = typeof KnowledgeUpdates.Type;
+export const KnowledgeOverview = Schema.Struct({
+  enabled: Schema.Boolean,
+  pendingCount: Schema.Int,
+  deferredCount: Schema.Int,
+  running: Schema.Boolean,
+  lastUpdate: Schema.NullOr(KnowledgeUpdate),
+  totals: Schema.Struct({ points: Schema.Int, topics: Schema.Int, updates: Schema.Int }),
+});
+export type KnowledgeOverview = typeof KnowledgeOverview.Type;
+export const KnowledgeOrganizeNowResult = Schema.Struct({
+  status: Schema.Literals(["committed", "empty", "running", "disabled", "failed", "partial"]),
+  updateIds: Schema.Array(Schema.String),
+  pendingCount: Schema.Int,
+  failedCount: Schema.Int,
+});
+export type KnowledgeOrganizeNowResult = typeof KnowledgeOrganizeNowResult.Type;

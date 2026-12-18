@@ -159,6 +159,7 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as MemoryProposals from "./vibeboss/VibeBossMemoryProposals.ts";
+import * as TasteLinks from "./vibeboss/TasteLinks.ts";
 import * as TasteStore from "./vibeboss/TasteStore.ts";
 import * as TasteRecall from "./vibeboss/TasteRecall.ts";
 import * as VibeBossClaudeEgress from "./vibeboss/ClaudeEgress.ts";
@@ -170,6 +171,9 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
+import * as KnowledgePoints from "./vibeboss/knowledge/ShortDocuments.ts";
+import * as KnowledgeConversations from "./vibeboss/knowledge/Conversations.ts";
+import * as KnowledgeHistory from "./vibeboss/knowledge/PointHistory.ts";
 import * as VibeBossKnowledge from "./vibeboss/Knowledge.ts";
 import * as VibeBossKnowledgeCloud from "./vibeboss/KnowledgeCloud.ts";
 import * as VibeBossKnowledgeSearch from "./vibeboss/KnowledgeSearch.ts";
@@ -3669,9 +3673,11 @@ const layerWsRpc = (
             | Path.Path
             | ServerConfig.ServerConfig
             | ServerSettings.ServerSettingsService
+            | SqlClient.SqlClient
           >,
         ) =>
           effect.pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(ServerConfig.ServerConfig, config),
             Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
             Effect.provideService(FileSystem.FileSystem, vibeBossFileSystem),
@@ -3764,10 +3770,15 @@ const layerWsRpc = (
                     sql,
                     input.includeUnclassified === true,
                     ownerSources,
+                    input.filter,
                   )),
                 };
               }),
             ),
+          [WS_METHODS.vibebossTasteDetail]: (i) =>
+            tasteResult(TasteLinks.detail(sql, i.id, ownerSources)),
+          [WS_METHODS.vibebossTasteSetRelation]: (i) => tasteResult(TasteLinks.setRelation(sql, i)),
+          [WS_METHODS.vibebossTasteRestore]: (i) => withProposals(MemoryProposals.restoreTaste(i)),
           [WS_METHODS.vibebossTasteCreate]: (i) => refreshedTaste(TasteStore.create(sql, i.fields)),
           [WS_METHODS.vibebossTasteUpdate]: (i) =>
             refreshedTaste(TasteStore.change(sql, i)).pipe(
@@ -4012,11 +4023,44 @@ const layerWsRpc = (
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,
           [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
-            withVibeBossServices(VibeBossKnowledge.getState(input.paged, input.fresh)),
+            withVibeBossServices(
+              VibeBossKnowledge.getState(input.paged, input.fresh).pipe(
+                Effect.flatMap((state) =>
+                  KnowledgePoints.withPending(state).pipe(Effect.orElseSucceed(() => state)),
+                ),
+              ),
+            ),
           [WS_METHODS.vibebossKnowledgeListDocuments]: (input) =>
             withVibeBossServices(VibeBossKnowledge.listDocuments(input)),
           [WS_METHODS.vibebossKnowledgeSaveConfig]: (input) =>
             withVibeBossServices(VibeBossKnowledge.saveConfig(input.config, input.paged)),
+          [WS_METHODS.vibebossKnowledgeGetOverview]: (input) =>
+            withVibeBossServices(KnowledgeConversations.getOverview(input)),
+          [WS_METHODS.vibebossKnowledgeOrganizeNow]: (input) =>
+            withVibeBossServices(
+              KnowledgeConversations.organizeNow(
+                input,
+                Option.isNone(vibeBossTextGeneration)
+                  ? null
+                  : memoryModelAsk({
+                      textGeneration: vibeBossTextGeneration.value,
+                      settings: serverSettings,
+                      providers: providerRegistry,
+                      cwd: config.stateDir,
+                      responseTimeout: VibeBossKnowledge.KNOWLEDGE_MODEL_TIMEOUT,
+                    }),
+              ),
+            ),
+          [WS_METHODS.vibebossKnowledgeListUpdates]: (input) =>
+            withVibeBossServices(KnowledgeHistory.listUpdates(input)),
+          [WS_METHODS.vibebossKnowledgeGetChange]: (input) =>
+            withVibeBossServices(KnowledgeHistory.getChange(input)),
+          [WS_METHODS.vibebossKnowledgeEditPoint]: (input) =>
+            withVibeBossServices(KnowledgeHistory.editPoint(input)),
+          [WS_METHODS.vibebossKnowledgeEditTopic]: (input) =>
+            withVibeBossServices(KnowledgeHistory.editTopic(input)),
+          [WS_METHODS.vibebossKnowledgeUndoChange]: (input) =>
+            withVibeBossServices(KnowledgeHistory.undoChange(input)),
           [WS_METHODS.vibebossKnowledgeUndo]: (input) =>
             withVibeBossServices(VibeBossKnowledge.undo(input.logId, input.paged)),
           [WS_METHODS.vibebossKnowledgeGetSelection]: (input) =>
@@ -4094,12 +4138,13 @@ const layerWsRpc = (
                     input.includeHeld === true,
                     Option.isNone(vibeBossTextGeneration)
                       ? null
-                      : (prompt, organizerModel) =>
+                      : (prompt, organizerModel, responseTimeout) =>
                           serverSettings.getSettings.pipe(
                             Effect.flatMap((settings) =>
                               vibeBossTextGeneration.value.generateTranscriptionPostProcessing({
                                 cwd: config.stateDir,
                                 prompt,
+                                responseTimeout,
                                 modelSelection: VibeBoss.reviewModelSelection(
                                   organizerModel,
                                   providers,
@@ -4108,7 +4153,7 @@ const layerWsRpc = (
                               }),
                             ),
                             Effect.map((result) => result.transcription),
-                            Effect.timeout("10 minutes"),
+                            Effect.timeout(responseTimeout),
                           ),
                     (file, extension) =>
                       VibeBossKnowledgeText.extractExcerpt(file, extension).pipe(
@@ -4119,6 +4164,37 @@ const layerWsRpc = (
                 ),
                 // Newly filed documents are searchable before the next question asks for them.
                 Effect.tap(() => VibeBossKnowledgeSearch.syncIndex().pipe(Effect.ignore)),
+                Effect.flatMap((result) => {
+                  const folder = result.state.config.folder;
+                  if (
+                    !folder ||
+                    result.state.scanStatus !== "complete" ||
+                    Option.isNone(vibeBossTextGeneration)
+                  )
+                    return Effect.succeed(result);
+                  const ask = memoryModelAsk({
+                    textGeneration: vibeBossTextGeneration.value,
+                    settings: serverSettings,
+                    providers: providerRegistry,
+                    cwd: config.stateDir,
+                    responseTimeout: VibeBossKnowledge.KNOWLEDGE_MODEL_TIMEOUT,
+                  });
+                  return KnowledgePoints.split(folder, ask, input.includeHeld === true).pipe(
+                    Effect.map(({ failed }) =>
+                      failed === 0
+                        ? result
+                        : {
+                            ...result,
+                            modelError: [
+                              result.modelError,
+                              `${failed} 份原件未完成拆点，可重新整理。`,
+                            ]
+                              .filter(Boolean)
+                              .join(" "),
+                          },
+                    ),
+                  );
+                }),
               ),
             ),
           [WS_METHODS.serverListImageGeneratorModels]: (input) =>

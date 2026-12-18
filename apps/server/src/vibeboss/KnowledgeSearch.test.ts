@@ -6,7 +6,9 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
 import * as ServerConfig from "../config.ts";
+import { textPdf } from "../../testkit/KnowledgePdf.ts";
 import * as Knowledge from "./Knowledge.ts";
+import { verifyDocument } from "./knowledge/Inventory.ts";
 import { openKnowledgeIndex } from "./KnowledgeIndex.ts";
 import { readDocument, searchPassages } from "./KnowledgeSearch.ts";
 
@@ -42,7 +44,7 @@ it.effect("searches files as they are in the folder and follows them when they c
       "演示.html",
     );
 
-    const read = yield* run(readDocument("续费口径.md"));
+    const read = yield* run(readDocument("续费口径.md", null));
     assert.include(read.text, "## 重试规则");
     assert.strictEqual(read.truncated, false);
 
@@ -62,17 +64,17 @@ it.effect("searches files as they are in the folder and follows them when they c
     const restoredTime = 1_759_276_800;
     yield* fs.writeFileString(note, "AlphaNebula");
     yield* fs.utimes(note, restoredTime, restoredTime);
-    assert.include((yield* run(readDocument("续费口径.md"))).text, "AlphaNebula");
+    assert.include((yield* run(readDocument("续费口径.md", null))).text, "AlphaNebula");
     yield* fs.writeFileString(note, "OmegaNebula");
     yield* fs.utimes(note, restoredTime, restoredTime);
-    assert.include((yield* run(readDocument("续费口径.md"))).text, "OmegaNebula");
+    assert.include((yield* run(readDocument("续费口径.md", null))).text, "OmegaNebula");
     assert.deepStrictEqual((yield* run(searchPassages("AlphaNebula", 3, null))).results, []);
     const tooLong = path.join(folder, "long.md");
     yield* fs.writeFileString(tooLong, "segment ".repeat(19_000) + "TruncatedNebula");
     const limited = yield* run(searchPassages("TruncatedNebula", 1, null, "long.md"));
     assert.deepStrictEqual(limited.results, []);
     assert.strictEqual(limited.truncated, 1);
-    assert.isTrue((yield* run(readDocument("long.md"))).truncated);
+    assert.isTrue((yield* run(readDocument("long.md", null))).truncated);
     yield* fs.writeFileString(tooLong, "TruncatedNebula");
     assert.strictEqual(
       (yield* run(searchPassages("TruncatedNebula", 1, null, "long.md"))).truncated,
@@ -112,7 +114,7 @@ it.effect(
       const first = yield* run(searchPassages("OriginalNebula", 1, null));
       assert.isAbove(first.pending, 0);
       assert.deepStrictEqual(first.results, []);
-      assert.include((yield* run(readDocument(last))).text, "OriginalNebula");
+      assert.include((yield* run(readDocument(last, null))).text, "OriginalNebula");
 
       yield* refresh("## Current\nReplacementQuasar is the current note.");
       const current = yield* run(searchPassages("ReplacementQuasar", 1, null, last));
@@ -120,7 +122,7 @@ it.effect(
       assert.strictEqual(current.pending, 0);
       const old = yield* run(searchPassages("OriginalNebula", 1, null));
       assert.deepStrictEqual(old.results, []);
-      assert.include((yield* run(readDocument(last))).text, "ReplacementQuasar");
+      assert.include((yield* run(readDocument(last, null))).text, "ReplacementQuasar");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -169,4 +171,90 @@ it.effect("keeps an existing index when a subfolder cannot be read", () =>
       index.close();
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("upgrades metadata-only PDFs, cites the physical page and drops replaced text", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-pdf-" });
+    const folder = path.join(stateDir, "kb");
+    const file = "policy.PDF";
+    const run = Effect.provideService(ServerConfig.ServerConfig, {
+      stateDir,
+    } as ServerConfig.ServerConfig["Service"]);
+    yield* Knowledge.saveConfig({ version: 1, folder }).pipe(run);
+    yield* fs.writeFileString(path.join(folder, file), textPdf("53D66D887387"));
+    const verified = yield* verifyDocument(folder, file);
+    if (verified.status !== "found") return assert.fail("fixture missing");
+    const index = openKnowledgeIndex(path.join(folder, ".vibeboss", "index.sqlite"));
+    try {
+      index.put({ path: file, stamp: JSON.stringify([verified.file.stamp, ""]) }, "", "");
+    } finally {
+      index.close();
+    }
+    const result = yield* searchPassages("取消率", 3, null, file).pipe(run);
+    assert.strictEqual(result.results[0]?.cite, "本地 · policy.PDF · 第 2 页");
+    assert.strictEqual(result.metadataOnly, 0);
+    assert.include((yield* readDocument(file, null).pipe(run)).text, "## 第 2 页\n取消率");
+    assert.strictEqual(
+      (yield* searchPassages("取消率", 3, null).pipe(run)).results[0]?.location,
+      "第 2 页",
+    );
+    yield* fs.writeFileString(path.join(folder, file), textPdf("51654F4F65E5"));
+    assert.deepStrictEqual((yield* searchPassages("取消率", 3, null, file).pipe(run)).results, []);
+    assert.include((yield* readDocument(file, null).pipe(run)).text, "入住日");
+    yield* fs.writeFileString(path.join(folder, file), textPdf(""));
+    assert.strictEqual((yield* searchPassages("入住日", 3, null, file).pipe(run)).metadataOnly, 1);
+    assert.include((yield* readDocument(file, null).pipe(run, Effect.flip)).message, "文字");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "keeps generated points and topics out of the original inventory, naming, sync and direct reads",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-generated-" });
+      const folder = path.join(stateDir, "kb");
+      const run = Effect.provideService(ServerConfig.ServerConfig, {
+        stateDir,
+      } as ServerConfig.ServerConfig["Service"]);
+      yield* run(Knowledge.saveConfig({ version: 1, folder }));
+      const original = "业务知识/生成文档说明.md";
+      const generated = ["业务知识/生成文档/知识点/规则.md", "业务知识/生成文档/主题/口径.md"];
+      for (const file of [original, ...generated]) {
+        const absolute = path.join(folder, file);
+        yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
+        yield* fs.writeFileString(absolute, file === original ? "existing" : "privategenerated");
+      }
+      const seen: string[] = [];
+      const result = yield* run(
+        Knowledge.organize(
+          false,
+          () => Effect.succeed("[]"),
+          (file) =>
+            Effect.sync(() => {
+              seen.push(file);
+              return "";
+            }),
+        ),
+      );
+      assert.deepStrictEqual(seen, [path.join(folder, original)]);
+      assert.deepStrictEqual(
+        result.state.docs.map((doc) => doc.path),
+        [original],
+      );
+      assert.deepStrictEqual(
+        (yield* run(searchPassages("privategenerated", 10, null))).results,
+        [],
+      );
+      for (const file of generated) {
+        yield* run(readDocument(file, null)).pipe(Effect.flip);
+        yield* run(searchPassages("privategenerated", 3, null, file)).pipe(Effect.flip);
+        assert.strictEqual(yield* fs.readFileString(path.join(folder, file)), "privategenerated");
+      }
+      assert.notInclude(yield* fs.readFileString(path.join(folder, "索引.md")), "生成文档/");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

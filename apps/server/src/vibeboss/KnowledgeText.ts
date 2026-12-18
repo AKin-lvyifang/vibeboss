@@ -21,26 +21,27 @@ export const isPlainText = (extension: string) => PLAIN.has(extension) || HTML.h
 export function supportsBody(extension: string, size: number) {
   return isPlainText(extension)
     ? size <= MAX_PLAIN_BYTES
-    : isOfficeDocument(extension) && size <= MAX_DOCUMENT_BYTES;
+    : (extension === "pdf" || isOfficeDocument(extension)) && size <= MAX_DOCUMENT_BYTES;
 }
 
 export const extractBody = Effect.fn("VibeBossKnowledge.extractBody")(function* (
   file: string,
   extension: string,
   size: number,
+  limit = MAX_DOC_CHARS + 1,
 ) {
   if (!supportsBody(extension, size)) return "";
   const fs = yield* FileSystem.FileSystem;
   if (isPlainText(extension)) {
     const text = yield* fs.readFileString(file);
-    return (HTML.has(extension) ? htmlToText(text) : text).slice(0, MAX_DOC_CHARS + 1);
+    return (HTML.has(extension) ? htmlToText(text) : text).slice(0, limit);
   }
   const parse = yield* makeDocumentParser;
   const text = yield* parse(file, extension).pipe(
     withParserSlot,
     Effect.mapError(({ cause }) => new VibeBossError({ detail: "读取文档正文失败", cause })),
   );
-  return text.slice(0, MAX_DOC_CHARS + 1);
+  return text.slice(0, limit);
 });
 
 /** The organizer can still name a file from its filename when the body cannot be extracted. */
@@ -55,6 +56,8 @@ const extractText = Effect.fn("VibeBossKnowledge.extractText")(
   Effect.orElseSucceed(() => ""),
 );
 
-/** The start of a file's text; the organizer names the file from it. */
+/** The file naming step receives only a PDF name. Point extraction uses the body separately. */
 export const extractExcerpt = (file: string, extension: string) =>
-  extractText(file, extension).pipe(Effect.map((text) => text.slice(0, EXCERPT_CHARS)));
+  extension === "pdf"
+    ? Effect.succeed("")
+    : extractText(file, extension).pipe(Effect.map((text) => text.slice(0, EXCERPT_CHARS)));

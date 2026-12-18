@@ -105,17 +105,24 @@ function locationOf(line: string): string | null {
 }
 
 /** Cuts a file's text at slides, sheets and headings, and again wherever a part runs long. */
-export function splitPassages(text: string): ReadonlyArray<Passage> {
+export function splitPassages(text: string, pdf = false): ReadonlyArray<Passage> {
+  const body = text.slice(0, MAX_DOC_CHARS);
+  return pdf
+    ? body.split("\f").flatMap((page, index) => splitText(page, `第 ${index + 1} 页`))
+    : splitText(body);
+}
+
+function splitText(text: string, page?: string): ReadonlyArray<Passage> {
   const passages: Array<Passage> = [];
-  let location = "";
+  let location = page ?? "";
   let buffer = "";
   const flush = () => {
     const body = buffer.replace(/\n{3,}/g, "\n\n").trim();
     if (body !== "") passages.push({ location, text: body });
     buffer = "";
   };
-  for (const line of text.slice(0, MAX_DOC_CHARS).split("\n")) {
-    const next = locationOf(line);
+  for (const line of text.split("\n")) {
+    const next = page === undefined ? locationOf(line) : null;
     if (next !== null) {
       flush();
       location = next;
@@ -229,7 +236,7 @@ function prepareIndex(db: NodeSqlite.DatabaseSync): KnowledgeIndex {
         const insert = db.prepare("INSERT INTO passages (path, location, text) VALUES (?, ?, ?)");
         const index = db.prepare("INSERT INTO passage_tokens (rowid, tokens) VALUES (?, ?)");
         const name = item.path.slice(item.path.lastIndexOf("/") + 1);
-        const body = splitPassages(text);
+        const body = splitPassages(text, name.toLowerCase().endsWith(".pdf"));
         if (text.length > MAX_DOC_CHARS || body.length === 0) {
           db.prepare("INSERT INTO incomplete_bodies (path, truncated) VALUES (?, ?)").run(
             item.path,
