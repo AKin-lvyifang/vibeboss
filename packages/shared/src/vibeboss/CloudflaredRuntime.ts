@@ -469,9 +469,19 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       yield* Effect.sleep(Duration.millis(RELAY_CLIENT_INSTALL_RETRY_INTERVAL_MS));
       const desiredConfig = yield* Ref.get(desiredConfigRef);
       if (!desiredConfig || desiredConfig.providerKind !== "cloudflare_tunnel") return;
-      // An installed pin still needs activation after a failed probe or while an older connector runs.
-      const active = yield* Ref.get(activeRef);
-      if (active && !needsPinnedRelayClient(active.executable)) return;
+      if (options.restartMode === "owner") {
+        // The owner keeps the old process until its next start. A successful download is enough.
+        if (yield* Ref.get(installInFlightRef)) continue;
+        const failedAt = yield* Ref.get(lastInstallFailureAtRef);
+        if (failedAt === null) return;
+        const remaining =
+          failedAt + RELAY_CLIENT_INSTALL_RETRY_INTERVAL_MS - (yield* Clock.currentTimeMillis);
+        if (remaining > 0) yield* Effect.sleep(remaining);
+        if (!(yield* Ref.get(desiredConfigRef))) return;
+      } else {
+        const active = yield* Ref.get(activeRef);
+        if (active && !needsPinnedRelayClient(active.executable)) return;
+      }
       yield* installPinnedRelayClient;
     }
   }).pipe(Effect.ensuring(Ref.set(retryLoopRunningRef, false)));
@@ -822,7 +832,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
     const executable = yield* relayClient.resolve;
     if (needsPinnedRelayClient(executable)) {
       yield* ensurePinnedRelayClient;
-      if (options.restartMode !== "owner") yield* startPinnedRelayClientRetries;
+      yield* startPinnedRelayClientRetries;
     }
     if (executable.status !== "available") {
       return {
