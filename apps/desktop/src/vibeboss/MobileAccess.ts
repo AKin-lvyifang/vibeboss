@@ -269,7 +269,8 @@ const make = Effect.gen(function* () {
 
         yield* active.applyConfig(null);
         const edges = yield* resolveFreeTunnelEdges;
-        if (edges.length === 0) return "process-error" as const;
+        // With a single static address cloudflared can retry a refused connection without backoff.
+        if (edges.length < 2) return "process-error" as const;
         const retry = yield* active.applyConfig(connector, edges);
         if (retry.status !== "running")
           return wrongBackend ? ("wrong-server" as const) : ("process-error" as const);

@@ -466,8 +466,10 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
       Layer.succeed(HostProcess.Environment, options.env ?? {}),
       Layer.succeed(EdgeLookup, (hostname) => {
         lookups.push(hostname);
+        const first = hostname === "region1.v2.argotunnel.com";
+        if (options.edgeAnswers) return Effect.succeed(options.edgeAnswers[first ? 0 : 1]);
         return Effect.succeed(
-          hostname === "region1.v2.argotunnel.com"
+          first
             ? ["192.0.2.1", "192.0.2.1", "192.0.2.3", "2001:db8::1", "2001:db8::3"]
             : ["192.0.2.2", "192.0.2.4", "2001:db8::2", "2001:db8::4"],
         );
@@ -608,6 +610,50 @@ it.effect("retries fatal SRV discovery immediately and rediscovers edges on the 
           "region1.v2.argotunnel.com",
           "region2.v2.argotunnel.com",
         ]);
+      }),
+  ),
+);
+
+it.effect("waits for the normal retry when only one distinct permitted edge remains", () =>
+  withFreeTunnel(
+    {
+      failures: ["srv"],
+      env: { TUNNEL_EDGE_IP_VERSION: "4" },
+      edgeAnswers: [["192.0.2.1", "2001:db8::1"], ["192.0.2.1"]],
+    },
+    ({ started, commands, status, lookups }) =>
+      Effect.gen(function* () {
+        yield* Queue.take(started);
+        yield* TestClock.adjust("59 seconds");
+        NodeAssert.equal(lookups.length, 2);
+        NodeAssert.equal(commands.length, 1);
+        NodeAssert.equal((yield* status).phase, "process-error");
+        yield* TestClock.adjust("12 seconds");
+        NodeAssert.equal(commands.length, 2);
+        NodeAssert.deepEqual(commands[1], commands[0]);
+        NodeAssert.equal((yield* status).phase, "online");
+      }),
+  ),
+);
+
+it.effect("keeps four active slots when each region returns one IPv4 and one IPv6", () =>
+  withFreeTunnel(
+    {
+      failures: ["srv"],
+      edgeAnswers: [
+        ["192.0.2.1", "2001:db8::1"],
+        ["192.0.2.2", "2001:db8::2"],
+      ],
+    },
+    ({ started, commands, status }) =>
+      Effect.gen(function* () {
+        yield* Queue.take(started);
+        yield* TestClock.adjust("4 seconds");
+        NodeAssert.equal((yield* status).phase, "online");
+        NodeAssert.deepEqual(
+          commands[1].filter((arg) => arg.endsWith(":7844")),
+          ["192.0.2.1:7844", "[2001:db8::1]:7844", "192.0.2.2:7844", "[2001:db8::2]:7844"],
+        );
       }),
   ),
 );
