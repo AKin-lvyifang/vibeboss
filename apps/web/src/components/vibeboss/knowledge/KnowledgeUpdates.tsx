@@ -40,7 +40,7 @@ export type KnowledgeTopicPoint = {
   readonly path: string;
 };
 
-const POINT_TYPES: ReadonlyArray<PointType> = ["术语", "口径", "规则", "流程", "问答"];
+const POINT_TYPES: ReadonlyArray<PointType> = ["术语", "口径", "规则", "流程", "问答", "原理"];
 const PAGE_SIZE = 20;
 const TABLE = "w-full text-sm";
 const TH =
@@ -157,8 +157,15 @@ function Correction(props: { readonly correction: KnowledgeItem["corrections"][n
 }
 
 /** One batch's remarks: reworded, and documents that stopped at the call limit. */
-function updateRemarks(update: KnowledgeUpdate, labels: { reworded: string; limit: string }) {
-  return [update.reworded ? labels.reworded : null, update.limits.length > 0 ? labels.limit : null]
+function updateRemarks(
+  update: KnowledgeUpdate,
+  labels: { reworded: string; limit: string; truncated: string },
+) {
+  return [
+    update.reworded ? labels.reworded : null,
+    update.limits.length > 0 ? labels.limit : null,
+    (update.truncatedReplies ?? 0) > 0 ? labels.truncated : null,
+  ]
     .filter((part) => part !== null)
     .join(" · ");
 }
@@ -193,7 +200,11 @@ export function KnowledgeUpdatesTable(props: {
     for (const update of missing) next.set(update.threadId!, updateName(update));
     setThreads(next);
   }
-  const remarks = { reworded: gt`Reworded`, limit: gt`Call limit reached` };
+  const remarks = {
+    reworded: gt`Reworded`,
+    limit: gt`Call limit reached`,
+    truncated: gt`AI reply cut short`,
+  };
   const readUpdates = useAtomCommand(vibeBossEnvironment.readKnowledgeUpdates);
   const [walk, setWalk] = useState<"idle" | "loading" | "done">("idle");
   // The filter lists every conversation with a batch, not only those on pages already viewed.
@@ -396,6 +407,60 @@ function VersionBlock(props: {
           <Field label={<T>Content</T>}>{props.version.body}</Field>
         </>
       )}
+    </section>
+  );
+}
+
+type Origin = NonNullable<KnowledgeItem["origin"]>;
+
+function useOriginLabel() {
+  const gt = useGT();
+  return (origin: Origin): string =>
+    origin === "confirmed_ai" ? gt`AI conclusion, confirmed` : gt`You said`;
+}
+
+/**
+ * Where a conversation point came from. Sources written before AI conclusions have no role and
+ * are the owner's words; the shown version is the one an undo removed when nothing replaced it.
+ */
+function OriginBlock(props: { readonly data: KnowledgeChangeDetail }) {
+  const originLabel = useOriginLabel();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const conversation = (props.data.after ?? props.data.before)?.sources.flatMap((source) =>
+    source.kind === "conversation" ? [source] : [],
+  );
+  if (!conversation?.length && props.data.origin === undefined) return null;
+  const origin = props.data.origin ?? "user";
+  const ai = (conversation ?? []).filter((source) => source.role === "assistant");
+  const own = (conversation ?? []).filter((source) => source.role !== "assistant");
+  const confirmedAt =
+    props.data.confirmedAt ?? ai.find((source) => source.confirmedAt)?.confirmedAt;
+  const quotes = (list: typeof own) => (
+    <div className="flex flex-col gap-1.5">
+      {list.map((source) => (
+        <p key={`${source.messageId}:${source.quote}`}>{source.quote}</p>
+      ))}
+    </div>
+  );
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border px-4 py-3">
+      {origin === "confirmed_ai" || own.length === 0 ? (
+        <Field label={<T>Source</T>}>
+          {originLabel(origin)}
+          {origin === "confirmed_ai" && confirmedAt ? (
+            <span className="text-muted-foreground">
+              {" · "}
+              {formatDateTimeTimestamp(confirmedAt, timestampFormat)}
+            </span>
+          ) : null}
+        </Field>
+      ) : null}
+      {ai.length > 0 ? <Field label={<T>AI said</T>}>{quotes(ai)}</Field> : null}
+      {own.length > 0 ? (
+        <Field label={origin === "confirmed_ai" ? <T>You confirmed</T> : <T>You said</T>}>
+          {quotes(own)}
+        </Field>
+      ) : null}
     </section>
   );
 }
@@ -807,6 +872,7 @@ function ChangeView(props: {
                 </>
               ) : (
                 <>
+                  <OriginBlock data={data} />
                   <VersionBlock title={<T>Before</T>} version={data.before} />
                   <VersionBlock title={<T>After</T>} version={data.after} />
                 </>
@@ -852,8 +918,10 @@ function BatchView(props: {
 }) {
   const gt = useGT();
   const actionLabel = useActionLabel();
+  const originLabel = useOriginLabel();
   const { update } = props;
   const editable = useEditPermissions(props.environmentId);
+  const truncated = update.truncatedReplies ?? 0;
   const counts = [
     [gt({ context: "knowledge change kind" })`Added`, update.counts.added],
     [gt({ context: "knowledge change kind" })`Revised`, update.counts.revised],
@@ -879,6 +947,11 @@ function BatchView(props: {
           </Badge>
         ) : null}
       </div>
+      {truncated > 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {gt`AI replies kept only in part: ${{ count: truncated }}`}
+        </p>
+      ) : null}
       {update.items.length > 0 ? (
         <div className="overflow-hidden rounded-xl border">
           <table className={TABLE} aria-label={gt`Changes in this update`}>
@@ -905,6 +978,7 @@ function BatchView(props: {
                         ? actionLabel(item.action)
                         : gt`Superseded`}
                     {item.corrections.length > 0 ? ` · ${gt`Conflict`}` : ""}
+                    {item.kind !== "topic" && item.origin ? ` · ${originLabel(item.origin)}` : ""}
                   </td>
                   <td className={`${TD} max-w-56 truncate`}>
                     {item.title}
