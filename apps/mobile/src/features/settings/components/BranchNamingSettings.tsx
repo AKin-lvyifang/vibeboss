@@ -34,6 +34,7 @@ export function BranchNamingSettings(props: {
   const m = useMessages();
   // Save on exit too: Android Back hides the keyboard without ending editing.
   type Field = "branchNamePrefix" | "branchNameInstructions";
+  const serverDefault = props.prefix === "t3";
   const drafts = useRef<Partial<Record<Field, { text: string; over: string | null }>>>({});
   const savedValue = (field: Field) =>
     field === "branchNamePrefix" ? props.prefix : props.instructions;
@@ -84,14 +85,16 @@ export function BranchNamingSettings(props: {
       {props.mode === "static" ? (
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
-            {gt`Use ${{ short: "t3" }} or ${{ slash: "t3/" }} for ${{ example: "t3/add-search" }}. Leave empty for no prefix.`}
+            {gt`Use ${{ short: "vibeboss" }} or ${{ slash: "vibeboss/" }} for ${{ example: "vibeboss/add-search" }}. Leave empty for no prefix.`}
           </Text>
           <AppTextInput
             key={props.prefix}
             accessibilityLabel={gt`Branch prefix`}
             onChangeText={(text) => edit("branchNamePrefix", text)}
-            defaultValue={props.prefix ?? ""}
-            placeholder={props.prefix === null ? gt`Mixed` : gt`No prefix`}
+            defaultValue={serverDefault ? "" : (props.prefix ?? "")}
+            placeholder={
+              serverDefault ? gt`Default prefix` : props.prefix === null ? gt`Mixed` : gt`No prefix`
+            }
             editable={!props.disabled.prefix}
             autoCapitalize="none"
             autoCorrect={false}

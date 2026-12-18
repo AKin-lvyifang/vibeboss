@@ -195,7 +195,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
   SettingsAbout: msg("About"),
-  SettingsEnvironmentNew: msg("Add Environment"),
+  SettingsEnvironmentNew: msg("Add environment"),
   SettingsArchive: msg({ context: "noun, settings page of archived threads" })`Archive`,
   SettingsNavigation: msg("Navigation tabs"),
   SettingsThreadRows: msg("Thread rows"),
@@ -228,9 +228,9 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
-  ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
+  ConnectOnboarding: msg`Set up ${{ product: "VibeBoss Connect" }}`,
   Connections: msg("Environments"),
-  ConnectionsNew: msg("Add Environment"),
+  ConnectionsNew: msg("Add environment"),
 };
 
 // Native stack takes a fraction of the safe height. Nitro keeps at least 620pt for the list and options.
@@ -911,7 +911,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ConnectionsNew: createNativeStackScreen({
       screen: ConnectionsNewRouteScreen,
-      linking: "connections/new",
+      linking: { path: "connections/new", alias: ["pair"] },
       options: ({ route }) =>
         route.params?.mode === "direct"
           ? sheetRoute({ detent: "full" })

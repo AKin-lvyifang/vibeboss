@@ -753,6 +753,8 @@ function itemSummary(
       : undefined) ?? item.title?.trim();
   if (item.type === "subagent")
     return formatSubagentDisplayTitle(title || resolve(msg("Subagent")));
+  if (item.type === "run_interrupt_result" && title === "Interrupted")
+    return resolve(msg("Interrupted"));
   if (title) return toolPresentation?.displayName ?? capitalizePhrase(title);
   switch (item.type) {
     case "reasoning":

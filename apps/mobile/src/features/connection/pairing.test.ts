@@ -35,13 +35,26 @@ describe("extractPairingUrlFromQrPayload", () => {
   it("unwraps mobile deep links that carry an encoded pairing url", () => {
     expect(
       extractPairingUrlFromQrPayload(
-        "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
+        "vibeboss://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
       ),
     ).toBe("https://remote.example.com/pair#token=pairing-token");
   });
 });
 
 describe("parsePairingUrl", () => {
+  it.each(["vibeboss", "vibeboss-dev", "vibeboss-preview", "t3code"])(
+    "fills the same fields for a pasted %s link as for its QR code",
+    (scheme) => {
+      const url = "https://desktop.example.org/pair#token=demo";
+      const link = `${scheme}://pair?pairingUrl=${encodeURIComponent(url)}`;
+      expect(extractPairingUrlFromQrPayload(link)).toBe(url);
+      expect(parsePairingUrl(link)).toEqual({
+        host: "https://desktop.example.org",
+        code: "demo",
+      });
+    },
+  );
+
   it("reads hosted pairing links into backend host fields", () => {
     expect(
       parsePairingUrl(

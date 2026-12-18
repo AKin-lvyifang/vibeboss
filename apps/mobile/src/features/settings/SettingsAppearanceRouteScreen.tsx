@@ -1,3 +1,4 @@
+import { VibeBossAppearanceSection } from "../../vibeboss/VibeBossAppearanceSection";
 import { useAtomValue } from "@effect/atom-react";
 import { saveMobilePreferences, usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -34,6 +35,7 @@ export function SettingsAppearanceRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
+        <VibeBossAppearanceSection />
         <ThemeAppearanceSection />
         {Platform.OS === "android" ? <AndroidNavigationAppearanceSection /> : null}
         <TextAppearanceSection />

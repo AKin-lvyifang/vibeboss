@@ -41,6 +41,7 @@ export function AndroidHeaderIconButton(props: {
 export function AndroidScreenHeader(props: {
   readonly title: string;
   readonly titleContent?: ReactNode;
+  readonly backdrop?: ReactNode;
   readonly subtitle?: string | null;
   readonly subtitleAccent?: boolean;
   readonly actions?: ReadonlyArray<AndroidHeaderAction>;
@@ -72,6 +73,7 @@ export function AndroidScreenHeader(props: {
         borderBottomWidth: props.hideBottomBorder ? 0 : undefined,
       }}
     >
+      {props.backdrop}
       {inFormSheet ? (
         <View
           pointerEvents="none"
@@ -79,6 +81,7 @@ export function AndroidScreenHeader(props: {
         />
       ) : null}
       <NativeAppBar
+        transparent={props.backdrop != null}
         navigationIcon={
           props.onBack || props.leading ? (
             <View collapsable={false} className="flex-row items-center">

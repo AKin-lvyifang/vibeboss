@@ -2774,30 +2774,6 @@
   "b55a208cde6310e5": [["host"], " no respondió a tiempo"],
   "0e7c41f9168ff3d4": "Este dispositivo no pudo preparar la conexión",
   "8f820ec6dbabefd2": ["Este dispositivo no puede acceder al túnel de ", ["host"]],
-  "bb54c41bcdcd711b": [
-    "En ",
-    ["host"],
-    ", revisa Ajustes > Compartir y acceso o ejecuta `t3 connect status`."
-  ],
-  "d8acbd125d2486c5": [
-    "En un dispositivo ya conectado a ",
-    ["host"],
-    ", abre Ajustes > Compartir y acceso y aprueba el dispositivo que muestra ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "En un dispositivo ya conectado a ",
-    ["host"],
-    ", abre Ajustes > Compartir y acceso y aprueba este dispositivo."
-  ],
-  "f3e316ff9ac84c8f": [
-    "O ejecuta `t3 auth connect-device approve ",
-    ["code"],
-    "` en ",
-    ["host"],
-    "."
-  ],
   "1bac9f2b328d0f1a": [
     "Activa la fecha y hora automáticas en este dispositivo y en ",
     ["host"],
@@ -3380,20 +3356,20 @@
   "bc5b3e98befaf0e5": ["El entorno ", ["environmentId"], " está sin conexión."],
   "a73d2c3ed489108b": ["El entorno ", ["environmentId"], " está bloqueado."],
   "c1600e511e771dce": ["El entorno ", ["environmentId"], " no está conectado."],
-  "90164b8a5bf68c9f": [
-    "No se pudo confirmar que el servidor se reanudara en t3@",
+  "d0fd14d92fe39fb7": [
+    "No se pudo confirmar que el servidor se reanudara en VibeBoss ",
     ["version"],
     ". Vuelve a conectar para comprobar el resultado de la actualización."
   ],
-  "0c081aa150cccda2": [
-    "La actualización a t3@",
+  "55e71635d89decc3": [
+    "La actualización a VibeBoss ",
     ["version"],
     " terminó antes de que el servidor aceptara el reinicio."
   ],
   "a21dc78925a16ea3": "La app de escritorio se reanudó sin instalar la actualización preparada.",
-  "a39fc2719a7760d6": ["La actualización a t3@", ["version"], " se aplicó."],
-  "94a4108f41bb9fa7": ["La actualización a t3@", ["version"], " se revirtió."],
-  "b0e78051d0f50f7d": ["La actualización a t3@", ["version"], " falló."],
+  "0065c71fa5fa55bb": ["La actualización a VibeBoss ", ["version"], " se aplicó."],
+  "97b80bf7df2ec6c0": ["La actualización a VibeBoss ", ["version"], " se revirtió."],
+  "5dbffb3b35e5c91f": ["La actualización a VibeBoss ", ["version"], " falló."],
   "271334d88b8554f9": "Falló la actualización del servidor.",
   "65a0c52354e19a48": [
     "Esta compilación ",
@@ -22930,9 +22906,26 @@
   "f7cbf40872dcbd9e": ["acceso remoto no pudo acceder al túnel de ", ["host"]],
   "2af736523173e082": ["VibeBoss en ", ["host"], " no aceptó este dispositivo"],
   "2024bc475e2d04cd": ["VibeBoss en ", ["host"], " no respondió"],
+  "083fb18ae707ab8a": [
+    "En ",
+    ["host"],
+    ", abre Ajustes → Compartir y acceso para comprobar la conexión."
+  ],
   "acaa50af4437f740": "Conecta este dispositivo a internet. VibeBoss se vuelve a conectar solo.",
   "25db8352c92b58ad": "Espera un momento. VibeBoss lo reintenta solo.",
   "11440deac3bbb481": "Si sigue esperando, recarga o reinicia VibeBoss en este dispositivo.",
+  "9e3c88a2b92d60d6": [
+    "En un dispositivo ya conectado a ",
+    ["host"],
+    ", abre Ajustes → Compartir y acceso y aprueba el dispositivo que muestra ",
+    ["code"],
+    "."
+  ],
+  "15324bf6bbf861da": [
+    "En un dispositivo ya conectado a ",
+    ["host"],
+    ", abre Ajustes → Compartir y acceso y aprueba este dispositivo."
+  ],
   "39536a9d15298e3d": ["Actualiza VibeBoss en ", ["host"], "."],
   "247e083600b63c6b": [
     "La sesión de este dispositivo en ",

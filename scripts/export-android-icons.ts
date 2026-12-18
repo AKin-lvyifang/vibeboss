@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import sharp from "sharp";
+import { BRAND_ASSET_PATHS } from "./lib/brand-assets.ts";
 
 type IconVariant = "dev" | "nightly" | "prod";
 
@@ -72,17 +73,26 @@ const readLayerSource = Effect.fn("androidIcons.readLayerSource")(function* (
   );
 });
 
-const renderForeground = Effect.fn("androidIcons.renderForeground")(function* (
-  repositoryRoot: string,
+const renderBrandLayer = Effect.fn("androidIcons.renderBrandLayer")(function* (
+  source: string,
   size: number,
+  padding: number,
 ) {
-  const text = yield* readLayerSource(repositoryRoot, "prod", "text.svg");
-  const paths = text.match(/<path[^>]*\/>/g) ?? [];
-  return yield* rasterize(
-    "foreground",
-    canvasSvg(size, `<g transform="${wordmarkTransform(size)}">${paths.join("")}</g>`),
-    size,
-  );
+  return yield* Effect.tryPromise({
+    try: () =>
+      sharp(source, { density: 1200 })
+        .resize(size)
+        .extend({
+          top: padding,
+          bottom: padding,
+          left: padding,
+          right: padding,
+          background: "#00000000",
+        })
+        .png()
+        .toBuffer(),
+    catch: (cause) => new AndroidIconRenderError({ layer: source, cause }),
+  });
 });
 
 const renderDevelopmentBackground = Effect.fn("androidIcons.renderDevelopmentBackground")(
@@ -152,10 +162,12 @@ const exportAndroidIcons = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repositoryRoot = path.resolve(import.meta.dirname, "..");
-  const wordmark = yield* renderForeground(repositoryRoot, ADAPTIVE_CANVAS);
+  const icon = path.join(repositoryRoot, BRAND_ASSET_PATHS.productionLinuxIconPng);
+  const mark = path.join(repositoryRoot, OUTPUT_DIRECTORY, "widget/T3Mark.svg");
   const outputs = [
-    ["android-icon-foreground.png", wordmark],
-    ["android-icon-mark.png", wordmark],
+    ["android-icon-foreground.png", yield* renderBrandLayer(icon, 640, 220)],
+    ["android-icon-mark.png", yield* renderBrandLayer(mark, 600, 240)],
+    ["android-notification-icon.png", yield* renderBrandLayer(mark, 96, 0)],
     [
       "android-icon-background-dev.png",
       yield* renderDevelopmentBackground(repositoryRoot, ADAPTIVE_CANVAS),

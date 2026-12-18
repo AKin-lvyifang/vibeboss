@@ -1,3 +1,4 @@
+import { VibeBossSplash } from "./vibeboss/VibeBossSplash";
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
@@ -87,6 +88,7 @@ import {
   holdLaunchSplashForWelcome,
   launchSplashWelcomeHeld,
   markLaunchSplashHidden,
+  useLaunchSplashHidden,
   useLaunchSplashWelcomeHeld,
 } from "./lib/launch-splash";
 import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
@@ -155,9 +157,9 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
-    "t3code://",
-    "t3code-dev://",
-    "t3code-preview://",
+    "vibeboss://",
+    "vibeboss-dev://",
+    "vibeboss-preview://",
     DEFAULT_HOSTED_APP_URL,
   ],
   config: { initialRouteName: "Home" },
@@ -313,6 +315,7 @@ function SplashScreenCoordinator({
   const [waitEnded, setWaitEnded] = useState(false);
   const welcomeHeld = useLaunchSplashWelcomeHeld();
   const hidden = useRef(false);
+  const splashHidden = useLaunchSplashHidden();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the limit on how long the native splash screen waits for cached shells and their rows
   useEffect(() => {
@@ -339,7 +342,7 @@ function SplashScreenCoordinator({
     markLaunchSplashHidden();
   }, [isReady, shellCachesRead, homeRowsPending, waitEnded, welcomeHeld, welcomePending]);
 
-  return null;
+  return splashHidden ? <VibeBossSplash /> : null;
 }
 
 function QuickActionsLanguage() {
@@ -382,7 +385,6 @@ function AppContent() {
 
   return (
     <>
-      {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
       <QuickActionsLanguage />
       <SubscriptionUsageCoordinator />
       <ConnectDeviceApprovalCoordinator />
@@ -416,6 +418,7 @@ function AppContent() {
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>
+      {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
     </>
   );
 }

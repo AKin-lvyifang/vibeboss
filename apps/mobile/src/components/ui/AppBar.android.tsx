@@ -130,6 +130,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       <WorkspaceAppBar
         title={props.title}
         titleContent={props.titleContent}
+        backdrop={props.backdrop}
         search={
           search
             ? {
@@ -227,6 +228,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
     <AndroidScreenHeader
       title={props.title}
       titleContent={titleContent}
+      backdrop={props.backdrop}
       subtitle={props.subtitle}
       subtitleAccent={props.subtitleAccent}
       onBack={props.onClose ? undefined : props.onBack}

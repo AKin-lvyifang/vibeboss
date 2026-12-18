@@ -1,4 +1,4 @@
-const DEFAULT_MARKETING_SITE_URL = "https://t3.codes";
+const DEFAULT_MARKETING_SITE_URL = "https://vibeboss.io";
 
 function resolveMarketingSiteUrl(override: string | undefined): URL {
   try {
@@ -17,6 +17,7 @@ function resolveMarketingSiteUrl(override: string | undefined): URL {
 }
 
 const MARKETING_SITE_URL = resolveMarketingSiteUrl(process.env.EXPO_PUBLIC_MARKETING_SITE_URL);
+export const SITE_HOME = MARKETING_SITE_URL.toString();
 
 function marketingSiteDocumentUrl(path: string): string {
   return new URL(path, MARKETING_SITE_URL).toString();
@@ -29,6 +30,7 @@ export const LEGAL_URL = marketingSiteDocumentUrl("legal");
 
 const ALLOWED_LEGAL_DOCUMENT_URLS = [
   LEGAL_URL,
+  SITE_HOME,
   PRIVACY_POLICY_URL,
   TERMS_OF_SERVICE_URL,
   SECURITY_POLICY_URL,

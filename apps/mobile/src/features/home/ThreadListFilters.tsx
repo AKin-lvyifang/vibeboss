@@ -1,9 +1,8 @@
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { Chip } from "../../components/ui/Chip";
+import { VibeBossSelectionChip } from "../../vibeboss/VibeBossSelectionChip";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
-import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type {
   HomeListFilterMenuEnvironment,
@@ -23,7 +22,6 @@ export function ThreadListFilters(props: {
   readonly gutter: number;
 }) {
   const gt = useGT();
-  const { themeAppearance } = useAppearancePreferences();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
@@ -35,7 +33,7 @@ export function ThreadListFilters(props: {
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
-      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
+      contentContainerStyle={{ minHeight: 44, paddingHorizontal: 20, alignItems: "center", gap: 8 }}
     >
       <ListFilterMenu
         label={selectedEnvironment?.label ?? gt`All environments`}
@@ -108,13 +106,8 @@ export function ThreadListFilters(props: {
         </Pressable>
       ) : null}
       {props.onToggleSelectionMode ? (
-        <Chip
-          label={gt({ context: "verb, enters multi-select mode for threads" })`Select`}
-          accessibilityLabel={props.selectionActive ? gt`Cancel selection` : gt`Select threads`}
-          icon="checkmark.circle"
+        <VibeBossSelectionChip
           selected={props.selectionActive}
-          glass
-          colorScheme={themeAppearance}
           onPress={props.onToggleSelectionMode}
         />
       ) : null}
