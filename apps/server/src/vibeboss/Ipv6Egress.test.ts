@@ -11,7 +11,14 @@ import * as Schema from "effect/Schema";
 import { TestClock } from "effect/testing";
 import { check, makeClaudeEgressGuard } from "./ClaudeEgress.ts";
 import { checkRoutes, type Fetcher } from "./EgressRoute.ts";
-import { ipv6Fingerprint, probeIpv6, type Ipv6Inputs } from "./Ipv6Egress.ts";
+import { prepareRoute, selectEgress } from "./NetworkEgress.ts";
+import {
+  ipv6Connect,
+  ipv6Fingerprint,
+  makeIpv6Checks,
+  probeIpv6,
+  type Ipv6Inputs,
+} from "./Ipv6Egress.ts";
 
 const direct: EgressRoute = {
   source: "direct",
@@ -33,6 +40,11 @@ const pac = (rule: string): EgressRoute => ({
   pacScript: "function FindProxyForURL(url, host) { return " + rule + "; }",
 });
 const target = "https://api.anthropic.com";
+const anthropicTrace = target + "/cdn-cgi/trace";
+const openaiTrace = "https://api.openai.com/cdn-cgi/trace";
+const googleTrace = "https://www.cloudflare.com/cdn-cgi/trace";
+const google = "https://cloudcode-pa.googleapis.com";
+const system = { networkEgressMode: "system", networkEgressProxyUrl: "" } as const;
 const address = (ip: string, internal = false) => ({
   family: "IPv6" as const,
   address: ip,
@@ -63,10 +75,11 @@ function fixture() {
       state.reads++;
       return { en0: state.addresses.map((ip) => address(ip)) };
     },
-    fetch: Effect.sync(() => {
-      state.requests++;
-      return echo(state.region);
-    }),
+    fetch: () =>
+      Effect.sync(() => {
+        state.requests++;
+        return echo(state.region);
+      }),
   };
   return { state, ipv6 };
 }
@@ -76,7 +89,7 @@ const routes = (route: EgressRoute, ipv6: Ipv6Inputs) =>
     route,
     ipv6,
     fetcher: normal,
-    proxy: route.https ? { address: "127.0.0.1:8118", local: true } : null,
+    proxy: route.https ? { address: new URL(route.https).host, local: true } : null,
     system: { pacUrl: null, dnsServers: [] },
     allowedRegions: "DE",
   });
@@ -141,7 +154,7 @@ describe("IPv6 eligibility and sharing", () => {
         expect(state.reads).toBe(0);
       }),
   );
-  it.effect("shares one echo across eligible services and omits the proxy route", () =>
+  it.effect("probes each eligible host once and omits the proxy route", () =>
     Effect.gen(function* () {
       const { state, ipv6 } = fixture();
       const page = yield* routes(
@@ -149,7 +162,7 @@ describe("IPv6 eligibility and sharing", () => {
         ipv6,
       );
       expect(page.map((r) => r.ipv6?.status)).toEqual(["ok", "proxied", "ok"]);
-      expect(state.requests).toBe(1);
+      expect(state.requests).toBe(2);
       expect(state.reads).toBe(1);
     }),
   );
@@ -160,7 +173,6 @@ describe("IPv6 eligibility and sharing", () => {
     ['"invalid"', "unknown"],
     ["(", "unknown"],
     ["dnsResolve(host)", "unknown"],
-    ['host === "www.cloudflare.com" ? "PROXY b:80" : "DIRECT"', "unknown"],
   ] as const)(
     "skips uncertain or mixed PAC decisions without adding a block: %s",
     ([rule, status]) =>
@@ -218,11 +230,13 @@ describe("IPv6 echo and verdict", () => {
     Effect.gen(function* () {
       for (const code of ["ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT"]) {
         const { ipv6 } = fixture();
-        const guard = makeClaudeEgressGuard(normal, { ...ipv6, fetch: Effect.fail(code) });
+        const guard = makeClaudeEgressGuard(normal, { ...ipv6, fetch: () => Effect.fail(code) });
         yield* guard.configure(settings);
         yield* guard.ensureService("anthropic", target, direct);
       }
-      const pending = yield* Effect.forkChild(probeIpv6(sample, Effect.never, ""));
+      const pending = yield* Effect.forkChild(
+        probeIpv6(sample, () => Effect.never, anthropicTrace, ""),
+      );
       yield* TestClock.adjust("2999 millis");
       expect(pending.pollUnsafe()).toBeUndefined();
       yield* TestClock.adjust("1 millis");
@@ -244,7 +258,7 @@ describe("IPv6 echo and verdict", () => {
         let attempts = 0;
         const guard = makeClaudeEgressGuard(normal, {
           ...ipv6,
-          fetch: Effect.suspend(() => (++attempts === 1 ? failure : Effect.succeed(echo("DE")))),
+          fetch: () => (++attempts === 1 ? failure : Effect.succeed(echo("DE"))),
         });
         yield* guard.configure(settings);
         const run = guard.ensureService("anthropic", target, direct);
@@ -265,7 +279,12 @@ describe("IPv6 echo and verdict", () => {
         ["US", "not_in_allowed_regions"],
         ["de", "none"],
       ] as const) {
-        const data = yield* probeIpv6(sample, Effect.succeed(echo(region, "192.0.2.42")), "DE");
+        const data = yield* probeIpv6(
+          sample,
+          () => Effect.succeed(echo(region, "192.0.2.42")),
+          anthropicTrace,
+          "DE",
+        );
         expect(data).toMatchObject({
           status: "ok",
           risk,
@@ -304,7 +323,7 @@ describe("IPv6 echo and verdict", () => {
           })).routes[0]?.ipv6,
         ).toBeUndefined();
       }
-      expect(state.requests).toBe(2);
+      expect(state.requests).toBe(6);
     }),
   );
 });
@@ -352,10 +371,11 @@ describe("IPv6 guard invalidation", () => {
             ),
           {
             ...ipv6,
-            fetch: Deferred.succeed(extra, undefined).pipe(
-              Effect.andThen(Deferred.await(finish)),
-              Effect.andThen(ipv6.fetch),
-            ),
+            fetch: (url) =>
+              Deferred.succeed(extra, undefined).pipe(
+                Effect.andThen(Deferred.await(finish)),
+                Effect.andThen(ipv6.fetch(url)),
+              ),
           },
         );
         yield* guard.configure(settings);
@@ -372,5 +392,257 @@ describe("IPv6 guard invalidation", () => {
         yield* send;
         expect(state.requests).toBe(change === "settings" ? 3 : 2);
       }),
+  );
+});
+
+describe("Clash Verge", () => {
+  it.effect("keeps the macOS 127.0.0.1:7897 system proxy on manual without IPv6 probes", () =>
+    Effect.gen(function* () {
+      const selected = yield* Effect.promise(() =>
+        selectEgress(
+          system,
+          {},
+          async () => `<dictionary> {
+        HTTPEnable : 1
+        HTTPProxy : 127.0.0.1
+        HTTPPort : 7897
+        HTTPSEnable : 1
+        HTTPSProxy : 127.0.0.1
+        HTTPSPort : 7897
+      }`,
+        ),
+      );
+      const { route } = yield* Effect.promise(() => prepareRoute(selected, "manual"));
+      expect(route).toMatchObject({ source: "manual", https: "http://127.0.0.1:7897" });
+      const { state, ipv6 } = fixture();
+      expect((yield* routes(route, ipv6)).map((r) => r.ipv6?.status)).toEqual([
+        "proxied",
+        "proxied",
+        "proxied",
+      ]);
+      const guard = makeClaudeEgressGuard(normal, ipv6);
+      yield* guard.configure(settings);
+      yield* guard.ensureService("anthropic", target, route);
+      yield* guard.ensureService("antigravity", google, route);
+      expect(state.requests).toBe(0);
+      expect(state.reads).toBe(0);
+    }),
+  );
+  it.effect(
+    "treats PROXY 127.0.0.1:7897; SOCKS5 127.0.0.1:7897; DIRECT as proxied and preserves guard verdicts",
+    () =>
+      Effect.gen(function* () {
+        const route = pac('"PROXY 127.0.0.1:7897; SOCKS5 127.0.0.1:7897; DIRECT"');
+        const { state, ipv6 } = fixture();
+        const page = yield* routes(route, ipv6);
+        expect(page.map((r) => r.ipv6?.status)).toEqual(["proxied", "proxied", "proxied"]);
+        for (const inputs of [undefined, ipv6]) {
+          const guard = makeClaudeEgressGuard(normal, inputs);
+          yield* guard.configure(settings);
+          yield* guard.ensureService("anthropic", target, route);
+          yield* guard.ensureService("openai", "https://api.openai.com", route);
+          // The ordinary Google guard already requires a confirmed matching echo.
+          expect(
+            (yield* Effect.flip(guard.ensureService("antigravity", google, route))).detail,
+          ).toContain("Route unknown");
+        }
+        expect(state.requests).toBe(0);
+        expect(state.reads).toBe(0);
+      }),
+  );
+  it.effect.each(["ENOTFOUND", "ENODATA"] as const)(
+    "allows TUN without AAAA on %s and keeps the ordinary guard active",
+    (code) =>
+      Effect.gen(function* () {
+        const { ipv6 } = fixture();
+        const noAAAA = {
+          ...ipv6,
+          fetch: () => Effect.fail("getaddrinfo " + code + " api.anthropic.com (198.18.0.42)"),
+        };
+        const page = yield* routes(direct, noAAAA);
+        expect(page[0]?.ipv6).toMatchObject({ status: "unreachable" });
+        const guard = makeClaudeEgressGuard(normal, noAAAA);
+        yield* guard.configure(settings);
+        yield* guard.ensureService("anthropic", target, direct);
+        const denied = makeClaudeEgressGuard(() => Effect.succeed(echo("CN")), noAAAA);
+        yield* denied.configure(settings);
+        expect(
+          (yield* Effect.flip(denied.ensureService("anthropic", target, direct))).detail,
+        ).toContain("CN");
+      }),
+  );
+  it.effect("rejects a fake-IP IPv4 lookup answer before dialing and reports unreachable", () =>
+    Effect.gen(function* () {
+      const { ipv6 } = fixture();
+      const connect = ipv6Connect((_host, opts, done) => {
+        expect(opts).toMatchObject({ family: 6, all: false });
+        done(null, "198.18.0.42", 4);
+      });
+      const fetch = (url: string) =>
+        Effect.callback<never, string>((resume) => {
+          connect.lookup(new URL(url).hostname, {}, (error) => {
+            if (!error) return resume(Effect.die("unexpected IPv4 connection"));
+            resume(Effect.fail(error.code ?? "missing code"));
+          });
+        });
+      expect(yield* probeIpv6(sample, fetch, anthropicTrace, "DE")).toEqual({
+        status: "unreachable",
+        error: "ENODATA",
+      });
+      const guard = makeClaudeEgressGuard(normal, { ...ipv6, fetch });
+      yield* guard.configure(settings);
+      yield* guard.ensureService("anthropic", target, direct);
+      const literal = yield* probeIpv6(
+        sample,
+        () => Effect.die("unexpected literal IPv4 connection"),
+        "https://8.8.8.8/cdn-cgi/trace",
+        "DE",
+      );
+      expect(literal.status).toBe("unreachable");
+    }),
+  );
+  it.effect("probes a TUN-only direct route and allows the compliant node region", () =>
+    Effect.gen(function* () {
+      const selected = yield* Effect.promise(() =>
+        selectEgress(system, {}, async () => "<dictionary> {\n}"),
+      );
+      const { route } = yield* Effect.promise(() => prepareRoute(selected, "tun"));
+      expect(route.source).toBe("direct");
+      const { state, ipv6 } = fixture();
+      state.region = "DE";
+      const guard = makeClaudeEgressGuard(normal, ipv6);
+      yield* guard.configure(settings);
+      yield* guard.ensureService("anthropic", target, route);
+      expect(state.requests).toBe(1);
+    }),
+  );
+  it.effect("excludes the private utun fdfe:dcba:9876::1 address", () =>
+    Effect.gen(function* () {
+      const { state, ipv6 } = fixture();
+      const tun = { utun4: [address("fdfe:dcba:9876::1")] };
+      expect(ipv6Fingerprint(() => ({ ...tun, en0: [address(sample)] }))).toBe(sample);
+      expect((yield* routes(direct, { ...ipv6, interfaces: () => tun }))[0]?.ipv6).toEqual({
+        status: "none",
+      });
+      expect(state.requests).toBe(0);
+    }),
+  );
+  it.effect("isolates TUN rules by host and probes distinct echoes in parallel", () =>
+    Effect.gen(function* () {
+      const { state, ipv6 } = fixture();
+      const calls: string[] = [];
+      const ready = yield* Deferred.make<void>();
+      const fetch = (url: string) =>
+        Effect.gen(function* () {
+          calls.push(url);
+          if (calls.length === 3) yield* Deferred.succeed(ready, undefined);
+          yield* Deferred.await(ready);
+          return echo(url === anthropicTrace ? "CN" : url === openaiTrace ? "DE" : "US");
+        });
+      const page = yield* routes(direct, { ...ipv6, fetch });
+      expect(calls.toSorted()).toEqual([anthropicTrace, openaiTrace, googleTrace].toSorted());
+      expect(page.map((r) => (r.ipv6?.status === "ok" ? r.ipv6.risk : null))).toEqual([
+        "unsupported_region",
+        "none",
+        "not_in_allowed_regions",
+      ]);
+      expect(state.reads).toBe(1);
+      const guard = makeClaudeEgressGuard(normal, { ...ipv6, fetch });
+      yield* guard.configure(settings);
+      expect(
+        (yield* Effect.flip(guard.ensureService("anthropic", target, direct))).detail,
+      ).toContain("CN");
+      yield* guard.ensureService("openai", "https://api.openai.com", direct);
+      expect(
+        (yield* Effect.flip(guard.ensureService("antigravity", google, direct))).detail,
+      ).toContain("US");
+      expect(calls.slice(3)).toEqual([anthropicTrace, openaiTrace, googleTrace]);
+    }),
+  );
+  it.effect("coalesces repeated echo URLs only within one check", () =>
+    Effect.gen(function* () {
+      const { state, ipv6 } = fixture();
+      for (const count of [1, 2]) {
+        const lookup = yield* makeIpv6Checks(ipv6, "DE");
+        yield* Effect.all([lookup(openaiTrace), lookup(openaiTrace)], { concurrency: "unbounded" });
+        expect(state.requests).toBe(count);
+      }
+    }),
+  );
+  it.effect("uses the Codex origin and checks PAC for the exact HTTP echo path", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const ordinary: string[] = [];
+      const guard = makeClaudeEgressGuard(
+        (url, timeout) => {
+          ordinary.push(url);
+          return normal(url, timeout);
+        },
+        {
+          ...fixture().ipv6,
+          fetch: (url) => {
+            calls.push(url);
+            return Effect.succeed(echo("DE"));
+          },
+        },
+      );
+      yield* guard.configure(settings);
+      yield* guard.ensureService("openai", "https://chatgpt.com/backend-api", direct);
+      yield* guard.ensureService(
+        "openai",
+        "https://custom.invalid:8443/v1/responses?model=test",
+        direct,
+      );
+      expect(calls).toEqual([
+        "https://chatgpt.com/cdn-cgi/trace",
+        "https://custom.invalid:8443/cdn-cgi/trace",
+      ]);
+      expect(calls).toEqual(ordinary);
+      const split = pac('url.includes("/cdn-cgi/trace") ? "PROXY upstream.invalid:80" : "DIRECT"');
+      expect(
+        yield* Effect.isFailure(
+          guard.ensureService("openai", "http://custom.invalid/v1/responses", split),
+        ),
+      ).toBe(true);
+      expect(calls).toHaveLength(2);
+    }),
+  );
+  it.effect("skips Google when Cloudflare is proxied but keeps both same-host DIRECT probes", () =>
+    Effect.gen(function* () {
+      const route = pac('host === "www.cloudflare.com" ? "PROXY b:80" : "DIRECT"');
+      const calls: string[] = [];
+      const ipv6 = {
+        ...fixture().ipv6,
+        fetch: (url: string) => {
+          calls.push(url);
+          return Effect.succeed(echo("DE"));
+        },
+      };
+      const page = yield* routes(route, ipv6);
+      expect(page[2]?.ipv6).toMatchObject({ status: "unknown", stage: "route" });
+      expect(calls.toSorted()).toEqual([anthropicTrace, openaiTrace].toSorted());
+      const guard = makeClaudeEgressGuard(normal, ipv6);
+      yield* guard.configure(settings);
+      yield* guard.ensureService("anthropic", target, route);
+      yield* guard.ensureService("openai", "https://api.openai.com", route);
+      expect(yield* Effect.isFailure(guard.ensureService("antigravity", google, route))).toBe(true);
+      expect(calls.slice(2)).toEqual([anthropicTrace, openaiTrace]);
+    }),
+  );
+  it.effect("shows bilingual Clash Verge guidance for region blocks and invalid echoes", () =>
+    Effect.gen(function* () {
+      for (const reply of [echo("CN"), echo("US"), echo("")]) {
+        const guard = makeClaudeEgressGuard(normal, {
+          ...fixture().ipv6,
+          fetch: () => Effect.succeed(reply),
+        });
+        yield* guard.configure(settings);
+        const [zh, en] = (yield* Effect.flip(
+          guard.ensureService("anthropic", target, direct),
+        )).detail.split("\n");
+        expect(zh).toMatch(/Clash Verge.*IPv6.*TUN.*系统代理.*跟随系统.*仅本地链接/u);
+        expect(en).toMatch(/Clash Verge.*IPv6.*TUN.*system proxy.*Follow system.*Link-local only/u);
+      }
+    }),
   );
 });

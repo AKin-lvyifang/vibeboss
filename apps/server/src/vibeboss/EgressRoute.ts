@@ -26,13 +26,7 @@ import * as Fiber from "effect/Fiber";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import {
-  CLOUDFLARE_TRACE,
-  ipv6Fingerprint,
-  parseTrace,
-  probeIpv6,
-  type Ipv6Inputs,
-} from "./Ipv6Egress.ts";
+import { CLOUDFLARE_TRACE, makeIpv6Checks, parseTrace, type Ipv6Inputs } from "./Ipv6Egress.ts";
 
 export interface HttpAnswer {
   readonly status: number;
@@ -54,31 +48,26 @@ export type TraceProbe =
 
 const CHECK_TIMEOUT = Duration.seconds(8);
 
-const SERVICES: ReadonlyArray<{
-  readonly service: EgressService;
-  readonly host: string;
-  readonly trace: string;
-}> = [
-  {
-    service: "anthropic",
-    host: "api.anthropic.com",
-    trace: "https://api.anthropic.com/cdn-cgi/trace",
-  },
-  { service: "openai", host: "api.openai.com", trace: "https://api.openai.com/cdn-cgi/trace" },
-  // Google echoes no egress; Cloudflare's trace stands in when it leaves by the same route.
-  {
-    service: "antigravity",
-    host: "cloudcode-pa.googleapis.com",
-    trace: CLOUDFLARE_TRACE,
-  },
+const SERVICES: ReadonlyArray<{ readonly service: EgressService; readonly host: string }> = [
+  { service: "anthropic", host: "api.anthropic.com" },
+  { service: "openai", host: "api.openai.com" },
+  { service: "antigravity", host: "cloudcode-pa.googleapis.com" },
 ];
+
+const ANTHROPIC_TRACE_URL = "https://api.anthropic.com/cdn-cgi/trace";
+
+// Both address families must exercise the same host's routing rules.
+// Only Google lacks a trace of its own.
+export function serviceTraceUrl(service: EgressService, target: URL) {
+  if (service === "anthropic") return ANTHROPIC_TRACE_URL;
+  if (service === "openai") return target.origin + "/cdn-cgi/trace";
+  return CLOUDFLARE_TRACE;
+}
 
 /** The unauthenticated Google root normally answers 404. Gateway errors cannot prove reachability. */
 export function googleReachable(status: number): boolean {
   return status >= 200 && status < 500 && status !== 407;
 }
-
-export const ANTHROPIC_TRACE_URL = "https://api.anthropic.com/cdn-cgi/trace";
 
 const traceFrom = (answer: HttpAnswer): TraceProbe => {
   if (answer.status !== 200) return { ok: false, error: `HTTP ${answer.status}` };
@@ -242,10 +231,11 @@ export function makePacResolver(script: string): (url: string) => PacDecision {
   return (url) => parsePacResult(evaluate(url));
 }
 
-// Only this decision authorizes an extra, direct connection to the fixed IPv6 echo.
+// Only this decision authorizes an extra, direct connection to the corresponding IPv6 echo.
 export function ipv6Route(
   route: EgressRoute | undefined,
   target: string,
+  echo: string,
   evaluate = route?.pacScript ? pacForMeasurement(route.pacScript) : null,
   raw = evaluate?.(target),
 ): "direct" | Extract<EgressIpv6Check, { status: "proxied" | "unknown" }> {
@@ -271,7 +261,7 @@ export function ipv6Route(
   const decision = parsePacResult(raw);
   if (decision?.kind === "proxy") return { status: "proxied" };
   if (decision?.kind === "direct") {
-    return parsePacResult(evaluate(CLOUDFLARE_TRACE))?.kind === "direct" ? "direct" : unknown;
+    return parsePacResult(evaluate(echo))?.kind === "direct" ? "direct" : unknown;
   }
   const choices =
     raw
@@ -407,23 +397,20 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
 ) {
   const { fetcher, proxy, system } = inputs;
   const pac = inputs.route?.pacScript ? pacForMeasurement(inputs.route.pacScript) : null;
-  const ipv6 = inputs.ipv6;
-  const sharedProbe = yield* Effect.cached(
-    Effect.suspend(() =>
-      ipv6
-        ? probeIpv6(ipv6Fingerprint(ipv6.interfaces), ipv6.fetch, inputs.allowedRegions ?? "")
-        : Effect.undefined,
-    ),
-  );
+  const ipv6Check = inputs.ipv6
+    ? yield* makeIpv6Checks(inputs.ipv6, inputs.allowedRegions ?? "")
+    : () => Effect.undefined;
 
   const checkOne = Effect.fn("VibeBossEgressRoute.checkOne")(function* (
     target: (typeof SERVICES)[number],
   ) {
-    const reachUrl = target.service === "antigravity" ? `https://${target.host}/` : target.trace;
+    const origin = new URL(`https://${target.host}/`);
+    const trace = serviceTraceUrl(target.service, origin);
+    const reachUrl = target.service === "antigravity" ? origin.href : trace;
     const raw = pac?.(reachUrl);
     const decision = parsePacResult(raw);
-    const path = ipv6Route(inputs.route, reachUrl, pac, raw);
-    const pending = path === "direct" ? yield* Effect.forkChild(sharedProbe) : undefined;
+    const path = ipv6Route(inputs.route, reachUrl, trace, pac, raw);
+    const pending = path === "direct" ? yield* Effect.forkChild(ipv6Check(trace)) : undefined;
     const proxies: Array<EgressProxyHop> = proxy
       ? [{ address: proxy.address, local: proxy.local, viaPac: false }]
       : [];
@@ -505,14 +492,14 @@ export const checkRoutes = Effect.fn("VibeBossEgressRoute.checkRoutes")(function
       if (!reach.ok) return { status: "failed", error: reach.error ?? "Google unreachable" };
       if (reach.status === null || !googleReachable(reach.status))
         return { status: "failed", error: "Google HTTP " + reach.status };
-      const route = echoRoute(target.trace);
+      const route = echoRoute(trace);
       const readProxy = inputs.route?.readAntigravityEchoProxy;
       const via =
         route === "differs"
           ? readProxy && (yield* Effect.promise(() => readProxy(reachUrl)))
           : route.via;
       if (route === "differs" && !via) return { status: "skipped", reason: "route_differs" };
-      const probe = yield* probeTrace(fetcher, target.trace, CHECK_TIMEOUT, via);
+      const probe = yield* probeTrace(fetcher, trace, CHECK_TIMEOUT, via);
       return probe.ok
         ? { status: "ok", data: probe.trace }
         : { status: "failed", error: probe.error };

@@ -26,7 +26,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import type * as Undici from "undici";
 
 import {
-  ANTHROPIC_TRACE_URL,
+  serviceTraceUrl,
   checkRoutes,
   egressProxy,
   googleReachable,
@@ -40,7 +40,6 @@ import {
 } from "./EgressRoute.ts";
 
 import {
-  CLOUDFLARE_TRACE,
   ipv4FirstConnect,
   ipv6Connect,
   ipv6Fingerprint,
@@ -57,9 +56,9 @@ const GUARD_PROBE_TIMEOUT = Duration.seconds(5);
 const PASS_CACHE_MS = 60_000;
 
 const IPV6_HINT_ZH =
-  "可以在代理软件里打开 IPv6 接管或关闭 IPv6，或在「系统设置 → 网络 → Wi-Fi → 详细信息 → TCP/IP」把「配置 IPv6」改成「仅本地链接」。";
+  "可以让代理软件接管 IPv6（例如在 Clash Verge 中打开 IPv6 并使用 TUN 模式，或打开系统代理并在 VibeBoss 的「网络出口」选择「跟随系统」），或在「系统设置 → 网络 → Wi-Fi → 详细信息 → TCP/IP」把「配置 IPv6」改成「仅本地链接」。";
 const IPV6_HINT_EN =
-  "Enable IPv6 routing in your proxy app or turn off IPv6, or set “Configure IPv6” to “Link-local only” in System Settings → Network → Wi-Fi → Details → TCP/IP.";
+  "Route IPv6 through your proxy. In Clash Verge, enable IPv6 and TUN mode, or enable the system proxy and select “Follow system” under “Network egress” in VibeBoss. Alternatively, set “Configure IPv6” to “Link-local only” in System Settings → Network → Wi-Fi → Details → TCP/IP.";
 
 const SETTINGS_HINT_ZH = "去「设置 → 网络出口」检测出口后再试。";
 const SETTINGS_HINT_EN = "Open Settings → Network egress to check the egress, then retry.";
@@ -225,11 +224,12 @@ const httpFetcher: Fetcher = (url, timeout, via) =>
 
 const liveIpv6: Ipv6Inputs = {
   interfaces: networkInterfaces,
-  fetch: Effect.acquireUseRelease(
-    Effect.sync(() => new (loadUndici().Agent)({ allowH2: false, connect: ipv6Connect })),
-    (agent) => fetchAnswer(CLOUDFLARE_TRACE, agent),
-    (agent) => Effect.promise(() => agent.destroy().catch(() => undefined)),
-  ),
+  fetch: (url) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => new (loadUndici().Agent)({ allowH2: false, connect: ipv6Connect() })),
+      (agent) => fetchAnswer(url, agent),
+      (agent) => Effect.promise(() => agent.destroy().catch(() => undefined)),
+    ),
 };
 
 interface GuardConfig {
@@ -271,16 +271,11 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     target: string,
     route: EgressRoute | undefined,
     measuredProxy: string | undefined,
+    origin: URL | null,
+    echo: string,
   ): Effect.fn.Return<TraceProbe> {
-    const origin = URL.parse(target);
     if (!origin || !["http:", "https:"].includes(origin.protocol))
       return { ok: false, error: "无法确认服务地址 / Unknown service address" };
-    const echo =
-      service === "antigravity"
-        ? CLOUDFLARE_TRACE
-        : service === "openai"
-          ? origin.origin + "/cdn-cgi/trace"
-          : ANTHROPIC_TRACE_URL;
     const httpPac = service === "openai" && origin.protocol === "http:" && !!route?.pacScript;
     const same = httpPac
       ? origin.pathname !== "/" && route.sameRoute(target, echo)
@@ -313,7 +308,9 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
     if (!config?.enabled) return;
     const state = states[service];
     const readProxy = service === "antigravity" ? route?.readAntigravityEchoProxy : undefined;
-    const path = ipv6Route(route, target);
+    const origin = URL.parse(target);
+    const echo = origin ? serviceTraceUrl(service, origin) : "";
+    const path = ipv6Route(route, target, echo);
     const direct = path === "direct" ? ipv6 : undefined;
     const key = [target, route?.version, typeof path === "string" ? path : path.status].join("\n");
     const now = yield* Clock.currentTimeMillis;
@@ -340,10 +337,10 @@ export function makeClaudeEgressGuard(fetcher: Fetcher, ipv6?: Ipv6Inputs) {
           if (readProxy && proxy === undefined) {
             probe = { ok: false, error: "无法确认同一出口 / Route unknown" };
           } else if (!cached) {
-            const ordinary = probeService(service, target, route, proxy);
+            const ordinary = probeService(service, target, route, proxy, origin, echo);
             if (direct && fingerprint !== undefined) {
               [probe, extra] = yield* Effect.all(
-                [ordinary, probeIpv6(fingerprint, direct.fetch, current.allowedRegions)],
+                [ordinary, probeIpv6(fingerprint, direct.fetch, echo, current.allowedRegions)],
                 { concurrency: "unbounded" },
               );
             } else {
