@@ -1,8 +1,9 @@
 import type { VibeBossMobileAccessCommand, VibeBossMobileAccessState } from "@t3tools/contracts";
+import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { createAdvertisedEndpoint } from "@t3tools/shared/advertisedEndpoint";
 import { T, useGT } from "gt-react";
 import { SmartphoneIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { ensureLocalApi } from "../../localApi";
 import { VibeBossAccountSettings } from "./VibeBossAccountSettings";
@@ -102,6 +103,16 @@ export function useMobileAccess(visible: boolean) {
       result.phase !== "invalid" && result.phase !== "storage-error" && result.phase !== "blocked"
     );
   };
+  const endsAt =
+    !state?.enabled && (state?.account?.state === "active" || state?.account?.state === "expiring")
+      ? state.account.endsAt
+      : undefined;
+  const refreshOnExpiry = useEffectEvent(() => void send({ action: "refresh" }));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- With phone access off, no connector updates wake the page at subscription expiry.
+  useEffect(() => {
+    if (!execute || endsAt === undefined) return;
+    return deadlineStore(endsAt).subscribe(refreshOnExpiry);
+  }, [execute, endsAt]);
   const endpoint =
     execute && !failed && !busy && state?.phase === "online"
       ? createAdvertisedEndpoint({

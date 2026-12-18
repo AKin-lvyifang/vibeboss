@@ -6,12 +6,27 @@ import { ensureLocalApi } from "./localApi";
 import { formatDateTimeTimestamp } from "./timestampFormat";
 
 export function startSubscriptionReminder() {
-  const read = window.desktopBridge?.mobileAccess;
-  if (!read) return;
+  const execute = window.desktopBridge?.mobileAccess;
+  if (!execute) return;
   let shown: number | undefined;
+  const renew = async () => {
+    const controller = new AbortController();
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      controller.abort();
+      void execute({ action: "refresh" }).catch(() => undefined);
+    };
+    window.addEventListener("focus", refresh, { signal: controller.signal });
+    document.addEventListener("visibilitychange", refresh, { signal: controller.signal });
+    try {
+      await ensureLocalApi().shell.openExternal("https://vibeboss.io/plans");
+    } catch {
+      controller.abort();
+    }
+  };
   const check = async () => {
     if (document.visibilityState !== "visible") return;
-    const state = await read({ action: "status" }).catch(() => undefined);
+    const state = await execute({ action: "status" }).catch(() => undefined);
     const info = state?.account;
     if (
       info?.state !== "expiring" ||
@@ -31,11 +46,11 @@ export function startSubscriptionReminder() {
       ),
       actionProps: {
         children: m(msg("Renew")),
-        onClick: () => void ensureLocalApi().shell.openExternal("https://vibeboss.io/plans"),
+        onClick: renew,
       },
     });
   };
-  // Only read the desktop snapshot. The desktop owns all network refreshes.
+  // Routine reminder checks only read the desktop snapshot.
   window.setTimeout(check, 10000);
   window.setInterval(check, 30 * 60_000);
   document.addEventListener("visibilitychange", check);
