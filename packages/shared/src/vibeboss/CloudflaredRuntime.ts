@@ -60,6 +60,8 @@ interface RuntimeOptions<StorageError> {
   readonly shuttingDown?: () => boolean;
   readonly requestRecovery?: (config: RelayManagedEndpointRuntimeConfig) => Effect.Effect<void>;
   readonly beforeSpawn?: Effect.Effect<boolean>;
+  /** A lease owner drives every spawn through applyConfig, including transport changes. */
+  readonly restartMode?: "runtime" | "owner";
   readonly onProcessChange?: (running: boolean) => Effect.Effect<void>;
   readonly logger?: Logger.Logger<unknown, void> | undefined;
   readonly fallbackStore?: {
@@ -90,7 +92,7 @@ const RELAY_RESTART_BACKOFF_MAX_MS = 60_000;
 // Newly created tunnels can fail authorization briefly while Cloudflare propagates their token.
 const TUNNEL_AUTHORIZATION_FAILURES_BEFORE_RECOVERY = 4;
 // Unknown rejection wording can leave a dead tunnel unconnected; periodically request recovery.
-const CONNECTOR_REGISTRATION_TIMEOUT = Duration.minutes(3);
+export const CONNECTOR_REGISTRATION_TIMEOUT = Duration.minutes(3);
 // cloudflared resolves edges only at startup and can keep dialing stale addresses after a network change.
 const CONNECTOR_READINESS_INTERVAL = Duration.seconds(30);
 const CONNECTOR_READINESS_REQUEST_TIMEOUT = Duration.seconds(5);
@@ -291,7 +293,6 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       ) {
         return;
       }
-      if (options.onProcessChange) yield* options.onProcessChange(false);
       const registered = yield* Deferred.isDone(connector.registered);
       if (connector.automaticHttp2 && !registered) {
         yield* rollBackHttp2("exited before registering");
@@ -299,6 +300,8 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       } else if (!registered) {
         yield* keepSuspectHint;
       }
+      if (options.onProcessChange) yield* options.onProcessChange(false);
+      if (options.restartMode === "owner") return;
       const uptimeMillis = (yield* Clock.currentTimeMillis) - connector.startedAtMillis;
       // Uptime alone is not stability: on a dead resolver cloudflared retries edge discovery past the threshold.
       const stable = uptimeMillis >= RELAY_RESTART_STABLE_UPTIME_MS && registered;
@@ -380,6 +383,8 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
                       const desiredConfig = yield* Ref.get(desiredConfigRef);
                       if (!desiredConfig || desiredConfig.providerKind !== "cloudflare_tunnel")
                         return;
+                      // An externally supervised connector picks up the new binary on its next start.
+                      if (options.restartMode === "owner") return;
                       const active = yield* Ref.get(activeRef);
                       // Self-updated binaries share the pinned path; compare versions to detect replacements.
                       if (
@@ -611,6 +616,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
     });
     // Shutdown must not interrupt cleanup after active ownership is cleared.
     yield* Effect.uninterruptible(stopActive);
+    if (options.restartMode === "owner") return;
     const status = yield* reconcileConfig(desiredConfig);
     // A failed spawn has no supervisor to request recovery.
     if (status.status !== "running") {
@@ -816,7 +822,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
     const executable = yield* relayClient.resolve;
     if (needsPinnedRelayClient(executable)) {
       yield* ensurePinnedRelayClient;
-      yield* startPinnedRelayClientRetries;
+      if (options.restartMode !== "owner") yield* startPinnedRelayClientRetries;
     }
     if (executable.status !== "available") {
       return {

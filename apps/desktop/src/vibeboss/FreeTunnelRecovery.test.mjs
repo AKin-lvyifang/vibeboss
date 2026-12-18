@@ -1,7 +1,17 @@
 import * as NodeAssert from "node:assert/strict";
 import * as Crypto from "@effect/platform-node/NodeCrypto";
 import * as Services from "@effect/platform-node/NodeServices";
-import { Clock, Effect, FileSystem, Layer, PlatformError, Queue, Sink, Stream } from "effect";
+import {
+  Clock,
+  Effect,
+  FileSystem,
+  Layer,
+  PlatformError,
+  Queue,
+  Random,
+  Sink,
+  Stream,
+} from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
@@ -38,7 +48,7 @@ const authLayer = Auth.layer.pipe(
 );
 
 // Keep the real connector supervisor, replacing just the child process and its metrics socket.
-function connector(launched, attempts, failures = 0) {
+function connector(launched, attempts, fault) {
   let pid = 100;
   return ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
@@ -48,21 +58,29 @@ function connector(launched, attempts, failures = 0) {
           "cloudflared version " + CLOUDFLARED_VERSION + " (built 2026-01-01)\n",
         ),
       );
+      let lifetime = Effect.never;
+      let registered = false;
       if (!version) {
         yield* Queue.offer(attempts, yield* Clock.currentTimeMillis);
-        if (failures > 0) {
-          failures--;
+        if (fault("busy")) {
           return yield* PlatformError.systemError({
             _tag: "Busy",
             module: "ChildProcess",
             method: "spawn",
           });
         }
+        if (fault("pre-register")) lifetime = Effect.sleep("100 millis");
+        else if (!fault("stalled")) {
+          registered = true;
+          if (fault("running-exit")) lifetime = Effect.sleep("10 seconds");
+        }
         yield* Queue.offer(launched, undefined);
       }
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(pid++),
-        exitCode: version ? Effect.succeed(ChildProcessSpawner.ExitCode(0)) : Effect.never,
+        exitCode: version
+          ? Effect.succeed(ChildProcessSpawner.ExitCode(0))
+          : lifetime.pipe(Effect.as(ChildProcessSpawner.ExitCode(1))),
         exitStatus: version ? Effect.succeed({ _tag: "Exited", code: 0 }) : Effect.never,
         isRunning: Effect.succeed(!version),
         kill: () => Effect.void,
@@ -70,7 +88,7 @@ function connector(launched, attempts, failures = 0) {
         stdin: Sink.drain,
         stdout,
         stderr: Stream.empty,
-        all: version
+        all: !registered
           ? stdout
           : Stream.make(
               new TextEncoder().encode(
@@ -84,22 +102,26 @@ function connector(launched, attempts, failures = 0) {
   );
 }
 
+const makeIssuer = Effect.gen(function* () {
+  const f = yield* Effect.acquireRelease(
+    Effect.promise(() => fixture(issuer)),
+    (f) => Effect.promise(() => f.mf.dispose()),
+  );
+  const desktop = machine(),
+    other = machine();
+  const send = (input) => f.send(other.request(input, { aud: issuer }));
+  NodeAssert.equal(
+    (yield* Effect.promise(async () => send({ action: "register", invite: await f.invite() })))
+      .status,
+    "registered",
+  );
+  return { f, desktop, other, send, invite: yield* Effect.promise(() => f.invite()) };
+});
+
 const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
   function* (options, verify) {
-    const f = yield* Effect.acquireRelease(
-      Effect.promise(() => fixture(issuer)),
-      (f) => Effect.promise(() => f.mf.dispose()),
-    );
+    const { f, desktop, other, send, invite } = options.issuer ?? (yield* makeIssuer);
     const { api, db } = f;
-    const desktop = machine(),
-      other = machine();
-    const send = (input) => f.send(other.request(input, { aud: issuer }));
-    NodeAssert.equal(
-      (yield* Effect.promise(async () => send({ action: "register", invite: await f.invite() })))
-        .status,
-      "registered",
-    );
-
     const auth = yield* Auth.EnvironmentAuth;
     const sessions = yield* SessionStore;
     const fs = yield* FileSystem.FileSystem;
@@ -114,7 +136,18 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
     const ingress = yield* Queue.unbounded();
     const renewed = yield* Queue.unbounded();
     let renewals = 0;
-    let failIngress = options.failIngress;
+    const clock = yield* Clock.Clock;
+    let lastFault = 0;
+    const failures = [...(options.failures ?? [])];
+    const fault = (stage) => {
+      if (failures[0] !== stage) return false;
+      lastFault = clock.currentTimeMillisUnsafe();
+      failures.shift();
+      return true;
+    };
+    const forwarding = [];
+    let resume;
+    const binaryInfo = yield* fs.stat(binary);
     let current;
     const http = HttpClient.make((req) =>
       Effect.gen(function* () {
@@ -138,8 +171,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
         if (url.pathname.endsWith("/mobile-ingress")) {
           const { revision, hostname, managed } = body();
           yield* Queue.offer(ingress, hostname);
-          if (failIngress) {
-            failIngress = false;
+          if (fault(hostname ? "open" : "close")) {
             return HttpClientResponse.fromWeb(
               req,
               new Response(null, { status: 503, headers: { "retry-after": "90" } }),
@@ -149,7 +181,13 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           return HttpClientResponse.fromWeb(req, new Response(null, { status: 204 }));
         }
         if (url.origin === issuer) {
-          if (url.pathname.endsWith("/renew")) renewals++;
+          if (url.pathname.endsWith("/renew")) {
+            renewals++;
+            if (options.renew) return yield* options.renew(reply, resume);
+          }
+          if (options.issuer && url.pathname.endsWith("/release")) {
+            return reply({ status: "released", generation: 1 });
+          }
           const response = yield* Effect.promise(() =>
             f.mf.dispatchFetch(req.url, {
               method: "POST",
@@ -173,9 +211,14 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           );
         if (url.pathname === "/config") return reply(current.rules);
         NodeAssert.equal(url.pathname, "/.well-known/t3/environment");
+        if (url.origin === local.origin) {
+          const now = yield* Clock.currentTimeMillis;
+          forwarding.push(now);
+          if ((options.outage && now > 0 && now < 1000) || fault("forward")) return reply({}, 503);
+        }
         if (url.protocol === "https:") {
           NodeAssert.equal(url.hostname, current.rules.config.ingress[0].hostname);
-          yield* Queue.offer(online, undefined);
+          yield* Queue.offer(online, yield* Clock.currentTimeMillis);
         }
         return reply({
           environmentId:
@@ -210,14 +253,19 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
       environment,
       config,
       Policy.layerTest(),
+      // An OS stat during a simulated restart must not race the next clock advance.
+      Layer.succeed(FileSystem.FileSystem, {
+        ...fs,
+        stat: (path) => (path === binary ? Effect.succeed(binaryInfo) : fs.stat(path)),
+      }),
       Layer.succeed(HttpClient.HttpClient, http),
-      Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        connector(started, attempts, options.spawnFailures),
-      ),
+      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, connector(started, attempts, fault)),
       Layer.succeed(ElectronPowerMonitor.ElectronPowerMonitor, {
         ...ElectronPowerMonitor.make,
-        onSimpleEvent: () => Effect.void,
+        onSimpleEvent: (_, handler) =>
+          Effect.sync(() => {
+            resume = handler;
+          }),
       }),
       Layer.succeed(ElectronSafeStorage, {
         isEncryptionAvailable: Effect.succeed(true),
@@ -245,7 +293,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
       });
       const backend = options.wsl ? new URL("http://172.24.64.2:3773") : local;
       yield* mobile.backendChanged(backend, desktop.environmentId);
-      yield* mobile.execute({ action: "free", invite: yield* Effect.promise(() => f.invite()) });
+      yield* mobile.execute({ action: "free", invite });
       yield* verify({
         status,
         connected,
@@ -262,6 +310,11 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
         send,
         current: () => current,
         renewals: () => renewals,
+        lastFault: () => lastFault,
+        online,
+        failures,
+        forwarding,
+        resume,
       });
     }).pipe(Effect.provide(Mobile.layer.pipe(Layer.provideMerge(deps))));
   },
@@ -309,7 +362,7 @@ it.effect.each(["otherLoopback", "otherRemote"])(
 it.effect(
   "automatically retries a transient ingress failure after Retry-After and renews the lease",
   () =>
-    withFreeTunnel({ failIngress: true }, ({ ingress, status, started, renewed, connected }) =>
+    withFreeTunnel({ failures: ["close"] }, ({ ingress, status, started, renewed, connected }) =>
       Effect.gen(function* () {
         yield* Queue.take(ingress);
         yield* TestClock.adjust("5 seconds");
@@ -318,6 +371,7 @@ it.effect(
         NodeAssert.equal(failed.phase, "process-error");
         yield* TestClock.adjust("84 seconds");
         NodeAssert.equal(yield* Queue.size(started), 0);
+        NodeAssert.equal(yield* Queue.size(ingress), 0, "cleanup repeated the failed close");
         yield* TestClock.adjust("6 seconds");
         NodeAssert.notEqual((yield* status).phase, "process-error");
         NodeAssert.equal(yield* connected, failed.domain);
@@ -327,8 +381,119 @@ it.effect(
     ),
 );
 
+it.effect.each([
+  [
+    "WSL forwarding is down for one second",
+    { wsl: true, outage: true, failures: ["pre-register"] },
+  ],
+  [
+    "WSL forwarding fails on the next attempt",
+    { wsl: true, failures: ["pre-register", "forward"] },
+  ],
+  ["second spawn is busy", { failures: ["pre-register", "busy"] }],
+])("recovers after a pre-registration exit when %s", ([, options]) =>
+  withFreeTunnel(options, ({ started, attempts, status, forwarding }) =>
+    Effect.gen(function* () {
+      yield* Queue.take(started);
+      yield* TestClock.adjust("210 seconds");
+      NodeAssert.equal((yield* status).phase, "online");
+      const times = options.wsl ? forwarding : yield* Queue.takeAll(attempts);
+      NodeAssert.equal(times.length, options.outage ? 2 : 3);
+      NodeAssert.ok(times[1] - times[0] >= 60_000);
+      if (!options.outage) NodeAssert.ok(times[2] - times[1] >= 120_000);
+    }),
+  ),
+);
+
+it.effect("stops the connector and its retry timer when the issuer revokes access", () =>
+  withFreeTunnel(
+    { renew: (reply) => Effect.succeed(reply({ error: "invite-required" }, 403)) },
+    ({ mobile, connected, attempts, status, resume }) =>
+      Effect.gen(function* () {
+        yield* connected;
+        resume();
+        yield* TestClock.adjust("1 second");
+        // Wait for the state change to reach disk before simulating a backend restart.
+        yield* mobile.backendChanged(local, "test-only");
+        yield* TestClock.adjust("15 minutes");
+        NodeAssert.equal((yield* status).enabled, false);
+        NodeAssert.equal(yield* Queue.size(attempts), 1);
+      }),
+  ),
+);
+
+const stages = ["busy", "pre-register", "forward", "open", "close", "running-exit", "stalled"];
+it.effect.each(Array.from({ length: 10 }, (_, i) => i))(
+  "recovers from 20 finite fault sequences without a retry storm (seed %i)",
+  (seed) =>
+    Effect.gen(function* () {
+      const issuer = yield* makeIssuer;
+      for (let round = 0; round < 20; round++) {
+        const failures = [];
+        const count = yield* Random.nextIntBetween(2, 6);
+        for (let i = 0; i < count; i++) failures.push(yield* Random.choice(stages));
+        const rejected = yield* Random.nextIntBetween(1, 3);
+        const label = JSON.stringify({ seed, round, failures, rejected });
+        const requests = [];
+        let inFlight = 0;
+        let peak = 0;
+        let successes = 0;
+        const renew = Effect.fn("test.renew")(function* (reply, resume) {
+          requests.push(yield* Clock.currentTimeMillis);
+          peak = Math.max(peak, ++inFlight);
+          resume();
+          yield* Effect.sleep("200 millis");
+          inFlight--;
+          if (requests.length <= rejected) return reply({ error: "unavailable" }, 503);
+          successes++;
+          return reply({ status: "renewed", generation: 1 });
+        });
+        yield* withFreeTunnel(
+          { issuer, wsl: true, failures, renew },
+          ({
+            ingress,
+            forwarding,
+            failures: remaining,
+            lastFault,
+            online,
+            attempts,
+            mobile,
+            status,
+            resume,
+          }) =>
+            Effect.gen(function* () {
+              yield* Queue.take(ingress);
+              resume();
+              yield* TestClock.adjust("45 minutes");
+              NodeAssert.deepEqual(remaining, [], label);
+              NodeAssert.equal((yield* status).phase, "online", label);
+              // Even a silent child gets at most 3 minutes to register, then at most 330s of backoff.
+              const probes = yield* Queue.takeAll(online);
+              NodeAssert.ok(
+                probes.some((time) => time > lastFault() && time - lastFault() <= 540_000),
+                label,
+              );
+              NodeAssert.equal(peak, 1, label);
+              NodeAssert.ok(successes > 0, label);
+              for (const times of [forwarding, requests, yield* Queue.takeAll(attempts)]) {
+                for (let i = 1; i < times.length; i++)
+                  NodeAssert.ok(times[i] - times[i - 1] >= 60_000, label);
+              }
+              yield* mobile.execute({ action: "disable" });
+              const calls = requests.length;
+              resume();
+              yield* TestClock.adjust("2 hours");
+              NodeAssert.equal(yield* Queue.size(attempts), 0, label);
+              NodeAssert.equal(requests.length, calls, label);
+              NodeAssert.equal((yield* status).enabled, false, label);
+            }),
+        ).pipe(Effect.scoped);
+      }
+    }).pipe(Random.withSeed(seed)),
+);
+
 it.effect("recovers after repeated spawn failures with bounded backoff", () =>
-  withFreeTunnel({ spawnFailures: 5 }, ({ attempts, connected, status }) =>
+  withFreeTunnel({ failures: Array(5).fill("busy") }, ({ attempts, connected, status }) =>
     Effect.gen(function* () {
       let previous = yield* Queue.take(attempts);
       for (const delay of [60, 120, 240, 300, 300]) {
@@ -348,7 +513,7 @@ it.effect("recovers after repeated spawn failures with bounded backoff", () =>
 );
 
 it.effect("disabling free access cancels a pending connector retry", () =>
-  withFreeTunnel({ spawnFailures: 1 }, ({ attempts, mobile, status }) =>
+  withFreeTunnel({ failures: ["busy"] }, ({ attempts, mobile, status }) =>
     Effect.gen(function* () {
       yield* Queue.take(attempts);
       yield* TestClock.adjust("5 seconds");
@@ -405,8 +570,8 @@ it.effect(
           NodeAssert.equal(replacement.status, "ready");
           NodeAssert.ok(old.status === "healthy" && old.disconnected && !api.tunnels.has(old.id));
           yield* TestClock.adjust("31 seconds");
-          NodeAssert.ok(renewals() > 0, "connector loss did not trigger a lease check");
           yield* Queue.take(full);
+          NodeAssert.ok(renewals() > 0, "connector loss did not trigger a lease check");
           yield* TestClock.adjust("1 second");
           NodeAssert.equal((yield* status).phase, "full");
           NodeAssert.ok((yield* status).enabled);

@@ -29,6 +29,13 @@ const encode = Schema.encodeEffect(Saved);
 const decode = Schema.decodeUnknownEffect(Saved);
 type State = typeof Saved.Type;
 type Phase = VibeBossMobileAccessState["phase"];
+
+export const nextRetry = Effect.fnUntraced(function* (previous: number, retryAfter: number) {
+  const backoff = Math.min(300, Math.max(60, previous * 2));
+  const jitter = yield* Random.nextIntBetween(0, backoff * 100);
+  return { backoff, wait: Math.max(backoff * 1000 + jitter, retryAfter * 1000) };
+});
+
 export const makeLease = Effect.fnUntraced(function* (options: {
   stateDir: string;
   packaged: boolean;
@@ -36,7 +43,7 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   run: (
     config: { localUrl: string; domain: string; encryptedToken: string; enabled: boolean },
     checkLease: Effect.Effect<void>,
-  ) => Effect.Effect<void | { readonly retryAfter: number }>;
+  ) => Effect.Effect<void>;
 }) {
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
   const fs = yield* FileSystem.FileSystem;
@@ -114,11 +121,6 @@ export const makeLease = Effect.fnUntraced(function* (options: {
     if (state.pendingRelease) yield* FiberHandle.run(work, release);
   });
   const checkLease = Queue.offer(checks, undefined).pipe(Effect.asVoid);
-  const nextRetry = Effect.fnUntraced(function* (previous: number, retryAfter: number) {
-    const backoff = Math.min(300, Math.max(60, previous * 2));
-    const jitter = yield* Random.nextIntBetween(0, backoff * 100);
-    return { backoff, wait: Math.max(backoff * 1000 + jitter, retryAfter * 1000) };
-  });
   const renew = Effect.gen(function* () {
     let earliest = 0;
     let backoff = 0;
@@ -134,6 +136,8 @@ export const makeLease = Effect.fnUntraced(function* (options: {
       if (response.status === "renewed") {
         backoff = 0;
         earliest = now + 60_000;
+      } else if (response.status === "failed" && response.error === "invite-required") {
+        return "revoked" as const;
       } else if (response.status === "failed" && response.error === "stale-generation") {
         return "recover" as const;
       } else {
@@ -141,21 +145,6 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         backoff = retry.backoff;
         earliest = now + retry.wait;
       }
-    }
-  });
-  // Keep the lease renewal live across failed starts. A stale lease must still cancel the wait.
-  const runConnector = Effect.fnUntraced(function* (encryptedToken: string) {
-    let backoff = 0;
-    while (true) {
-      const exit = yield* options.run(
-        { localUrl: local, domain, encryptedToken, enabled: true },
-        checkLease,
-      );
-      if (!exit) return;
-      const retry = yield* nextRetry(backoff, exit.retryAfter);
-      backoff = retry.backoff;
-      yield* Effect.sleep(retry.wait);
-      yield* checkLease;
     }
   });
   const connect = Effect.fnUntraced(
@@ -189,7 +178,20 @@ export const makeLease = Effect.fnUntraced(function* (options: {
             encryptedToken,
           });
           yield* Queue.clear(checks);
-          const exit = yield* Effect.raceFirst(runConnector(encryptedToken), renew);
+          const exit = yield* Effect.raceFirst(
+            options.run({ localUrl: local, domain, encryptedToken, enabled: true }, checkLease),
+            renew,
+          );
+          if (exit === "revoked") {
+            domain = "";
+            yield* save({
+              enabled: false,
+              enrolled: false,
+              pendingRelease: false,
+              generation: state.generation,
+            });
+            return yield* options.set("invite-required");
+          }
           if (exit !== "recover") return;
           domain = "";
           yield* options.set("starting");

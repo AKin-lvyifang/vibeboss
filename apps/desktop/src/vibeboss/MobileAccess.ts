@@ -6,7 +6,9 @@ import {
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import * as CloudflaredRuntime from "@t3tools/shared/VibeBossCloudflaredRuntime";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FiberHandle from "effect/FiberHandle";
@@ -26,7 +28,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import { makeIngressClient } from "./FreeTunnelClient.ts";
-import { makeLease } from "./FreeTunnelLease.ts";
+import { makeLease, nextRetry } from "./FreeTunnelLease.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
@@ -122,32 +124,23 @@ const make = Effect.gen(function* () {
   const run = Effect.fnUntraced(
     function* (config: SavedTunnel, checkLease?: Effect.Effect<void>) {
       const managed = checkLease !== undefined;
-      if (!(yield* encryptionAvailable)) {
-        return yield* set("storage-error");
-      }
-      const token = yield* safe.decryptString(
-        yield* Effect.fromResult(Base64.decode(config.encryptedToken)),
-      );
-      const binary = yield* binaries.resolve;
-      if (binary.status === "unsupported") return yield* set("install-error");
-      if (binary.status === "missing") yield* set("installing");
-      const executable =
-        binary.status === "available"
-          ? binary
-          : yield* binaries.install.pipe(Effect.orElseSucceed(() => null));
-      if (!executable) return yield* set("install-error");
       const secret = backendSecret;
+      let backoff = 0;
       let retryAfter = 0;
-      const admission = (hostname: string | null) =>
-        secret
-          ? updateIngress(config.localUrl, secret, hostname, managed).pipe(
-              Effect.map((result) => {
-                if (result === true) return true;
-                retryAfter = result.retryAfter;
-                return false;
-              }),
-            )
-          : Effect.succeed(!managed);
+      let needsClose = false;
+      const admission = Effect.fnUntraced(function* (hostname: string | null) {
+        if (!secret) return !managed;
+        // An interrupted open may have reached the server. Close it even without an acknowledgement.
+        if (hostname !== null) needsClose = true;
+        const result = yield* updateIngress(config.localUrl, secret, hostname, managed);
+        if (hostname === null) needsClose = false;
+        if (result === true) return true;
+        retryAfter = Math.max(retryAfter, result.retryAfter);
+        return false;
+      });
+      const closeIngress = Effect.suspend(() =>
+        needsClose ? admission(null).pipe(Effect.asVoid) : Effect.void,
+      );
       // A WSL primary can be addressed by distro IP while cloudflared uses Windows loopback.
       const backend = new URL(config.localUrl);
       const connectorOrigin =
@@ -164,49 +157,36 @@ const make = Effect.gen(function* () {
         wrongBackend = identity === "wrong-server";
         return identity === "online";
       });
-      yield* Effect.addFinalizer(() => admission(null).pipe(Effect.asVoid));
-      yield* set("starting");
       const running = yield* SubscriptionRef.make(false);
-      const runtime = yield* CloudflaredRuntime.make({
+      const makeRuntime = CloudflaredRuntime.make({
         beforeSpawn,
         requestRecovery: () => checkLease ?? Effect.void,
+        restartMode: managed ? "owner" : "runtime",
         onProcessChange: (active) =>
-          active
-            ? SubscriptionRef.set(running, true)
-            : SubscriptionRef.set(running, false).pipe(
-                Effect.andThen(admission(null)),
-                Effect.asVoid,
-              ),
+          SubscriptionRef.set(running, active).pipe(
+            Effect.andThen(!active && !managed ? closeIngress : Effect.void),
+          ),
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(HttpClient.HttpClient, client),
         Effect.provideService(RelayClient.RelayClient, binaries),
       );
-      const started = yield* runtime.applyConfig({
-        providerKind: "cloudflare_tunnel",
-        connectorToken: token,
-      });
-      if (started.status !== "running") {
-        if (wrongBackend) return yield* set("wrong-server");
-        yield* set("process-error");
-        return { retryAfter };
-      }
-
-      // A running connector may still be waiting for DNS or pointing at a different computer.
-      const probe = Effect.gen(function* () {
+      type Runtime = Effect.Success<typeof makeRuntime>;
+      let runtime: Runtime | undefined;
+      const probe = Effect.fnUntraced(function* (active: Runtime) {
         yield* set("starting");
         let admitted = false;
+        const deadline =
+          (yield* Clock.currentTimeMillis) +
+          Duration.toMillis(CloudflaredRuntime.CONNECTOR_REGISTRATION_TIMEOUT);
         while (true) {
           if (managed) {
-            const info = yield* runtime.inspectConnector;
+            const info = yield* active.inspectConnector;
             if (
               (info?.hostname && info.hostname !== config.domain) ||
               (info?.origin && info.origin !== connectorOrigin)
-            ) {
-              if (admitted) yield* admission(null);
-              yield* set("wrong-server");
+            )
               return "wrong-server" as const;
-            }
             if (
               !info?.readyConnections ||
               info.readyConnections < 1 ||
@@ -214,49 +194,92 @@ const make = Effect.gen(function* () {
               !info.origin ||
               !info.exclusiveIngress
             ) {
-              if (admitted && !(yield* admission(null))) {
-                yield* set("process-error");
-                return "retry" as const;
+              if (admitted || (yield* Clock.currentTimeMillis) >= deadline) {
+                yield* checkLease;
+                return "process-error" as const;
               }
-              if (admitted || info?.readyConnections === 0) yield* checkLease;
-              admitted = false;
-              yield* set("starting");
+              if (info?.readyConnections === 0) yield* checkLease;
               yield* Effect.sleep("2 seconds");
               continue;
             }
           }
           if (!admitted) {
-            if (!(yield* admission(config.domain))) {
-              yield* set("process-error");
-              return "retry" as const;
-            }
+            if (!(yield* admission(config.domain))) return "process-error" as const;
             admitted = true;
           }
           const result = yield* probeMobileEndpoint(config.localUrl, config.domain).pipe(
             Effect.provideService(HttpClient.HttpClient, client),
           );
-          if (result === "wrong-server") {
-            yield* admission(null);
-            yield* set(result);
+          if (result === "wrong-server") return result;
+          if (managed && result === "offline") {
+            yield* checkLease;
             return result;
           }
+          if (result === "online") backoff = 0;
           yield* set(result);
-          if (managed && result === "offline") yield* checkLease;
           yield* Effect.sleep(result === "online" ? "30 seconds" : "5 seconds");
         }
       });
-      const exit = yield* SubscriptionRef.changes(running).pipe(
-        Stream.switchMap((active) =>
-          active ? Stream.fromEffect(probe) : Stream.fromEffectDrain(set("process-error")),
+      const attempt = Effect.gen(function* () {
+        if (!(yield* encryptionAvailable)) return "storage-error" as const;
+        const token = yield* safe.decryptString(
+          yield* Effect.fromResult(Base64.decode(config.encryptedToken)),
+        );
+        const binary = yield* binaries.resolve;
+        if (binary.status === "unsupported") return "install-error" as const;
+        if (binary.status === "missing") {
+          yield* set("installing");
+          if (!(yield* binaries.install.pipe(Effect.orElseSucceed(() => null)))) {
+            return "install-error" as const;
+          }
+        }
+        wrongBackend = false;
+        yield* set("starting");
+        const active = (runtime ??= yield* makeRuntime);
+        const started = yield* active.applyConfig({
+          providerKind: "cloudflare_tunnel",
+          connectorToken: token,
+        });
+        if (started.status !== "running") {
+          return wrongBackend ? ("wrong-server" as const) : ("process-error" as const);
+        }
+        const changes = SubscriptionRef.changes(running);
+        if (managed) {
+          const exited = changes.pipe(
+            Stream.filter((alive) => !alive),
+            Stream.runHead,
+            Effect.as("process-error" as const),
+          );
+          return yield* Effect.raceFirst(probe(active), exited);
+        }
+        const exit = yield* changes.pipe(
+          Stream.switchMap((alive) =>
+            alive ? Stream.fromEffect(probe(active)) : Stream.fromEffectDrain(set("process-error")),
+          ),
+          Stream.runHead,
+        );
+        return Option.getOrElse(exit, () => "process-error" as const);
+      }).pipe(
+        Effect.orElseSucceed(() => "storage-error" as const),
+        Effect.ensuring(
+          closeIngress.pipe(Effect.andThen(() => runtime?.applyConfig(null) ?? Effect.void)),
         ),
-        Stream.runHead,
       );
-      if (Option.getOrUndefined(exit) === "retry") return { retryAfter };
+
+      // Keep transport history for the whole lease, but never leave a child alive during backoff.
+      while (true) {
+        retryAfter = 0;
+        yield* set(yield* attempt);
+        if (!managed) return;
+        const retry = yield* nextRetry(backoff, retryAfter);
+        backoff = retry.backoff;
+        yield* Effect.sleep(retry.wait);
+        yield* checkLease;
+      }
     },
     // Read transport events for recovery, but never forward connector output to desktop logs.
     Effect.provideService(Logger.CurrentLoggers, new Set()),
     Effect.scoped,
-    Effect.catch(() => set("storage-error")),
   );
 
   const free = yield* makeLease({ stateDir, packaged: isPackaged, run, set });
