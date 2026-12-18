@@ -55,16 +55,6 @@
     ["organization"],
     " nie pozwala na polecenia układu worktree projektów."
   ],
-  "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
-  "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
-  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
-  "635aaa88695b599b": [
-    "Przygotowuj kontekst, gdy agent pracuje z ",
-    ["providers"],
-    ". W przypadku ",
-    ["openCode"],
-    " zmiany zaczną obowiązywać przy następnym uruchomieniu serwera przez VibeBoss. W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
-  ],
   "5d32a2f2dc3fa825": "Użyj domyślnej",
   "9166fb07e13f1ba7": "Gdy wrócisz",
   "6df173423afc9e8e": "Zanim wygaśnie pamięć podręczna (beta)",
@@ -1544,54 +1534,6 @@
         "many": ["Próbowano wysłać ", ["count"], " wiadomości"],
         "one": ["Próbowano wysłać ", ["count"], " wiadomość"],
         "other": ["Próbowano wysłać ", ["count"], " wiadomości"]
-      }
-    ]
-  ],
-  "59e2a35b5e51007b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Napisano ", ["count"], " raport opinii VibeBoss"],
-        "few": ["Napisano ", ["count"], " raporty opinii VibeBoss"],
-        "many": ["Napisano ", ["count"], " raportów opinii VibeBoss"],
-        "other": ["Napisano ", ["count"], " raportu opinii VibeBoss"]
-      }
-    ]
-  ],
-  "f13233220df241e4": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Próbowano napisać ", ["count"], " raport opinii VibeBoss"],
-        "few": ["Próbowano napisać ", ["count"], " raporty opinii VibeBoss"],
-        "many": ["Próbowano napisać ", ["count"], " raportów opinii VibeBoss"],
-        "other": ["Próbowano napisać ", ["count"], " raportu opinii VibeBoss"]
-      }
-    ]
-  ],
-  "095a2ef577e079f7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Przeszukano narzędzia VibeBoss ", ["count"], " raz"],
-        "few": ["Przeszukano narzędzia VibeBoss ", ["count"], " razy"],
-        "many": ["Przeszukano narzędzia VibeBoss ", ["count"], " razy"],
-        "other": ["Przeszukano narzędzia VibeBoss ", ["count"], " razy"]
-      }
-    ]
-  ],
-  "99c51b3d99f1b9ba": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " raz"],
-        "few": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " razy"],
-        "many": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " razy"],
-        "other": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " razy"]
       }
     ]
   ],
@@ -3678,8 +3620,6 @@
   "5ccb5d6ac62fb4c4": "Nie udało się utworzyć dowodu DPoP żądania relay.",
   "3d04fa76db44a4c8": ["To połączenie wymaga ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " nie jest połączony."],
-  "c2545e738ac1f4ee": "Nie udało się połączyć z komputerem. Sprawdź sieć i upewnij się, że na komputerze działa VibeBoss.",
-  "ab853f412f372d47": "Komputer zwrócił nieoczekiwaną odpowiedź. Sprawdź adres i upewnij się, że działa VibeBoss.",
   "699cbc0e36dd2d82": [["host"], " nie mógł nawiązać połączenia WebSocket."],
   "b98f498706dbc6e7": [["host"], " nie odpowiadał przez ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " rozłączył się."],
@@ -4003,20 +3943,7 @@
   "bc5b3e98befaf0e5": ["Środowisko ", ["environmentId"], " jest offline."],
   "a73d2c3ed489108b": ["Środowisko ", ["environmentId"], " jest zablokowane."],
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
-  "d0fd14d92fe39fb7": [
-    "Nie udało się potwierdzić, że serwer wznowił działanie na VibeBoss ",
-    ["version"],
-    ". Połącz się ponownie, aby sprawdzić wynik aktualizacji."
-  ],
-  "55e71635d89decc3": [
-    "Aktualizacja VibeBoss ",
-    ["version"],
-    " zakończyła się, zanim serwer przyjął restart."
-  ],
   "a21dc78925a16ea3": "Aplikacja desktopowa wznowiła działanie bez instalowania przygotowanej aktualizacji.",
-  "0065c71fa5fa55bb": ["Aktualizacja VibeBoss ", ["version"], " została zcommitowana."],
-  "97b80bf7df2ec6c0": ["Aktualizacja VibeBoss ", ["version"], " została wycofana."],
-  "5dbffb3b35e5c91f": ["Aktualizacja VibeBoss ", ["version"], " nie powiodła się."],
   "271334d88b8554f9": "Aktualizacja serwera nie powiodła się.",
   "65a0c52354e19a48": [
     "To wydanie (",
@@ -4058,7 +3985,6 @@
     "."
   ],
   "bea831d808c58a30": "Aktualizacja serwera nie powiodła się:",
-  "418a32fc5f42d483": "Narzędzia VibeBoss",
   "4794fd5ae2302a97": ["Zawsze dozwolone: ", ["count"]],
   "7d58eea9b7b3617b": "Nie udało się zsynchronizować danych środowiska.",
   "1f18ce565b54190e": [
@@ -6130,34 +6056,6 @@
         "inProgress": "Wysyłanie wiadomości",
         "other": "Wysyłanie wiadomości",
         "stopped": "Zatrzymano wysyłanie wiadomości"
-      }
-    ]
-  ],
-  "b0f3872dd22533eb": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Napisano opinię VibeBoss",
-        "declined": "Odrzucono pisanie opinii VibeBoss",
-        "failed": "Nie udało się napisać opinii VibeBoss",
-        "inProgress": "Pisanie opinii VibeBoss",
-        "other": "Pisanie opinii VibeBoss",
-        "stopped": "Zatrzymano pisanie opinii VibeBoss"
-      }
-    ]
-  ],
-  "883feb7997808d83": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Przeszukano narzędzia VibeBoss",
-        "declined": "Odrzucono przeszukiwanie narzędzi VibeBoss",
-        "failed": "Nie udało się przeszukać narzędzi VibeBoss",
-        "inProgress": "Przeszukiwanie narzędzi VibeBoss",
-        "other": "Przeszukiwanie narzędzi VibeBoss",
-        "stopped": "Zatrzymano przeszukiwanie narzędzi VibeBoss"
       }
     ]
   ],
@@ -10022,7 +9920,6 @@
   ],
   "c54cc9c75db9dc58": "Zatwierdzaj tylko logowanie, które właśnie rozpocząłeś.",
   "e9f4b93c4ec30453": "Kod logowania",
-  "d8f83dfa47e6b5b0": "In VibeBoss on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
   "49e3cf16b3ac3e5f": "Dostęp",
   "9699d255b374e215": "Co może robić",
   "86f5769278f5fa4d": "Poza tylko odczytem może uruchamiać wątki, wysyłać im wiadomości i zatrzymywać je, a żaden z nich nie może działać z uprawnieniami większymi niż wybrany tryb.",
@@ -10136,6 +10033,8 @@
   "cd4d7b3556bc9fdf": "Wklejony obraz nie został jeszcze w pełni skopiowany. Wklej go ponownie za chwilę.",
   "3a630343c380cc91": "Wyjścia terminala nie można dodać do odpowiedzi na pytanie.",
   "f18898795b277134": "Najpierw odpowiedz na pytanie albo je odrzuć, a następnie dodaj je do czatu.",
+  "f375755981ab2e2b": "Przed wysłaniem usuń duplikaty nazw kluczy.",
+  "32137d14e14a2f21": "Przed wysłaniem zabezpiecz lub usuń oczekujące klucze.",
   "8178a60ae9696668": "Zaktualizuj ten serwer, aby wysyłać pliki z odpowiedziami na pytania",
   "ed9c6eb7c5321dcf": "Załącz ponownie przerwany plik albo usuń go",
   "9c1fd8d1616cfe23": "Załącz ponownie przerwane pliki albo usuń je",
@@ -10157,6 +10056,8 @@
   "bbe74fb72b580e54": "Nie udało się dodać folderu",
   "3d8f1885a3a44cc6": "Foldery można przywoływać tylko na serwerze działającym na tym komputerze",
   "06b27eebdd3f33be": "Nie udało się otworzyć wyboru folderu",
+  "107939c6a1f8b95e": "Ta odpowiedź wymaga wyboru. Po udzieleniu odpowiedzi sprawdź wklejone klucze w wersji roboczej.",
+  "ceb38970ff933095": "Nie udało się zabezpieczyć wszystkich kluczy. Spróbuj ponownie.",
   "e09777ac514010b6": "Wczytywanie kontekstu wątku…",
   "479375e8d537cea3": [
     [
@@ -10191,6 +10092,8 @@
   "dda50387fe076103": "Wybierz projekt powyżej, aby rozpocząć wątek",
   "94722bcbd8fb621e": "Włącz dostawcę w Ustawieniach, aby wysłać wiadomość",
   "aa043d5d3cbc027c": "Użyj sugerowanego promptu",
+  "6f4555929091e289": "Zabezpiecz klucz",
+  "c26bcadea290b1d5": ["Zabezpiecz wszystkie (", ["count"], ")"],
   "f8f53a7be3e36bb7": [
     "Przełącz na",
     " ",
@@ -10962,6 +10865,11 @@
   "c49793ad30124210": "Zmaksymalizuj panel",
   "624adfca6a962529": ["Przywróć rozmiar panelu (", ["shortcut"], ")"],
   "045ede436cff0fe1": ["Maksymalizuj panel (", ["shortcut"], ")"],
+  "e899a947a2091ee6": "Nazwa klucza",
+  "0754bbb9be3c7dbc": "Wklej bez zmian",
+  "9b20df3e21a3d401": "Zmień nazwę",
+  "8cbef9d49220e19b": "Powtórzona nazwa klucza",
+  "8322e484448eb9c1": "Zastąp istniejący",
   "6235ffd3f9e6e53e": "Clipboard API jest niedostępne podczas kopiowania planu.",
   "b2087513c8c98673": "Nie udało się skopiować planu do schowka.",
   "4ec45d8f95fdcfe2": "Nie udało się skopiować planu",
@@ -11107,6 +11015,7 @@
   "6f0e108a57a89d78": "Pull requesty niedostępne",
   "9d4dd7d1d3c2c1bf": "Zgłoszenia niedostępne",
   "d11234c744676a1e": ["Pokaż ", ["label"]],
+  "fe7cbb7c366db384": "Cały klucz pojawi się w wersji roboczej, a po wysłaniu również w historii czatu.",
   "993dcd04611f9571": "Zapisz bezpiecznie",
   "c4e024a0269050de": ["Usuń czat boczny \\\"", ["title"], "\\\"?"],
   "a64b88f40d61fcbb": "To trwale wyczyści jego historię rozmowy.",
@@ -11280,7 +11189,6 @@
       }
     ]
   ],
-  "84abaaf04253aea5": "Praca czeka na wolny procesor lub na dysk, więc agenci działają wolno.",
   "74e11fa4858279e7": "Pamięć",
   "1c528b5b00db717f": ["Dostępne: ", ["available"]],
   "2a38ecc77815d9a8": "Agenci ciągle czekają, aż system zwolni pamięć.",
@@ -12319,6 +12227,7 @@
   "742ce4cd7cd769fd": "Część załączników nie została przywrócona",
   "6ca648b265e746d8": "Wpis w schowku może wrócić",
   "989a6088ad746efc": "Pamięć przeglądarki odrzuciła usunięcie, więc ten prompt może ponownie się pojawić po odświeżeniu.",
+  "fca93266dde179b4": "Przed odłożeniem szkicu zabezpiecz lub usuń oczekujące klucze.",
   "b345a9b725d6628f": "Odłóż ponownie, gdy jego kafelek się rozwiąże.",
   "eb62502ae9bd9efb": "Nadal trwa kompresowanie wklejonego obrazu.",
   "007822d7fd32df98": "Odłóż ponownie, gdy skończy się kompresować.",
@@ -14423,6 +14332,12 @@
     " ",
     "aktywności"
   ],
+  "8ee720af9d54a762": "Podgląd niedostępny",
+  "21143872c444ccc5": "Nie udało się wczytać artefaktów",
+  "8a1f9bbe21d7c3c8": "Previous",
+  "5eb8c8980296dbfb": "Next",
+  "c317fa79a76d4963": "Source",
+  "552a619e54d5a384": "Brak artefaktów dla tej wersji",
   "92bb23bf0e906311": ["Ta gałąź jest nieaktualna względem ", ["baseBranch"], "."],
   "03183bdbc98d63e5": [
     [
@@ -14861,6 +14776,7 @@
   "024ec064a9f0b185": "Przewodnik",
   "74e3163daa24f352": "Oś czasu",
   "260d3f90ee2189e8": "Kod",
+  "fbbc0fcfaa7c13a2": "Artefakty",
   "2b93a48530141456": "Nie udało się skopiować polecenia checkout",
   "3024842038c65a19": [
     "Clipboard API jest niedostępne podczas kopiowania referencji ",
@@ -16587,11 +16503,6 @@
   "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
   "92d06a062c5b5236": "Dodaj środowisko",
   "57523972fdd8efe5": "Sparuj ten komputer ponownie przez inny adres, na przykład jego nazwę Tailscale. Dołączy do istniejących tras zamiast dodawać drugi komputer.",
-  "586c592413a2f460": [
-    "Create a pairing code on ",
-    ["environment"],
-    ", in its Settings → Sharing & access, and enter it here."
-  ],
   "b8202934a70c3f04": "Sparuj inne środowisko z tym klientem.",
   "6376c778fad07067": "Wprowadź host backendu i kod parowania.",
   "b9ef8b708adba03c": "Użyj lokalnej konfiguracji SSH, agenta i tuneli dla backendu.",
@@ -16724,8 +16635,11 @@
   "8945d4f46f6f548f": "Przywróć domyślne wyświetlanie poziomu rozumowania",
   "ed11c79aa6b8865d": "Wyświetlanie poziomu rozumowania",
   "09e3374ce6e149d0": "Słowo (domyślnie)",
+  "45b09710cf223ed7": "Ukryj na ekranie wykryte adresy e-mail, adresy IP i klucze API. Niektóre dane mogą pozostać widoczne. Wysyłany i kopiowany tekst pozostaje bez zmian.",
   "b39959839820cb3f": "Składaj matematykę LaTeX, taką jak $x^2$ albo \\[x^2\\], w wiadomościach i podglądach Markdown. Edytor zachowuje edytowalne źródło TeX.",
   "fbf55f7b88a7ed01": "Przywróć domyślne renderowanie matematyki",
+  "a81738c75c1f0847": "Tryb transmisji",
+  "2b918a120ee107fa": "streaming udostępnianie ekranu prywatność sekrety",
   "742e09370bcf1022": "Renderowanie matematyki",
   "d63c0bde4186681f": "Ustaw, jak szybko panele się otwierają i zamykają.",
   "a7bf434e6b31c8fd": "Czas trwania animacji paneli",
@@ -16762,18 +16676,6 @@
       "v": "v"
     }
   ],
-  "22025713a8172c0d": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " zakresy"],
-        "many": [["count"], " zakresów"],
-        "one": [["count"], " zakres"],
-        "other": [["count"], " zakresów"]
-      }
-    ]
-  ],
   "e7daed778fd4247a": [["label"], ": pokaż ", ["scopes"]],
   "04f729dd1a840032": "Nie udało się skopiować linku aplikacji hostowanej",
   "6c7942597907c88b": "Nie udało się skopiować adresu URL parowania",
@@ -16782,7 +16684,6 @@
   "66a7329b9fd2f45f": "Zamiast tego pokazuję pełną wartość.",
   "327d060c2cf9c51c": "Link parowania",
   "21a479a4e2ae9e93": ["Link utworzony ", ["time"]],
-  "ebb95c889c1a0177": "Zakresy linku parowania",
   "dbe183a9dbab32db": "Pokaż link",
   "ed2bb78baf496744": "Link parowania aplikacji hostowanej",
   "1beaf4a85c14844b": "Kod parowania",
@@ -16796,7 +16697,6 @@
   "dd89d1ad1667ec1e": ["Połączono od ", ["duration"]],
   "4c036a30f07c7caf": ["Ostatnio połączono ", ["time"]],
   "3590f38baae16865": "Jeszcze nie połączono.",
-  "45efeef3eeeed1b1": "Zakresy klienta",
   "6926af8ef81aa40a": "Komputer stacjonarny",
   "e29138233134f2b1": "Telefon",
   "b496347fa0c25ab7": "Tablet",
@@ -16806,15 +16706,12 @@
   "dd875ef79956ae6a": "Unieważnij pozostałe",
   "7a561a33e7334fdb": "np. iPad w salonie",
   "d8b7199edb364a4e": "Standardowe",
-  "746f6b4c54358308": "Change relay settings or disconnect this environment from the relay.",
-  "d5f5e92ed41190cf": "Set up or replace the relay and its trusted pairing credential issuer.",
   "b9a29a7513949379": "Polecenia terminala mogą odczytywać lub zmieniać pliki w ramach uprawnień konta serwera.",
   "cd904b1454c70227": "Ten klient może zmieniać, kto może wystawiać dane parowania.",
   "83415d81aad5dbb9": "Tworzenie…",
   "d15bc134303f23f2": "Domyślne",
   "814f90c6276141ed": "Konfiguracja",
   "deac3ea8d60804a3": "Wyłącz",
-  "06c026d2828f9e1e": "Nadane zakresy",
   "95e792b0c8b0121a": "Utwórz nowy link do udostępnienia z tego klienta.",
   "c70997735272aa6c": "Skopiuj token i sparuj z innego klienta, używając osiągalnego hosta tego backendu.",
   "13488d9b83ff07dc": "Udostępnij",
@@ -16824,7 +16721,6 @@
   "415be9664d98e332": "To urządzenie",
   "ee9249732796c1e0": "Użyj w innej aplikacji (MCP)",
   "fd10d26cf062a1f3": "Utwórz link",
-  "3677f46b6a2bc158": "Pair phone",
   "1565dfce5dec4b82": "Utwórz link parowania",
   "f9688fef8cc2ff10": "Etykieta klienta (opcjonalnie)",
   "4e3d361728cb9b37": "Tylko odczyt",
@@ -17123,6 +17019,20 @@
   "e2965944edd98775": "Nie udało się zainstalować t3",
   "53d25c6a8148e181": "Nie udało się usunąć t3",
   "c5e4d388ae5d901d": "Nie udało się dodać t3 do PATH",
+  "985671631c3dd1db": [
+    "Zainstalowano w WSL (",
+    ["distro"],
+    ") w ",
+    ["path"],
+    ". Otwórz nowy terminal WSL, aby z niego korzystać."
+  ],
+  "b5de56eab5cea1d8": [
+    "Zainstalowano w WSL (",
+    ["distro"],
+    ") w ",
+    ["path"],
+    ", ale ten katalog nie jest jeszcze w Twoim PATH. Dodaj jego folder do PATH, aby uruchamiać `t3`."
+  ],
   "497204e7b2dfae2d": [
     "Zainstalowano w ",
     ["path"],
@@ -17447,12 +17357,9 @@
   "a6fb12d3c1a0859c": "Ponów aktualizację",
   "72dea87608e4858d": ["Zaktualizuj do ", ["version"]],
   "8989a7161d9ee018": "Pozwala innym urządzeniom otwierać lokalne serwery tego komputera: karty przeglądarki wczytane na urządzeniu, Otwórz na tym urządzeniu i przekierowanie portów. Wyłączone: karty przeglądarki streamują z tego komputera.",
-  "e737271d7302a6a6": "Zezwalaj innym urządzeniom na dostęp do usług lokalnych",
   "a353886ba6693ab7": "Autoryzowani klienci",
   "320abbac2c297ca3": "Włączyć dostęp do sieci?",
   "e3f8e8aa11137a18": "Wyłączyć dostęp do sieci?",
-  "5d3f24369fe876b4": "Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.",
-  "1cc3f014bfc1710e": "Local network connections will close. VibeBoss will restart and restore enabled remote connections.",
   "cbe80eca0e698d0a": "Uruchom ponownie i włącz",
   "2628614d596fcd69": "Uruchom ponownie i wyłącz",
   "a2d5eb6f5a1d67ea": "Wyłączyć WSL i przełączyć z powrotem na Windows?",
@@ -18415,7 +18322,6 @@
   "8c876bf61f962449": "Pokazuj przewidywaną następną wiadomość w pustym composerze po turze, u dostawców, którzy to obsługują. W przeglądarce i na komputerze wpisuje ją Tab, na telefonie spacja. Każda to dodatkowe zapisane żądanie w ramach Twojego planu. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "ab8c13ed56c1c28b": "Proponuj następny prompt",
   "bfe8496c33b2169d": "Kompaktowanie w tle",
-  "852ebe984f8fd78c": "Ilustruj złożone odpowiedzi",
   "889c35cc22f62748": "Brama MCP",
   "a9a30551ce8c448f": "Hosty urządzeń Simlock",
   "eaa192350a5a77de": "Szybki checkout worktree",
@@ -18530,7 +18436,6 @@
     ["target"],
     " z pełnym dostępem, więc to on dostaje kod parowania. Brak kodu do wklejenia."
   ],
-  "39c23216cdd0ec39": "From “Sharing & access” on the other computer",
   "6cb06b0b48367329": ["Powiąż także ", ["target"], " z powrotem z ", ["source"]],
   "0af6c0790a164197": [
     "Agenci na ",
@@ -18640,8 +18545,6 @@
   "0be6b2546df12f66": "Zatrzymaj",
   "7dbd7e8943e8931f": "Otwieranie mikrofonu…",
   "efa31f38b611e912": "Nie udało się odtworzyć tego nagrania. Spróbuj nagrać ponownie.",
-  "4cc4b2cd0d6ce92f": "VibeBoss mobile app",
-  "7547ac6f9e780140": "Download link",
   "8f3543ce0f2efc8f": "Powiadomienia wymagają obsługiwanej przeglądarki przez HTTPS lub aplikacji pulpitowej. Sam dźwięk nadal jest dostępny.",
   "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",
   "9ee6f063bf6f5ed6": "Zezwól na powiadomienia w ustawieniach przeglądarki lub systemu, a potem wybierz tę opcję ponownie. Sam dźwięk nadal jest dostępny.",
@@ -21944,7 +21847,6 @@
   "12036a935185b94f": "Połącz środowisko, aby zapisać to ustawienie.",
   "a13bf104e9658b64": "Połącz wybrane checkouty albo zaktualizuj ich środowiska, aby zresetować to nadpisanie.",
   "ccbf9b85953438d9": "Połącz środowiska, aby zresetować te nadpisania.",
-  "d4d4c40e249a6254": "To ustawienie nie istnieje już w wersji VibeBoss działającej w tym środowisku.",
   "bb07d11abf370eed": "Szczegóły zasad w tle",
   "0a8e9faa011e7f80": ["Zresetuj ", ["title"], " do domyślnego"],
   "c0b6755ebd063022": "Zresetuj nadpisanie do domyślnego",
@@ -22039,7 +21941,6 @@
   "ab8f35e31aabf233": "beta kompaktuj kompaktowanie kontekst okno kontekstu podsumowanie przerwa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autouzupełnianie uzupełnianie przewiduj następny prompt wiadomość claude codex tekst widmo",
   "c6fcc247fc1ddb08": "Przywróć domyślne ustawienie sugerowania następnego promptu",
-  "7e334ba01cb542c9": "beta automatyczne ilustracje rysowanie diagramy wykresy złożone odpowiedzi",
   "68cb5aca87d53d1d": "beta mcp serwer brama gateway logowanie oauth token claude codex konektor proxy",
   "6c09c8eca7fa5da8": "Host urządzeń Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack symulator emulator ios android pula dzierżawa brama",
@@ -22102,7 +22003,6 @@
   "44d8a71d6a8af6ff": "kanał wydań stable najnowszy nightly przedpremierowy",
   "57e546f4a6e5972e": "komenda t3",
   "53950e7deed2d40e": "cli terminal shell ścieżka instalacja wiersz poleceń",
-  "e13018cbdf64c7be": "phone mobile QR pairing Cloudflare tunnel",
   "9fd00997254ee3c0": "telefon tablet iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Strona powitalna",
   "52cc0414cbdbfbcf": "onboarding konfiguracja pierwsze uruchomienie zaczynamy agenci import projekty",
@@ -22175,7 +22075,6 @@
   "8ff171e5aaff7018": "Przechowuj webhooki w trybie offline",
   "60669bf712200346": "webhook automatyzacje offline kolejka skrzynka t3 connect",
   "2871d7ead7da3488": "mobilne powiadomienia push aktywności na żywo chmura tunel",
-  "d744523ebdeb0b57": "Dostęp do usług lokalnych",
   "f3ad6fb1c4a347e5": "localhost loopback przekazywanie portów otwórz na tym urządzeniu karty przeglądarki strumień bezpieczeństwo",
   "c9830652a255727f": "połączenia serwer backend lokalny zdalny dostęp administracyjne uprawnienia zakres parowanie linki kod qr autoryzowani klienci sesje cofnij punkt końcowy",
   "7a08bf5ecf7df3eb": "link peer inna maszyna vps agenci praca tam przekazanie kod parowania",
@@ -22328,6 +22227,7 @@
       }
     ]
   ],
+  "5941295d99a5750d": ["Oczekiwanie na operacje dyskowe na ", ["count"], " maszynach"],
   "363c45212a7c270b": [
     [
       "count",
@@ -22344,12 +22244,19 @@
   "17cd422cc04c96ad": [["name"], " ma mało pamięci"],
   "73c1c19ec2b2398d": "Prawie brak miejsca na dysku",
   "ac73cf5a2fe2e009": ["Na ", ["name"], " prawie brak miejsca na dysku"],
+  "761dcc4ab9495a43": "Oczekiwanie na operacje dyskowe",
+  "7a223883fd320bba": ["Oczekiwanie na operacje dyskowe na ", ["name"]],
   "d931ea4a823c5243": "Maszyna przeciążona",
   "20de429f218cecde": [["name"], " jest przeciążona"],
   "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
-  "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
-  "79c1175191d93fb9": "Praca przez większość czasu czeka na wolny procesor, więc agenci i kompilacje działają wolno.",
-  "a6932d527b6e3772": "Praca przez większość czasu czeka na odczyty i zapisy dysku, więc agenci działają wolno.",
+  "79b5a1fc7175fd2e": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
+  "1a163bf42c1c7258": [
+    "Zostało ",
+    ["free"],
+    " tam, gdzie VibeBoss trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
+  ],
+  "a2ef71d438eccb33": "Niektóre zadania czekają na wolny procesor.",
+  "17fa2f20e4ca5c3f": "Niektóre zadania czekają na odczyt lub zapis danych na dysku.",
   "3bcac46e6636e88c": [
     [
       "count",
@@ -24034,6 +23941,9 @@
   "dad537d19fd2b20d": [["free"], " wolne z ", ["total"]],
   "5e392fe6184a9cfd": ["Zajęto ", ["percent"], "%"],
   "41301931ddd142c7": ["Zajęto ", ["used"], " z ", ["total"], ", ", ["free"], " wolne"],
+  "1e8399e4f616e26d": "Operacje dysku",
+  "e8b1eff0331c7115": "Długi czas oczekiwania",
+  "4c87b38125336ea7": "Wydłużony czas oczekiwania",
   "8c4d63afc3ec27fc": "Mało miejsca na dysku",
   "efe351f7ec99eea8": "Nie udało się odczytać tej odpowiedzi.",
   "15dd6ee655517763": "Nie udało się wznowić mowy.",
@@ -24462,7 +24372,6 @@
     ]
   ],
   "c9dfe145a351c5d0": "Widżet ekranu głównego",
-  "ffb92bdf80f3713a": "Widżety ekranu głównego nie są obsługiwane na tej platformie. Następna wersja aplikacji VibeBoss na telefon pozwoli dodać ten widżet.",
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
@@ -24482,6 +24391,150 @@
       ]
     }
   ],
+  "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
+  "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
+  "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
+  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
+  "1774ab1bf4f8947d": "Wspólna szerokość panelu",
+  "0a29678f5952bd2d": "prawy boczny panel diff zmiany przeglądarka zmiana rozmiaru rozmiar każdy wszystkie wątki",
+  "b782e83d7a9d58a7": "Używaj jednej szerokości prawego panelu w każdym wątku. Po wyłączeniu każdy wątek zachowuje własną szerokość.",
+  "73002d07c97d5cdf": "Przywróć domyślną wspólną szerokość panelu",
+  "7617d40445b3d64c": "Używaj tej samej szerokości prawego panelu w każdym wątku",
+  "635aaa88695b599b": [
+    "Przygotowuj kontekst, gdy agent pracuje z ",
+    ["providers"],
+    ". W przypadku ",
+    ["openCode"],
+    " zmiany zaczną obowiązywać przy następnym uruchomieniu serwera przez VibeBoss. W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
+  ],
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Napisano ", ["count"], " raport opinii VibeBoss"],
+        "few": ["Napisano ", ["count"], " raporty opinii VibeBoss"],
+        "many": ["Napisano ", ["count"], " raportów opinii VibeBoss"],
+        "other": ["Napisano ", ["count"], " raportu opinii VibeBoss"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano napisać ", ["count"], " raport opinii VibeBoss"],
+        "few": ["Próbowano napisać ", ["count"], " raporty opinii VibeBoss"],
+        "many": ["Próbowano napisać ", ["count"], " raportów opinii VibeBoss"],
+        "other": ["Próbowano napisać ", ["count"], " raportu opinii VibeBoss"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Przeszukano narzędzia VibeBoss ", ["count"], " raz"],
+        "few": ["Przeszukano narzędzia VibeBoss ", ["count"], " razy"],
+        "many": ["Przeszukano narzędzia VibeBoss ", ["count"], " razy"],
+        "other": ["Przeszukano narzędzia VibeBoss ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " raz"],
+        "few": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " razy"],
+        "many": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " razy"],
+        "other": ["Próbowano przeszukać narzędzia VibeBoss ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "c2545e738ac1f4ee": "Nie udało się połączyć z komputerem. Sprawdź sieć i upewnij się, że na komputerze działa VibeBoss.",
+  "ab853f412f372d47": "Komputer zwrócił nieoczekiwaną odpowiedź. Sprawdź adres i upewnij się, że działa VibeBoss.",
+  "d0fd14d92fe39fb7": [
+    "Nie udało się potwierdzić, że serwer wznowił działanie na VibeBoss ",
+    ["version"],
+    ". Połącz się ponownie, aby sprawdzić wynik aktualizacji."
+  ],
+  "55e71635d89decc3": [
+    "Aktualizacja VibeBoss ",
+    ["version"],
+    " zakończyła się, zanim serwer przyjął restart."
+  ],
+  "0065c71fa5fa55bb": ["Aktualizacja VibeBoss ", ["version"], " została zcommitowana."],
+  "97b80bf7df2ec6c0": ["Aktualizacja VibeBoss ", ["version"], " została wycofana."],
+  "5dbffb3b35e5c91f": ["Aktualizacja VibeBoss ", ["version"], " nie powiodła się."],
+  "418a32fc5f42d483": "Narzędzia VibeBoss",
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Napisano opinię VibeBoss",
+        "declined": "Odrzucono pisanie opinii VibeBoss",
+        "failed": "Nie udało się napisać opinii VibeBoss",
+        "inProgress": "Pisanie opinii VibeBoss",
+        "other": "Pisanie opinii VibeBoss",
+        "stopped": "Zatrzymano pisanie opinii VibeBoss"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Przeszukano narzędzia VibeBoss",
+        "declined": "Odrzucono przeszukiwanie narzędzi VibeBoss",
+        "failed": "Nie udało się przeszukać narzędzi VibeBoss",
+        "inProgress": "Przeszukiwanie narzędzi VibeBoss",
+        "other": "Przeszukiwanie narzędzi VibeBoss",
+        "stopped": "Zatrzymano przeszukiwanie narzędzi VibeBoss"
+      }
+    ]
+  ],
+  "d8f83dfa47e6b5b0": "In VibeBoss on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
+  "586c592413a2f460": [
+    "Create a pairing code on ",
+    ["environment"],
+    ", in its Settings → Sharing & access, and enter it here."
+  ],
+  "22025713a8172c0d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " zakresy"],
+        "many": [["count"], " zakresów"],
+        "one": [["count"], " zakres"],
+        "other": [["count"], " zakresów"]
+      }
+    ]
+  ],
+  "ebb95c889c1a0177": "Zakresy linku parowania",
+  "45efeef3eeeed1b1": "Zakresy klienta",
+  "746f6b4c54358308": "Change relay settings or disconnect this environment from the relay.",
+  "d5f5e92ed41190cf": "Set up or replace the relay and its trusted pairing credential issuer.",
+  "06c026d2828f9e1e": "Nadane zakresy",
+  "3677f46b6a2bc158": "Pair phone",
+  "e737271d7302a6a6": "Zezwalaj innym urządzeniom na dostęp do usług lokalnych",
+  "5d3f24369fe876b4": "Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.",
+  "1cc3f014bfc1710e": "Local network connections will close. VibeBoss will restart and restore enabled remote connections.",
+  "852ebe984f8fd78c": "Ilustruj złożone odpowiedzi",
+  "39c23216cdd0ec39": "From “Sharing & access” on the other computer",
+  "4cc4b2cd0d6ce92f": "VibeBoss mobile app",
+  "7547ac6f9e780140": "Download link",
+  "d4d4c40e249a6254": "To ustawienie nie istnieje już w wersji VibeBoss działającej w tym środowisku.",
+  "7e334ba01cb542c9": "beta automatyczne ilustracje rysowanie diagramy wykresy złożone odpowiedzi",
+  "e13018cbdf64c7be": "phone mobile QR pairing Cloudflare tunnel",
+  "d744523ebdeb0b57": "Dostęp do usług lokalnych",
+  "ffb92bdf80f3713a": "Widżety ekranu głównego nie są obsługiwane na tej platformie. Następna wersja aplikacji VibeBoss na telefon pozwoli dodać ten widżet.",
   "bdb7c4a9d5519580": [["organization"], " manages VibeBoss updates."],
   "1803f8669316db86": [
     ["organization"],
@@ -25360,6 +25413,11 @@
     ["path"],
     " uruchamia się pierwsze w nowym terminalu. Usuń je, aby korzystać z wersji VibeBoss."
   ],
+  "ae8104ac4d630f39": [
+    "Uruchamiaj CLI VibeBoss jako `t3` z dowolnego terminala w WSL (",
+    ["distro"],
+    ")."
+  ],
   "fe9fe4953fb98a31": "Uruchamiaj CLI VibeBoss jako `t3` z dowolnego terminala.",
   "2c99eb36cc932f86": ["Zarządzany przez VibeBoss · v", ["version"], "."],
   "6d263ae0ec590c90": "Zarządzany przez VibeBoss.",
@@ -25895,11 +25953,6 @@
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
   "d1cd1fbeb69b7099": "VibeBoss nie mógł odczytać ścieżki folderu.",
-  "2bb5893061f0d1b8": [
-    "Zostało ",
-    ["free"],
-    " tam, gdzie VibeBoss trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
-  ],
   "e1ac91925ddaaa5f": "To confirm",
   "0fce4ffdf8dad6ef": "Needs you",
   "329c70a0d1fc62cc": "Unread",
@@ -26543,7 +26596,6 @@
   "aba29e77e52bca46": "Delete",
   "96dbbb3b88ebb77e": "Auto-rewritten",
   "6ff7be0a6a729fed": "Corrections each week",
-  "c317fa79a76d4963": "Source",
   "3c0a8a882eb7adf2": "In your words",
   "450ef5559124bc0d": "Added by hand",
   "4c9457d7cf887b0a": "Add pitfall memory",
@@ -26693,8 +26745,6 @@
   "49e2875580aef565": ["VibeBoss needs access to ", ["what"], " to show your meetings."],
   "2595997e75c72d23": "Połącz kalendarz",
   "d9610359e93336f7": "Open System Settings",
-  "8a1f9bbe21d7c3c8": "Previous",
-  "5eb8c8980296dbfb": "Next",
   "559b9c2584333c37": "View",
   "29dee37f2f93f5d4": "Canceled",
   "91539402205a1fb2": "All day",

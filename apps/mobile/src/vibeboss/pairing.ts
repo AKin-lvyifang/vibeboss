@@ -9,7 +9,7 @@ export function readVibeBossPairingLink(value: string): string | null {
     const url = new URL(value);
     // Older desktop builds still wrap the QR payload in the original scheme.
     const legacy =
-      url.protocol === "t3code:" &&
+      /^t3(?:code(?:-dev|-preview)?|nitro(?:-dev)?):$/.test(url.protocol) &&
       url.host === "pair" &&
       (url.pathname === "" || url.pathname === "/");
     if (!legacy && !/^vibeboss(?:-dev|-preview)?:$/.test(url.protocol)) return null;

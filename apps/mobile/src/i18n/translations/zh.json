@@ -70,6 +70,7 @@
   "a2b6a9bf7a33afb7": "更改项目文件夹",
   "e7bd97e7e42f893c": "选择工作区文件夹",
   "84b2622c626d0b01": "子智能体工作",
+  "8e13d7c081a05ceb": "编辑分组",
   "b66171431b1948db": "整理会话",
   "39727ba5f67a4a40": [["label"], " 上的会话"],
   "92e0c20d16914811": "标签",
@@ -597,22 +598,19 @@
   "c153f5c952ec25fd": [["count"], " 台机器需要处理"],
   "dbf65348c52b51c2": [["count"], " 台机器内存不足"],
   "a7bebb258ce00a08": [["count"], " 台机器的磁盘空间快用完了"],
+  "5941295d99a5750d": [["count"], " 台机器上有任务正在等待磁盘 I/O"],
   "363c45212a7c270b": [["count"], " 台机器负载过高"],
   "a5f1381358ff85c4": "内存不足",
   "17cd422cc04c96ad": [["name"], " 内存不足"],
   "73c1c19ec2b2398d": "磁盘空间即将用尽",
   "ac73cf5a2fe2e009": [["name"], " 的磁盘空间即将用尽"],
+  "761dcc4ab9495a43": "等待磁盘 I/O",
+  "7a223883fd320bba": [["name"], " 上有任务正在等待磁盘 I/O"],
   "d931ea4a823c5243": "机器负载过高",
   "20de429f218cecde": [["name"], " 负载过高"],
   "cc68f10e6c5a1150": "系统释放内存时智能体会反复等待，因此可能停止响应。停止占用最多的智能体可以帮助其余智能体。",
-  "86bfd4007360f1b2": "磁盘满后智能体会失败。请删除不再需要的工作树。",
-  "54088d2b7b56b87b": [
-    "VibeBoss 存放数据和工作树的位置还剩 ",
-    ["free"],
-    "。空间用尽后智能体会失败。请删除不再需要的工作树。"
-  ],
-  "79c1175191d93fb9": "大部分时间工作都在等待空闲的 CPU，因此智能体和构建运行缓慢。",
-  "a6932d527b6e3772": "大部分时间工作都在等待磁盘读写，因此智能体运行缓慢。",
+  "a2ef71d438eccb33": "部分任务正在等待空闲的 CPU。",
+  "17fa2f20e4ca5c3f": "部分任务正在等待磁盘读取或写入完成。",
   "8331636ba4228be0": [["agent"], "（共享）"],
   "c1063e828b48acfd": "无法强制停止智能体",
   "64fc680292b5ee66": "强制停止智能体？",
@@ -630,6 +628,7 @@
   "70989c70aca57392": "未发送",
   "52bae2226f9ab016": "删除",
   "f2c2d92538d121a6": "失败",
+  "0f5b427987aa98b9": "草稿",
   "886e14ffa9ebceea": "重新连接后发送",
   "a71dbfe78544267d": ["删除 ", ["title"]],
   "f633934087f0e639": "已置顶",
@@ -1092,6 +1091,8 @@
   "f4cb675704a7484e": "添加行评论前，请重新加载更改。",
   "f54278ce75bb9ab5": "跳转到文件",
   "0ad6e26fba455611": "已更改的文件",
+  "21143872c444ccc5": "无法加载构件",
+  "3a72b1fe5eb40903": "此版本没有构件",
   "61ae015856b50086": "无法加载更改",
   "7bd4bc60d5154717": "正在加载更改",
   "0a0fade1731c8f3d": "没有文本更改",
@@ -1243,6 +1244,7 @@
   "f1a92226021b1db2": "私有",
   "635cf59a04929016": [["time"], "前更新"],
   "d87f14c8d9a1e099": "概览",
+  "bbb056dfb2f5537f": "构件",
   "1fbb9b3b758e0d32": "导览",
   "abe99a26b344810d": "批准工作流",
   "b0476c8482e006fa": [
@@ -1571,6 +1573,8 @@
   "cbe632ee7db74b5b": "提供方上还有更多活动。",
   "9cafaac53d033b63": "允许维护者编辑",
   "30eb15110eddb5cc": ["在 ", ["provider"], " 上打开"],
+  "8a1f9bbe21d7c3c8": "上一页",
+  "5eb8c8980296dbfb": "下一页",
   "78b926809086135f": "正在删除…",
   "7d0b5223ec4c79e0": "重新连接以删除此分支。",
   "6c9068d271f17f91": ["从 ", ["repository"], " 删除 ", ["branch"], "？本地分支和工作树不会更改。"],
@@ -3520,8 +3524,6 @@
   "82da957e7e4f0b27": "无法停止工作流",
   "00dc6c25d399e444": "无法停止智能体",
   "c0ba1ec68e4e3faf": "命令",
-  "56a4f42d7088ad75": "监控",
-  "51501c6c2d5a471e": "后台任务",
   "d5fc26bc0e251a53": "后台没有正在运行的内容。",
   "52dc93a40982a2a0": "无法更新会话",
   "2ac326714c36ea39": "停止",
@@ -4264,20 +4266,10 @@
   "ee9ff58cbf4e181d": "此项目的 Claude 设置关闭了自动模式。",
   "4066a6fa46581d96": "Claude 的设置关闭了自动模式。",
   "38a44e5419e8155a": [["organization"], " 的策略不允许其他设备连接。"],
-  "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
-  "184a922d82984a2b": "插入这些技能说明会使消息过长而无法发送。请缩短草稿或选择更短的技能。",
-  "05616291551ce4e0": [["organization"], "'s policy does not allow Remote Access."],
   "ce3cd163937e0408": [["organization"], " 的策略不允许使用 webhook 任务。"],
   "dd55ffa14363ed2b": [["organization"], " 的策略不允许导入浏览器 Cookie。"],
   "dd955cc248d3f3c2": [["organization"], " 的策略不允许在其他设备上打开此机器的本地服务器。"],
   "dd51c3de69b95eeb": [["organization"], " 的策略不允许使用项目的工作树布局命令。"],
-  "635aaa88695b599b": [
-    "Prepare context while the agent works with ",
-    ["providers"],
-    ". For ",
-    ["openCode"],
-    ", changes apply the next time VibeBoss starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
-  ],
   "5d32a2f2dc3fa825": "使用默认值",
   "9166fb07e13f1ba7": "在你回来后",
   "6df173423afc9e8e": "缓存过期前（测试版）",
@@ -4356,11 +4348,6 @@
     ["variable"],
     "。"
   ],
-  "5090bb6f64bd88c0": "Updates are turned off on this machine.",
-  "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
-  "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
-  "5c17ee7c73076ee1": "Automatic updates are disabled for this app.",
-  "12d8ea1893037f2e": "Automatic updates on Linux require the AppImage or the .deb package.",
   "a279312cbf1d834e": "正在原始对话中等待",
   "ba8d5d38bac36bdf": "已发送",
   "d9fb5f81e4193e31": "未发送",
@@ -5409,46 +5396,6 @@
       "plural",
       {
         "other": ["尝试发送 ", ["count"], " 条消息"]
-      }
-    ]
-  ],
-  "59e2a35b5e51007b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Wrote ", ["count"], " VibeBoss feedback report"],
-        "other": ["Wrote ", ["count"], " VibeBoss feedback reports"]
-      }
-    ]
-  ],
-  "f13233220df241e4": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to write ", ["count"], " VibeBoss feedback report"],
-        "other": ["Tried to write ", ["count"], " VibeBoss feedback reports"]
-      }
-    ]
-  ],
-  "095a2ef577e079f7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Searched VibeBoss tools ", ["count"], " time"],
-        "other": ["Searched VibeBoss tools ", ["count"], " times"]
-      }
-    ]
-  ],
-  "99c51b3d99f1b9ba": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to search VibeBoss tools ", ["count"], " time"],
-        "other": ["Tried to search VibeBoss tools ", ["count"], " times"]
       }
     ]
   ],
@@ -6542,6 +6489,25 @@
       }
     ]
   ],
+  "9f218771174cc38d": "字母图标",
+  "e6923dd37872e51a": "灰色",
+  "f49d6ba6c406a5f7": "红色",
+  "0785d19a6f4077ec": "橙色",
+  "a00d971844a867cc": "琥珀色",
+  "8c80d344438840fa": "黄色",
+  "8eb77e1d870796b9": "青柠色",
+  "dc615616e350315f": "绿色",
+  "07002b88ac8fb6b8": "翠绿色",
+  "262b629fedc268a3": "蓝绿色",
+  "40a5dc7485c8277f": "青色",
+  "57e9fd618c72e663": "天蓝色",
+  "6e7978865df6e703": "蓝色",
+  "7994d267536a0f7b": "靛蓝色",
+  "f673f3346658d88e": "紫罗兰色",
+  "36e77667a9ed5c1a": "紫色",
+  "9bd3a944bac22f40": "紫红色",
+  "4650289399883fd1": "粉色",
+  "24ad1d8afab5ea75": "玫红色",
   "5887433c45d03e78": "已复制会话",
   "f8dd92a3549f906f": "无法复制会话",
   "86dc00963b0c0848": "已复制 PR 链接",
@@ -6568,9 +6534,6 @@
   "01072a167f10eb08": "正在压缩…",
   "cd7b04b6cf312a8e": "已在缓存过期前自动压缩",
   "29996e99c60908c9": "已在发送前压缩上下文",
-  "0fee4fca2bba5d4d": "Link this environment to Remote Access for a public URL.",
-  "5e16042ef88d0761": "Only this computer can call this address. Link Remote Access for a public URL.",
-  "56f73199c5024801": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Remote Access for a public URL.",
   "50bf2c8a1914d74d": "已不再注册到此服务器",
   "ff740b9a85183f7a": "作为其他工作流的一部分运行",
   "3a22d6e521b377c5": "手动启动",
@@ -6614,7 +6577,6 @@
   ],
   "f2364cf2e915fb11": "无法创建 WebSocket 授权证明。",
   "fa218ed09d743bea": "你的云端登录已变化。请重新登录以授权环境。",
-  "55ac89cc7e180b96": "Waiting for the Remote Access sign-in to load.",
   "84d2e00915e85ac4": "无法创建环境授权证明。",
   "bb92b468263bf828": "无法加载环境授权密钥。",
   "10a08bee0ec77b65": "续期环境凭据超时。",
@@ -6624,27 +6586,17 @@
     "。"
   ],
   "061db4286660c980": "此设备离线",
-  "3dabd937efbeb555": "This device is still loading its Remote Access sign-in",
   "bc1e9f13486ec3a5": [["host"], " 正在等待有人批准此设备"],
   "1264a8595d7f54c0": "此设备的时钟不准确",
   "9cb566bb725d2984": [["host"], " 的隧道仍在设置中"],
-  "565938bea10565dc": ["Remote Access is not turned on for ", ["host"]],
   "ec84381209552a7a": [["host"], " 的隧道离线"],
   "1eaee247ae41504e": ["无法解析 ", ["host"], " 的隧道地址"],
   "e10f24b8aaffb6cc": ["无法与 ", ["host"], " 的隧道建立安全连接"],
   "89afd6fd3f7e1da0": [["host"], " 的隧道拒绝了连接"],
   "b55a208cde6310e5": [["host"], " 未及时响应"],
   "0e7c41f9168ff3d4": "此设备无法准备连接",
-  "375eacbfd58af79d": "Remote Access did not accept this device's sign-in",
-  "f3afd74595dda694": "This device can't reach Remote Access",
   "8f820ec6dbabefd2": ["此设备无法访问 ", ["host"], " 的隧道"],
-  "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
   "1bac9f2b328d0f1a": ["请在此设备和 ", ["host"], " 上开启自动日期与时间，然后重试。"],
-  "247e083600b63c6b": [
-    "This device's session on ",
-    ["host"],
-    " expired. Retry, or sign out of Remote Access and sign in again."
-  ],
   "e3f82d69d5f4af68": "如果仍然失败，请复制诊断信息并反馈。",
   "39eb7a38b5f05efa": [
     ["host"],
@@ -6652,16 +6604,9 @@
   ],
   "9bf7e48e6694d2cf": ["请确认 ", ["host"], " 未休眠且已联网。"],
   "a06bdd94d9a766d7": ["如果仍然失败，请从此设备移除 ", ["host"], "，然后重新添加。"],
-  "40d0e00edb233865": "Sign out of Remote Access and sign in again.",
   "e074b845dd506894": "请检查此设备的互联网连接。",
-  "9a350913ac62ce84": "A VPN, firewall, or ad blocker on this device can block Remote Access.",
   "78e71c35396e1200": "此设备上的 VPN、防火墙或 DNS 过滤器可能会阻止隧道连接。",
   "1a91e028fcc66d25": "请尝试其他网络，或添加 Tailscale 地址等直连线路。",
-  "10b2aad4524be179": [
-    "This device's sign-in to ",
-    ["host"],
-    " does not grant the required access. Retry, or sign out of Remote Access and sign in again."
-  ],
   "a13e24621d73dee1": [
     "此设备在 ",
     ["host"],
@@ -6694,7 +6639,6 @@
   "3fefb8cc98706b0e": ["其 CPU 过载（", ["cpuCount"], " 核负载 ", ["load"], "）。"],
   "8abbb805af80b2a5": "配对信息无效。",
   "f0d1a3ad1f6a872f": ["该地址指向另一台机器 ", ["host"], "。请将其添加为独立环境。"],
-  "2149eb283c78e9da": "Only an address Remote Access found can be paired directly.",
   "9e0bfb0117e752dd": "环境 URL 无效。",
   "78b74c9039fcde9a": "只能编辑已保存的 bearer 环境。",
   "3aebd53b885b54da": "已保存的 bearer 凭据不可用。",
@@ -6745,7 +6689,6 @@
   "4f334daae8d6f5fd": "此浏览器无法接收该设备的 WebRTC 画面。",
   "f1b60a28c714227b": "此浏览器无法解码 Android 画面（WebCodecs 不可用）。",
   "65dacd78e64ee408": "此浏览器无法解码该设备的画面（WebCodecs 不可用）。",
-  "8b9961149d43b0d5": "Your DNS or firewall may be blocking Remote Access. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "它可能负载过高、处于睡眠状态或已断网。",
   "94bf1f38fc8b649e": [["host"], " 在 60 秒内未确认该消息。"],
   "43f8b64a91308514": "Git URL",
@@ -6777,9 +6720,6 @@
   "c0f95819f7b40c4a": "中继拒绝了已验证身份的请求。",
   "d97bd3895f42af39": "中继拒绝了已过期的环境关联证明。",
   "ef1c3cc4ca798ef0": ["中继拒绝了环境关联证明（", ["reason"], "）。"],
-  "30b8c8aef39a68c2": "Relay has no active link for this environment. If it was deregistered from Remote Access, link it again on that machine.",
-  "8a5696c82120a990": "The environment's Remote Access tunnel is still being set up.",
-  "65d8208824c498dc": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Remote Access on.",
   "0185144978496216": ["中继拒绝了环境连接请求（", ["reason"], "）。"],
   "7862e9408c2e2094": "中继拒绝了环境连接请求。",
   "a7ae4d73f8f95762": ["中继无法访问环境端点（", ["reason"], "）。"],
@@ -6787,15 +6727,6 @@
   "cb03dfc4be3fd1f0": ["中继无法关联环境（", ["reason"], "）。"],
   "b476062918884875": ["中继无法预配托管端点（", ["reason"], "）。失败阶段：", ["stage"], "。"],
   "0eb6b4d6d8d550e8": ["中继无法配置托管端点（", ["reason"], "）。"],
-  "35f7616bf45e9302": [
-    "Relay refused the link: this account already has its maximum of ",
-    ["maxTunnels"],
-    " managed tunnels. Unlink an environment, or link a paid Chat account in your Remote Access account settings on web or desktop. Pro raises the default limit to ",
-    ["pro"],
-    " and Premier to ",
-    ["premier"],
-    "."
-  ],
   "393dd3ea657c1ffd": [
     "中继拒绝了关联：此账户的托管隧道已达上限 ",
     ["maxTunnels"],
@@ -6806,7 +6737,6 @@
   "95690dfe04bff138": ["中继发生了内部错误（", ["reason"], "）。"],
   "451052f59781a678": "中继未能及时完成请求（HTTP 504）。请稍后重试。如果持续失败，请在报告问题时附上复制的追踪 ID。",
   "cd1b7f7fe4209f60": ["中继返回了意外的 HTTP ", ["status"], "。"],
-  "29e1798112f5b1bb": "Offline for a while, so its Remote Access tunnel was removed. Start VibeBoss on that computer and update it to the latest version to reconnect.",
   "2047a3b7ca77f365": "无法加载中继 DPoP 证明密钥。",
   "9516251633488486": "中继交换 DPoP 访问 token 超时。",
   "1860144bdea16f13": "中继列出环境超时。",
@@ -6820,9 +6750,6 @@
   "fb761922741fe1c4": "中继注销移动设备超时。",
   "3f2f592f75954336": "中继注册实时活动超时。",
   "0cf612f686bb2491": "中继获取智能体活动快照超时。",
-  "da31f0513463fc6e": "Relay Chat link lookup timed out.",
-  "5f45997e84315a6c": "Relay Chat link request timed out.",
-  "0320a729e332b9ff": "Relay Chat unlinking timed out.",
   "3972e190f347696f": "中继 URL 必须是安全的绝对 HTTPS 源地址。",
   "ea5ada135b0ccf17": "无法通过中继交换 DPoP 访问 token。",
   "737d3906ffff5cc6": "无法交换中继 DPoP 访问 token：",
@@ -6848,28 +6775,11 @@
   "ec24a20f52d9a3a9": "无法注册中继实时活动：",
   "3b970dd08cd01ad7": "无法通过中继获取智能体活动快照。",
   "07e22f29bc10acdc": "无法读取中继智能体活动快照：",
-  "4f1284ea59055e5b": "Could not read linked Chat account.",
-  "0549a5e88d3368f7": "Could not read linked Chat account:",
-  "ad344986166cfef7": "Could not start Chat linking.",
-  "936d7996bbdfdca9": "Could not start Chat linking:",
-  "92fc252c4195f055": "Could not unlink Chat account.",
-  "bb487b6c17623fbe": "Could not unlink Chat account:",
   "732a89aba392f0e2": "中继授予了意外的 DPoP 访问 token 权限范围。",
   "5f452876d6f22e93": "无法创建中继 token 的 DPoP 证明。",
   "5ccb5d6ac62fb4c4": "无法创建中继请求的 DPoP 证明。",
-  "4d04c3c46902f25f": "Could not obtain the Remote Access session token.",
-  "091471d3f21f43da": "Timed out obtaining the Remote Access session token.",
-  "5510ddf6f1f3ce42": "The Remote Access session token is unavailable.",
-  "2c166e7b80373b6a": "Sign in to Remote Access before deregistering an environment.",
-  "a88f3e16e0c47ec8": "Sign in to Remote Access before linking Chat.",
-  "0d7a30e2aac637fd": "Sign in to Remote Access before unlinking Chat.",
-  "cc8d04f0bccc807c": "Sign in to Remote Access before adding or rejecting a machine.",
-  "86017b7b588af6b9": "Sign in to Remote Access before loading relay data.",
-  "37ffd185e5561e0e": "Could not load Remote Access data.",
   "3d04fa76db44a4c8": ["此连接需要 ", ["scope"], " 权限。"],
   "849d98121b8e81c5": [["host"], " 未连接。"],
-  "c2545e738ac1f4ee": "无法连接到电脑。请检查网络，并确认电脑上的 VibeBoss 正在运行。",
-  "ab853f412f372d47": "电脑返回的响应异常。请检查连接地址，并确认 VibeBoss 正在运行。",
   "699cbc0e36dd2d82": [["host"], " 无法建立 WebSocket 连接。"],
   "b98f498706dbc6e7": [["host"], " 已 ", ["seconds"], " 秒无响应。"],
   "6fe3385a8943d5ae": [["host"], " 已断开连接。"],
@@ -6892,7 +6802,6 @@
     ]
   ],
   "5906e2d9c2a37c35": ["“", ["name"], "”超出了 ", ["size"], " 的附件大小限制。"],
-  "a03884836f0ef87f": "Could not reach that environment through Remote Access with this account.",
   "2cab5cc58b8bf952": "尚未检查设备工具版本。",
   "faf9a54c3da0cfa0": "设备中心",
   "dd60f32ec278b01d": "智能体工具",
@@ -7192,7 +7101,6 @@
     "。"
   ],
   "bea831d808c58a30": "服务器更新失败：",
-  "418a32fc5f42d483": "VibeBoss 工具",
   "4794fd5ae2302a97": ["始终允许 ", ["count"], " 项"],
   "7d58eea9b7b3617b": "无法同步环境数据。",
   "1f18ce565b54190e": [
@@ -7679,62 +7587,6 @@
       "plural",
       {
         "other": ["已执行 ", ["count"], " 项其他操作"]
-      }
-    ]
-  ],
-  "dc6ca5da39e051ea": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Generated an image",
-        "declined": "Declined to generate an image",
-        "failed": "Failed to generate an image",
-        "inProgress": "Generating an image",
-        "other": "Generating an image",
-        "stopped": "Stopped generating an image"
-      }
-    ]
-  ],
-  "710520bb280d9aae": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Opened a Demo slot",
-        "declined": "Declined to open a Demo slot",
-        "failed": "Failed to open a Demo slot",
-        "inProgress": "Opening a Demo slot",
-        "other": "Opening a Demo slot",
-        "stopped": "Stopped opening a Demo slot"
-      }
-    ]
-  ],
-  "41ba27c00634fcb7": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Reported Demo progress",
-        "declined": "Declined to report Demo progress",
-        "failed": "Failed to report Demo progress",
-        "inProgress": "Reporting Demo progress",
-        "other": "Reporting Demo progress",
-        "stopped": "Stopped reporting Demo progress"
-      }
-    ]
-  ],
-  "7203c88a9dd707d3": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Submitted a Demo",
-        "declined": "Declined to submit a Demo",
-        "failed": "Failed to submit a Demo",
-        "inProgress": "Submitting a Demo",
-        "other": "Submitting a Demo",
-        "stopped": "Stopped submitting a Demo"
       }
     ]
   ],
@@ -9208,34 +9060,6 @@
       }
     ]
   ],
-  "b0f3872dd22533eb": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Wrote VibeBoss feedback",
-        "declined": "Declined to write VibeBoss feedback",
-        "failed": "Failed to write VibeBoss feedback",
-        "inProgress": "Writing VibeBoss feedback",
-        "other": "Writing VibeBoss feedback",
-        "stopped": "Stopped writing VibeBoss feedback"
-      }
-    ]
-  ],
-  "883feb7997808d83": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Searched VibeBoss tools",
-        "declined": "Declined to search VibeBoss tools",
-        "failed": "Failed to search VibeBoss tools",
-        "inProgress": "Searching VibeBoss tools",
-        "other": "Searching VibeBoss tools",
-        "stopped": "Stopped searching VibeBoss tools"
-      }
-    ]
-  ],
   "e9425ec49c42b470": "已思考",
   "547f96861c267f10": "已读取文件",
   "7e2c9d593ebbeb07": [["path"], " 及另外 ", ["count"], " 个"],
@@ -9315,9 +9139,7 @@
   "db5c97ba37b447fc": "查看中继",
   "ab1791be94df42b5": "查看托管中继的连接状态。",
   "c4753af3e09f2b90": "管理中继",
-  "e92798f1e60b76cc": "Update relay preferences or unlink Remote Access.",
   "131302c65dab486f": "配置中继（管理员）",
-  "12bc97c5b65d1f08": "Set up or replace Remote Access, including its trusted pairing credential issuer.",
   "b71c623f6b725126": "连接此环境后即可查看当前连接的权限。",
   "e15223b5e89cdd51": "此环境未接受你的连接。请重新连接后重试。",
   "599f8a0035749616": "无法验证你的权限。正在自动重试。",
@@ -9546,36 +9368,6 @@
   "83f1507db48c66df": "已到重置时间",
   "39adbae8d6cc5a6e": ["还需 ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
-  "b3f11f03195b5d6b": "Weekly",
-  "e55b6868eba798d4": "Session",
-  "9cdef6d684681d39": "Monthly",
-  "bc16681dd895f297": [["ready"], " of ", ["total"], " ready now"],
-  "1d3c43da6f19c73b": "Refresh needed",
-  "e3850871b1b234e2": "Incomplete reading",
-  "fc18083961f52b71": "Some models available",
-  "2b6ecc8373491465": [["limit"], " limit reached"],
-  "9977241166f6d901": "Ready now",
-  "8d5e528dbc9f8bd6": [["percent"], "% locked"],
-  "6fbe3421e2527dd8": "Reset time unknown",
-  "c869bd16674a6906": [["ready"], " ready · ", ["blocked"], " blocked"],
-  "c56ece1ac6850be6": [["current"], " of ", ["accounts"], " reporting"],
-  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " ready"],
-  "c89b3fb569acc63f": [["current"], " of ", ["accounts"], " current"],
-  "d6139ba34dc6f626": [["percent"], "% available"],
-  "ccef55b7b4072319": [["amount"], " of ", ["capacity"], " ", ["plan"], " equivalents"],
-  "de16fd676666f667": [["amount"], "× a full account"],
-  "306dd5e42c1a131d": "Weighted by plan",
-  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " current"],
-  "97c571f70aed6998": "Last reported",
-  "0f0acb687c7477c6": ["Unlocks ", ["time"]],
-  "5fa0a44d11531c75": "Unlock time unknown",
-  "4bf6211e5871f29b": ["Refills ", ["time"]],
-  "6bbf019322d4310a": "$0 cap",
-  "bb6aa9672acc773d": "Reset later than usual",
-  "864a3c4e018e6a72": "Low",
-  "ee52e0a89639448b": "Over pace",
-  "5cbeab7bc06cd98b": "Unlocks",
-  "9119efe941b9fc8c": "Locked",
   "816a5b426cba009e": "归档",
   "16da8b4d8924a6a2": "聊天",
   "e16a5f04ad34bea6": "编辑定时任务",
@@ -10450,6 +10242,8 @@
   "276b8f37e4b18bd0": "调整检查器大小",
   "94aec532dda0da44": "无法显示检查器",
   "37f93cf8a394f529": "搜索",
+  "99787fcc8906b220": "表情",
+  "aa0df4eab06f5182": "字母",
   "c2d5baa7f1db1236": "最大化内容",
   "01b207e2441ffb52": "显示侧边栏",
   "12019a2608ba018f": "调整详情窗格大小",
@@ -11461,7 +11255,6 @@
     " 应用"
   ],
   "22061afc7cad5f74": "浏览器打开的页面地址",
-  "1a9cc049273928a6": ["在 VibeBoss 中为智能体停用 ", ["server"]],
   "8aecbd38f1facf71": "请在浏览器中批准访问。之后浏览器会打开一个可能无法加载的页面：复制该页面的地址并粘贴到这里。",
   "4740c38b2edd194d": "只读。这些子智能体无法接收消息。",
   "5a0125dd9241cdec": "加载中…",
@@ -12427,10 +12220,10 @@
   "ed5a32eddd489a9d": "正在等待机器连接",
   "60886391b6fa0380": "此请求的密钥不匹配。请拒绝它。",
   "305873990baf4738": "按项目文件夹对侧边栏的会话分组。置顶会话保留在顶部，“稍后处理”和“已搞定”分组显示在文件夹下方。",
+  "76d55f86413808ad": "分组颜色背景",
   "36cb362e5532a52c": "关闭简洁侧边栏",
   "2538540e3b2f58ed": "开启简洁侧边栏",
   "ccc1e5c173b087a2": "简洁侧边栏（按项目分组）",
-  "e383e5fef833243b": "重命名分组",
   "016a8894ec3445da": "取消分组",
   "0d3c18666db35887": ["分组「", ["name"], "」的操作"],
   "f5deed8066f7edd5": "移到分组",
@@ -12468,6 +12261,7 @@
   "5de57696f3ecc2e5": "隐藏分组中的会话。",
   "1055bdbfa8f7525f": "同一分组的会话会列在一起，也可跨项目和机器。",
   "1d712cbfb1c36bc6": "分组名称",
+  "908656813038aaad": "移除图标",
   "2f50aa20dc2b1bf0": "会话分组",
   "d8869422c5aa73ba": "简洁侧边栏",
   "389e6062b31e2e28": "按项目分组",
@@ -12510,7 +12304,6 @@
     ["host"],
     " 提供的新配对链接重新配对。"
   ],
-  "4f347a13d83e1c6b": "Retry. If it keeps failing, sign out of Remote Access and sign in again.",
   "16c7db717f07a9cc": [
     "请检查 ",
     ["host"],
@@ -12523,23 +12316,12 @@
     ["host"],
     " 之间的代理，或重新配对此设备。"
   ],
-  "117de2caf0bc25d4": "Check that this device is signed in to the same Remote Access account as the host.",
-  "36192f0896b90a43": [
-    "On ",
-    ["host"],
-    ", open Settings > Sharing & access and turn Remote Access on."
-  ],
   "be9c037310085460": [
     "此设备在 ",
     ["host"],
     " 上的登录未授予所需的访问权限。请使用 ",
     ["host"],
     " 提供且包含所需权限的配对链接重新配对。"
-  ],
-  "0c86174a3bbfa99c": [
-    "VibeBoss on ",
-    ["host"],
-    " did not accept this device's sign-in. Retry, or sign out of Remote Access and sign in again."
   ],
   "57b997ea239b01eb": "环境未收到此请求的凭据。",
   "4e35f20768655e8d": "环境会话已过期。",
@@ -12830,11 +12612,9 @@
   "9cbfb8fc9be6b579": ["正在监视拉取请求 ", ["references"]],
   "8aa9ad39cfb09049": "中继正在限制来自此环境的智能体活动更新。",
   "3706b4712aa54731": "请先连接到此环境，再进行直接配对。",
-  "864bdbf653dcd616": "Connect to this environment through Remote Access before pairing directly.",
   "2f27f3ecb9bf8c15": ["环境无法签发配对码：", ["cause"]],
   "fdf05ae83a79abfe": "此环境已不再保存。",
   "515cd49a93147b17": "此设备无法签署配对请求。",
-  "0331fc7d9d590c54": "You signed out of Remote Access while pairing.",
   "e0714695efb14842": "自动找到",
   "ef47854ab3206640": "正在配对…",
   "38d7dab5d4d934bd": "直接配对",
@@ -13012,6 +12792,7 @@
   "025dcc42eb22e58a": "在你的最后一条消息处打开线程",
   "3b2d9ef9d4799c03": "打开线程",
   "a4b4399b75cd2179": "将你最后发送的消息显示在顶部、回复显示在其下方，而不是跳到末尾。",
+  "b7a6a8d6c37949f6": ["将 ", ["name"], " 移到另一台机器"],
   "5743338afcf5b9ca": "让 VibeBoss 中的智能体制作一个小组件",
   "16c8e9fab922a117": "此小组件已被删除",
   "78ec8705c8d14b46": "更新于 {time}",
@@ -13105,6 +12886,255 @@
     ["title"],
     "”。"
   ],
+  "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
+  "184a922d82984a2b": "插入这些技能说明会使消息过长而无法发送。请缩短草稿或选择更短的技能。",
+  "0a0aefcbfebac904": [["hop"], " · 失败"],
+  "1200e62a6d540c14": [["hop"], " · 未检查"],
+  "35191466396e93e0": ["现在 +", ["percent"], "%"],
+  "eb1790e015a8b351": ["+", ["percent"], "% 即将重置"],
+  "8e371011c030c973": [["duration"], " 后 +", ["percent"], "%"],
+  "05616291551ce4e0": [["organization"], "'s policy does not allow Remote Access."],
+  "635aaa88695b599b": [
+    "Prepare context while the agent works with ",
+    ["providers"],
+    ". For ",
+    ["openCode"],
+    ", changes apply the next time VibeBoss starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
+  ],
+  "5090bb6f64bd88c0": "Updates are turned off on this machine.",
+  "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
+  "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
+  "5c17ee7c73076ee1": "Automatic updates are disabled for this app.",
+  "12d8ea1893037f2e": "Automatic updates on Linux require the AppImage or the .deb package.",
+  "59e2a35b5e51007b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wrote ", ["count"], " VibeBoss feedback report"],
+        "other": ["Wrote ", ["count"], " VibeBoss feedback reports"]
+      }
+    ]
+  ],
+  "f13233220df241e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to write ", ["count"], " VibeBoss feedback report"],
+        "other": ["Tried to write ", ["count"], " VibeBoss feedback reports"]
+      }
+    ]
+  ],
+  "095a2ef577e079f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Searched VibeBoss tools ", ["count"], " time"],
+        "other": ["Searched VibeBoss tools ", ["count"], " times"]
+      }
+    ]
+  ],
+  "99c51b3d99f1b9ba": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to search VibeBoss tools ", ["count"], " time"],
+        "other": ["Tried to search VibeBoss tools ", ["count"], " times"]
+      }
+    ]
+  ],
+  "0fee4fca2bba5d4d": "Link this environment to Remote Access for a public URL.",
+  "5e16042ef88d0761": "Only this computer can call this address. Link Remote Access for a public URL.",
+  "56f73199c5024801": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Remote Access for a public URL.",
+  "55ac89cc7e180b96": "Waiting for the Remote Access sign-in to load.",
+  "3dabd937efbeb555": "This device is still loading its Remote Access sign-in",
+  "565938bea10565dc": ["Remote Access is not turned on for ", ["host"]],
+  "375eacbfd58af79d": "Remote Access did not accept this device's sign-in",
+  "f3afd74595dda694": "This device can't reach Remote Access",
+  "f7cbf40872dcbd9e": ["Remote Access could not reach ", ["host"], "'s tunnel"],
+  "247e083600b63c6b": [
+    "This device's session on ",
+    ["host"],
+    " expired. Retry, or sign out of Remote Access and sign in again."
+  ],
+  "40d0e00edb233865": "Sign out of Remote Access and sign in again.",
+  "9a350913ac62ce84": "A VPN, firewall, or ad blocker on this device can block Remote Access.",
+  "10b2aad4524be179": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Retry, or sign out of Remote Access and sign in again."
+  ],
+  "2149eb283c78e9da": "Only an address Remote Access found can be paired directly.",
+  "8b9961149d43b0d5": "Your DNS or firewall may be blocking Remote Access. Try another network, such as a different Wi-Fi or mobile data.",
+  "30b8c8aef39a68c2": "Relay has no active link for this environment. If it was deregistered from Remote Access, link it again on that machine.",
+  "8a5696c82120a990": "The environment's Remote Access tunnel is still being set up.",
+  "65d8208824c498dc": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Remote Access on.",
+  "35f7616bf45e9302": [
+    "Relay refused the link: this account already has its maximum of ",
+    ["maxTunnels"],
+    " managed tunnels. Unlink an environment, or link a paid Chat account in your Remote Access account settings on web or desktop. Pro raises the default limit to ",
+    ["pro"],
+    " and Premier to ",
+    ["premier"],
+    "."
+  ],
+  "29e1798112f5b1bb": "Offline for a while, so its Remote Access tunnel was removed. Start VibeBoss on that computer and update it to the latest version to reconnect.",
+  "da31f0513463fc6e": "Relay Chat link lookup timed out.",
+  "5f45997e84315a6c": "Relay Chat link request timed out.",
+  "0320a729e332b9ff": "Relay Chat unlinking timed out.",
+  "4f1284ea59055e5b": "Could not read linked Chat account.",
+  "0549a5e88d3368f7": "Could not read linked Chat account:",
+  "ad344986166cfef7": "Could not start Chat linking.",
+  "936d7996bbdfdca9": "Could not start Chat linking:",
+  "92fc252c4195f055": "Could not unlink Chat account.",
+  "bb487b6c17623fbe": "Could not unlink Chat account:",
+  "4d04c3c46902f25f": "Could not obtain the Remote Access session token.",
+  "091471d3f21f43da": "Timed out obtaining the Remote Access session token.",
+  "5510ddf6f1f3ce42": "The Remote Access session token is unavailable.",
+  "2c166e7b80373b6a": "Sign in to Remote Access before deregistering an environment.",
+  "a88f3e16e0c47ec8": "Sign in to Remote Access before linking Chat.",
+  "0d7a30e2aac637fd": "Sign in to Remote Access before unlinking Chat.",
+  "cc8d04f0bccc807c": "Sign in to Remote Access before adding or rejecting a machine.",
+  "86017b7b588af6b9": "Sign in to Remote Access before loading relay data.",
+  "37ffd185e5561e0e": "Could not load Remote Access data.",
+  "c2545e738ac1f4ee": "无法连接到电脑。请检查网络，并确认电脑上的 VibeBoss 正在运行。",
+  "ab853f412f372d47": "电脑返回的响应异常。请检查连接地址，并确认 VibeBoss 正在运行。",
+  "a03884836f0ef87f": "Could not reach that environment through Remote Access with this account.",
+  "418a32fc5f42d483": "VibeBoss 工具",
+  "dc6ca5da39e051ea": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Generated an image",
+        "declined": "Declined to generate an image",
+        "failed": "Failed to generate an image",
+        "inProgress": "Generating an image",
+        "other": "Generating an image",
+        "stopped": "Stopped generating an image"
+      }
+    ]
+  ],
+  "710520bb280d9aae": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Opened a Demo slot",
+        "declined": "Declined to open a Demo slot",
+        "failed": "Failed to open a Demo slot",
+        "inProgress": "Opening a Demo slot",
+        "other": "Opening a Demo slot",
+        "stopped": "Stopped opening a Demo slot"
+      }
+    ]
+  ],
+  "41ba27c00634fcb7": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Reported Demo progress",
+        "declined": "Declined to report Demo progress",
+        "failed": "Failed to report Demo progress",
+        "inProgress": "Reporting Demo progress",
+        "other": "Reporting Demo progress",
+        "stopped": "Stopped reporting Demo progress"
+      }
+    ]
+  ],
+  "7203c88a9dd707d3": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Submitted a Demo",
+        "declined": "Declined to submit a Demo",
+        "failed": "Failed to submit a Demo",
+        "inProgress": "Submitting a Demo",
+        "other": "Submitting a Demo",
+        "stopped": "Stopped submitting a Demo"
+      }
+    ]
+  ],
+  "b0f3872dd22533eb": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wrote VibeBoss feedback",
+        "declined": "Declined to write VibeBoss feedback",
+        "failed": "Failed to write VibeBoss feedback",
+        "inProgress": "Writing VibeBoss feedback",
+        "other": "Writing VibeBoss feedback",
+        "stopped": "Stopped writing VibeBoss feedback"
+      }
+    ]
+  ],
+  "883feb7997808d83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Searched VibeBoss tools",
+        "declined": "Declined to search VibeBoss tools",
+        "failed": "Failed to search VibeBoss tools",
+        "inProgress": "Searching VibeBoss tools",
+        "other": "Searching VibeBoss tools",
+        "stopped": "Stopped searching VibeBoss tools"
+      }
+    ]
+  ],
+  "e92798f1e60b76cc": "Update relay preferences or unlink Remote Access.",
+  "12bc97c5b65d1f08": "Set up or replace Remote Access, including its trusted pairing credential issuer.",
+  "b3f11f03195b5d6b": "Weekly",
+  "e55b6868eba798d4": "Session",
+  "9cdef6d684681d39": "Monthly",
+  "bc16681dd895f297": [["ready"], " of ", ["total"], " ready now"],
+  "1d3c43da6f19c73b": "Refresh needed",
+  "e3850871b1b234e2": "Incomplete reading",
+  "fc18083961f52b71": "Some models available",
+  "2b6ecc8373491465": [["limit"], " limit reached"],
+  "9977241166f6d901": "Ready now",
+  "8d5e528dbc9f8bd6": [["percent"], "% locked"],
+  "6fbe3421e2527dd8": "Reset time unknown",
+  "c869bd16674a6906": [["ready"], " ready · ", ["blocked"], " blocked"],
+  "c56ece1ac6850be6": [["current"], " of ", ["accounts"], " reporting"],
+  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " ready"],
+  "c89b3fb569acc63f": [["current"], " of ", ["accounts"], " current"],
+  "d6139ba34dc6f626": [["percent"], "% available"],
+  "ccef55b7b4072319": [["amount"], " of ", ["capacity"], " ", ["plan"], " equivalents"],
+  "de16fd676666f667": [["amount"], "× a full account"],
+  "306dd5e42c1a131d": "Weighted by plan",
+  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " current"],
+  "97c571f70aed6998": "Last reported",
+  "0f0acb687c7477c6": ["Unlocks ", ["time"]],
+  "5fa0a44d11531c75": "Unlock time unknown",
+  "4bf6211e5871f29b": ["Refills ", ["time"]],
+  "6bbf019322d4310a": "$0 cap",
+  "bb6aa9672acc773d": "Reset later than usual",
+  "864a3c4e018e6a72": "Low",
+  "ee52e0a89639448b": "Over pace",
+  "5cbeab7bc06cd98b": "Unlocks",
+  "9119efe941b9fc8c": "Locked",
+  "1a9cc049273928a6": ["在 VibeBoss 中为智能体停用 ", ["server"]],
+  "4f347a13d83e1c6b": "Retry. If it keeps failing, sign out of Remote Access and sign in again.",
+  "117de2caf0bc25d4": "Check that this device is signed in to the same Remote Access account as the host.",
+  "36192f0896b90a43": [
+    "On ",
+    ["host"],
+    ", open Settings > Sharing & access and turn Remote Access on."
+  ],
+  "0c86174a3bbfa99c": [
+    "VibeBoss on ",
+    ["host"],
+    " did not accept this device's sign-in. Retry, or sign out of Remote Access and sign in again."
+  ],
+  "864bdbf653dcd616": "Connect to this environment through Remote Access before pairing directly.",
+  "0331fc7d9d590c54": "You signed out of Remote Access while pairing.",
   "8f1beaf9d124fcfd": [["host"], " 上的 VibeBoss 未收到此设备的登录信息"],
   "292bb0fdc0e76dd1": "Remote Access rejected this device's sign-in proof",
   "690df6986a48084c": [["host"], " 上的 VibeBoss 拒绝了此设备的登录证明"],

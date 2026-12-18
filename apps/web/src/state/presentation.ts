@@ -12,7 +12,11 @@ import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../connection/catalog";
 import { VIBEBOSS_HIDDEN_SETTINGS } from "../vibeboss";
-import { environmentServerConfigsAtom, serverEnvironment } from "./server";
+import {
+  environmentServerConfigsAtom,
+  providersByEnvironmentIgnoringCheckedAtAtom,
+  serverEnvironment,
+} from "./server";
 import { expectsPrimaryEnvironment } from "./shell";
 
 const presentationConfigAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -33,7 +37,7 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
 
 export const mcpFailuresByEnvironmentAtom = Atom.make((get) => {
   const presentations = get(environmentPresentations.presentationsAtom);
-  return [...get(environmentPresentations.providersByEnvironmentAtom)].flatMap(
+  return [...get(providersByEnvironmentIgnoringCheckedAtAtom)].flatMap(
     ([environmentId, providers]) => {
       const environment = presentations.get(environmentId);
       if (environment?.connection.phase !== "connected") return [];

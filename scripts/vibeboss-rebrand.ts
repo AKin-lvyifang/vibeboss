@@ -49,6 +49,7 @@ const webCopyFiles = [
   "apps/web/src/components/cloud/HostRequests.tsx",
   "apps/web/src/components/onboarding/WelcomePage.tsx",
   "apps/web/src/components/onboarding/FirstRunGate.tsx",
+  "apps/web/src/components/settings/CliCommandSettingsRow.tsx",
   "apps/web/src/components/settings/ReadAloudSettingsSection.tsx",
   "apps/web/src/components/settings/RenameEnvironmentDialog.tsx",
   "apps/web/src/components/chat/McpSignInCard.tsx",

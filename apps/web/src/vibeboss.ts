@@ -34,8 +34,7 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
 /** First run opens agent setup directly. Connect remains available in Settings. */
 export const VIBEBOSS_WELCOME_T3_CONNECT = false;
 
-/** Moving a thread to another linked machine; VibeBoss runs on one computer, so the menu item is hidden. */
-export const VIBEBOSS_THREAD_HANDOFF = false;
+export { VIBEBOSS_THREAD_HANDOFF } from "@t3tools/shared/VibeBossThreadHandoff";
 
 /** T3's anonymous usage analytics report to T3's servers; VibeBoss turns them off and hides the notices. */
 export const VIBEBOSS_T3_TELEMETRY = false;
