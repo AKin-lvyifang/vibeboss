@@ -21,19 +21,76 @@ const migrations = await Promise.all(
 const digest = (value) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const audience = "https://issuer.test";
-export function machine(environmentId = NodeCrypto.randomUUID()) {
+const issuers = ["current", "previous"].map((kid) => ({
+  kid,
+  ...NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" }),
+}));
+const keySet = {
+  keys: issuers.map(({ kid, publicKey }) => ({
+    kid,
+    alg: "ES256",
+    publicKey: publicKey.export({ format: "jwk" }),
+  })),
+};
+export function machine(
+  environmentId = NodeCrypto.randomUUID(),
+  account = NodeCrypto.randomUUID(),
+  version = 1,
+) {
   const keys = NodeCrypto.generateKeyPairSync("ed25519");
   const spki = keys.publicKey.export({ format: "der", type: "spki" });
+  const fingerprint = digest(spki);
+  const deviceId = NodeCrypto.randomUUID();
+  const entitlement = (patch = {}, header = {}) => {
+    const iat = Math.floor(Date.now() / 1000);
+    const signer = issuers.find((entry) => entry.kid === header.kid) ?? issuers[0];
+    const body = {
+      v: 1,
+      iss: "echoink",
+      aud: "vibeboss-tunnels",
+      scope: "tunnel:use",
+      sub: account,
+      deviceId,
+      environmentId,
+      fingerprint,
+      bindingVersion: version,
+      kind: "lifetime",
+      entitlementExp: null,
+      iat,
+      exp: iat + 21600,
+      ...patch,
+    };
+    const data =
+      encode({ typ: "vibeboss-tunnel-access+jwt", alg: "ES256", kid: signer.kid, ...header }) +
+      "." +
+      encode(body);
+    return (
+      data +
+      "." +
+      NodeCrypto.sign("sha256", Buffer.from(data), {
+        key: signer.privateKey,
+        dsaEncoding: "ieee-p1363",
+      }).toString("base64url")
+    );
+  };
   return {
     environmentId,
-    request(input, patch = {}) {
+    fingerprint,
+    account,
+    deviceId,
+    entitlement,
+    request(
+      input,
+      patch = {},
+      lease = input.action === "release" || input.purpose === "release" ? null : entitlement(),
+    ) {
       const body = JSON.stringify(input);
       const iat = Math.floor(Date.now() / 1000);
       const path = tunnelPaths[input.action];
       const claims = {
         environmentId,
         publicKey: spki.toString("base64url"),
-        fingerprint: digest(spki),
+        fingerprint,
         path,
         method: "POST",
         aud: audience,
@@ -42,6 +99,7 @@ export function machine(environmentId = NodeCrypto.randomUUID()) {
         iat,
         exp: iat + 300,
         sha256: digest(body),
+        ...(lease && { entitlementHash: digest(lease) }),
         ...patch,
       };
       const data = encode({ typ: tunnelProofType, alg: "EdDSA" }) + "." + encode(claims);
@@ -49,7 +107,7 @@ export function machine(environmentId = NodeCrypto.randomUUID()) {
         data +
         "." +
         NodeCrypto.sign(null, Buffer.from(data), keys.privateKey).toString("base64url");
-      return { path, body, proof };
+      return { path, body, proof, entitlement: lease };
     },
   };
 }
@@ -133,10 +191,12 @@ export async function fixture(issuer = audience, version = migrations.length) {
   const api = provider();
   const mf = new Miniflare({
     modules: true,
+    cf: false,
     script: outputFiles[0].text,
     compatibilityDate: "2026-05-15",
     d1Databases: ["DB"],
     bindings: {
+      ECHOINK_KEYS: keySet,
       ACCOUNT: "local",
       ZONE: "local",
       DOMAIN: "tunnel.test",
@@ -158,10 +218,14 @@ export async function fixture(issuer = audience, version = migrations.length) {
         .map((s) => db.prepare(s)),
     );
   await apply(migrations.slice(0, version));
-  const send = async ({ path, body, proof }) => {
+  const send = async ({ path, body, proof, entitlement }) => {
     const response = await mf.dispatchFetch(audience + path, {
       method: "POST",
-      headers: { "X-VibeBoss-Proof": proof, "content-type": "application/json" },
+      headers: {
+        "X-VibeBoss-Proof": proof,
+        ...(entitlement && { "X-VibeBoss-Entitlement": entitlement }),
+        "content-type": "application/json",
+      },
       body,
     });
     const data = await response.json();
@@ -174,14 +238,8 @@ export async function fixture(issuer = audience, version = migrations.length) {
       retry: response.headers.get("retry-after"),
     };
   };
-  const invite = async () => {
-    const value = NodeCrypto.randomUUID();
-    await db.prepare("INSERT INTO invites(digest) VALUES(?)").bind(digest(value)).run();
-    return value;
-  };
-  const register = async () => {
-    const m = machine();
-    const result = await send(m.request({ action: "register", invite: await invite() }));
+  const register = async (m = machine()) => {
+    const result = await send(m.request({ action: "register" }));
     if (result.status !== "registered") throw new Error(result.status);
     return m;
   };
@@ -190,9 +248,8 @@ export async function fixture(issuer = audience, version = migrations.length) {
     send,
     db,
     register,
-    invite,
     mf,
-    upgrade: () => apply(migrations.slice(version)),
+    upgrade: (end) => apply(migrations.slice(version, end)),
     cron: async () => {
       const worker = await mf.getWorker();
       await worker.scheduled();

@@ -1,6 +1,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import {
+  tunnelEntitlementType,
   tunnelPaths,
+  type TunnelEntitlement,
+  type TunnelErrorCode,
   tunnelProofType,
   type TunnelProof,
   type TunnelRequest,
@@ -8,6 +11,7 @@ import {
 
 export interface Settings {
   DB: D1Database;
+  ECHOINK_KEYS: { keys: { kid: string; alg: string; publicKey: JsonWebKey }[] };
   ACCOUNT: string;
   ZONE: string;
   DOMAIN: string;
@@ -18,10 +22,10 @@ export interface Settings {
 }
 
 export class Failure {
-  readonly message: string;
+  readonly message: TunnelErrorCode;
   readonly status: number;
   readonly retry: number;
-  constructor(status: number, code: string, retry = 0) {
+  constructor(status: number, code: TunnelErrorCode, retry = 0) {
     this.message = code;
     this.status = status;
     this.retry = retry;
@@ -30,35 +34,45 @@ export class Failure {
 // oxlint-disable-next-line effecttsgo/global-date -- workerd supplies the clock, including for scheduled events.
 export const now = () => Math.floor(Date.now() / 1000);
 const encoder = new TextEncoder();
-function decode(text: string) {
-  if (!/^[a-zA-Z0-9_-]+$/.test(text)) throw new Failure(401, "invalid-proof");
-  return Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) =>
-    c.charCodeAt(0),
-  );
-}
-async function hash(bytes: Uint8Array<ArrayBuffer>) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+function encode(bytes: Uint8Array) {
+  return btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");
 }
+function decode(text: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(text)) throw new Failure(401, "invalid-proof");
+  const bytes = Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) =>
+    c.charCodeAt(0),
+  );
+  if (encode(bytes) !== text) throw new Failure(401, "invalid-proof");
+  return bytes;
+}
+const parse = (value: string) =>
+  JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decode(value)));
+async function hash(bytes: Uint8Array<ArrayBuffer>) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return encode(new Uint8Array(digest));
+}
 function parseBody(body: string, path: string): TunnelRequest {
   const request = JSON.parse(body) as TunnelRequest;
   const action = request?.action;
-  if (!Object.hasOwn(tunnelPaths, action) || tunnelPaths[action] !== path)
+  if (
+    typeof action !== "string" ||
+    !Object.hasOwn(tunnelPaths, action) ||
+    tunnelPaths[action] !== path
+  )
     throw new Failure(400, "invalid-request");
   const allowed =
     action === "register"
-      ? ["action", "invite"]
+      ? ["action", "purpose"]
       : action === "claim"
         ? ["action", "generation", "port"]
         : ["action", "generation"];
   if (
     Object.keys(request).some((k) => !allowed.includes(k)) ||
     (action === "register"
-      ? request.invite !== undefined &&
-        (typeof request.invite !== "string" || !/^[\w-]{24,128}$/.test(request.invite))
+      ? request.purpose !== undefined && request.purpose !== "release"
       : !Number.isSafeInteger(request.generation) || request.generation < 0) ||
     (action === "claim" &&
       (!Number.isInteger(request.port) || request.port < 1 || request.port > 65535))
@@ -72,7 +86,6 @@ async function verify(req: Request, env: Settings, body: string) {
   const [header, data, sig, ...more] = proof.split(".");
   const bad = new Failure(401, "invalid-proof");
   if (!header || !data || !sig || more.length || proof.length > 4096) throw bad;
-  const parse = (value: string) => JSON.parse(new TextDecoder().decode(decode(value)));
   const meta = parse(header);
   const p = parse(data) as TunnelProof;
   const time = now();
@@ -106,6 +119,68 @@ async function verify(req: Request, env: Settings, body: string) {
   return p;
 }
 
+const nonempty = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+const seconds = (value: number) =>
+  Number.isSafeInteger(value) && value > 0 && value <= 253402300799;
+
+async function verifyAccess(raw: string | null, env: Settings) {
+  const bad = new Failure(401, "invalid-entitlement");
+  if (!raw) throw bad;
+  const [header, data, sig, ...more] = raw.split(".");
+  if (!header || !data || !sig || more.length) throw bad;
+  const meta = parse(header);
+  if (meta.typ !== tunnelEntitlementType || meta.alg !== "ES256" || !nonempty(meta.kid)) throw bad;
+  const trusted = env.ECHOINK_KEYS.keys.find((entry) => entry.kid === meta.kid);
+  if (
+    trusted?.alg !== "ES256" ||
+    trusted.publicKey.kty !== "EC" ||
+    trusted.publicKey.crv !== "P-256" ||
+    trusted.publicKey.d !== undefined
+  )
+    throw bad;
+  const key = await crypto.subtle.importKey(
+    "jwk",
+    trusted.publicKey,
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"],
+  );
+  const signature = decode(sig);
+  if (
+    signature.length !== 64 ||
+    !(await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      signature,
+      encoder.encode(header + "." + data),
+    ))
+  )
+    throw bad;
+  const a = parse(data) as TunnelEntitlement;
+  if (
+    a.v !== 1 ||
+    a.iss !== "echoink" ||
+    a.aud !== "vibeboss-tunnels" ||
+    a.scope !== "tunnel:use" ||
+    ![a.sub, a.deviceId, a.environmentId, a.fingerprint].every(nonempty) ||
+    !Number.isSafeInteger(a.bindingVersion) ||
+    a.bindingVersion < 1 ||
+    !seconds(a.iat) ||
+    !seconds(a.exp) ||
+    a.iat > now() + 30 ||
+    a.exp <= a.iat ||
+    a.exp - a.iat > 21600 ||
+    (a.kind === "lifetime"
+      ? a.entitlementExp !== null
+      : (a.kind !== "subscription" && a.kind !== "trial") ||
+        a.entitlementExp === null ||
+        !seconds(a.entitlementExp) ||
+        a.entitlementExp < a.exp)
+  )
+    throw bad;
+  return a;
+}
+
 export async function authenticate(req: Request, env: Settings) {
   const reader = req.body?.getReader();
   if (!reader) throw new Failure(400, "invalid-length");
@@ -126,37 +201,47 @@ export async function authenticate(req: Request, env: Settings) {
     throw new Failure(401, "invalid-proof");
   });
   const input = parseBody(body, p.path);
+  const raw = req.headers.get("X-VibeBoss-Entitlement");
+  const release =
+    input.action === "release" || (input.action === "register" && input.purpose === "release");
+  if (raw !== null || p.entitlementHash !== undefined) {
+    if (!raw || raw.length > 4096 || p.entitlementHash !== (await hash(encoder.encode(raw))))
+      throw new Failure(401, "invalid-proof");
+  }
+  const access = release
+    ? undefined
+    : await verifyAccess(raw, env).catch(() => {
+        throw new Failure(401, "invalid-entitlement");
+      });
+  if (access) {
+    if (access.exp <= now()) throw new Failure(401, "access-expired");
+    if (access.environmentId !== p.environmentId || access.fingerprint !== p.fingerprint)
+      throw new Failure(403, "device-mismatch");
+  }
   const db = env.DB;
+  const enroll = input.action === "register" && access;
   const known = await db
-    .prepare("SELECT fingerprint FROM invites WHERE environment=?")
+    .prepare("SELECT fingerprint FROM machines WHERE environment=?")
     .bind(p.environmentId)
     .first<string>("fingerprint");
-  if (!known && input.action === "register" && input.invite) {
-    const digest = await hash(encoder.encode(input.invite));
-    const bucket = await hash(
-      encoder.encode(
-        Math.floor(now() / 86400) + "|" + (req.headers.get("CF-Connecting-IP") ?? "local"),
-      ),
-    );
-    await db
-      .prepare(
-        "UPDATE OR IGNORE invites SET environment=?,fingerprint=?,registration_bucket=? WHERE digest=? AND environment IS NULL AND (SELECT count(*) FROM invites WHERE registration_bucket=?)<3",
-      )
-      .bind(p.environmentId, p.fingerprint, bucket, digest, bucket)
-      .run();
-  }
-  if (
-    (known ??
-      (await db
-        .prepare("SELECT fingerprint FROM invites WHERE environment=?")
-        .bind(p.environmentId)
-        .first<string>("fingerprint"))) !== p.fingerprint
-  )
-    throw new Failure(403, "invite-required");
+  if (known !== p.fingerprint && (known || !enroll)) throw new Failure(403, "device-mismatch");
   const spent = await db
-    .prepare("INSERT OR IGNORE INTO proofs VALUES(?,?,?)")
-    .bind(p.fingerprint, p.jti, p.exp + 30)
+    .prepare("INSERT OR IGNORE INTO proofs SELECT ?,?,? WHERE unixepoch()<?")
+    .bind(p.fingerprint, p.jti, p.exp + 30, p.exp)
     .run();
   if (!spent.meta.changes) throw new Failure(401, "replayed");
-  return { environment: p.environmentId, input };
+  if (!known && enroll) {
+    await db
+      .prepare("INSERT OR IGNORE INTO machines SELECT ?,? WHERE unixepoch()<?")
+      .bind(p.environmentId, p.fingerprint, enroll.exp)
+      .run();
+    if (
+      (await db
+        .prepare("SELECT fingerprint FROM machines WHERE environment=?")
+        .bind(p.environmentId)
+        .first<string>("fingerprint")) !== p.fingerprint
+    )
+      throw new Failure(403, "device-mismatch");
+  }
+  return { environment: p.environmentId, input, access };
 }

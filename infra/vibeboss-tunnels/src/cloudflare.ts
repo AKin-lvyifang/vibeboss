@@ -73,7 +73,7 @@ export function cloudflare(env: Settings, owner: string) {
     )
       .bind(time + 45, owner, time)
       .run();
-    if (!locked.meta.changes) throw new Failure(409, "busy", 2);
+    if (!locked.meta.changes) throw new Failure(503, "busy", 2);
     const signal = AbortSignal.timeout(8000);
     // Scope failures by the operation, including transport errors and non-JSON replies.
     const unavailable = (retry: number): never => {
@@ -114,14 +114,14 @@ export function cloudflare(env: Settings, owner: string) {
       unavailable(retry);
     }
     if (status === 401 || status === 429 || response.headers.has("www-authenticate"))
-      unavailable(retry);
+      throw new AccountUnavailable(retry);
     const bodyError = page ?? ((await response.json().catch(() => null)) as ErrorBody | null);
     if (
       isAuthCode(bodyError?.code) ||
       (Array.isArray(bodyError?.errors) &&
         bodyError.errors.some((error) => isAuthCode(error?.code)))
     )
-      throw new Failure(503, "upstream-unavailable", retry);
+      throw new AccountUnavailable(retry);
     if (status === 404 && mode === "optional") return { success: true, result: null as T };
     if (status === 403 || status >= 500) throw new Failure(503, "upstream-unavailable", retry);
     throw new Failure(502, "upstream-rejected", 15);

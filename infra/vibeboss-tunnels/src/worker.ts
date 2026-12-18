@@ -1,5 +1,10 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { tunnelPaths, type TunnelReply } from "../../../packages/contracts/src/vibebossTunnel.ts";
+import {
+  tunnelPaths,
+  type TunnelReply,
+  type TunnelEntitlement,
+} from "../../../packages/contracts/src/vibebossTunnel.ts";
+import { assertBinding, authorized, bindAccount, parameters, renew } from "./bindings.ts";
 import { authenticate, Failure, now, type Settings } from "./auth.ts";
 import {
   AccountUnavailable,
@@ -29,6 +34,11 @@ type Allocation = {
   last_alive: number;
   step: number;
   pending_from: number | null;
+  account_id: string | null;
+  binding_version: number | null;
+  access_until: number | null;
+  close_reason: string | null;
+  reap_after: number;
 };
 function json(body: TunnelReply | { error: string }, status = 200, retry = 0) {
   return Response.json(body, {
@@ -79,13 +89,16 @@ async function update(
   row: Allocation,
   owner: string,
   patch: Partial<Allocation>,
-  reclaim = false,
+  guard?: "reclaim" | TunnelEntitlement,
 ) {
+  const access = guard === "reclaim" ? undefined : guard;
   const next = { ...row, ...patch };
   const result = await db
-    .prepare(`UPDATE allocations SET generation=?,state=?,hostname=?,tunnel=?,dns=?,port=?,renewed=max(renewed,?),step=?,pending_from=?
- WHERE environment=? AND generation=? AND state=? AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>?)
- AND (?=0 OR last_alive<=?)`)
+    .prepare(`UPDATE allocations SET generation=?,state=?,hostname=?,tunnel=?,dns=?,port=?,renewed=max(renewed,?),step=?,pending_from=?,close_reason=?
+ ${access ? ",access_until=max(access_until,?)" : ""}
+ WHERE environment=? AND generation=? AND state=? AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>unixepoch())
+ ${guard === "reclaim" ? "AND last_alive<=?" : ""}
+ ${access ? `AND account_id=? AND binding_version=? AND access_until>unixepoch() AND ${authorized}` : ""}`)
     .bind(
       next.generation,
       next.state,
@@ -96,16 +109,20 @@ async function update(
       next.renewed,
       next.step,
       next.pending_from,
+      next.close_reason,
+      ...(access ? [access.exp] : []),
       row.environment,
       row.generation,
       row.state,
       owner,
-      now(),
-      reclaim ? 1 : 0,
-      now() - offlineSeconds,
+      ...(guard === "reclaim" ? [now() - offlineSeconds] : []),
+      ...(access ? [access.sub, access.bindingVersion, ...parameters(access)] : []),
     )
     .run();
-  if (!result.meta.changes) throw conflict();
+  if (!result.meta.changes) {
+    if (access) await assertBinding(db, access);
+    throw conflict();
+  }
   return next;
 }
 
@@ -142,7 +159,9 @@ async function atCapacity(db: D1Database, api: Provider, needs: Needs) {
 
 async function admit(db: D1Database, api: Provider, owner: string, needs: Needs) {
   if (!(await atCapacity(db, api, needs))) return;
-  if (!(await reclaimOne(db, api, owner)) || (await atCapacity(db, api, needs)))
+  const expired = (await due(db, 1))[0];
+  const freed = expired && (await expire(db, api, owner, expired));
+  if ((!freed && !(await reclaimOne(db, api, owner))) || (await atCapacity(db, api, needs)))
     throw new Failure(409, "full", 60);
 }
 
@@ -231,7 +250,7 @@ async function inspect(db: D1Database, api: Provider, owner: string, row: Alloca
 async function reclaimOne(db: D1Database, api: Provider, owner: string) {
   const { results } = await db
     .prepare(`SELECT * FROM allocations
-    WHERE state IN ('ready','pending') AND last_alive<=? AND inspect_after<=?
+    WHERE state IN ('ready','pending') AND access_until>unixepoch() AND last_alive<=? AND inspect_after<=?
     ORDER BY reap_after,last_alive,environment LIMIT ?`)
     .bind(now() - offlineSeconds, now(), candidateLimit)
     .all<Allocation>();
@@ -260,7 +279,7 @@ async function reclaimOne(db: D1Database, api: Provider, owner: string) {
           tunnel: tunnel?.id ?? null,
           step: row.state === "ready" ? reclaimReady : reclaimPending,
         },
-        true,
+        "reclaim",
       );
     } catch (error) {
       if (error instanceof Failure && error.message === "stale-generation") continue;
@@ -300,10 +319,11 @@ async function claim(
   env: Settings,
   api: Provider,
   owner: string,
-  environment: string,
+  access: TunnelEntitlement,
   generation: number,
   port: number,
 ): Promise<TunnelReply> {
+  const environment = access.environmentId;
   const db = env.DB;
   let row = await read(db, environment);
   if ((row?.generation ?? 0) !== generation) throw conflict();
@@ -314,26 +334,47 @@ async function claim(
     await admit(db, api, owner, { slot: true, dns: true, tunnel: true });
     const host = row?.hostname ?? (await reserveHost(env));
     const inserted = await db
-      .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed)
-    SELECT ?,?,'pending',?,?,?,? WHERE EXISTS(SELECT 1 FROM gate WHERE owner=? AND deadline>?)
+      .prepare(`INSERT INTO allocations(environment,generation,state,hostname,name,port,renewed,account_id,binding_version,access_until)
+    SELECT ?,?,'pending',?,?,?,unixepoch(),?,?,? WHERE EXISTS(SELECT 1 FROM gate WHERE owner=? AND deadline>unixepoch()) AND ${authorized}
     ON CONFLICT(environment) DO UPDATE SET state='pending',name=excluded.name,
     port=excluded.port,renewed=excluded.renewed,tunnel=NULL,dns=NULL,step=0,pending_from=NULL,reap_after=0,observed_alive=0,
-    inspect_after=0,inspect_failures=0
+    inspect_after=0,inspect_failures=0,account_id=excluded.account_id,binding_version=excluded.binding_version,
+    access_until=excluded.access_until,close_reason=NULL
     WHERE allocations.state='released' AND allocations.generation=excluded.generation RETURNING *`)
-      .bind(environment, generation, host, "vb-" + random(), port, now(), owner, now())
+      .bind(
+        environment,
+        generation,
+        host,
+        "vb-" + random(),
+        port,
+        access.sub,
+        access.bindingVersion,
+        access.exp,
+        owner,
+        ...parameters(access),
+      )
       .first<Allocation>();
-    if (!inserted) throw conflict();
+    if (!inserted) {
+      await assertBinding(db, access);
+      throw conflict();
+    }
     row = inserted;
   } else if (row.state === "ready" || row.port !== port) {
-    row = await update(db, row, owner, {
-      state: "pending",
-      generation: row.generation + (port === row.port ? 0 : 1),
-      pending_from: port === row.port ? null : row.generation,
-      port,
-      renewed: now(),
-    });
+    row = await update(
+      db,
+      row,
+      owner,
+      {
+        state: "pending",
+        generation: row.generation + (port === row.port ? 0 : 1),
+        pending_from: port === row.port ? null : row.generation,
+        port,
+        renewed: now(),
+      },
+      access,
+    );
   } else {
-    row = await update(db, row, owner, { renewed: now() });
+    row = await update(db, row, owner, { renewed: now() }, access);
   }
   const found = row.tunnel ? await api.getTunnel(row.tunnel) : await api.findTunnel(row.name);
   if (
@@ -361,7 +402,13 @@ async function claim(
   }
   if (row.dns !== dns) row = await update(db, row, owner, { dns });
   const connectorToken = await api.token(tunnel.id);
-  row = await update(db, row, owner, { state: "ready", pending_from: null, renewed: now() });
+  row = await update(
+    db,
+    row,
+    owner,
+    { state: "ready", pending_from: null, renewed: now() },
+    access,
+  );
   return { status: "ready", generation: row.generation, hostname: row.hostname, connectorToken };
 }
 async function release(
@@ -396,7 +443,7 @@ async function release(
     (row.state === "pending" || row.state === "releasing") && row.pending_from === generation;
   if (row.generation !== generation && !closingPending) throw conflict();
   if (row.state !== "releasing" || row.step < 0)
-    row = await update(db, row, owner, { state: "releasing", step: 0 });
+    row = await update(db, row, owner, { state: "releasing", step: 0, close_reason: "user" });
   return finishRelease(db, api, owner, row);
 }
 
@@ -441,6 +488,80 @@ async function finishRelease(
   return { status: "released", generation: row.generation };
 }
 
+async function due(db: D1Database, limit: number) {
+  const rows = await db
+    .prepare(`SELECT * FROM allocations
+    WHERE state IN ('pending','ready') AND (access_until IS NULL OR access_until<=unixepoch())
+    ORDER BY access_until,environment LIMIT ?`)
+    .bind(limit)
+    .all<Allocation>();
+  return rows.results;
+}
+
+async function expire(db: D1Database, api: Provider, owner: string, row: Allocation) {
+  const closing = await db
+    .prepare(`UPDATE allocations SET state='releasing',step=0,
+    close_reason='expired',reap_after=0
+    WHERE environment=? AND generation=? AND state=? AND binding_version IS ? AND account_id IS ?
+      AND access_until IS ? AND (access_until IS NULL OR access_until<=unixepoch())
+      AND EXISTS (SELECT 1 FROM gate WHERE owner=? AND deadline>unixepoch())
+    RETURNING *`)
+    .bind(
+      row.environment,
+      row.generation,
+      row.state,
+      row.binding_version,
+      row.account_id,
+      row.access_until,
+      owner,
+    )
+    .first<Allocation>();
+  if (!closing) return false;
+  await finishRelease(db, api, owner, closing);
+  return true;
+}
+
+async function prepareLine(
+  db: D1Database,
+  api: Provider,
+  owner: string,
+  access: TunnelEntitlement,
+) {
+  await bindAccount(db, owner, access);
+  const old = await db
+    .prepare(`SELECT * FROM allocations WHERE account_id=? AND binding_version<?
+    AND state!='released'`)
+    .bind(access.sub, access.bindingVersion)
+    .all<Allocation>();
+  for (const row of old.results) {
+    if (row.state !== "releasing" || row.reap_after > now())
+      throw new Failure(503, "busy", Math.max(2, row.reap_after - now()));
+    await finishRelease(db, api, owner, row);
+  }
+  const current = await read(db, access.environmentId);
+  if (current && current.state !== "released") {
+    if (current.state === "releasing") throw new Failure(503, "busy", 10);
+    if (!current.access_until || current.access_until <= now()) {
+      await expire(db, api, owner, current);
+    } else if (
+      current.account_id !== access.sub ||
+      current.binding_version !== access.bindingVersion
+    ) {
+      throw new Failure(403, "device-mismatch");
+    }
+  }
+  await assertBinding(db, access);
+}
+
+async function registered(db: D1Database, environment: string): Promise<TunnelReply> {
+  const row = await read(db, environment);
+  return {
+    status: "registered",
+    generation: row?.generation ?? 0,
+    ...(row && row.state !== "released" ? { leaseId: row.name } : {}),
+  };
+}
+
 async function handle(req: Request, env: Settings): Promise<TunnelReply> {
   const url = new URL(req.url);
   if (
@@ -449,37 +570,57 @@ async function handle(req: Request, env: Settings): Promise<TunnelReply> {
     !Object.values<string>(tunnelPaths).includes(url.pathname)
   )
     throw new Failure(404, "not-found");
-  const { environment, input } = await authenticate(req, env);
+  const { environment, input, access } = await authenticate(req, env);
   const db = env.DB;
-  switch (input.action) {
-    case "register": {
-      const row = await read(db, environment);
-      // The issuer generates a new random name per allocation and keeps it across port changes.
-      return {
-        status: "registered",
-        generation: row?.generation ?? 0,
-        ...(row && row.state !== "released" ? { leaseId: row.name } : {}),
-      };
-    }
-    case "renew": {
-      const result = await db
-        .prepare(
-          "UPDATE allocations SET renewed=max(renewed,?),reap_after=0 WHERE environment=? AND state='ready' AND generation=?",
-        )
-        .bind(now(), environment, input.generation)
-        .run();
-      if (!result.meta.changes) throw conflict();
-      return { status: "renewed", generation: input.generation };
-    }
-    case "claim":
-      return exclusive(env, (api, owner) =>
-        claim(env, api, owner, environment, input.generation, input.port),
-      );
-    case "release":
-      return exclusive(env, (api, owner) =>
-        release(env, api, owner, environment, input.generation),
-      );
+  if (input.action === "release")
+    return exclusive(env, (api, owner) => release(env, api, owner, environment, input.generation));
+  if (input.action === "register" && input.purpose === "release")
+    return registered(db, environment);
+  if (!access) throw new Failure(401, "invalid-entitlement");
+  if (input.action === "renew") {
+    await renew(db, access, input.generation);
+    return { status: "renewed", generation: input.generation };
   }
+  return exclusive(env, async (api, owner) => {
+    await prepareLine(db, api, owner, access);
+    if (input.action === "claim")
+      return claim(env, api, owner, access, input.generation, input.port);
+    return registered(db, environment);
+  });
+}
+
+async function clean(env: Settings, row: Allocation) {
+  const db = env.DB;
+  try {
+    await exclusive(env, async (api, owner) => {
+      if (row.state !== "releasing") {
+        await expire(db, api, owner, row);
+        return;
+      }
+      const current = await read(db, row.environment);
+      if (
+        current?.state !== "releasing" ||
+        current.generation !== row.generation ||
+        current.reap_after > now()
+      )
+        return;
+      if (current.step >= 0) await finishRelease(db, api, owner, current);
+      else if (!current.access_until || current.access_until <= now())
+        await expire(db, api, owner, current);
+      else await finishReclaim(db, api, owner, current);
+    });
+  } catch (error) {
+    if (error instanceof Failure && error.message === "busy") return false;
+    const retry = error instanceof Failure ? error.retry : 0;
+    await db
+      .prepare(
+        `UPDATE allocations SET reap_after=? WHERE environment=? AND generation=? AND state='releasing'`,
+      )
+      .bind(now() + Math.max(600, retry), row.environment, row.generation)
+      .run();
+    if (error instanceof AccountUnavailable) return false;
+  }
+  return true;
 }
 
 export default {
@@ -497,26 +638,21 @@ export default {
     const db = env.DB;
     await db.prepare("DELETE FROM proofs WHERE expires<?").bind(now()).run();
     const { results } = await db
-      .prepare(`SELECT environment,generation FROM allocations WHERE reap_after<=? AND state='releasing'
+      .prepare(`SELECT * FROM allocations WHERE reap_after<=unixepoch() AND state='releasing'
       ORDER BY reap_after,renewed LIMIT 2`)
-      .bind(now())
       .all<Allocation>();
+    // Each complete close uses up to six provider calls. Reserve capacity for interrupted releases.
+    let budget = 6;
     for (const row of results) {
-      try {
-        await exclusive(env, async (api, owner) => {
-          const current = await read(db, row.environment);
-          if (current?.state !== "releasing" || current.generation !== row.generation) return;
-          if (current.step < 0) await finishReclaim(db, api, owner, current);
-          else await finishRelease(db, api, owner, current);
-        });
-      } catch (error) {
-        const retry = error instanceof Failure ? error.retry : 0;
-        await db
-          .prepare(
-            "UPDATE allocations SET reap_after=? WHERE environment=? AND generation=? AND state!='released'",
-          )
-          .bind(now() + Math.max(600, retry), row.environment, row.generation)
-          .run();
+      if (!(await clean(env, row))) return;
+      budget--;
+    }
+    while (budget > 0) {
+      const batch = await due(db, Math.min(budget, 3));
+      if (!batch.length) return;
+      for (const row of batch) {
+        if (!(await clean(env, row))) return;
+        budget--;
       }
     }
   },
