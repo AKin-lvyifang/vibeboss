@@ -30,6 +30,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import { makeAccount } from "./VibeBossAccount.ts";
 import { makeIngressClient } from "./FreeTunnelClient.ts";
+import { resolveFreeTunnelEdges } from "./FreeTunnelEdges.ts";
 import { canEncrypt, makeLease, supervise } from "./FreeTunnelLease.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -159,14 +160,15 @@ const make = Effect.gen(function* () {
       wrongBackend = identity === "wrong-server";
       return identity === "online";
     });
-    const running = yield* SubscriptionRef.make(false);
+    const running =
+      yield* SubscriptionRef.make<CloudflaredRuntime.ConnectorProcessState>("stopped");
     const makeRuntime = CloudflaredRuntime.make({
       beforeSpawn,
       requestRecovery: () => checkLease ?? Effect.void,
       restartMode: managed ? "owner" : "runtime",
-      onProcessChange: (active) =>
-        SubscriptionRef.set(running, active).pipe(
-          Effect.andThen(!active && !managed ? closeIngress : Effect.void),
+      onProcessChange: (state) =>
+        SubscriptionRef.set(running, state).pipe(
+          Effect.andThen(state !== "running" && !managed ? closeIngress : Effect.void),
         ),
     }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -246,25 +248,41 @@ const make = Effect.gen(function* () {
       wrongBackend = false;
       yield* set("starting");
       const active = (runtime ??= yield* makeRuntime);
-      const started = yield* active.applyConfig({
-        providerKind: "cloudflare_tunnel",
-        connectorToken: token,
-      });
+      const connector = { providerKind: "cloudflare_tunnel" as const, connectorToken: token };
+      const started = yield* active.applyConfig(connector);
       if (started.status !== "running") {
         return wrongBackend ? ("wrong-server" as const) : ("process-error" as const);
       }
       const changes = SubscriptionRef.changes(running);
       if (managed) {
         const exited = changes.pipe(
-          Stream.filter((alive) => !alive),
+          Stream.filter((state) => state !== "running"),
           Stream.runHead,
-          Effect.as("process-error" as const),
+          Effect.map((state) =>
+            Option.contains(state, "srv-failed")
+              ? ("srv-failed" as const)
+              : ("process-error" as const),
+          ),
         );
-        return yield* Effect.raceFirst(probe(active), exited);
+        const result = yield* Effect.raceFirst(probe(active), exited);
+        if (result !== "srv-failed") return result;
+
+        yield* active.applyConfig(null);
+        const edges = yield* resolveFreeTunnelEdges;
+        if (edges.length === 0) return "process-error" as const;
+        const retry = yield* active.applyConfig(connector, edges);
+        if (retry.status !== "running")
+          return wrongBackend ? ("wrong-server" as const) : ("process-error" as const);
+        return yield* Effect.raceFirst(
+          probe(active),
+          exited.pipe(Effect.as("process-error" as const)),
+        );
       }
       const exit = yield* changes.pipe(
-        Stream.switchMap((alive) =>
-          alive ? Stream.fromEffect(probe(active)) : Stream.fromEffectDrain(set("process-error")),
+        Stream.switchMap((state) =>
+          state === "running"
+            ? Stream.fromEffect(probe(active))
+            : Stream.fromEffectDrain(set("process-error")),
         ),
         Stream.runHead,
       );

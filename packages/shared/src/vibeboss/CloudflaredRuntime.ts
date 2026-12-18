@@ -7,6 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -55,6 +56,8 @@ export interface ConnectorFacts {
   readonly protocol: string | null;
 }
 
+export type ConnectorProcessState = "running" | "stopped" | "srv-failed";
+
 interface RuntimeOptions<StorageError> {
   readonly track?: (pid: number) => Effect.Effect<Effect.Effect<void>>;
   readonly shuttingDown?: () => boolean;
@@ -62,7 +65,7 @@ interface RuntimeOptions<StorageError> {
   readonly beforeSpawn?: Effect.Effect<boolean>;
   /** A lease owner drives every spawn through applyConfig, including transport changes. */
   readonly restartMode?: "runtime" | "owner";
-  readonly onProcessChange?: (running: boolean) => Effect.Effect<void>;
+  readonly onProcessChange?: (state: ConnectorProcessState) => Effect.Effect<void>;
   readonly logger?: Logger.Logger<unknown, void> | undefined;
   readonly fallbackStore?: {
     readonly get: (name: string) => Effect.Effect<Option.Option<Uint8Array>, StorageError>;
@@ -268,6 +271,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
   const quicStartupFailuresRef = yield* Ref.make(0);
   let reconcileConfig: (
     config: RelayManagedEndpointRuntimeConfig | null,
+    edges?: readonly string[],
   ) => Effect.Effect<RuntimeStatus>;
 
   // Forked connector fibers inherit this logger after the applyConfig span ends.
@@ -278,14 +282,22 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
     Effect.gen(function* () {
       const active = yield* Ref.getAndSet(activeRef, null);
       yield* stopConnector(active);
-      if (active && options.onProcessChange) yield* options.onProcessChange(false);
+      if (active && options.onProcessChange) yield* options.onProcessChange("stopped");
     }),
   );
 
   // Lives until connector exit and starts replacements; avoid nested lifetime spans.
   const superviseConnector = Effect.fnUntraced(
-    function* (connector: ActiveConnector) {
+    function* (connector: ActiveConnector, output: Fiber.Fiber<boolean>) {
       const result = yield* Effect.result(connector.child.exitCode);
+      // Node can report exit before stderr delivers the final shutdown or registration line.
+      const srvFailure =
+        options.restartMode === "owner" &&
+        Result.isSuccess(result) &&
+        Number(result.success) !== 0 &&
+        (yield* Fiber.join(output).pipe(
+          Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }),
+        ));
       const activeAtExit = yield* Ref.get(activeRef);
       if (
         activeAtExit?.child.pid !== connector.child.pid ||
@@ -294,13 +306,14 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
         return;
       }
       const registered = yield* Deferred.isDone(connector.registered);
-      if (connector.automaticHttp2 && !registered) {
+      if (connector.automaticHttp2 && !registered && !srvFailure) {
         yield* rollBackHttp2("exited before registering");
         yield* Ref.update(savedHintRef, (hint) => (hint === "saved" ? "suspect" : hint));
       } else if (!registered) {
         yield* keepSuspectHint;
       }
-      if (options.onProcessChange) yield* options.onProcessChange(false);
+      if (options.onProcessChange)
+        yield* options.onProcessChange(srvFailure && !registered ? "srv-failed" : "stopped");
       if (options.restartMode === "owner") return;
       const uptimeMillis = (yield* Clock.currentTimeMillis) - connector.startedAtMillis;
       // Uptime alone is not stability: on a dead resolver cloudflared retries edge discovery past the threshold.
@@ -650,8 +663,9 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
     });
   });
 
-  const observeConnectorOutput = (connector: ActiveConnector) => {
+  const observeConnectorOutput = Effect.fnUntraced(function* (connector: ActiveConnector) {
     let rejectedRegistrations = 0;
+    let srvFailure = false;
     let quicOutages: ReadonlyArray<{
       readonly start: number;
       readonly indexes: ReadonlySet<string>;
@@ -698,12 +712,21 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       yield* Effect.forkIn(switchToHttp2(connector, !registered), runtimeScope);
     });
 
-    return connector.child.all.pipe(
+    yield* connector.child.all.pipe(
       Stream.decodeText(),
       Stream.splitLines,
       Stream.map((line) => line.trim()),
       Stream.filter((line) => line.length > 0),
       Stream.runForEach((line) => {
+        // The management service logs a nonfatal DNS error even with static edges.
+        if (
+          options.restartMode === "owner" &&
+          line.includes(
+            'Initiating shutdown error="Could not lookup srv records on _v2-origintunneld._tcp.argotunnel.com:',
+          )
+        ) {
+          srvFailure = true;
+        }
         const output = line.replaceAll(connector.config.connectorToken, "<redacted>");
         const attributes = {
           pid: Number(connector.child.pid),
@@ -802,9 +825,10 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
         }),
       ),
     );
-  };
+    return srvFailure;
+  });
 
-  reconcileConfig = Effect.fn("CloudflaredRuntime.reconcileConfig")(function* (config) {
+  reconcileConfig = Effect.fn("CloudflaredRuntime.reconcileConfig")(function* (config, edges) {
     if (!config || config.providerKind !== "cloudflare_tunnel") {
       yield* stopActive;
       return config
@@ -869,7 +893,13 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
       restore(
         spawner
           .spawn(
-            RelayClient.tunnelCommand(executable.executablePath, config.connectorToken, env, http2),
+            RelayClient.tunnelCommand(
+              executable.executablePath,
+              config.connectorToken,
+              env,
+              http2,
+              edges,
+            ),
           )
           .pipe(
             Effect.provideService(Scope.Scope, connectorScope),
@@ -924,9 +954,15 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
                   automaticHttp2: http2,
                 } satisfies ActiveConnector;
                 yield* Ref.set(activeRef, connector);
-                if (options.onProcessChange) yield* options.onProcessChange(true);
-                yield* Effect.forkIn(restore(observeConnectorOutput(connector)), connectorScope);
-                yield* Effect.forkIn(restore(superviseConnector(connector)), connectorScope);
+                if (options.onProcessChange) yield* options.onProcessChange("running");
+                const output = yield* Effect.forkIn(
+                  restore(observeConnectorOutput(connector)),
+                  connectorScope,
+                );
+                yield* Effect.forkIn(
+                  restore(superviseConnector(connector, output)),
+                  connectorScope,
+                );
                 yield* Effect.forkIn(
                   restore(watchConnectorRegistration(connector)),
                   connectorScope,
@@ -962,7 +998,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
   });
 
   const applyConfig = Effect.fn("CloudflaredRuntime.applyConfig")(
-    (config: RelayManagedEndpointRuntimeConfig | null) =>
+    (config: RelayManagedEndpointRuntimeConfig | null, edges?: readonly string[]) =>
       reconcileSemaphore.withPermits(1)(
         Effect.gen(function* () {
           // Keep backoff when recovery returns the same tunnel/token, or every recovery respawns a crash loop.
@@ -975,7 +1011,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
             yield* Ref.set(restartDelayRef, 0);
           }
           yield* Ref.set(desiredConfigRef, config);
-          return yield* reconcileConfig(config);
+          return yield* reconcileConfig(config, edges);
         }),
       ),
     withRelayClientLog,

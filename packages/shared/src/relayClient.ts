@@ -740,6 +740,7 @@ export const tunnelCommand = (
   token: string,
   env: Readonly<Record<string, string | undefined>>,
   http2: boolean,
+  edges: readonly string[] = [],
 ) =>
   ChildProcess.make(
     executablePath,
@@ -753,6 +754,7 @@ export const tunnelCommand = (
       "--metrics",
       "127.0.0.1:0",
       ...(http2 ? ["--protocol", "http2"] : []),
+      ...edges.flatMap((address) => ["--edge", address]),
       "run",
     ],
     {
