@@ -4,6 +4,7 @@ import * as Crypto from "@effect/platform-node/NodeCrypto";
 import * as Services from "@effect/platform-node/NodeServices";
 import {
   Clock,
+  Deferred,
   Effect,
   Fiber,
   FileSystem,
@@ -38,6 +39,7 @@ import {
   ElectronSafeStorageEncryptError,
 } from "../electron/ElectronSafeStorage.ts";
 import * as Mobile from "./MobileAccess.ts";
+import { EdgeLookup } from "./FreeTunnelEdges.ts";
 import * as Config from "../../../server/src/config.ts";
 import * as Auth from "../../../server/src/auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../../server/src/auth/SessionStore.ts";
@@ -47,6 +49,7 @@ import * as Sqlite from "../../../server/src/persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../../server/src/policy/ManagedPolicy.ts";
 import * as Runtime from "@t3tools/shared/VibeBossCloudflaredRuntime";
 import * as RelayClient from "@t3tools/shared/relayClient";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fixture, machine } from "../../../../infra/vibeboss-tunnels/test/fixture.mjs";
 
 const { CLOUDFLARED_VERSION } = RelayClient;
@@ -69,7 +72,7 @@ const authLayer = Auth.layer.pipe(
 );
 
 // Keep the real connector supervisor, replacing just the child process and its metrics socket.
-function connector(launched, attempts, fault) {
+function connector(launched, attempts, fault, commands = []) {
   let pid = 100;
   return ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
@@ -81,6 +84,8 @@ function connector(launched, attempts, fault) {
       );
       let lifetime = Effect.never;
       let registered = false;
+      let lines = "";
+      const exited = yield* Deferred.make();
       if (!version) {
         yield* Queue.offer(attempts, yield* Clock.currentTimeMillis);
         if (fault("busy")) {
@@ -90,13 +95,28 @@ function connector(launched, attempts, fault) {
             method: "spawn",
           });
         }
-        if (fault("pre-register")) lifetime = Effect.sleep("100 millis");
+        commands.push(command.args);
+        registered = fault("registered-srv");
+        if (registered || fault("srv")) {
+          lines =
+            'ERR Initiating shutdown error="Could not lookup srv records on _v2-origintunneld._tcp.argotunnel.com: no such host"\n';
+          lifetime = Deferred.succeed(exited, undefined);
+        } else if (fault("management-dns")) {
+          lines =
+            "ERR edge discovery: error looking up Cloudflare edge IPs: the DNS query failed\n";
+          lifetime = Effect.void;
+        } else if (fault("pre-register")) lifetime = Effect.sleep("100 millis");
         else if (!fault("stalled")) {
           registered = true;
           if (fault("running-exit")) lifetime = Effect.sleep("10 seconds");
         }
         yield* Queue.offer(launched, command.command);
       }
+      const output = new TextEncoder().encode(
+        (registered
+          ? "INF Starting metrics server on 127.0.0.1:4001/metrics\nINF Registered tunnel connection connIndex=0 protocol=quic\n"
+          : "") + lines,
+      );
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(pid++),
         exitCode: version
@@ -109,13 +129,12 @@ function connector(launched, attempts, fault) {
         stdin: Sink.drain,
         stdout,
         stderr: Stream.empty,
-        all: !registered
+        // A short-lived connector can exit before the last stderr chunk arrives.
+        all: version
           ? stdout
-          : Stream.make(
-              new TextEncoder().encode(
-                "INF Starting metrics server on 127.0.0.1:4001/metrics\nINF Registered tunnel connection connIndex=0 protocol=quic\n",
-              ),
-            ),
+          : lines.includes("Initiating shutdown")
+            ? Stream.fromEffect(Deferred.await(exited).pipe(Effect.as(output)))
+            : Stream.make(output),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
       });
@@ -153,6 +172,8 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
     yield* fs.writeFileString(binary, "mock");
     yield* fs.chmod(binary, 0o755);
     const started = yield* Queue.unbounded();
+    const commands = [];
+    const lookups = [];
     const attempts = yield* Queue.unbounded();
     const online = yield* Queue.unbounded();
     const full = yield* Queue.unbounded();
@@ -442,7 +463,21 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           }),
       }),
       Layer.succeed(HttpClient.HttpClient, http),
-      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, connector(started, attempts, fault)),
+      Layer.succeed(HostProcess.Environment, options.env ?? {}),
+      Layer.succeed(EdgeLookup, (hostname) => {
+        lookups.push(hostname);
+        const first = hostname === "region1.v2.argotunnel.com";
+        if (options.edgeAnswers) return Effect.succeed(options.edgeAnswers[first ? 0 : 1]);
+        return Effect.succeed(
+          first
+            ? ["192.0.2.1", "192.0.2.1", "192.0.2.3", "2001:db8::1", "2001:db8::3"]
+            : ["192.0.2.2", "192.0.2.4", "2001:db8::2", "2001:db8::4"],
+        );
+      }),
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        connector(started, attempts, fault, commands),
+      ),
       Layer.succeed(ElectronPowerMonitor.ElectronPowerMonitor, {
         ...ElectronPowerMonitor.make,
         onSimpleEvent: (_, handler) =>
@@ -507,6 +542,8 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
         status,
         connected,
         started,
+        commands,
+        lookups,
         attempts,
         full,
         ingress,
@@ -539,6 +576,136 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
   },
   Effect.provide(authLayer),
   Effect.provide(Layer.mergeAll(Crypto.layer, Services.layer)),
+);
+
+it.effect("retries fatal SRV discovery immediately and rediscovers edges on the next network", () =>
+  withFreeTunnel(
+    { failures: ["srv", "running-exit"], env: { TUNNEL_EDGE_IP_VERSION: "4" } },
+    ({ started, commands, status, claims, lookups, resume }) =>
+      Effect.gen(function* () {
+        yield* Queue.take(started);
+        yield* TestClock.adjust("4 seconds");
+        NodeAssert.equal(commands.length, 2);
+        NodeAssert.equal((yield* status).phase, "online");
+        NodeAssert.equal(commands[0].includes("--edge"), false);
+        NodeAssert.deepEqual(commands[1].slice(-9), [
+          "--edge",
+          "192.0.2.1:7844",
+          "--edge",
+          "192.0.2.2:7844",
+          "--edge",
+          "192.0.2.3:7844",
+          "--edge",
+          "192.0.2.4:7844",
+          "run",
+        ]);
+        yield* TestClock.adjust("7 seconds");
+        resume();
+        yield* TestClock.adjust("68 seconds");
+        NodeAssert.equal(commands.length, 3);
+        NodeAssert.deepEqual(commands[2], commands[0]);
+        NodeAssert.equal((yield* status).phase, "online");
+        NodeAssert.equal(claims.length, 1);
+        NodeAssert.deepEqual(lookups.sort(), [
+          "region1.v2.argotunnel.com",
+          "region2.v2.argotunnel.com",
+        ]);
+      }),
+  ),
+);
+
+it.effect("waits for the normal retry when only one distinct permitted edge remains", () =>
+  withFreeTunnel(
+    {
+      failures: ["srv"],
+      env: { TUNNEL_EDGE_IP_VERSION: "4" },
+      edgeAnswers: [["192.0.2.1", "2001:db8::1"], ["192.0.2.1"]],
+    },
+    ({ started, commands, status, lookups }) =>
+      Effect.gen(function* () {
+        yield* Queue.take(started);
+        yield* TestClock.adjust("59 seconds");
+        NodeAssert.equal(lookups.length, 2);
+        NodeAssert.equal(commands.length, 1);
+        NodeAssert.equal((yield* status).phase, "process-error");
+        yield* TestClock.adjust("12 seconds");
+        NodeAssert.equal(commands.length, 2);
+        NodeAssert.deepEqual(commands[1], commands[0]);
+        NodeAssert.equal((yield* status).phase, "online");
+      }),
+  ),
+);
+
+it.effect("keeps four active slots when each region returns one IPv4 and one IPv6", () =>
+  withFreeTunnel(
+    {
+      failures: ["srv"],
+      edgeAnswers: [
+        ["192.0.2.1", "2001:db8::1"],
+        ["192.0.2.2", "2001:db8::2"],
+      ],
+    },
+    ({ started, commands, status }) =>
+      Effect.gen(function* () {
+        yield* Queue.take(started);
+        yield* TestClock.adjust("4 seconds");
+        NodeAssert.equal((yield* status).phase, "online");
+        NodeAssert.deepEqual(
+          commands[1].filter((arg) => arg.endsWith(":7844")),
+          ["192.0.2.1:7844", "[2001:db8::1]:7844", "192.0.2.2:7844", "[2001:db8::2]:7844"],
+        );
+      }),
+  ),
+);
+
+it.effect("keeps both IP families and only tries static edges once per connection attempt", () =>
+  withFreeTunnel({ failures: ["srv", "srv"] }, ({ started, commands, status, lookups }) =>
+    Effect.gen(function* () {
+      yield* Queue.take(started);
+      yield* TestClock.adjust("59 seconds");
+      NodeAssert.equal(commands.length, 2);
+      NodeAssert.equal(lookups.length, 2);
+      NodeAssert.deepEqual(
+        commands[1].filter((arg) => arg.endsWith(":7844")),
+        [
+          "192.0.2.1:7844",
+          "192.0.2.2:7844",
+          "192.0.2.3:7844",
+          "192.0.2.4:7844",
+          "[2001:db8::1]:7844",
+          "[2001:db8::2]:7844",
+          "[2001:db8::3]:7844",
+          "[2001:db8::4]:7844",
+        ],
+      );
+      yield* TestClock.adjust("12 seconds");
+      NodeAssert.equal(commands.length, 3);
+      NodeAssert.deepEqual(commands[2], commands[0]);
+      NodeAssert.equal((yield* status).phase, "online");
+    }),
+  ),
+);
+
+it.effect.each([
+  ["normal DNS", [], {}],
+  ["a management DNS warning and unrelated exit", ["management-dns"], {}],
+  ["a previously registered connector", ["registered-srv"], {}],
+  ["an explicit edge", ["srv"], { TUNNEL_EDGE: "192.0.2.10:7844" }],
+])("preserves default discovery and retry timing with %s", ([, failures, env]) =>
+  withFreeTunnel({ failures, env }, ({ started, commands, status, lookups }) =>
+    Effect.gen(function* () {
+      yield* Queue.take(started);
+      yield* TestClock.adjust("5 seconds");
+      NodeAssert.equal(commands.length, 1);
+      NodeAssert.equal(commands[0].includes("--edge"), false);
+      if (failures.length === 0) NodeAssert.equal((yield* status).phase, "online");
+      yield* TestClock.adjust("65 seconds");
+      NodeAssert.equal(commands.length, failures.length ? 2 : 1);
+      NodeAssert.deepEqual(commands.at(-1), commands[0]);
+      NodeAssert.deepEqual(lookups, []);
+      NodeAssert.equal((yield* status).phase, "online");
+    }),
+  ),
 );
 
 it.effect("identifies a WSL backend through Windows loopback and the paired public domain", () =>
