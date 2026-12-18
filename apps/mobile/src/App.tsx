@@ -1,5 +1,4 @@
 import { VibeBossSplash } from "./vibeboss/VibeBossSplash";
-import { useBrandPreferences } from "./vibeboss/appearance";
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
@@ -89,6 +88,7 @@ import {
   holdLaunchSplashForWelcome,
   launchSplashWelcomeHeld,
   markLaunchSplashHidden,
+  useLaunchSplashHidden,
   useLaunchSplashWelcomeHeld,
 } from "./lib/launch-splash";
 import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
@@ -315,8 +315,7 @@ function SplashScreenCoordinator({
   const [waitEnded, setWaitEnded] = useState(false);
   const welcomeHeld = useLaunchSplashWelcomeHeld();
   const hidden = useRef(false);
-  const preferences = useBrandPreferences();
-  const [animate, setAnimate] = useState(false);
+  const splashHidden = useLaunchSplashHidden();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the limit on how long the native splash screen waits for cached shells and their rows
   useEffect(() => {
@@ -339,20 +338,11 @@ function SplashScreenCoordinator({
     if (welcomeHeld || launchSplashWelcomeHeld()) return;
     hidden.current = true;
     settleLaunchSplashHomeRows();
-    setAnimate(preferences !== undefined && preferences.splashAnimation !== false);
     void SplashScreen.hide();
     markLaunchSplashHidden();
-  }, [
-    isReady,
-    shellCachesRead,
-    homeRowsPending,
-    waitEnded,
-    welcomeHeld,
-    welcomePending,
-    preferences,
-  ]);
+  }, [isReady, shellCachesRead, homeRowsPending, waitEnded, welcomeHeld, welcomePending]);
 
-  return animate ? <VibeBossSplash /> : null;
+  return splashHidden ? <VibeBossSplash /> : null;
 }
 
 function QuickActionsLanguage() {

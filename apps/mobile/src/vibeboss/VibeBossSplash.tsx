@@ -6,12 +6,16 @@ import { savedImage, useBrandPreferences } from "./appearance";
 
 export function VibeBossSplash() {
   const preferences = useBrandPreferences();
-  const [custom] = useState(() => savedImage(preferences?.splashImage));
+  const [enabled] = useState(
+    () => preferences !== undefined && preferences.splashAnimation !== false,
+  );
+  const [custom] = useState(() => (enabled ? savedImage(preferences?.splashImage) : null));
   const [progress] = useState(() => new Animated.Value(0));
   const [finished, setFinished] = useState(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- run once after the native launch screen yields to the app
   useEffect(() => {
+    if (!enabled) return;
     const animation = Animated.timing(progress, {
       toValue: 1400,
       duration: 1400,
@@ -22,8 +26,8 @@ export function VibeBossSplash() {
       if (finished) setFinished(true);
     });
     return () => animation.stop();
-  }, [progress]);
-  if (finished) return null;
+  }, [enabled, progress]);
+  if (!enabled || finished) return null;
   const pop = progress.interpolate({
     inputRange: [0, 420],
     outputRange: [0, 1],
