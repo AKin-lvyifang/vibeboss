@@ -8,8 +8,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { getIndexSnapshot } from "../Knowledge.ts";
 import { extensionOf, GENERATED_DIR, sanitizeSegment } from "../KnowledgeNaming.ts";
 import { supportsBody } from "../KnowledgeText.ts";
+import { confirms } from "./Confirmation.ts";
 import { type Ask, extract, type Proposal, type Source } from "./DocumentChunks.ts";
-import { digest, parseGenerated, plainBody, renderGenerated } from "./GeneratedFormat.ts";
+import {
+  type Header,
+  digest,
+  parseGenerated,
+  plainBody,
+  renderGenerated,
+} from "./GeneratedFormat.ts";
 import { canReplace, identifyLibrary, rebuild } from "./GeneratedIndex.ts";
 import {
   type Change,
@@ -114,12 +121,7 @@ export const withPending = Effect.fn("KnowledgePoints.withPending")(function* (
 
 // Index both the current names and the last published names. Renaming a point in
 // another editor must not let an automatic update recreate it under its old name.
-type ConversationQuote = {
-  kind: "conversation";
-  threadId: string;
-  messageId: string;
-  quote: string;
-};
+type ConversationQuote = Extract<Header["sources"][number], { kind: "conversation" }>;
 export type ConversationPoint = Omit<Proposal, "sources" | "relations"> & {
   topic?: string;
   coverage: readonly Proposal["sources"][number][];
@@ -187,18 +189,30 @@ export const plan = Effect.fn("KnowledgePoints.plan")(function* (
   const facts = yield* matchFacts(lib);
   const links = new Map<string, Candidate>();
   for (const point of points) {
-    const quotes = point.sources.map((s) => quoteKey(s.quote));
+    // Older versions also stored hashes of confirmation text. Ignore them
+    // for paired replies, including when a different rule reuses the wording.
+    const quotes = point.sources.map((s) =>
+      point.sources.some((e) => confirms(s, e)) ? null : quoteKey(s.quote),
+    );
     const blocked = yield* sql<{
       quote_digest: string;
     }>`SELECT DISTINCT quote_digest FROM vibeboss_kb_exclusions WHERE library=${lib.key}
-      AND fact IN ${sql.in(factKeys(point))} AND quote_digest IN ${sql.in(quotes)}`;
+      AND fact IN ${sql.in(factKeys(point))} AND quote_digest IN ${sql.in(quotes.filter((q) => q !== null))}`;
     if (blocked.length) {
       // A synthesized paragraph cannot safely be split by dropping its citation.
       // Keep just the new sentences for the next pass, without the undone wording.
       if ("seedIds" in point) {
         const excluded = new Set(blocked.map((r) => r.quote_digest));
         point.seedIds.forEach((seq, i) => {
-          if (!excluded.has(quotes[i]!)) retained.add(seq);
+          const key = quotes[i];
+          if (
+            key
+              ? !excluded.has(key)
+              : point.sources.some(
+                  (e, j) => confirms(point.sources[i]!, e) && !excluded.has(quotes[j]!),
+                )
+          )
+            retained.add(seq);
         });
       }
       continue;

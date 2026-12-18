@@ -19,18 +19,27 @@ import { KnowledgeUpdateSheet } from "./KnowledgeUpdates";
 const reader = EnvironmentId.make("reader");
 const writer = EnvironmentId.make("writer");
 
-function setup(stack: DisposableStack, kind: "point" | "topic") {
+type PointSources = NonNullable<KnowledgeChangeDetail["after"]>["sources"];
+
+function setup(
+  stack: DisposableStack,
+  kind: "point" | "topic",
+  origin: Pick<KnowledgeChangeDetail, "origin" | "confirmedAt"> & { sources?: PointSources } = {},
+  truncatedReplies?: number,
+) {
   const change = { updateId: "batch", entryId: kind };
+  const { sources = [], ...originFields } = origin;
   const fields = {
     title: kind,
     body: "Current text",
     scope: "scope",
     revision: 1,
     aliases: [],
-    sources: [],
+    sources,
   };
   const detail: KnowledgeChangeDetail = {
     ...change,
+    ...originFields,
     kind,
     title: kind,
     path: kind + ".md",
@@ -108,6 +117,7 @@ function setup(stack: DisposableStack, kind: "point" | "topic") {
                     notice: null,
                     reworded: false,
                     limits: [],
+                    ...(truncatedReplies === undefined ? {} : { truncatedReplies }),
                     counts: { added: 1, revised: 0, conflicts: 0, skipped: 0, deferred: 0 },
                   },
                 ],
@@ -187,3 +197,51 @@ it.each(["point", "topic"] as const)(
     expect(button("Save").all()).toHaveLength(0);
   },
 );
+
+it("labels a confirmed AI conclusion with both quotations and treats roleless sources as the owner's", async () => {
+  const quote = (messageId: string, text: string, role?: "user" | "assistant") => ({
+    kind: "conversation" as const,
+    threadId: "thread",
+    messageId,
+    quote: text,
+    ...(role ? { role } : {}),
+    ...(role === "assistant" ? { confirmedBy: "owner", confirmedAt: "2026-12-18T02:30:00Z" } : {}),
+  });
+  const sheet = (registry: AtomRegistry.AtomRegistry, entryId?: string) => (
+    <RegistryContext value={registry}>
+      <KnowledgeUpdateSheet
+        environmentId={reader}
+        target={{ updateId: "batch", points: [], ...(entryId ? { entryId } : {}) }}
+        onClose={vi.fn()}
+      />
+    </RegistryContext>
+  );
+  using stack = new DisposableStack();
+  const confirmed = setup(
+    stack,
+    "point",
+    {
+      origin: "confirmed_ai",
+      confirmedAt: "2026-12-18T02:30:00Z",
+      sources: [
+        quote("ai", "Refunds settle in three days.", "assistant"),
+        quote("owner", "Yes, three days.", "user"),
+      ],
+    },
+    2,
+  );
+  await using screen = await render(sheet(confirmed));
+  await expect.element(page.getByText("AI replies kept only in part: 2")).toBeVisible();
+  await expect.element(page.getByText("Added · AI conclusion, confirmed")).toBeVisible();
+  await screen.rerender(sheet(confirmed, "point"));
+  await expect.element(page.getByText("AI said")).toBeVisible();
+  await expect.element(page.getByText("Refunds settle in three days.")).toBeVisible();
+  await expect.element(page.getByText("You confirmed")).toBeVisible();
+  await expect.element(page.getByText("Yes, three days.")).toBeVisible();
+
+  const legacy = setup(stack, "point", { sources: [quote("old", "Deposits are half a night.")] });
+  await screen.rerender(sheet(legacy, "point"));
+  await expect.element(page.getByText("Deposits are half a night.")).toBeVisible();
+  expect(page.getByText("You said").all()).toHaveLength(1);
+  expect(page.getByText("AI said").all()).toHaveLength(0);
+});

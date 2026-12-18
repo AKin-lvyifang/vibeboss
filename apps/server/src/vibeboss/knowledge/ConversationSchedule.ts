@@ -31,10 +31,14 @@ export const enqueue = Effect.fn("KnowledgeSchedule.enqueue")(function* (
     WHERE excluded.newest_seq>vibeboss_kb_schedule.newest_seq`;
 });
 
-// Poll just two indexed ranges. No projection, folder, model or settings access here.
+// Poll only indexed deadlines. No projection, folder, model or settings access here.
 export const poll = Effect.fn("KnowledgeSchedule.poll")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const until = yield* cutoff;
+  // A queued message can be discarded without a terminal run event.
+  const [stale] =
+    yield* sql`SELECT 1 FROM vibeboss_kb_reply_grants WHERE created_at<=${until} LIMIT 1`;
+  if (stale) yield* sql`DELETE FROM vibeboss_kb_reply_grants WHERE created_at<=${until}`;
   const [expired] = yield* sql`SELECT 1 FROM vibeboss_kb_seeds WHERE deferred_at<=${until} LIMIT 1`;
   if (expired) yield* sql`DELETE FROM vibeboss_kb_seeds WHERE deferred_at<=${until}`;
   const now = yield* Clock.currentTimeMillis;

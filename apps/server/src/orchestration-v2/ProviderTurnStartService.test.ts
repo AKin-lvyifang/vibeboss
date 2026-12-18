@@ -1768,7 +1768,7 @@ const pointFixture = Effect.fn(function* (root: string, fillTo?: number) {
   yield* fs.makeDirectory(dir, { recursive: true });
   const body = "撤单数除以总订单数，排除测试订单。";
   const frame =
-    "## 知识库（本轮相关）\n\n取消率（酒店）\n\n出处　本地 · 取消率 · 对话 business · 消息 message-1";
+    "## 知识库（本轮相关）\n\n取消率（酒店）\n\n出处　本地 · 取消率 · 你说的 · 对话 business · 消息 message-1";
   const point = renderGenerated(
     {
       kind: "point",
@@ -1926,7 +1926,7 @@ effectIt.effect.each([
       expect(text.includes("<knowledge_base>")).toBe(knowledge);
       const delivered = knowledge && variant !== "over";
       expect(text.includes("撤单数除以总订单数，排除测试订单。")).toBe(delivered);
-      expect(text.includes("对话 business · 消息 message-1")).toBe(delivered);
+      expect(text.includes("你说的 · 对话 business · 消息 message-1")).toBe(delivered);
       if (boundary) {
         const actual = text.slice(text.indexOf("## 避坑记忆"), text.indexOf("\n\nUser message:"));
         expect(actual.length).toBe(variant === "exact" ? 3600 : 2000);

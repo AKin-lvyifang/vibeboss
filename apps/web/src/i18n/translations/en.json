@@ -25412,5 +25412,12 @@
       "i": 1
     },
     " Add to Home Screen"
-  ]
+  ],
+  "669ed39953745e2e": "AI reply cut short",
+  "23391ee110c08a9c": "AI conclusion, confirmed",
+  "19a52845ca01d568": "You said",
+  "d3f165a32b48e326": "AI said",
+  "03355868e5a1241c": "You confirmed",
+  "bb7d6cbc54a8e0a2": "You said",
+  "87207f9ec1f0f342": ["AI replies kept only in part: ", ["count"]]
 }

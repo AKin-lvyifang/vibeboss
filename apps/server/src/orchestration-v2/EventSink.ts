@@ -593,7 +593,10 @@ const layerBase: Layer.Layer<
         for (const { event } of storedEvents) dispatch.update(event);
         yield* projectionStore.applyStoredEvents(storedEvents);
         for (const { event } of storedEvents)
-          if (event.type === "run.updated") yield* TurnReceipts.settle(sql, event.payload);
+          if (event.type === "run.updated") {
+            yield* TurnReceipts.settle(sql, event.payload);
+            yield* KnowledgeSeeds.finish(sql, event.payload);
+          }
         // Read lineage here, on the connection this transaction holds; see makeRunOutcomeRecorder.
         return yield* runOutcomes.prepare(storedEvents);
       });

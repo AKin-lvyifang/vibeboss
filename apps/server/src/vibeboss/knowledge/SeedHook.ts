@@ -1,9 +1,11 @@
-import type { OrchestrationV2StoredEvent } from "@t3tools/contracts";
+import type { OrchestrationV2Run, OrchestrationV2StoredEvent } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 // Bound to the live server's database, never projection rebuilds or imports.
-type Hook = (ids: readonly string[]) => Effect.Effect<void>;
+type Hook = (
+  input: { ids: readonly string[] } | { run: OrchestrationV2Run },
+) => Effect.Effect<void>;
 const hooks = new WeakMap<SqlClient.SqlClient, Hook>();
 export const register = (db: SqlClient.SqlClient, hook: Hook) =>
   Effect.acquireRelease(
@@ -35,5 +37,18 @@ export const prepare = Effect.fnUntraced(function* (
     message_id: string;
   }>`SELECT message_id FROM orchestration_v2_projection_messages WHERE message_id IN ${db.in(ids)}`;
   const fresh = ids.filter((id) => !prior.some((p) => p.message_id === id));
-  return fresh.length ? hook(fresh) : Effect.void;
+  return fresh.length ? hook({ ids: fresh }) : Effect.void;
 });
+
+export function finish(db: SqlClient.SqlClient, run: OrchestrationV2Run) {
+  switch (run.status) {
+    case "completed":
+    case "failed":
+    case "interrupted":
+    case "cancelled":
+    case "rolled_back":
+      return hooks.get(db)?.({ run }) ?? Effect.void;
+    default:
+      return Effect.void;
+  }
+}

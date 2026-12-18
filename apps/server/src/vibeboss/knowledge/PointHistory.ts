@@ -60,13 +60,20 @@ const point = (text: string | null): Version => {
 };
 
 function summary(row: HistoryRow): Omit<KnowledgeChangeDetail, "before" | "after"> {
+  const version = point(row.after_text ?? row.before_text);
+  const source = version?.sources[0];
   return {
+    ...(source?.kind === "conversation"
+      ? source.role === "assistant"
+        ? { origin: "confirmed_ai", confirmedAt: source.confirmedAt! }
+        : { origin: "user" }
+      : {}),
     corrections: row.corrections,
     entryId: row.entry_id,
     kind: row.entry_id.startsWith("T-") ? "topic" : "point",
     updateId: row.update_id,
     path: row.path,
-    title: row.title ?? point(row.after_text ?? row.before_text)?.title ?? row.entry_id,
+    title: row.title ?? version?.title ?? row.entry_id,
     action:
       row.reason !== null
         ? "skipped"
@@ -162,8 +169,9 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
     project_title: string | null;
     deferred: number | null;
     reworded: number | null;
+    truncated_replies: number | null;
   }>`
-    SELECT u.id,u.created_at,u.seq,c.thread_id,c.thread_title,c.project_id,c.project_title,c.deferred,c.reworded
+    SELECT u.id,u.created_at,u.seq,c.thread_id,c.thread_title,c.project_id,c.project_title,c.deferred,c.reworded,c.truncated_replies
     FROM vibeboss_kb_updates u LEFT JOIN ${conversationBatches(sql)} c ON c.library=u.library AND c.update_id=u.id
     WHERE u.library=${lib.key} AND u.status='committed'
       AND (${input.threadId ?? null} IS NULL OR c.thread_id=${input.threadId ?? null})
@@ -224,6 +232,7 @@ export const listUpdates = Effect.fn("KnowledgePoints.listUpdates")(function* (
         threadId: row.thread_id,
         threadTitle: row.thread_title,
         reworded: row.reworded === 1,
+        ...(row.truncated_replies ? { truncatedReplies: row.truncated_replies } : {}),
         counts: {
           added,
           revised,

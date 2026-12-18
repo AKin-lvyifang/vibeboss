@@ -83,29 +83,58 @@ export const getOverview = Effect.fn("KnowledgeConversation.getOverview")(functi
   } satisfies KnowledgeOverview;
 }, Effect.mapError(failure));
 
+const rawBudget = 8000;
+const costOf = (seeds: Seed[]) => seeds.reduce((sum, s) => sum + s.text.length + 64, 0);
+
 function batches(seeds: Seed[]) {
-  const groups = new Map<string, Seed[]>();
+  // Keep the sentence ids for citations, but reserve space for a whole
+  // message before deciding whether its reply/confirmation pair fits.
+  const groups = new Map<string, Map<string, Seed[]>>();
   for (const seed of seeds) {
-    const row = groups.get(seed.thread_id) ?? [];
-    row.push(seed);
-    groups.set(seed.thread_id, row);
+    const thread = groups.get(seed.thread_id) ?? new Map<string, Seed[]>();
+    const id = seed.role === "assistant" ? "reply:" + seed.turn_item_id : "user:" + seed.message_id;
+    const message = thread.get(id) ?? [];
+    message.push(seed);
+    thread.set(id, message);
+    groups.set(seed.thread_id, thread);
   }
   const batches: Seed[][] = [];
-  for (const rows of groups.values()) {
+  for (const messages of groups.values()) {
     let batch: Seed[] = [];
     let size = 0;
-    for (const seed of rows) {
-      const cost = seed.text.length + 64;
+    const waiting: Seed[][] = [];
+    for (const message of messages.values()) {
+      const seed = message[0]!;
+      if (seed.role === "assistant") {
+        waiting.push(message);
+        continue;
+      }
+      let cost = costOf(message);
+      let categories = seed.categories;
+      const unit = [...message];
+      for (let i = waiting.length - 1; i >= 0; i--) {
+        const reply = waiting[i]!;
+        const head = reply[0]!;
+        if (head.created_at >= seed.created_at) continue;
+        const shared = categories.filter((c) => head.categories.includes(c));
+        if (!shared.length) continue;
+        const extra = costOf(reply);
+        if (cost + extra > rawBudget && unit.length > message.length) break;
+        categories = shared;
+        cost += extra;
+        unit.unshift(...reply);
+        waiting.splice(i, 1);
+      }
       if (
         batch.length &&
-        (size + cost > 8000 ||
-          JSON.stringify(seed.categories) !== JSON.stringify(batch[0]!.categories))
+        (size + cost > rawBudget ||
+          JSON.stringify(categories) !== JSON.stringify(batch[0]!.categories))
       ) {
         batches.push(batch);
         batch = [];
         size = 0;
       }
-      batch.push(seed);
+      batch.push(...unit.map((s) => ({ ...s, categories })));
       size += cost;
     }
     if (batch.length) batches.push(batch);
@@ -133,17 +162,31 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
     );
   });
   if (!(yield* allowed)) return null;
-  const known = yield* Model.context(lib, seeds);
-  const topics = yield* Model.topics(lib, first.categories);
-  if (!(yield* allowed)) return null;
-  const result = yield* ask(Model.prompt(seeds, known, topics)).pipe(
-    Effect.timeout(KNOWLEDGE_MODEL_TIMEOUT),
-    Effect.result,
-  );
-  if (!(yield* allowed)) return null;
-  if (result._tag === "Failure") return yield* result.failure;
-  const parsed = Model.validate(result.success, seeds, known);
-  if (!parsed) return yield* invalid("整理结果无法对应原话，已保留原话。");
+  // An individual message (or pair) larger than the entire budget cannot
+  // safely be split. Defer it without sending a partial or oversized prompt.
+  let parsed: NonNullable<ReturnType<typeof Model.validate>>;
+  if (costOf(seeds) > rawBudget) {
+    parsed = {
+      points: [],
+      reworded: false,
+      conflicts: new Map(),
+      deferred: seeds.map((s) => s.seq),
+      completed: [],
+    };
+  } else {
+    const known = yield* Model.context(lib, seeds);
+    const topics = yield* Model.topics(lib, first.categories);
+    if (!(yield* allowed)) return null;
+    const result = yield* ask(Model.prompt(seeds, known, topics)).pipe(
+      Effect.timeout(KNOWLEDGE_MODEL_TIMEOUT),
+      Effect.result,
+    );
+    if (!(yield* allowed)) return null;
+    if (result._tag === "Failure") return yield* result.failure;
+    const valid = Model.validate(result.success, seeds, known);
+    if (!valid) return yield* invalid("整理结果无法对应原话，已保留原话。");
+    parsed = valid;
+  }
   return yield* exclusive(
     Effect.gen(function* () {
       yield* resume(lib, job?.thread_id);
@@ -176,6 +219,8 @@ const organizeBatch = Effect.fn("KnowledgeConversation.organizeBatch")(function*
             threadTitle: first.thread_title,
             projectTitle: first.project_title,
             reworded: parsed.reworded,
+            truncatedReplies: new Set(seeds.filter((s) => s.truncated).map((s) => s.turn_item_id))
+              .size,
             deferred: parsed.deferred,
             completed: parsed.completed.filter((seq) => !retained.has(seq)),
             corrections,

@@ -23,6 +23,9 @@ const Source = Schema.Union([
     kind: Schema.Literal("conversation"),
     threadId: nonblank,
     messageId: nonblank,
+    role: Schema.optionalKey(Schema.Literals(["user", "assistant"])),
+    confirmedBy: Schema.optionalKey(nonblank),
+    confirmedAt: Schema.optionalKey(nonblank),
     quote: nonblank,
   }),
   Schema.Struct({
@@ -38,7 +41,7 @@ const Header = Schema.Struct({
   revision,
   title: nonblank,
   aliases: Schema.Array(nonblank),
-  type: Schema.Literals(["术语", "口径", "规则", "流程", "问答", "主题"]),
+  type: Schema.Literals(["术语", "口径", "规则", "流程", "问答", "原理", "主题"]),
   scope: nonblank,
   topic: Schema.optionalKey(nonblank),
   sources: Schema.NonEmptyArray(Source),
@@ -98,6 +101,23 @@ export function parseGenerated(text: string) {
     if (!h || !h.id.startsWith(prefix(h.kind)) || (h.kind === "topic") !== (h.type === "主题"))
       return null;
     for (const source of h.sources) {
+      if (source.kind === "conversation") {
+        if (source.role === "assistant") {
+          if (
+            !source.confirmedAt ||
+            !Number.isFinite(Date.parse(source.confirmedAt)) ||
+            !h.sources.some(
+              (c) =>
+                c.kind === "conversation" &&
+                c.role === "user" &&
+                c.threadId === source.threadId &&
+                c.messageId === source.confirmedBy &&
+                c.messageId !== source.messageId,
+            )
+          )
+            return null;
+        } else if (source.confirmedAt || source.confirmedBy) return null;
+      }
       if (
         source.kind === "document" &&
         (inGeneratedDirectory(source.path) ||

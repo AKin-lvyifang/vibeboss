@@ -57,7 +57,18 @@ export const loadPoint = Effect.fn("KnowledgePoints.loadPoint")(function* (
   const verified = new Set<string>();
   for (const source of parsed.header.sources) {
     if (source.kind === "conversation") {
-      cites.add("对话 " + source.threadId + " · 消息 " + source.messageId);
+      if (
+        source.role === "user" &&
+        parsed.header.sources.some(
+          (s) =>
+            s.kind === "conversation" &&
+            s.threadId === source.threadId &&
+            s.confirmedBy === source.messageId,
+        )
+      )
+        continue;
+      const label = source.role === "assistant" ? "AI 结论，已确认" : "你说的";
+      cites.add(label + " · 对话 " + source.threadId + " · 消息 " + source.messageId);
       continue;
     }
     if (source.kind !== "document" || !allowed(source.path, categories)) continue;

@@ -378,6 +378,36 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "upgrades old knowledge seeds as owner speech at 172 without changing the upstream ledger",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = yield* openTemporaryDatabase;
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* runMigrations();
+          const ledger = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+          yield* sql`DROP TABLE vibeboss_kb_reply_grants`;
+          yield* sql`ALTER TABLE vibeboss_kb_conversations DROP COLUMN truncated_replies`;
+          for (const column of ["role", "run_id", "turn_item_id", "truncated"])
+            yield* sql`ALTER TABLE vibeboss_kb_seeds DROP COLUMN ${sql(column)}`;
+          yield* sql`INSERT INTO vibeboss_kb_seeds(library,thread_id,message_id,offset,text,categories,created_at)
+          VALUES ('lib','t','msg',0,'旧原话','[]','2026-01-02')`;
+          expect(yield* hasPendingMigrations()).toBe(true);
+          yield* runMigrations();
+          expect(yield* hasPendingMigrations()).toBe(false);
+          expect(
+            yield* sql`SELECT text,role,run_id,turn_item_id,truncated FROM vibeboss_kb_seeds`,
+          ).toEqual([
+            { text: "旧原话", role: "user", run_id: null, turn_item_id: null, truncated: 0 },
+          ]);
+          expect(yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`).toEqual(
+            ledger,
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("can restart an upgraded database without any migration writes", () =>
     Effect.gen(function* () {
       const { layer } = yield* openTemporaryDatabase;
