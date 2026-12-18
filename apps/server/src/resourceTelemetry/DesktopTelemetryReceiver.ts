@@ -5,6 +5,8 @@ import * as NodeTls from "node:tls";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import {
+  type VibeBossLineAction,
+  type VibeBossLineStatus,
   DesktopHostTelemetryMessage,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
@@ -190,6 +192,9 @@ export class DesktopTelemetryReceiver extends Context.Service<
       enabled: boolean,
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** Apply this backend's resolved route to the parent Electron sessions. */
+    readonly mobileAccess?: (
+      action: VibeBossLineAction,
+    ) => Effect.Effect<VibeBossLineStatus | undefined, DesktopTelemetryControlError>;
     readonly setNetworkEgress?: (
       http: string | null,
       https: string | null,
@@ -450,6 +455,11 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   );
   const changes = yield* PubSub.sliding<DesktopHostTelemetrySnapshot>(8);
   const healthChanges = yield* PubSub.sliding<DesktopTelemetryReceiverHealth>(4);
+  const lineReplies =
+    yield* PubSub.sliding<
+      Extract<DesktopHostTelemetryMessageValue, { type: "vibebossLineStatus" }>
+    >(16);
+  let nextRequest = 0;
   const latestUpdateReport = yield* Ref.make(Option.none<DesktopUpdateStatusReport>());
   const updateReportChanges = yield* PubSub.sliding<DesktopUpdateStatusReport>(16);
   const controlMutex = yield* Semaphore.make(1);
@@ -632,6 +642,8 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
           return recordContact.pipe(Effect.andThen(shellEnvironment.apply(message)));
         }
 
+        if (message.type === "vibebossLineStatus")
+          return PubSub.publish(lineReplies, message).pipe(Effect.asVoid);
         if (message.type === "desktopUpdateStatus") {
           return recordContact.pipe(
             Effect.andThen(Ref.set(latestUpdateReport, Option.some(message))),
@@ -750,6 +762,23 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     health: Ref.get(health),
     subscribeHealth: subscribeBeforeSnapshotWithoutMutex(healthChanges, Ref.get(health)),
     setDiagnosticsDemand,
+    mobileAccess: Effect.fn("DesktopTelemetryReceiver.mobileAccess")(function* (
+      action: VibeBossLineAction,
+    ) {
+      if (config.desktopTelemetryControlFd === undefined || config.desktopTelemetryFd === undefined)
+        return;
+      const requestId = String(++nextRequest);
+      const sub = yield* PubSub.subscribe(lineReplies);
+      yield* sendControlMessage({ version: 1, type: "vibebossLine", action, requestId });
+      return yield* Stream.fromSubscription(sub).pipe(
+        Stream.filter((message) => message.requestId === requestId),
+        Stream.runHead,
+        Effect.map(Option.map((message) => message.status)),
+        Effect.timeoutOption("5 seconds"),
+        Effect.map(Option.flatten),
+        Effect.map(Option.getOrUndefined),
+      );
+    }, Effect.scoped),
     setNetworkEgress: Effect.fn("DesktopTelemetryReceiver.setNetworkEgress")((http, https) =>
       sendControlMessage({ version: 1, type: "networkEgress", http, https }),
     ),
@@ -832,6 +861,7 @@ export const layerTest = (
       setDiagnosticsDemand: Effect.fn("DesktopTelemetryReceiver.setDiagnosticsDemand")(function () {
         return Effect.void;
       }),
+      ...(overrides.mobileAccess ? { mobileAccess: overrides.mobileAccess } : {}),
       ...(overrides.setNetworkEgress ? { setNetworkEgress: overrides.setNetworkEgress } : {}),
       announceServerReady: Effect.void,
       requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(function () {

@@ -22,6 +22,7 @@ import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
+import * as DesktopTelemetryReceiver from "../../../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
@@ -105,6 +106,7 @@ const layerEnvironment = (
   overrides: {
     readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
     readonly settings?: Partial<ServerSettings>;
+    readonly mobileAccess?: DesktopTelemetryReceiver.DesktopTelemetryReceiver["Service"]["mobileAccess"];
   } = {},
 ) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
@@ -157,6 +159,9 @@ const layerEnvironment = (
           capabilities: new Set(["orchestration" as const]),
           issuedAt: 0,
         }),
+        DesktopTelemetryReceiver.layerTest(
+          overrides.mobileAccess ? { mobileAccess: overrides.mobileAccess } : {},
+        ),
         HostResources.layer.pipe(
           Layer.provide(NativeTelemetryClient.layerTest()),
           Layer.provide(layerSignIn),
@@ -328,3 +333,32 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.effect("a live environment caller can request a desktop subscription refresh", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const output = yield* toolkit
+      .handle("vibeboss_mobile_access", { action: "refresh" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(output.at(-1)?.result).toEqual({
+      account: "trial",
+      phase: "off",
+      enabled: false,
+      refreshing: true,
+      tickets: 2,
+    });
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        mobileAccess: (action) =>
+          Effect.succeed({
+            account: "trial",
+            phase: "off",
+            enabled: false,
+            refreshing: action === "refresh",
+            tickets: 2,
+          }),
+      }),
+    ),
+  ),
+);

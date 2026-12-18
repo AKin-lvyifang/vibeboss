@@ -500,6 +500,7 @@ export class SessionStore extends Context.Service<
 
 const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
+export const managedBrowserTtl = Duration.days(60);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 
 const SessionClaims = Schema.Struct({
@@ -993,7 +994,7 @@ const make = Effect.gen(function* () {
       return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
     const next = yield* extend(
       claims.sid,
-      DateTime.add(now, { milliseconds: Duration.toMillis(DEFAULT_SESSION_TTL) }),
+      DateTime.add(now, { milliseconds: Duration.toMillis(managedBrowserTtl) }),
       Duration.seconds(1),
     );
     if (Option.isNone(next))

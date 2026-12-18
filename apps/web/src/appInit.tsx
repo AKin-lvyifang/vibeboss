@@ -57,6 +57,7 @@ import {
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { startVibeBossHud } from "./vibebossHud";
+import { startSubscriptionReminder } from "./vibebossSubscriptionReminder";
 import { startTodayReminders } from "./vibebossTodayReminders";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -294,6 +295,7 @@ export function startAppServices(): AppRouter {
   startThreadNotifications(appAtomRegistry, router);
   startVibeBossHud(appAtomRegistry, router);
   startTodayReminders(appAtomRegistry, router);
+  startSubscriptionReminder();
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

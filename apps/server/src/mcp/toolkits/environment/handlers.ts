@@ -12,6 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
+import * as DesktopTelemetryReceiver from "../../../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
@@ -303,6 +304,19 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  vibeboss_mobile_access: McpToolAccess.writesEnvironment(({ action }, check) =>
+    Effect.gen(function* () {
+      yield* access;
+      const receiver = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
+      yield* check;
+      const result = yield* (
+        receiver.mobileAccess?.(action).pipe(Effect.mapError(unavailable)) ?? Effect.undefined
+      );
+      if (!result)
+        return yield* invalid("Phone access requires the primary VibeBoss desktop environment.");
+      return result;
+    }),
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;
