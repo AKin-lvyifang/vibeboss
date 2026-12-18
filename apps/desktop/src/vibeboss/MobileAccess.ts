@@ -70,7 +70,7 @@ function publicDomain(value: string) {
 }
 
 const compareEnvironments = Effect.fn("MobileAccess.probe")(
-  function* (localUrl: string, target: string) {
+  function* (localUrl: string, target: string, _timeout?: Duration.Input) {
     const client = yield* HttpClient.HttpClient;
     const descriptor = (origin: string) =>
       client
@@ -85,13 +85,16 @@ const compareEnvironments = Effect.fn("MobileAccess.probe")(
       ? ("online" as const)
       : ("wrong-server" as const);
   },
-  Effect.scoped,
-  Effect.timeout("6 seconds"),
-  Effect.orElseSucceed(() => "offline" as const),
+  (effect, _localUrl, _target, timeout?: Duration.Input) =>
+    effect.pipe(
+      Effect.scoped,
+      Effect.timeout(timeout ?? "6 seconds"),
+      Effect.orElseSucceed(() => "offline" as const),
+    ),
 );
 
-export const probeMobileEndpoint = (localUrl: string, domain: string) =>
-  compareEnvironments(localUrl, "https://" + domain);
+export const probeMobileEndpoint = (localUrl: string, domain: string, timeout?: Duration.Input) =>
+  compareEnvironments(localUrl, "https://" + domain, timeout);
 
 const make = Effect.gen(function* () {
   const { stateDir, baseDir, isPackaged, platform } = yield* DesktopEnvironment.DesktopEnvironment;
@@ -173,6 +176,7 @@ const make = Effect.gen(function* () {
     const probe = Effect.fnUntraced(function* (active: Runtime) {
       yield* set("starting");
       let admitted = false;
+      let confirming = false;
       const deadline =
         (yield* Clock.currentTimeMillis) +
         Duration.toMillis(CloudflaredRuntime.CONNECTOR_REGISTRATION_TIMEOUT);
@@ -204,14 +208,21 @@ const make = Effect.gen(function* () {
           if (!(yield* admission(config.domain))) return "process-error" as const;
           admitted = true;
         }
-        const result = yield* probeMobileEndpoint(config.localUrl, config.domain).pipe(
-          Effect.provideService(HttpClient.HttpClient, client),
-        );
+        const result = yield* probeMobileEndpoint(
+          config.localUrl,
+          config.domain,
+          confirming ? "10 seconds" : undefined,
+        ).pipe(Effect.provideService(HttpClient.HttpClient, client));
         if (result === "wrong-server") return result;
         if (managed && result === "offline") {
+          if (confirming) return result;
           yield* checkLease;
-          return result;
+          if (!wasOnline) return result;
+          confirming = true;
+          yield* Effect.sleep("2 seconds");
+          continue;
         }
+        confirming = false;
         if (result === "online") wasOnline = true;
         yield* set(result);
         yield* Effect.sleep(result === "online" ? "30 seconds" : "5 seconds");
