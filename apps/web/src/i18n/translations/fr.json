@@ -25818,5 +25818,12 @@
       "i": 1
     },
     " Sur l’écran d’accueil"
-  ]
+  ],
+  "669ed39953745e2e": "Réponse de l’IA tronquée",
+  "23391ee110c08a9c": "Conclusion de l’IA, confirmée",
+  "19a52845ca01d568": "Vos propos",
+  "d3f165a32b48e326": "L’IA a dit",
+  "03355868e5a1241c": "Votre confirmation",
+  "bb7d6cbc54a8e0a2": "Vos propos",
+  "87207f9ec1f0f342": ["Réponses de l’IA gardées en partie : ", ["count"]]
 }

@@ -25557,5 +25557,12 @@
       "i": 1
     },
     " Lägg till på hemskärmen"
-  ]
+  ],
+  "669ed39953745e2e": "AI-svar förkortat",
+  "23391ee110c08a9c": "AI-slutsats, bekräftad",
+  "19a52845ca01d568": "Du sa",
+  "d3f165a32b48e326": "AI sa",
+  "03355868e5a1241c": "Du bekräftade",
+  "bb7d6cbc54a8e0a2": "Du sa",
+  "87207f9ec1f0f342": ["AI-svar som bara delvis sparats: ", ["count"]]
 }
