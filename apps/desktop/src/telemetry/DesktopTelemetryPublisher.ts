@@ -22,6 +22,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as MobileAccess from "../vibeboss/MobileAccess.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
@@ -67,6 +68,7 @@ export class DesktopTelemetryPublisher extends Context.Service<
     readonly latest: Effect.Effect<Option.Option<DesktopHostTelemetrySnapshot>>;
     readonly changes: Stream.Stream<DesktopHostTelemetrySnapshot>;
     readonly encoded: Stream.Stream<Uint8Array>;
+    readonly primaryEncoded?: Stream.Stream<Uint8Array>;
     readonly handleControlForSource: (
       sourceId: string,
       message: DesktopTelemetryControlMessage,
@@ -146,6 +148,9 @@ function sampleInterval(
 
 /** @public */
 export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
+  const mobile = yield* MobileAccess.MobileAccess;
+  const replies =
+    yield* PubSub.sliding<Extract<DesktopHostTelemetryMessage, { type: "vibebossLineStatus" }>>(16);
   const electronApp = yield* ElectronApp.ElectronApp;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const shell = yield* ElectronShell.ElectronShell;
@@ -357,6 +362,27 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
         return Queue.offer(updateCancellationQueue, message).pipe(Effect.asVoid);
       case "revealItemInFolder":
         return shell.showItemInFolder(message.path);
+      case "vibebossLine":
+        if (sourceId !== PRIMARY_LOCAL_ENVIRONMENT_ID) return Effect.void;
+        return Effect.gen(function* () {
+          const { account, enabled, phase, route } = yield* mobile.execute({
+            action: message.action === "enable" ? "free" : message.action,
+          });
+          yield* PubSub.publish(replies, {
+            type: "vibebossLineStatus",
+            version: 1,
+            requestId: message.requestId,
+            status: {
+              account: account?.state ?? "unknown",
+              refreshing: account?.refreshing ?? false,
+              ...(account?.tickets !== undefined ? { tickets: account.tickets } : {}),
+              ...(account?.endsAt !== undefined ? { endsAt: account.endsAt } : {}),
+              ...(route ? { route } : {}),
+              enabled,
+              phase,
+            },
+          } as const);
+        });
       case "networkEgress":
         return sourceId === PRIMARY_LOCAL_ENVIRONMENT_ID
           ? Effect.tryPromise({
@@ -411,14 +437,20 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
       );
     }),
   );
-  const encoded = Stream.concat(
-    Stream.make({
-      version: 1,
-      type: "desktopTelemetryHello",
-      electronPid: process.pid,
-    } as const),
-    Stream.merge(Stream.merge(snapshots, updateReports), shellEnvironment.updates),
-  ).pipe(Stream.map((message) => textEncoder.encode(`${encodeMessage(message)}\n`)));
+  const encodedFor = (primary: boolean) =>
+    Stream.concat(
+      Stream.make({
+        version: 1,
+        type: "desktopTelemetryHello",
+        electronPid: process.pid,
+      } as const),
+      Stream.merge(
+        Stream.merge(snapshots, updateReports),
+        primary
+          ? Stream.merge(shellEnvironment.updates, Stream.fromPubSub(replies))
+          : shellEnvironment.updates,
+      ),
+    ).pipe(Stream.map((message) => textEncoder.encode(`${encodeMessage(message)}\n`)));
 
   const publishUpdateReport: DesktopTelemetryPublisher["Service"]["publishUpdateReport"] = (
     report,
@@ -431,7 +463,8 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
   return DesktopTelemetryPublisher.of({
     latest: Ref.get(latest),
     changes: Stream.fromPubSub(changes),
-    encoded,
+    encoded: encodedFor(false),
+    primaryEncoded: encodedFor(true),
     handleControlForSource,
     removeControlSource,
     publishUpdateReport,

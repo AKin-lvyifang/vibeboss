@@ -1,3 +1,4 @@
+import * as NodeCrypto from "node:crypto";
 import * as NodeAssert from "node:assert/strict";
 import * as Crypto from "@effect/platform-node/NodeCrypto";
 import * as Services from "@effect/platform-node/NodeServices";
@@ -12,7 +13,18 @@ import {
   Sink,
   Stream,
 } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import { localTunnelMac, tunnelProofPath } from "@t3tools/shared/VibeBossTunnelProof";
+import * as TunnelProof from "../../../server/src/vibeboss/TunnelProof.ts";
+import * as EnvironmentKeys from "../../../server/src/cloud/environmentKeys.ts";
+import {
+  HttpClient,
+  HttpClientResponse,
+  HttpRouter,
+  HttpServer,
+  HttpClientRequest,
+} from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import { it } from "@effect/vitest";
@@ -38,7 +50,8 @@ import { fixture, machine } from "../../../../infra/vibeboss-tunnels/test/fixtur
 
 const { CLOUDFLARED_VERSION } = RelayClient;
 
-const issuer = "http://127.0.0.1:49154";
+const localIssuer = "http://127.0.0.1:49154";
+const productionIssuer = "https://vibeboss-tunnels.lvyifang123.workers.dev";
 const local = new URL("http://127.0.0.1:3773");
 const authLayer = Auth.layer.pipe(
   Layer.provide(ManagedPolicy.layerTest()),
@@ -108,26 +121,27 @@ function connector(launched, attempts, fault) {
   );
 }
 
-const makeIssuer = Effect.gen(function* () {
+const makeIssuer = Effect.fnUntraced(function* (issuer = localIssuer) {
   const f = yield* Effect.acquireRelease(
     Effect.promise(() => fixture(issuer)),
     (f) => Effect.promise(() => f.mf.dispose()),
   );
-  const desktop = machine(),
-    other = machine();
+  const desktop = machine();
+  const other = machine();
   const send = (input) => f.send(other.request(input, { aud: issuer }));
   NodeAssert.equal(
-    (yield* Effect.promise(async () => send({ action: "register", invite: await f.invite() })))
-      .status,
+    (yield* Effect.promise(() => send({ action: "register" }))).status,
     "registered",
   );
-  return { f, desktop, other, send, invite: yield* Effect.promise(() => f.invite()) };
+  return { f, desktop, other, send };
 });
 
 const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
   function* (options, verify) {
-    const { f, desktop, other, send, invite } = options.issuer ?? (yield* makeIssuer);
+    const issuer = options.packaged ? productionIssuer : localIssuer;
+    const { f, desktop, other, send } = options.issuer ?? (yield* makeIssuer(issuer));
     const { api, db } = f;
+    if (options.packaged) api.otherDns = 200;
     const auth = yield* Auth.EnvironmentAuth;
     const sessions = yield* SessionStore;
     const fs = yield* FileSystem.FileSystem;
@@ -159,6 +173,41 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
     let resume;
     const binaryInfo = yield* fs.stat(binary);
     let current;
+    const checked = yield* Queue.unbounded();
+    let entitlement;
+    const digest = (value) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
+    let challenge;
+    const account = {
+      state: "active",
+      kind: "lifetime",
+      endsAt: null,
+      nextStartsAt: null,
+      binding: { deviceId: "device", name: "desktop", version: 1, isCurrentDevice: true },
+      trial: { accountRemaining: 3, canStart: false },
+    };
+    const site = {
+      offline: false,
+      polls: [],
+      issues: [],
+      trials: 0,
+      released: 0,
+      block: false,
+      denied: false,
+    };
+    const requested = yield* Queue.unbounded();
+    const releases = yield* Queue.unbounded();
+
+    if (options.login)
+      Object.assign(account, {
+        state: "none",
+        kind: null,
+        trial: { accountRemaining: 3, canStart: true },
+      });
+
+    yield* fs.makeDirectory(dir + "/userdata", { recursive: true });
+    if (!options.login)
+      yield* fs.writeFileString(dir + "/userdata/vibeboss-account.enc", btoa("fixture"));
+
     const http = HttpClient.make((req) =>
       Effect.gen(function* () {
         const url = new URL(req.url);
@@ -166,17 +215,84 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           HttpClientResponse.fromWeb(req, Response.json(value, { status }));
         const body = () => JSON.parse(new TextDecoder().decode(req.body.body));
         if (url.pathname.endsWith("/tunnel-proof")) {
-          const { action, invite, generation } = body();
+          const { action, purpose, generation, entitlementHash } = body();
+          if (action === "identity")
+            return reply({ environmentId: desktop.environmentId, publicKey: "fixture" });
+          if (["desktop/exchange", "trials", "lease"].includes(action))
+            return reply({ proof: body().sha256 });
+
+          const releasing = action === "release" || purpose === "release";
+          NodeAssert.ok(releasing ? !entitlementHash : entitlementHash === digest(entitlement));
           return reply(
             desktop.request(
               action === "register"
-                ? { action, invite }
+                ? { action, purpose }
                 : action === "claim"
                   ? { action, generation, port: 3773 }
                   : { action, generation },
-              { aud: issuer },
+              { aud: body().aud },
+              releasing ? null : entitlement,
             ),
           );
+        }
+        if (url.origin === "https://vibeboss.io") {
+          const serverTimeAt = yield* Clock.currentTimeMillis;
+          if (site.offline) return reply({ error: "UNAVAILABLE" }, 503);
+          if (url.pathname.endsWith("/desktop/start")) {
+            NodeAssert.equal(body().codeChallengeMethod, "S256");
+            NodeAssert.equal(body().clientId, "vibeboss-desktop");
+            challenge = body().codeChallenge;
+            return reply({
+              requestId: "test-id",
+              userCode: "123456",
+              expiresAt: serverTimeAt + 300000,
+              intervalSeconds: 5,
+            });
+          }
+          if (url.pathname.endsWith("/desktop/logout")) return reply({ ok: true });
+          if (url.pathname === "/api/vb/status") {
+            NodeAssert.ok(req.headers.authorization);
+            yield* Queue.offer(checked, undefined);
+            if (site.block) return yield* Effect.never;
+            return reply({ ...account, serverTimeAt, email: "test@example.org" });
+          }
+          NodeAssert.ok(req.headers["x-vibeboss-proof"] === digest(req.body.body));
+          if (url.pathname.endsWith("/desktop/exchange")) {
+            NodeAssert.ok(digest(body().codeVerifier) === challenge);
+            site.polls.push(serverTimeAt);
+            if (site.denied) return reply({ error: "DESKTOP_DENIED" }, 403);
+            if (site.polls.length === 1) return reply({ intervalSeconds: 5 }, 202);
+            if (site.polls.length === 2)
+              return reply({ error: "RATE_LIMITED", retryAfter: 17 }, 429);
+            return reply({
+              session: "synthetic-private",
+              deviceId: "device",
+              expiresAt: serverTimeAt + 6000000,
+            });
+          }
+          if (url.pathname === "/api/vb/trials") {
+            site.trials++;
+            Object.assign(account, {
+              state: "active",
+              kind: "trial",
+              endsAt: serverTimeAt + 86400000,
+              trial: { accountRemaining: 2, canStart: false },
+            });
+            return reply({ ...account, serverTimeAt, email: "test@example.org" });
+          }
+          NodeAssert.equal(url.pathname, "/api/vb/lease");
+          site.issues.push(body().bindIfFree);
+
+          entitlement = desktop.entitlement();
+          return reply({
+            lease: entitlement,
+            serverTimeAt,
+            bindingVersion: 1,
+            expiresAt: Math.min(
+              account.endsAt ?? Infinity,
+              serverTimeAt + (options.ttl ?? 21600000),
+            ),
+          });
         }
         if (url.pathname.endsWith("/mobile-ingress")) {
           const { revision, hostname, managed } = body();
@@ -191,8 +307,17 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           return HttpClientResponse.fromWeb(req, new Response(null, { status: 204 }));
         }
         if (url.origin === issuer) {
+          if (url.pathname.endsWith("/release")) {
+            NodeAssert.ok(!req.headers["x-vibeboss-entitlement"]);
+            site.released++;
+            yield* Queue.offer(releases, undefined);
+            if (site.offline) return reply({ error: "unavailable" }, 503);
+          } else NodeAssert.ok(req.headers["x-vibeboss-entitlement"] === entitlement);
+
           if (url.pathname.endsWith("/claim")) {
             claims.push(yield* Clock.currentTimeMillis);
+            yield* Queue.offer(requested, undefined);
+            if (options.holdClaim) yield* Effect.sleep("20 seconds");
             if (fault("claim")) {
               yield* Queue.offer(setupFaults, "claim");
               return HttpClientResponse.fromWeb(
@@ -214,7 +339,12 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           const response = yield* Effect.promise(() =>
             f.mf.dispatchFetch(req.url, {
               method: "POST",
-              headers: { "x-vibeboss-proof": req.headers["x-vibeboss-proof"] },
+              headers: {
+                "x-vibeboss-proof": req.headers["x-vibeboss-proof"],
+                ...(req.headers["x-vibeboss-entitlement"] && {
+                  "x-vibeboss-entitlement": req.headers["x-vibeboss-entitlement"],
+                }),
+              },
               body: req.body.body,
             }),
           );
@@ -239,6 +369,14 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
           forwarding.push(now);
           if ((options.outage && now > 0 && now < 1000) || fault("forward")) return reply({}, 503);
         }
+        if (url.hostname === "custom.example.org")
+          return reply({
+            environmentId: desktop.environmentId,
+            label: "test",
+            platform: { os: "darwin", arch: "arm64" },
+            serverVersion: "0.1.9",
+            capabilities: { repositoryIdentity: true },
+          });
         if (url.protocol === "https:") {
           NodeAssert.equal(url.hostname, current.rules.config.ingress[0].hostname);
           if (options.publicProbe) yield* options.publicProbe;
@@ -260,7 +398,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
     const config = DesktopConfig.layerTest({
       T3CODE_HOME: dir,
       T3CODE_CLOUDFLARED_PATH: binary,
-      VIBEBOSS_TUNNEL_ISSUER: issuer,
+      ...(options.packaged ? {} : { VIBEBOSS_TUNNEL_ISSUER: issuer }),
     });
     const environment = DesktopEnvironment.layer({
       dirname: dir,
@@ -269,7 +407,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
       processArch: "arm64",
       appVersion: "0.1.9",
       appPath: dir,
-      isPackaged: false,
+      isPackaged: !!options.packaged,
       resourcesPath: dir,
       runningUnderArm64Translation: false,
     }).pipe(Layer.provide(config));
@@ -350,8 +488,18 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
       });
       const backend = options.wsl ? new URL("http://172.24.64.2:3773") : local;
       yield* mobile.backendChanged(backend, desktop.environmentId);
-      yield* mobile.execute({ action: "free", invite });
+      if (!options.login) {
+        yield* Queue.take(checked);
+        yield* TestClock.adjust("0 millis");
+        NodeAssert.equal((yield* status).account.state, "active");
+        yield* mobile.execute({ action: "free" });
+      }
       yield* verify({
+        account,
+        site,
+        checked,
+        requested,
+        releases,
         status,
         connected,
         started,
@@ -531,13 +679,13 @@ it.effect(
 
 it.effect("stops the connector and its retry timer when the issuer revokes access", () =>
   withFreeTunnel(
-    { renew: (reply) => Effect.succeed(reply({ error: "invite-required" }, 403)) },
-    ({ mobile, connected, attempts, status, resume }) =>
+    { renew: (reply) => Effect.succeed(reply({ error: "binding-superseded" }, 403)) },
+    ({ mobile, connected, attempts, status, resume, releases }) =>
       Effect.gen(function* () {
         yield* connected;
         resume();
-        yield* TestClock.adjust("1 second");
-        // Wait for the state change to reach disk before simulating a backend restart.
+        // Release starts only after the state change has reached disk.
+        yield* Queue.take(releases);
         yield* mobile.backendChanged(local, "test-only");
         yield* TestClock.adjust("15 minutes");
         NodeAssert.equal((yield* status).enabled, false);
@@ -566,13 +714,14 @@ it.effect.each(["disable", "revocation"])("cancels a pending encryption retry on
   withFreeTunnel(
     {
       failEncryptionAt: 1,
-      renew: (reply) => Effect.succeed(reply({ error: "invite-required" }, 403)),
+      renew: (reply) => Effect.succeed(reply({ error: "binding-superseded" }, 403)),
     },
-    ({ setupFaults, mobile, resume, encryptions, attempts, renewals }) =>
+    ({ setupFaults, mobile, resume, encryptions, attempts, renewals, releases }) =>
       Effect.gen(function* () {
         NodeAssert.equal(yield* Queue.take(setupFaults), "encrypt");
         if (stop === "disable") yield* mobile.execute({ action: "disable" });
         resume();
+        yield* Queue.take(releases);
         yield* TestClock.adjust("2 hours");
         NodeAssert.equal(yield* Queue.size(attempts), 0);
         NodeAssert.equal(encryptions.length, 1);
@@ -702,7 +851,7 @@ it.effect.each(Array.from({ length: 10 }, (_, i) => i))(
   "recovers from 20 finite fault sequences without a retry storm (seed %i)",
   (seed) =>
     Effect.gen(function* () {
-      const issuer = yield* makeIssuer;
+      const issuer = yield* makeIssuer();
       for (let round = 0; round < 20; round++) {
         const failedClaims = yield* Random.nextIntBetween(0, 2);
         const failedEncryptions = yield* Random.nextIntBetween(0, 2);
@@ -882,4 +1031,252 @@ it.effect(
           NodeAssert.equal((yield* sessions.listActive()).length, 1);
         }),
     ),
+);
+
+it.effect(
+  "requires browser approval, obeys polling backoff and only spends a pass on request",
+  () =>
+    withFreeTunnel(
+      { login: true },
+      ({ account, site, mobile, status, checked, connected, claims }) =>
+        Effect.gen(function* () {
+          const send = (action) => mobile.execute({ action });
+          NodeAssert.equal((yield* status).account.state, "signed-out");
+          NodeAssert.equal((yield* send("free")).enabled, false);
+          const pending = (yield* send("login")).account;
+          NodeAssert.equal(
+            pending.authorizationUrl,
+            "https://vibeboss.io/authorize?request=test-id",
+          );
+          NodeAssert.equal(pending.code, "123456");
+          yield* send("cancel-login");
+          yield* TestClock.adjust("10 seconds");
+          NodeAssert.equal(site.polls.length, 0);
+          site.denied = true;
+          yield* send("login");
+          yield* TestClock.adjust("10 seconds");
+          NodeAssert.equal((yield* status).account.problem, "authorization");
+          site.denied = false;
+          site.polls = [];
+          const start = yield* Clock.currentTimeMillis;
+          yield* send("login");
+          yield* TestClock.adjust("27 seconds");
+          yield* Queue.take(checked);
+          yield* TestClock.adjust("0 millis");
+          NodeAssert.deepEqual(
+            site.polls.map((t) => t - start),
+            [5000, 10000, 27000],
+          );
+          const signed = yield* status;
+          NodeAssert.ok(!JSON.stringify(signed).includes("synthetic-private"));
+          NodeAssert.equal(signed.account.state, "none");
+          NodeAssert.equal(signed.account.tickets, 3);
+          NodeAssert.equal(site.trials, 0);
+          yield* send("trial");
+          yield* TestClock.adjust("0 millis");
+          yield* send("trial");
+          NodeAssert.equal(site.trials, 1);
+          NodeAssert.equal((yield* status).account.state, "trial");
+          NodeAssert.equal((yield* status).account.tickets, 2);
+          NodeAssert.equal(claims.length, 0);
+          yield* send("free");
+          yield* connected;
+          NodeAssert.deepEqual(site.issues, [true]);
+          const now = yield* Clock.currentTimeMillis;
+          account.kind = "subscription";
+          account.endsAt = now + 30 * 86400000;
+          yield* send("refresh");
+          yield* TestClock.adjust("0 millis");
+          NodeAssert.equal((yield* status).account.state, "active");
+          NodeAssert.deepEqual(site.issues, [true, false]);
+          account.endsAt = now + 72 * 3600000;
+          yield* send("refresh");
+          yield* TestClock.adjust("0 millis");
+          NodeAssert.equal((yield* status).account.state, "expiring");
+          account.endsAt = now;
+          account.state = "expired";
+          account.nextStartsAt = now + 86400000;
+          yield* send("refresh");
+          yield* TestClock.adjust("0 millis");
+          NodeAssert.equal((yield* status).account.state, "expired");
+          NodeAssert.equal((yield* status).account.nextStartsAt, account.nextStartsAt);
+          NodeAssert.equal((yield* status).enabled, true);
+          yield* send("logout");
+          NodeAssert.equal((yield* status).account.state, "signed-out");
+        }),
+    ),
+);
+
+it.effect("closes the admitted hostname at the independent deadline while status is stalled", () =>
+  withFreeTunnel({ ttl: 15000 }, ({ site, mobile, status, connected, sessions, releases }) =>
+    Effect.gen(function* () {
+      const host = yield* connected;
+      const req = { url: "/ws", protocol: "https", headers: { host, origin: "https://" + host } };
+      NodeAssert.ok(sessions.mobileAccess.acceptsFree(req));
+      site.offline = true;
+      yield* mobile.execute({ action: "refresh" });
+      yield* TestClock.adjust("1 second");
+      NodeAssert.equal((yield* status).account.problem, "offline");
+      NodeAssert.equal((yield* status).account.state, "active");
+      NodeAssert.ok(sessions.mobileAccess.acceptsFree(req));
+      site.offline = false;
+      site.block = true;
+      yield* mobile.execute({ action: "refresh" });
+      yield* TestClock.adjust("11 seconds");
+      NodeAssert.ok(sessions.mobileAccess.blocked(req));
+      yield* Queue.take(releases);
+      NodeAssert.notEqual((yield* status).account.state, "expired");
+    }),
+  ),
+);
+
+it.effect.each(["disable", "enable", "logout"])("a slow claim cannot undo %s", (action) =>
+  withFreeTunnel(
+    { holdClaim: true },
+    ({ site, mobile, status, requested, releases, attempts, backend }) =>
+      Effect.gen(function* () {
+        yield* Queue.take(requested);
+        site.offline = action === "logout";
+        yield* mobile.execute(
+          action === "enable"
+            ? { action, domain: "custom.example.org", token: "fixture-custom" }
+            : { action },
+        );
+        yield* Queue.take(releases);
+        yield* TestClock.adjust("31 seconds");
+        const result = yield* status;
+        NodeAssert.equal(result.enabled, action === "enable");
+        NodeAssert.equal(result.domain, action === "enable" ? "custom.example.org" : "");
+        NodeAssert.equal(yield* Queue.size(attempts), action === "enable" ? 1 : 0);
+        if (action === "logout") {
+          NodeAssert.equal(result.account.state, "signed-out");
+          NodeAssert.equal(result.phase, "pending-release");
+          site.offline = false;
+          yield* Queue.clear(releases);
+          yield* mobile.backendChanged(backend, "test-only");
+          yield* Queue.take(releases);
+          NodeAssert.equal((yield* status).account.state, "signed-out");
+        }
+      }),
+  ),
+);
+
+it.effect("refreshes after three hours and detects a rebind on wake", () =>
+  withFreeTunnel(
+    { renew: (reply) => Effect.succeed(reply({ status: "renewed", generation: 0 })) },
+    ({ account, site, connected, status, resume, releases }) =>
+      Effect.gen(function* () {
+        yield* connected;
+        yield* TestClock.adjust("3 hours");
+        NodeAssert.deepEqual(site.issues, [true, false]);
+        account.binding = {
+          deviceId: "new",
+          name: "New computer",
+          version: 2,
+          isCurrentDevice: false,
+        };
+        resume();
+        yield* Queue.take(releases);
+        const state = yield* status;
+        NodeAssert.equal(state.account.otherComputer, "New computer");
+        NodeAssert.equal(state.domain, "");
+        NodeAssert.deepEqual(site.issues, [true, false]);
+      }),
+  ),
+);
+
+it.effect("a packaged desktop registers and claims with the built-in Worker audience", () =>
+  withFreeTunnel({ packaged: true }, ({ full, status, claims }) =>
+    Effect.gen(function* () {
+      yield* Queue.take(full);
+      yield* TestClock.adjust("0 millis");
+      NodeAssert.equal((yield* status).phase, "full");
+      NodeAssert.equal(claims.length, 1);
+    }),
+  ),
+);
+
+it.effect(
+  "uses the same environment key for account proofs and the Worker's entitlement hash",
+  () =>
+    Effect.gen(function* () {
+      const secret = NodeCrypto.randomUUID();
+      const config = Layer.effect(
+        Config.ServerConfig,
+        Effect.map(Config.ServerConfig, (c) => ({
+          ...c,
+          mode: "desktop",
+          desktopBootstrapSecret: secret,
+        })),
+      ).pipe(Layer.provide(Config.layerTest(process.cwd(), { prefix: "vb-proof-" })));
+      const services = yield* Layer.build(
+        HttpRouter.serve(TunnelProof.layer, { disableLogger: true, disableListenLog: true }).pipe(
+          Layer.provide(EnvironmentKeys.layer),
+          Layer.provide(Secrets.layer),
+          Layer.provide(Environment.layerIdentity),
+          Layer.provide(config),
+          Layer.provideMerge(NodeHttpServer.layerTest),
+        ),
+      );
+      const http = yield* HttpServer.makeTestClient.pipe(
+        Effect.provide(NodeHttpClient.layerNodeHttp),
+        Effect.provide(services),
+      );
+      const request = Effect.fnUntraced(function* (fields) {
+        const body = JSON.stringify({
+          jti: NodeCrypto.randomUUID(),
+          iat: Math.floor((yield* Clock.currentTimeMillis) / 1000),
+          aud: "https://vibeboss.io",
+          ...fields,
+        });
+        const result = yield* http.execute(
+          HttpClientRequest.post(tunnelProofPath).pipe(
+            HttpClientRequest.bodyText(body, "application/json"),
+            HttpClientRequest.setHeader("x-vibeboss-local", yield* localTunnelMac(secret, body)),
+          ),
+        );
+        return result.status === 200 ? yield* result.json : null;
+      });
+      const identity = yield* request({ action: "identity" });
+      const key = NodeCrypto.createPublicKey({
+        key: Buffer.from(identity.publicKey, "base64url"),
+        format: "der",
+        type: "spki",
+      });
+      const check = (signed, typ) => {
+        const [header, payload, signature] = signed.proof.split(".");
+        NodeAssert.ok(
+          NodeCrypto.verify(
+            null,
+            Buffer.from(header + "." + payload),
+            key,
+            Buffer.from(signature, "base64url"),
+          ),
+        );
+        const decoded = JSON.parse(Buffer.from(header, "base64url").toString());
+        NodeAssert.equal(decoded.alg, "EdDSA");
+        NodeAssert.equal(decoded.typ, typ);
+        const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
+        NodeAssert.equal(claims.environmentId, identity.environmentId);
+        NodeAssert.equal(claims.fingerprint, identity.fingerprint);
+        return claims;
+      };
+      const hash = NodeCrypto.createHash("sha256").update("fixture").digest("base64url");
+      for (const action of ["desktop/exchange", "trials", "lease"]) {
+        const claims = check(
+          yield* request({ action, sha256: hash }),
+          "vibeboss-account-proof+jwt",
+        );
+        NodeAssert.equal(claims.path, "/api/vb/" + action);
+        NodeAssert.equal(claims.sha256, hash);
+        NodeAssert.equal(claims.aud, "https://vibeboss.io");
+      }
+      const register = { action: "register", aud: productionIssuer };
+      NodeAssert.equal(yield* request(register), null);
+      const signed = yield* request({ ...register, entitlementHash: hash });
+      NodeAssert.equal(check(signed, "vibeboss-free-tunnel+jwt").entitlementHash, hash);
+      NodeAssert.deepEqual(JSON.parse(signed.body), { action: "register" });
+      const recovery = yield* request({ ...register, purpose: "release" });
+      NodeAssert.deepEqual(JSON.parse(recovery.body), { action: "register", purpose: "release" });
+    }).pipe(Effect.provide(Layer.mergeAll(Crypto.layer, Services.layer))),
 );

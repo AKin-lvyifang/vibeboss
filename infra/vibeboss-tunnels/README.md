@@ -1,6 +1,6 @@
 # VibeBoss tunnel issuer
 
-The Worker handles enrollment and leases only. Browsers connect to the assigned hostname. Keep this deployment separate from the relay. Use the local workspace Node version and install the workspace dependencies first.
+The Worker verifies an EchoInk ES256 entitlement bound to an Ed25519 machine proof on enrollment, claim and renewal. Release and release-only lookup require the registered machine proof alone. Browsers connect to the assigned hostname. Keep this deployment separate from the relay. Use the local workspace Node version and install the workspace dependencies first.
 
 ## Offline verification
 
@@ -104,17 +104,22 @@ grep -Fq "$VIBEBOSS_TUNNEL_ISSUER" "$CFG"
 
 模板中的 DNS_LIMIT 和 TUNNEL_LIMIT 是包含已有业务的总上限。默认按 200 和 1000 计算，若需要调低来预留容量，部署前在临时配置中调整。
 
-### 4. 发布 Worker 之前先应用并验证 D1 迁移
+### 4. 配置验签公钥，应用并验证 D1 迁移
 
-已有数据时，先在 D1 控制台确认可用的恢复点。首次部署按顺序应用 0001、0002 和 0003。已执行前两项的环境只需补 `0003_last_alive.sql`，确认成功后再发布新 Worker。迁移保留原地址、登记和释放进度，清除旧的候选批次暂缓时间。新加的单条线路查询失败次数和冷却时间默认为 0。老记录的 `last_alive` 初始值等于 `renewed`。下列检查只返回迁移名称和异常记录总数。
+在临时配置 `$CFG` 的 `vars.ECHOINK_KEYS` 中填入从可信 EchoInk 服务 `/api/keys` 核对过的完整 JSON 对象。其 `keys` 数组每项含唯一 `kid`、`alg`（ES256）和 `publicKey`（EC、P-256 公共 JWK）。不要放私钥。模板留空时拒绝全部新登记、领取和续约。轮换先在 Worker 配齐新旧两项，再切换签发版本。旧版最后签发满 6 小时且全部失效后再移除。
+
+已有库须先确认恢复点，在隔离副本记录已登记机器数、各状态数量、固定地址和代次，验证迁移后逐项一致。暂停旧 Worker 写入和调度，在同一维护窗口做迁移和发布。首次部署顺序应用 0001 至 0004，旧库只补未执行的迁移。0004 移除邀请码，旧活动线路因未核验资格立即进入到期队列。只恢复已登记机器的身份和地址，重新领取须通过双重校验。
 
 ```bash
+if grep -Eq '"keys"[[:space:]]*:[[:space:]]*\[[[:space:]]*\]' "$CFG"; then exit 1; fi
 issuer_wrangler d1 migrations list "$DB_NAME" --remote
 issuer_wrangler d1 migrations apply "$DB_NAME" --remote
 issuer_wrangler d1 migrations list "$DB_NAME" --remote
 issuer_wrangler d1 execute "$DB_NAME" --remote --json \
   --command "SELECT name FROM d1_migrations ORDER BY id" |
-  jq -e '[.[].results[].name] == ["0001_tunnels.sql","0002_recovery.sql","0003_last_alive.sql"]'
+  jq -e '[.[].results[].name] == ["0001_tunnels.sql","0002_recovery.sql","0003_last_alive.sql","0004_line_credentials.sql"]'
+issuer_wrangler d1 execute "$DB_NAME" --remote --json --command "PRAGMA foreign_key_check" |
+  jq -e '.[0].results | length == 0'
 issuer_wrangler d1 execute "$DB_NAME" --remote --json \
   --command "SELECT count(*) AS invalid FROM allocations WHERE last_alive IS NULL OR last_alive < renewed OR inspect_after < 0 OR inspect_failures NOT BETWEEN 0 AND 3" |
   jq -e '.[0].results[0].invalid == 0'
@@ -122,7 +127,7 @@ issuer_wrangler d1 execute "$DB_NAME" --remote --json \
 
 ### 5. 发布 Worker 并设置运行时 secret
 
-首次部署先发布代码，再用标准输入写入运行令牌。完成校验前不发放邀请码。Secret 只检查绑定名称，匿名请求预期被拒绝。再到 Workers & Pages → vibeboss-tunnels → Settings 核实 DB 绑定、每 10 分钟一次的定时任务和日志设置。
+首次部署先发布代码，再用标准输入写入运行令牌。完成校验后再放开请求。Secret 只检查绑定名称，匿名请求预期被拒绝。再到 Workers & Pages → vibeboss-tunnels → Settings 核实 DB 绑定、每 10 分钟一次的定时任务和日志设置。
 
 ```bash
 issuer_wrangler deploy
@@ -134,28 +139,15 @@ STATUS=$(curl -q -sS --proxy "$PROXY" -o /dev/null -w '%{http_code}' \
 [[ "$STATUS" == 401 ]] || { echo "Unexpected probe status: $STATUS" >&2; exit 1; }
 ```
 
-### 6. 生成单个邀请码，只导入摘要
-
-为每个人使用全新目录。明文仅保存在权限为 0600 的 invite.txt。不要把它打印到终端、粘贴到聊天或提交到仓库。远程导入失败时先查明原因，保留原目录，避免重复发码。
-
-```bash
-mkdir -p invites
-INVITE_DIR="$PWD/invites/$(node -p 'crypto.randomUUID()')"
-node scripts/invite.ts --out "$INVITE_DIR"
-issuer_wrangler d1 execute "$DB_NAME" --remote --yes --file "$INVITE_DIR/register.sql"
-printf 'Private invitation file: %s/invite.txt\n' "$INVITE_DIR"
-unset CLOUDFLARE_API_TOKEN
-rm -f -- "$CFG"
-trap - EXIT
-```
-
-### 7. 用同一个 Bash 会话启动隔离桌面版
+### 6. 用同一个 Bash 会话启动隔离桌面版
 
 桌面只需要第 2 步导出的公开地址，必须与 AUDIENCE 完全一致，不带结尾斜线或路径。启动前清除两个管理令牌，避免被桌面及其子进程继承。已有的桌面进程不会自动接收新环境变量。以下命令使用本分支、独立数据目录和新端口，不接管其他开发实例。先检查预演输出的目录和两个端口均独立，重启验收沿用原来的 VB_HOME。
 
 ```bash
 cd "$ROOT"
 unset CLOUDFLARE_API_TOKEN TUNNEL_API_TOKEN
+rm -f -- "$CFG"
+trap - EXIT
 export VIBEBOSS_TUNNEL_ISSUER
 export T3CODE_PORT_OFFSET=2480
 mkdir -p "$ROOT/.t3"
@@ -167,4 +159,6 @@ vp run dev:desktop --home-dir "$VB_HOME" --port 48571 --no-seed --dry-run
 vp run dev:desktop --home-dir "$VB_HOME" --port 48571 --no-seed
 ```
 
-在「设置 → 共享与访问 → 手机访问」开启免费线路，首次输入邀请码。验证两台电脑独立分配、蜂窝网络配对、实时连接、重启、撤销及离线释放。公开之前再确认真实余量、DNS 传播和实际使用成本。回退时先停止新登记，用可用的发放服务释放测试线路并确认资源归属和清理结果，再回退 Worker。保留数据库及历史主机名，避免遗留连接器或重复分配旧地址。
+通过已授权的测试账号开启 VibeBoss 线路。验证换绑时先关旧线路再开新线路，旧机不能续约，原机换回时保留地址。核对手机配对、重启、撤销和离线释放。桌面在凭证过期时关闭入口，Worker 到点拒绝失效凭证，云端每 10 分钟分批断开残留连接。服务商限流或故障会延迟清理。
+
+回退时暂停写入和调度，先核对并处理迁移后新增或删除的云端资源，再按同一恢复点恢复匹配的数据库和 Worker。勿让旧程序写入新库，保留全部历史主机名。

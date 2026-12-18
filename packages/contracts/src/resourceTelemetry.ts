@@ -1,3 +1,4 @@
+import { VibeBossLineAction, VibeBossLineStatus } from "./vibebossMobileAccess.ts";
 import * as Schema from "effect/Schema";
 
 import {
@@ -505,6 +506,12 @@ export const DesktopHostTelemetryMessage = Schema.Union([
   DesktopShellEnvironmentSnapshot,
   DesktopHostTelemetrySnapshot,
   DesktopUpdateStatusReport,
+  Schema.Struct({
+    version: Schema.Literal(1),
+    type: Schema.Literal("vibebossLineStatus"),
+    requestId: TrimmedNonEmptyString,
+    status: VibeBossLineStatus,
+  }),
 ]);
 export type DesktopHostTelemetryMessage = typeof DesktopHostTelemetryMessage.Type;
 
@@ -569,6 +576,12 @@ export const DesktopTelemetryControlMessage = Schema.Union([
     type: Schema.Literal("networkEgress"),
     http: Schema.NullOr(Schema.String),
     https: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    type: Schema.Literal("vibebossLine"),
+    requestId: TrimmedNonEmptyString,
+    action: VibeBossLineAction,
   }),
   DesktopTelemetryServerReady,
   DesktopTelemetryRevealItemInFolder,

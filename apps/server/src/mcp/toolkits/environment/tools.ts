@@ -1,4 +1,6 @@
 import {
+  VibeBossLineAction,
+  VibeBossLineStatus,
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
@@ -13,9 +15,10 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import * as DesktopTelemetryReceiver from "../../../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -150,7 +153,18 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const LineTool = Tool.make("vibeboss_mobile_access", {
+  ...shared,
+  dependencies: [...shared.dependencies, DesktopTelemetryReceiver.DesktopTelemetryReceiver],
+  description:
+    "Check or refresh this desktop’s VibeBoss subscription. Only on request, enable the managed phone connection or disable phone access. Sign in, start a trial or pay in Settings.",
+  parameters: Schema.Struct({ action: VibeBossLineAction }),
+  success: VibeBossLineStatus,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 export const EnvironmentToolkit = Toolkit.make(
+  LineTool,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,

@@ -1,0 +1,181 @@
+import { Hostname } from "@t3tools/shared/HostProcess";
+import { localTunnelMac, tunnelProofPath } from "@t3tools/shared/VibeBossTunnelProof";
+import * as Clock from "effect/Clock";
+import * as Digest from "effect/crypto/Digest";
+import * as Mac from "effect/crypto/Mac";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { retryAfterSeconds } from "./FreeTunnelClient.ts";
+
+const origin = "https://vibeboss.io";
+const clientId = "vibeboss-desktop";
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const identity = Schema.Struct({
+  environmentId: Schema.NonEmptyString,
+  publicKey: Schema.NonEmptyString,
+});
+const proof = Schema.Struct({ proof: Schema.NonEmptyString });
+const begin = Schema.Struct({
+  requestId: Schema.NonEmptyString,
+  userCode: Schema.String.check(Schema.isPattern(/^\d{6}$/)),
+  expiresAt: Schema.Int,
+  intervalSeconds: Schema.Int,
+});
+const exchange = Schema.Struct({
+  session: Schema.NonEmptyString,
+  deviceId: Schema.NonEmptyString,
+  expiresAt: Schema.Int,
+});
+const pending = Schema.Struct({ intervalSeconds: Schema.Int });
+const failure = Schema.Struct({ error: Schema.String, retryAfter: Schema.optionalKey(Schema.Int) });
+const account = Schema.Struct({
+  email: Schema.NonEmptyString,
+  serverTimeAt: Schema.Int,
+  state: Schema.Literals(["none", "active", "expired"]),
+  kind: Schema.NullOr(Schema.Literals(["subscription", "lifetime", "trial"])),
+  endsAt: Schema.NullOr(Schema.Int),
+  nextStartsAt: Schema.NullOr(Schema.Int),
+  binding: Schema.Struct({
+    deviceId: Schema.NullOr(Schema.String),
+    name: Schema.NullOr(Schema.String),
+    version: Schema.Int,
+    isCurrentDevice: Schema.Boolean,
+  }),
+  trial: Schema.Struct({ accountRemaining: Schema.Int, canStart: Schema.Boolean }),
+});
+export type AccountStatus = typeof account.Type;
+const grant = Schema.Struct({
+  lease: Schema.NonEmptyString,
+  expiresAt: Schema.Int,
+  serverTimeAt: Schema.Int,
+  bindingVersion: Schema.Int,
+});
+class AccountError extends Schema.TaggedError<AccountError>()("AccountError", {
+  code: Schema.String,
+  delay: Schema.Int,
+}) {}
+
+const isAccountError = Schema.is(AccountError);
+
+export const makeClient = Effect.fnUntraced(function* (platform: string) {
+  const http = yield* HttpClient.HttpClient;
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
+  const mac = yield* Mac.Mac;
+  const hostname = yield* Hostname;
+  let local = "";
+  let secret = "";
+  const hash = (value: string) =>
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(value))
+      .pipe(Effect.map(Base64Url.encode));
+  const sign = Effect.fnUntraced(function* (action: string, body?: string) {
+    const text = yield* encode({
+      action,
+      aud: origin,
+      jti: yield* random.uuidV4(),
+      iat: Math.floor((yield* Clock.currentTimeMillis) / 1000),
+      sha256: body ? yield* hash(body) : undefined,
+    });
+    const signature = yield* localTunnelMac(secret, text).pipe(Effect.provideService(Mac.Mac, mac));
+    return yield* http
+      .execute(
+        HttpClientRequest.post(local + tunnelProofPath).pipe(
+          HttpClientRequest.bodyText(text, "application/json"),
+          HttpClientRequest.setHeader("x-vibeboss-local", signature),
+        ),
+      )
+      .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
+  });
+  const send = Effect.fnUntraced(function* (
+    action: "desktop/start" | "desktop/exchange" | "desktop/logout" | "status" | "trials" | "lease",
+    session?: string,
+    data?: unknown,
+  ) {
+    const url = origin + "/api/vb/" + action;
+    let req = action === "status" ? HttpClientRequest.get(url) : HttpClientRequest.post(url);
+    if (session) req = HttpClientRequest.setHeader(req, "authorization", "Bearer " + session);
+    if (data) {
+      const body = yield* encode(data);
+      req = HttpClientRequest.bodyText(req, body, "application/json");
+      if (action !== "desktop/start") {
+        const signed = yield* HttpClientResponse.schemaBodyJson(proof)(yield* sign(action, body));
+        req = HttpClientRequest.setHeader(req, "x-vibeboss-proof", signed.proof);
+      }
+    }
+    const response = yield* http.execute(req);
+    if (response.status === 200 || response.status === 202) return response;
+    const result = yield* HttpClientResponse.schemaBodyJson(failure)(response).pipe(Effect.option);
+    const code =
+      result._tag === "Some"
+        ? result.value.error
+        : response.status === 429
+          ? "RATE_LIMITED"
+          : "UNAVAILABLE";
+    const delay = Math.max(
+      yield* retryAfterSeconds(response),
+      result._tag === "Some" ? (result.value.retryAfter ?? 0) : 0,
+    );
+    return yield* new AccountError({ code, delay });
+  });
+  // Nothing containing a session, proof, verifier or account response goes into tracing or IPC errors.
+  const bounded = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+    operation.pipe(
+      Effect.timeout("15 seconds"),
+      Effect.scoped,
+      Effect.withTracerEnabled(false),
+      Effect.mapError((error) =>
+        isAccountError(error) ? error : new AccountError({ code: "UNAVAILABLE", delay: 5 }),
+      ),
+    );
+  return {
+    attach: (url: string, key?: string) => {
+      local = url;
+      secret = key ?? "";
+    },
+    login: Effect.gen(function* () {
+      const device = yield* HttpClientResponse.schemaBodyJson(identity)(yield* sign("identity"));
+      const codeVerifier = Base64Url.encode(yield* random.randomBytes(32));
+      const result = yield* HttpClientResponse.schemaBodyJson(begin)(
+        yield* send("desktop/start", undefined, {
+          ...device,
+          clientId,
+          name: hostname.trim().slice(0, 128) || platform,
+          platform,
+          codeChallenge: yield* hash(codeVerifier),
+          codeChallengeMethod: "S256",
+        }),
+      );
+      return {
+        ...result,
+        codeVerifier,
+        authorizationUrl: origin + "/authorize?request=" + encodeURIComponent(result.requestId),
+      };
+    }).pipe(bounded),
+    exchange: Effect.fnUntraced(function* (requestId: string, codeVerifier: string) {
+      const res = yield* send("desktop/exchange", undefined, { clientId, requestId, codeVerifier });
+      return res.status === 202
+        ? yield* HttpClientResponse.schemaBodyJson(pending)(res)
+        : yield* HttpClientResponse.schemaBodyJson(exchange)(res);
+    }, bounded),
+    status: (session: string) =>
+      send("status", session).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(account)),
+        bounded,
+      ),
+    trial: (session: string, expectedVersion: number, requestId: string) =>
+      send("trials", session, { expectedVersion, requestId }).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(account)),
+        bounded,
+      ),
+    issue: (session: string, expectedVersion: number, bindIfFree: boolean, requestId: string) =>
+      send("lease", session, { expectedVersion, bindIfFree, requestId }).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(grant)),
+        bounded,
+      ),
+    logout: (session: string) => send("desktop/logout", session).pipe(bounded, Effect.ignore),
+  };
+});

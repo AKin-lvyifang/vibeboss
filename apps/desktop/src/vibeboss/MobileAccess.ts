@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -27,6 +28,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import { makeAccount } from "./VibeBossAccount.ts";
 import { makeIngressClient } from "./FreeTunnelClient.ts";
 import { canEncrypt, makeLease, supervise } from "./FreeTunnelLease.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
@@ -292,9 +294,27 @@ const make = Effect.gen(function* () {
     Effect.scoped,
   );
 
-  const free = yield* makeLease({ stateDir, packaged: isPackaged, run, set });
+  const allowed = policy.read.pipe(
+    Effect.map((found) => found?.document.limits?.clients?.includes("remote") ?? true),
+    Effect.orElseSucceed(() => false),
+  );
+  const changes = yield* Queue.sliding<void>(1);
+  const notify = () => {
+    Queue.offerUnsafe(changes, undefined);
+  };
+  const free = yield* makeLease({ stateDir, packaged: isPackaged, run, set, recheck: notify });
+  const account = yield* makeAccount(stateDir, platform, free, changes, allowed);
+  const stopManaged = Effect.gen(function* () {
+    if (!free.snapshot().enabled) return;
+    yield* account.halt;
+    yield* free.stop;
+    yield* account.run;
+  });
   const power = yield* ElectronPowerMonitor.ElectronPowerMonitor;
-  yield* power.onSimpleEvent("resume", free.resume);
+  yield* power.onSimpleEvent("resume", () => {
+    free.wake();
+    notify();
+  });
   const snapshot = Effect.gen(function* () {
     const lease = free.snapshot();
     const enabled = lease.enabled || !!saved?.enabled;
@@ -303,7 +323,7 @@ const make = Effect.gen(function* () {
     return {
       enabled,
       route: useFree ? ("free" as const) : ("custom" as const),
-      enrolled: lease.enrolled,
+      account: account.view(),
       customDomain: saved?.domain ?? "",
       domain: useFree ? lease.domain : (saved?.domain ?? ""),
       localUrl,
@@ -315,10 +335,6 @@ const make = Effect.gen(function* () {
             : phaseValue,
     } satisfies VibeBossMobileAccessState;
   });
-  const allowed = policy.read.pipe(
-    Effect.map((found) => found?.document.limits?.clients?.includes("remote") ?? true),
-    Effect.orElseSucceed(() => false),
-  );
   const start = Effect.gen(function* () {
     if (!saved?.enabled || !localUrl) return yield* set("off");
     if (!(yield* allowed)) return yield* set("blocked");
@@ -334,9 +350,12 @@ const make = Effect.gen(function* () {
   const backendChanged = Effect.fn("MobileAccess.backendChanged")(
     function* (url: URL | null, secret?: string) {
       yield* FiberHandle.clear(handle);
+      yield* account.halt;
       localUrl = url?.origin ?? "";
       yield* free.load(localUrl, secret);
       backendSecret = secret;
+      yield* set(free.snapshot().enabled ? "starting" : "off");
+      yield* account.load(localUrl, secret);
       if (!url) return yield* set("off");
       saved = yield* fs.readFileString(filePath).pipe(
         Effect.flatMap(decodeTunnel),
@@ -347,7 +366,7 @@ const make = Effect.gen(function* () {
       );
       if (free.snapshot().enabled) {
         if (!(yield* allowed)) return yield* set("blocked");
-        return yield* free.start();
+        return;
       }
       yield* start;
     },
@@ -367,6 +386,13 @@ const make = Effect.gen(function* () {
   });
   const change = Effect.fnUntraced(function* (command: VibeBossMobileAccessCommand) {
     if (command.action === "status") return;
+    if (command.action === "cancel-login") return yield* account.cancel;
+    if (command.action === "logout") {
+      yield* account.logout;
+      if (!saved?.enabled) yield* set("off");
+      return;
+    }
+    if (command.action === "refresh") return yield* account.refresh;
     if (command.action === "forget" || command.action === "disable") {
       if (command.action === "forget" && free.snapshot().enabled) {
         yield* fs.remove(filePath, { force: true });
@@ -374,7 +400,7 @@ const make = Effect.gen(function* () {
         return;
       }
       yield* FiberHandle.clear(handle);
-      if (free.snapshot().enabled) yield* free.stop;
+      yield* stopManaged;
       yield* set("storage-error");
       if (command.action === "forget") {
         yield* fs.remove(filePath, { force: true });
@@ -385,19 +411,24 @@ const make = Effect.gen(function* () {
       return yield* set("off");
     }
     if (!(yield* allowed)) return yield* set("blocked");
+    if (command.action === "login") return yield* account.login;
+    if (command.action === "trial") return yield* account.startTrial;
     if (command.action === "free") {
       if (!localUrl) return "storage-error" as const;
       const lease = free.snapshot();
       if (lease.enabled) return;
       if (!free.available()) return "unconfigured" as const;
       if (lease.pendingRelease) return "pending-release" as const;
-      if (!lease.enrolled && !/^[\w-]{24,128}$/.test(command.invite?.trim() ?? ""))
-        return "invite-required" as const;
+      const view = account.view();
+      if (view.otherComputer !== undefined) return "device-mismatch" as const;
+      if (!["active", "trial", "expiring"].includes(view.state))
+        return "subscription-required" as const;
       yield* FiberHandle.clear(handle);
       if (saved) yield* persist({ ...saved, enabled: false, preferFree: true });
-      yield* free.start(command.invite?.trim());
+      yield* account.activate;
       return;
     }
+    if (command.action !== "enable") return;
     const domain = publicDomain(command.domain);
     const token = command.token?.trim();
     if (!domain || !localUrl || (!token && !saved) || (token && /\s/.test(token)))
@@ -407,7 +438,7 @@ const make = Effect.gen(function* () {
       ? Base64.encode(yield* safe.encryptString(token))
       : saved?.encryptedToken;
     if (!encryptedToken) return "invalid" as const;
-    if (free.snapshot().enabled) yield* free.stop;
+    yield* stopManaged;
     yield* persist({ enabled: true, domain, localUrl, encryptedToken });
     yield* FiberHandle.clear(handle);
     yield* start;

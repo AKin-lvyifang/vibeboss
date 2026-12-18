@@ -67,6 +67,7 @@ export const canEncrypt = Effect.fn("FreeTunnelLease.canEncrypt")(function* (
 export const makeLease = Effect.fnUntraced(function* (options: {
   stateDir: string;
   packaged: boolean;
+  recheck?: (reason: "expired" | "binding" | "released") => void;
   set: (phase: Phase) => Effect.Effect<void>;
   run: (
     config: { localUrl: string; domain: string; encryptedToken: string; enabled: boolean },
@@ -79,17 +80,22 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   const request = yield* makeClient();
   const work = yield* FiberHandle.make<void>();
   const checks = yield* Queue.sliding<void>(1);
-  const issuer = Option.getOrElse(
-    yield* DesktopConfig.trimmedString("VIBEBOSS_TUNNEL_ISSUER").pipe(
-      Effect.orElseSucceed(() => Option.none<string>()),
-    ),
-    () => "",
-  );
+  const production = "https://vibeboss-tunnels.lvyifang123.workers.dev";
+  const issuer = options.packaged
+    ? production
+    : Option.getOrElse(
+        yield* DesktopConfig.trimmedString("VIBEBOSS_TUNNEL_ISSUER").pipe(
+          Effect.orElseSucceed(() => Option.none<string>()),
+        ),
+        () => production,
+      );
   const valid =
     /^https:\/\/vibeboss-tunnels\.[a-z0-9-]+\.workers\.dev$/.test(issuer) ||
     (!options.packaged && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(issuer));
   const filePath = path.join(options.stateDir, "vibeboss-free-tunnel.json");
   let state: State = { enabled: false, enrolled: false, pendingRelease: false, generation: 0 };
+  let access: { lease: string; until: number } | undefined;
+  const deadlines = yield* Queue.sliding<void>(1);
   let domain = "";
   let local = "";
   let key = "";
@@ -100,7 +106,11 @@ export const makeLease = Effect.fnUntraced(function* (options: {
     );
     state = next;
   }, Effect.uninterruptible);
-  const clear = () => FiberHandle.clear(work);
+  const clear = Effect.gen(function* () {
+    yield* FiberHandle.clear(work);
+    domain = "";
+    access = undefined;
+  });
   const release = Effect.gen(function* () {
     if (!valid || !local || !key) return;
     let backoff = 5;
@@ -110,9 +120,11 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         yield* save({
           ...state,
           pendingRelease: false,
+          enrolled: false,
           generation: result.generation,
           pendingClaimLease: undefined,
         });
+        if (state.enabled) options.recheck?.("released");
         return;
       }
       // A lost claim response can hide one committed port change. Never follow a replacement lease.
@@ -135,18 +147,30 @@ export const makeLease = Effect.fnUntraced(function* (options: {
       backoff = Math.min(3600, backoff * 2);
     }
   }).pipe(Effect.ignore);
-  const stop = Effect.gen(function* () {
-    yield* clear();
+  const retire = Effect.fnUntraced(function* (enabled: boolean) {
+    access = undefined;
     domain = "";
-    if (state.enabled)
-      yield* save({
-        enabled: false,
-        enrolled: state.enrolled,
-        pendingRelease: state.enrolled,
-        generation: state.generation,
-        pendingClaimLease: state.pendingClaimLease,
-      });
+    yield* save({
+      enabled,
+      enrolled: state.enrolled,
+      pendingRelease: state.pendingRelease || state.enrolled,
+      generation: state.generation,
+      pendingClaimLease: state.pendingClaimLease,
+    });
+  });
+  const stop = Effect.gen(function* () {
+    yield* clear;
+    yield* retire(false);
     if (state.pendingRelease) yield* FiberHandle.run(work, release);
+  });
+  const pause = Effect.fnUntraced(function* (phase: Phase) {
+    if (!state.enabled) return;
+    if (access || (state.enrolled && !state.pendingRelease && phase !== "storage-error")) {
+      yield* clear;
+      yield* retire(true);
+      if (state.pendingRelease) yield* FiberHandle.run(work, release);
+    }
+    yield* options.set(phase);
   });
   const checkLease = Queue.offer(checks, undefined).pipe(Effect.asVoid);
   const store = <A, E>(operation: Effect.Effect<A, E>) =>
@@ -157,23 +181,53 @@ export const makeLease = Effect.fnUntraced(function* (options: {
       ),
     );
 
+  const rejection = (error: string) => {
+    switch (error) {
+      case "access-expired":
+        return "expired";
+      case "device-mismatch":
+      case "binding-superseded":
+        return "binding";
+      case "invalid":
+      case "invalid-proof":
+      case "invalid-entitlement":
+      case "replayed":
+        return "invalid";
+      default:
+        return;
+    }
+  };
+  const send = Effect.fnUntraced(function* (
+    action: "renew" | "register" | "claim",
+    generation: number,
+  ) {
+    if (!access || access.until <= (yield* Clock.currentTimeMillis))
+      return { status: "failed" as const, error: "access-expired", delay: 0 };
+    return yield* request(local, key, issuer, action, generation, access.lease);
+  });
   const renew = Effect.fnUntraced(function* (generation: number) {
     const once = Effect.gen(function* () {
       yield* Queue.clear(checks);
-      const response = yield* request(local, key, issuer, "renew", generation);
-      yield* Queue.clear(checks);
+      const previous = access;
+      const response = yield* send("renew", generation);
+      if (previous === access) yield* Queue.clear(checks);
+      else if (response.status === "failed" && response.error === "access-expired")
+        return "renewed" as const;
       if (response.status === "renewed") return "renewed" as const;
       if (response.status === "failed") {
-        if (response.error === "invite-required") return "revoked" as const;
+        const reason = rejection(response.error);
+        if (reason) return reason;
         if (response.error === "stale-generation") return "recover" as const;
       }
       return yield* Effect.fail({ retryAfter: response.status === "failed" ? response.delay : 0 });
     });
     let earliest = 0;
+    let lastAccess = access;
     while (true) {
       yield* Queue.take(checks).pipe(Effect.timeoutOption("1 hour"));
       const wait = earliest - (yield* Clock.currentTimeMillis);
-      if (wait > 0) yield* Effect.sleep(wait);
+      if (wait > 0 && access === lastAccess) yield* Effect.sleep(wait);
+      lastAccess = access;
       const result = yield* supervise(once);
       if (result !== "renewed") return result;
       earliest = (yield* Clock.currentTimeMillis) + 60_000;
@@ -190,14 +244,12 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         Effect.map(Base64.encode),
       ),
     );
-  const connect = Effect.fnUntraced(function* (initialInvite: string | undefined) {
-    let invite = initialInvite;
+  const connect = Effect.gen(function* () {
     yield* store(save(state));
     const claim = Effect.gen(function* () {
       yield* store(requireEncryption);
-      const registered = yield* request(local, key, issuer, "register", state.generation, invite);
+      const registered = yield* send("register", state.generation);
       if (registered.status === "registered") {
-        invite = undefined;
         yield* store(
           save({
             ...state,
@@ -209,14 +261,12 @@ export const makeLease = Effect.fnUntraced(function* (options: {
       }
       const result =
         registered.status === "registered"
-          ? yield* request(local, key, issuer, "claim", registered.generation)
+          ? yield* send("claim", registered.generation)
           : registered;
       if (result.status === "ready") return result;
-      if (
-        result.status === "failed" &&
-        (result.error === "invite-required" || result.error === "invalid")
-      ) {
-        return result.error;
+      if (result.status === "failed") {
+        const reason = rejection(result.error);
+        if (reason) return reason;
       }
       const full = result.status === "failed" && result.error === "full";
       yield* options.set(full ? "full" : "retrying");
@@ -225,20 +275,9 @@ export const makeLease = Effect.fnUntraced(function* (options: {
         retryAfter: result.status === "failed" ? result.delay : 0,
       });
     });
-    const disable = Effect.fnUntraced(function* (reason: "invite-required" | "invalid") {
-      domain = "";
-      state = {
-        enabled: false,
-        enrolled: reason === "invalid" && state.enrolled,
-        pendingRelease: false,
-        generation: state.generation,
-      };
-      yield* store(save(state));
-      yield* options.set(reason);
-    });
     while (true) {
       const result = yield* supervise(claim);
-      if (typeof result === "string") return yield* disable(result);
+      if (typeof result === "string") return result;
       yield* Queue.clear(checks);
       const prepare = Effect.gen(function* () {
         const encryptedToken = yield* encrypt(result.connectorToken);
@@ -260,29 +299,52 @@ export const makeLease = Effect.fnUntraced(function* (options: {
       });
       // Revocation or a superseded lease must interrupt even a pending keychain or disk retry.
       const exit = yield* Effect.raceFirst(prepare, renew(result.generation));
-      if (exit === "revoked") return yield* disable("invite-required");
+      if (exit !== "recover") return exit;
       domain = "";
       yield* options.set("starting");
     }
   });
-  const start = Effect.fnUntraced(function* (invite?: string) {
-    yield* clear();
-    if (!valid || !local || !key) return yield* options.set("unconfigured");
-    if (!state.enrolled && !invite) {
-      if (state.enabled) yield* save({ ...state, enabled: false });
-      return yield* options.set("invite-required");
+  // A deadline must interrupt even a blocked HTTP call, a keychain retry or a sleeping connector.
+  const deadline = Effect.gen(function* () {
+    while (access) {
+      const left = access.until - (yield* Clock.currentTimeMillis);
+      if (left <= 0) break;
+      yield* Queue.take(deadlines).pipe(Effect.timeoutOption(left));
     }
-    if (state.pendingRelease) {
-      yield* options.set("pending-release");
-      yield* FiberHandle.run(work, release);
+    return "expired" as const;
+  });
+  const superviseAccess = Effect.gen(function* () {
+    const reason = yield* Effect.raceFirst(connect, deadline);
+    yield* retire(reason === "expired");
+    yield* options.set(
+      reason === "binding"
+        ? "device-mismatch"
+        : reason === "expired"
+          ? "retrying"
+          : "verification-failed",
+    );
+    if (reason !== "invalid") options.recheck?.(reason);
+    if (state.pendingRelease) yield* release;
+  }).pipe(Effect.catch(() => options.set("storage-error")));
+  const enable = Effect.gen(function* () {
+    if (!valid || !local || !key) return yield* options.set("unconfigured");
+    yield* save({ ...state, enabled: true });
+    yield* options.set(state.pendingRelease ? "pending-release" : "starting");
+  });
+  const start = Effect.fnUntraced(function* (grant: { lease: string; until: number }) {
+    if (!state.enabled || state.pendingRelease || !valid || !key || !local) return;
+    if (access) {
+      access = grant;
+      yield* Queue.offer(deadlines, undefined);
+      yield* checkLease;
       return;
     }
-    state = { ...state, enabled: true };
+    access = grant;
     yield* options.set("starting");
-    yield* FiberHandle.run(work, connect(invite));
+    yield* FiberHandle.run(work, superviseAccess);
   });
   const load = Effect.fnUntraced(function* (origin: string, secret?: string) {
-    yield* clear();
+    yield* clear;
     local = origin;
     key = secret ?? "";
     domain = "";
@@ -292,8 +354,17 @@ export const makeLease = Effect.fnUntraced(function* (options: {
   });
   return {
     load,
+    pause,
+    enable,
+    until: () => access?.until,
+    wake: () => {
+      if (state.enabled) Queue.offerUnsafe(deadlines, undefined);
+    },
     resume: () => {
-      if (state.enabled) Queue.offerUnsafe(checks, undefined);
+      if (state.enabled) {
+        Queue.offerUnsafe(deadlines, undefined);
+        Queue.offerUnsafe(checks, undefined);
+      }
     },
     stop,
     start,

@@ -7,6 +7,8 @@ import {
 } from "@t3tools/shared/VibeBossTunnelProof";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Digest from "effect/crypto/Digest";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
@@ -27,7 +29,7 @@ const Receipt = Schema.Struct({
 });
 const Failure = Schema.Struct({ error: Schema.String });
 
-const retryAfterSeconds = Effect.fnUntraced(function* (
+export const retryAfterSeconds = Effect.fnUntraced(function* (
   response: HttpClientResponse.HttpClientResponse,
 ) {
   const raw = response.headers["retry-after"]?.trim() ?? "";
@@ -41,11 +43,13 @@ export const makeClient = Effect.fnUntraced(function* () {
   const client = yield* HttpClient.HttpClient;
   const mac = yield* Mac.Mac;
   const random = yield* SecureRandom.SecureRandom;
-  const post = (url: string, body: string, header: string, value: string) =>
+  const digest = yield* Digest.Digest;
+  const post = (url: string, body: string, header: string, value: string, entitlement?: string) =>
     client.execute(
       HttpClientRequest.post(url).pipe(
         HttpClientRequest.bodyText(body, "application/json"),
         HttpClientRequest.setHeader(header, value),
+        HttpClientRequest.setHeaders(entitlement ? { "x-vibeboss-entitlement": entitlement } : {}),
       ),
     );
   return Effect.fnUntraced(
@@ -55,13 +59,21 @@ export const makeClient = Effect.fnUntraced(function* () {
       aud: string,
       action: TunnelAction,
       generation: number,
-      invite?: string,
+      entitlement?: string,
     ) {
       const data = yield* encode({
         aud,
         action,
         generation,
-        invite,
+        ...(entitlement
+          ? {
+              entitlementHash: Base64Url.encode(
+                yield* digest.digest(Digest.sha256, new TextEncoder().encode(entitlement)),
+              ),
+            }
+          : action === "register"
+            ? { purpose: "release" }
+            : {}),
         jti: yield* random.uuidV4(),
         iat: Math.floor((yield* Clock.currentTimeMillis) / 1000),
       });
@@ -77,6 +89,7 @@ export const makeClient = Effect.fnUntraced(function* () {
         signed.body,
         "x-vibeboss-proof",
         signed.proof,
+        entitlement,
       );
       if (response.status !== 200) {
         // Proxies may return plain text or HTML with a valid Retry-After header.
@@ -85,7 +98,7 @@ export const makeClient = Effect.fnUntraced(function* () {
         );
         return {
           status: "failed" as const,
-          error: action === "register" && error === "invalid-request" ? "invite-required" : error,
+          error,
           delay: yield* retryAfterSeconds(response),
         };
       }

@@ -1277,6 +1277,14 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "vibeboss-account",
+    title: msg("VibeBoss account"),
+    to: "/settings/access",
+    desktopOnly: true,
+    primaryEnvironmentOnly: true,
+    searchTerms: [msg("Sign in to VibeBoss"), msg("Start trial"), msg("Subscribe"), msg("Renew")],
+  },
+  {
     id: "mobile-access",
     title: msg("Phone access"),
     to: "/settings/access",
