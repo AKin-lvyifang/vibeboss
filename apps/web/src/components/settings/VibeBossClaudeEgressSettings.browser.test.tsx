@@ -20,12 +20,12 @@ const cases: ReadonlyArray<{ ipv6: EgressIpv6Check; text: string; bad: boolean }
   },
   {
     ipv6: { status: "unknown", stage: "route", error: "no route" },
-    text: "This computer has IPv6; the route can't be confirmed",
+    text: "Can't confirm the IPv6 route",
     bad: false,
   },
   {
     ipv6: { status: "unknown", stage: "echo", error: "bad reply" },
-    text: "This computer has IPv6; the egress can't be confirmed",
+    text: "Can't confirm the IPv6 egress",
     bad: true,
   },
   {
@@ -35,7 +35,7 @@ const cases: ReadonlyArray<{ ipv6: EgressIpv6Check; text: string; bad: boolean }
   },
   {
     ipv6: { status: "ok", data: trace("240e:3b4::1f", "CN"), risk: "unsupported_region" },
-    text: "240e:3b4::1f · China · Bypasses the proxy",
+    text: "240e:3b4::1f · China · IPv6 egress risk",
     bad: true,
   },
 ];

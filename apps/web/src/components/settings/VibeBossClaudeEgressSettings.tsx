@@ -210,15 +210,15 @@ export function EgressIpv6Line({ ipv6 }: { ipv6: EgressIpv6Check }) {
       gt`This computer has IPv6, but it can't connect out`
     ) : ipv6.status === "unknown" ? (
       ipv6.stage === "route" ? (
-        gt`This computer has IPv6; the route can't be confirmed`
+        gt`Can't confirm the IPv6 route`
       ) : (
-        gt`This computer has IPv6; the egress can't be confirmed`
+        gt`Can't confirm the IPv6 egress`
       )
     ) : (
       <>
         <span className="font-mono font-semibold">{ipv6.data.ip}</span>
         {ipv6.data.loc ? ` · ${regionName(ipv6.data.loc)}` : null}
-        {bad ? ` · ${gt`Bypasses the proxy`}` : null}
+        {bad ? ` · ${gt`IPv6 egress risk`}` : null}
       </>
     );
   return (
