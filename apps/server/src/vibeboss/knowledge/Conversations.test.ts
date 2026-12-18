@@ -2210,38 +2210,111 @@ it.effect("requires permission at dispatch and completion and cannot replay a re
   }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("undo excludes the original rule without blocking OK on a different rule", () =>
+it.effect.each(["OK", "完全正确", "OK，没问题"])(
+  "undo excludes the original rule without blocking %s on a different rule",
+  (term) =>
+    Effect.gen(function* () {
+      const { send, reply, select, run, scope, updates, sql } = yield* setup;
+      yield* select(true);
+      const agree = (body: string) =>
+        Effect.gen(function* () {
+          yield* send("好");
+          yield* reply(body);
+          yield* send(term);
+          const result = yield* run(
+            organizeNow(scope, (prompt) => {
+              const data = input(prompt);
+              return Effect.succeed(
+                answer(
+                  data,
+                  [{ ...policy, body, seeds: [data.seeds[0]!.id], confirmedBy: data.seeds[1]!.id }],
+                  ["business", "confirmation"],
+                ),
+              );
+            }),
+          );
+          assert.strictEqual(result.status, "committed");
+          return (yield* updates).updates[0]!.items;
+        });
+      const [item] = yield* agree(policy.body);
+      yield* run(undoChange(item!));
+      assert.lengthOf(yield* sql`SELECT DISTINCT quote_digest FROM vibeboss_kb_exclusions`, 1);
+      assert.isEmpty(yield* agree(policy.body));
+      assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seeds`);
+      const other = "节假日只扣两晚。";
+      const [next] = yield* agree(other);
+      assert.strictEqual((yield* run(getChange(next!))).after?.body, other);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("moves a reply and every sentence of its owner message across the batch boundary", () =>
   Effect.gen(function* () {
-    const { send, reply, select, run, scope, updates, sql } = yield* setup;
+    const { send, reply, select, run, scope, updates } = yield* setup;
     yield* select(true);
-    const agree = (body: string) =>
-      Effect.gen(function* () {
-        yield* send("好");
-        yield* reply(body);
-        yield* send("OK");
-        const result = yield* run(
-          organizeNow(scope, (prompt) => {
-            const data = input(prompt);
-            return Effect.succeed(
-              answer(
-                data,
-                [{ ...policy, body, seeds: [data.seeds[0]!.id], confirmedBy: data.seeds[1]!.id }],
-                ["business", "confirmation"],
-              ),
-            );
-          }),
+    for (const letter of ["甲", "乙", "丙"]) yield* send(letter.repeat(1900));
+    yield* reply(policy.body.padEnd(1875, "例"));
+    yield* send("我看完了。对，就按这个。");
+    const calls: Input[] = [];
+    const result = yield* run(
+      organizeNow(scope, (prompt) => {
+        const data = input(prompt);
+        calls.push(data);
+        const ai = data.seeds.find((s) => s.role === "assistant");
+        const owner = data.seeds.find((s) => s.text === "对，就按这个。");
+        return Effect.succeed(
+          answer(
+            data,
+            ai && owner ? [{ ...policy, seeds: [ai.id], confirmedBy: owner.id }] : [],
+            data.seeds.map((s) =>
+              s === ai && owner
+                ? "business"
+                : s === owner && ai
+                  ? "confirmation"
+                  : s.role === "assistant"
+                    ? "deferred"
+                    : "other",
+            ),
+          ),
         );
-        assert.strictEqual(result.status, "committed");
-        return (yield* updates).updates[0]!.items;
-      });
-    const [item] = yield* agree(policy.body);
-    yield* run(undoChange(item!));
-    assert.isEmpty(yield* agree(policy.body));
-    assert.isEmpty(yield* sql`SELECT * FROM vibeboss_kb_seeds`);
-    const other = "仅节假日扣两晚。";
-    const [next] = yield* agree(other);
-    assert.strictEqual((yield* run(getChange(next!))).after?.body, other);
+      }),
+    );
+    assert.strictEqual(result.status, "committed");
+    assert.deepStrictEqual(
+      calls.map((c) => c.seeds.map((s) => s.text.length)),
+      [
+        [1900, 1900, 1900],
+        [1000, 875, 5, 7],
+      ],
+    );
+    const item = (yield* updates).updates[0]!.items[0]!;
+    assert.strictEqual(item.origin, "confirmed_ai");
+    assert.strictEqual((yield* run(getChange(item))).after?.sources.at(-1)?.kind, "conversation");
   }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "defers an oversized pair intact without sending a partial prompt or blocking the next message",
+  () =>
+    Effect.gen(function* () {
+      const { send, reply, run, select, scope, overview } = yield* setup;
+      yield* select(true);
+      yield* send("好");
+      yield* reply(policy.body.padEnd(3000, "例"));
+      yield* send("甲".repeat(5400) + "。对。");
+      yield* send("取消率按入住日计算。");
+      const result = yield* run(
+        organizeNow(scope, (prompt) => {
+          assert.deepStrictEqual(
+            input(prompt).seeds.map((s) => s.text),
+            ["取消率按入住日计算。"],
+          );
+          return single(prompt);
+        }),
+      );
+      assert.strictEqual(result.status, "committed");
+      assert.strictEqual((yield* overview).deferredCount, 7);
+      assert.strictEqual((yield* overview).totals.points, 1);
+    }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("moves an entire reply at the 8000-character batch boundary with its confirmation", () =>
@@ -2285,15 +2358,31 @@ it.effect("moves an entire reply at the 8000-character batch boundary with its c
   }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("rejects 完全正确 as sole evidence for an invented owner fact", () =>
+  Effect.gen(function* () {
+    const { run, scope, send, select, updates } = yield* setup;
+    yield* select(true);
+    yield* send("完全正确");
+    const result = yield* run(
+      organizeNow(scope, (prompt) => {
+        const data = input(prompt);
+        return Effect.succeed(answer(data, [{ ...policy, seeds: [data.seeds[0]!.id] }]));
+      }),
+    );
+    assert.strictEqual(result.status, "failed");
+    assert.isEmpty((yield* updates).updates);
+    assert.isEmpty((yield* run(searchPassages(policy.title, 5, null))).results);
+  }).pipe(Effect.scoped, services, Effect.provide(NodeServices.layer)),
+);
+
 it.effect(
-  "caps replies at 3000, requires specific confirmation after truncation and reports it once",
+  "caps replies at 3000, defers general reactions until a specific confirmation arrives",
   () =>
     Effect.gen(function* () {
-      const { send, reply, select, run, scope, updates } = yield* setup;
+      const { send, reply, select, run, scope, updates, overview } = yield* setup;
       yield* select(true);
       yield* send("好");
-      yield* reply(policy.body.padEnd(3000, "例") + "不收录这部分。");
-      yield* send("对");
+      yield* reply(policy.body.padEnd(3000, "例") + "节假日只扣两晚。".padEnd(100, "末"));
       const organize = run(
         organizeNow(scope, (prompt) => {
           const data = input(prompt);
@@ -2318,7 +2407,17 @@ it.effect(
           );
         }),
       );
-      assert.strictEqual((yield* organize).status, "failed");
+      for (const term of ["对", "完全正确", "OK，没问题", "确认节假日只扣两晚。"]) {
+        yield* send(term);
+        const result = yield* organize;
+        assert.strictEqual(result.failedCount, 0);
+        const state = yield* overview;
+        assert.strictEqual(state.totals.points, 0);
+        assert.strictEqual(state.pendingCount, 0);
+        assert.strictEqual(state.deferredCount, 3);
+        assert.isEmpty((yield* updates).updates[0]!.items);
+        assert.strictEqual((yield* run(organizeNow(scope, null))).status, "empty");
+      }
       yield* send("我确认担保订单逾期扣首晚。");
       assert.strictEqual((yield* organize).status, "committed");
       assert.strictEqual((yield* updates).updates[0]!.truncatedReplies, 1);

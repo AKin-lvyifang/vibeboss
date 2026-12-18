@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../config.ts";
 import { listCategories, localAccess } from "../KnowledgeSelection.ts";
 import { ownerMessageFilter } from "../ownerMessages.ts";
-import { briefConfirmation, notConfirmation } from "./Confirmation.ts";
+import { hasTerms, notConfirmation } from "./Confirmation.ts";
 import { cutoff, enqueue } from "./ConversationSchedule.ts";
 import { identifyLibrary } from "./GeneratedIndex.ts";
 import type { Library } from "./GeneratedJournal.ts";
@@ -88,7 +88,7 @@ function excerpts(text: string, awaiting: boolean) {
   for (const line of safeLines(text)) {
     for (const match of line[0].matchAll(/[^。！？；!?;]+[。！？；!?;]*/gu)) {
       const phrase = match[0].trim();
-      if (!phrase || notConfirmation(phrase) || (!awaiting && briefConfirmation(phrase))) continue;
+      if (!phrase || notConfirmation(phrase) || (!awaiting && !hasTerms(phrase))) continue;
       const offset = line.index + match.index + match[0].indexOf(phrase);
       for (let pos = 0; pos < phrase.length;) {
         let end = Math.min(pos + 2000, phrase.length);

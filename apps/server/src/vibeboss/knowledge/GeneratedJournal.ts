@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- globally unique durable batch identifiers.
 import * as NodeCrypto from "node:crypto";
-import { briefConfirmation } from "./Confirmation.ts";
+import { confirms } from "./Confirmation.ts";
 import { type KnowledgeCorrection, VibeBossError } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -191,14 +191,15 @@ const exclude = Effect.fn("KnowledgePoints.exclude")(function* (
     return;
   }
   const retained = new Set(
-    restored?.sources.flatMap((s) => (s.kind === "point" ? [] : [quoteKey(s.quote)])),
+    restored?.sources.flatMap((s) =>
+      s.kind === "point" || restored.sources.some((e) => confirms(s, e)) ? [] : [quoteKey(s.quote)],
+    ),
   );
   for (const source of removed.sources) {
-    if (source.kind === "point" || retained.has(quoteKey(source.quote))) continue;
     if (
-      source.kind === "conversation" &&
-      source.role !== "assistant" &&
-      briefConfirmation(source.quote)
+      source.kind === "point" ||
+      removed.sources.some((e) => confirms(source, e)) ||
+      retained.has(quoteKey(source.quote))
     )
       continue;
     for (const fact of factKeys(removed)) {
