@@ -81,7 +81,7 @@ export function cloudflare(env: Settings, owner: string) {
       if (mode === "capacity") throw new AccountUnavailable(retry);
       throw new Failure(503, "upstream-unavailable", retry);
     };
-    // @effect-diagnostics-next-line globalFetch:off -- workerd routes this through the Worker outbound binding, including offline tests.
+    // oxlint-disable-next-line effecttsgo/global-fetch -- workerd routes this through the Worker outbound binding, including offline tests.
     const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
       method,
       headers: {

@@ -27,7 +27,7 @@ export class Failure {
     this.retry = retry;
   }
 }
-// @effect-diagnostics-next-line globalDate:off -- workerd supplies the clock, including for scheduled events.
+// oxlint-disable-next-line effecttsgo/global-date -- workerd supplies the clock, including for scheduled events.
 export const now = () => Math.floor(Date.now() / 1000);
 const encoder = new TextEncoder();
 function decode(text: string) {

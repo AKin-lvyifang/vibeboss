@@ -126,7 +126,10 @@ it.effect(
         environment,
         config,
         DesktopManagedPolicy.layerTest(),
-        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({ onSimpleEvent: () => Effect.void }),
+        Layer.succeed(ElectronPowerMonitor.ElectronPowerMonitor, {
+          ...ElectronPowerMonitor.make,
+          onSimpleEvent: () => Effect.void,
+        }),
         NodeCrypto.layer,
         Layer.succeed(HttpClient.HttpClient, fakeHttp),
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -202,6 +205,16 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+const leaseStorage = (
+  encryptString: ElectronSafeStorage.ElectronSafeStorage["Service"]["encryptString"],
+) =>
+  Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
+    isEncryptionAvailable: Effect.succeed(true),
+    selectedStorageBackend: Effect.succeedNone,
+    encryptString,
+    decryptString: () => Effect.die("Lease bookkeeping must not decrypt connector credentials"),
+  });
+
 const readGeneration = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ generation: Schema.Int })),
 );
@@ -253,10 +266,7 @@ it.effect(
           Effect.provide(
             Layer.mergeAll(
               DesktopConfig.layerTest({ VIBEBOSS_TUNNEL_ISSUER: "http://127.0.0.1:48454" }),
-              Layer.mock(ElectronSafeStorage.ElectronSafeStorage)({
-                isEncryptionAvailable: Effect.succeed(true),
-                selectedStorageBackend: Effect.succeedNone,
-              }),
+              leaseStorage(() => Effect.die("A lost reply has no credentials to encrypt")),
             ),
           ),
         );
@@ -317,9 +327,7 @@ it.effect("keeps a full lease enabled, retries, and reclaims the original addres
       Effect.provide(
         Layer.mergeAll(
           DesktopConfig.layerTest({ VIBEBOSS_TUNNEL_ISSUER: "http://127.0.0.1:48454" }),
-          Layer.mock(ElectronSafeStorage.ElectronSafeStorage)({
-            encryptString: () => Effect.succeed(new Uint8Array([1])),
-          }),
+          leaseStorage(() => Effect.succeed(new Uint8Array([1]))),
         ),
       ),
     );
@@ -388,9 +396,7 @@ it.effect.each(["5", "240", "Thu, 01 Jan 1970 00:04:01 GMT"])(
         Effect.provide(
           Layer.mergeAll(
             DesktopConfig.layerTest({ VIBEBOSS_TUNNEL_ISSUER: "http://127.0.0.1:48454" }),
-            Layer.mock(ElectronSafeStorage.ElectronSafeStorage)({
-              encryptString: () => Effect.succeed(new Uint8Array([1])),
-            }),
+            leaseStorage(() => Effect.succeed(new Uint8Array([1]))),
           ),
         ),
       );

@@ -7,9 +7,9 @@ import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import { it } from "@effect/vitest";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
-import { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as Policy from "../app/DesktopManagedPolicy.ts";
-import { ElectronPowerMonitor } from "../electron/ElectronPowerMonitor.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { ElectronSafeStorage } from "../electron/ElectronSafeStorage.ts";
 import * as Mobile from "./MobileAccess.ts";
 import * as Config from "../../../server/src/config.ts";
@@ -164,17 +164,33 @@ it.effect(
           });
         }),
       );
+      const config = DesktopConfig.layerTest({
+        T3CODE_HOME: dir,
+        T3CODE_CLOUDFLARED_PATH: binary,
+        VIBEBOSS_TUNNEL_ISSUER: issuer,
+      });
+      const environment = DesktopEnvironment.layer({
+        dirname: dir,
+        homeDirectory: dir,
+        platform: "darwin",
+        processArch: "arm64",
+        appVersion: "0.1.9",
+        appPath: dir,
+        isPackaged: false,
+        resourcesPath: dir,
+        runningUnderArm64Translation: false,
+      }).pipe(Layer.provide(config));
       const deps = Layer.mergeAll(
-        Layer.mock(DesktopEnvironment)({ baseDir: dir, stateDir: dir, isPackaged: false }),
-        DesktopConfig.layerTest({
-          T3CODE_CLOUDFLARED_PATH: binary,
-          VIBEBOSS_TUNNEL_ISSUER: issuer,
-        }),
+        environment,
+        config,
         Policy.layerTest(),
         Layer.succeed(HttpClient.HttpClient, http),
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, connector(started)),
-        Layer.mock(ElectronPowerMonitor)({ onSimpleEvent: () => Effect.void }),
-        Layer.mock(ElectronSafeStorage)({
+        Layer.succeed(ElectronPowerMonitor.ElectronPowerMonitor, {
+          ...ElectronPowerMonitor.make,
+          onSimpleEvent: () => Effect.void,
+        }),
+        Layer.succeed(ElectronSafeStorage, {
           isEncryptionAvailable: Effect.succeed(true),
           selectedStorageBackend: Effect.succeedNone,
           encryptString: (v) => Effect.succeed(new TextEncoder().encode(v)),
