@@ -241,6 +241,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
         }
         if (url.protocol === "https:") {
           NodeAssert.equal(url.hostname, current.rules.config.ingress[0].hostname);
+          if (options.publicProbe) yield* options.publicProbe;
           yield* Queue.offer(online, yield* Clock.currentTimeMillis);
         }
         return reply({
@@ -464,6 +465,68 @@ it.effect.each([
       if (!options.outage) NodeAssert.ok(times[2] - times[1] >= 120_000);
     }),
   ),
+);
+
+it.effect(
+  "keeps the same connector through separate slow public probes without overlapping checks",
+  () => {
+    const delays = [0, 7000, 0, 7000, 7000];
+    let pending = 0;
+    let peak = 0;
+    const publicProbe = Effect.gen(function* () {
+      peak = Math.max(peak, ++pending);
+      yield* Effect.sleep(delays.shift() ?? 0).pipe(Effect.ensuring(Effect.sync(() => pending--)));
+    });
+    return withFreeTunnel(
+      {
+        publicProbe,
+        renew: (reply) => Effect.succeed(reply({ status: "renewed", generation: 1 })),
+      },
+      ({ connected, attempts, ingress, status, online, renewals }) =>
+        Effect.gen(function* () {
+          yield* connected;
+          yield* Queue.takeAll(ingress);
+          yield* TestClock.adjust("90 seconds");
+          NodeAssert.equal(yield* Queue.size(ingress), 0, "a slow probe closed the phone ingress");
+          NodeAssert.equal(yield* Queue.size(attempts), 1);
+          NodeAssert.equal(peak, 1);
+          NodeAssert.ok(renewals() > 0);
+          NodeAssert.deepEqual(delays, []);
+          NodeAssert.equal(yield* Queue.size(online), 2);
+          NodeAssert.equal((yield* status).phase, "online");
+        }),
+    );
+  },
+);
+
+it.effect(
+  "restarts after consecutive public probe timeouts and recovers on the same address",
+  () => {
+    const delays = [0, 7000, 11000];
+    return withFreeTunnel(
+      {
+        publicProbe: Effect.suspend(() => Effect.sleep(delays.shift() ?? 0)),
+        renew: (reply) => Effect.succeed(reply({ status: "renewed", generation: 1 })),
+      },
+      ({ connected, ingress, status, attempts }) =>
+        Effect.gen(function* () {
+          const address = yield* connected;
+          yield* Queue.takeAll(ingress);
+          yield* TestClock.adjust("41 seconds");
+          NodeAssert.equal(
+            yield* Queue.size(ingress),
+            0,
+            "closed before the confirmation timed out",
+          );
+          yield* TestClock.adjust("6 seconds");
+          NodeAssert.deepEqual(Array.from(yield* Queue.takeAll(ingress)), [null]);
+          NodeAssert.equal((yield* status).phase, "offline");
+          yield* TestClock.adjust("66 seconds");
+          NodeAssert.equal(yield* Queue.size(attempts), 2);
+          NodeAssert.equal(yield* connected, address);
+        }),
+    );
+  },
 );
 
 it.effect("stops the connector and its retry timer when the issuer revokes access", () =>
