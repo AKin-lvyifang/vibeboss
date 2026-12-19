@@ -1,3 +1,12 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Config from "../config.ts";
+import * as Providers from "../provider/ProviderRegistry.ts";
+import * as Team from "./OnboardingTeam.ts";
+import * as PersonalMemory from "./PersonalMemory.ts";
+import * as Rules from "./VibeBoss.ts";
+import * as Versions from "./RulesVersions.ts";
 import { ProviderInstanceId, type ServerProvider, type VibeBossConfig } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 
@@ -31,7 +40,7 @@ const config: VibeBossConfig = {
       providerInstanceId: "codex",
       model: "GPT-6.2 Astra",
       effort: "xhigh",
-      note: "只给人看的备注",
+      note: "维护订单服务",
     },
   ],
 };
@@ -52,7 +61,8 @@ it("writes lead rules only into the lead's file and keeps each agent's own rules
   assert.include(claude, "在普通终端里忽略这一节");
   assert.notInclude(codex, "## 主控规则");
   assert.include(codex, "收到主控派来的任务时");
-  assert.notInclude(claude, "只给人看的备注");
+  assert.include(claude, "职责：维护订单服务");
+  assert.notInclude(codex, "维护订单服务");
 });
 
 it("writes shared rules once into every agent's file, ahead of that agent's own rules", () => {
@@ -93,7 +103,7 @@ it("migrates the first config version without losing an agent's own rules", () =
   assert.strictEqual(migrated.perAgent.claude, "原样保留");
   assert.strictEqual(migrated.lead.providerInstanceId, "claudeAgent");
   assert.strictEqual(migrated.members[0]?.name, "backend");
-  assert.include(migrated.leadRules, "@backend");
+  assert.include(renderRuleFile(migrated, "claude", true, providers), "@backend");
 });
 
 it("marks the file as generated so a later import does not treat it as hand-written", () => {
@@ -282,3 +292,196 @@ it("runs the rules check at low effort unless a level is picked", () => {
     { ...fallback, options: [{ id: "effort", value: "low" }] },
   );
 });
+
+const withTeam = <A, E, R>(test: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const server = yield* Config.ServerConfig.pipe(Effect.provide(Config.layerTest(root, root)));
+    const empty = yield* Providers.ProviderRegistry.pipe(Effect.provide(Providers.layerEmpty));
+    const installed = (id: string, driver: string) =>
+      provider(id, driver, {
+        installed: true,
+        models:
+          driver === "codex"
+            ? [
+                { slug: "other", name: "Other", isCustom: false, capabilities: null },
+                {
+                  slug: "chosen",
+                  name: "Chosen",
+                  isCustom: false,
+                  isDefault: true,
+                  capabilities: null,
+                },
+              ]
+            : [],
+      });
+    const available = [
+      installed("devReplay", "acpRegistry"),
+      installed("doubao", "acpRegistry"),
+      installed("deepseek", "acpRegistry"),
+      provider("antigravity", "antigravity", { installed: false }),
+      provider("disabled", "claudeAgent", { enabled: false, installed: true }),
+    ];
+    const registry = Providers.ProviderRegistry.of({
+      ...empty,
+      getProviders: Effect.succeed(available),
+      refreshInstance: (id) =>
+        Effect.sync(() => {
+          available.push(installed(id, id === "coding" ? "codex" : "claudeAgent"));
+          return available;
+        }),
+    });
+    return yield* test.pipe(
+      Effect.provideService(Config.ServerConfig, {
+        ...server,
+        devUrl: new URL("http://localhost"),
+      }),
+      Effect.provideService(Providers.ProviderRegistry, registry),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+const installedInstanceIds = [
+  ProviderInstanceId.make("coding"),
+  ProviderInstanceId.make("planning"),
+];
+
+it.effect("keeps a fresh team pending until a real lead is installed and skips only once", () =>
+  withTeam(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Rules.resolvePaths;
+      const first = yield* Team.getOnboardingTeam({});
+      assert.equal(first.status, "needsLead");
+      assert.deepEqual(
+        first.providers.map((p) => p.instanceId),
+        ["doubao", "deepseek"],
+      );
+      assert.include(yield* fs.readFileString(paths.configPath), '"onboardingPending":true');
+      const skip = { mode: "skip" as const, expectedVersion: first.configVersion };
+      assert.equal((yield* Team.applyOnboardingTeam(skip)).status, "needsLead");
+      const team = yield* Team.getOnboardingTeam({ installedInstanceIds });
+      assert.equal(team.leadInstanceId, "planning");
+      const saved = yield* Team.applyOnboardingTeam(skip);
+      assert.equal(saved.status, "success");
+      const lead = yield* fs.readFileString(paths.target("claude"));
+      assert.include(lead, "@coding");
+      assert.include(lead, '"providerInstanceId":"coding","model":"chosen"');
+      assert.include(lead, "职责：代码");
+      assert.include(lead, "worktree");
+      assert.notMatch(lead, /@(reviewer|frontend|backend)\b/);
+      assert.isFalse(yield* fs.exists(paths.target("agy")));
+      assert.notInclude(yield* fs.readFileString(paths.configPath), "onboardingPending");
+      assert.equal((yield* Team.applyOnboardingTeam(skip)).status, "conflict");
+      assert.equal(
+        (yield* Team.applyOnboardingTeam({ ...skip, expectedVersion: saved.configVersion })).status,
+        "unchanged",
+      );
+    }),
+  ),
+);
+
+it.effect("keeps migrated, existing and manually saved teams, and preserves invalid files", () =>
+  withTeam(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Rules.resolvePaths;
+      const entry = { id: "test", kind: "codex", model: "", effort: "", use: "维护订单" };
+      const legacy = { shared: "", coop: "自定义", perAgent: {}, lead: entry, helpers: [entry] };
+      yield* Team.getOnboardingTeam({ installedInstanceIds });
+      yield* Rules.saveConfig({ ...config, members: [] }, []);
+      assert.notInclude(yield* fs.readFileString(paths.configPath), "onboardingPending");
+      for (const original of [config, legacy]) {
+        yield* Versions.atomic(paths.configPath, JSON.stringify(original));
+        const existing = yield* Team.getOnboardingTeam({});
+        assert.equal(existing.status, "unchanged");
+        const before = yield* fs.readFileString(paths.configPath);
+        const skipped = yield* Team.applyOnboardingTeam({
+          mode: "skip",
+          expectedVersion: existing.configVersion,
+        });
+        assert.equal(skipped.status, "unchanged");
+        assert.equal(yield* fs.readFileString(paths.configPath), before);
+        assert.equal(
+          (yield* Rules.readConfig()).members[0]?.id,
+          original === config ? "w" : "test",
+        );
+      }
+      yield* Versions.atomic(paths.configPath, "{broken");
+      assert.equal(
+        (yield* Effect.result(Team.applyOnboardingTeam({ mode: "skip", expectedVersion: "old" })))
+          ._tag,
+        "Failure",
+      );
+      assert.equal(yield* fs.readFileString(paths.configPath), "{broken");
+      assert.isFalse(yield* fs.exists(paths.target("claude")));
+    }),
+  ),
+);
+
+it.effect("reports failed files and retries only the saved selection after a partial sync", () =>
+  withTeam(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Rules.resolvePaths;
+      const team = yield* Team.getOnboardingTeam({ installedInstanceIds });
+      for (const target of ["claude", "codex"] as const)
+        yield* fs.makeDirectory(paths.target(target), { recursive: true });
+      const saved = yield* Team.applyOnboardingTeam({
+        mode: "confirm",
+        expectedVersion: team.configVersion,
+        leadInstanceId: ProviderInstanceId.make("coding"),
+        members: [{ instanceId: ProviderInstanceId.make("planning"), role: "设计" }],
+      });
+      assert.equal(saved.status, "syncFailed");
+      const retry = { mode: "retry" as const, expectedVersion: saved.configVersion };
+      yield* fs.remove(paths.target("codex"), { recursive: true });
+      const partial = yield* Team.applyOnboardingTeam(retry);
+      assert.equal(partial.status, "partial");
+      assert.deepEqual(partial.pendingFiles, [paths.target("claude")]);
+      assert.include(yield* fs.readFileString(paths.target("codex")), "职责：设计");
+      yield* fs.remove(paths.target("claude"), { recursive: true });
+      assert.equal((yield* Team.applyOnboardingTeam(retry)).status, "success");
+      assert.equal((yield* Rules.readConfig()).members.length, 1);
+    }),
+  ),
+);
+
+it.effect("keeps onboardingPending when saving memory-only config before team initialization", () =>
+  withTeam(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Rules.resolvePaths;
+      const initial = yield* Team.getOnboardingTeam({});
+      assert.equal(initial.status, "needsLead");
+      yield* PersonalMemory.saveUserConfig(
+        {
+          expectedVersion: initial.configVersion,
+          patch: {
+            memoryApi: { generatorId: ProviderInstanceId.make("custom"), model: "" },
+          },
+        },
+        [],
+      );
+      assert.include(yield* fs.readFileString(paths.configPath), '"onboardingPending":true');
+      const ready = yield* Team.getOnboardingTeam({ installedInstanceIds });
+      assert.equal(ready.status, "ready");
+      const applied = yield* Team.applyOnboardingTeam({
+        mode: "skip",
+        expectedVersion: ready.configVersion,
+      });
+      assert.equal(applied.status, "success");
+      const saved = yield* Rules.readConfig();
+      assert.equal(saved.lead.providerInstanceId, "planning");
+      assert.deepEqual(
+        saved.members.map((member) => member.providerInstanceId),
+        ["doubao", "deepseek", "coding"],
+      );
+      assert.deepEqual(saved.memoryApi, {
+        generatorId: ProviderInstanceId.make("custom"),
+        model: "",
+      });
+      assert.isTrue(yield* fs.exists(paths.target("claude")));
+      assert.isTrue(yield* fs.exists(paths.target("codex")));
+    }),
+  ),
+);

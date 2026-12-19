@@ -10,6 +10,7 @@ VibeBoss 是基于 T3 Code 的分支，对外只叫 VibeBoss（界面里不出�
 - 用户能看到的地方严禁出现「T3 Code」（界面、翻译、系统权限弹窗、安装包说明）。新写的文案直接写 VibeBoss；提交前检查会跑 `vp run vibeboss:brand-check` 拦住漏网的；发版前用 `--artifact` 查安装包。
 - 每个功能写一篇 PRD：动手的人边做边写到主工作目录（`git worktree list` 的第一行）的 `docs/更新/`，格式见那里的 README；主控的方案放 `docs/claude建议/`。这两个文件夹只留本机，已在 .gitignore 里忽略，不提交，功能分支的工作副本里没有。英文部分 Documentation、Plans 两节管的是公开文档，不管这两个文件夹。
 - 没有手机端，只做桌面和网页。英文部分要求检查 mobile 的地方不适用，`apps/mobile` 不用跟着改。
+- 不跑 evals：改默认规则、提示词、工具描述这类给模型看的文字，不需要跑 `evals/`，英文部分 Evals 一节不适用。
 
 # Working in this codebase
 

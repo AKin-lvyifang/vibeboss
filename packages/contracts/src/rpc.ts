@@ -41,6 +41,10 @@ import {
   VibeBossPersonalMemoryResolvePreviewInput,
   VibeBossPersonalMemoryRunInput,
   VibeBossPersonalMemoryState,
+  VibeBossOnboardingInput,
+  VibeBossOnboardingTeam,
+  VibeBossApplyOnboardingTeamInput,
+  VibeBossApplyOnboardingTeamResult,
   VibeBossSaveConfigInput,
   VibeBossState,
   VibeBossSyncResult,
@@ -701,6 +705,8 @@ export const WS_METHODS = {
   vibebossRulesWorkflowRedraw: "vibeboss.rules.workflowRedraw",
   vibebossGetState: "vibeboss.getState",
   vibebossSaveConfig: "vibeboss.saveConfig",
+  vibebossGetOnboardingTeam: "vibeboss.getOnboardingTeam",
+  vibebossApplyOnboardingTeam: "vibeboss.applyOnboardingTeam",
   vibebossSyncRules: "vibeboss.syncRules",
   vibebossListCapabilities: "vibeboss.listCapabilities",
   vibebossSetCapability: "vibeboss.setCapability",
@@ -2344,6 +2350,17 @@ const WsVibeBossSaveConfigRpc = Rpc.make(WS_METHODS.vibebossSaveConfig, {
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossGetOnboardingTeamRpc = Rpc.make(WS_METHODS.vibebossGetOnboardingTeam, {
+  payload: VibeBossOnboardingInput,
+  success: VibeBossOnboardingTeam,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+const WsVibeBossApplyOnboardingTeamRpc = Rpc.make(WS_METHODS.vibebossApplyOnboardingTeam, {
+  payload: VibeBossApplyOnboardingTeamInput,
+  success: VibeBossApplyOnboardingTeamResult,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossSyncRulesRpc = Rpc.make(WS_METHODS.vibebossSyncRules, {
   payload: Schema.Struct({}),
   success: VibeBossSyncResult,
@@ -3727,6 +3744,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossRulesWorkflowRedrawRpc,
   WsVibeBossGetStateRpc,
   WsVibeBossSaveConfigRpc,
+  WsVibeBossGetOnboardingTeamRpc,
+  WsVibeBossApplyOnboardingTeamRpc,
   WsVibeBossSyncRulesRpc,
   WsVibeBossListCapabilitiesRpc,
   WsVibeBossSetCapabilityRpc,

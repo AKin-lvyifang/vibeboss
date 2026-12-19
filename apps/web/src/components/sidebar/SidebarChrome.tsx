@@ -40,7 +40,6 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "../../vibeboss";
-import { VibeBossHomeScreenEntry } from "../vibeboss/VibeBossHomeScreenGuide";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { observeResize } from "~/lib/observeResize";
 import { AnimateIcon } from "@animate-ui/react/icons";
@@ -412,7 +411,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         {VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY ? null : <SidebarProviderUpdatePill />}
         <SidebarUpdateArchitectureWarning />
       </div>
-      <VibeBossHomeScreenEntry />
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />
       </div>

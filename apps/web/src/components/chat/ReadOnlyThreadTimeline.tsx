@@ -18,6 +18,7 @@ import { useTheme } from "~/hooks/useTheme";
 import { deriveActiveWorkStartedAt, derivePhase } from "~/session-logic";
 import type { ChatFileAttachment } from "~/types";
 
+import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { MessagesTimeline, type MessagesTimelineHistoryControls } from "./MessagesTimeline";
 import { ScrollToEndButton } from "./TimelineOverlays";
@@ -52,6 +53,10 @@ export function ReadOnlyThreadTimeline(props: {
   readonly onFileOpen: (file: ChatFileAttachment) => void;
   readonly renderHtmlRender: (row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode;
   readonly renderFooter?: (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => ReactNode;
+  /** VibeBoss: the sample project opens its subagents' threads in its own panel. */
+  readonly onOpenThread?: (threadId: OrchestrationV2ProjectedTurnItem["item"]["threadId"]) => void;
+  /** VibeBoss: skills the messages name, drawn as chips. */
+  readonly skills?: ReadonlyArray<ProviderMentionSkill>;
   /** What stands below the timeline, where the composer would. */
   readonly children: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
 }) {
@@ -94,7 +99,7 @@ export function ReadOnlyThreadTimeline(props: {
   return (
     <>
       <div className="relative min-h-0 flex-1">
-        <SideThreadsOpenContext value={false}>
+        <SideThreadsOpenContext value={props.onOpenThread !== undefined}>
           <MessagesTimeline
             listRef={listRef}
             timelineEntries={entries}
@@ -105,7 +110,7 @@ export function ReadOnlyThreadTimeline(props: {
             turnDiffSummaries={NO_TURN_DIFFS}
             runs={projection.runs}
             routeThreadKey={threadKey}
-            onOpenThread={ignore}
+            onOpenThread={props.onOpenThread ?? ignore}
             supportsConversationRollback={false}
             onRevertToTurnCount={ignore}
             isRevertingCheckpoint={false}
@@ -113,6 +118,7 @@ export function ReadOnlyThreadTimeline(props: {
             onFileOpen={props.onFileOpen}
             onFileDownload={props.onFileOpen}
             renderHtmlRender={props.renderHtmlRender}
+            {...(props.skills ? { skills: props.skills } : {})}
             turnItemSource={props.turnItemSource}
             historyControls={props.historyControls}
             activeThreadEnvironmentId={NO_ENVIRONMENT_ID}

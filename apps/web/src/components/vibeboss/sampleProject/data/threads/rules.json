@@ -1,0 +1,261 @@
+{
+  "projection": {
+    "thread": {
+      "id": "vibeboss-sample-rules",
+      "projectId": "vibeboss-sample-project",
+      "title": "3. 用规则固定团队习惯",
+      "providerInstanceId": "claudeAgent",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-opus-5-5"
+      },
+      "runtimeMode": "full-access",
+      "interactionMode": "default",
+      "branch": null,
+      "worktreePath": null,
+      "activeProviderThreadId": null,
+      "lineage": {
+        "rootThreadId": "vibeboss-sample-rules",
+        "parentThreadId": null,
+        "relationshipToParent": null
+      },
+      "forkedFrom": null,
+      "createdBy": "user",
+      "creationSource": "web",
+      "createdAt": "2026-09-10T06:28:00.000Z",
+      "updatedAt": "2026-09-10T06:28:40.000Z",
+      "archivedAt": null,
+      "settledOverride": null,
+      "settledAt": null,
+      "lastVisitedAt": null,
+      "deletedAt": null
+    },
+    "runs": [
+      {
+        "id": "vibeboss-sample-rules-run-1",
+        "threadId": "vibeboss-sample-rules",
+        "ordinal": 1,
+        "providerInstanceId": "claudeAgent",
+        "modelSelection": {
+          "instanceId": "claudeAgent",
+          "model": "claude-opus-5-5"
+        },
+        "providerThreadId": null,
+        "userMessageId": "vibeboss-sample-rules-run-1-user",
+        "rootNodeId": null,
+        "activeAttemptId": null,
+        "status": "completed",
+        "requestedAt": "2026-09-10T06:28:00.000Z",
+        "startedAt": "2026-09-10T06:28:00.000Z",
+        "completedAt": "2026-09-10T06:28:40.000Z",
+        "checkpointId": null,
+        "contextHandoffId": null
+      }
+    ],
+    "attempts": [],
+    "nodes": [],
+    "subagents": [],
+    "providerSessions": [],
+    "providerThreads": [],
+    "providerTurns": [],
+    "runtimeRequests": [],
+    "messages": [],
+    "plans": [],
+    "turnItems": [
+      {
+        "id": "vibeboss-sample-rules-item-1",
+        "threadId": "vibeboss-sample-rules",
+        "runId": "vibeboss-sample-rules-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000001,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-09-10T06:28:01.000Z",
+        "completedAt": "2026-09-10T06:28:01.000Z",
+        "updatedAt": "2026-09-10T06:28:01.000Z",
+        "type": "user_message",
+        "messageId": "vibeboss-sample-rules-run-1-user",
+        "text": "我希望以后所有方案都先给结论，少用技术术语，但不想自己从头写规则。",
+        "attachments": [],
+        "inputIntent": "turn_start",
+        "createdBy": "user",
+        "creationSource": "web"
+      },
+      {
+        "id": "vibeboss-sample-rules-item-2",
+        "threadId": "vibeboss-sample-rules",
+        "runId": "vibeboss-sample-rules-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000002,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-09-10T06:28:02.000Z",
+        "completedAt": "2026-09-10T06:28:02.000Z",
+        "updatedAt": "2026-09-10T06:28:02.000Z",
+        "type": "assistant_message",
+        "messageId": "vibeboss-sample-rules-msg-2",
+        "text": "通过「**引导编排**」完成两轮问答后，已将您的工作习惯整理成两条团队规则。\n\n确认修改前，您可以点击下方「**主控规则**」在右侧预览具体写入位置；写入后随时可撤销。",
+        "streaming": false,
+        "phase": "final_answer"
+      },
+      {
+        "id": "vibeboss-sample-rules-item-3",
+        "threadId": "vibeboss-sample-rules",
+        "runId": "vibeboss-sample-rules-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000003,
+        "status": "completed",
+        "title": "记忆",
+        "startedAt": "2026-09-10T06:28:03.000Z",
+        "completedAt": "2026-09-10T06:28:03.000Z",
+        "updatedAt": "2026-09-10T06:28:03.000Z",
+        "type": "memory_proposal",
+        "proposal": {
+          "proposalId": "vibeboss-sample-rules-proposal",
+          "threadId": "vibeboss-sample-rules",
+          "source": "引导编排",
+          "origin": "manual",
+          "revision": 0,
+          "items": [
+            {
+              "itemId": "vibeboss-sample-rules-proposal-0",
+              "revision": 0,
+              "textTruncated": false,
+              "state": "pending",
+              "allowedActions": ["accept", "decline"],
+              "text": "+ 汇报与方案先给结论，再用 1、2、3 编号分点展开。\n+ 面向业务同事时使用大白话，不出现内部技术术语。",
+              "changeKind": "append",
+              "destination": {
+                "kind": "lead_rules",
+                "label": "主控规则",
+                "scope": "global"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "checkpointScopes": [],
+    "checkpoints": [],
+    "contextHandoffs": [],
+    "contextTransfers": [],
+    "visibleTurnItems": [
+      {
+        "position": 0,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-rules",
+        "sourceItemId": "vibeboss-sample-rules-item-1",
+        "item": {
+          "id": "vibeboss-sample-rules-item-1",
+          "threadId": "vibeboss-sample-rules",
+          "runId": "vibeboss-sample-rules-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000001,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:28:01.000Z",
+          "completedAt": "2026-09-10T06:28:01.000Z",
+          "updatedAt": "2026-09-10T06:28:01.000Z",
+          "type": "user_message",
+          "messageId": "vibeboss-sample-rules-run-1-user",
+          "text": "我希望以后所有方案都先给结论，少用技术术语，但不想自己从头写规则。",
+          "attachments": [],
+          "inputIntent": "turn_start",
+          "createdBy": "user",
+          "creationSource": "web"
+        }
+      },
+      {
+        "position": 1,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-rules",
+        "sourceItemId": "vibeboss-sample-rules-item-2",
+        "item": {
+          "id": "vibeboss-sample-rules-item-2",
+          "threadId": "vibeboss-sample-rules",
+          "runId": "vibeboss-sample-rules-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000002,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:28:02.000Z",
+          "completedAt": "2026-09-10T06:28:02.000Z",
+          "updatedAt": "2026-09-10T06:28:02.000Z",
+          "type": "assistant_message",
+          "messageId": "vibeboss-sample-rules-msg-2",
+          "text": "通过「**引导编排**」完成两轮问答后，已将您的工作习惯整理成两条团队规则。\n\n确认修改前，您可以点击下方「**主控规则**」在右侧预览具体写入位置；写入后随时可撤销。",
+          "streaming": false,
+          "phase": "final_answer"
+        }
+      },
+      {
+        "position": 2,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-rules",
+        "sourceItemId": "vibeboss-sample-rules-item-3",
+        "item": {
+          "id": "vibeboss-sample-rules-item-3",
+          "threadId": "vibeboss-sample-rules",
+          "runId": "vibeboss-sample-rules-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000003,
+          "status": "completed",
+          "title": "记忆",
+          "startedAt": "2026-09-10T06:28:03.000Z",
+          "completedAt": "2026-09-10T06:28:03.000Z",
+          "updatedAt": "2026-09-10T06:28:03.000Z",
+          "type": "memory_proposal",
+          "proposal": {
+            "proposalId": "vibeboss-sample-rules-proposal",
+            "threadId": "vibeboss-sample-rules",
+            "source": "引导编排",
+            "origin": "manual",
+            "revision": 0,
+            "items": [
+              {
+                "itemId": "vibeboss-sample-rules-proposal-0",
+                "revision": 0,
+                "textTruncated": false,
+                "state": "pending",
+                "allowedActions": ["accept", "decline"],
+                "text": "+ 汇报与方案先给结论，再用 1、2、3 编号分点展开。\n+ 面向业务同事时使用大白话，不出现内部技术术语。",
+                "changeKind": "append",
+                "destination": {
+                  "kind": "lead_rules",
+                  "label": "主控规则",
+                  "scope": "global"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "updatedAt": "2026-09-10T06:28:40.000Z"
+  },
+  "children": []
+}

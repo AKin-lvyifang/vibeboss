@@ -96,7 +96,6 @@ import { isMacPlatform } from "../../lib/utils";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
-  usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
@@ -130,6 +129,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -878,6 +878,7 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <VibeBossOnboardingSettingsSection />
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
         <SettingsRow
@@ -2620,8 +2621,6 @@ export function AboutSettingsPanel() {
   const gt = useGT();
   const messages = useMessages();
   const primaryPolicy = usePrimaryManagedPolicy();
-  // The Welcome page sets up this computer, so it needs one.
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
@@ -2655,22 +2654,6 @@ export function AboutSettingsPanel() {
               description={gt`Current version of the application.`}
             />
           </>
-        )}
-        {primaryEnvironmentId === null ? null : (
-          <SettingsRow
-            {...setting("welcome-page")}
-            description={gt`See your agents, import projects, and set up your phone.`}
-            control={
-              // The agents hash opens setup itself, past the first-run sign-in step.
-              <Button
-                size="sm"
-                variant="outline"
-                render={<Link to="/welcome" hash={`agents:${primaryEnvironmentId}`} />}
-              >
-                <T context="verb, opens a page">Open</T>
-              </Button>
-            }
-          />
         )}
       </SettingsSection>
 

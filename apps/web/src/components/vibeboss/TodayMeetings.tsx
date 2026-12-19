@@ -140,7 +140,7 @@ export function TodayMeetings(props: {
           ) : result.status !== "ok" ? (
             <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center text-muted-foreground text-sm">
               <CalendarXIcon className="size-5" />
-              <T>Meetings come from the Mac's Calendar app, so they show in the Mac desktop app.</T>
+              <T>Schedules only support the Mac calendar for now.</T>
             </div>
           ) : mode === "day" ? (
             <DayList

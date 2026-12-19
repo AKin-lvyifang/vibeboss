@@ -284,6 +284,8 @@ export type VibeBossTodaySaveGoalsInput = typeof VibeBossTodaySaveGoalsInput.Typ
 /** `install`: Doubao Work is not on this computer; download and install it, then show the code. */
 export const VibeBossTodayLoginStartInput = Schema.Struct({
   install: Schema.optional(Schema.Boolean),
+  /** Quick start installs in the background before the user requests a QR code. */
+  installOnly: Schema.optional(Schema.Boolean),
 });
 export type VibeBossTodayLoginStartInput = typeof VibeBossTodayLoginStartInput.Type;
 

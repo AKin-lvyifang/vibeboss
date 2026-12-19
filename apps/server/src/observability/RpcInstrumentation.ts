@@ -265,6 +265,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossRulesWorkflowRedraw]: "server",
   [WS_METHODS.vibebossGetState]: "server",
   [WS_METHODS.vibebossSaveConfig]: "server",
+  [WS_METHODS.vibebossGetOnboardingTeam]: "server",
+  [WS_METHODS.vibebossApplyOnboardingTeam]: "server",
   [WS_METHODS.vibebossSyncRules]: "server",
   [WS_METHODS.vibebossListCapabilities]: "server",
   [WS_METHODS.vibebossSetCapability]: "server",

@@ -29,7 +29,6 @@ import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDia
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
-import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
@@ -50,7 +49,8 @@ import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
 import { VibeBossWhatsNewDialog } from "../components/vibeboss/VibeBossWhatsNewDialog";
-import { VibeBossSetupGuideHost } from "../components/vibeboss/VibeBossSetupGuide";
+import { VibeBossOnboardingGate } from "../components/vibeboss/VibeBossOnboardingGate";
+import { VibeBossOnboardingHost } from "../components/vibeboss/VibeBossOnboardingHost";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -159,7 +159,7 @@ function RootRouteNotFoundView() {
 function RootRouteView() {
   useBroadcastMode(window);
   // Above every branch: app services raise toasts for the whole page, so the surface they write to
-  // must not unmount when the root switches branches (for example /welcome to the app shell).
+  // must not unmount when the root switches branches (for example pairing to the app shell).
   return (
     <ToastProvider>
       <AnchoredToastProvider>
@@ -179,10 +179,6 @@ function RootRouteBranch() {
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
-  const isWelcome = /^\/welcome\/?$/.test(pathname);
-  // Once true, stays true: a visit to /welcome means the bootstrap already chose a route.
-  const [returningFromWelcome, setReturningFromWelcome] = useState(isWelcome);
-  if (isWelcome && !returningFromWelcome) setReturningFromWelcome(true);
   const hostedPromptLinkLanding = useHostedPromptLinkLanding(
     authGateState.status === "hosted-static",
   );
@@ -198,8 +194,6 @@ function RootRouteBranch() {
     return <Outlet />;
   }
 
-  // Settings can reopen /welcome mid-session, so it mounts everything the app does except the
-  // first-run gate and the event router, whose first navigation would leave the page.
   const appHosts = (
     <>
       {/* Pairing links confirm through ConfirmDialogHost, so this mounts alongside it. */}
@@ -226,13 +220,12 @@ function RootRouteBranch() {
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
-      <VibeBossSetupGuideHost enabled={primaryEnvironmentAuthenticated} />
+      {primaryEnvironmentAuthenticated ? <VibeBossOnboardingHost /> : null}
     </>
   );
   const appShell = (
     <CommandPalette>
-      {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
-      <AppSidebarLayout showSidebar={!isWelcome}>
+      <AppSidebarLayout>
         <Outlet />
       </AppSidebarLayout>
       {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
@@ -243,29 +236,21 @@ function RootRouteBranch() {
   return (
     <>
       <ChatGptWelcomeCoordinator />
-      {/* Outside the Welcome/app branch: leaving Welcome remounts that subtree, which would drop
-          an activation in flight, such as the one that opens a project from Welcome. */}
+      {/* Outside the first-run gate, so the gate settling never drops an activation in flight. */}
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
         <DesktopAppActivationCoordinator />
       ) : null}
-      {isWelcome ? (
-        <>
-          {appHosts}
-          {appShell}
-        </>
-      ) : (
-        <FirstRunGate
-          enabled={primaryEnvironmentAuthenticated}
-          hostedStatic={authGateState.status === "hosted-static"}
-        >
-          {appHosts}
-          {primaryEnvironmentAuthenticated ? (
-            <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
-          ) : null}
-          {appShell}
-        </FirstRunGate>
-      )}
-      {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}
+      <VibeBossOnboardingGate
+        enabled={primaryEnvironmentAuthenticated}
+        hostedStatic={authGateState.status === "hosted-static"}
+      >
+        {appHosts}
+        {primaryEnvironmentAuthenticated ? (
+          <EventRouter skipInitialBootstrapNavigation={false} />
+        ) : null}
+        {appShell}
+      </VibeBossOnboardingGate>
+      {/* Above the shell and the router, so drafts survive navigation. */}
       <ThemeEditorHost />
     </>
   );

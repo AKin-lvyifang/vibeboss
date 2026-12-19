@@ -30,6 +30,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import { reviewRules, ruleSections } from "./RuleReview.ts";
@@ -38,8 +39,9 @@ const GENERATED_MARKER = "<!-- 由 VibeBoss 生成，别手改；改规则去 Vi
 
 const DEFAULT_LEAD_RULES = [
   "- 小事自己做，不派：几十行的改动、修评审问题、要和页面来回对接口的，都自己做。",
-  "- 大方案、大改动先交给 @reviewer 看：只给它用户原话和必要背景，不给自己的草稿；它的意见核实后再采纳，最多两轮。",
-  "- 写前端交给 @frontend，写成块的后端、算法、数据处理交给 @backend；接口和验收标准你来定。",
+  "- 大方案、大改动需要评审时，按成员清单中的职责选择合适的人，只提供用户原话和必要背景，核实意见后再采纳，最多两轮。",
+  "- 按成员清单分工，自己定接口和验收标准。没有合适的成员就自己做。",
+  "- 开发类需求在独立 worktree 的功能分支上完成，遵守项目已有的分支和合并规定。未经授权不初始化仓库、不合并分支。",
   "- 派活写清目标、范围、验收标准；要读别的会话用 `t3_thread_read`。",
   "- 交回后你读改动、自己跑测试；不对就在同一个子会话里让它返工。",
 ].join("\n");
@@ -60,33 +62,6 @@ export const MEMORY_PROPOSAL_RULE =
   "在主会话里，评审中发现值得长期复用的做法，或用户纠正后有一条可沉淀的经验，需要用户点头时用 memory_propose，按项目或技能选落点。出卡后继续工作，收到回执再说已写入。";
 
 const WORKER_RULES = "## 被派活时\n\n收到主控派来的任务时，只做这件事，不再往下派。";
-
-const DEFAULT_MEMBERS: ReadonlyArray<VibeBossMember> = [
-  {
-    id: "reviewer",
-    name: "reviewer",
-    providerInstanceId: "antigravity",
-    model: "Gemini 4 Neon",
-    effort: "high",
-    note: "review 大方案；改界面文案和交互",
-  },
-  {
-    id: "frontend",
-    name: "frontend",
-    providerInstanceId: "codex",
-    model: "GPT-6.2 Sol",
-    effort: "xhigh",
-    note: "写前端落地；测试和验收",
-  },
-  {
-    id: "backend",
-    name: "backend",
-    providerInstanceId: "codex",
-    model: "GPT-6.2 Astra",
-    effort: "xhigh",
-    note: "写成块的后端、算法、数据处理",
-  },
-];
 
 const fail = (detail: string) => (cause: unknown) => new VibeBossError({ detail, cause });
 
@@ -122,7 +97,7 @@ const RULE_TARGET_LABEL: Record<RuleTargetId, string> = {
 };
 
 /** Which global rule file an enabled provider reads; null when VibeBoss does not know one. */
-function ruleTargetFor(provider: ServerProvider): RuleTargetId | null {
+export function ruleTargetFor(provider: ServerProvider): RuleTargetId | null {
   switch (provider.driver) {
     case "claudeAgent":
       return "claude";
@@ -220,6 +195,7 @@ const writeText = Effect.fn("VibeBoss.writeText")(function* (file: string, text:
 // These server-owned revisions travel in the same atomic write as the values they protect.
 const DiskConfig = Schema.Struct({
   ...VibeBossConfigSchema.fields,
+  onboardingPending: Schema.optionalKey(Schema.Literal(true)),
   memoryProposalFiles: Schema.optionalKey(Schema.Unknown),
   draftRevisions: Schema.optionalKey(
     Schema.Struct({ rules: Schema.String, memory: Schema.String }),
@@ -263,7 +239,6 @@ const LEGACY_NAME: Record<string, string> = {
 
 export function migrateLegacyConfig(legacy: typeof LegacyConfig.Type): VibeBossConfig {
   const instance = (kind: string) => LEGACY_INSTANCE[kind] ?? kind;
-  // The first version's default guide had no member names; the new default does.
   const keepsDefaultGuide = legacy.coop.includes("收到别人派来的任务时");
   return {
     version: 2,
@@ -294,8 +269,8 @@ const importInitialConfig = Effect.fn("VibeBoss.importInitialConfig")(function* 
     version: 2,
     leadRules: DEFAULT_LEAD_RULES,
     perAgent,
-    lead: { providerInstanceId: "claudeAgent", note: "和用户对话、出方案、做设计和验收" },
-    members: DEFAULT_MEMBERS,
+    lead: { providerInstanceId: "", note: "" },
+    members: [],
   };
   return config;
 });
@@ -441,10 +416,11 @@ export function renderRuleFile(
 ): string {
   const team = config.members
     .filter((member) => member.name.trim() !== "")
-    .map(
-      (member) =>
-        `- @${member.name}：${providerLabel(providers, member.providerInstanceId)}。派活用 ${delegateCall(member, providers)}。`,
-    )
+    .map((member) => {
+      const note = member.note.trim();
+      const responsibility = note ? `职责：${note}。` : "";
+      return `- @${member.name}：${providerLabel(providers, member.providerInstanceId)}。${responsibility}派活用 ${delegateCall(member, providers)}。`;
+    })
     .join("\n");
   const leadSection =
     isLead && config.leadRules.trim() !== ""
@@ -469,6 +445,8 @@ export function renderRuleFile(
   return `${GENERATED_MARKER}\n\n${sections.join("\n\n")}\n`;
 }
 
+// Reads outside the rules transaction can also create or migrate the file on first access.
+const serializeLoad = Semaphore.makeUnsafe(1).withPermits(1);
 const loadDiskConfig = Effect.fn("VibeBoss.loadDiskConfig")(function* (paths: Paths) {
   const raw = yield* readTextIfExists(paths.configPath);
   if (raw !== null) {
@@ -480,20 +458,34 @@ const loadDiskConfig = Effect.fn("VibeBoss.loadDiskConfig")(function* (paths: Pa
       yield* writeConfig(paths.configPath, migrated);
       return migrated;
     }
+    return yield* Versions.error("规则配置损坏，请检查 config.json。原文件已保留。");
   }
-  const imported = yield* importInitialConfig(paths);
+  const imported = { ...(yield* importInitialConfig(paths)), onboardingPending: true as const };
   yield* writeConfig(paths.configPath, imported);
   return imported;
-});
+}, serializeLoad);
 
 const initialRevisions = { rules: "initial", memory: "initial" };
-const loadConfig = (paths: Paths) =>
-  loadDiskConfig(paths).pipe(
-    Effect.map((disk: typeof DiskConfig.Type) => {
-      const { draftRevisions: _private, memoryProposalFiles: _files, ...config } = disk;
-      return config;
-    }),
-  );
+function publicConfig(disk: typeof DiskConfig.Type): VibeBossConfig {
+  const {
+    draftRevisions: _private,
+    memoryProposalFiles: _files,
+    onboardingPending: _pending,
+    ...config
+  } = disk;
+  return config;
+}
+const loadConfig = (paths: Paths) => loadDiskConfig(paths).pipe(Effect.map(publicConfig));
+
+export const readOnboardingConfig = Effect.fn("VibeBoss.readOnboardingConfig")(function* () {
+  const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
+  return {
+    config: publicConfig(disk),
+    pending:
+      disk.onboardingPending === true && !disk.lead.providerInstanceId && disk.members.length === 0,
+  };
+});
+
 const decodeMemoryFiles = Schema.decodeUnknownEffect(Schema.Array(RegisteredMemoryFile));
 export const readMemoryProposalFiles = Effect.gen(function* () {
   const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
@@ -563,6 +555,31 @@ export const readConfig = Effect.fn("VibeBoss.readConfig")(function* () {
   return yield* loadConfig(yield* resolvePaths);
 });
 
+function sameRecord(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  return keysA.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+}
+
+function sameMembers(a: VibeBossConfig["members"], b: VibeBossConfig["members"]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((member, index) => {
+    const other = b[index];
+    return (
+      other !== undefined &&
+      member.id === other.id &&
+      member.name === other.name &&
+      member.providerInstanceId === other.providerInstanceId &&
+      member.model === other.model &&
+      member.effort === other.effort &&
+      member.note === other.note
+    );
+  });
+}
+
 export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   config: VibeBossConfig,
   options: {
@@ -570,6 +587,7 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
     revision?: string;
     memoryChange?: MemoryHistory.Change;
     sync?: MemoryHistory.PendingSync;
+    preserveOnboardingPending?: boolean;
   } = {},
 ) {
   const paths = yield* resolvePaths;
@@ -598,8 +616,24 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
       options.sync,
     );
   }
+  const teamOrRulesChanged =
+    before.lead.providerInstanceId !== config.lead.providerInstanceId ||
+    before.lead.note !== config.lead.note ||
+    !sameMembers(before.members, config.members) ||
+    before.leadRules !== config.leadRules ||
+    !sameRecord(before.perAgent, config.perAgent) ||
+    (before.leadRulesWriteMode ?? "manual") !== (config.leadRulesWriteMode ?? "manual");
+  const keepPending =
+    disk.onboardingPending &&
+    before.lead.providerInstanceId === config.lead.providerInstanceId &&
+    !config.lead.providerInstanceId &&
+    config.members.length === 0 &&
+    (options.preserveOnboardingPending === true
+      ? !teamOrRulesChanged
+      : !rulesChanged && options.ruleSource?.kind !== "manual");
   const save = writeConfig(paths.configPath, {
     ...config,
+    ...(keepPending ? { onboardingPending: true as const } : {}),
     ...(Object.hasOwn(disk, "memoryProposalFiles")
       ? { memoryProposalFiles: disk.memoryProposalFiles }
       : {}),
@@ -623,10 +657,12 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
 export const saveConfig = Effect.fn("VibeBoss.saveConfig")(function* (
   config: VibeBossConfig,
   providers: ReadonlyArray<ServerProvider>,
+  options: { readonly preserveOnboardingPending?: boolean } = {},
 ) {
   yield* persistConfig(config, {
     ruleSource: { kind: "manual" },
     memoryChange: { author: "user", source: "" },
+    ...(options.preserveOnboardingPending === true ? { preserveOnboardingPending: true } : {}),
   });
   return yield* buildState(yield* resolvePaths, config, providers);
 });

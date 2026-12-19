@@ -1,12 +1,12 @@
-import type {
-  ServerProvider,
-  ServerProviderVersionAdvisory,
-  ServerProviderCompatibilityAdvisory,
+import {
+  isProviderAvailable,
+  type ServerProvider,
+  type ServerProviderVersionAdvisory,
+  type ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
-import { welcomeAgentState } from "../../onboarding/welcomePage.logic";
 
 export const PROVIDER_STATUS_STYLES = {
   disabled: {
@@ -104,7 +104,15 @@ export function getProviderSummary(
         resolve(msg("This provider is installed but disabled for new sessions in VibeBoss.")),
     };
   }
-  if (welcomeAgentState(provider, null) === "checking") {
+  // Not installed, warning and unknown sign-in is what a provider reports before its first check.
+  // An ACP agent that is not prepared reports the same, so it falls through to Not found.
+  if (
+    isProviderAvailable(provider) &&
+    !provider.installed &&
+    provider.status === "warning" &&
+    provider.auth.status === "unknown" &&
+    provider.driver !== "acpRegistry"
+  ) {
     return {
       headline: resolve(msg("Checking provider status")),
       detail: provider.message ?? null,

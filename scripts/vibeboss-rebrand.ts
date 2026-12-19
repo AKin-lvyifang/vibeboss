@@ -47,14 +47,11 @@ const webCopyFiles = [
   "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
   "apps/web/src/components/chat/TimelineAssistantRows.tsx",
   "apps/web/src/components/cloud/HostRequests.tsx",
-  "apps/web/src/components/onboarding/WelcomePage.tsx",
-  "apps/web/src/components/onboarding/FirstRunGate.tsx",
   "apps/web/src/components/settings/CliCommandSettingsRow.tsx",
   "apps/web/src/components/settings/ReadAloudSettingsSection.tsx",
   "apps/web/src/components/settings/RenameEnvironmentDialog.tsx",
   "apps/web/src/components/chat/McpSignInCard.tsx",
   "apps/web/src/components/chat/McpSignInAction.tsx",
-  "apps/web/src/components/onboarding/DesktopSignInStep.tsx",
   "apps/web/src/components/settings/LabsSettingsPanel.tsx",
   "apps/web/src/components/settings/McpServerDialog.tsx",
   "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
@@ -72,7 +69,14 @@ const docFiles = [
   ".github/ISSUE_TEMPLATE/config.yml",
 ];
 // Upstream files VibeBoss deleted; a merge that brings one back must drop it again.
-const removedFiles = [".github/ISSUE_TEMPLATE/via-triage.yml", ".github/SECURITY.md"];
+const removedFiles = [
+  ".github/ISSUE_TEMPLATE/via-triage.yml",
+  ".github/SECURITY.md",
+  // The comic onboarding (components/vibeboss/VibeBossOnboarding*) replaces the welcome page.
+  "apps/web/src/components/onboarding",
+  "apps/web/src/onboarding",
+  "apps/web/src/routes/welcome.tsx",
+];
 // docs/user is upstream's guide to T3 Code. VibeBoss keeps its own telemetry page and the page a
 // server test reads; every other file a merge adds there is dropped again.
 const userDocsKept = new Set([

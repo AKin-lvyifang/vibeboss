@@ -1,7 +1,6 @@
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
-  isManagedDriverAllowed,
   type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -15,9 +14,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button, InlineButton } from "../ui/button";
 import type { MessageResolver } from "../../i18n/messages";
 import { missingProviderDetail } from "../settings/providerStatus";
-import { welcomeGuidesInstance } from "../../onboarding/welcomePage.logic";
 import { formatProviderDriverKindLabel } from "../../providerModels";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
@@ -198,24 +195,11 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
 
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   const setup = canManageProviders ? welcomeSetupFor(status) : null;
-  // Welcome sets up only its first-class rows; another instance opens its own provider settings.
   const openSetup = () => {
-    const policy = appAtomRegistry.get(
-      serverEnvironment.configValueAtom(environmentId),
-    )?.managedPolicy;
-    const allowed = (
-      appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? []
-    ).filter((provider) => isManagedDriverAllowed(policy, provider.driver));
-    const instanceId = status.instanceId;
-    if (welcomeGuidesInstance(allowed, instanceId)) {
-      void navigate({
-        to: "/welcome",
-        search: { setup: instanceId },
-        hash: `agents:${environmentId}`,
-      });
-    } else {
-      void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
-    }
+    void navigate({
+      to: "/settings/providers",
+      search: { environmentId, instanceId: status.instanceId },
+    });
   };
   if (setup !== null) {
     const computer =

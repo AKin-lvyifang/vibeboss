@@ -1,0 +1,998 @@
+{
+  "projection": {
+    "thread": {
+      "id": "vibeboss-sample-dispatch",
+      "projectId": "vibeboss-sample-project",
+      "title": "1. 一句话派活给团队",
+      "providerInstanceId": "claudeAgent",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-opus-5-5"
+      },
+      "runtimeMode": "full-access",
+      "interactionMode": "default",
+      "branch": null,
+      "worktreePath": null,
+      "activeProviderThreadId": null,
+      "lineage": {
+        "rootThreadId": "vibeboss-sample-dispatch",
+        "parentThreadId": null,
+        "relationshipToParent": null
+      },
+      "forkedFrom": null,
+      "createdBy": "user",
+      "creationSource": "web",
+      "createdAt": "2026-09-10T06:15:00.000Z",
+      "updatedAt": "2026-09-10T06:16:12.000Z",
+      "archivedAt": null,
+      "settledOverride": null,
+      "settledAt": null,
+      "lastVisitedAt": null,
+      "deletedAt": null
+    },
+    "runs": [
+      {
+        "id": "vibeboss-sample-dispatch-run-1",
+        "threadId": "vibeboss-sample-dispatch",
+        "ordinal": 1,
+        "providerInstanceId": "claudeAgent",
+        "modelSelection": {
+          "instanceId": "claudeAgent",
+          "model": "claude-opus-5-5"
+        },
+        "providerThreadId": null,
+        "userMessageId": "vibeboss-sample-dispatch-run-1-user",
+        "rootNodeId": null,
+        "activeAttemptId": null,
+        "status": "completed",
+        "requestedAt": "2026-09-10T06:15:00.000Z",
+        "startedAt": "2026-09-10T06:15:00.000Z",
+        "completedAt": "2026-09-10T06:16:12.000Z",
+        "checkpointId": null,
+        "contextHandoffId": null
+      }
+    ],
+    "attempts": [],
+    "nodes": [],
+    "subagents": [],
+    "providerSessions": [],
+    "providerThreads": [],
+    "providerTurns": [],
+    "runtimeRequests": [],
+    "messages": [],
+    "plans": [],
+    "turnItems": [
+      {
+        "id": "vibeboss-sample-dispatch-item-1",
+        "threadId": "vibeboss-sample-dispatch",
+        "runId": "vibeboss-sample-dispatch-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000001,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-09-10T06:15:01.000Z",
+        "completedAt": "2026-09-10T06:15:01.000Z",
+        "updatedAt": "2026-09-10T06:15:01.000Z",
+        "type": "user_message",
+        "messageId": "vibeboss-sample-dispatch-run-1-user",
+        "text": "帮我策划一场「秋季新品上线」活动，要一份活动节奏方案，顺便调研 3 个同行案例并对比上月三渠道投放效果。",
+        "attachments": [],
+        "inputIntent": "turn_start",
+        "createdBy": "user",
+        "creationSource": "web"
+      },
+      {
+        "id": "vibeboss-sample-dispatch-item-2",
+        "threadId": "vibeboss-sample-dispatch",
+        "runId": "vibeboss-sample-dispatch-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000002,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-09-10T06:15:02.000Z",
+        "completedAt": "2026-09-10T06:15:02.000Z",
+        "updatedAt": "2026-09-10T06:15:02.000Z",
+        "type": "assistant_message",
+        "messageId": "vibeboss-sample-dispatch-msg-2",
+        "text": "收到。已按团队分工同时派给两位成员处理，完成后统一汇总。",
+        "streaming": false,
+        "phase": "final_answer"
+      },
+      {
+        "id": "vibeboss-sample-dispatch-item-3",
+        "threadId": "vibeboss-sample-dispatch",
+        "runId": "vibeboss-sample-dispatch-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000003,
+        "status": "completed",
+        "title": "调研同行秋季新品玩法",
+        "startedAt": "2026-09-10T06:15:03.000Z",
+        "completedAt": "2026-09-10T06:15:31.000Z",
+        "updatedAt": "2026-09-10T06:15:31.000Z",
+        "type": "subagent",
+        "subagentId": "vibeboss-sample-dispatch-sa-ds-node",
+        "origin": "app_owned",
+        "driver": "acpRegistry",
+        "providerInstanceId": "acpRegistry_dsh",
+        "childThreadId": "vibeboss-sample-dispatch-sa-ds",
+        "prompt": "收集近 3 个月 3 个同类消费/软件品牌的秋季上新活动节奏、预热形式和核心转化抓手，输出精炼要点。",
+        "progress": "已整理 3 个同行案例与投放节奏",
+        "result": "已整理 3 个同行案例与投放节奏"
+      },
+      {
+        "id": "vibeboss-sample-dispatch-item-4",
+        "threadId": "vibeboss-sample-dispatch",
+        "runId": "vibeboss-sample-dispatch-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000004,
+        "status": "completed",
+        "title": "梳理活动节奏与渠道数据",
+        "startedAt": "2026-09-10T06:15:05.000Z",
+        "completedAt": "2026-09-10T06:15:40.000Z",
+        "updatedAt": "2026-09-10T06:15:40.000Z",
+        "type": "subagent",
+        "subagentId": "vibeboss-sample-dispatch-sa-codex-node",
+        "origin": "app_owned",
+        "driver": "codex",
+        "providerInstanceId": "codex",
+        "childThreadId": "vibeboss-sample-dispatch-sa-codex",
+        "prompt": "根据上月投放明细计算小红书、公众号、短视频三渠道投入产出比与转化率，并拟定 10 天上线排期。",
+        "progress": "已完成排期表和三渠道投入产出对比",
+        "result": "已完成排期表和三渠道投入产出对比"
+      },
+      {
+        "id": "vibeboss-sample-dispatch-item-5",
+        "threadId": "vibeboss-sample-dispatch",
+        "runId": "vibeboss-sample-dispatch-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000005,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-09-10T06:15:52.000Z",
+        "completedAt": "2026-09-10T06:15:52.000Z",
+        "updatedAt": "2026-09-10T06:15:52.000Z",
+        "type": "assistant_message",
+        "messageId": "vibeboss-sample-dispatch-msg-5",
+        "text": "两位成员已完成调研与数据整理，结论先列在前面：\n\n1. **新增预算优先投小红书**：上月投入产出比 **3.8**、转化率 **5.6%**，均高于公众号与短视频。\n2. **活动分三阶段推进**：T-7 社媒预热蓄水 → T-3 报名页冲刺预约 → T0 直播转化与回放跟进。",
+        "streaming": false,
+        "phase": "final_answer"
+      },
+      {
+        "id": "vibeboss-sample-dispatch-item-6",
+        "threadId": "vibeboss-sample-dispatch",
+        "runId": "vibeboss-sample-dispatch-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000006,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-09-10T06:15:53.000Z",
+        "completedAt": "2026-09-10T06:15:53.000Z",
+        "updatedAt": "2026-09-10T06:15:53.000Z",
+        "type": "dynamic_tool",
+        "toolName": "html_render",
+        "input": {
+          "path": "channel-roi.html",
+          "title": "上月三渠道投放效果对比",
+          "height": 236
+        },
+        "output": {
+          "structuredContent": {
+            "htmlRender": {
+              "attachmentId": "channel-roi",
+              "title": "上月三渠道投放效果对比",
+              "height": 236
+            }
+          }
+        }
+      },
+      {
+        "id": "vibeboss-sample-dispatch-item-7",
+        "threadId": "vibeboss-sample-dispatch",
+        "runId": "vibeboss-sample-dispatch-run-1",
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000007,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-09-10T06:15:54.000Z",
+        "completedAt": "2026-09-10T06:15:54.000Z",
+        "updatedAt": "2026-09-10T06:15:54.000Z",
+        "type": "assistant_message",
+        "messageId": "vibeboss-sample-dispatch-msg-7",
+        "text": "点击上方任意一条子智能体记录，可在右侧查看该成员的完整执行过程。下一步可以直接让团队把报名页做到 Demo 面板里比稿。",
+        "streaming": false,
+        "phase": "final_answer"
+      }
+    ],
+    "checkpointScopes": [],
+    "checkpoints": [],
+    "contextHandoffs": [],
+    "contextTransfers": [],
+    "visibleTurnItems": [
+      {
+        "position": 0,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-dispatch",
+        "sourceItemId": "vibeboss-sample-dispatch-item-1",
+        "item": {
+          "id": "vibeboss-sample-dispatch-item-1",
+          "threadId": "vibeboss-sample-dispatch",
+          "runId": "vibeboss-sample-dispatch-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000001,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:01.000Z",
+          "completedAt": "2026-09-10T06:15:01.000Z",
+          "updatedAt": "2026-09-10T06:15:01.000Z",
+          "type": "user_message",
+          "messageId": "vibeboss-sample-dispatch-run-1-user",
+          "text": "帮我策划一场「秋季新品上线」活动，要一份活动节奏方案，顺便调研 3 个同行案例并对比上月三渠道投放效果。",
+          "attachments": [],
+          "inputIntent": "turn_start",
+          "createdBy": "user",
+          "creationSource": "web"
+        }
+      },
+      {
+        "position": 1,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-dispatch",
+        "sourceItemId": "vibeboss-sample-dispatch-item-2",
+        "item": {
+          "id": "vibeboss-sample-dispatch-item-2",
+          "threadId": "vibeboss-sample-dispatch",
+          "runId": "vibeboss-sample-dispatch-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000002,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:02.000Z",
+          "completedAt": "2026-09-10T06:15:02.000Z",
+          "updatedAt": "2026-09-10T06:15:02.000Z",
+          "type": "assistant_message",
+          "messageId": "vibeboss-sample-dispatch-msg-2",
+          "text": "收到。已按团队分工同时派给两位成员处理，完成后统一汇总。",
+          "streaming": false,
+          "phase": "final_answer"
+        }
+      },
+      {
+        "position": 2,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-dispatch",
+        "sourceItemId": "vibeboss-sample-dispatch-item-3",
+        "item": {
+          "id": "vibeboss-sample-dispatch-item-3",
+          "threadId": "vibeboss-sample-dispatch",
+          "runId": "vibeboss-sample-dispatch-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000003,
+          "status": "completed",
+          "title": "调研同行秋季新品玩法",
+          "startedAt": "2026-09-10T06:15:03.000Z",
+          "completedAt": "2026-09-10T06:15:31.000Z",
+          "updatedAt": "2026-09-10T06:15:31.000Z",
+          "type": "subagent",
+          "subagentId": "vibeboss-sample-dispatch-sa-ds-node",
+          "origin": "app_owned",
+          "driver": "acpRegistry",
+          "providerInstanceId": "acpRegistry_dsh",
+          "childThreadId": "vibeboss-sample-dispatch-sa-ds",
+          "prompt": "收集近 3 个月 3 个同类消费/软件品牌的秋季上新活动节奏、预热形式和核心转化抓手，输出精炼要点。",
+          "progress": "已整理 3 个同行案例与投放节奏",
+          "result": "已整理 3 个同行案例与投放节奏"
+        }
+      },
+      {
+        "position": 3,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-dispatch",
+        "sourceItemId": "vibeboss-sample-dispatch-item-4",
+        "item": {
+          "id": "vibeboss-sample-dispatch-item-4",
+          "threadId": "vibeboss-sample-dispatch",
+          "runId": "vibeboss-sample-dispatch-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000004,
+          "status": "completed",
+          "title": "梳理活动节奏与渠道数据",
+          "startedAt": "2026-09-10T06:15:05.000Z",
+          "completedAt": "2026-09-10T06:15:40.000Z",
+          "updatedAt": "2026-09-10T06:15:40.000Z",
+          "type": "subagent",
+          "subagentId": "vibeboss-sample-dispatch-sa-codex-node",
+          "origin": "app_owned",
+          "driver": "codex",
+          "providerInstanceId": "codex",
+          "childThreadId": "vibeboss-sample-dispatch-sa-codex",
+          "prompt": "根据上月投放明细计算小红书、公众号、短视频三渠道投入产出比与转化率，并拟定 10 天上线排期。",
+          "progress": "已完成排期表和三渠道投入产出对比",
+          "result": "已完成排期表和三渠道投入产出对比"
+        }
+      },
+      {
+        "position": 4,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-dispatch",
+        "sourceItemId": "vibeboss-sample-dispatch-item-5",
+        "item": {
+          "id": "vibeboss-sample-dispatch-item-5",
+          "threadId": "vibeboss-sample-dispatch",
+          "runId": "vibeboss-sample-dispatch-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000005,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:52.000Z",
+          "completedAt": "2026-09-10T06:15:52.000Z",
+          "updatedAt": "2026-09-10T06:15:52.000Z",
+          "type": "assistant_message",
+          "messageId": "vibeboss-sample-dispatch-msg-5",
+          "text": "两位成员已完成调研与数据整理，结论先列在前面：\n\n1. **新增预算优先投小红书**：上月投入产出比 **3.8**、转化率 **5.6%**，均高于公众号与短视频。\n2. **活动分三阶段推进**：T-7 社媒预热蓄水 → T-3 报名页冲刺预约 → T0 直播转化与回放跟进。",
+          "streaming": false,
+          "phase": "final_answer"
+        }
+      },
+      {
+        "position": 5,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-dispatch",
+        "sourceItemId": "vibeboss-sample-dispatch-item-6",
+        "item": {
+          "id": "vibeboss-sample-dispatch-item-6",
+          "threadId": "vibeboss-sample-dispatch",
+          "runId": "vibeboss-sample-dispatch-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000006,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:53.000Z",
+          "completedAt": "2026-09-10T06:15:53.000Z",
+          "updatedAt": "2026-09-10T06:15:53.000Z",
+          "type": "dynamic_tool",
+          "toolName": "html_render",
+          "input": {
+            "path": "channel-roi.html",
+            "title": "上月三渠道投放效果对比",
+            "height": 236
+          },
+          "output": {
+            "structuredContent": {
+              "htmlRender": {
+                "attachmentId": "channel-roi",
+                "title": "上月三渠道投放效果对比",
+                "height": 236
+              }
+            }
+          }
+        }
+      },
+      {
+        "position": 6,
+        "visibility": "local",
+        "sourceThreadId": "vibeboss-sample-dispatch",
+        "sourceItemId": "vibeboss-sample-dispatch-item-7",
+        "item": {
+          "id": "vibeboss-sample-dispatch-item-7",
+          "threadId": "vibeboss-sample-dispatch",
+          "runId": "vibeboss-sample-dispatch-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000007,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:54.000Z",
+          "completedAt": "2026-09-10T06:15:54.000Z",
+          "updatedAt": "2026-09-10T06:15:54.000Z",
+          "type": "assistant_message",
+          "messageId": "vibeboss-sample-dispatch-msg-7",
+          "text": "点击上方任意一条子智能体记录，可在右侧查看该成员的完整执行过程。下一步可以直接让团队把报名页做到 Demo 面板里比稿。",
+          "streaming": false,
+          "phase": "final_answer"
+        }
+      }
+    ],
+    "updatedAt": "2026-09-10T06:16:12.000Z"
+  },
+  "children": [
+    {
+      "thread": {
+        "id": "vibeboss-sample-dispatch-sa-ds",
+        "projectId": "vibeboss-sample-project",
+        "title": "调研同行秋季新品玩法",
+        "providerInstanceId": "acpRegistry_dsh",
+        "modelSelection": {
+          "instanceId": "acpRegistry_dsh",
+          "model": "deepseek"
+        },
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "branch": null,
+        "worktreePath": null,
+        "activeProviderThreadId": null,
+        "lineage": {
+          "rootThreadId": "vibeboss-sample-dispatch",
+          "parentThreadId": "vibeboss-sample-dispatch",
+          "relationshipToParent": "subagent"
+        },
+        "forkedFrom": null,
+        "createdBy": "user",
+        "creationSource": "web",
+        "createdAt": "2026-09-10T06:15:03.000Z",
+        "updatedAt": "2026-09-10T06:15:31.000Z",
+        "archivedAt": null,
+        "settledOverride": null,
+        "settledAt": null,
+        "lastVisitedAt": null,
+        "deletedAt": null
+      },
+      "runs": [
+        {
+          "id": "vibeboss-sample-dispatch-sa-ds-run-1",
+          "threadId": "vibeboss-sample-dispatch-sa-ds",
+          "ordinal": 1,
+          "providerInstanceId": "acpRegistry_dsh",
+          "modelSelection": {
+            "instanceId": "acpRegistry_dsh",
+            "model": "deepseek"
+          },
+          "providerThreadId": null,
+          "userMessageId": "vibeboss-sample-dispatch-sa-ds-run-1-user",
+          "rootNodeId": null,
+          "activeAttemptId": null,
+          "status": "completed",
+          "requestedAt": "2026-09-10T06:15:00.000Z",
+          "startedAt": "2026-09-10T06:15:00.000Z",
+          "completedAt": "2026-09-10T06:15:31.000Z",
+          "checkpointId": null,
+          "contextHandoffId": null
+        }
+      ],
+      "attempts": [],
+      "nodes": [],
+      "subagents": [],
+      "providerSessions": [],
+      "providerThreads": [],
+      "providerTurns": [],
+      "runtimeRequests": [],
+      "messages": [],
+      "plans": [
+        {
+          "id": "vibeboss-sample-dispatch-sa-ds-plan",
+          "threadId": "vibeboss-sample-dispatch-sa-ds",
+          "runId": "vibeboss-sample-dispatch-sa-ds-run-1",
+          "nodeId": "vibeboss-sample-dispatch-sa-ds-plan-node",
+          "status": "completed",
+          "kind": "todo_list",
+          "steps": [
+            {
+              "id": "step-1",
+              "text": "梳理 3 个同行公开活动页与社媒投放节奏",
+              "status": "completed"
+            },
+            {
+              "id": "step-2",
+              "text": "提炼预热期（T-7 至 T-1）与爆发期（上线当天）共性做法",
+              "status": "completed"
+            },
+            {
+              "id": "step-3",
+              "text": "汇总可复用的 3 条报名转化抓手",
+              "status": "completed"
+            }
+          ]
+        }
+      ],
+      "turnItems": [
+        {
+          "id": "vibeboss-sample-dispatch-sa-ds-item-1",
+          "threadId": "vibeboss-sample-dispatch-sa-ds",
+          "runId": "vibeboss-sample-dispatch-sa-ds-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000001,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:01.000Z",
+          "completedAt": "2026-09-10T06:15:01.000Z",
+          "updatedAt": "2026-09-10T06:15:01.000Z",
+          "type": "user_message",
+          "messageId": "vibeboss-sample-dispatch-sa-ds-run-1-user",
+          "text": "收集近 3 个月 3 个同类消费/软件品牌的秋季上新活动节奏、预热形式和核心转化抓手，输出精炼要点。",
+          "attachments": [],
+          "inputIntent": "turn_start",
+          "createdBy": "user",
+          "creationSource": "web"
+        },
+        {
+          "id": "vibeboss-sample-dispatch-sa-ds-item-2",
+          "threadId": "vibeboss-sample-dispatch-sa-ds",
+          "runId": "vibeboss-sample-dispatch-sa-ds-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000002,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:17.000Z",
+          "completedAt": "2026-09-10T06:15:17.000Z",
+          "updatedAt": "2026-09-10T06:15:17.000Z",
+          "type": "todo_list",
+          "planId": "vibeboss-sample-dispatch-sa-ds-plan",
+          "steps": [
+            {
+              "id": "step-1",
+              "text": "梳理 3 个同行公开活动页与社媒投放节奏",
+              "status": "completed"
+            },
+            {
+              "id": "step-2",
+              "text": "提炼预热期（T-7 至 T-1）与爆发期（上线当天）共性做法",
+              "status": "completed"
+            },
+            {
+              "id": "step-3",
+              "text": "汇总可复用的 3 条报名转化抓手",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "id": "vibeboss-sample-dispatch-sa-ds-item-3",
+          "threadId": "vibeboss-sample-dispatch-sa-ds",
+          "runId": "vibeboss-sample-dispatch-sa-ds-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000003,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:30.000Z",
+          "completedAt": "2026-09-10T06:15:30.000Z",
+          "updatedAt": "2026-09-10T06:15:30.000Z",
+          "type": "assistant_message",
+          "messageId": "vibeboss-sample-dispatch-sa-ds-msg-3",
+          "text": "已完成调研：3 个案例均在上线前 5 天开启「预约领资料」蓄水，小红书种草图文 + 报名页承接的获客成本最低，建议把预约入口提前放到首屏。",
+          "streaming": false
+        }
+      ],
+      "checkpointScopes": [],
+      "checkpoints": [],
+      "contextHandoffs": [],
+      "contextTransfers": [],
+      "visibleTurnItems": [
+        {
+          "position": 0,
+          "visibility": "local",
+          "sourceThreadId": "vibeboss-sample-dispatch-sa-ds",
+          "sourceItemId": "vibeboss-sample-dispatch-sa-ds-item-1",
+          "item": {
+            "id": "vibeboss-sample-dispatch-sa-ds-item-1",
+            "threadId": "vibeboss-sample-dispatch-sa-ds",
+            "runId": "vibeboss-sample-dispatch-sa-ds-run-1",
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 1000001,
+            "status": "completed",
+            "title": null,
+            "startedAt": "2026-09-10T06:15:01.000Z",
+            "completedAt": "2026-09-10T06:15:01.000Z",
+            "updatedAt": "2026-09-10T06:15:01.000Z",
+            "type": "user_message",
+            "messageId": "vibeboss-sample-dispatch-sa-ds-run-1-user",
+            "text": "收集近 3 个月 3 个同类消费/软件品牌的秋季上新活动节奏、预热形式和核心转化抓手，输出精炼要点。",
+            "attachments": [],
+            "inputIntent": "turn_start",
+            "createdBy": "user",
+            "creationSource": "web"
+          }
+        },
+        {
+          "position": 1,
+          "visibility": "local",
+          "sourceThreadId": "vibeboss-sample-dispatch-sa-ds",
+          "sourceItemId": "vibeboss-sample-dispatch-sa-ds-item-2",
+          "item": {
+            "id": "vibeboss-sample-dispatch-sa-ds-item-2",
+            "threadId": "vibeboss-sample-dispatch-sa-ds",
+            "runId": "vibeboss-sample-dispatch-sa-ds-run-1",
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 1000002,
+            "status": "completed",
+            "title": null,
+            "startedAt": "2026-09-10T06:15:17.000Z",
+            "completedAt": "2026-09-10T06:15:17.000Z",
+            "updatedAt": "2026-09-10T06:15:17.000Z",
+            "type": "todo_list",
+            "planId": "vibeboss-sample-dispatch-sa-ds-plan",
+            "steps": [
+              {
+                "id": "step-1",
+                "text": "梳理 3 个同行公开活动页与社媒投放节奏",
+                "status": "completed"
+              },
+              {
+                "id": "step-2",
+                "text": "提炼预热期（T-7 至 T-1）与爆发期（上线当天）共性做法",
+                "status": "completed"
+              },
+              {
+                "id": "step-3",
+                "text": "汇总可复用的 3 条报名转化抓手",
+                "status": "completed"
+              }
+            ]
+          }
+        },
+        {
+          "position": 2,
+          "visibility": "local",
+          "sourceThreadId": "vibeboss-sample-dispatch-sa-ds",
+          "sourceItemId": "vibeboss-sample-dispatch-sa-ds-item-3",
+          "item": {
+            "id": "vibeboss-sample-dispatch-sa-ds-item-3",
+            "threadId": "vibeboss-sample-dispatch-sa-ds",
+            "runId": "vibeboss-sample-dispatch-sa-ds-run-1",
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 1000003,
+            "status": "completed",
+            "title": null,
+            "startedAt": "2026-09-10T06:15:30.000Z",
+            "completedAt": "2026-09-10T06:15:30.000Z",
+            "updatedAt": "2026-09-10T06:15:30.000Z",
+            "type": "assistant_message",
+            "messageId": "vibeboss-sample-dispatch-sa-ds-msg-3",
+            "text": "已完成调研：3 个案例均在上线前 5 天开启「预约领资料」蓄水，小红书种草图文 + 报名页承接的获客成本最低，建议把预约入口提前放到首屏。",
+            "streaming": false
+          }
+        }
+      ],
+      "updatedAt": "2026-09-10T06:15:31.000Z"
+    },
+    {
+      "thread": {
+        "id": "vibeboss-sample-dispatch-sa-codex",
+        "projectId": "vibeboss-sample-project",
+        "title": "梳理活动节奏与渠道数据",
+        "providerInstanceId": "codex",
+        "modelSelection": {
+          "instanceId": "codex",
+          "model": "gpt-6.3-astra"
+        },
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "branch": null,
+        "worktreePath": null,
+        "activeProviderThreadId": null,
+        "lineage": {
+          "rootThreadId": "vibeboss-sample-dispatch",
+          "parentThreadId": "vibeboss-sample-dispatch",
+          "relationshipToParent": "subagent"
+        },
+        "forkedFrom": null,
+        "createdBy": "user",
+        "creationSource": "web",
+        "createdAt": "2026-09-10T06:15:05.000Z",
+        "updatedAt": "2026-09-10T06:15:40.000Z",
+        "archivedAt": null,
+        "settledOverride": null,
+        "settledAt": null,
+        "lastVisitedAt": null,
+        "deletedAt": null
+      },
+      "runs": [
+        {
+          "id": "vibeboss-sample-dispatch-sa-codex-run-1",
+          "threadId": "vibeboss-sample-dispatch-sa-codex",
+          "ordinal": 1,
+          "providerInstanceId": "codex",
+          "modelSelection": {
+            "instanceId": "codex",
+            "model": "gpt-6.3-astra"
+          },
+          "providerThreadId": null,
+          "userMessageId": "vibeboss-sample-dispatch-sa-codex-run-1-user",
+          "rootNodeId": null,
+          "activeAttemptId": null,
+          "status": "completed",
+          "requestedAt": "2026-09-10T06:15:00.000Z",
+          "startedAt": "2026-09-10T06:15:00.000Z",
+          "completedAt": "2026-09-10T06:15:40.000Z",
+          "checkpointId": null,
+          "contextHandoffId": null
+        }
+      ],
+      "attempts": [],
+      "nodes": [],
+      "subagents": [],
+      "providerSessions": [],
+      "providerThreads": [],
+      "providerTurns": [],
+      "runtimeRequests": [],
+      "messages": [],
+      "plans": [
+        {
+          "id": "vibeboss-sample-dispatch-sa-codex-plan",
+          "threadId": "vibeboss-sample-dispatch-sa-codex",
+          "runId": "vibeboss-sample-dispatch-sa-codex-run-1",
+          "nodeId": "vibeboss-sample-dispatch-sa-codex-plan-node",
+          "status": "completed",
+          "kind": "todo_list",
+          "steps": [
+            {
+              "id": "step-1",
+              "text": "汇总上月三渠道投放费用、线索与成交数据",
+              "status": "completed"
+            },
+            {
+              "id": "step-2",
+              "text": "计算投入产出比与报名转化率并按降序排序",
+              "status": "completed"
+            },
+            {
+              "id": "step-3",
+              "text": "输出 T-7 预热、T-3 预约冲刺、T0 直播转化三阶段排期",
+              "status": "completed"
+            }
+          ]
+        }
+      ],
+      "turnItems": [
+        {
+          "id": "vibeboss-sample-dispatch-sa-codex-item-1",
+          "threadId": "vibeboss-sample-dispatch-sa-codex",
+          "runId": "vibeboss-sample-dispatch-sa-codex-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000001,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:01.000Z",
+          "completedAt": "2026-09-10T06:15:01.000Z",
+          "updatedAt": "2026-09-10T06:15:01.000Z",
+          "type": "user_message",
+          "messageId": "vibeboss-sample-dispatch-sa-codex-run-1-user",
+          "text": "根据上月投放明细计算小红书、公众号、短视频三渠道投入产出比与转化率，并拟定 10 天上线排期。",
+          "attachments": [],
+          "inputIntent": "turn_start",
+          "createdBy": "user",
+          "creationSource": "web"
+        },
+        {
+          "id": "vibeboss-sample-dispatch-sa-codex-item-2",
+          "threadId": "vibeboss-sample-dispatch-sa-codex",
+          "runId": "vibeboss-sample-dispatch-sa-codex-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000002,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:22.000Z",
+          "completedAt": "2026-09-10T06:15:22.000Z",
+          "updatedAt": "2026-09-10T06:15:22.000Z",
+          "type": "todo_list",
+          "planId": "vibeboss-sample-dispatch-sa-codex-plan",
+          "steps": [
+            {
+              "id": "step-1",
+              "text": "汇总上月三渠道投放费用、线索与成交数据",
+              "status": "completed"
+            },
+            {
+              "id": "step-2",
+              "text": "计算投入产出比与报名转化率并按降序排序",
+              "status": "completed"
+            },
+            {
+              "id": "step-3",
+              "text": "输出 T-7 预热、T-3 预约冲刺、T0 直播转化三阶段排期",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "id": "vibeboss-sample-dispatch-sa-codex-item-3",
+          "threadId": "vibeboss-sample-dispatch-sa-codex",
+          "runId": "vibeboss-sample-dispatch-sa-codex-run-1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 1000003,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-09-10T06:15:38.000Z",
+          "completedAt": "2026-09-10T06:15:38.000Z",
+          "updatedAt": "2026-09-10T06:15:38.000Z",
+          "type": "assistant_message",
+          "messageId": "vibeboss-sample-dispatch-sa-codex-msg-3",
+          "text": "数据核算完毕：小红书投入产出比 3.8、转化率 5.6% 均居首位；公众号次之（2.6 / 4.1%）；短视频为 2.1 / 3.8%。建议新增预算优先向小红书倾斜 50%。",
+          "streaming": false
+        }
+      ],
+      "checkpointScopes": [],
+      "checkpoints": [],
+      "contextHandoffs": [],
+      "contextTransfers": [],
+      "visibleTurnItems": [
+        {
+          "position": 0,
+          "visibility": "local",
+          "sourceThreadId": "vibeboss-sample-dispatch-sa-codex",
+          "sourceItemId": "vibeboss-sample-dispatch-sa-codex-item-1",
+          "item": {
+            "id": "vibeboss-sample-dispatch-sa-codex-item-1",
+            "threadId": "vibeboss-sample-dispatch-sa-codex",
+            "runId": "vibeboss-sample-dispatch-sa-codex-run-1",
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 1000001,
+            "status": "completed",
+            "title": null,
+            "startedAt": "2026-09-10T06:15:01.000Z",
+            "completedAt": "2026-09-10T06:15:01.000Z",
+            "updatedAt": "2026-09-10T06:15:01.000Z",
+            "type": "user_message",
+            "messageId": "vibeboss-sample-dispatch-sa-codex-run-1-user",
+            "text": "根据上月投放明细计算小红书、公众号、短视频三渠道投入产出比与转化率，并拟定 10 天上线排期。",
+            "attachments": [],
+            "inputIntent": "turn_start",
+            "createdBy": "user",
+            "creationSource": "web"
+          }
+        },
+        {
+          "position": 1,
+          "visibility": "local",
+          "sourceThreadId": "vibeboss-sample-dispatch-sa-codex",
+          "sourceItemId": "vibeboss-sample-dispatch-sa-codex-item-2",
+          "item": {
+            "id": "vibeboss-sample-dispatch-sa-codex-item-2",
+            "threadId": "vibeboss-sample-dispatch-sa-codex",
+            "runId": "vibeboss-sample-dispatch-sa-codex-run-1",
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 1000002,
+            "status": "completed",
+            "title": null,
+            "startedAt": "2026-09-10T06:15:22.000Z",
+            "completedAt": "2026-09-10T06:15:22.000Z",
+            "updatedAt": "2026-09-10T06:15:22.000Z",
+            "type": "todo_list",
+            "planId": "vibeboss-sample-dispatch-sa-codex-plan",
+            "steps": [
+              {
+                "id": "step-1",
+                "text": "汇总上月三渠道投放费用、线索与成交数据",
+                "status": "completed"
+              },
+              {
+                "id": "step-2",
+                "text": "计算投入产出比与报名转化率并按降序排序",
+                "status": "completed"
+              },
+              {
+                "id": "step-3",
+                "text": "输出 T-7 预热、T-3 预约冲刺、T0 直播转化三阶段排期",
+                "status": "completed"
+              }
+            ]
+          }
+        },
+        {
+          "position": 2,
+          "visibility": "local",
+          "sourceThreadId": "vibeboss-sample-dispatch-sa-codex",
+          "sourceItemId": "vibeboss-sample-dispatch-sa-codex-item-3",
+          "item": {
+            "id": "vibeboss-sample-dispatch-sa-codex-item-3",
+            "threadId": "vibeboss-sample-dispatch-sa-codex",
+            "runId": "vibeboss-sample-dispatch-sa-codex-run-1",
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 1000003,
+            "status": "completed",
+            "title": null,
+            "startedAt": "2026-09-10T06:15:38.000Z",
+            "completedAt": "2026-09-10T06:15:38.000Z",
+            "updatedAt": "2026-09-10T06:15:38.000Z",
+            "type": "assistant_message",
+            "messageId": "vibeboss-sample-dispatch-sa-codex-msg-3",
+            "text": "数据核算完毕：小红书投入产出比 3.8、转化率 5.6% 均居首位；公众号次之（2.6 / 4.1%）；短视频为 2.1 / 3.8%。建议新增预算优先向小红书倾斜 50%。",
+            "streaming": false
+          }
+        }
+      ],
+      "updatedAt": "2026-09-10T06:15:40.000Z"
+    }
+  ]
+}

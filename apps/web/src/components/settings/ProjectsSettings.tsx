@@ -1,5 +1,4 @@
 import { EnvironmentId } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FolderOpenIcon, FolderPlusIcon, LayersIcon } from "lucide-react";
 
@@ -10,7 +9,9 @@ import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
+import { VibeBossProjectImportButton } from "./VibeBossProjectImport";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
 import {
   ALL_ENVIRONMENTS_VALUE,
   projectScopeMenuGroups,
@@ -91,23 +92,16 @@ export function ProjectsSettings() {
 /** Environment-wide, so it follows each page state's own content. */
 function ImportProjectsSection() {
   const gt = useGT();
+  const setting = useSearchableSetting();
   const { environment } = useSettingsScope();
   if (!environment) return null;
   const title = gt`Import projects and their threads`;
   return (
     <SettingsSection title={title} hideTitle>
       <SettingsRow
-        title={title}
+        {...setting("import-projects")}
         description={<span dir={textDirection(environment.label)}>{environment.label}</span>}
-        control={
-          <Button
-            size="sm"
-            variant="outline"
-            render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
-          >
-            <T context="verb, opens a page">Open</T>
-          </Button>
-        }
+        control={<VibeBossProjectImportButton environmentId={environment.environmentId} />}
       />
     </SettingsSection>
   );
