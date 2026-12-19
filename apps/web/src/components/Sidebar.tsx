@@ -278,6 +278,7 @@ import {
   SplitTabEmpty,
 } from "./sidebar/VibeBossSplitView";
 import { useVibeBossSplitThreads } from "./sidebar/useVibeBossSplitThreads";
+import { VibeBossSampleProjectSidebar } from "./vibeboss/sampleProject/VibeBossSampleProjectSidebar";
 import {
   SPLIT_WINDOW_MINIMUM_ROWS,
   VibeBossSplitThreadViewport,
@@ -4953,6 +4954,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ) : (
           threadList
         )}
+        <VibeBossSampleProjectSidebar />
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
       {splitActive && splitColumn

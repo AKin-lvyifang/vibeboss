@@ -40,6 +40,8 @@ export function HtmlRenderFrame(props: {
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
+  /** VibeBoss: a page bundled with the app, loaded as is instead of from the environment. */
+  readonly staticSrc?: string;
 }) {
   const gt = useGT();
   const { attachmentId, title } = props.htmlRender;
@@ -65,8 +67,13 @@ export function HtmlRenderFrame(props: {
   };
   // The frame keeps the first URL it loads, so later mints do not reload the page.
   const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
-  const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);
-  if (loaded === null && assetUrl._tag === "Success") {
+  const assetUrl = useLongLivedAssetUrl(
+    loaded === null && props.staticSrc === undefined ? props.environmentId : null,
+    resource,
+  );
+  if (loaded === null && props.staticSrc !== undefined) {
+    setLoaded({ src: props.staticSrc, expiresAt: Number.POSITIVE_INFINITY });
+  } else if (loaded === null && assetUrl._tag === "Success") {
     setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
   }
   const src = loaded?.src ?? null;
@@ -112,7 +119,9 @@ export function HtmlRenderFrame(props: {
                       loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
                         ? src
                         : await refresh().catch(() => null);
-                    if (url !== null) {
+                    if (url !== null && props.staticSrc !== undefined) {
+                      setExpandedSrc(url);
+                    } else if (url !== null) {
                       const fullscreenUrl = new URL(url, window.location.href);
                       fullscreenUrl.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
                       setExpandedSrc(fullscreenUrl.href);

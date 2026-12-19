@@ -986,6 +986,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("quick start tour comic replay first run getting started help")],
   },
   {
+    id: "sample-project",
+    title: msg("Sample project"),
+    to: "/settings/general",
+    searchTerms: [msg("onboarding demo example threads sidebar show hide")],
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",

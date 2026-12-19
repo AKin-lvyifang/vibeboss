@@ -11,11 +11,28 @@ export function DemoVersionsButton(props: {
   readonly threadRef: ScopedThreadRef;
   readonly workspaceRoot: string | undefined;
 }) {
-  const gt = useGT();
   // Rendered only beside the open Demo panel, whose subscription this shares.
   const library = useDemoLibrary(props.threadRef, props.workspaceRoot, true);
-  const count = library.versionCount;
-  return count === null ? null : (
+  return library.versionCount === null ? null : (
+    <DemoVersionsToggle
+      count={library.versionCount}
+      open={library.open}
+      unseen={library.unseen}
+      onToggle={library.toggle}
+    />
+  );
+}
+
+/** The library toggle itself, for a panel that keeps its versions elsewhere. */
+export function DemoVersionsToggle(props: {
+  readonly count: number;
+  readonly open: boolean;
+  readonly unseen: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  const { count } = props;
+  return (
     <SharedTooltipTrigger
       render={
         <Toggle
@@ -23,10 +40,10 @@ export function DemoVersionsButton(props: {
           className="shrink-0 [-webkit-app-region:no-drag]"
           variant="ghost"
           size="sm"
-          pressed={library.open}
-          onPressedChange={library.toggle}
+          pressed={props.open}
+          onPressedChange={props.onToggle}
           aria-label={
-            library.unseen
+            props.unseen
               ? gt`Demo versions, ${{ count }} total, new versions`
               : gt`Demo versions, ${{ count }} total`
           }
@@ -36,10 +53,10 @@ export function DemoVersionsButton(props: {
             context: "demo drafts",
           })`Versions`}</span>
           <span className="font-normal text-xs tabular-nums">{count}</span>
-          {library.unseen ? <span className="size-1.5 rounded-full bg-primary" /> : null}
+          {props.unseen ? <span className="size-1.5 rounded-full bg-primary" /> : null}
         </Toggle>
       }
-      label={library.open ? gt`Close the version library` : gt`Open the version library`}
+      label={props.open ? gt`Close the version library` : gt`Open the version library`}
       side="bottom"
     />
   );
