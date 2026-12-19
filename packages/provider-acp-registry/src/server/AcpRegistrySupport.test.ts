@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -26,12 +27,14 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
+import { probeAcpRegistryConfiguration } from "./probe.ts";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 
 const registryUrl = "https://registry.test/registry.json";
 const archiveUrl = "https://registry.test/example-agent.bin";
 const decodeAcpRegistrySettings = Schema.decodeSync(AcpRegistrySettings);
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const decodeUnknownJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 function makeAgent(
   distribution: AcpRegistrySupport.AcpRegistryAgent["distribution"],
@@ -1638,6 +1641,126 @@ describe("on a Windows host", () => {
       Effect.provide(layerResolver(() => Effect.die("no network"))),
     );
   });
+
+  it.effect(
+    "uses a complete DeepSeek desktop installation only when dsh is missing from PATH",
+    () => {
+      const resolve = vi.fn<() => Promise<string | undefined>>(async () => undefined);
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cacheDir = yield* fs.makeTempDirectoryScoped();
+        const catalog = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: path.join(cacheDir, "tools"),
+          registryUrl,
+        });
+        const environment = { LocalAppData: cacheDir };
+        const resources = path.join(cacheDir, "Programs/DeepSeek Harness/resources");
+        const node = path.join(resources, "runtime/primary-runtime/dependencies/node/bin/node.exe");
+        const script = path.join(resources, "app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js");
+        const local = settings({
+          source: "local",
+          commandPath: "dsh",
+          commandArgs: ["--profile", "acp"],
+        });
+        for (const file of [node, script]) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, "");
+        }
+
+        const preferred = path.join(cacheDir, "path", "dsh.exe");
+        resolve.mockResolvedValueOnce(preferred);
+        expect((yield* catalog.resolve(local, cacheDir, environment)).spawn.command).toBe(
+          preferred,
+        );
+        expect((yield* catalog.inspect(local, environment)).status).toBe("ready");
+        expect((yield* catalog.resolve(local, cacheDir, environment)).spawn).toMatchObject({
+          command: node,
+          args: [script, "--profile", "acp"],
+          shell: false,
+        });
+
+        // Stop at the process boundary and check the probe cannot persist sessions in the user's history.
+        let patch = "";
+        let contents = "";
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (!ChildProcess.isStandardCommand(command))
+              return yield* Effect.die("unexpected pipe");
+            expect(command.args.slice(0, 4)).toEqual([script, "--profile", "acp", "--patch"]);
+            patch = String(command.args[4]);
+            contents = yield* fs.readFileString(patch);
+            return yield* PlatformError.systemError({
+              _tag: "NotFound",
+              module: "ChildProcess",
+              method: "spawn",
+            });
+          }),
+        );
+        yield* probeAcpRegistryConfiguration({
+          instanceId: ProviderInstanceId.make("desktop-dsh"),
+          settings: local,
+          cwd: cacheDir,
+          environment,
+        }).pipe(
+          Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.ignore,
+        );
+        expect(yield* decodeUnknownJson(contents)).toContainEqual({
+          id: "session-persistence-jsonl",
+          config: { root: path.join(path.dirname(patch), "sessions") },
+        });
+        expect(yield* fs.exists(patch)).toBe(false);
+
+        // The `acp` shorthand and a hand-entered node + bin.js setup must be isolated too.
+        for (const variant of [
+          { commandPath: "dsh", commandArgs: ["acp"] },
+          { commandPath: node, commandArgs: [script, "--profile", "acp"] },
+        ]) {
+          let args: ReadonlyArray<string> = [];
+          if (variant.commandPath === node) resolve.mockResolvedValueOnce(node);
+          yield* probeAcpRegistryConfiguration({
+            instanceId: ProviderInstanceId.make("desktop-dsh"),
+            settings: settings({ source: "local", ...variant }),
+            cwd: cacheDir,
+            environment,
+          }).pipe(
+            Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+            Effect.provideService(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make((command) =>
+                Effect.gen(function* () {
+                  if (ChildProcess.isStandardCommand(command)) args = command.args.map(String);
+                  return yield* PlatformError.systemError({
+                    _tag: "NotFound",
+                    module: "ChildProcess",
+                    method: "spawn",
+                  });
+                }),
+              ),
+            ),
+            Effect.ignore,
+          );
+          expect(args).toContain("--patch");
+        }
+
+        for (const file of [script, node]) {
+          yield* fs.remove(file);
+          expect((yield* catalog.inspect(local, environment)).status).toBe("missing_runner");
+          expect((yield* Effect.flip(catalog.resolve(local, cacheDir, environment))).reason).toBe(
+            "runner_unavailable",
+          );
+          yield* fs.writeFileString(file, "");
+        }
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, resolve),
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provide(layerResolver(() => Effect.die("no network"))),
+      );
+    },
+  );
 
   it.effect("launches an npm JS shim with Node instead of rejecting the .cmd", () => {
     const resolve = vi.fn(async (executable: string) =>

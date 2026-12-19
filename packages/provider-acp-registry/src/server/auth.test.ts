@@ -197,7 +197,7 @@ const makeHarness = (
         .subscribe("owner")
         .pipe(Stream.filter(predicate), Stream.runHead, Effect.map(Option.getOrThrow));
     const phase = (phase: ProviderAuthState["phase"]) => state((value) => value.phase === phase);
-    yield* state((value) => (value.methods?.length ?? 0) > 0);
+    yield* state((value) => value.methods !== undefined);
     return {
       controller,
       verify,
@@ -220,6 +220,29 @@ const makeHarness = (
       },
     };
   }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog));
+
+it.effect(
+  "does not start a second Doubao ACP process for initial or manual sign-in discovery",
+  () =>
+    Effect.gen(function* () {
+      const config = {
+        source: "local" as const,
+        commandPath: "%LOCALAPPDATA%/doubao_cli/app/current/doubao.exe",
+        commandArgs: ["acp", "serve"],
+      };
+      const doubao = yield* makeHarness(browserMethod, false, decodeSettings(config));
+      yield* doubao.controller.refreshMethods!;
+      assert.deepEqual((yield* doubao.phase("idle")).methods, []);
+      assert.equal(doubao.runtimes(), 0);
+
+      const other = yield* makeHarness(
+        browserMethod,
+        false,
+        decodeSettings({ ...config, commandPath: "traecli" }),
+      );
+      assert.equal((yield* other.phase("idle")).methods?.[0]?.id, "browser");
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
 
 it.effect("keeps local credentials separate from a matching registry agent ID", () =>
   Effect.gen(function* () {

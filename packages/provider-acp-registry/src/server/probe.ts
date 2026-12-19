@@ -492,13 +492,17 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
 const isolateDeepSeekProbeHistory = Effect.fn("AcpRegistryProbe.isolateDeepSeekProbeHistory")(
   function* (commandPath: string, spawn: AcpSessionRuntime.AcpSpawnInput) {
     const executable = (commandPath || spawn.command).split(/[\\/]/u).at(-1) ?? "";
-    if (!/^dsh(?:\.cmd|\.exe)?$/iu.test(executable)) return spawn;
+    // Node launches (npm shim, desktop app, manual setup) pass dsh's bin.js first.
+    const scriptArgs = /[\\/]@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js$/iu.test(spawn.args[0] ?? "")
+      ? 1
+      : 0;
+    if (scriptArgs === 0 && !/^dsh(?:\.cmd|\.exe)?$/iu.test(executable)) return spawn;
 
     const argumentSeparator = spawn.args.indexOf("--");
     const launcherArgs =
       argumentSeparator === -1 ? spawn.args : spawn.args.slice(0, argumentSeparator);
     const usesAcpProfile =
-      launcherArgs[0] === "acp" ||
+      launcherArgs[scriptArgs] === "acp" ||
       launcherArgs.includes("--profile=acp") ||
       launcherArgs.some((arg, index) => arg === "--profile" && launcherArgs[index + 1] === "acp");
     if (!usesAcpProfile) return spawn;

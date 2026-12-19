@@ -24114,6 +24114,11 @@
   "57a448f43a947e98": ["Start ", ["name"], " and follow its sign-in prompts."],
   "a602fb07db2c9a71": "Sign in from terminal",
   "077f900a2b97cd99": "Copy sign-in command",
+  "14f2f51673b898af": [
+    "Si ",
+    ["command"],
+    " no está disponible con la aplicación de escritorio, usa una clave de API o inicia sesión directamente en la aplicación."
+  ],
   "507853ed85a08ec5": "Check sign-in in terminal",
   "06d76f27be7fa303": "Copy sign-in status command",
   "f0968d12489b6c4a": "Provider check",
@@ -24122,6 +24127,17 @@
   "25f93ae055306f81": "Could not open the setup terminal. Reconnect this device and try again.",
   "df78cdcaa915a3f0": "Could not check the provider. Try again.",
   "491d0d0825d66b01": "Recheck provider",
+  "f4ce8f5b17070d8f": [
+    "¿Ya instalaste DeepSeek Harness para escritorio? En «Entorno de ejecución» del proveedor, indica la ruta completa del ejecutable ",
+    ["node"],
+    " incluido. Introduce la ruta completa de ",
+    ["script"],
+    ", ",
+    ["profile"],
+    " y ",
+    ["mode"],
+    " como argumentos separados, en ese orden."
+  ],
   "22fafd391beda8f6": "Clave de API de DeepSeek",
   "820c3ac983ea2d1f": "Clave de API guardada",
   "df78708bfe34a57e": "Sin clave de API",

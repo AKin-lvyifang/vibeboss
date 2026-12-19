@@ -22893,6 +22893,11 @@
   "57a448f43a947e98": ["Start ", ["name"], " and follow its sign-in prompts."],
   "a602fb07db2c9a71": "Sign in from terminal",
   "077f900a2b97cd99": "Copy sign-in command",
+  "14f2f51673b898af": [
+    "데스크톱 앱에서 ",
+    ["command"],
+    " 명령을 사용할 수 없으면 API 키를 사용하거나 앱에서 직접 로그인하세요."
+  ],
   "507853ed85a08ec5": "Check sign-in in terminal",
   "06d76f27be7fa303": "Copy sign-in status command",
   "f0968d12489b6c4a": "Provider check",
@@ -22901,6 +22906,17 @@
   "25f93ae055306f81": "Could not open the setup terminal. Reconnect this device and try again.",
   "df78cdcaa915a3f0": "Could not check the provider. Try again.",
   "491d0d0825d66b01": "Recheck provider",
+  "f4ce8f5b17070d8f": [
+    "DeepSeek Harness 데스크톱 앱을 이미 설치하셨나요? 공급자의 ‘런타임’ 설정에서 실행 파일에 앱에 포함된 ",
+    ["node"],
+    "의 전체 경로를 지정하세요. 인수에는 ",
+    ["script"],
+    "의 전체 경로, ",
+    ["profile"],
+    ", ",
+    ["mode"],
+    " 순서로 한 줄에 하나씩 입력하세요."
+  ],
   "22fafd391beda8f6": "DeepSeek API 키",
   "820c3ac983ea2d1f": "API 키 저장됨",
   "df78708bfe34a57e": "API 키 없음",
