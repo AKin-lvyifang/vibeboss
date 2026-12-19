@@ -167,6 +167,7 @@ import * as JudgeModel from "./vibeboss/JudgeModel.ts";
 import * as RulesGuide from "./vibeboss/RulesGuide.ts";
 import * as RulesVersions from "./vibeboss/RulesVersions.ts";
 import * as RuleWorkflow from "./vibeboss/RuleWorkflow.ts";
+import * as OnboardingTeam from "./vibeboss/OnboardingTeam.ts";
 import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
@@ -3972,6 +3973,18 @@ const layerWsRpc = (
             withVibeBossServices(VibeBossTodayInsight.startInsight(input.date ?? null)),
           [WS_METHODS.vibebossTodayInsightSchedule]: (input) =>
             withVibeBossServices(VibeBossTodayInsight.setSchedule(input)),
+          [WS_METHODS.vibebossGetOnboardingTeam]: (input) =>
+            withVibeBossServices(
+              OnboardingTeam.getOnboardingTeam(input).pipe(
+                Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+              ),
+            ),
+          [WS_METHODS.vibebossApplyOnboardingTeam]: (input) =>
+            withVibeBossServices(
+              OnboardingTeam.applyOnboardingTeam(input).pipe(
+                Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+              ),
+            ),
           [WS_METHODS.vibebossSyncRules]: () =>
             withVibeBossServices(
               RulesVersions.serialized(

@@ -112,6 +112,15 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:save-config",
       tag: WS_METHODS.vibebossSaveConfig,
     }),
+    getOnboardingTeam: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibeboss:onboarding-team",
+      tag: WS_METHODS.vibebossGetOnboardingTeam,
+      staleTimeMs: 0,
+    }),
+    applyOnboardingTeam: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:apply-onboarding-team",
+      tag: WS_METHODS.vibebossApplyOnboardingTeam,
+    }),
     syncRules: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:sync-rules",
       tag: WS_METHODS.vibebossSyncRules,
