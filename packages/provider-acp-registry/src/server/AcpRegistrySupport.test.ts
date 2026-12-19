@@ -1714,6 +1714,38 @@ describe("on a Windows host", () => {
         });
         expect(yield* fs.exists(patch)).toBe(false);
 
+        // The `acp` shorthand and a hand-entered node + bin.js setup must be isolated too.
+        for (const variant of [
+          { commandPath: "dsh", commandArgs: ["acp"] },
+          { commandPath: node, commandArgs: [script, "--profile", "acp"] },
+        ]) {
+          let args: ReadonlyArray<string> = [];
+          if (variant.commandPath === node) resolve.mockResolvedValueOnce(node);
+          yield* probeAcpRegistryConfiguration({
+            instanceId: ProviderInstanceId.make("desktop-dsh"),
+            settings: settings({ source: "local", ...variant }),
+            cwd: cacheDir,
+            environment,
+          }).pipe(
+            Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+            Effect.provideService(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make((command) =>
+                Effect.gen(function* () {
+                  if (ChildProcess.isStandardCommand(command)) args = command.args.map(String);
+                  return yield* PlatformError.systemError({
+                    _tag: "NotFound",
+                    module: "ChildProcess",
+                    method: "spawn",
+                  });
+                }),
+              ),
+            ),
+            Effect.ignore,
+          );
+          expect(args).toContain("--patch");
+        }
+
         for (const file of [script, node]) {
           yield* fs.remove(file);
           expect((yield* catalog.inspect(local, environment)).status).toBe("missing_runner");
