@@ -1,3 +1,4 @@
+import { currentEgress, publishEgress } from "@t3tools/shared/VibeBossEgress";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Config from "../config.ts";
@@ -95,6 +96,88 @@ const makeTestLayer = (
     ),
   );
 const layerTest = makeTestLayer();
+
+it.effect("rebinds an existing Codex conversation to the current egress on the next message", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:egress-switch");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-egress-switch"),
+      threadId,
+      projectId: ProjectId.make("project:egress-switch"),
+      title: "Egress switch",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const dispatch = (id: string) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(id),
+        threadId,
+        messageId: MessageId.make(id),
+        text: "Continue",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    const original = currentEgress();
+    try {
+      publishEgress({
+        source: "direct",
+        version: "first",
+        http: null,
+        https: null,
+        sameRoute: () => true,
+      });
+      yield* dispatch("before-switch");
+      const first = yield* projections.getThreadProjection(threadId);
+      const previous = first.providerThreads[0]!;
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt-egress-switch"),
+        threadId,
+        runId: first.runs[0]!.id,
+      });
+      const nativeThreadRef = {
+        driver: adapter.driver,
+        nativeId: "native:egress-switch",
+        strength: "strong" as const,
+      };
+      yield* projections.apply({
+        id: EventId.make("egress-switch:loaded"),
+        type: "provider-thread.updated",
+        threadId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...previous, nativeThreadRef, status: "idle" },
+      });
+      const proxy = "http://127.0.0.1:7897";
+      publishEgress({
+        source: "custom",
+        version: "second",
+        http: proxy,
+        https: proxy,
+        sameRoute: () => true,
+      });
+      yield* dispatch("after-switch");
+      const next = yield* projections.getThreadProjection(threadId);
+      const resumed = next.providerThreads.find((thread) => thread.id === previous.id)!;
+      assert.deepEqual(resumed.nativeThreadRef, nativeThreadRef);
+      assert.equal(next.runs.at(-1)?.providerThreadId, previous.id);
+      assert.notEqual(resumed.providerSessionId, previous.providerSessionId);
+      assert.include(resumed.providerSessionId, "second");
+    } finally {
+      publishEgress(original);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect.each(
   (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>

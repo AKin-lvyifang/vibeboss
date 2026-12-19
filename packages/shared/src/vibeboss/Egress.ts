@@ -19,8 +19,14 @@ export interface EgressRoute {
 }
 
 let active: EgressRoute | undefined;
+// A lease keeps the old process alive, but cannot authorize a new probe on a retired route.
+// Independent pinned routes (e.g. a separate PAC forwarder) were never the global route.
+const retired = new WeakSet<EgressRoute>();
+export const isRetiredEgress = (route: EgressRoute | undefined) => !!route && retired.has(route);
 export const currentEgress = () => active;
 export const publishEgress = (route: EgressRoute | undefined) => {
+  if (active) retired.add(active);
+  if (route) retired.delete(route);
   active = route;
 };
 

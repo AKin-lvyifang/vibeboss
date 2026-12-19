@@ -2042,6 +2042,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  // Keep the native conversation, but resolve Codex's shared process against the live
+  // egress on every delivery. An earlier session may still be serving other threads.
+  const reusableSessionId = (thread: OrchestrationV2ProviderThread | undefined) =>
+    thread?.driver === "codex" && currentEgress() ? undefined : thread?.providerSessionId;
+
   const providerSessionIdFor = (input: {
     readonly adapter: ProviderAdapter.ProviderAdapter["Service"];
     readonly providerInstanceId: ProviderInstanceId;
@@ -3446,7 +3451,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (!canResumeAcrossInstances &&
         queuedProviderThread.providerSessionId !== null &&
         !switchPlan?.releaseProviderSessionIds.includes(queuedProviderThread.providerSessionId)
-          ? queuedProviderThread.providerSessionId
+          ? reusableSessionId(queuedProviderThread)
           : null) ??
         (yield* providerAdapters.get(queuedRun.providerInstanceId).pipe(
           Effect.flatMap((adapter) =>
@@ -7880,7 +7885,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* readProviderThreadsRetiredByCompaction(input.projection),
       ).find((candidate) => candidate.id !== providerThread.id);
       const targetProviderSessionId =
-        existingTargetProviderThread?.providerSessionId ??
+        reusableSessionId(existingTargetProviderThread) ??
         (yield* mapDispatchError(input.command)(
           providerSessionIdFor({
             adapter: targetAdapter,
@@ -9748,7 +9753,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
       const providerSessionId =
-        reusableProviderThread?.providerSessionId ??
+        reusableSessionId(reusableProviderThread) ??
         (yield* mapDispatchError(command)(
           providerSessionIdFor({
             adapter,
@@ -10190,7 +10195,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )[0]
         : activeProviderThread;
     const providerSessionId =
-      (canResumeAcrossInstances ? undefined : targetProviderThread?.providerSessionId) ??
+      (canResumeAcrossInstances ? undefined : reusableSessionId(targetProviderThread)) ??
       (yield* mapDispatchError(command)(
         providerSessionIdFor({
           adapter,
@@ -13259,6 +13264,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.decision === "decline" || command.decision === "cancel"
           ? ("cancelled" as const)
           : ("completed" as const);
+      // Live answers and grants resume the waiting process. Leave the card actionable on
+      // an egress change, so the user can still decline, cancel, or stop the turn.
+      if (
+        providerSessionId !== null &&
+        providerSession?.driver === "codex" &&
+        resolvedNodeStatus === "completed"
+      ) {
+        const session = yield* providerSessions
+          .get(providerSessionId)
+          .pipe(mapDispatchError(command));
+        const reason = Option.getOrUndefined(session)?.runtimeResponseBlockReason?.();
+        if (reason)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: reason,
+          });
+      }
       let answerModel: ModelSelection | undefined;
       const replies: string[] = [];
       if (

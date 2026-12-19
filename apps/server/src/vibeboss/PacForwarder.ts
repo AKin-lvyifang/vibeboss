@@ -7,6 +7,7 @@ import * as NodeEvents from "node:events";
 import type * as NodeStream from "node:stream";
 import { SocksClient } from "socks";
 
+import { ipv4FirstConnect } from "./Ipv6Egress.ts";
 import { compilePac } from "./EgressRoute.ts";
 
 const TIMEOUT = 5000;
@@ -46,10 +47,15 @@ export function pacRoutes(script: string) {
   };
 }
 
-async function dial(host: string, port: number, secure = false) {
+async function dial(
+  host: string,
+  port: number,
+  secure = false,
+  connect?: ReturnType<typeof ipv4FirstConnect>,
+) {
   const socket = secure
     ? NodeTls.connect({ host, port, ...(NodeNet.isIP(host) ? {} : { servername: host }) })
-    : NodeNet.connect({ host, port });
+    : NodeNet.connect({ host, port, ...connect });
   socket.setTimeout(TIMEOUT, () => socket.destroy(new Error("Proxy connection timed out")));
   try {
     await NodeEvents.EventEmitter.once(socket, secure ? "secureConnect" : "connect");
@@ -99,10 +105,18 @@ function connectUpstream(candidate: Exclude<Candidate, { kind: "direct" }>, targ
   });
 }
 
-async function connectTo(candidate: Candidate, target: URL, tunnel: boolean) {
+async function connectTo(
+  candidate: Candidate,
+  target: URL,
+  tunnel: boolean,
+  lookup?: NodeNet.LookupFunction,
+) {
   const dest = authority(target);
   if (candidate.kind === "direct")
-    return { socket: await dial(dest.host, dest.port), absolute: false };
+    return {
+      socket: await dial(dest.host, dest.port, false, ipv4FirstConnect(lookup)),
+      absolute: false,
+    };
   if (candidate.kind === "socks5") {
     const upstream = await dial(candidate.host, candidate.port);
     try {
@@ -137,13 +151,13 @@ function failureReason(error: unknown) {
   return "PAC forwarding failed";
 }
 
-export async function startPacForwarder(script: string) {
+export async function startPacForwarder(script: string, lookup?: NodeNet.LookupFunction) {
   const decide = pacRoutes(script);
   const sockets = new Set<NodeNet.Socket>();
   async function connect(target: URL, tunnel: boolean) {
     for (const candidate of decide(target.href)) {
       try {
-        return await connectTo(candidate, target, tunnel);
+        return await connectTo(candidate, target, tunnel, lookup);
       } catch (error) {
         // An explicit policy or authentication refusal must end the request.
         if (error === proxyRefusal) throw error;
