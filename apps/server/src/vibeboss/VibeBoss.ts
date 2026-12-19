@@ -555,6 +555,31 @@ export const readConfig = Effect.fn("VibeBoss.readConfig")(function* () {
   return yield* loadConfig(yield* resolvePaths);
 });
 
+function sameRecord(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  return keysA.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+}
+
+function sameMembers(a: VibeBossConfig["members"], b: VibeBossConfig["members"]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((member, index) => {
+    const other = b[index];
+    return (
+      other !== undefined &&
+      member.id === other.id &&
+      member.name === other.name &&
+      member.providerInstanceId === other.providerInstanceId &&
+      member.model === other.model &&
+      member.effort === other.effort &&
+      member.note === other.note
+    );
+  });
+}
+
 export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   config: VibeBossConfig,
   options: {
@@ -562,6 +587,7 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
     revision?: string;
     memoryChange?: MemoryHistory.Change;
     sync?: MemoryHistory.PendingSync;
+    preserveOnboardingPending?: boolean;
   } = {},
 ) {
   const paths = yield* resolvePaths;
@@ -590,11 +616,21 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
       options.sync,
     );
   }
+  const teamOrRulesChanged =
+    before.lead.providerInstanceId !== config.lead.providerInstanceId ||
+    before.lead.note !== config.lead.note ||
+    !sameMembers(before.members, config.members) ||
+    before.leadRules !== config.leadRules ||
+    !sameRecord(before.perAgent, config.perAgent) ||
+    (before.leadRulesWriteMode ?? "manual") !== (config.leadRulesWriteMode ?? "manual");
   const keepPending =
     disk.onboardingPending &&
-    !rulesChanged &&
-    options.ruleSource?.kind !== "manual" &&
-    before.lead.providerInstanceId === config.lead.providerInstanceId;
+    before.lead.providerInstanceId === config.lead.providerInstanceId &&
+    !config.lead.providerInstanceId &&
+    config.members.length === 0 &&
+    (options.preserveOnboardingPending === true
+      ? !teamOrRulesChanged
+      : !rulesChanged && options.ruleSource?.kind !== "manual");
   const save = writeConfig(paths.configPath, {
     ...config,
     ...(keepPending ? { onboardingPending: true as const } : {}),
@@ -621,10 +657,12 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
 export const saveConfig = Effect.fn("VibeBoss.saveConfig")(function* (
   config: VibeBossConfig,
   providers: ReadonlyArray<ServerProvider>,
+  options: { readonly preserveOnboardingPending?: boolean } = {},
 ) {
   yield* persistConfig(config, {
     ruleSource: { kind: "manual" },
     memoryChange: { author: "user", source: "" },
+    ...(options.preserveOnboardingPending === true ? { preserveOnboardingPending: true } : {}),
   });
   return yield* buildState(yield* resolvePaths, config, providers);
 });

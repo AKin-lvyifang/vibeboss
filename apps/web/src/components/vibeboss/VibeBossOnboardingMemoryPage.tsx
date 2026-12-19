@@ -57,24 +57,22 @@ export function MemoryPage(props: ActionPageProps) {
   const generatorNeedsModel = apiGenerator !== undefined && !memoryApi?.model.trim();
 
   // Only record a text generator in personal memory config if the user actually added a new one
-  // during this trip to Settings. Never hijack pre-existing generators or guess a model for them.
+  // during this trip to Settings, and only carry over a model they explicitly chose for Memory.
   const baseline = useOnboardingStore((state) => state.memoryGeneratorBaseline);
   const addedGenerator =
     baseline === null ? undefined : enabledGenerators.find(([id]) => !baseline.includes(id));
   const userPickedModelForAdded =
-    addedGenerator === undefined
-      ? ""
-      : ([
-          settings.memoryModelSelection,
-          settings.textGenerationModelSelection,
-          settings.sourceControlWriterModelSelection,
-          settings.speechPostProcessingModelSelection,
-        ].find((sel) => sel?.instanceId === addedGenerator[0] && sel.model.trim() !== "")?.model ??
-        "");
+    addedGenerator !== undefined &&
+    settings.memoryModelSelection?.instanceId === addedGenerator[0] &&
+    settings.memoryModelSelection.model.trim() !== ""
+      ? settings.memoryModelSelection.model
+      : "";
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links a newly added text generator after returning from Settings without guessing models
   useEffect(() => {
     if (baseline === null || rules === null) return;
+    // Check live store state so React StrictMode's double effect does not fire a duplicate save.
+    if (useOnboardingStore.getState().memoryGeneratorBaseline === null) return;
     setMemoryGeneratorBaseline(null);
     if (generatorReady || !canSaveConfig || addedGenerator === undefined) return;
     void saveConfig({

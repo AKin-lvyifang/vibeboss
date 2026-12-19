@@ -8,10 +8,10 @@ import type {
   VibeBossOnboardingRole,
   VibeBossOnboardingTeam,
 } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { vibeBossEnvironment } from "../../state/vibeboss";
-import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import {
   summarizeInstalls,
   useInstallProgress,
@@ -94,17 +94,39 @@ function buildApplyInput(
   };
 }
 
-async function fetchFreshOnboardingTeam(
+function fetchFreshOnboardingTeam(
   environmentId: EnvironmentId,
   installedIds: ReadonlyArray<ProviderInstanceId>,
 ): Promise<VibeBossOnboardingTeam | undefined> {
   const atom = onboardingTeamAtom(environmentId, installedIds);
-  appAtomRegistry.refresh(atom);
-  return waitForQuerySettled({
-    registry: appAtomRegistry,
-    atom,
-    settle: (value) => value ?? undefined,
-    signal: AbortSignal.timeout(TEAM_TIMEOUT_MS),
+  return new Promise((resolve) => {
+    const signal = AbortSignal.timeout(TEAM_TIMEOUT_MS);
+    let done = false;
+    let sawWaiting = false;
+    let unsubscribe: (() => void) | undefined;
+    const finish = (value: VibeBossOnboardingTeam | undefined) => {
+      if (done) return;
+      done = true;
+      unsubscribe?.();
+      signal.removeEventListener("abort", onAbort);
+      resolve(value);
+    };
+    const onAbort = () => finish(undefined);
+    signal.addEventListener("abort", onAbort);
+    unsubscribe = appAtomRegistry.subscribe(atom, (result) => {
+      if (result.waiting) {
+        sawWaiting = true;
+        return;
+      }
+      if (!sawWaiting) return;
+      if (AsyncResult.isFailure(result)) {
+        finish(undefined);
+        return;
+      }
+      if (AsyncResult.isSuccess(result)) finish(result.value);
+    });
+    appAtomRegistry.refresh(atom);
+    if (done) unsubscribe();
   });
 }
 

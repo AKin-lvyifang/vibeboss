@@ -114,7 +114,9 @@ export function openOnboarding(options: { readonly chapter?: number } = {}) {
     ...(environmentId === state.environmentId ? {} : { installs: [], installedIds: [] }),
     returnTo: null,
     teamSettled: false,
-    teamSyncIssue: null,
+    // Keep an unresolved rule sync failure across Replay on the same environment until sync succeeds.
+    teamSyncIssue:
+      state.teamSyncIssue?.environmentId === environmentId ? state.teamSyncIssue : null,
     viewingTeamTask: false,
     memoryGeneratorBaseline: null,
     drafts: INITIAL_DRAFTS,

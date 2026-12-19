@@ -48,14 +48,14 @@ export function VibeBossOnboardingInstallDock() {
       {showSyncIssue ? (
         <div
           role="alert"
-          className="grid w-fit min-w-72 max-w-96 gap-2 rounded-lg border border-destructive/30 bg-card px-3 py-2.5 text-xs text-foreground shadow-lg"
+          className="grid w-96 max-w-[calc(100vw-2rem)] gap-2 rounded-lg border border-destructive/30 bg-card px-3 py-2.5 text-xs text-foreground shadow-lg"
         >
           <div className="flex items-start gap-2">
             <TriangleAlertIcon
               aria-hidden="true"
               className="mt-0.5 size-3.5 shrink-0 text-destructive"
             />
-            <span className="min-w-0 flex-1 leading-relaxed">
+            <span className="min-w-0 flex-1 break-all leading-relaxed">
               {teamSyncIssue.kind === "syncFailed"
                 ? gt`Saved. The rules are waiting to sync.`
                 : gt`Saved, but these rule files were not written: ${{ files: teamSyncIssue.files.join("、") }}`}

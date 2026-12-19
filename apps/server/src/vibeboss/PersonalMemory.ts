@@ -285,7 +285,16 @@ export const saveUserConfig = Effect.fn("PersonalMemory.saveUserConfig")(functio
     memoryAutoTidy:
       memoryAutoTidy === null ? undefined : (memoryAutoTidy ?? current.memoryAutoTidy),
   };
-  return yield* VibeBoss.saveConfig(config, providers);
+  const isMemoryOnlyPatch =
+    patch.lead === undefined &&
+    patch.members === undefined &&
+    patch.leadRules === undefined &&
+    patch.perAgent === undefined &&
+    patch.leadRulesWriteMode === undefined &&
+    patch.reviewModel === undefined;
+  return yield* VibeBoss.saveConfig(config, providers, {
+    preserveOnboardingPending: isMemoryOnlyPatch,
+  });
 }, serialized);
 
 function updateSyncKey(threadId: string, input: UpdateInput) {

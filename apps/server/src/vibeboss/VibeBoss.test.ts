@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Config from "../config.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Team from "./OnboardingTeam.ts";
+import * as PersonalMemory from "./PersonalMemory.ts";
 import * as Rules from "./VibeBoss.ts";
 import * as Versions from "./RulesVersions.ts";
 import { ProviderInstanceId, type ServerProvider, type VibeBossConfig } from "@t3tools/contracts";
@@ -441,6 +442,46 @@ it.effect("reports failed files and retries only the saved selection after a par
       yield* fs.remove(paths.target("claude"), { recursive: true });
       assert.equal((yield* Team.applyOnboardingTeam(retry)).status, "success");
       assert.equal((yield* Rules.readConfig()).members.length, 1);
+    }),
+  ),
+);
+
+it.effect("keeps onboardingPending when saving memory-only config before team initialization", () =>
+  withTeam(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Rules.resolvePaths;
+      const initial = yield* Team.getOnboardingTeam({});
+      assert.equal(initial.status, "needsLead");
+      yield* PersonalMemory.saveUserConfig(
+        {
+          expectedVersion: initial.configVersion,
+          patch: {
+            memoryApi: { generatorId: ProviderInstanceId.make("custom"), model: "" },
+          },
+        },
+        [],
+      );
+      assert.include(yield* fs.readFileString(paths.configPath), '"onboardingPending":true');
+      const ready = yield* Team.getOnboardingTeam({ installedInstanceIds });
+      assert.equal(ready.status, "ready");
+      const applied = yield* Team.applyOnboardingTeam({
+        mode: "skip",
+        expectedVersion: ready.configVersion,
+      });
+      assert.equal(applied.status, "success");
+      const saved = yield* Rules.readConfig();
+      assert.equal(saved.lead.providerInstanceId, "planning");
+      assert.deepEqual(
+        saved.members.map((member) => member.providerInstanceId),
+        ["doubao", "deepseek", "coding"],
+      );
+      assert.deepEqual(saved.memoryApi, {
+        generatorId: ProviderInstanceId.make("custom"),
+        model: "",
+      });
+      assert.isTrue(yield* fs.exists(paths.target("claude")));
+      assert.isTrue(yield* fs.exists(paths.target("codex")));
     }),
   ),
 );
