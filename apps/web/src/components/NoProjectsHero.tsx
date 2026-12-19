@@ -7,7 +7,7 @@ import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { Button } from "./ui/button";
-import { openSetupGuide } from "./vibeboss/VibeBossSetupGuideStore";
+import { openOnboarding } from "./vibeboss/VibeBossOnboardingStore";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
@@ -56,13 +56,9 @@ export function NoProjectsHero() {
                 )}
               </div>
               <div className="mt-3 flex justify-center">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => openSetupGuide({ environmentId: primaryEnvironmentId })}
-                >
+                <Button size="sm" variant="ghost" onClick={() => openOnboarding()}>
                   <CompassIcon className="size-4" />
-                  <T>Open setup guide</T>
+                  <T>Open quick start</T>
                 </Button>
               </div>
             </EmptyHeader>

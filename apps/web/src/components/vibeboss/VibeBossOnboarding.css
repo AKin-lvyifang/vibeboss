@@ -1,0 +1,1026 @@
+/* Quick-start comic, ported from the approved design. Every rule is scoped to .vb-onb. The looping
+   background runs only while the dialog is open; it pauses when the window loses focus. */
+
+.vb-onb {
+  --ink: #112f32;
+  --yellow: #ffdb46;
+  --sea: #087774;
+  --red: #f14a29;
+  --paper: #fffdf6;
+  --veil: #12676f7a;
+  --edge: 17px;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--veil);
+  backdrop-filter: blur(4px);
+  animation: vb-onb-fade 0.35s ease;
+  -webkit-app-region: no-drag;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", "PingFang SC", system-ui,
+    sans-serif;
+}
+.dark .vb-onb {
+  --veil: #031d25b8;
+  --sea: #55cdc1;
+}
+.vb-onb[data-paused],
+.vb-onb[data-paused] *,
+.vb-onb[data-paused] *::before,
+.vb-onb[data-paused] *::after,
+.vb-onb[data-paused]::before,
+.vb-onb[data-paused]::after {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vb-onb::before,
+  .vb-onb-rays,
+  .vb-onb-stars i,
+  .vb-onb .go::before,
+  .vb-onb .glint {
+    animation: none !important;
+  }
+}
+.vb-onb button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background 0.16s,
+    color 0.16s,
+    filter 0.16s,
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+.vb-onb button:active {
+  transform: translateY(1px);
+}
+.vb-onb button:focus-visible {
+  outline: 2px solid var(--sea);
+  outline-offset: 2px;
+}
+.vb-onb svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+  flex: none;
+}
+.vb-onb h1,
+.vb-onb h2,
+.vb-onb p {
+  margin: 0;
+}
+
+/* Background: aurora, halftone, speed rays and sparkles. */
+.vb-onb::before,
+.vb-onb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -3;
+}
+.vb-onb::before {
+  background:
+    radial-gradient(ellipse at 30% 16%, #ffdc7673, transparent 52%),
+    radial-gradient(ellipse at 80% 70%, #1bded177, transparent 66%),
+    linear-gradient(124deg, #1c656d88, #15344565);
+  animation: vb-onb-boreal 9s infinite ease-in-out alternate;
+  inset: -15%;
+}
+.vb-onb::after {
+  background: radial-gradient(#fff6 1.1px, transparent 1.4px) 0 0/7px 7px;
+  mask-image: linear-gradient(135deg, #000, transparent 32%, transparent 68%, #000);
+  opacity: 0.69;
+}
+.vb-onb-rays,
+.vb-onb-stars {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.vb-onb-rays {
+  opacity: 0.62;
+  mask-image: radial-gradient(ellipse, transparent 44%, #000 85%);
+  background: repeating-conic-gradient(
+    from 13deg,
+    #fff1 0 1.1deg,
+    transparent 1.15deg 6.8deg,
+    #ffffff24 6.9deg 7.3deg,
+    transparent 7.4deg 9deg,
+    #fff2 9.1deg 9.25deg,
+    transparent 9.3deg 17deg
+  );
+  animation: vb-onb-rush 6s ease infinite alternate;
+}
+.vb-onb-stars i {
+  position: absolute;
+  background: var(--c);
+  height: var(--s);
+  width: var(--s);
+  top: var(--y);
+  left: var(--x);
+  animation: vb-onb-shimmer var(--d) ease-in-out infinite var(--lag);
+  clip-path: polygon(
+    50% 0,
+    58% 34%,
+    66% 42%,
+    100% 50%,
+    66% 58%,
+    58% 66%,
+    50% 100%,
+    42% 66%,
+    34% 58%,
+    0 50%,
+    34% 42%,
+    42% 34%
+  );
+}
+.vb-onb-stars i:nth-child(3n) {
+  clip-path: none;
+  opacity: 0.72;
+  height: 2px;
+  width: calc(var(--s) * 4);
+  animation: vb-onb-dash var(--d) linear infinite var(--lag);
+  rotate: -35deg;
+}
+@keyframes vb-onb-shimmer {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateY(30px) scale(0.1) rotate(-20deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(0) scale(1.14) rotate(5deg);
+  }
+  80% {
+    opacity: 0.6;
+    transform: translateY(-28px) scale(0.6) rotate(20deg);
+  }
+}
+@keyframes vb-onb-dash {
+  0% {
+    transform: translateX(-22vw) scaleX(0.1);
+    opacity: 0;
+  }
+  34% {
+    opacity: 0.7;
+  }
+  65%,
+  100% {
+    transform: translateX(26vw) scaleX(1.3);
+    opacity: 0;
+  }
+}
+@keyframes vb-onb-boreal {
+  to {
+    transform: scale(1.19) translate3d(6%, 4%, 0) rotate(-10deg);
+  }
+}
+@keyframes vb-onb-rush {
+  to {
+    transform: scale(1.19) rotate(4deg);
+    opacity: 0.9;
+  }
+}
+@keyframes vb-onb-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vb-onb-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The book. */
+.vb-onb-reader {
+  position: relative;
+  width: min(1080px, 93vw, max(948px, calc((100dvh - 64px) * 1.54)));
+  min-width: min(620px, 96vw);
+  max-width: 96vw;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.5;
+  animation: vb-onb-arrive 0.53s cubic-bezier(0.16, 0.88, 0.28, 1.08);
+  background: var(--card);
+  border-radius: var(--edge);
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+  box-shadow:
+    0 30px 88px #00242750,
+    0 6px 18px #00242736;
+  perspective: 1600px;
+  container-type: inline-size;
+  outline: none;
+}
+.vb-onb-core {
+  outline: none;
+  padding: 0 2.2cqw;
+  max-height: calc(100dvh - 54px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+  scrollbar-width: thin;
+}
+.vb-onb .bookhead,
+.vb-onb .bookfoot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  z-index: 3;
+  background: var(--card);
+}
+.vb-onb .bookhead {
+  top: 0;
+  padding: 1.75cqw 0.15cqw 1.6cqw;
+  min-height: 55px;
+  gap: 1.3cqw;
+}
+.vb-onb .bookhead h1 {
+  font-size: clamp(20px, 3cqw, 34px);
+  line-height: 1.3;
+  font-weight: 840;
+  letter-spacing: -0.03em;
+  position: relative;
+  isolation: isolate;
+}
+.vb-onb .bookhead h1::before {
+  content: "";
+  position: absolute;
+  left: 1%;
+  width: 101%;
+  height: 28%;
+  bottom: 3%;
+  z-index: -1;
+  background: var(--yellow);
+  transform: rotate(-1deg);
+  clip-path: polygon(1% 10%, 100% 0, 98% 38%, 100% 83%, 0 100%, 1% 56%, 0 36%);
+}
+.dark .vb-onb .bookhead h1::before {
+  opacity: 0.38;
+}
+.vb-onb .slashes {
+  display: flex;
+  gap: 0.33cqw;
+  transform: skewX(-19deg);
+  margin: 0 0.2cqw 0 0.4cqw;
+  flex: none;
+}
+.vb-onb .slashes i {
+  display: block;
+  width: 0.76cqw;
+  height: 2.55cqw;
+  background: var(--red);
+}
+.vb-onb .slashes i + i {
+  background: #ffb927;
+  width: 0.54cqw;
+}
+.vb-onb .slashes i + i + i {
+  background: #18acaa;
+  width: 0.34cqw;
+}
+.vb-onb .kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(12px, 1.34cqw, 15px);
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.vb-onb .kicker svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+.vb-onb .ib {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  flex: none;
+}
+.vb-onb .ib:hover,
+.vb-onb .ib[data-popup-open] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.vb-onb .bookhead .ib {
+  margin-left: 2px;
+}
+.vb-onb .bookhead .ib + .ib {
+  margin-left: -0.8cqw;
+}
+.vb-onb-reader > .exit {
+  position: absolute;
+  z-index: 6;
+  top: 1cqw;
+  right: 1cqw;
+  background: var(--card);
+}
+.vb-onb .bookfoot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  z-index: 3;
+  background: var(--card);
+}
+.vb-onb .bookhead {
+  top: 0;
+  padding: 1.75cqw 0.15cqw 1.6cqw;
+  min-height: 55px;
+  gap: 1.3cqw;
+}
+.vb-onb .bookhead h1 {
+  font-size: clamp(20px, 3cqw, 34px);
+  line-height: 1.3;
+  font-weight: 840;
+  letter-spacing: -0.03em;
+  position: relative;
+  isolation: isolate;
+}
+.vb-onb .bookhead h1::before {
+  content: "";
+  position: absolute;
+  left: 1%;
+  width: 101%;
+  height: 28%;
+  bottom: 3%;
+  z-index: -1;
+  background: var(--yellow);
+  transform: rotate(-1deg);
+  clip-path: polygon(1% 10%, 100% 0, 98% 38%, 100% 83%, 0 100%, 1% 56%, 0 36%);
+}
+.dark .vb-onb .bookhead h1::before {
+  opacity: 0.38;
+}
+.vb-onb .slashes {
+  display: flex;
+  gap: 0.33cqw;
+  transform: skewX(-19deg);
+  margin: 0 0.2cqw 0 0.4cqw;
+  flex: none;
+}
+.vb-onb .slashes i {
+  display: block;
+  width: 0.76cqw;
+  height: 2.55cqw;
+  background: var(--red);
+}
+.vb-onb .slashes i + i {
+  background: #ffb927;
+  width: 0.54cqw;
+}
+.vb-onb .slashes i + i + i {
+  background: #18acaa;
+  width: 0.34cqw;
+}
+.vb-onb .kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(12px, 1.34cqw, 15px);
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.vb-onb .kicker svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+.vb-onb .headbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.vb-onb .headbtn:hover,
+.vb-onb .headbtn[data-popup-open] {
+  color: var(--foreground);
+  background: var(--accent);
+}
+.vb-onb .headbtn svg {
+  width: 16px;
+  height: 16px;
+}
+.vb-onb .bookfoot {
+  bottom: 0;
+  min-height: 46px;
+  height: 5.7cqw;
+  justify-content: space-between;
+  font-size: clamp(12px, 1.35cqw, 15px);
+}
+.vb-onb .bookfoot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-foreground);
+  font-weight: 500;
+  min-height: 34px;
+}
+.vb-onb .bookfoot button:hover {
+  color: var(--foreground);
+}
+.vb-onb .bookfoot .prev {
+  min-width: 7em;
+}
+.vb-onb .bookfoot .nextref {
+  display: block;
+  color: var(--muted-foreground);
+  min-width: 7em;
+  text-align: right;
+  white-space: nowrap;
+}
+.vb-onb .count {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.vb-onb .count strong {
+  font-weight: 650;
+  color: var(--foreground);
+}
+.vb-onb .steps {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.vb-onb .steps i {
+  height: 6px;
+  width: clamp(17px, 3.8cqw, 44px);
+  display: block;
+  border-radius: 3px;
+  background: var(--border);
+}
+.vb-onb .steps .past {
+  background: color-mix(in srgb, var(--sea) 52%, transparent);
+}
+.vb-onb .steps .now {
+  background: var(--sea);
+}
+.vb-onb .welcome-note {
+  margin-top: -0.6cqw;
+  text-align: center;
+  padding: 0 0 0.92cqw;
+  font-size: clamp(12px, 1.37cqw, 15px);
+  color: var(--muted-foreground);
+}
+
+/* Panels. */
+.vb-onb .panes {
+  height: 50.6cqw;
+  position: relative;
+  isolation: isolate;
+  transform-origin: 5% center;
+  animation: vb-onb-leaf 0.49s cubic-bezier(0.18, 0.75, 0.22, 1);
+}
+.vb-onb .panes.rev {
+  transform-origin: 95% center;
+  --dir: -1;
+}
+@keyframes vb-onb-leaf {
+  from {
+    opacity: 0.21;
+    transform: perspective(1100px) rotateY(calc(var(--dir, 1) * -24deg))
+      translateX(calc(var(--dir, 1) * 7%));
+    filter: brightness(1.35);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.vb-onb .pane {
+  position: absolute;
+  isolation: isolate;
+  background: transparent;
+  clip-path: var(--poly);
+  top: var(--y);
+  left: var(--x);
+  width: var(--w);
+  height: var(--h);
+  animation: vb-onb-panel-in 0.45s cubic-bezier(0.15, 0.83, 0.26, 1.06) backwards var(--delay);
+}
+.vb-onb .scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: -1;
+  background: #ffefd0;
+  isolation: isolate;
+}
+.vb-onb .scene::before {
+  content: "";
+  position: absolute;
+  inset: -1%;
+  background:
+    radial-gradient(#9b5b1e44 0.65px, transparent 1px) 0 0/4px 4px,
+    repeating-conic-gradient(
+      from 13deg,
+      #fff1 0 1.1deg,
+      transparent 1.15deg 6.8deg,
+      #9962246b 6.9deg 7.3deg,
+      transparent 7.4deg 9deg,
+      #fff7 9.1deg 9.25deg,
+      transparent 9.3deg 17deg
+    ),
+    radial-gradient(ellipse, #fffbf3 44%, #ffe4a3 84%, #ffc760);
+}
+/* Width is set and height follows the picture, so the drawing keeps its proportions. */
+.vb-onb .art {
+  position: absolute;
+  top: var(--imgY);
+  left: var(--imgX);
+  width: var(--imgW);
+  height: auto;
+  max-width: none;
+  display: block;
+  transform: translateX(-50%);
+  mask-image: var(--edge);
+  mask-composite: intersect;
+}
+.vb-onb .stroke {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 6.5;
+  stroke-linejoin: round;
+}
+.dark .vb-onb .stroke {
+  stroke: #ffe;
+}
+.vb-onb .pane .no {
+  position: absolute;
+  left: var(--numX);
+  top: var(--numY);
+  transform: rotate(var(--tilt)) skewX(-11deg);
+  transform-origin: top left;
+  margin-top: -0.15cqw;
+  min-width: 3.64cqw;
+  padding: 0.08cqw 1cqw 0.19cqw 1.18cqw;
+  color: #fff4c2;
+  line-height: 1.4;
+  background: var(--ink);
+  box-shadow: 0.17cqw 0.18cqw var(--paper);
+  font:
+    1000 italic clamp(15px, 2.38cqw, 27px) / 1.4 "Avenir Next",
+    Arial,
+    sans-serif;
+  letter-spacing: -0.05em;
+  text-align: center;
+  border-right: 0.22cqw solid var(--ink);
+}
+.vb-onb .pane .no span {
+  display: block;
+  transform: skewX(1deg);
+}
+.vb-onb .caption {
+  position: absolute;
+  left: var(--cl);
+  right: var(--cr);
+  bottom: var(--cb);
+  display: flex;
+  justify-content: var(--just);
+  align-items: flex-end;
+  gap: 1.1cqw;
+}
+.vb-onb .pane.last .caption {
+  justify-content: space-between;
+}
+.vb-onb .say {
+  --point: 58%;
+  position: relative;
+  width: fit-content;
+  max-width: 96%;
+  font-size: clamp(12px, 1.49cqw, 17px);
+  line-height: 1.41;
+  color: var(--ink);
+  background: var(--paper);
+  font-weight: 720;
+  border: max(1.7px, 0.21cqw) solid var(--ink);
+  border-radius: 1.54cqw;
+  padding: 0.56cqw 1cqw;
+  box-shadow: 0.22cqw 0.28cqw 0 var(--ink);
+  text-wrap: pretty;
+  word-break: normal;
+  animation: vb-onb-speak 0.31s cubic-bezier(0.2, 0.8, 0.33, 1.25) both calc(var(--delay) + 0.22s);
+  transform-origin: 50% 0;
+}
+.vb-onb .pane:nth-child(2) .say {
+  --point: 36%;
+}
+.vb-onb .pane:nth-child(2) .say::before,
+.vb-onb .pane:nth-child(2) .say::after {
+  scale: -1 1;
+}
+.vb-onb .say::before,
+.vb-onb .say::after {
+  content: "";
+  position: absolute;
+  left: var(--point);
+  top: calc(-1.5cqw + 0.5px);
+  width: 2.2cqw;
+  height: 1.55cqw;
+  background: var(--ink);
+  clip-path: polygon(0 100%, 92% 0, 76% 100%);
+}
+.vb-onb .say::after {
+  background: var(--paper);
+  transform: translate(0.28cqw, 0.4cqw) scale(0.7);
+}
+.vb-onb .say + .say {
+  --point: 33%;
+  animation-delay: calc(var(--delay) + 0.43s);
+}
+.vb-onb .say b {
+  color: #c7351c;
+  font-weight: 790;
+}
+.vb-onb .pane.last .say {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.vb-onb .go {
+  flex: none;
+  position: relative;
+  min-height: 4.95cqw;
+  display: flex;
+  align-items: center;
+  gap: 1.05cqw;
+  color: var(--ink);
+  background: var(--yellow);
+  border: max(2px, 0.28cqw) solid var(--ink);
+  font-weight: 850;
+  font-size: clamp(14px, 1.92cqw, 22px);
+  padding: 0.72cqw 1.8cqw;
+  border-radius: 0.85cqw;
+  box-shadow: 0.37cqw 0.37cqw var(--ink);
+  white-space: nowrap;
+  transform: skewX(-7deg);
+  animation: vb-onb-pow 0.42s cubic-bezier(0.3, 1.45, 0.48, 0.96) backwards
+    calc(var(--delay, 0s) + 0.35s);
+}
+.vb-onb .pane.last .go {
+  font-size: clamp(13px, 1.72cqw, 19px);
+  padding: 0.75cqw 1.35cqw;
+  gap: 0.56cqw;
+}
+.vb-onb .go > * {
+  transform: skewX(7deg);
+}
+.vb-onb .go svg {
+  width: 1.1em;
+  height: 1.1em;
+  stroke-width: 3;
+}
+.vb-onb .go:hover {
+  background: #ffe97a;
+  transform: skewX(-7deg) translate(-2px, -3px);
+  box-shadow: 0.5cqw 0.65cqw var(--ink);
+}
+.vb-onb .go:active {
+  box-shadow: 1px 1px var(--ink);
+  transform: skewX(-7deg) translate(2px, 2px);
+}
+.vb-onb .go::before {
+  content: "";
+  position: absolute;
+  right: 3%;
+  width: 22%;
+  height: 47%;
+  top: -62%;
+  background: var(--yellow);
+  clip-path: polygon(0 95%, 9% 12%, 22% 95%, 54% 0, 79% 4%, 29% 99%, 98% 40%, 100% 70%, 35% 100%);
+  filter: drop-shadow(0 1px 1px var(--ink));
+  animation: vb-onb-twinkle 1.3s infinite alternate;
+}
+.vb-onb .glint {
+  width: 3.1cqw;
+  aspect-ratio: 1/1;
+  position: absolute;
+  top: 14%;
+  right: 15%;
+  background: #fffad2;
+  clip-path: polygon(50% 0, 60% 36%, 100% 50%, 60% 62%, 50% 100%, 39% 63%, 0 50%, 39% 39%);
+  animation: vb-onb-shimmer 3.8s infinite var(--delay);
+}
+.vb-onb .sfx {
+  position: absolute;
+  top: var(--fy);
+  left: var(--fx);
+  color: var(--fc, #ffe93c);
+  transform: rotate(var(--angle)) skewX(-12deg);
+  font-family: "Hiragino Sans GB", "PingFang SC", "Arial Black", system-ui, sans-serif;
+  font-style: italic;
+  line-height: 1;
+  font-size: var(--fs, 3.8cqw);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  -webkit-text-stroke: 0.37cqw var(--ink);
+  paint-order: stroke fill;
+  filter: drop-shadow(0.18cqw 0.23cqw 0 var(--ink)) drop-shadow(-0.08cqw -0.08cqw 0 var(--paper));
+  white-space: nowrap;
+  pointer-events: none;
+  animation: vb-onb-thwack 0.53s cubic-bezier(0.15, 1.23, 0.38, 1.12) backwards
+    calc(var(--delay) + 0.18s);
+}
+.vb-onb .sfx span {
+  display: inline-block;
+  transform: rotate(-9deg) scale(1.09);
+}
+.vb-onb .sfx span + span {
+  transform: rotate(3deg) translate(0.01em, 0.02em) scale(0.93);
+}
+@keyframes vb-onb-twinkle {
+  to {
+    transform: rotate(6deg) scale(1.17);
+  }
+}
+@keyframes vb-onb-panel-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4cqw, 0) scale(0.92) rotate(0.6deg);
+    filter: brightness(1.6);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@keyframes vb-onb-speak {
+  0% {
+    opacity: 0;
+    transform: scale(0.62) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vb-onb-pow {
+  0% {
+    opacity: 0;
+    transform: skewX(-7deg) translateY(10px) scale(0.5);
+  }
+}
+@keyframes vb-onb-thwack {
+  0% {
+    scale: 2;
+    opacity: 0;
+  }
+  50% {
+    scale: 0.93;
+    opacity: 1;
+  }
+  72% {
+    scale: 1.08;
+  }
+}
+
+/* Per-drawing tweaks from the design. */
+.vb-onb .pane[data-frame="0"] .say {
+  max-width: 36%;
+  text-wrap: balance;
+}
+.vb-onb .pane[data-frame="0"] .caption {
+  bottom: 14%;
+}
+.vb-onb .pane[data-frame="0"] .say::before,
+.vb-onb .pane[data-frame="0"] .say::after {
+  left: 77%;
+}
+.vb-onb .pane[data-frame="20"] .say {
+  max-width: 39%;
+  text-wrap: balance;
+}
+.vb-onb .pane[data-frame="20"] .caption {
+  right: 9%;
+  bottom: 16%;
+}
+.vb-onb .pane[data-frame="20"] .say::before,
+.vb-onb .pane[data-frame="20"] .say::after {
+  left: 12%;
+}
+.vb-onb .pane[data-frame="24"] .say,
+.vb-onb .pane[data-frame="12"] .say {
+  font-size: clamp(12px, 1.35cqw, 15px);
+}
+.vb-onb .pane[data-frame="24"] .say,
+.vb-onb .pane[data-frame="12"] .say {
+  max-width: 100%;
+}
+.vb-onb .pane[data-frame="24"] .caption {
+  bottom: 11%;
+}
+.vb-onb .pane[data-frame="4"] .say {
+  max-width: 82%;
+}
+.vb-onb .pane[data-frame="6"] .caption {
+  bottom: 6%;
+}
+.vb-onb .pane[data-frame="6"] .say {
+  font-size: 1.38cqw;
+}
+.vb-onb .pane[data-frame="26"] .art {
+  top: 3%;
+}
+.vb-onb .pane[data-frame="18"] .sfx {
+  top: 11%;
+}
+.vb-onb .pane[data-frame="2"] .caption {
+  display: block;
+  inset: 0;
+}
+.vb-onb .pane[data-frame="2"] .say {
+  position: absolute;
+  max-width: none;
+  font-size: clamp(11px, 1.33cqw, 15px);
+  padding: 0.52cqw 0.85cqw;
+}
+.vb-onb .pane[data-frame="2"] .say:first-child {
+  top: 11.2%;
+  left: 20%;
+  max-width: 37.5%;
+}
+.vb-onb .pane[data-frame="2"] .say:first-child::before,
+.vb-onb .pane[data-frame="2"] .say:first-child::after {
+  top: auto;
+  bottom: -1.3cqw;
+  scale: 1 -1;
+  left: 22%;
+}
+.vb-onb .pane[data-frame="2"] .say + .say {
+  bottom: 5%;
+  left: 3.5%;
+  max-width: 56%;
+}
+.vb-onb .pane[data-frame="8"] .say,
+.vb-onb .pane[data-frame="9"] .say,
+.vb-onb .pane[data-frame="32"] .say,
+.vb-onb .pane[data-frame="10"] .say {
+  font-size: clamp(11px, 1.34cqw, 15px);
+  padding: 0.52cqw 0.84cqw;
+}
+.vb-onb .pane[data-frame="10"] .say {
+  flex: 1;
+}
+.vb-onb .pane[data-frame="10"] .say:first-child {
+  flex: 1.85;
+}
+.vb-onb .pane[data-frame="15"] .say {
+  font-size: clamp(11px, 1.35cqw, 15px);
+}
+
+/* The page between the basics and the advanced chapters. */
+.vb-onb .optionpage {
+  display: flex;
+  gap: 4cqw;
+  padding: 4cqw 2cqw;
+  align-items: center;
+  min-height: 60cqw;
+  animation: vb-onb-arrive 0.38s ease;
+}
+.vb-onb .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1cqw;
+  width: 43%;
+  transform: rotate(-3deg);
+  filter: drop-shadow(0.7cqw 0.8cqw var(--yellow));
+}
+.vb-onb .stack > div {
+  height: 14.5cqw;
+  border: 3px solid var(--ink);
+  overflow: hidden;
+  animation: vb-onb-panel-in 0.55s both var(--delay);
+}
+.vb-onb .stack > div:nth-child(2) {
+  transform: translateX(-1.6cqw);
+}
+/* Cropped, never stretched. */
+.vb-onb .stack img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.vb-onb .task {
+  flex: 1;
+  width: min(590px, 90%);
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+  padding-top: 1cqw;
+}
+.vb-onb .picked {
+  color: var(--sea);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vb-onb .task h2 {
+  font-size: clamp(24px, 3.3cqw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+.vb-onb .summary {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.vb-onb .summary .row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 54px;
+  padding: 12px 0;
+}
+.vb-onb .summary .row + .row {
+  border-top: 1px solid var(--border);
+}
+.vb-onb .summary .mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  color: var(--sea);
+}
+.vb-onb .summary .mark svg {
+  width: 25px;
+  height: 25px;
+}
+.vb-onb .summary strong {
+  font-weight: 590;
+}
+.vb-onb .summary .mut {
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.62;
+}
+.vb-onb .taskfoot {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.vb-onb .textbtn {
+  min-height: 32px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.vb-onb .textbtn:hover {
+  color: var(--foreground);
+}
+.vb-onb .optionpage .go {
+  font-size: clamp(16px, 1.75cqw, 20px);
+}
+
+@media (max-width: 900px) {
+  .vb-onb .bookhead {
+    padding: 11px 1px;
+  }
+  .vb-onb-reader {
+    --edge: 14px;
+  }
+}

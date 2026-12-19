@@ -980,6 +980,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "onboarding-guide",
+    title: msg("Onboarding guide"),
+    to: "/settings/general",
+    searchTerms: [msg("quick start tour comic replay first run getting started help")],
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
@@ -1299,13 +1305,6 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
     primaryEnvironmentOnly: true,
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
-  },
-  {
-    id: "welcome-page",
-    title: msg("Welcome page"),
-    to: "/settings/about",
-    primaryEnvironmentOnly: true,
-    searchTerms: [msg("onboarding setup first run getting started agents import projects")],
   },
   {
     id: "privacy-policy",
@@ -1747,6 +1746,12 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/projects",
     scope: "project-defaults",
     searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
+  },
+  {
+    id: "import-projects",
+    title: msg("Import projects and their threads"),
+    to: "/settings/projects",
+    searchTerms: [msg("history sessions Claude Code Codex find existing folders")],
   },
   {
     id: "project-repositories",
