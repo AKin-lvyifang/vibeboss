@@ -126,6 +126,8 @@ function fetchFreshOnboardingTeam(
       if (AsyncResult.isSuccess(result)) finish(result.value);
     });
     appAtomRegistry.refresh(atom);
+    // A first query can already be in flight before we subscribe, so its waiting state never reaches the callback.
+    if (appAtomRegistry.get(atom).waiting) sawWaiting = true;
     if (done) unsubscribe();
   });
 }
@@ -138,7 +140,10 @@ async function executeDeferredTeamAction(
   const { installedIds, environmentId: current, teamSettled } = useOnboardingStore.getState();
   if (environmentId !== current || teamSettled) return;
   const team = await fetchFreshOnboardingTeam(environmentId, installedIds);
-  if (team === undefined) return;
+  if (team === undefined) {
+    if (attempt < 1) await executeDeferredTeamAction(environmentId, action, attempt + 1);
+    return;
+  }
   if (team.status === "unchanged") {
     settleOnboardingTeam();
     return;
