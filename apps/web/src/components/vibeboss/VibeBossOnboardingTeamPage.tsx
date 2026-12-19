@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ScrollIcon, TriangleAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
@@ -18,13 +18,42 @@ import {
   AgentMark,
   instanceName,
   ONBOARDING_AGENTS,
+  useAgentName,
   useOnboardingProviders,
+  type OnboardingAgentKey,
 } from "./VibeBossOnboardingAgents";
 import { summarizeInstalls, useInstallProgress } from "./VibeBossOnboardingInstalls";
-import { onboardingTeamAtom } from "./VibeBossOnboardingTeam";
-import { settleOnboardingTeam, useOnboardingStore } from "./VibeBossOnboardingStore";
+import {
+  clearPendingOnboardingTeamAction,
+  onboardingTeamAtom,
+  scheduleOnboardingTeamAction,
+} from "./VibeBossOnboardingTeam";
+import {
+  setOnboardingTeamSyncIssue,
+  settleOnboardingTeam,
+  setViewingTeamTask,
+  updateOnboardingDrafts,
+  useOnboardingStore,
+} from "./VibeBossOnboardingStore";
 
 const ROLES: ReadonlyArray<VibeBossOnboardingRole> = ["代码", "设计", "调研", "文本", "前端"];
+
+const LEAD_PRIORITY: ReadonlyArray<string> = ["claudeAgent", "codex", "antigravity"];
+
+function defaultRoleForAgentKey(key: string): VibeBossOnboardingRole {
+  switch (key) {
+    case "codex":
+      return "代码";
+    case "antigravity":
+      return "设计";
+    case "claudeAgent":
+      return "前端";
+    case "doubao":
+      return "文本";
+    default:
+      return "调研";
+  }
+}
 
 type Outcome =
   | { readonly kind: "conflict" | "needsLead" }
@@ -56,11 +85,16 @@ function useRoleLabel() {
 export function TeamPage(props: ActionPageProps) {
   const gt = useGT();
   const roleLabel = useRoleLabel();
+  const agentName = useAgentName();
   const { environmentId } = props;
   const { providers, instances } = useOnboardingProviders(environmentId);
   const installedIds = useOnboardingStore((state) => state.installedIds);
   const installs = useOnboardingStore((state) => state.installs);
-  const installing = summarizeInstalls(installs, useInstallProgress()).active;
+  const storedSyncIssue = useOnboardingStore((state) => state.teamSyncIssue);
+  const leadChoice = useOnboardingStore((state) => state.drafts.teamLeadChoice);
+  const roleChoices = useOnboardingStore((state) => state.drafts.teamRoleChoices);
+  const progress = useInstallProgress();
+  const installing = summarizeInstalls(installs, progress).active;
   const query = useEnvironmentQuery(onboardingTeamAtom(environmentId, installedIds));
   const team = query.data;
   const canApply = useAtomValue(
@@ -68,45 +102,113 @@ export function TeamPage(props: ActionPageProps) {
   );
   const apply = useAtomCommand(vibeBossEnvironment.applyOnboardingTeam);
   const { busy, run } = useBusy();
-  const [leadChoice, setLeadChoice] = useState<string | null>(null);
-  const [roleChoices, setRoleChoices] = useState<Readonly<Record<string, VibeBossOnboardingRole>>>(
-    {},
-  );
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [localOutcome, setLocalOutcome] = useState<Outcome | null>(null);
 
-  const leads = team?.providers.filter((provider) => provider.canLead) ?? [];
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- suppresses the floating sync dock while chapter 2 displays the same error inline
+  useEffect(() => {
+    setViewingTeamTask(true);
+    return () => setViewingTeamTask(false);
+  }, []);
+
+  const syncIssue =
+    storedSyncIssue !== null && storedSyncIssue.environmentId === environmentId
+      ? storedSyncIssue
+      : null;
+  const outcome: Outcome | null =
+    localOutcome ??
+    (syncIssue === null
+      ? null
+      : { kind: syncIssue.kind, version: syncIssue.version, files: syncIssue.files });
+
+  // Include agents still installing in the background so chapter 2 reflects the user's picks,
+  // matching the approved demo instead of flickering to the sample or a partial roster.
+  const baseProviders = team?.providers ?? [];
+  const pendingProviders = installing
+    ? installs
+        .filter((install) => {
+          const phase = progress[install.instanceId]?.phase;
+          return (
+            (phase === "running" || phase === "succeeded") &&
+            !baseProviders.some((provider) => provider.instanceId === install.instanceId)
+          );
+        })
+        .map((install) => {
+          const agent = ONBOARDING_AGENTS.find((item) => item.key === install.key);
+          return {
+            instanceId: install.instanceId,
+            canLead: agent?.canLead ?? false,
+            role: defaultRoleForAgentKey(install.key),
+            agentKey: agent?.key,
+          };
+        })
+    : [];
+  const rosterProviders = [
+    ...baseProviders.map((provider) => ({
+      instanceId: provider.instanceId,
+      canLead: provider.canLead,
+      role: provider.role,
+      agentKey: ONBOARDING_AGENTS.find((item) => item.driver === provider.instanceId)?.key,
+    })),
+    ...pendingProviders,
+  ];
+  const leads = rosterProviders.filter((provider) => provider.canLead);
+  const recommendedLead =
+    LEAD_PRIORITY.map((id) => leads.find((provider) => provider.instanceId === id)).find(Boolean)
+      ?.instanceId ??
+    team?.leadInstanceId ??
+    leads[0]?.instanceId ??
+    null;
   const lead =
     leadChoice !== null && leads.some((provider) => provider.instanceId === leadChoice)
       ? leadChoice
-      : (team?.leadInstanceId ?? null);
-  const members = team?.providers.filter((provider) => provider.instanceId !== lead) ?? [];
+      : recommendedLead;
+  const members = rosterProviders.filter((provider) => provider.instanceId !== lead);
   const roleOf = (instanceId: string) =>
     roleChoices[instanceId] ??
-    team?.providers.find((provider) => provider.instanceId === instanceId)?.role ??
+    rosterProviders.find((provider) => provider.instanceId === instanceId)?.role ??
     "代码";
+
+  const labelFor = (instanceId: string, agentKey?: OnboardingAgentKey) => {
+    const resolved = instanceName(instanceId, providers);
+    if (resolved !== instanceId) return resolved;
+    return agentKey ? agentName(agentKey) : resolved;
+  };
 
   const handle = (result: VibeBossApplyOnboardingTeamResult): string | null => {
     appAtomRegistry.refresh(vibeBossEnvironment.state({ environmentId, input: {} }));
     switch (result.status) {
       case "unchanged":
+        clearPendingOnboardingTeamAction();
         settleOnboardingTeam();
+        setOnboardingTeamSyncIssue(null);
+        setLocalOutcome(null);
         query.refresh();
         return null;
       case "success":
+        clearPendingOnboardingTeamAction();
         settleOnboardingTeam();
-        setOutcome(null);
+        setOnboardingTeamSyncIssue(null);
+        setLocalOutcome(null);
         return gt`The team is now in effect.`;
       case "conflict":
         query.refresh();
-        setOutcome({ kind: "conflict" });
+        setLocalOutcome({ kind: "conflict" });
         return null;
       case "needsLead":
         query.refresh();
-        setOutcome({ kind: "needsLead" });
+        setOnboardingTeamSyncIssue(null);
+        setLocalOutcome({ kind: "needsLead" });
         return null;
       default:
+        clearPendingOnboardingTeamAction();
         settleOnboardingTeam();
-        setOutcome({
+        setOnboardingTeamSyncIssue({
+          environmentId,
+          kind: result.status,
+          version: result.configVersion,
+          files: result.pendingFiles,
+        });
+        setLocalOutcome({
           kind: result.status,
           version: result.configVersion,
           files: result.pendingFiles,
@@ -116,7 +218,18 @@ export function TeamPage(props: ActionPageProps) {
   };
 
   const confirm = () => {
-    if (team === null || lead === null) return;
+    if (lead === null) return;
+    if (installing) {
+      scheduleOnboardingTeamAction(environmentId, {
+        mode: "confirm",
+        leadInstanceId: lead,
+        roleChoices,
+      });
+      props.onDone();
+      return;
+    }
+    if (team === null) return;
+    clearPendingOnboardingTeamAction();
     void run(
       gt`Turning on the team…`,
       async () => {
@@ -152,15 +265,29 @@ export function TeamPage(props: ActionPageProps) {
       props.onDone,
     );
 
+  const retryVersion = outcome && "version" in outcome ? outcome.version : null;
+
   const skip = () => {
     if (retryVersion !== null) {
       props.onDone();
       return;
     }
-    if (team === null || !canApply) {
+    if (!canApply) {
       props.onDone();
       return;
     }
+    // Never finalize team initialization while installs are still running; defer until they finish
+    // so every newly installed agent joins the team and receives its rule file.
+    if (installing) {
+      scheduleOnboardingTeamAction(environmentId, { mode: "skip" });
+      props.onDone();
+      return;
+    }
+    if (team === null) {
+      props.onDone();
+      return;
+    }
+    clearPendingOnboardingTeamAction();
     void run(
       gt`Turning on the team…`,
       async () => {
@@ -178,7 +305,23 @@ export function TeamPage(props: ActionPageProps) {
     );
   };
 
-  // A team the user already set up stays; the guide only shows it.
+  const outcomeAlert =
+    outcome === null ? null : (
+      <p className="stepnote error" role="alert">
+        <TriangleAlertIcon aria-hidden="true" />
+        <span>
+          {outcome.kind === "conflict"
+            ? gt`The team settings changed elsewhere. They are refreshed with your choices kept; confirm again.`
+            : outcome.kind === "needsLead"
+              ? gt`Set up a lead first. The rules are not in effect yet.`
+              : outcome.kind === "syncFailed"
+                ? gt`Saved. The rules are waiting to sync.`
+                : gt`Saved, but these rule files were not written: ${{ files: "files" in outcome ? outcome.files.join("、") : "" }}`}
+        </span>
+      </p>
+    );
+
+  // A team the user already set up stays; if a sync failure is pending from auto-skip, keep Retry.
   if (team?.status === "unchanged") {
     return (
       <TaskSheet
@@ -186,9 +329,22 @@ export function TeamPage(props: ActionPageProps) {
         heading={gt`Confirm the team`}
         sub={gt`Your current team is kept. Change it any time under Team.`}
         onBack={props.onBack}
-        cta={{ label: gt`Continue`, onClick: props.onDone }}
+        busy={busy}
+        extra={
+          canApply && retryVersion !== null ? (
+            <button type="button" className="textbtn" onClick={props.onDone}>
+              <T>Skip</T>
+            </button>
+          ) : null
+        }
+        cta={
+          canApply && retryVersion !== null
+            ? { label: <T>Retry sync</T>, onClick: () => retry(retryVersion) }
+            : { label: gt`Continue`, onClick: props.onDone }
+        }
       >
         <ExistingTeam environmentId={environmentId} />
+        {outcomeAlert}
       </TaskSheet>
     );
   }
@@ -232,7 +388,6 @@ export function TeamPage(props: ActionPageProps) {
     );
   }
 
-  const retryVersion = outcome && "version" in outcome ? outcome.version : null;
   const leadSelect = (
     <select
       className="sel"
@@ -241,13 +396,15 @@ export function TeamPage(props: ActionPageProps) {
       disabled={!canApply || retryVersion !== null}
       onChange={(event) => {
         const next = event.target.value;
-        if (lead !== null) setRoleChoices({ ...roleChoices, [lead]: roleOf(next) });
-        setLeadChoice(next);
+        updateOnboardingDrafts({
+          teamLeadChoice: next,
+          ...(lead !== null ? { teamRoleChoices: { ...roleChoices, [lead]: roleOf(next) } } : {}),
+        });
       }}
     >
       {leads.map((provider) => (
         <option key={provider.instanceId} value={provider.instanceId}>
-          {instanceName(provider.instanceId, providers)}
+          {labelFor(provider.instanceId, provider.agentKey)}
         </option>
       ))}
     </select>
@@ -265,7 +422,8 @@ export function TeamPage(props: ActionPageProps) {
       onBack={props.onBack}
       busy={busy}
       extra={
-        canApply && (retryVersion !== null || (query.error === null && team !== null)) ? (
+        canApply &&
+        (retryVersion !== null || (query.error === null && (team !== null || installing))) ? (
           <button type="button" className="textbtn" onClick={skip}>
             <T>Skip</T>
           </button>
@@ -277,7 +435,7 @@ export function TeamPage(props: ActionPageProps) {
           : canApply && query.error === null
             ? {
                 label: gt`Confirm and turn on`,
-                disabled: team === null || lead === null,
+                disabled: (!installing && team === null) || lead === null,
                 onClick: confirm,
               }
             : { label: gt`Continue`, onClick: props.onDone }
@@ -300,7 +458,7 @@ export function TeamPage(props: ActionPageProps) {
           </div>
           {leadSelect}
         </div>
-        {team === null ? null : members.length === 0 ? (
+        {!installing && team === null ? null : members.length === 0 ? (
           <p className="mut" style={{ padding: "18px 0" }}>
             <T>
               Only the lead for now; it can finish tasks on its own. Add members later under Team.
@@ -308,7 +466,7 @@ export function TeamPage(props: ActionPageProps) {
           </p>
         ) : (
           members.map((member) => {
-            const name = instanceName(member.instanceId, providers);
+            const name = labelFor(member.instanceId, member.agentKey);
             return (
               <div key={member.instanceId} className="row">
                 <AgentMark
@@ -325,9 +483,11 @@ export function TeamPage(props: ActionPageProps) {
                   value={roleOf(member.instanceId)}
                   disabled={!canApply || retryVersion !== null}
                   onChange={(event) =>
-                    setRoleChoices({
-                      ...roleChoices,
-                      [member.instanceId]: event.target.value as VibeBossOnboardingRole,
+                    updateOnboardingDrafts({
+                      teamRoleChoices: {
+                        ...roleChoices,
+                        [member.instanceId]: event.target.value as VibeBossOnboardingRole,
+                      },
                     })
                   }
                 >
@@ -351,20 +511,7 @@ export function TeamPage(props: ActionPageProps) {
           {query.error}
         </p>
       ) : null}
-      {outcome === null ? null : (
-        <p className="stepnote error" role="alert">
-          <TriangleAlertIcon aria-hidden="true" />
-          <span>
-            {outcome.kind === "conflict"
-              ? gt`The team settings changed elsewhere. They are refreshed with your choices kept; confirm again.`
-              : outcome.kind === "needsLead"
-                ? gt`Set up a lead first. The rules are not in effect yet.`
-                : outcome.kind === "syncFailed"
-                  ? gt`Saved. The rules are waiting to sync.`
-                  : gt`Saved, but these rule files were not written: ${{ files: "files" in outcome ? outcome.files.join("、") : "" }}`}
-          </span>
-        </p>
-      )}
+      {outcomeAlert}
     </TaskSheet>
   );
 }

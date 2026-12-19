@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderInstanceId, VibeBossOnboardingRole } from "@t3tools/contracts";
 import { create } from "zustand";
 
 import { ensureClientSettingsHydrated, persistClientSettingsUpdate } from "../../hooks/useSettings";
@@ -6,6 +6,8 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { primaryServerConfigAtom } from "../../state/server";
 
 export type OnboardingScreen = "book" | "offer" | "task";
+
+export type OnboardingSkillGroupKey = "fdesign" | "doc" | "prd" | "lark";
 
 /** An agent the guide started installing; its progress shows until it finishes. */
 export interface OnboardingInstall {
@@ -17,6 +19,41 @@ export interface OnboardingInstall {
   /** Set once startProviderInstall returns so stale terminal events from an earlier run are ignored. */
   readonly operationId?: string | null;
 }
+
+/** Pending rule sync failure from manual or automatic chapter-2 team initialization. */
+export interface OnboardingTeamSyncIssue {
+  readonly environmentId: EnvironmentId;
+  readonly kind: "syncFailed" | "partial";
+  readonly version: string;
+  readonly files: ReadonlyArray<string>;
+}
+
+/** Uncommitted choices kept across Back-to-comic and Settings round-trips within one guide run. */
+export interface OnboardingDrafts {
+  readonly installPicked: ReadonlyArray<string> | null;
+  readonly installAddingMore: boolean;
+  readonly teamLeadChoice: string | null;
+  readonly teamRoleChoices: Readonly<Record<string, VibeBossOnboardingRole>>;
+  readonly githubAccountChoice: "login" | "new";
+  readonly skillsPicked: ReadonlyArray<OnboardingSkillGroupKey> | null;
+  readonly memoryModelChoice: string | null;
+  readonly projectPicked: boolean;
+  readonly projectFolderName: string | null;
+  readonly projectExistingFolder: string | null;
+}
+
+const INITIAL_DRAFTS: OnboardingDrafts = {
+  installPicked: null,
+  installAddingMore: false,
+  teamLeadChoice: null,
+  teamRoleChoices: {},
+  githubAccountChoice: "login",
+  skillsPicked: null,
+  memoryModelChoice: null,
+  projectPicked: false,
+  projectFolderName: null,
+  projectExistingFolder: null,
+};
 
 /** Whether the quick-start comic is open, where it opened, and what it did on this computer. */
 interface OnboardingState {
@@ -36,6 +73,13 @@ interface OnboardingState {
   readonly returnTo: { readonly chapter: number; readonly screen: OnboardingScreen } | null;
   /** The team was confirmed or skipped in this run, so leaving chapter 2 does not skip again. */
   readonly teamSettled: boolean;
+  /** Rule sync failure surfaced both inside chapter 2 and outside it until retried or dismissed. */
+  readonly teamSyncIssue: OnboardingTeamSyncIssue | null;
+  /** True while chapter 2's action page is mounted, so the corner dock does not duplicate it. */
+  readonly viewingTeamTask: boolean;
+  /** Text generator IDs already present when leaving chapter 5 for Settings. */
+  readonly memoryGeneratorBaseline: ReadonlyArray<ProviderInstanceId> | null;
+  readonly drafts: OnboardingDrafts;
 }
 
 export const useOnboardingStore = create<OnboardingState>(() => ({
@@ -49,6 +93,10 @@ export const useOnboardingStore = create<OnboardingState>(() => ({
   installedIds: [],
   returnTo: null,
   teamSettled: false,
+  teamSyncIssue: null,
+  viewingTeamTask: false,
+  memoryGeneratorBaseline: null,
+  drafts: INITIAL_DRAFTS,
 }));
 
 const primaryEnvironmentId = () =>
@@ -66,6 +114,10 @@ export function openOnboarding(options: { readonly chapter?: number } = {}) {
     ...(environmentId === state.environmentId ? {} : { installs: [], installedIds: [] }),
     returnTo: null,
     teamSettled: false,
+    teamSyncIssue: null,
+    viewingTeamTask: false,
+    memoryGeneratorBaseline: null,
+    drafts: INITIAL_DRAFTS,
   }));
 }
 
@@ -117,6 +169,26 @@ export function markOnboardingInstalled(instanceId: ProviderInstanceId) {
 
 export function settleOnboardingTeam() {
   useOnboardingStore.setState({ teamSettled: true });
+}
+
+export function setOnboardingTeamSyncIssue(issue: OnboardingTeamSyncIssue | null) {
+  useOnboardingStore.setState({ teamSyncIssue: issue });
+}
+
+export function setViewingTeamTask(viewingTeamTask: boolean) {
+  useOnboardingStore.setState({ viewingTeamTask });
+}
+
+export function setMemoryGeneratorBaseline(
+  memoryGeneratorBaseline: ReadonlyArray<ProviderInstanceId> | null,
+) {
+  useOnboardingStore.setState({ memoryGeneratorBaseline });
+}
+
+export function updateOnboardingDrafts(patch: Partial<OnboardingDrafts>) {
+  useOnboardingStore.setState((state) => ({
+    drafts: { ...state.drafts, ...patch },
+  }));
 }
 
 export async function completeOnboarding(): Promise<void> {

@@ -9,7 +9,7 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { BookmarkIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../state/query";
@@ -17,10 +17,14 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
-import { textGeneratorDisplayName, useTextGenerationTargets } from "../../textGenerators";
+import { textGeneratorDisplayName } from "../../textGenerators";
 import { Success, TaskSheet, useBusy, type ActionPageProps } from "./VibeBossOnboardingActions";
-import { useOnboardingStore } from "./VibeBossOnboardingStore";
 import { instanceName, useOnboardingProviders } from "./VibeBossOnboardingAgents";
+import {
+  setMemoryGeneratorBaseline,
+  updateOnboardingDrafts,
+  useOnboardingStore,
+} from "./VibeBossOnboardingStore";
 
 const DEV_REPLAY = "devReplay";
 
@@ -47,75 +51,109 @@ export function MemoryPage(props: ActionPageProps) {
     [ProviderInstanceId, TextGeneratorConfig]
   >;
   const enabledGenerators = generators.filter(([, config]) => config.enabled);
-  const { providers: generatorTargets } = useTextGenerationTargets({
-    environmentId,
-    settings,
-    providers: [],
-    projectId: null,
-    selections: [],
-  });
   const memoryApi = rules?.config.memoryApi;
   const apiGenerator = enabledGenerators.find(([id]) => id === memoryApi?.generatorId);
   const generatorReady = apiGenerator !== undefined && Boolean(memoryApi?.model.trim());
+  const generatorNeedsModel = apiGenerator !== undefined && !memoryApi?.model.trim();
 
-  // A generator added in Settings starts building personal memory with its first model, as the
-  // memory settings default to.
-  const filledRef = useRef(false);
-  const returned = useOnboardingStore(
-    (state) => state.startScreen === "task" && state.startChapter === 5,
-  );
-  const firstTarget = generatorTargets.find((provider) => provider.models.length > 0);
-  const fillApi =
-    returned && rules !== null && !generatorReady && firstTarget !== undefined && canSaveConfig
-      ? {
-          version: rules.configVersion,
-          generatorId: firstTarget.instanceId,
-          model: firstTarget.models[0]?.slug ?? "",
-        }
-      : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the generator is added in Settings, outside the guide; personal memory uses it once it shows up
+  // Only record a text generator in personal memory config if the user actually added a new one
+  // during this trip to Settings. Never hijack pre-existing generators or guess a model for them.
+  const baseline = useOnboardingStore((state) => state.memoryGeneratorBaseline);
+  const addedGenerator =
+    baseline === null ? undefined : enabledGenerators.find(([id]) => !baseline.includes(id));
+  const userPickedModelForAdded =
+    addedGenerator === undefined
+      ? ""
+      : ([
+          settings.memoryModelSelection,
+          settings.textGenerationModelSelection,
+          settings.sourceControlWriterModelSelection,
+          settings.speechPostProcessingModelSelection,
+        ].find((sel) => sel?.instanceId === addedGenerator[0] && sel.model.trim() !== "")?.model ??
+        "");
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links a newly added text generator after returning from Settings without guessing models
   useEffect(() => {
-    if (fillApi === null || fillApi.model === "" || filledRef.current) return;
-    filledRef.current = true;
+    if (baseline === null || rules === null) return;
+    setMemoryGeneratorBaseline(null);
+    if (generatorReady || !canSaveConfig || addedGenerator === undefined) return;
     void saveConfig({
       environmentId,
       input: {
-        expectedVersion: fillApi.version,
-        patch: { memoryApi: { generatorId: fillApi.generatorId, model: fillApi.model } },
+        expectedVersion: rules.configVersion,
+        patch: {
+          memoryApi: { generatorId: addedGenerator[0], model: userPickedModelForAdded },
+        },
       },
     }).then(() => rulesQuery.refresh());
-  }, [environmentId, fillApi, saveConfig, rulesQuery]);
+  }, [
+    addedGenerator,
+    baseline,
+    canSaveConfig,
+    environmentId,
+    generatorReady,
+    rules,
+    rulesQuery,
+    saveConfig,
+    userPickedModelForAdded,
+  ]);
 
-  const models = providers
-    .filter(
-      (provider) =>
-        provider.enabled &&
-        provider.installed &&
-        provider.supportsTextGeneration !== false &&
-        provider.instanceId !== DEV_REPLAY,
-    )
-    .flatMap((provider) => {
-      const model =
-        provider.models.find((item) => item.isDefault) ??
-        provider.models.find((item) => !item.isLegacy);
-      return model
-        ? [
-            {
-              key: `${provider.instanceId}\u0000${model.slug}`,
-              instanceId: provider.instanceId,
-              slug: model.slug,
-              label: `${instanceName(provider.instanceId, providers)} · ${model.name}`,
-            },
-          ]
-        : [];
-    });
   const saved = settings.memoryModelSelection;
   const savedKey = saved ? `${saved.instanceId}\u0000${saved.model}` : "";
-  const [choice, setChoice] = useState<string | null>(null);
-  const selected = choice ?? (models.some((model) => model.key === savedKey) ? savedKey : "");
+  const eligibleProviders = providers.filter(
+    (provider) =>
+      provider.enabled &&
+      provider.installed &&
+      provider.supportsTextGeneration !== false &&
+      provider.instanceId !== DEV_REPLAY,
+  );
+  const defaultModels = eligibleProviders.flatMap((provider) => {
+    const model =
+      provider.models.find((item) => item.isDefault) ??
+      provider.models.find((item) => !item.isLegacy);
+    return model
+      ? [
+          {
+            key: `${provider.instanceId}\u0000${model.slug}`,
+            instanceId: provider.instanceId,
+            slug: model.slug,
+            label: gt`${{ provider: instanceName(provider.instanceId, providers) }} · Default model`,
+          },
+        ]
+      : [];
+  });
+  const savedOption =
+    saved && !defaultModels.some((item) => item.key === savedKey)
+      ? (() => {
+          const provider = eligibleProviders.find((item) => item.instanceId === saved.instanceId);
+          if (!provider) return null;
+          const modelName =
+            provider.models.find((item) => item.slug === saved.model)?.name ?? saved.model;
+          return {
+            key: savedKey,
+            instanceId: saved.instanceId,
+            slug: saved.model,
+            label: `${instanceName(saved.instanceId, providers)} · ${modelName}`,
+          };
+        })()
+      : null;
+  const models = savedOption ? [savedOption, ...defaultModels] : defaultModels;
+
+  const choice = useOnboardingStore((state) => state.drafts.memoryModelChoice);
+  const selected =
+    choice !== null
+      ? models.some((model) => model.key === choice)
+        ? choice
+        : ""
+      : models.some((model) => model.key === savedKey)
+        ? savedKey
+        : "";
   const changed = canWrite && selected !== "" && selected !== savedKey;
 
   const openSettings = (to: "/settings/providers" | "/settings/memory", hash: string) => {
+    if (to === "/settings/providers" && hash === "text-generators") {
+      setMemoryGeneratorBaseline(Object.keys(settings.textGenerators) as Array<ProviderInstanceId>);
+    }
     props.onLeaveForSettings();
     void navigate({ to, hash, search: { machine: environmentId } });
   };
@@ -135,7 +173,11 @@ export function MemoryPage(props: ActionPageProps) {
             patch: { memoryModelSelection: createModelSelection(model.instanceId, model.slug) },
           },
         });
-        return result._tag === "Success" ? gt`Memory model saved.` : null;
+        if (result._tag === "Success") {
+          updateOnboardingDrafts({ memoryModelChoice: null });
+          return gt`Memory model saved.`;
+        }
+        return null;
       },
       props.onDone,
     );
@@ -168,6 +210,19 @@ export function MemoryPage(props: ActionPageProps) {
               <Success>
                 {gt`Set up · ${{ name: textGeneratorDisplayName(apiGenerator[1], messages) }}`}
               </Success>
+            ) : generatorNeedsModel && apiGenerator && canWrite ? (
+              <>
+                <p className="mut">
+                  {gt`Added ${{ name: textGeneratorDisplayName(apiGenerator[1], messages) }}. Choose a model under Settings → Memory to turn on personal memory.`}
+                </p>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => openSettings("/settings/memory", "personal-memory-model")}
+                >
+                  <T>Choose a model in Settings → Memory</T>
+                </button>
+              </>
             ) : null}
           </div>
           {canWrite ? (
@@ -214,7 +269,9 @@ export function MemoryPage(props: ActionPageProps) {
               aria-label={gt`Memory model`}
               value={selected}
               disabled={!canWrite}
-              onChange={(event) => setChoice(event.target.value)}
+              onChange={(event) =>
+                updateOnboardingDrafts({ memoryModelChoice: event.target.value })
+              }
             >
               <option value="">{gt({
                 context: "memory model placeholder",

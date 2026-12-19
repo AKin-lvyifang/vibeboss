@@ -18,6 +18,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Success, TaskSheet, useBusy, type ActionPageProps } from "./VibeBossOnboardingActions";
+import { updateOnboardingDrafts, useOnboardingStore } from "./VibeBossOnboardingStore";
 
 const GITHUB = SourceControlProviderKind.make("github");
 const QUIET = { reportFailure: false } as const;
@@ -69,7 +70,7 @@ export function GitHubPage(props: ActionPageProps) {
     },
     [],
   );
-  const [choice, setChoice] = useState<"login" | "new">("login");
+  const choice = useOnboardingStore((state) => state.drafts.githubAccountChoice);
   const [signIn, setSignIn] = useState<SignIn>({ status: "idle" });
   const { busy, run } = useBusy();
 
@@ -231,7 +232,7 @@ export function GitHubPage(props: ActionPageProps) {
             type="radio"
             name="account"
             checked={choice === "login"}
-            onChange={() => setChoice("login")}
+            onChange={() => updateOnboardingDrafts({ githubAccountChoice: "login" })}
           />
           <div className="grow">
             <strong>
@@ -248,7 +249,7 @@ export function GitHubPage(props: ActionPageProps) {
             type="radio"
             name="account"
             checked={choice === "new"}
-            onChange={() => setChoice("new")}
+            onChange={() => updateOnboardingDrafts({ githubAccountChoice: "new" })}
           />
           <div className="grow">
             <strong>

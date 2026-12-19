@@ -12,6 +12,11 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { Success, TaskSheet, useBusy, type ActionPageProps } from "./VibeBossOnboardingActions";
 import { useOnboardingProviders } from "./VibeBossOnboardingAgents";
+import {
+  updateOnboardingDrafts,
+  useOnboardingStore,
+  type OnboardingSkillGroupKey,
+} from "./VibeBossOnboardingStore";
 
 const QUIET = { reportFailure: false, reportDefect: false } as const;
 const KIND_BY_DRIVER: Readonly<Record<string, VibeBossAgentKind>> = {
@@ -20,7 +25,7 @@ const KIND_BY_DRIVER: Readonly<Record<string, VibeBossAgentKind>> = {
   antigravity: "agy",
 };
 
-type GroupKey = "fdesign" | "doc" | "prd" | "lark";
+type GroupKey = OnboardingSkillGroupKey;
 const AGENT_LABEL = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
 const GROUPS: ReadonlyArray<GroupKey> = ["fdesign", "doc", "prd", "lark"];
 
@@ -51,7 +56,8 @@ export function SkillsPage(props: ActionPageProps) {
   const canInstall = useAtomValue(vibeBossEnvironment.installBuiltin.permissionAtom(environmentId));
   const install = useAtomCommand(vibeBossEnvironment.installBuiltin, QUIET);
   const { busy, run } = useBusy();
-  const [picked, setPicked] = useState<ReadonlySet<GroupKey>>(() => new Set(GROUPS));
+  const storedPicked = useOnboardingStore((state) => state.drafts.skillsPicked);
+  const picked: ReadonlySet<GroupKey> = new Set(storedPicked ?? GROUPS);
   const [error, setError] = useState<string | null>(null);
 
   const kinds = [
@@ -142,7 +148,7 @@ export function SkillsPage(props: ActionPageProps) {
     const next = new Set(picked);
     if (on) next.add(group);
     else next.delete(group);
-    setPicked(next);
+    updateOnboardingDrafts({ skillsPicked: [...next] });
   };
 
   const ready = canInstall && kinds.length > 0;

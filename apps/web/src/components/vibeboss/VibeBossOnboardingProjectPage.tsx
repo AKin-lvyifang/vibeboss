@@ -7,7 +7,7 @@ import {
   findProjectByPath,
   inferProjectTitleFromPath,
 } from "@t3tools/client-runtime/state/projects";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { FolderIcon, FolderOpenIcon, FolderPlusIcon } from "lucide-react";
@@ -26,8 +26,10 @@ import { environmentServerConfigsAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
+import { toastManager } from "../ui/toast";
 import { TaskSheet, useBusy, type ActionPageProps } from "./VibeBossOnboardingActions";
-import { useOnboardingProviders } from "./VibeBossOnboardingAgents";
+import { instanceName, useOnboardingProviders } from "./VibeBossOnboardingAgents";
+import { updateOnboardingDrafts, useOnboardingStore } from "./VibeBossOnboardingStore";
 
 const QUIET = { reportFailure: false, reportDefect: false } as const;
 
@@ -50,9 +52,10 @@ export function ProjectPage(props: ActionPageProps) {
   const createProject = useAtomCommand(projectEnvironment.create, QUIET);
   const handleNewThread = useNewThreadHandler();
   const { busy, run } = useBusy();
-  const [picked, setPicked] = useState(false);
-  const [name, setName] = useState(() => gt`My first project`);
-  const [existing, setExisting] = useState<string | null>(null);
+  const picked = useOnboardingStore((state) => state.drafts.projectPicked);
+  const storedName = useOnboardingStore((state) => state.drafts.projectFolderName);
+  const existing = useOnboardingStore((state) => state.drafts.projectExistingFolder);
+  const name = storedName ?? gt`My first project`;
   const [error, setError] = useState<string | null>(null);
   const browse = useEnvironmentQuery(
     picked && root !== null
@@ -68,7 +71,7 @@ export function ProjectPage(props: ActionPageProps) {
   const valid = folder !== "" && !/[\\/]/.test(folder) && folder !== "." && folder !== "..";
 
   const choose = (next: boolean) => {
-    setPicked(next);
+    updateOnboardingDrafts({ projectPicked: next });
     setError(null);
   };
 
@@ -106,21 +109,38 @@ export function ProjectPage(props: ActionPageProps) {
       setError(gt`VibeBoss could not open a new thread.`);
       return null;
     }
-    const lead = providers.find(
+    const leadProvider = providers.find(
       (item) =>
         item.enabled && item.installed && item.instanceId === rules?.config.lead.providerInstanceId,
-    )?.instanceId;
-    const model =
-      lead === undefined
-        ? null
-        : resolveAppModelSelectionForInstance(lead, settings, providers, null);
-    if (lead !== undefined && model !== null) {
+    );
+    if (leadProvider !== undefined) {
+      const resolvedModel = resolveAppModelSelectionForInstance(
+        leadProvider.instanceId,
+        settings,
+        providers,
+        null,
+      );
+      // Pin the draft to the configured lead even when it has no models yet (e.g. unauthenticated
+      // Codex), so ChatView shows the lead's sign-in prompt instead of falling back to another agent.
+      const targetModel =
+        resolvedModel ?? DEFAULT_MODEL_BY_PROVIDER[leadProvider.driver] ?? "default";
       useComposerDraftStore
         .getState()
-        .setModelSelection(opened.draftId, createModelSelection(lead, model), {
-          explicit: true,
-          replaceOptions: true,
+        .setModelSelection(
+          opened.draftId,
+          createModelSelection(leadProvider.instanceId, targetModel),
+          {
+            explicit: true,
+            replaceOptions: true,
+          },
+        );
+      if (resolvedModel === null && leadProvider.status === "ready") {
+        toastManager.add({
+          type: "info",
+          title: gt`${{ provider: instanceName(leadProvider.instanceId, providers) }} has no available models yet`,
+          description: gt`Sign in or check its setup under Settings → Providers.`,
         });
+      }
     }
     return gt`Project opened.`;
   };
@@ -185,7 +205,7 @@ export function ProjectPage(props: ActionPageProps) {
                       name="directory"
                       value={entry.name}
                       checked={chosen === entry.name}
-                      onChange={() => setExisting(entry.name)}
+                      onChange={() => updateOnboardingDrafts({ projectExistingFolder: entry.name })}
                     />
                   </label>
                 ))}
@@ -207,7 +227,9 @@ export function ProjectPage(props: ActionPageProps) {
                 maxLength={60}
                 value={name}
                 placeholder={gt`Enter a folder name`}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) =>
+                  updateOnboardingDrafts({ projectFolderName: event.target.value })
+                }
               />
             </div>
           )}

@@ -3,7 +3,6 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { UserRoundIcon } from "lucide-react";
-import { useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
@@ -25,7 +24,11 @@ import {
   useInstallProgress,
   watchOnboardingInstalls,
 } from "./VibeBossOnboardingInstalls";
-import { useOnboardingStore, type OnboardingInstall } from "./VibeBossOnboardingStore";
+import {
+  updateOnboardingDrafts,
+  useOnboardingStore,
+  type OnboardingInstall,
+} from "./VibeBossOnboardingStore";
 import { useEnsureAcpPresetInstance } from "./useVibeBossAcpPresetInstance";
 
 const QUIET = { reportFailure: false, reportDefect: false } as const;
@@ -78,12 +81,11 @@ export function InstallAgentsPage(props: ActionPageProps) {
   const cancelInstall = useAtomCommand(serverEnvironment.cancelProviderInstall, QUIET);
   const startDoubao = useAtomCommand(vibeBossEnvironment.startTodayLogin, QUIET);
   const ensurePreset = useEnsureAcpPresetInstance(environmentId);
-  const [picked, setPicked] = useState<ReadonlySet<OnboardingAgentKey>>(
-    () => new Set(DEFAULT_PICKS),
+  const storedPicked = useOnboardingStore((state) => state.drafts.installPicked);
+  const addingMore = useOnboardingStore((state) => state.drafts.installAddingMore);
+  const picked: ReadonlySet<OnboardingAgentKey> = new Set(
+    (storedPicked ?? DEFAULT_PICKS) as ReadonlyArray<OnboardingAgentKey>,
   );
-
-  // "Add more" goes back to the list after an install finished.
-  const [addingMore, setAddingMore] = useState(false);
 
   const providerOf = (agent: OnboardingAgent) => agentProvider(agent, providers, instances);
   const installed = (agent: OnboardingAgent) =>
@@ -126,7 +128,7 @@ export function InstallAgentsPage(props: ActionPageProps) {
 
   const begin = () => {
     if (remaining.length === 0 || active) return;
-    setAddingMore(false);
+    updateOnboardingDrafts({ installAddingMore: false });
     watchOnboardingInstalls(
       environmentId,
       remaining.map((agent) => ({
@@ -154,7 +156,7 @@ export function InstallAgentsPage(props: ActionPageProps) {
     const next = new Set(picked);
     if (on) next.add(key);
     else next.delete(key);
-    setPicked(next);
+    updateOnboardingDrafts({ installPicked: [...next] });
   };
 
   const agentTitle = (agent: OnboardingAgent) => (
@@ -245,8 +247,7 @@ export function InstallAgentsPage(props: ActionPageProps) {
           type="button"
           className="textbtn"
           onClick={() => {
-            setPicked(new Set());
-            setAddingMore(true);
+            updateOnboardingDrafts({ installPicked: [], installAddingMore: true });
           }}
         >
           <T>Add more</T>
