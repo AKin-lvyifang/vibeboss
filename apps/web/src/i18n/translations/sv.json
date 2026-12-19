@@ -23961,6 +23961,11 @@
   "57a448f43a947e98": ["Start ", ["name"], " and follow its sign-in prompts."],
   "a602fb07db2c9a71": "Sign in from terminal",
   "077f900a2b97cd99": "Copy sign-in command",
+  "14f2f51673b898af": [
+    "Om ",
+    ["command"],
+    " inte är tillgängligt med skrivbordsappen kan du använda en API-nyckel eller logga in direkt i appen."
+  ],
   "507853ed85a08ec5": "Check sign-in in terminal",
   "06d76f27be7fa303": "Copy sign-in status command",
   "f0968d12489b6c4a": "Provider check",
@@ -23969,6 +23974,17 @@
   "25f93ae055306f81": "Could not open the setup terminal. Reconnect this device and try again.",
   "df78cdcaa915a3f0": "Could not check the provider. Try again.",
   "491d0d0825d66b01": "Recheck provider",
+  "f4ce8f5b17070d8f": [
+    "Har du redan installerat DeepSeek Harness för skrivbordet? Ange den fullständiga sökvägen till den medföljande körbara filen ",
+    ["node"],
+    " under Körmiljö i leverantörens inställningar. Ange den fullständiga sökvägen till ",
+    ["script"],
+    ", ",
+    ["profile"],
+    " och ",
+    ["mode"],
+    " som separata argument i den ordningen."
+  ],
   "22fafd391beda8f6": "DeepSeek-API-nyckel",
   "820c3ac983ea2d1f": "API-nyckeln är sparad",
   "df78708bfe34a57e": "Ingen API-nyckel",

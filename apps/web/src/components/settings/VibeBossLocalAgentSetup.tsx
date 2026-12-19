@@ -97,6 +97,7 @@ export function VibeBossLocalAgentSetup({
   const enabled = provider?.enabled !== false;
   const installed = enabled && provider?.installed === true;
   const signedIn = installed && provider?.auth.status === "authenticated";
+  const windowsDeepSeek = platform === "windows" && setup.kind === "deepseek" && enabled;
   const installingStatus =
     checkState === "checking"
       ? gt`Checking installation…`
@@ -312,6 +313,11 @@ export function VibeBossLocalAgentSetup({
               onOpen={openTerminal}
             />
           ) : null}
+          {windowsDeepSeek && installed && !signedIn && executable === "dsh" ? (
+            <p className="text-xs text-muted-foreground">
+              {gt`If ${{ command: "dsh web" }} is unavailable with the desktop app, use an API key or sign in directly in the app.`}
+            </p>
+          ) : null}
           {verify ? (
             <LocalAgentCommand
               command={verify}
@@ -391,8 +397,8 @@ export function VibeBossLocalAgentSetup({
   );
 
   // Servers that can install this preset get the shared two-step card; others keep the terminal.
-  if (provider?.setup?.canInstall === true) {
-    return (
+  const setupRows =
+    provider?.setup?.canInstall === true ? (
       <VibeBossProviderSteps
         environmentId={environmentId}
         environmentLabel={environmentLabel}
@@ -404,12 +410,20 @@ export function VibeBossLocalAgentSetup({
         onEnable={onEnable}
         signIn={signInRows}
       />
+    ) : (
+      <>
+        {installRow}
+        {signInRows}
+      </>
     );
-  }
   return (
     <>
-      {installRow}
-      {signInRows}
+      {setupRows}
+      {windowsDeepSeek && !installed && provider?.status === "error" ? (
+        <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
+          {gt`Already installed DeepSeek Harness for desktop? In the provider’s Runtime settings, set the executable to the full path of the bundled ${{ node: "node.exe" }}. Enter the full path of ${{ script: "bin.js" }}, ${{ profile: "--profile" }} and ${{ mode: "acp" }} as separate arguments in that order.`}
+        </p>
+      ) : null}
     </>
   );
 }

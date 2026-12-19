@@ -2184,16 +2184,61 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     return node === undefined ? undefined : { node, script };
   });
 
+  const resolveLocalLaunch = Effect.fn("AcpRegistryCatalog.resolveLocalLaunch")(function* (
+    executable: string,
+    environment: NodeJS.ProcessEnv,
+  ) {
+    const command = yield* resolveExecutable(executable, environment);
+    if (command !== undefined) {
+      const shim = yield* npmNodeShimLaunch(command, environment);
+      if (shim !== undefined) return shim;
+      yield* validateLocalExecutable(command);
+      return command;
+    }
+
+    // The Windows desktop app bundles both Node and dsh without adding them to PATH.
+    if (platform !== "win32" || executable !== "dsh") return undefined;
+    const resources = expandLocalCommandPath(
+      "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources",
+      environment,
+      platform,
+      homeDirectory,
+      path,
+    );
+    if (!path.isAbsolute(resources)) return undefined;
+    const node = path.join(
+      resources,
+      "runtime",
+      "primary-runtime",
+      "dependencies",
+      "node",
+      "bin",
+      "node.exe",
+    );
+    const script = path.join(
+      resources,
+      "app",
+      "dsh",
+      "node_modules",
+      "@deepseek-ai",
+      "dsh",
+      "lib",
+      "bin.js",
+    );
+    for (const file of [node, script]) {
+      const info = yield* fileSystem.stat(file).pipe(Effect.option);
+      if (Option.isNone(info) || info.value.type !== "File") return undefined;
+    }
+    return { node, script };
+  });
+
   const inspect: AcpRegistryCatalog["Service"]["inspect"] = Effect.fn("AcpRegistryCatalog.inspect")(
     function* (settings, environment) {
       if (settings.source === "local") {
         const command = settings.commandPath.trim();
         if (!command) return { status: "unconfigured" } as const;
         const env = environment ?? hostEnvironment;
-        const executable = yield* resolveExecutable(command, env);
-        if (executable !== undefined && !(yield* npmNodeShimLaunch(executable, env))) {
-          yield* validateLocalExecutable(executable);
-        }
+        const executable = yield* resolveLocalLaunch(command, env);
         return executable === undefined
           ? ({
               status: "missing_runner",
@@ -2409,27 +2454,25 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
           });
         }
         const env = environment ?? hostEnvironment;
-        const command = yield* resolveExecutable(executable, env);
+        const command = yield* resolveLocalLaunch(executable, env);
         if (command === undefined) {
           return yield* new AcpRegistryError({
             reason: "runner_unavailable",
             detail: "Local ACP executable is not available on this environment's PATH.",
           });
         }
-        const shim = yield* npmNodeShimLaunch(command, env);
-        if (shim !== undefined) {
+        if (typeof command !== "string") {
           return {
             distribution: "local",
             spawn: {
-              command: shim.node,
-              args: [shim.script, ...settings.commandArgs],
+              command: command.node,
+              args: [command.script, ...settings.commandArgs],
               cwd,
               env,
               shell: false,
             },
           } satisfies ResolvedAcpRegistryAgent;
         }
-        yield* validateLocalExecutable(command);
         const root = path.parse(command).root;
         // Resolve only the base so symlink/.. segments keep filesystem semantics.
         const absoluteCommand = path.isAbsolute(command)
