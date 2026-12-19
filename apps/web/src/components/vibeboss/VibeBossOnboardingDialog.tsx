@@ -29,8 +29,16 @@ import {
   STAR_STYLES,
 } from "./VibeBossOnboarding.layout";
 import { useOnboardingChapters, type OnboardingChapter } from "./VibeBossOnboardingChapters";
-import { closeOnboarding } from "./VibeBossOnboardingStore";
+import { OnboardingActionPage } from "./VibeBossOnboardingActions";
+import { useSkipOnboardingTeam } from "./VibeBossOnboardingTeam";
+import {
+  closeOnboarding,
+  leaveOnboardingForSettings,
+  useOnboardingStore,
+  type OnboardingScreen,
+} from "./VibeBossOnboardingStore";
 import "./VibeBossOnboarding.css";
+import "./VibeBossOnboardingActions.css";
 
 const LAST_CHAPTER = CHAPTER_COUNT - 1;
 const FIRST_ADVANCED = 4;
@@ -38,8 +46,9 @@ const isAdvanced = (chapter: number) => chapter >= FIRST_ADVANCED && chapter < L
 
 interface ReaderState {
   readonly chapter: number;
-  /** "offer" is the choice between the advanced chapters and the first project. */
-  readonly screen: "book" | "offer";
+  /** "offer" is the choice between the advanced chapters and the first project; "task" is a
+   * chapter's action page. */
+  readonly screen: OnboardingScreen;
   /** Whether the reader chose the advanced chapters; null until asked. */
   readonly advanced: boolean | null;
   readonly backwards: boolean;
@@ -53,19 +62,28 @@ const asStyle = (vars: Record<string, string>) => vars as CSSProperties;
 export function VibeBossOnboardingDialog({ startChapter }: { readonly startChapter: number }) {
   const gt = useGT();
   const chapters = useOnboardingChapters();
+  const startScreen = useOnboardingStore((store) => store.startScreen);
+  const keptAdvanced = useOnboardingStore((store) => store.advanced);
   const [state, setState] = useState<ReaderState>({
     chapter: startChapter,
-    screen: "book",
-    advanced: isAdvanced(startChapter) ? true : null,
+    screen: startScreen,
+    advanced: isAdvanced(startChapter) ? true : keptAdvanced,
     backwards: false,
     take: 0,
   });
+  const skipTeam = useSkipOnboardingTeam();
   const coreRef = useRef<HTMLDivElement>(null);
   const paused = useWindowInactive();
 
   const show = (next: Partial<ReaderState>) => {
+    // Moving past the team chapter without confirming it keeps the recommended team.
+    if ((next.chapter ?? 0) > 2 || next.screen === "offer") skipTeam();
     setState((current) => ({ ...current, backwards: false, ...next, take: current.take + 1 }));
     coreRef.current?.scrollTo({ top: 0 });
+  };
+  const close = () => {
+    skipTeam();
+    closeOnboarding();
   };
   const goToChapter = (chapter: number, backwards = false) =>
     show({
@@ -74,16 +92,21 @@ export function VibeBossOnboardingDialog({ startChapter }: { readonly startChapt
       backwards,
       ...(isAdvanced(chapter) ? { advanced: true } : {}),
     });
-  // Each chapter's action page arrives later; for now its button moves on to the next chapter.
-  const next = () => {
+  // The first chapter's button turns the page; every other one opens the chapter's action page.
+  const openAction = () => {
+    if (state.chapter === 0) goToChapter(1);
+    else show({ screen: "task" });
+  };
+  const finishAction = () => {
     const { chapter } = state;
-    if (chapter === LAST_CHAPTER) closeOnboarding();
+    if (chapter === LAST_CHAPTER) close();
     else if (chapter === FIRST_ADVANCED - 1) show({ screen: "offer" });
     else goToChapter(chapter + 1);
   };
   const back = () => {
     const { chapter, screen, advanced } = state;
-    if (screen === "offer") goToChapter(FIRST_ADVANCED - 1, true);
+    if (screen === "task") goToChapter(chapter, true);
+    else if (screen === "offer") goToChapter(FIRST_ADVANCED - 1, true);
     else if (chapter === FIRST_ADVANCED || (chapter === LAST_CHAPTER && advanced === false))
       show({ screen: "offer", backwards: true });
     else if (chapter > 0) goToChapter(chapter - 1, true);
@@ -96,7 +119,7 @@ export function VibeBossOnboardingDialog({ startChapter }: { readonly startChapt
       open
       disablePointerDismissal
       onOpenChange={(open) => {
-        if (!open) closeOnboarding();
+        if (!open) close();
       }}
     >
       <DialogPortal>
@@ -110,7 +133,18 @@ export function VibeBossOnboardingDialog({ startChapter }: { readonly startChapt
           <DialogPrimitive.Popup className="vb-onb-reader" initialFocus={coreRef}>
             {/* Focus starts on the page, not a header button, so no tooltip opens with the comic. */}
             <div ref={coreRef} className="vb-onb-core" tabIndex={-1}>
-              {state.screen === "offer" ? (
+              {state.screen === "task" ? (
+                <OnboardingActionPage
+                  key={state.chapter}
+                  chapter={state.chapter}
+                  onBack={back}
+                  onDone={finishAction}
+                  onSkipInstall={() => goToChapter(2)}
+                  onLeaveForSettings={() =>
+                    leaveOnboardingForSettings(state.chapter, "task", state.advanced)
+                  }
+                />
+              ) : state.screen === "offer" ? (
                 <OfferPage
                   onLearn={() => goToChapter(FIRST_ADVANCED)}
                   onSkip={skipAdvanced}
@@ -140,14 +174,14 @@ export function VibeBossOnboardingDialog({ startChapter }: { readonly startChapt
                     <IconButton label={gt`Replay this chapter`} onClick={() => show({})}>
                       <RotateCcwIcon />
                     </IconButton>
-                    <CloseButton />
+                    <CloseButton onClose={close} />
                   </header>
                   <ChapterPanels
                     key={state.take}
                     chapterIndex={state.chapter}
                     chapter={chapter}
                     backwards={state.backwards}
-                    onAction={next}
+                    onAction={openAction}
                   />
                   <footer className="bookfoot">
                     {state.chapter > 0 ? (
@@ -184,7 +218,7 @@ export function VibeBossOnboardingDialog({ startChapter }: { readonly startChapt
                 </>
               )}
             </div>
-            {state.screen === "offer" ? <CloseButton exit /> : null}
+            {state.screen === "book" ? null : <CloseButton exit onClose={close} />}
           </DialogPrimitive.Popup>
         </DialogPrimitive.Viewport>
       </DialogPortal>
@@ -335,10 +369,16 @@ function ContentsMenu({
   );
 }
 
-function CloseButton({ exit = false }: { readonly exit?: boolean }) {
+function CloseButton({
+  exit = false,
+  onClose,
+}: {
+  readonly exit?: boolean;
+  readonly onClose: () => void;
+}) {
   const gt = useGT();
   return (
-    <IconButton label={gt`Close the onboarding guide`} exit={exit} onClick={closeOnboarding}>
+    <IconButton label={gt`Close the onboarding guide`} exit={exit} onClick={onClose}>
       <XIcon />
     </IconButton>
   );

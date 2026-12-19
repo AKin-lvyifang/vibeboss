@@ -3944,7 +3944,11 @@ const layerWsRpc = (
           [WS_METHODS.vibebossTodayLoginStart]: (input) =>
             withVibeBossServices(VibeBossToday.doubaoAgent).pipe(
               Effect.map(({ binary }) =>
-                VibeBossLarkAgent.startLogin(binary, input.install === true),
+                VibeBossLarkAgent.startLogin(
+                  binary,
+                  input.install === true,
+                  input.installOnly === true,
+                ),
               ),
             ),
           [WS_METHODS.vibebossTodayLoginState]: () =>

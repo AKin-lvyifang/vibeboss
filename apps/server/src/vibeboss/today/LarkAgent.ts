@@ -268,7 +268,11 @@ export function qrImagePath(output: string) {
  * Starts a QR sign-in, or returns the one already waiting. Without Doubao Work on this computer
  * it reports "missing"; with `installFirst` it installs it and then shows the code.
  */
-export function startLogin(binary: string, installFirst = false): VibeBossTodayLogin {
+export function startLogin(
+  binary: string,
+  installFirst = false,
+  installOnly = false,
+): VibeBossTodayLogin {
   if (loginBinary !== binary) resetLogin(binary);
   if (login.phase === "installing") return { ...login, signedIn: false };
   if (!installed(binary)) {
@@ -282,7 +286,7 @@ export function startLogin(binary: string, installFirst = false): VibeBossTodayL
       () => {
         if (login !== pending) return;
         login = { phase: "idle", qr: null, message: null };
-        startLogin(binary);
+        if (!installOnly) startLogin(binary);
       },
       (error: unknown) => {
         if (login !== pending) return;
@@ -292,6 +296,7 @@ export function startLogin(binary: string, installFirst = false): VibeBossTodayL
     );
     return { ...login, signedIn: false };
   }
+  if (installOnly) return { phase: "idle", message: null, qr: null, signedIn: false };
   if (login.phase === "waiting" && loginChild !== null) return { ...login, signedIn: false };
   login = { phase: "waiting", qr: null, message: null };
   const child = NodeChildProcess.spawn(binary, ["auth", "login", "--qr=png"], {
