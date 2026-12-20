@@ -5,6 +5,10 @@ import { ProviderDriverKind, type ProviderInstallState } from "@t3tools/contract
 import { withVendorCliInstallPath } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { VendorCliInstallDriver } from "@t3tools/shared/vendorCliInstall";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Digest from "effect/crypto/Digest";
+import * as Base64 from "effect/encoding/Base64";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -18,7 +22,16 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as VendorCliInstallation from "./VendorCliInstallation.ts";
 
-const testLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+const testLayer = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }))),
+    ),
+  ),
+);
 
 const isTerminal = (state: ProviderInstallState) =>
   state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled";
@@ -85,6 +98,54 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
         installedVersion: "2.1.400",
       });
       assert.includeMembers(phases, ["downloading", "verifying", "succeeded"]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("uses the official package digest to reject a bad mirror before installing the CLI", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(directory + "/package");
+      yield* fs.writeFileString(directory + "/package/claude", claudeCli);
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const file = directory + "/agent.tgz";
+      yield* spawner.exitCode(
+        ChildProcess.make("tar", ["-czf", file, "-C", directory, "package/claude"]),
+      );
+      const bytes = yield* fs.readFile(file);
+      const digest = yield* Digest.Digest;
+      const integrity =
+        "sha512-" + Base64.encode(yield* digest.digest(Digest.sha512, bytes).pipe(Effect.orDie));
+      const requests: string[] = [];
+      const { home, service, env, finished } = yield* makeHarness("exit 1").pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.Architecture, "arm64"),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            requests.push(new URL(request.url).hostname);
+            const body = request.url.endsWith("/latest")
+              ? JSON.stringify({
+                  name: "@anthropic-ai/claude-code-darwin-arm64",
+                  version: "2.1.400",
+                  dist: { integrity },
+                })
+              : request.url.startsWith("https://registry.npmmirror.com/")
+                ? "broken"
+                : bytes;
+            return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body)));
+          }),
+        ),
+      );
+      const started = yield* service.start({ driver: "claudeAgent", env });
+      const done = yield* finished("claudeAgent", started.operationId);
+      assert.deepInclude(done, { phase: "succeeded", installedVersion: "2.1.400" });
+      assert.deepEqual(requests, [
+        "registry.npmjs.org",
+        "registry.npmmirror.com",
+        "registry.npmjs.org",
+      ]);
+      assert.isFalse(yield* fs.exists(home + "/.local/bin/claude"));
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

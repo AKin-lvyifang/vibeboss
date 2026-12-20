@@ -42,7 +42,7 @@ import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { sha256 } from "@noble/hashes/sha2";
+import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -727,6 +727,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const httpClient = yield* HttpClient.HttpClient;
+  const download = yield* makeAgentDownload();
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const { settings: hostSettings } = yield* ProviderHost.ProviderHost;
   const platform = yield* HostProcess.Platform;
@@ -1909,74 +1910,32 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       yield* fileSystem.makeDirectory(extractionRoot, { recursive: true });
       const kind = archiveKind(target.archive);
       const archivePath = path.join(temporaryRoot, archiveFileName(kind));
-      const response = yield* httpClient.execute(HttpClientRequest.get(target.archive)).pipe(
-        Effect.flatMap(HttpClientResponse.filterStatusOk),
-        Effect.mapError(
-          (cause) =>
-            new AcpRegistryError({
-              reason: "download_failed",
-              detail: `Could not download ACP Registry agent ${agent.id} ${agent.version}.`,
-              cause,
-            }),
-        ),
-        Effect.timeoutOrElse({
-          duration: ARCHIVE_REQUEST_TIMEOUT,
-          orElse: () =>
-            Effect.fail(
-              new AcpRegistryError({
-                reason: "download_failed",
-                detail: `Timed out downloading ACP Registry agent ${agent.id} ${agent.version}.`,
-              }),
-            ),
-        }),
-      );
-      // Stream hashes to avoid buffering large archives; Effect Crypto requires a whole buffer.
-      const hash = sha256.create();
-      let downloadedBytes = 0;
-      yield* response.stream.pipe(
-        Stream.tap((chunk) => {
-          if (downloadedBytes + chunk.byteLength > MAX_ARCHIVE_BYTES) {
-            return Effect.fail(
-              new AcpRegistryError({
-                reason: "archive_invalid",
-                detail: `ACP Registry agent ${agent.id} archive exceeds ${MAX_ARCHIVE_BYTES} bytes.`,
-              }),
-            );
-          }
-          downloadedBytes += chunk.byteLength;
-          hash.update(chunk);
-          return Effect.void;
-        }),
-        Stream.run(fileSystem.sink(archivePath)),
-        Effect.mapError((cause) =>
-          isAcpRegistryError(cause)
-            ? cause
-            : new AcpRegistryError({
-                reason: "download_failed",
-                detail: `Could not save ACP Registry agent ${agent.id} ${agent.version}.`,
-                cause,
-              }),
-        ),
-        Effect.timeoutOrElse({
-          duration: ARCHIVE_REQUEST_TIMEOUT,
-          orElse: () =>
-            Effect.fail(
-              new AcpRegistryError({
-                reason: "download_failed",
-                detail: `Timed out reading ACP Registry agent ${agent.id} download.`,
-              }),
-            ),
-        }),
-      );
-      if (target.sha256 !== undefined) {
-        const actual = Hex.encode(hash.digest());
-        if (actual !== target.sha256.toLowerCase()) {
-          return yield* new AcpRegistryError({
-            reason: "checksum_mismatch",
-            detail: `ACP Registry agent ${agent.id} download did not match its declared SHA-256.`,
+      yield* download({
+        url: target.archive,
+        path: archivePath,
+        checksum: target.sha256,
+        maxBytes: MAX_ARCHIVE_BYTES,
+        timeout: ARCHIVE_REQUEST_TIMEOUT,
+      }).pipe(
+        Effect.mapError((cause) => {
+          const reason = cause._tag === "AgentDownloadError" ? cause.reason : "disk";
+          return new AcpRegistryError({
+            reason:
+              reason === "checksum"
+                ? "checksum_mismatch"
+                : reason === "size"
+                  ? "archive_invalid"
+                  : "download_failed",
+            detail:
+              reason === "checksum"
+                ? `ACP Registry agent ${agent.id} download did not match its declared SHA-256.`
+                : reason === "size"
+                  ? `ACP Registry agent ${agent.id} archive exceeds ${MAX_ARCHIVE_BYTES} bytes.`
+                  : `Could not download ACP Registry agent ${agent.id} ${agent.version}.`,
+            cause,
           });
-        }
-      }
+        }),
+      );
 
       if (kind === "raw") {
         const targetPath = path.join(extractionRoot, ...commandSegments);

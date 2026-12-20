@@ -1,20 +1,20 @@
+// Download the complete script before starting it. Some regions return a 200 HTML page.
+function nativeInstaller(base: string, codex = false) {
+  const shell = codex ? "CODEX_NON_INTERACTIVE=1 sh" : "bash";
+  return {
+    posix: `script=$(curl -fsSL --proto '=https' --connect-timeout 10 --max-time 25 ${base}.sh) || exit 1; case "$script" in '#!'*) printf '%s\\n' "$script" | ${shell} ;; *) exit 1 ;; esac`,
+    windows:
+      (codex ? "$env:CODEX_NON_INTERACTIVE='1'; " : "") +
+      `$scriptText = irm -TimeoutSec 20 -ErrorAction Stop ${base}.ps1; ` +
+      "if ($scriptText -is [byte[]]) { $scriptText = [Text.Encoding]::UTF8.GetString($scriptText) }; " +
+      "if (!$scriptText -or $scriptText.TrimStart().StartsWith('<')) { exit 1 }; iex $scriptText",
+  };
+}
+
 const NATIVE_INSTALL_COMMANDS = {
-  claudeAgent: {
-    binary: "claude",
-    posix: "curl -fsSL https://claude.ai/install.sh | bash",
-    windows: "irm https://claude.ai/install.ps1 | iex",
-  },
-  codex: {
-    binary: "codex",
-    // CODEX_NON_INTERACTIVE skips the script's "Start Codex now?" prompt.
-    posix: "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
-    windows: "$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex",
-  },
-  antigravity: {
-    binary: "agy",
-    posix: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-    windows: "irm https://antigravity.google/cli/install.ps1 | iex",
-  },
+  claudeAgent: { binary: "claude", ...nativeInstaller("https://claude.ai/install") },
+  codex: { binary: "codex", ...nativeInstaller("https://chatgpt.com/codex/install", true) },
+  antigravity: { binary: "agy", ...nativeInstaller("https://antigravity.google/cli/install") },
 } as const;
 
 const ACP_CLI_PRESETS = {
@@ -131,11 +131,32 @@ function vendorCliInstallDirectory(
   }
 }
 
+export function vendorPackageDirectory(
+  driver: "codex" | "claudeAgent",
+  input: {
+    readonly platform: NodeJS.Platform;
+    readonly home: string;
+    readonly env: NodeJS.ProcessEnv;
+  },
+) {
+  const windows = input.platform === "win32";
+  const root = windows
+    ? Object.entries(input.env).findLast(([key]) => key.toUpperCase() === "USERPROFILE")?.[1]
+    : input.env.HOME;
+  return [root || input.home, ".vibeboss", "tools", "vendor", driver].join(windows ? "\\" : "/");
+}
+
 export function vendorCliInstallDirectories(input: {
   readonly platform: NodeJS.Platform;
   readonly home: string;
   readonly env: NodeJS.ProcessEnv;
 }): ReadonlyArray<string> {
   const drivers = Object.keys(NATIVE_INSTALL_COMMANDS).filter(isNativeDriver);
-  return [...new Set(drivers.map((driver) => vendorCliInstallDirectory(driver, input)))];
+  const paths = drivers.map((driver) => vendorCliInstallDirectory(driver, input));
+  for (const driver of ["codex", "claudeAgent"] as const) {
+    paths.push(
+      vendorPackageDirectory(driver, input) + (input.platform === "win32" ? "\\bin" : "/bin"),
+    );
+  }
+  return [...new Set(paths)];
 }

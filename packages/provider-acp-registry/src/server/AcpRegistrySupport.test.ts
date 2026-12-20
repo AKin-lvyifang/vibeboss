@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -425,7 +426,10 @@ describe("AcpRegistrySupport", () => {
       return Effect.gen(function* () {
         const { catalog } = yield* makeCatalog;
         yield* Effect.flip(catalog.resolve(settings(), "/workspace"));
-        expect(requests.filter((url) => url !== registryUrl)).toEqual([musl.archive]);
+        expect(requests.filter((url) => url !== registryUrl)).toEqual([
+          musl.archive,
+          "https://api.github.com/repos/vinhnx/VTCode/releases/tags/0.96.14",
+        ]);
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -672,6 +676,147 @@ describe("AcpRegistrySupport", () => {
                   }),
                 );
           return Effect.succeed(HttpClientResponse.fromWeb(request, response));
+        }),
+      ),
+    );
+  });
+
+  it.effect("recovers a failed public release download and only publishes verified bytes", () => {
+    const url = "https://github.com/example/agent/releases/download/v1.2.3/agent.bin";
+    const agent = makeAgent({
+      binary: {
+        "linux-x86_64": {
+          archive: url,
+          cmd: "./agent",
+          sha256: "97b29a636d7ddf7bf3567ae4d48c0f2a9b03943fd808b6efbf74f1dd3db131b7",
+        },
+      },
+    });
+    const requests: string[] = [];
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fs.makeTempDirectoryScoped();
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: cacheDir + "/tools",
+        registryUrl,
+      });
+      const resolved = yield* resolver.resolve(settings(), "/workspace");
+      expect(yield* fs.readFileString(resolved.spawn.command)).toBe("#!/bin/sh\necho example\n");
+      expect(requests[0]).toBe(url);
+      expect(requests).toHaveLength(3);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          if (request.url === registryUrl) {
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent))),
+            );
+          }
+          requests.push(request.url);
+          if (request.url === url)
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(null, { status: 502 })),
+            );
+          const body = requests.length === 2 ? "unverified" : "#!/bin/sh\necho example\n";
+          return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body)));
+        }),
+      ),
+    );
+  });
+
+  it.effect("uses the release digest after a stalled stream and cancels the old transfer", () => {
+    const url = "https://github.com/example/agent/releases/download/v1.2.3/agent.bin";
+    const agent = makeAgent({ binary: { "linux-x86_64": { archive: url, cmd: "./agent" } } });
+    return Effect.gen(function* () {
+      const stalled = yield* Deferred.make<void>();
+      const closed = yield* Deferred.make<void>();
+      const source = Stream.concat(
+        Stream.succeed(new TextEncoder().encode("partial")),
+        Stream.fromEffect(
+          Deferred.succeed(stalled, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.ensuring(Deferred.succeed(closed, undefined)),
+          ),
+        ),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fs.makeTempDirectoryScoped();
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: cacheDir + "/tools",
+        registryUrl,
+      }).pipe(
+        Effect.provide(
+          layerResolver((request) => {
+            if (request.url === url)
+              return Effect.succeed(
+                Object.defineProperty(
+                  HttpClientResponse.fromWeb(request, new Response(null)),
+                  "stream",
+                  { value: source },
+                ),
+              );
+            const body =
+              request.url === registryUrl
+                ? makeRegistry(agent)
+                : request.url.startsWith("https://api.github.com/")
+                  ? makeRelease()
+                  : "#!/bin/sh\necho example\n";
+            return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body)));
+          }),
+        ),
+      );
+      const result = yield* resolver.resolve(settings(), "/workspace").pipe(Effect.forkScoped);
+      yield* Deferred.await(stalled);
+      yield* TestClock.adjust("21 seconds");
+      const resolved = yield* Fiber.join(result);
+      expect(yield* Deferred.isDone(closed)).toBe(true);
+      expect(yield* fs.readFileString(resolved.spawn.command)).toBe("#!/bin/sh\necho example\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    function makeRelease() {
+      return encodeUnknownJson({
+        tag_name: "v1.2.3",
+        assets: [
+          {
+            name: "agent.bin",
+            digest: "sha256:97b29a636d7ddf7bf3567ae4d48c0f2a9b03943fd808b6efbf74f1dd3db131b7",
+          },
+        ],
+      });
+    }
+  });
+
+  it.effect("never sends a signed archive URL to a third party", () => {
+    const url = "https://github.com/example/agent/releases/download/v1/agent.bin?signature=private";
+    const requests: string[] = [];
+    const agent = makeAgent({
+      binary: { "linux-x86_64": { archive: url, cmd: "./agent", sha256: "a".repeat(64) } },
+    });
+    return Effect.gen(function* () {
+      const cacheDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: cacheDir + "/tools",
+        registryUrl,
+      });
+      const error = yield* Effect.flip(resolver.prepare({ agentId: agent.id }));
+      expect(error.reason).toBe("download_failed");
+      expect(requests).toEqual([registryUrl, url]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          requests.push(request.url);
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              request.url === registryUrl
+                ? new Response(makeRegistry(agent))
+                : new Response("<html>", { headers: { "content-type": "text/html" } }),
+            ),
+          );
         }),
       ),
     );
