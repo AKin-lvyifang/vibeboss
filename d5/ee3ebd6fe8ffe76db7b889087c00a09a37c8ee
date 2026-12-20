@@ -1,0 +1,66 @@
+apps/server/src/speech/CloudSpeech.test.ts
+  s_72a02119ca3849::t_f4016f6306b2f4 68
+apps/web/src/i18n/translations/fr.json
+  s_72a02119ca3849::t_0e3373d55c55cc 22754-22758
+apps/web/src/components/ChatView.logic.test.ts
+  s_be5d7e5b8f364d::t_afbe67cea47313 29
+apps/web/src/i18n/translations/en.json
+  s_72a02119ca3849::t_0e3373d55c55cc 22365-22368
+apps/web/src/i18n/translations/ja.json
+  s_72a02119ca3849::t_0e3373d55c55cc 21613-21615
+apps/web/src/i18n/translations/pl.json
+  s_aa6347a154ba04::t_89a44d5c75fb23 24307-24308
+  s_72a02119ca3849::t_0e3373d55c55cc 24304-24305
+apps/server/src/peer/handoff/ThreadHandoff.ts
+  s_be5d7e5b8f364d::t_6bea1188044886 164
+apps/web/src/i18n/translations/de.json
+  s_72a02119ca3849::t_0e3373d55c55cc 22697-22701
+apps/web/src/i18n/translations/es.json
+  s_72a02119ca3849::t_0e3373d55c55cc 22643-22647
+apps/server/src/mcpApps/McpSignIn.test.ts
+  s_18ca73121e5868::t_ee0e6a2c42fcbe 441
+apps/web/src/i18n/translations/pt-BR.json
+  s_72a02119ca3849::t_f4016f6306b2f4 22651-22655
+apps/web/src/i18n/translations/ko.json
+  s_72a02119ca3849::t_0e3373d55c55cc 21482-21484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "d5ee3ebd6fe8ffe76db7b889087c00a09a37c8ee",
+  "prompts": {},
+  "sessions": {
+    "s_18ca73121e5868": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2784d-3798-7300-99a3-830f9d418385",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    },
+    "s_72a02119ca3849": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2882b-eacc-79d2-a41e-2aafc6d1a5e3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    },
+    "s_aa6347a154ba04": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27341-9aa9-7a70-a12e-45d40fb902d4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    },
+    "s_be5d7e5b8f364d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25968-a905-7342-b6d0-c940851a5f59",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
