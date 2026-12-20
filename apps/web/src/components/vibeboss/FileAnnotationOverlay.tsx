@@ -4,29 +4,29 @@ import { MessageCircleIcon, QuoteIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { FileSelectionPlacement } from "~/components/files/FileSelectionToolbar";
 import { Button } from "~/components/ui/button";
 import { usePortalContainer } from "~/components/ui/portal-container";
 import { Textarea } from "~/components/ui/textarea";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import {
-  resolveSelectionToolbarMaxWidth,
-  resolveSelectionToolbarPosition,
-  type SelectionPoint,
-} from "~/lib/selectionActions";
 
-const POPOVER_MARGIN_PX = 12;
-const POPOVER_GAP_PX = 8;
+import {
+  type FileAnnotationRect,
+  resolveFileAnnotationPopoverPosition,
+  resolveFileAnnotationToolbarPosition,
+} from "./filePreviewAnnotation";
 
 export interface FileAnnotationAnchor {
+  /** Horizontal center of the selection. */
   readonly x: number;
+  /** Bottom edge of the selection. */
   readonly y: number;
-  readonly top?: number;
 }
 
 export function FileAnnotationToolbar(props: {
-  readonly placement: FileSelectionPlacement;
-  readonly release?: SelectionPoint | null;
+  /** The selected content in viewport coordinates, clipped to the visible document. */
+  readonly selection: FileAnnotationRect;
+  /** The visible document area the toolbar stays inside. */
+  readonly bounds: FileAnnotationRect;
   readonly onToolbarNode?: ((node: HTMLDivElement | null) => void) | undefined;
   readonly onQuote: () => void;
   readonly onAnnotate: () => void;
@@ -43,21 +43,15 @@ export function FileAnnotationToolbar(props: {
     onToolbarNode?.(node);
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the floating toolbar and places it beside the active document selection before paint
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the floating toolbar and centers it under the active document selection before paint
   useLayoutEffect(() => {
     const toolbar = localRef.current;
     if (!toolbar) return;
-    const viewport = { width: view.innerWidth, height: view.innerHeight };
-    toolbar.style.left = "0px";
-    toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({
-      bounds: props.placement.bounds,
-      viewport,
-    })}px`;
-    const position = resolveSelectionToolbarPosition({
-      ...props.placement,
-      release: props.release ?? null,
+    const position = resolveFileAnnotationToolbarPosition({
+      selection: props.selection,
+      bounds: props.bounds,
       size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
-      viewport,
+      viewport: { width: view.innerWidth, height: view.innerHeight },
     });
     toolbar.style.left = `${position.x}px`;
     toolbar.style.top = `${position.y}px`;
@@ -126,27 +120,17 @@ export function FileAnnotationPopover(props: {
   const [comment, setComment] = useState("");
   const shortcutLabel = isMacPlatform(view.navigator.platform) ? "⌘ + Enter" : "Ctrl + Enter";
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the popover and clamps its fixed coordinates inside the owner viewport before paint
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the popover and places it centered under the selection inside the owner viewport before paint
   useLayoutEffect(() => {
     const node = popoverRef.current;
     if (!node) return;
-    const width = node.offsetWidth || 344;
-    const height = node.offsetHeight || 200;
-    const x = Math.max(
-      POPOVER_MARGIN_PX,
-      Math.min(view.innerWidth - width - POPOVER_MARGIN_PX, props.anchor.x - width / 2),
-    );
-    const preferBelow = props.anchor.y + POPOVER_GAP_PX;
-    const fitsBelow = preferBelow + height <= view.innerHeight - POPOVER_MARGIN_PX;
-    const aboveTop = (props.anchor.top ?? props.anchor.y) - height - POPOVER_GAP_PX;
-    const y = fitsBelow
-      ? Math.max(POPOVER_MARGIN_PX, preferBelow)
-      : Math.max(
-          POPOVER_MARGIN_PX,
-          Math.min(view.innerHeight - height - POPOVER_MARGIN_PX, aboveTop),
-        );
-    node.style.left = `${x}px`;
-    node.style.top = `${y}px`;
+    const position = resolveFileAnnotationPopoverPosition({
+      anchor: props.anchor,
+      size: { width: node.offsetWidth || 344, height: node.offsetHeight || 200 },
+      viewport: { width: view.innerWidth, height: view.innerHeight },
+    });
+    node.style.left = `${position.x}px`;
+    node.style.top = `${position.y}px`;
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the annotation textarea on mount and dismisses on outside pointer down or Escape
@@ -208,7 +192,8 @@ export function FileAnnotationPopover(props: {
         <Textarea
           ref={textareaRef}
           size="sm"
-          rows={2}
+          // The annotation box keeps room for a short instruction before it scrolls.
+          style={{ minHeight: 60, maxHeight: 110 }}
           value={comment}
           placeholder={gt`Describe how you want the Agent to change this…`}
           onChange={(event) => setComment(event.target.value)}

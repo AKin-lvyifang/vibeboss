@@ -87,3 +87,40 @@
   visibility: visible;
   transform: translateY(0);
 }
+
+[data-vb-file-refreshed-notice] {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 32;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--color-popover);
+  border: 1px solid color-mix(in srgb, var(--color-success) 42%, var(--color-border));
+  color: var(--color-success-foreground);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition:
+    opacity 220ms ease-out,
+    transform 220ms ease-out,
+    visibility 220ms ease-out;
+}
+
+[data-vb-file-refreshed-notice] svg {
+  color: var(--color-success);
+}
+
+[data-vb-file-refreshed-notice][data-active="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}

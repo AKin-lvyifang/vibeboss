@@ -145,7 +145,7 @@ export default function OfficeViewer(
   const Viewer = props.kind === "docx" ? WordDocument : Presentation;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {details ? (
+      {details && !(props.kind === "xlsx" && props.spreadsheetAnnotation) ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS}>
           <span className="text-xs text-muted-foreground" aria-live="polite">
             {details}
@@ -166,6 +166,7 @@ export default function OfficeViewer(
             onDetails={setDetails}
             onError={fail}
             annotation={props.spreadsheetAnnotation}
+            details={details || undefined}
           />
         ) : (
           <Viewer bytes={prepared.bytes} onDetails={setDetails} onError={fail} />

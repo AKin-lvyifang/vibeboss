@@ -46,7 +46,6 @@ import {
   isPullRequestSummaryContext,
   previewAnnotationContextId,
   previewAnnotationContextLabel,
-  previewAnnotationPdfRegionDetails,
   pullRequestContextDisplayState,
   pullRequestContextKindLabel,
   reviewCommentContextId,
@@ -63,6 +62,7 @@ import {
   isSpreadsheetReviewComment,
   parsePdfRegionAnnotationLocation,
 } from "./vibeboss/filePreviewAnnotation";
+import { FileAnnotationContextChip } from "./vibeboss/FileAnnotationContextChip";
 import { isQueuedFileAttachment, isQueuedImageAttachment } from "./chat/queuedMessageEdit";
 import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTerminalContexts";
 import { EnvironmentContextChip } from "./EnvironmentContextChip";
@@ -420,6 +420,60 @@ function ReviewCommentContextChip(props: {
   );
 }
 
+function DocumentExcerptContextChip(props: {
+  record: ReviewCommentContext;
+  spreadsheet: boolean;
+  onRemove: (() => void) | undefined;
+}) {
+  const m = useMessages();
+  const fileName = props.record.filePath.split(/[\\/]/).at(-1) || props.record.filePath;
+  const location = props.spreadsheet
+    ? props.record.rangeLabel
+    : reviewCommentRangeText(props.record.rangeLabel, m);
+  const excerpt = props.spreadsheet ? props.record.diff.replaceAll("\t", " | ") : props.record.diff;
+  return (
+    <FileAnnotationContextChip
+      kind={props.spreadsheet ? "doc-spreadsheet" : "review-comment"}
+      icon={props.spreadsheet ? <Table2Icon /> : <MessageCircleIcon />}
+      detail={{ fileName, location, excerpt, comment: props.record.text }}
+      accessibleLabel={`${m(props.record.text.trim() ? msg("Review comment") : msg("File excerpt"))}, ${fileName} · ${location}`}
+      onRemove={props.onRemove}
+    />
+  );
+}
+
+function PdfRegionContextChip(props: {
+  annotation: PreviewAnnotationPayload;
+  screenshot: ComposerImageAttachment | undefined;
+  onRemove: (() => void) | undefined;
+}) {
+  const m = useMessages();
+  const parsed = parsePdfRegionAnnotationLocation(props.annotation.pageUrl);
+  const screenshotUrl = props.annotation.screenshot?.dataUrl || props.screenshot?.previewUrl;
+  const fileName = parsed ? parsed.filePath.split(/[\\/]/).at(-1) || parsed.filePath : "";
+  const location = parsed ? m(msg`Page ${{ page: String(parsed.pageNumber) }} · Region`) : "";
+  return (
+    <FileAnnotationContextChip
+      kind="preview-annotation"
+      icon={
+        screenshotUrl ? (
+          <img
+            src={screenshotUrl}
+            alt=""
+            aria-hidden="true"
+            className="h-3.5 w-4.5 shrink-0 rounded-xs border border-(--context-chip-accent)/40 bg-white object-cover"
+          />
+        ) : (
+          <ScanIcon />
+        )
+      }
+      detail={{ fileName, location, imageUrl: screenshotUrl, comment: props.annotation.comment }}
+      accessibleLabel={`${m(msg("Preview annotation"))}, ${fileName} · ${location}`}
+      onRemove={props.onRemove}
+    />
+  );
+}
+
 function previewAnnotationTooltip(
   annotation: PreviewAnnotationPayload,
   resolve: MessageResolver,
@@ -533,24 +587,9 @@ function PreviewAnnotationContextChip(props: {
   detailsMode: ContextPresentationCapability["details"];
 }) {
   const m = useMessages();
-  const isPdfRegion = parsePdfRegionAnnotationLocation(props.annotation.pageUrl) !== null;
-  const screenshotUrl = props.annotation.screenshot?.dataUrl || props.screenshot?.previewUrl;
-  const icon =
-    isPdfRegion && screenshotUrl ? (
-      <img
-        src={screenshotUrl}
-        alt=""
-        aria-hidden="true"
-        className="h-[1.1em] w-[1.45em] shrink-0 self-center rounded-xs border border-current/35 bg-white object-cover"
-      />
-    ) : isPdfRegion ? (
-      <ScanIcon />
-    ) : (
-      <MousePointerClickIcon />
-    );
   return (
     <ContextChip
-      icon={icon}
+      icon={<MousePointerClickIcon />}
       label={previewAnnotationContextLabel(props.annotation, m)}
       kindLabel={msg("Preview annotation")}
       details={
@@ -574,7 +613,6 @@ function ComposerPreviewAnnotationDetails({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const pdfDetails = previewAnnotationPdfRegionDetails(annotation.pageUrl, m);
   const summary = previewAnnotationTooltip(annotation, m);
   const screenshotUrl = annotation.screenshot?.dataUrl || screenshot?.previewUrl;
   return (
@@ -590,21 +628,9 @@ function ComposerPreviewAnnotationDetails({
           <T>Screenshot unavailable</T>
         </div>
       )}
-      {pdfDetails ? (
-        <div className="space-y-1.5 px-3 py-2.5">
-          <div className="truncate text-xs font-medium text-foreground">{pdfDetails.filePath}</div>
-          <div className="text-secondary-label text-2xs">{pdfDetails.location}</div>
-          {annotation.comment.trim() ? (
-            <div className="whitespace-pre-wrap wrap-break-word text-sm text-foreground">
-              {annotation.comment.trim()}
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="whitespace-pre-wrap wrap-break-word px-3 py-2.5 text-sm text-foreground">
-          {summary}
-        </div>
-      )}
+      <div className="whitespace-pre-wrap wrap-break-word px-3 py-2.5 text-sm text-foreground">
+        {summary}
+      </div>
     </div>
   );
 }
@@ -709,6 +735,15 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
           );
         }
         const isSpreadsheet = !isPullRequest && isSpreadsheetReviewComment(entry.record);
+        if (!isPullRequest && (isSpreadsheet || isPdfTextReviewComment(entry.record))) {
+          return (
+            <DocumentExcerptContextChip
+              record={entry.record}
+              spreadsheet={isSpreadsheet}
+              onRemove={context.onRemove}
+            />
+          );
+        }
         return (
           <ReviewCommentContextChip
             record={entry.record}
@@ -729,7 +764,14 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       kind: "preview-annotation",
       canRender: (entry) => entry.kind === "preview-annotation",
       render: (entry, context, definition) =>
-        entry.kind === "preview-annotation" ? (
+        entry.kind === "preview-annotation" &&
+        parsePdfRegionAnnotationLocation(entry.record.pageUrl) !== null ? (
+          <PdfRegionContextChip
+            annotation={entry.record}
+            screenshot={entry.screenshot}
+            onRemove={context.onRemove}
+          />
+        ) : entry.kind === "preview-annotation" ? (
           <PreviewAnnotationContextChip
             annotation={entry.record}
             screenshot={entry.screenshot}

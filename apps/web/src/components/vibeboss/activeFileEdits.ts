@@ -353,3 +353,23 @@ export function useDelayedEditingSurfaceIds(
   }
   return filtered;
 }
+
+/** Pending annotation counts keyed by the open file tab that shows each annotated file. */
+export function draftAnnotationCountsBySurface(
+  surfaces: ReadonlyArray<RightPanelSurface>,
+  workspaceRoot: string | undefined,
+  countsByPath: ReadonlyMap<string, number>,
+): ReadonlyMap<string, number> {
+  const result = new Map<string, number>();
+  if (countsByPath.size === 0) return result;
+  for (const surface of surfaces) {
+    if (surface.kind !== "file" || surface.attachment !== undefined) continue;
+    const resolved = workspaceRoot
+      ? resolveFilePreviewPath(surface.relativePath, workspaceRoot)
+      : surface.relativePath;
+    const count =
+      countsByPath.get(surface.relativePath) ?? (resolved ? countsByPath.get(resolved) : undefined);
+    if (count) result.set(surface.id, count);
+  }
+  return result;
+}

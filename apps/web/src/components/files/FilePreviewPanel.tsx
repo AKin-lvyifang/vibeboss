@@ -104,7 +104,10 @@ import {
 } from "~/composerDraftStore";
 import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
 import { readComposerImageBytes } from "~/components/chat/composerAttachmentFiles";
-import { parsePdfRegionAnnotationLocation } from "~/components/vibeboss/filePreviewAnnotation";
+import {
+  parsePdfRegionAnnotationLocation,
+  spreadsheetDraftRangesForFile,
+} from "~/components/vibeboss/filePreviewAnnotation";
 import { FileEditingGlow } from "~/components/vibeboss/FileEditingGlow";
 import type { PdfAnnotationConfig } from "~/components/vibeboss/PdfAnnotationLayer";
 import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
@@ -1554,6 +1557,7 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
 }
 
 const EMPTY_PREVIEW_ANNOTATIONS: ReadonlyArray<PreviewAnnotationPayload> = [];
+const EMPTY_DRAFT_IMAGES: ReadonlyArray<ComposerImageAttachment> = [];
 
 function FilePreviewPanelContent({
   environmentId,
@@ -1594,6 +1598,12 @@ function FilePreviewPanelContent({
     (store) =>
       store.getComposerDraft(composerDraftTarget)?.previewAnnotations ?? EMPTY_PREVIEW_ANNOTATIONS,
   );
+  const draftImages = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.images ?? EMPTY_DRAFT_IMAGES,
+  );
+  const draftReviewComments = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
+  );
   const addDocumentReviewComment = useStableCallback((comment: ReviewCommentContext) => {
     addReviewComment(composerDraftTarget, comment);
   });
@@ -1624,7 +1634,19 @@ function FilePreviewPanelContent({
       : draftPreviewAnnotations.flatMap((annotation) => {
           const parsed = parsePdfRegionAnnotationLocation(annotation.pageUrl);
           if (!parsed || parsed.filePath !== relativePath) return [];
-          return [{ id: annotation.id, pageNumber: parsed.pageNumber, box: parsed.box }];
+          return [
+            {
+              id: annotation.id,
+              pageNumber: parsed.pageNumber,
+              box: parsed.box,
+              comment: annotation.comment,
+              // Saved drafts drop the inline data URL; the staged image keeps the preview.
+              imageUrl:
+                annotation.screenshot?.dataUrl ||
+                draftImages.find((image) => image.id === annotation.id)?.previewUrl ||
+                null,
+            },
+          ];
         });
   const quoteReadOnlySelection = (filePath: string, selection: ReadOnlySourceQuoteSelection) => {
     addReviewComment(
@@ -2207,6 +2229,7 @@ function FilePreviewPanelContent({
                       filePath: path,
                       active: shown,
                       onAddReviewComment: addDocumentReviewComment,
+                      draftRanges: spreadsheetDraftRangesForFile(draftReviewComments, path),
                     }}
                   />
                 )}
@@ -2335,6 +2358,7 @@ function FilePreviewPanelContent({
               spreadsheetAnnotation={{
                 filePath: relativePath,
                 onAddReviewComment: addDocumentReviewComment,
+                draftRanges: spreadsheetDraftRangesForFile(draftReviewComments, relativePath),
               }}
             />
           ) : relativePath && file.error && file.data === null ? (

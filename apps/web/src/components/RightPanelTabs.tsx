@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
+import "./vibeboss/editingTabGlow.css";
 import {
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
@@ -162,6 +163,8 @@ export interface RightPanelTabsProps {
   activeSurfaceId: string | null;
   pendingSurfaceIds: ReadonlySet<string>;
   editingSurfaceIds?: ReadonlySet<string> | undefined;
+  /** Pending composer annotations per file tab. */
+  annotationCounts?: ReadonlyMap<string, number> | undefined;
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
   /** Maps server-local session ids to desktop runtime ids; session ids cannot address desktop operations. */
@@ -1109,6 +1112,7 @@ function RightPanelTab(
     tabListRef: RefObject<HTMLDivElement | null>;
     pending: boolean;
     editing: boolean;
+    annotationCount: number;
     title: string;
     audio: TabAudioState;
     audioRuntimeTabId: string | null;
@@ -1295,9 +1299,17 @@ function RightPanelTab(
               {props.editing ? (
                 <span
                   data-editing-tab-dot="true"
-                  className="ml-1 size-1.5 shrink-0 rounded-full bg-info"
+                  className="ml-1 size-1.5 shrink-0 rounded-full bg-info "
                   aria-hidden
                 />
+              ) : props.annotationCount > 0 ? (
+                <span
+                  data-annotation-tab-count="true"
+                  className="ml-1 shrink-0 rounded-full bg-primary/14 px-1.25 py-0.5 text-3xs leading-none font-semibold text-primary tabular-nums"
+                  aria-label={gt`${{ count: String(props.annotationCount) }} pending annotations`}
+                >
+                  {props.annotationCount}
+                </span>
               ) : null}
             </button>
           }
@@ -1877,6 +1889,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       tabListRef={tabListRef}
                       pending={props.pendingSurfaceIds.has(surface.id)}
                       editing={props.editingSurfaceIds?.has(surface.id) === true}
+                      annotationCount={props.annotationCounts?.get(surface.id) ?? 0}
                       title={surfaceTitle(
                         surface,
                         props.previewSessions,

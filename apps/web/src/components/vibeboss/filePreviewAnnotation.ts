@@ -384,3 +384,175 @@ export function cropPdfCanvasRegion(
     return null;
   }
 }
+
+export interface FileAnnotationRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+const ANNOTATION_EDGE_MARGIN_PX = 12;
+const ANNOTATION_GAP_PX = 8;
+
+/** The union of the selection's client rects that show inside `bounds`, clipped to it. */
+export function unionVisibleAnnotationRects(
+  bounds: FileAnnotationRect,
+  rects: ReadonlyArray<FileAnnotationRect & { readonly width?: number; readonly height?: number }>,
+): FileAnnotationRect | null {
+  let union: { left: number; top: number; right: number; bottom: number } | null = null;
+  for (const rect of rects) {
+    if (rect.right <= rect.left && rect.bottom <= rect.top) continue;
+    const left = Math.max(rect.left, bounds.left);
+    const right = Math.min(rect.right, bounds.right);
+    const top = Math.max(rect.top, bounds.top);
+    const bottom = Math.min(rect.bottom, bounds.bottom);
+    if (right < left || bottom < top) continue;
+    if (union === null) {
+      union = { left, top, right, bottom };
+    } else {
+      union.left = Math.min(union.left, left);
+      union.top = Math.min(union.top, top);
+      union.right = Math.max(union.right, right);
+      union.bottom = Math.max(union.bottom, bottom);
+    }
+  }
+  return union;
+}
+
+/**
+ * Centers the Quote / Annotate toolbar under the selection; it flips above when the space below
+ * runs out, and stays inside the visible document and the window.
+ */
+export function resolveFileAnnotationToolbarPosition(input: {
+  readonly selection: FileAnnotationRect;
+  readonly bounds: FileAnnotationRect;
+  readonly size: { readonly width: number; readonly height: number };
+  readonly viewport: { readonly width: number; readonly height: number };
+}): { readonly x: number; readonly y: number } {
+  const { selection, bounds, size, viewport } = input;
+  const minLeft = Math.max(bounds.left, 0) + ANNOTATION_EDGE_MARGIN_PX;
+  const maxLeft = Math.min(bounds.right, viewport.width) - ANNOTATION_EDGE_MARGIN_PX - size.width;
+  const centered = (selection.left + selection.right) / 2 - size.width / 2;
+  const x = Math.max(minLeft, Math.min(centered, maxLeft));
+  const minTop = Math.max(bounds.top, 0) + ANNOTATION_GAP_PX;
+  const maxTop = Math.min(bounds.bottom, viewport.height) - ANNOTATION_GAP_PX - size.height;
+  const below = selection.bottom + ANNOTATION_GAP_PX;
+  const above = selection.top - ANNOTATION_GAP_PX - size.height;
+  const y = below <= maxTop ? below : above >= minTop ? above : Math.max(minTop, maxTop);
+  return { x, y };
+}
+
+/** Centers the annotation card under the selection, kept inside the window. */
+export function resolveFileAnnotationPopoverPosition(input: {
+  readonly anchor: { readonly x: number; readonly y: number };
+  readonly size: { readonly width: number; readonly height: number };
+  readonly viewport: { readonly width: number; readonly height: number };
+}): { readonly x: number; readonly y: number } {
+  const { anchor, size, viewport } = input;
+  const x = Math.max(
+    ANNOTATION_EDGE_MARGIN_PX,
+    Math.min(viewport.width - size.width - ANNOTATION_EDGE_MARGIN_PX, anchor.x - size.width / 2),
+  );
+  const y = Math.max(
+    ANNOTATION_EDGE_MARGIN_PX,
+    Math.min(
+      viewport.height - size.height - ANNOTATION_EDGE_MARGIN_PX,
+      anchor.y + ANNOTATION_GAP_PX,
+    ),
+  );
+  return { x, y };
+}
+
+/** A sent PDF text or spreadsheet excerpt, which renders as an inline chip rather than a quote card. */
+export function isDocumentExcerptContextRecord(record: {
+  readonly kind: string;
+  readonly sectionId?: unknown;
+  readonly filePath?: unknown;
+  readonly rangeLabel?: unknown;
+  readonly fenceLanguage?: unknown;
+}): boolean {
+  if (record.kind !== "review-comment") return false;
+  if (
+    typeof record.sectionId !== "string" ||
+    typeof record.filePath !== "string" ||
+    typeof record.rangeLabel !== "string"
+  ) {
+    return false;
+  }
+  const comment = {
+    sectionId: record.sectionId,
+    filePath: record.filePath,
+    rangeLabel: record.rangeLabel,
+    fenceLanguage: typeof record.fenceLanguage === "string" ? record.fenceLanguage : undefined,
+  };
+  return isPdfTextReviewComment(comment) || isSpreadsheetReviewComment(comment);
+}
+
+function parseColumnName(letters: string): number {
+  let index = 0;
+  for (const letter of letters) index = index * 26 + (letter.charCodeAt(0) - 64);
+  return index - 1;
+}
+
+/** Reads a stored "Sheet!B3:D5" label back into its sheet name and zero-based range. */
+export function parseSpreadsheetRangeLabel(
+  rangeLabel: string,
+): { readonly sheetName: string; readonly range: CellRange } | null {
+  const bang = rangeLabel.lastIndexOf("!");
+  const sheetName = bang >= 0 ? rangeLabel.slice(0, bang) : "";
+  const a1 = bang >= 0 ? rangeLabel.slice(bang + 1) : rangeLabel;
+  const match = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/u.exec(a1.trim());
+  if (!match) return null;
+  const left = parseColumnName(match[1]!);
+  const top = Number(match[2]) - 1;
+  const right = match[3] === undefined ? left : parseColumnName(match[3]);
+  const bottom = match[4] === undefined ? top : Number(match[4]) - 1;
+  if (top < 0 || bottom < 0 || left < 0 || right < 0) return null;
+  return {
+    sheetName,
+    range: {
+      top: Math.min(top, bottom),
+      bottom: Math.max(top, bottom),
+      left: Math.min(left, right),
+      right: Math.max(left, right),
+    },
+  };
+}
+
+export interface SpreadsheetDraftRange {
+  readonly id: string;
+  readonly sheetName: string;
+  readonly range: CellRange;
+}
+
+/** The composer's pending spreadsheet annotations on one file, in the order they were added. */
+export function spreadsheetDraftRangesForFile(
+  comments: ReadonlyArray<ReviewCommentContext>,
+  filePath: string,
+): SpreadsheetDraftRange[] {
+  return comments.flatMap((comment) => {
+    if (comment.filePath !== filePath || !isSpreadsheetReviewComment(comment)) return [];
+    const parsed = parseSpreadsheetRangeLabel(comment.rangeLabel);
+    return parsed ? [{ id: comment.id, ...parsed }] : [];
+  });
+}
+
+/** Pending PDF and spreadsheet annotations per open file, for the counts on the file tabs. */
+export function countDraftFileAnnotations(input: {
+  readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
+  readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+}): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  const add = (filePath: string) => counts.set(filePath, (counts.get(filePath) ?? 0) + 1);
+  for (const comment of input.reviewComments) {
+    if (isPdfTextReviewComment(comment) || isSpreadsheetReviewComment(comment)) {
+      add(comment.filePath);
+    }
+  }
+  for (const annotation of input.previewAnnotations) {
+    const parsed = parsePdfRegionAnnotationLocation(annotation.pageUrl);
+    if (parsed) add(parsed.filePath);
+  }
+  return counts;
+}

@@ -1,12 +1,10 @@
 import type { CellRange } from "@betteroffice/xlsx/headless";
 import { useEffect, useRef, useState } from "react";
 
-import type { FileSelectionPlacement } from "~/components/files/FileSelectionToolbar";
 import { nextFileCommentId } from "~/components/files/fileCommentAnnotations";
 import type { SheetMethods } from "~/components/files/office/sheet-protocol";
 import type { createWorkerClient } from "~/components/files/office/worker-rpc";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import type { SelectionPoint } from "~/lib/selectionActions";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 import {
@@ -16,6 +14,8 @@ import {
 } from "./FileAnnotationOverlay";
 import {
   buildSpreadsheetReviewComment,
+  type FileAnnotationRect,
+  type SpreadsheetDraftRange,
   formatSpreadsheetRangeLabel,
   summarizeSpreadsheetRowsForPopover,
 } from "./filePreviewAnnotation";
@@ -32,6 +32,8 @@ export interface SpreadsheetAnnotationConfig {
   readonly active?: boolean | undefined;
   readonly persistence?: SpreadsheetPersistenceConfig | undefined;
   readonly onAddReviewComment: (comment: ReviewCommentContext) => void;
+  /** Pending composer annotations on this workbook, drawn as numbered dashed frames. */
+  readonly draftRanges?: ReadonlyArray<SpreadsheetDraftRange> | undefined;
 }
 
 export interface SpreadsheetSelectionCommit {
@@ -41,8 +43,9 @@ export interface SpreadsheetSelectionCommit {
   readonly range: CellRange;
   readonly fetchRange: CellRange;
   readonly truncated: boolean;
-  readonly placement: FileSelectionPlacement;
-  readonly release: SelectionPoint | null;
+  /** The selected cells in viewport coordinates, clipped to the visible grid. */
+  readonly selection: FileAnnotationRect;
+  readonly bounds: FileAnnotationRect;
 }
 
 interface PendingSpreadsheetComment {
@@ -183,9 +186,8 @@ export function SpreadsheetAnnotationLayer(props: {
     props.onClear();
     const initialRows = loadedCells?.commitId === target.id ? loadedCells.rows : [];
     const anchor: FileAnnotationAnchor = {
-      x: target.release?.x ?? target.placement.anchorLeft + 100,
-      y: target.placement.selection.bottom,
-      top: target.placement.selection.top,
+      x: (target.selection.left + target.selection.right) / 2,
+      y: target.selection.bottom,
     };
     setPendingComment({ commit: target, rows: initialRows, anchor });
     if (loadedCells?.commitId !== target.id) {
@@ -219,8 +221,8 @@ export function SpreadsheetAnnotationLayer(props: {
     <>
       {commit && !pendingComment ? (
         <FileAnnotationToolbar
-          placement={commit.placement}
-          release={commit.release}
+          selection={commit.selection}
+          bounds={commit.bounds}
           onToolbarNode={(node) => {
             toolbarRef.current = node;
           }}
@@ -243,5 +245,31 @@ export function SpreadsheetAnnotationLayer(props: {
         />
       ) : null}
     </>
+  );
+}
+
+/** Above the grid: the selected range, its sheet and first value, and the workbook details. */
+export function SpreadsheetSelectionBar(props: {
+  readonly rangeLabel: string;
+  readonly text: string;
+  readonly details?: string | undefined;
+}) {
+  return (
+    <div
+      data-spreadsheet-selection-bar=""
+      className="flex h-8.5 shrink-0 items-center gap-2 border-b border-border/75 bg-background px-3 text-xs"
+    >
+      <span className="min-w-17 shrink-0 rounded-sm border border-border bg-muted px-2 py-0.5 text-center font-mono text-2xs font-semibold text-foreground">
+        {props.rangeLabel}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-muted-foreground" aria-live="polite">
+        {props.text}
+      </span>
+      {props.details ? (
+        <span className="shrink-0 text-2xs whitespace-nowrap text-muted-foreground">
+          {props.details}
+        </span>
+      ) : null}
+    </div>
   );
 }

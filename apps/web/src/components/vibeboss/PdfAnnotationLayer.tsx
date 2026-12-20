@@ -3,14 +3,10 @@ import { msg, useGT, useMessages } from "gt-react";
 import { ScanIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import {
-  type FileSelectionPlacement,
-  resolveVisibleSelectionPlacement,
-} from "~/components/files/FileSelectionToolbar";
 import { nextFileCommentId } from "~/components/files/fileCommentAnnotations";
 import { Button } from "~/components/ui/button";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
-import { observeSelectionActions, type SelectionPoint } from "~/lib/selectionActions";
+import { observeSelectionActions } from "~/lib/selectionActions";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 import {
@@ -22,10 +18,13 @@ import {
   buildPdfRegionPreviewAnnotation,
   buildPdfTextReviewComment,
   cropPdfCanvasRegion,
+  type FileAnnotationRect,
   nextPdfRegionAnnotationId,
   normalizePdfSelectionText,
   type PdfRegionBoxPct,
+  unionVisibleAnnotationRects,
 } from "./filePreviewAnnotation";
+import { FileAnnotationDetailPopover } from "./FileAnnotationDetailCard";
 
 const MIN_REGION_SIZE_PX = 12;
 
@@ -33,6 +32,8 @@ export interface PdfDraftRegionMarker {
   readonly id: string;
   readonly pageNumber: number;
   readonly box: PdfRegionBoxPct;
+  readonly comment?: string | undefined;
+  readonly imageUrl?: string | null | undefined;
 }
 
 export interface PdfAnnotationConfig {
@@ -54,8 +55,8 @@ interface PendingPdfTextSelection {
   readonly startPage: number;
   readonly endPage: number;
   readonly selectedText: string;
-  readonly placement: FileSelectionPlacement;
-  readonly release: SelectionPoint | null;
+  readonly selection: FileAnnotationRect;
+  readonly bounds: FileAnnotationRect;
 }
 
 type PendingPdfPopover =
@@ -104,7 +105,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 function resolvePdfTextSelection(
   scrollContainer: HTMLElement,
   view: Window,
-): Omit<PendingPdfTextSelection, "release"> | null {
+): PendingPdfTextSelection | null {
   const selection = view.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
@@ -127,12 +128,13 @@ function resolvePdfTextSelection(
   const normalizedText = normalizePdfSelectionText(selection.toString());
   if (normalizedText.length === 0) return null;
   const rects = Array.from(range.getClientRects());
-  const placement = resolveVisibleSelectionPlacement(
-    scrollContainer.getBoundingClientRect(),
+  const bounds = scrollContainer.getBoundingClientRect();
+  const selectionRect = unionVisibleAnnotationRects(
+    bounds,
     rects.length > 0 ? rects : [range.getBoundingClientRect()],
   );
-  if (!placement) return null;
-  return { startPage, endPage, selectedText: normalizedText, placement };
+  if (!selectionRect) return null;
+  return { startPage, endPage, selectedText: normalizedText, selection: selectionRect, bounds };
 }
 
 export function PdfRegionToolbarButton(props: {
@@ -175,10 +177,13 @@ export function PdfPageAnnotationOverlay(props: {
   return (
     <div className="pointer-events-none absolute inset-0 z-10">
       {pageRegions.map((region, idx) => (
-        <div
+        <button
+          type="button"
           key={region.id}
           data-pdf-region-pin=""
-          className="absolute rounded border border-dashed border-(--context-chip-preview-annotation) bg-(--context-chip-preview-annotation)/10"
+          data-pdf-region-pin-id={region.id}
+          aria-label={gt`Annotation ${{ number: String(idx + 1) }} details`}
+          className="pointer-events-auto absolute cursor-pointer rounded border border-dashed border-(--context-chip-preview-annotation) bg-(--context-chip-preview-annotation)/10 focus-visible:outline-2 focus-visible:outline-(--context-chip-preview-annotation)"
           style={{
             left: `${region.box.left}%`,
             top: `${region.box.top}%`,
@@ -189,7 +194,7 @@ export function PdfPageAnnotationOverlay(props: {
           <span className="absolute -top-2.5 -left-2.5 grid size-4.5 place-items-center rounded-full bg-(--context-chip-preview-annotation) text-3xs font-bold text-white shadow-xs">
             {idx + 1}
           </span>
-        </div>
+        </button>
       ))}
       {activeMarquee ? (
         <div
@@ -227,6 +232,10 @@ export function PdfAnnotationController(props: {
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [pendingToolbar, setPendingToolbar] = useState<PendingPdfTextSelection | null>(null);
   const [pendingPopover, setPendingPopover] = useState<PendingPdfPopover | null>(null);
+  const [openPin, setOpenPin] = useState<{
+    readonly id: string;
+    readonly anchor: FileAnnotationAnchor;
+  } | null>(null);
 
   const clearNativeSelection = () => {
     view.getSelection()?.removeAllRanges();
@@ -277,11 +286,10 @@ export function PdfAnnotationController(props: {
     return () => view.document.removeEventListener("keydown", onKeyDown);
   }, [view]);
 
-  const readSelection = useEffectEvent((release: SelectionPoint | null) => {
+  const readSelection = useEffectEvent(() => {
     const container = props.scrollContainer;
     if (!container || props.regionMode || pendingPopover !== null) return;
-    const resolved = resolvePdfTextSelection(container, view);
-    setPendingToolbar(resolved ? { ...resolved, release } : null);
+    setPendingToolbar(resolvePdfTextSelection(container, view));
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes PDF text layer selections inside the scroll container when not in region mode
@@ -340,7 +348,6 @@ export function PdfAnnotationController(props: {
         anchor: {
           x: pageRect.left + cssRect.x + cssRect.width / 2,
           y: pageRect.top + cssRect.y + cssRect.height,
-          top: pageRect.top + cssRect.y,
         },
       });
     },
@@ -445,7 +452,32 @@ export function PdfAnnotationController(props: {
     };
   }, [props, view]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the draft region detail card when its numbered mark in the page is clicked
+  useEffect(() => {
+    const container = props.scrollContainer;
+    if (!container) return;
+    const onClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!target || !isElementOfAnyWindow(target)) return;
+      const pin = target.closest<HTMLElement>("[data-pdf-region-pin-id]");
+      if (!pin || !container.contains(pin)) return;
+      event.preventDefault();
+      const rect = pin.getBoundingClientRect();
+      setPendingToolbar(null);
+      setOpenPin({
+        id: pin.dataset.pdfRegionPinId ?? "",
+        anchor: { x: rect.left + rect.width / 2, y: rect.bottom },
+      });
+    };
+    container.addEventListener("click", onClick);
+    return () => container.removeEventListener("click", onClick);
+  }, [props.scrollContainer]);
+
   const fileName = basename(props.annotation.filePath);
+  const openPinMarker =
+    openPin === null
+      ? null
+      : (props.annotation.draftRegions?.find((region) => region.id === openPin.id) ?? null);
 
   const handleQuoteText = () => {
     const current = pendingToolbar;
@@ -473,9 +505,8 @@ export function PdfAnnotationController(props: {
       endPage: current.endPage,
       selectedText: current.selectedText,
       anchor: {
-        x: current.release?.x ?? current.placement.anchorLeft + 100,
-        y: current.placement.selection.bottom,
-        top: current.placement.selection.top,
+        x: (current.selection.left + current.selection.right) / 2,
+        y: current.selection.bottom,
       },
     });
   };
@@ -531,8 +562,8 @@ export function PdfAnnotationController(props: {
     <>
       {pendingToolbar && !pendingPopover ? (
         <FileAnnotationToolbar
-          placement={pendingToolbar.placement}
-          release={pendingToolbar.release}
+          selection={pendingToolbar.selection}
+          bounds={pendingToolbar.bounds}
           onToolbarNode={(node) => {
             toolbarRef.current = node;
           }}
@@ -555,6 +586,16 @@ export function PdfAnnotationController(props: {
             setPendingPopover(null);
             clearNativeSelection();
           }}
+        />
+      ) : null}
+      {openPin && openPinMarker && !pendingPopover ? (
+        <FileAnnotationDetailPopover
+          anchor={openPin.anchor}
+          fileName={fileName}
+          location={m(msg`Page ${{ page: String(openPinMarker.pageNumber) }} · Region`)}
+          imageUrl={openPinMarker.imageUrl}
+          comment={openPinMarker.comment}
+          onClose={() => setOpenPin(null)}
         />
       ) : null}
     </>

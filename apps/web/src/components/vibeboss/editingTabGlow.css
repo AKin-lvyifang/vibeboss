@@ -1,0 +1,10 @@
+/* Agent-edit cue on file tabs: a soft, static outer glow (no animation). */
+[data-editing-tab-dot="true"] {
+  box-shadow: 0 0 6px var(--color-info);
+}
+
+[data-editing-tab="true"]:not([data-selected-tab]) {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-info) 22%, transparent),
+    0 0 12px -2px color-mix(in srgb, var(--color-info) 45%, transparent);
+}

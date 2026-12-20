@@ -16,9 +16,13 @@ import {
   parseHyperlinkLocation,
   type Selection,
   type CellAddr,
+  type CellRange,
 } from "@betteroffice/xlsx/headless";
-import { resolveVisibleSelectionPlacement } from "../FileSelectionToolbar";
-import { boundSpreadsheetCellsFetchRange } from "~/components/vibeboss/filePreviewAnnotation";
+import {
+  boundSpreadsheetCellsFetchRange,
+  formatSpreadsheetA1Range,
+  unionVisibleAnnotationRects,
+} from "~/components/vibeboss/filePreviewAnnotation";
 import {
   diffAndCacheSpreadsheetCells,
   getSpreadsheetTrackedRanges,
@@ -30,6 +34,7 @@ import {
 import {
   type SpreadsheetAnnotationConfig,
   SpreadsheetAnnotationLayer,
+  SpreadsheetSelectionBar,
   type SpreadsheetSelectionCommit,
 } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import { FileSurfaceLoading, FileSurfaceNotice } from "../fileSurfaceChrome";
@@ -98,6 +103,56 @@ function paintChangedCells(
   context.restore();
 }
 
+/** The composer's pending annotations on this sheet: a dashed frame with its number in the corner. */
+function paintAnnotationRanges(
+  context: CanvasRenderingContext2D,
+  input: {
+    readonly grid: ReturnType<typeof shiftGrid>;
+    readonly ratio: number;
+    readonly headers: { readonly width: number; readonly height: number };
+    readonly width: number;
+    readonly height: number;
+    readonly ranges: readonly SpreadsheetDraftRangeMark[];
+  },
+) {
+  if (input.ranges.length === 0) return;
+  context.save();
+  context.setTransform(input.ratio, 0, 0, input.ratio, 0, 0);
+  context.beginPath();
+  context.rect(input.headers.width, input.headers.height, input.width, input.height);
+  context.clip();
+  context.font = "600 9.5px system-ui, -apple-system, sans-serif";
+  context.textBaseline = "middle";
+  for (const mark of input.ranges) {
+    const rect = rangeRect(input.grid, mark.range);
+    if (!rect || rect.w <= 0 || rect.h <= 0) continue;
+    const x = input.headers.width + rect.x;
+    const y = input.headers.height + rect.y;
+    context.fillStyle = "rgba(33, 115, 70, 0.06)";
+    context.fillRect(x, y, rect.w, rect.h);
+    context.strokeStyle = "#217346";
+    context.lineWidth = 1.5;
+    context.setLineDash([4, 3]);
+    context.strokeRect(x + 0.75, y + 0.75, Math.max(0, rect.w - 1.5), Math.max(0, rect.h - 1.5));
+    context.setLineDash([]);
+    const tagWidth = Math.ceil(context.measureText(mark.label).width) + 8;
+    const tagHeight = 13;
+    const tagX = x + rect.w - tagWidth;
+    context.fillStyle = "#217346";
+    context.beginPath();
+    context.roundRect(tagX, y, tagWidth, tagHeight, [0, 0, 0, 4]);
+    context.fill();
+    context.fillStyle = "#fff";
+    context.fillText(mark.label, tagX + 4, y + tagHeight / 2 + 0.5);
+  }
+  context.restore();
+}
+
+interface SpreadsheetDraftRangeMark {
+  readonly range: CellRange;
+  readonly label: string;
+}
+
 type Client = ReturnType<typeof createWorkerClient<SheetMethods>>;
 type Opened = {
   engine: Client;
@@ -113,6 +168,8 @@ export default function Spreadsheet(props: {
   onDetails: (text: string) => void;
   onError: (cause: unknown) => void;
   annotation?: SpreadsheetAnnotationConfig | undefined;
+  /** Workbook details shown at the end of the selection bar when annotation is on. */
+  details?: string | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
@@ -128,6 +185,12 @@ export default function Spreadsheet(props: {
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectionCommit, setSelectionCommit] = useState<SpreadsheetSelectionCommit | null>(null);
   const selectionCommitSeq = useRef(0);
+  const [selectionSummary, setSelectionSummary] = useState<{
+    readonly sheet: number;
+    readonly range: CellRange;
+    readonly text: string;
+  } | null>(null);
+  const summaryController = useRef<AbortController | null>(null);
   const picking = useRef<AbortController | null>(null);
   const sheetView = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<{ sheet: number; selection: Selection }>(undefined);
@@ -346,8 +409,28 @@ export default function Spreadsheet(props: {
   };
   if (!preview) return <FileSurfaceLoading />;
   const { opened, error } = preview;
+  const activeSheet = opened.layout.info.activeSheet;
+  const activeSheetName = opened.layout.info.sheetNames[activeSheet] ?? "";
+  const summary = selectionSummary?.sheet === activeSheet ? selectionSummary : null;
+  const draftMarks = (props.annotation?.draftRanges ?? [])
+    .filter((draft) => draft.sheetName === activeSheetName)
+    .map((draft, index) => ({
+      range: draft.range,
+      label: m(msg`Annotation ${{ number: String(index + 1) }}`),
+    }));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {props.annotation ? (
+        <SpreadsheetSelectionBar
+          rangeLabel={summary ? formatSpreadsheetA1Range(summary.range) : "A1"}
+          text={
+            summary
+              ? `${activeSheetName ? `${activeSheetName}!` : ""}${formatSpreadsheetA1Range(summary.range)}${summary.text ? ` · ${summary.text}` : ""}`
+              : gt`Click or drag cells to quote them or add an annotation`
+          }
+          details={props.details}
+        />
+      ) : null}
       {error ? <FileSurfaceNotice>{error}</FileSurfaceNotice> : null}
       <SpreadsheetGrid
         key={opened.layout.info.activeSheet}
@@ -371,6 +454,50 @@ export default function Spreadsheet(props: {
             : undefined
         }
         onSelectionClear={props.annotation ? () => setSelectionCommit(null) : undefined}
+        onSelectionRead={
+          props.annotation
+            ? (sheet, range) => {
+                summaryController.current?.abort();
+                const controller = new AbortController();
+                summaryController.current = controller;
+                setSelectionSummary((current) => ({
+                  sheet,
+                  range,
+                  text:
+                    current?.sheet === sheet &&
+                    current.range.top === range.top &&
+                    current.range.left === range.left
+                      ? current.text
+                      : "",
+                }));
+                void opened.engine
+                  .call(
+                    "cells",
+                    {
+                      sheet,
+                      range: {
+                        top: range.top,
+                        left: range.left,
+                        bottom: range.top,
+                        right: range.left,
+                      },
+                    },
+                    { key: "selection-summary", signal: controller.signal },
+                  )
+                  .then((rows) => {
+                    if (controller.signal.aborted) return;
+                    const text = rows[0]?.[0] ?? "";
+                    setSelectionSummary((current) =>
+                      current?.sheet === sheet && current.range === range
+                        ? { ...current, text }
+                        : current,
+                    );
+                  })
+                  .catch(() => undefined);
+              }
+            : undefined
+        }
+        draftRanges={draftMarks.length > 0 ? draftMarks : undefined}
         persistence={persistence}
         highlightedCells={
           highlightedCells.sheet === opened.layout.info.activeSheet
@@ -452,6 +579,8 @@ function SpreadsheetGrid(props: {
   onNavigate: (sheet: string, cell: CellAddr) => void;
   onSelectionCommit?: ((commit: Omit<SpreadsheetSelectionCommit, "id">) => void) | undefined;
   onSelectionClear?: (() => void) | undefined;
+  onSelectionRead?: ((sheet: number, range: CellRange) => void) | undefined;
+  draftRanges?: readonly SpreadsheetDraftRangeMark[] | undefined;
   persistence?: SpreadsheetPersistenceConfig | undefined;
   highlightedCells?: readonly CellAddr[] | undefined;
   onDiffCells?: ((cells: readonly CellAddr[]) => void) | undefined;
@@ -462,6 +591,8 @@ function SpreadsheetGrid(props: {
     onNavigate,
     onSelectionCommit,
     onSelectionClear,
+    onSelectionRead,
+    draftRanges,
     persistence,
     highlightedCells,
     onDiffCells,
@@ -483,6 +614,8 @@ function SpreadsheetGrid(props: {
   const navigate = useRef(onNavigate);
   const selectionCommitRef = useRef(onSelectionCommit);
   const selectionClearRef = useRef(onSelectionClear);
+  const selectionReadRef = useRef(onSelectionRead);
+  const draftRangesRef = useRef<readonly SpreadsheetDraftRangeMark[]>(draftRanges ?? []);
   const persistenceRef = useRef(persistence);
   const highlightedCellsRef = useRef<readonly CellAddr[]>(highlightedCells ?? []);
   const onDiffCellsRef = useRef(onDiffCells);
@@ -492,11 +625,22 @@ function SpreadsheetGrid(props: {
     navigate.current = onNavigate;
     selectionCommitRef.current = onSelectionCommit;
     selectionClearRef.current = onSelectionClear;
+    selectionReadRef.current = onSelectionRead;
     persistenceRef.current = persistence;
     onDiffCellsRef.current = onDiffCells;
     highlightedCellsRef.current = highlightedCells ?? [];
+    draftRangesRef.current = draftRanges ?? [];
     repaintRef.current?.();
-  }, [onNavigate, onSelectionCommit, onSelectionClear, persistence, onDiffCells, highlightedCells]);
+  }, [
+    onNavigate,
+    onSelectionCommit,
+    onSelectionClear,
+    onSelectionRead,
+    persistence,
+    onDiffCells,
+    highlightedCells,
+    draftRanges,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Own canvas painting, worker requests, resize observation, and native scroll, keyboard, and pointer listeners for this sheet.
   useEffect(() => {
     const root = scroller.current;
@@ -741,6 +885,15 @@ function SpreadsheetGrid(props: {
           cells: highlightedCellsRef.current,
         });
       }
+      if (draftRangesRef.current.length > 0) {
+        paintAnnotationRanges(context, {
+          grid,
+          ratio,
+          headers,
+          ...size,
+          ranges: draftRangesRef.current,
+        });
+      }
       const anchor = selection.anchor;
       paintSelection(context, {
         grid,
@@ -776,20 +929,25 @@ function SpreadsheetGrid(props: {
     const read = () => {
       selectedRef.current = { sheet, selection };
       persistView();
+      selectionReadRef.current?.(sheet, range());
       const focus = selection.focus;
       setActive(focus);
       readController?.abort();
       readController = new AbortController();
       const top = Math.max(0, focus.row - 5);
       const left = Math.max(0, focus.col - 3);
-      const range = {
+      const readerRange = {
         top,
         left,
         bottom: Math.min(lastCell.row, top + 10),
         right: Math.min(lastCell.col, left + 6),
       };
       void engine
-        .call("cells", { sheet, range }, { key: "reader", signal: readController.signal })
+        .call(
+          "cells",
+          { sheet, range: readerRange },
+          { key: "reader", signal: readController.signal },
+        )
         .then((rows) => {
           if (!controller.signal.aborted)
             setReader(
@@ -1044,8 +1202,8 @@ function SpreadsheetGrid(props: {
             cellRect.w,
             cellRect.h,
           );
-          const placement = resolveVisibleSelectionPlacement(visibleBounds, [selectionRect]);
-          if (placement) {
+          const selectionVisible = unionVisibleAnnotationRects(visibleBounds, [selectionRect]);
+          if (selectionVisible) {
             const { fetchRange, truncated } = boundSpreadsheetCellsFetchRange(
               selected,
               layout.used,
@@ -1056,8 +1214,8 @@ function SpreadsheetGrid(props: {
               range: selected,
               fetchRange,
               truncated,
-              placement,
-              release: { x: event.clientX, y: event.clientY },
+              selection: selectionVisible,
+              bounds: visibleBounds,
             });
           }
         }

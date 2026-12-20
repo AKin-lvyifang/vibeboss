@@ -377,19 +377,6 @@ export function previewAnnotationDisplayLabel(
   return pdfRegionAnnotationLabel(record.pageUrl, record.comment, resolve) ?? record.label;
 }
 
-export function previewAnnotationPdfRegionDetails(
-  pageUrl: string,
-  resolve: MessageResolver,
-): { readonly filePath: string; readonly location: string } | null {
-  const parsed = parsePdfRegionAnnotationLocation(pageUrl);
-  if (!parsed) return null;
-  const { box, filePath, pageNumber } = parsed;
-  return {
-    filePath,
-    location: `${resolve(msg`Page ${{ page: String(pageNumber) }} · Region`)} (${box.left}%, ${box.top}%, ${box.width}%×${box.height}%)`,
-  };
-}
-
 /** Without `resolve` the fallback stays English, for records sent to the agent. */
 export function previewAnnotationContextLabel(
   annotation: PreviewAnnotationPayload,

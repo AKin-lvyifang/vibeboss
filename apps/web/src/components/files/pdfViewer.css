@@ -54,3 +54,20 @@
 [data-pdf-region-mode="true"] [data-pdf-links-layer] {
   pointer-events: none;
 }
+[data-pdf-region-mode="true"] [data-pdf-region-pin] {
+  pointer-events: none;
+}
+/* Region mode marks the page under the pointer with a dashed outline instead of a focus frame. */
+[data-pdf-region-mode="true"]:focus,
+[data-pdf-region-mode="true"][data-workspace-keyboard-focus]:focus {
+  outline: none;
+  box-shadow: none;
+}
+[data-pdf-region-mode="true"] [data-pdf-page-index]:hover {
+  outline: 2px dashed var(--color-primary);
+  outline-offset: 2px;
+}
+
+[data-pdf-region-pin] {
+  border-width: 1.5px;
+}

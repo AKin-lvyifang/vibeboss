@@ -57,7 +57,6 @@ import {
 import {
   isPullRequestSummaryContext,
   previewAnnotationDisplayLabel,
-  previewAnnotationPdfRegionDetails,
   previewAnnotationTargetText,
   pullRequestContextDisplayState,
   pullRequestContextKindLabel,
@@ -68,6 +67,7 @@ import {
   isSpreadsheetReviewComment,
   parsePdfRegionAnnotationLocation,
 } from "../vibeboss/filePreviewAnnotation";
+import { FileAnnotationDetailCard } from "../vibeboss/FileAnnotationDetailCard";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
@@ -242,12 +242,20 @@ function UserMessagePreviewAnnotationDetails(props: {
   const messages = useMessages();
   const visibleElements = props.record.elements ?? [];
   const targetText = previewAnnotationTargetText(props.record, messages);
-  const pdfDetails = previewAnnotationPdfRegionDetails(props.record.pageUrl, messages);
+  const pdfRegion = parsePdfRegionAnnotationLocation(props.record.pageUrl);
+  if (pdfRegion) {
+    return (
+      <FileAnnotationDetailCard
+        framed={false}
+        fileName={pdfRegion.filePath.split(/[\\/]/).at(-1) || pdfRegion.filePath}
+        location={messages(msg`Page ${{ page: String(pdfRegion.pageNumber) }} · Region`)}
+        imageUrl={props.image?.previewUrl ?? null}
+        comment={props.record.comment}
+      />
+    );
+  }
   const pageLabel =
-    pdfDetails?.filePath ||
-    props.record.pageTitle?.trim() ||
-    props.record.pageUrl ||
-    gt`Preview annotation`;
+    props.record.pageTitle?.trim() || props.record.pageUrl || gt`Preview annotation`;
   return (
     <div className="max-w-full overflow-hidden rounded-lg border border-border/70 bg-background/70">
       {props.image?.previewUrl ? (
@@ -276,9 +284,6 @@ function UserMessagePreviewAnnotationDetails(props: {
         <div className="text-message-foreground text-xs font-medium" dir={textDirection(pageLabel)}>
           {pageLabel}
         </div>
-        {pdfDetails ? (
-          <div className="mt-0.5 text-secondary-label text-2xs">{pdfDetails.location}</div>
-        ) : null}
         {props.record.comment ? (
           <div
             className="mt-1 whitespace-pre-wrap wrap-break-word text-sm"

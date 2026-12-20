@@ -1,4 +1,5 @@
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
+import { isDocumentExcerptContextRecord } from "../vibeboss/filePreviewAnnotation";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -710,7 +711,11 @@ function UserTimelineRow({
   const canOpenSender =
     senderRef !== null && (linkedSenderEnvironmentId === null || hasLinkedSenderEnvironment);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+  // PDF and spreadsheet excerpts stay inline chips so sent messages keep the order they were added in.
+  const body = splitUserMessageFileQuotes(
+    resolvedContext.text,
+    resolvedContext.records.filter((record) => !isDocumentExcerptContextRecord(record)),
+  );
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);

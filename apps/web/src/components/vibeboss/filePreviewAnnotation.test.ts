@@ -18,6 +18,9 @@ import {
   formatSpreadsheetRowsAsTsv,
   isPdfTextReviewComment,
   isSpreadsheetReviewComment,
+  parseSpreadsheetRangeLabel,
+  resolveFileAnnotationPopoverPosition,
+  resolveFileAnnotationToolbarPosition,
   parsePdfPageRangeLabel,
   parsePdfRegionAnnotationLocation,
   summarizeSpreadsheetRowsForPopover,
@@ -220,5 +223,53 @@ describe("filePreviewAnnotation", () => {
     expect(providerText).toContain("tsv:");
     expect(providerText).toContain("杭州\t¥2,680\t¥3,280");
     expect(providerText).toContain("核对价格");
+  });
+});
+
+describe("annotation placement", () => {
+  const bounds = { left: 0, top: 0, right: 800, bottom: 600 };
+  const viewport = { width: 1000, height: 700 };
+  const size = { width: 120, height: 30 };
+
+  it("centers the toolbar under the selection and flips above when there is no room", () => {
+    const below = resolveFileAnnotationToolbarPosition({
+      selection: { left: 200, top: 100, right: 400, bottom: 120 },
+      bounds,
+      size,
+      viewport,
+    });
+    expect(below).toEqual({ x: 240, y: 128 });
+    const above = resolveFileAnnotationToolbarPosition({
+      selection: { left: 200, top: 540, right: 400, bottom: 580 },
+      bounds,
+      size,
+      viewport,
+    });
+    expect(above).toEqual({ x: 240, y: 502 });
+  });
+
+  it("centers the card on the anchor and keeps it inside the window", () => {
+    expect(
+      resolveFileAnnotationPopoverPosition({
+        anchor: { x: 300, y: 120 },
+        size: { width: 344, height: 200 },
+        viewport,
+      }),
+    ).toEqual({ x: 128, y: 128 });
+    expect(
+      resolveFileAnnotationPopoverPosition({
+        anchor: { x: 20, y: 120 },
+        size: { width: 344, height: 200 },
+        viewport,
+      }).x,
+    ).toBe(12);
+  });
+
+  it("reads a sheet range label back into a cell range", () => {
+    expect(parseSpreadsheetRangeLabel("Sheet 1!B3:D5")).toEqual({
+      sheetName: "Sheet 1",
+      range: { top: 2, left: 1, bottom: 4, right: 3 },
+    });
+    expect(parseSpreadsheetRangeLabel("nonsense")).toBeNull();
   });
 });

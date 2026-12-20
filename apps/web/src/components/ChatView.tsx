@@ -475,8 +475,10 @@ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import {
   deriveActiveEditingSurfaceIds,
+  draftAnnotationCountsBySurface,
   useDelayedEditingSurfaceIds,
 } from "./vibeboss/activeFileEdits";
+import { countDraftFileAnnotations } from "./vibeboss/filePreviewAnnotation";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
@@ -2221,6 +2223,20 @@ export default function ChatView(props: ChatViewProps) {
     workspaceRoot: activeWorkspaceRoot,
     surfaces: renderedRightPanelSurfaces,
   });
+  const draftReviewCommentsForTabs = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments,
+  );
+  const draftPreviewAnnotationsForTabs = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.previewAnnotations,
+  );
+  const draftAnnotationCounts = draftAnnotationCountsBySurface(
+    renderedRightPanelSurfaces,
+    activeWorkspaceRoot,
+    countDraftFileAnnotations({
+      reviewComments: draftReviewCommentsForTabs ?? [],
+      previewAnnotations: draftPreviewAnnotationsForTabs ?? [],
+    }),
+  );
   const editingFileSurfaceIds = useDelayedEditingSurfaceIds(
     rawEditingFileSurfaceIds,
     `${activeThreadKey}:${activeRuntime?.activeRunId ?? ""}`,
@@ -4967,6 +4983,7 @@ export default function ChatView(props: ChatViewProps) {
           activeSurfaceId={renderedRightPanelSurface?.id ?? null}
           pendingSurfaceIds={pendingFileSurfaceIds}
           editingSurfaceIds={editingFileSurfaceIds}
+          annotationCounts={draftAnnotationCounts}
           terminalLabelsById={activeTerminalLabelsById}
           onActivate={activateRightPanelSurfaceStable}
           onKeepFile={keepFileSurfaceStable}
