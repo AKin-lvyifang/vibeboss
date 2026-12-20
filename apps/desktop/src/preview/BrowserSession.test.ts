@@ -49,13 +49,7 @@ const electronApp = vi.hoisted(() => ({
   userAgentFallback: "",
   preferredSystemLanguages: [] as string[],
 }));
-const defaultSession = vi.hoisted(() => {
-  const setUserAgent = vi.fn<(userAgent: string) => void>();
-  return {
-    setUserAgent,
-    getUserAgent: () => setUserAgent.mock.lastCall?.[0] ?? electronApp.userAgentFallback,
-  };
-});
+const defaultSession = vi.hoisted(() => ({ setUserAgent: vi.fn() }));
 
 vi.mock("electron", () => ({
   app: {
@@ -288,18 +282,6 @@ describe("BrowserSession", () => {
           },
         );
         assert.deepStrictEqual(response, {});
-        // Google's full sign-in flow rejects this browser after the email step; its lite flow does not.
-        listener(
-          {
-            url: "https://accounts.google.com/v3/signin/identifier",
-            resourceType: "xhr",
-            requestHeaders: { "User-Agent": chromeUserAgent },
-          },
-          (next: unknown) => {
-            response = next;
-          },
-        );
-        assert.deepStrictEqual(response, { requestHeaders: { "User-Agent": nativeUserAgent } });
       }
     }).pipe(Effect.provide(layer)),
   );
@@ -322,6 +304,25 @@ describe("BrowserSession", () => {
       assert.strictEqual(BrowserSession.chromeUserAgent(native, "152.0.7977.169"), chrome);
       assert.strictEqual(BrowserSession.chromeUserAgent(chrome, "152.0.7977.169"), chrome);
     }
+  });
+
+  it("orders the brand list the way Google Chrome does for each major version", () => {
+    assert.strictEqual(
+      BrowserSession.lowEntropyClientHints("120.0.6099.109", "darwin")["sec-ch-ua"],
+      '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
+    );
+    assert.strictEqual(
+      BrowserSession.lowEntropyClientHints("131.0.6778.86", "win32")["sec-ch-ua"],
+      '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+    );
+    assert.deepStrictEqual(
+      BrowserSession.chromeBrands("152.0.7977.169").map(({ brand, full }) => [brand, full]),
+      [
+        ["Chromium", "152.0.7977.169"],
+        ["Not?A_Brand", "24.0.0.0"],
+        ["Google Chrome", "152.0.7977.169"],
+      ],
+    );
   });
 
   it.effect("adds the renderer's client hints to secure navigations, which Electron omits", () =>
@@ -355,9 +356,10 @@ describe("BrowserSession", () => {
       // Chromium sends no hints to insecure origins, and subresources already carry the renderer's own.
       assert.deepStrictEqual(send("http://example.com/", "mainFrame", {}), {});
       assert.deepStrictEqual(send("https://example.com/api", "xhr", {}), {});
+      // Hints Electron already sent name only Chromium; they are rewritten to Chrome's brand list.
       assert.deepStrictEqual(
-        send("https://example.com/", "mainFrame", { "Sec-CH-UA": '"Chromium";v="1"' }),
-        {},
+        send("https://example.com/api", "xhr", { "Sec-CH-UA": '"Chromium";v="1"' }),
+        { requestHeaders: { "Sec-CH-UA": hints["sec-ch-ua"]! } },
       );
     }).pipe(Effect.provide(layer)),
   );

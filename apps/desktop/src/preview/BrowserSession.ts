@@ -64,30 +64,59 @@ const externalProtocolPromptUrl = (rawUrl: string | undefined): string | null =>
   }
 };
 
-// A Chrome User-Agent from a browser without Chrome's brands gets Google's full sign-in flow, which
-// rejects this browser as embedded after the email step. The Electron User-Agent gets the lite flow.
-const isGoogleSignInUrl = (url: string): boolean => url.startsWith("https://accounts.google.com/");
-
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
 const GREASE_VERSIONS = ["8", "99", "24"];
+const BRAND_ORDERS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+] as const;
 
 /**
- * The low-entropy User-Agent client hints the renderer sends on fetches. Mirrors Chromium's
- * GenerateBrandVersionList with no embedder brand, as Electron builds it.
+ * The brand list Google Chrome reports on this engine. Mirrors Chromium's
+ * GenerateBrandVersionList with the "Google Chrome" brand: Electron builds it with no embedder
+ * brand, and sign-in pages such as Google's refuse a browser whose list stops at "Chromium".
+ */
+export const chromeBrands = (
+  chromeVersion: string,
+): ReadonlyArray<{ readonly brand: string; readonly major: string; readonly full: string }> => {
+  // No version (outside Electron) still yields a well-formed list.
+  const major = Number.parseInt(chromeVersion, 10) || 0;
+  const greaseMajor = GREASE_VERSIONS[major % 3]!;
+  const entries = [
+    {
+      brand: `Not${GREASE_CHARS[major % 11]}A${GREASE_CHARS[(major + 1) % 11]}Brand`,
+      major: greaseMajor,
+      full: `${greaseMajor}.0.0.0`,
+    },
+    { brand: "Chromium", major: String(major), full: chromeVersion },
+    { brand: "Google Chrome", major: String(major), full: chromeVersion },
+  ];
+  const order = BRAND_ORDERS[major % 6]!;
+  const list = new Array<(typeof entries)[number]>(3);
+  entries.forEach((entry, index) => {
+    list[order[index]!] = entry;
+  });
+  return list;
+};
+
+/**
+ * The low-entropy User-Agent client hints the renderer sends on fetches, with the brand list
+ * Google Chrome reports (see `chromeBrands`).
  */
 export const lowEntropyClientHints = (
   chromeVersion: string,
   platform: NodeJS.Platform,
-): Record<string, string> => {
-  const major = Number.parseInt(chromeVersion, 10);
-  const grease = `"Not${GREASE_CHARS[major % 11]}A${GREASE_CHARS[(major + 1) % 11]}Brand";v="${GREASE_VERSIONS[major % 3]}"`;
-  const chromium = `"Chromium";v="${major}"`;
-  return {
-    "sec-ch-ua": major % 2 === 0 ? `${grease}, ${chromium}` : `${chromium}, ${grease}`,
-    "sec-ch-ua-mobile": "?0",
-    "sec-ch-ua-platform": `"${platform === "darwin" ? "macOS" : platform === "win32" ? "Windows" : "Linux"}"`,
-  };
-};
+): Record<string, string> => ({
+  "sec-ch-ua": chromeBrands(chromeVersion)
+    .map(({ brand, major }) => `"${brand}";v="${major}"`)
+    .join(", "),
+  "sec-ch-ua-mobile": "?0",
+  "sec-ch-ua-platform": `"${platform === "darwin" ? "macOS" : platform === "win32" ? "Windows" : "Linux"}"`,
+});
 
 /** Chrome's reduced User-Agent on this engine: Electron's own without its app and `Electron/` tokens. */
 export const chromeUserAgent = (nativeUserAgent: string, chromeVersion: string): string =>
@@ -931,24 +960,35 @@ ${{ url: truncateForPrompt(url) }}`),
             },
           );
           const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
-          const electronUserAgent = session.defaultSession.getUserAgent();
+          const fullVersionList = chromeBrands(process.versions.chrome)
+            .map(({ brand, full }) => `"${brand}";v="${full}"`)
+            .join(", ");
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
+          // Hints the renderer or a worker already sent carry Electron's brand list, so they are rewritten to match.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
             ({ url, resourceType, requestHeaders }, callback) => {
-              let next = requestHeaders;
-              if (
+              const names = Object.keys(requestHeaders);
+              const brands = names.find((name) => name.toLowerCase() === "sec-ch-ua");
+              const fullBrands = names.find(
+                (name) => name.toLowerCase() === "sec-ch-ua-full-version-list",
+              );
+              if (brands !== undefined || fullBrands !== undefined) {
+                callback({
+                  requestHeaders: {
+                    ...requestHeaders,
+                    ...(brands === undefined ? {} : { [brands]: clientHints["sec-ch-ua"]! }),
+                    ...(fullBrands === undefined ? {} : { [fullBrands]: fullVersionList }),
+                  },
+                });
+                return;
+              }
+              callback(
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
-                !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
-                isPotentiallyTrustworthy(url)
-              ) {
-                next = { ...next, ...clientHints };
-              }
-              if (isGoogleSignInUrl(url)) {
-                const name = Object.keys(next).find((key) => key.toLowerCase() === "user-agent");
-                if (name !== undefined) next = { ...next, [name]: electronUserAgent };
-              }
-              callback(next === requestHeaders ? {} : { requestHeaders: next });
+                  isPotentiallyTrustworthy(url)
+                  ? { requestHeaders: { ...requestHeaders, ...clientHints } }
+                  : {},
+              );
             },
           );
           return browserSession;
