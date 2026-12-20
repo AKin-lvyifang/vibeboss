@@ -1,0 +1,36 @@
+apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx
+  s_a1bde532b67633::t_2a9c92dc7907f0 2,696
+apps/web/src/components/CommandPalette.tsx
+  s_a1bde532b67633::t_b12fb4ab70615a 3781
+apps/web/src/vibeboss.ts
+  s_a1bde532b67633::t_2a9c92dc7907f0 4-7
+apps/mobile/src/features/settings/SettingsRouteScreen.tsx
+  s_a1bde532b67633::t_2a9c92dc7907f0 34-38,40,299,301-304
+apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.test.tsx
+  s_a1bde532b67633::t_2a9c92dc7907f0 158,175-179,205-207,209-210
+  s_a1bde532b67633::t_39278d827704fd 104-108,208
+apps/mobile/src/features/settings/settings-search.ts
+  s_a1bde532b67633::t_2a9c92dc7907f0 1,236-240
+packages/shared/src/vibeboss/SettingsVisibility.ts
+  s_a1bde532b67633::t_2a9c92dc7907f0 1-18
+packages/shared/package.json
+  s_a1bde532b67633::t_2a9c92dc7907f0 7
+apps/mobile/src/features/settings/settings-search.test.ts
+  s_a1bde532b67633::t_2a9c92dc7907f0 3,41-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "c84adcf7b8a375343dc2f97bbb2bd91ba2e5bdbc",
+  "prompts": {},
+  "sessions": {
+    "s_a1bde532b67633": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2923a-996e-7d40-a2c1-ee1145af77cb",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
