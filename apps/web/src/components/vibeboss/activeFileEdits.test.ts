@@ -178,6 +178,11 @@ describe("activeFileEdits", () => {
     expect(commandMentionsFilePath(pythonAbsCmd, nestedTarget)).toBe(true);
     expect(commandMentionsFilePath(pythonAbsCmd, otherDirTarget)).toBe(false);
 
+    const cjkTarget = { absolutePath: "/workspace/project/报价.xlsx", relativePath: "报价.xlsx" };
+    expect(commandMentionsFilePath(`python3 edit.py "报价.xlsx"`, cjkTarget)).toBe(true);
+    expect(commandMentionsFilePath(`python3 edit.py "新报价.xlsx"`, cjkTarget)).toBe(false);
+    expect(commandMentionsFilePath(`python3 edit.py "报价.xlsx备份"`, cjkTarget)).toBe(false);
+
     const rootOnlyCmd = `python3 script.py hotel-quotes.xlsx`;
     expect(commandMentionsFilePath(rootOnlyCmd, rootTarget)).toBe(true);
     expect(commandMentionsFilePath(rootOnlyCmd, nestedTarget)).toBe(false);

@@ -129,8 +129,10 @@ export function extractFileChangePaths(
   return paths;
 }
 
+// Any character that can sit inside a file name (including CJK) continues the path, so
+// `新报价.xlsx` never matches an open `报价.xlsx`; only shell delimiters end it.
 function isPathWordChar(ch: string): boolean {
-  return /[A-Za-z0-9_.\-/\\]/.test(ch);
+  return !/[\s"'`=(),;:<>|&{}[\]]/.test(ch);
 }
 
 function hasPathOccurrence(
