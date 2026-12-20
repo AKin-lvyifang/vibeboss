@@ -222,6 +222,7 @@ interface FilePreviewPanelProps {
   onPendingChange: (relativePath: string, pending: boolean) => void;
   selectedFilePending: boolean;
   editingByAgent?: boolean | undefined;
+  editCompletedByAgent?: boolean | undefined;
   workspaceMutationId: string | null;
 }
 
@@ -1582,6 +1583,7 @@ function FilePreviewPanelContent({
   onPendingChange,
   selectedFilePending,
   editingByAgent,
+  editCompletedByAgent,
   workspaceMutationId,
 }: FilePreviewPanelProps) {
   const handlePendingChange = useStableCallback((path: string, pending: boolean) => {
@@ -2038,7 +2040,11 @@ function FilePreviewPanelContent({
   const showsKeptDocument = previewPath !== null && keptDocuments.includes(previewPath);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <FileEditingGlow active={editingByAgent === true && previewPath !== null} />
+      <FileEditingGlow
+        active={editingByAgent === true && previewPath !== null}
+        completed={editCompletedByAgent === true}
+        fileKey={previewPath}
+      />
       {showsHeader ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea

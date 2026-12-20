@@ -6,14 +6,19 @@ import "./fileEditingGlow.css";
 
 const REFRESHED_NOTICE_DURATION_MS = 2_400;
 
-export function FileEditingGlow(props: { readonly active: boolean }) {
+export function FileEditingGlow(props: {
+  readonly active: boolean;
+  readonly completed?: boolean | undefined;
+  readonly fileKey?: string | null | undefined;
+}) {
   const gt = useGT();
-  const [wasActive, setWasActive] = useState(props.active);
+  const [seen, setSeen] = useState({ active: props.active, fileKey: props.fileKey });
   const [refreshed, setRefreshed] = useState(false);
-  if (wasActive !== props.active) {
-    setWasActive(props.active);
-    // The file the agent just finished editing has reloaded; say so briefly where the pill was.
-    setRefreshed(!props.active);
+  if (seen.active !== props.active || seen.fileKey !== props.fileKey) {
+    // Only the same file's edit ending normally reloads it: switching tabs or stopping the agent
+    // must not claim an update.
+    setRefreshed(seen.fileKey === props.fileKey && seen.active && props.completed === true);
+    setSeen({ active: props.active, fileKey: props.fileKey });
   }
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the "file updated" notice after its display time

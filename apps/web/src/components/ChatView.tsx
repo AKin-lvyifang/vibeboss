@@ -475,6 +475,7 @@ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import {
   deriveActiveEditingSurfaceIds,
+  deriveCompletedEditSurfaceIds,
   draftAnnotationCountsBySurface,
   useDelayedEditingSurfaceIds,
 } from "./vibeboss/activeFileEdits";
@@ -2219,6 +2220,12 @@ export default function ChatView(props: ChatViewProps) {
     activeRunId: activeRuntime?.activeRunId ?? null,
     runtime: activeRuntime,
     runCompleted: activeActivityRun !== null && activeActivityRun.completedAt !== null,
+    turnItems: serverVisibleTurnItems,
+    workspaceRoot: activeWorkspaceRoot,
+    surfaces: renderedRightPanelSurfaces,
+  });
+  const completedEditFileSurfaceIds = deriveCompletedEditSurfaceIds({
+    runId: activeActivityRun?.runId ?? null,
     turnItems: serverVisibleTurnItems,
     workspaceRoot: activeWorkspaceRoot,
     surfaces: renderedRightPanelSurfaces,
@@ -4150,6 +4157,7 @@ export default function ChatView(props: ChatViewProps) {
         availableEditors,
         pendingSurfaceIds: pendingFileSurfaceIds,
         editingSurfaceIds: editingFileSurfaceIds,
+        completedEditSurfaceIds: completedEditFileSurfaceIds,
         onOpenFile: openFileSurfaceStable,
         onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
         onAddSelectionToChat:

@@ -261,6 +261,33 @@ export function deriveActiveEditingSurfaceIds(input: {
     return new Set();
   }
 
+  return matchEditedSurfaceIds(activeRunId, "running", turnItems, workspaceRoot, surfaces);
+}
+
+/** Open file tabs whose edit in this run finished normally (not stopped or failed). */
+export function deriveCompletedEditSurfaceIds(input: {
+  readonly runId: RunId | null;
+  readonly turnItems: ReadonlyArray<ThreadStructureVisibleTurnItem>;
+  readonly workspaceRoot: string | undefined;
+  readonly surfaces: ReadonlyArray<RightPanelSurface>;
+}): ReadonlySet<string> {
+  if (!input.runId) return new Set();
+  return matchEditedSurfaceIds(
+    input.runId,
+    "completed",
+    input.turnItems,
+    input.workspaceRoot,
+    input.surfaces,
+  );
+}
+
+function matchEditedSurfaceIds(
+  runId: RunId,
+  status: "running" | "completed",
+  turnItems: ReadonlyArray<ThreadStructureVisibleTurnItem>,
+  workspaceRoot: string | undefined,
+  surfaces: ReadonlyArray<RightPanelSurface>,
+): ReadonlySet<string> {
   const openTargets = collectOpenWorkspaceFileTargets(surfaces, workspaceRoot);
   if (openTargets.length === 0) return new Set();
 
@@ -269,7 +296,7 @@ export function deriveActiveEditingSurfaceIds(input: {
 
   for (const row of turnItems) {
     const { item } = row;
-    if (item.runId !== activeRunId || item.status !== "running") continue;
+    if (item.runId !== runId || item.status !== status) continue;
     if (item.type === "file_change") {
       for (const path of extractFileChangePaths(item, workspaceRoot)) {
         editingPaths.add(path);
