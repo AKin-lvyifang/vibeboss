@@ -8053,6 +8053,8 @@
   "a1578428b5f6df44": "파일 댓글",
   "3abbdc3094b1008f": "검토 가이드",
   "ceaff808ba0d18b9": ["PR #", ["number"], " 검토"],
+  "e1098af0c9312081": ["Page ", ["page"]],
+  "97034c690d31f038": ["Pages ", ["start"], "–", ["end"]],
   "872ff6a35b52bd14": [["start"], "~", ["end"]],
   "86fc25cb12d6d443": [
     [
@@ -8127,6 +8129,8 @@
       }
     ]
   ],
+  "937b7f25a549ac5a": "Region",
+  "64a630b597a06e05": ["Page ", ["page"], " · Region"],
   "7bd8c69e96c39d0f": "풀 리퀘스트 링크를 복사하는 중 클립보드 API를 사용할 수 없습니다.",
   "094eb44f1a7fd0a1": "풀 리퀘스트 링크를 클립보드에 복사하지 못했습니다.",
   "4bb536911ff6387f": "스레드를 복사하는 중 클립보드 API를 사용할 수 없습니다.",
@@ -23184,6 +23188,13 @@
   "f1d656d0af730565": "No demos yet",
   "2c8f180d3e39ad0d": "Demos show here as agents hand them in.",
   "75e255e0410e1ea9": "Sign out of Doubao Work? Today stops reading Lark until you sign in again.",
+  "9bf43ce5c8928470": "Quote",
+  "c5f569e75e28c438": "Annotate selection",
+  "957d64a692a8001d": "Annotate",
+  "db215e875a3d7fa6": "Add annotation",
+  "8e16aae676e0f157": "Selected region thumbnail",
+  "4568af09a12db3e6": "Describe how you want the Agent to change this…",
+  "a201f5977eefd0b6": [["shortcut"], " to add"],
   "505a2a9deaa8fa0e": "Sign out",
   "899fe73d5564114e": [["date"], " 시작"],
   "48e4e9717ac15d67": ["24시간 체험권 ", ["count"], "장 남음"],
@@ -23340,6 +23351,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "08eda0b602f5f27d": "Drawing region (Esc to exit)",
+  "3486d5d5c848e1cb": "Box annotate",
+  "3115ab2aa24de913": ["Page region (", ["width"], "×", ["height"], ")"],
   "a624c34b2b426032": "미리 보기가 만료되었습니다. 다시 생성하세요.",
   "e03f0557e9557267": "개인 메모리를 업데이트하지 못했습니다",
   "f44b56315ac1c396": ["생성된 항목 · ", ["count"]],

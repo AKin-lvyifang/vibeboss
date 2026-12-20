@@ -9,6 +9,7 @@ import { useEffectEvent, lazy, Suspense, useContext, useEffect, useRef, useState
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
+import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import VirtualTablePreview from "./VirtualTablePreview";
 import { PreviewPositionKey } from "./previewPosition";
 
@@ -46,6 +47,7 @@ const OpenXmlOfficeViewer = lazy(() => import("./OpenXmlOfficeViewer"));
 export default function OfficeViewer(
   props: OfficeFileSource & {
     readonly kind: OfficePreviewKind;
+    readonly spreadsheetAnnotation?: SpreadsheetAnnotationConfig | undefined;
   },
 ) {
   if (props.kind === "docx" || props.kind === "xlsx" || props.kind === "pptx")

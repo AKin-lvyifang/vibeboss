@@ -46,6 +46,13 @@ import {
   stepPdfZoom,
   visiblePdfPages,
 } from "./pdfLayout";
+import {
+  PdfAnnotationController,
+  type PdfAnnotationConfig,
+  PdfPageAnnotationOverlay,
+  type PdfRegionMarquee,
+  PdfRegionToolbarButton,
+} from "~/components/vibeboss/PdfAnnotationLayer";
 import "./pdfViewer.css";
 
 const MAX_PAGES = 2000;
@@ -218,7 +225,7 @@ function PdfPage(props: {
       />
       <div ref={text} data-pdf-text-layer />
       {links.length ? (
-        <div className="pointer-events-none absolute inset-0">
+        <div data-pdf-links-layer="" className="pointer-events-none absolute inset-0">
           {links.map((link) => {
             const [left, top, width, height] = link.box;
             const key = `${link.box.join()}:${"url" in link ? link.url : link.page}`;
@@ -276,6 +283,7 @@ export default function PdfViewer(props: {
   onViewChange?: (view: PdfViewState) => void;
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
+  annotation?: PdfAnnotationConfig | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
@@ -315,7 +323,14 @@ export default function PdfViewer(props: {
   const [finding, setFinding] = useState(false);
   const [findError, setFindError] = useState<string | null>(null);
   const [match, setMatch] = useState(0);
+  const [regionMode, setRegionMode] = useState(false);
+  const [marquee, setMarquee] = useState<PdfRegionMarquee | null>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const setScrollRef = (node: HTMLDivElement | null) => {
+    scroll.current = node;
+    setScrollElement(node);
+  };
   const find = useRef<HTMLInputElement>(null);
   const findText = useRef<{ pdf: PDFDocumentProxy; pages: string[] } | null>(null);
   const zoomAnchor = useRef<{
@@ -775,6 +790,15 @@ export default function PdfViewer(props: {
           >
             <PlusIcon className="size-3.5" />
           </FileSurfaceAction>
+          {props.annotation ? (
+            <PdfRegionToolbarButton
+              active={regionMode}
+              onToggle={() => {
+                setMarquee(null);
+                setRegionMode((active) => !active);
+              }}
+            />
+          ) : null}
           {props.actions}
         </div>
       ) : null}
@@ -846,15 +870,17 @@ export default function PdfViewer(props: {
           </div>
         ) : null}
         <div
-          ref={scroll}
+          ref={setScrollRef}
           role="region"
           aria-label={props.title}
           tabIndex={0}
           aria-keyshortcuts="Space Shift+Space"
           data-workspace-focus-default
+          data-pdf-region-mode={regionMode ? "true" : undefined}
           className={cn(
             "relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-muted/40",
             !ready && "flex flex-col",
+            regionMode && "cursor-crosshair select-none",
           )}
           onScroll={(event) => {
             setScrolled({ top: event.currentTarget.scrollTop, width, pdf });
@@ -891,6 +917,7 @@ export default function PdfViewer(props: {
               {visible.map(({ index, ratio }) => (
                 <div
                   key={index}
+                  data-pdf-page-index={index}
                   className="absolute bg-white shadow-sm"
                   style={
                     {
@@ -912,11 +939,28 @@ export default function PdfViewer(props: {
                     onPageLink={showPage}
                     onOpenLink={props.onOpenLink}
                   />
+                  {props.annotation ? (
+                    <PdfPageAnnotationOverlay
+                      pageIndex={index}
+                      marquee={marquee}
+                      draftRegions={props.annotation.draftRegions}
+                    />
+                  ) : null}
                 </div>
               ))}
             </div>
           )}
         </div>
+        {ready && props.annotation ? (
+          <PdfAnnotationController
+            annotation={props.annotation}
+            scrollContainer={scrollElement}
+            regionMode={regionMode}
+            findOpen={findOpen}
+            onRegionModeChange={setRegionMode}
+            onMarqueeChange={setMarquee}
+          />
+        ) : null}
       </div>
     </div>
   );

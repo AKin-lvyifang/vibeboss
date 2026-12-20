@@ -8131,6 +8131,8 @@
   "a1578428b5f6df44": "ファイルへのコメント",
   "3abbdc3094b1008f": "レビューガイド",
   "ceaff808ba0d18b9": ["PR #", ["number"], " のレビュー"],
+  "e1098af0c9312081": ["Page ", ["page"]],
+  "97034c690d31f038": ["Pages ", ["start"], "–", ["end"]],
   "872ff6a35b52bd14": [["start"], "〜", ["end"]],
   "86fc25cb12d6d443": [
     [
@@ -8205,6 +8207,8 @@
       }
     ]
   ],
+  "937b7f25a549ac5a": "Region",
+  "64a630b597a06e05": ["Page ", ["page"], " · Region"],
   "7bd8c69e96c39d0f": "プルリクエストのリンクをコピーする際にクリップボード API を利用できませんでした。",
   "094eb44f1a7fd0a1": "プルリクエストのリンクをクリップボードにコピーできませんでした。",
   "4bb536911ff6387f": "スレッドをコピーする際にクリップボード API を利用できませんでした。",
@@ -23340,6 +23344,13 @@
   "f1d656d0af730565": "No demos yet",
   "2c8f180d3e39ad0d": "Demos show here as agents hand them in.",
   "75e255e0410e1ea9": "Sign out of Doubao Work? Today stops reading Lark until you sign in again.",
+  "9bf43ce5c8928470": "Quote",
+  "c5f569e75e28c438": "Annotate selection",
+  "957d64a692a8001d": "Annotate",
+  "db215e875a3d7fa6": "Add annotation",
+  "8e16aae676e0f157": "Selected region thumbnail",
+  "4568af09a12db3e6": "Describe how you want the Agent to change this…",
+  "a201f5977eefd0b6": [["shortcut"], " to add"],
   "505a2a9deaa8fa0e": "Sign out",
   "899fe73d5564114e": [["date"], " に開始"],
   "48e4e9717ac15d67": ["24 時間体験チケット 残り ", ["count"], " 枚"],
@@ -23496,6 +23507,9 @@
   "d2b0a3247c4e058b": "Open in place",
   "6ad283e089ff5ca8": "Click where a memory goes in the chat to preview it here.",
   "58f04cd10c2f65f4": "Not saved",
+  "08eda0b602f5f27d": "Drawing region (Esc to exit)",
+  "3486d5d5c848e1cb": "Box annotate",
+  "3115ab2aa24de913": ["Page region (", ["width"], "×", ["height"], ")"],
   "a624c34b2b426032": "このプレビューは古くなっています。もう一度生成してください。",
   "e03f0557e9557267": "個人メモリを更新できませんでした",
   "f44b56315ac1c396": ["生成した項目 · ", ["count"]],

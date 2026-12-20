@@ -9,6 +9,7 @@ import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import {
   cellAtPoint,
   normalizeRange,
+  rangeRect,
   selectionKeyReducer,
   extendTo,
   safeExternalHyperlink,
@@ -16,6 +17,13 @@ import {
   type Selection,
   type CellAddr,
 } from "@betteroffice/xlsx/headless";
+import { resolveVisibleSelectionPlacement } from "../FileSelectionToolbar";
+import { boundSpreadsheetCellsFetchRange } from "~/components/vibeboss/filePreviewAnnotation";
+import {
+  type SpreadsheetAnnotationConfig,
+  SpreadsheetAnnotationLayer,
+  type SpreadsheetSelectionCommit,
+} from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import { FileSurfaceLoading, FileSurfaceNotice } from "../fileSurfaceChrome";
 import type { WorkbookView } from "../officePreviewProtocol";
 import { createWorkerClient, SupersededError } from "./worker-rpc";
@@ -58,12 +66,15 @@ export default function Spreadsheet(props: {
   view: WorkbookView;
   onDetails: (text: string) => void;
   onError: (cause: unknown) => void;
+  annotation?: SpreadsheetAnnotationConfig | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
   const { onError, bytes: source, onDetails, view } = props;
   const gt = useGT();
   const [preview, setPreview] = useState<{ opened: Opened; error?: string | undefined }>();
+  const [selectionCommit, setSelectionCommit] = useState<SpreadsheetSelectionCommit | null>(null);
+  const selectionCommitSeq = useRef(0);
   const picking = useRef<AbortController | null>(null);
   const sheetView = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<{ sheet: number; selection: Selection }>(undefined);
@@ -152,6 +163,7 @@ export default function Spreadsheet(props: {
   }, [source, view, onDetails, onError, resume]);
   const show = (sheet: number, target?: CellAddr) => {
     if (!preview) return;
+    setSelectionCommit(null);
     const { opened } = preview;
     picking.current?.abort();
     // The previous reply may have queued a state update that React has yet to commit.
@@ -199,6 +211,21 @@ export default function Spreadsheet(props: {
           const tab = opened.tabs.find((tab) => tab.name.toLowerCase() === name.toLowerCase());
           if (tab) show(tab.index, cell);
         }}
+        onSelectionCommit={
+          props.annotation
+            ? (commit) => {
+                selectionCommitSeq.current += 1;
+                setSelectionCommit({ ...commit, id: selectionCommitSeq.current });
+              }
+            : undefined
+        }
+        onSelectionClear={props.annotation ? () => setSelectionCommit(null) : undefined}
+      />
+      <SpreadsheetAnnotationLayer
+        annotation={props.annotation}
+        engine={opened.engine}
+        commit={selectionCommit}
+        onClear={() => setSelectionCommit(null)}
       />
       <div
         role="tablist"
@@ -261,11 +288,15 @@ function SpreadsheetGrid(props: {
   initialFocus: boolean | undefined;
   selectedRef: RefObject<{ sheet: number; selection: Selection } | undefined>;
   onNavigate: (sheet: string, cell: CellAddr) => void;
+  onSelectionCommit?: ((commit: Omit<SpreadsheetSelectionCommit, "id">) => void) | undefined;
+  onSelectionClear?: (() => void) | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
   const {
     onNavigate,
+    onSelectionCommit,
+    onSelectionClear,
     layout,
     engine,
     initialCell,
@@ -282,10 +313,14 @@ function SpreadsheetGrid(props: {
   const [reader, setReader] = useState<{ row: number; col: number; text: string }[]>([]);
   const [active, setActive] = useState({ row: 0, col: 0 });
   const navigate = useRef(onNavigate);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the installed native pointer listener calling the latest navigation handler without restarting the canvas engine.
+  const selectionCommitRef = useRef(onSelectionCommit);
+  const selectionClearRef = useRef(onSelectionClear);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the installed native pointer listener calling the latest navigation and annotation callbacks without restarting the canvas engine.
   useEffect(() => {
     navigate.current = onNavigate;
-  }, [onNavigate]);
+    selectionCommitRef.current = onSelectionCommit;
+    selectionClearRef.current = onSelectionClear;
+  }, [onNavigate, onSelectionCommit, onSelectionClear]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Own canvas painting, worker requests, resize observation, and native scroll, keyboard, and pointer listeners for this sheet.
   useEffect(() => {
     const root = scroller.current;
@@ -625,6 +660,7 @@ function SpreadsheetGrid(props: {
       }
       const found = hit(event);
       if (!found) return;
+      selectionClearRef.current?.();
       root.focus({ preventScroll: true });
       root.setPointerCapture(event.pointerId);
       drag = true;
@@ -730,12 +766,51 @@ function SpreadsheetGrid(props: {
           });
         return;
       }
+      const wasDragging = drag;
       drag = false;
       const start = pressed;
       pressed = undefined;
       const found = hit(event);
-      if (!found || !start || found.cell.row !== start.row || found.cell.col !== start.col) return;
-      followLink(found.cell);
+      const followed =
+        found && start && found.cell.row === start.row && found.cell.col === start.col
+          ? followLink(found.cell)
+          : false;
+      if (wasDragging && !followed && grid && selectionCommitRef.current) {
+        const selected = range();
+        const cellRect = rangeRect(grid, selected);
+        if (cellRect && cellRect.w > 0 && cellRect.h > 0) {
+          const canvasRect = target.getBoundingClientRect();
+          const rootRect = root.getBoundingClientRect();
+          const visibleBounds = new DOMRect(
+            rootRect.left + headers.width,
+            rootRect.top + headers.height,
+            Math.max(0, root.clientWidth - headers.width),
+            Math.max(0, root.clientHeight - headers.height),
+          );
+          const selectionRect = new DOMRect(
+            canvasRect.left + headers.width + cellRect.x,
+            canvasRect.top + headers.height + cellRect.y,
+            cellRect.w,
+            cellRect.h,
+          );
+          const placement = resolveVisibleSelectionPlacement(visibleBounds, [selectionRect]);
+          if (placement) {
+            const { fetchRange, truncated } = boundSpreadsheetCellsFetchRange(
+              selected,
+              layout.used,
+            );
+            selectionCommitRef.current({
+              sheet,
+              sheetName: info.sheetNames[sheet] ?? "",
+              range: selected,
+              fetchRange,
+              truncated,
+              placement,
+              release: { x: event.clientX, y: event.clientY },
+            });
+          }
+        }
+      }
     };
     const copy = () => {
       const used = layout.used;
@@ -822,7 +897,11 @@ function SpreadsheetGrid(props: {
     const leave = () => {
       if (!drag && !resizing) root.style.cursor = "";
     };
-    root.addEventListener("scroll", schedule);
+    const onScroll = () => {
+      selectionClearRef.current?.();
+      schedule();
+    };
+    root.addEventListener("scroll", onScroll);
     root.addEventListener("keydown", key);
     root.addEventListener("pointerdown", pointerDown);
     root.addEventListener("pointermove", pointerMove);
@@ -846,7 +925,7 @@ function SpreadsheetGrid(props: {
       unobserve();
       window.removeEventListener("resize", schedule);
       painted?.frame.bitmap.close();
-      root.removeEventListener("scroll", schedule);
+      root.removeEventListener("scroll", onScroll);
       root.removeEventListener("keydown", key);
       root.removeEventListener("pointerdown", pointerDown);
       root.removeEventListener("pointermove", pointerMove);

@@ -20,6 +20,7 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
+  type PreviewAnnotationPayload,
   type ProjectId,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
@@ -96,7 +97,16 @@ import { isHostPath } from "@t3tools/shared/path";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  type ComposerImageAttachment,
+  type DraftId,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
+import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
+import { readComposerImageBytes } from "~/components/chat/composerAttachmentFiles";
+import { parsePdfRegionAnnotationLocation } from "~/components/vibeboss/filePreviewAnnotation";
+import type { PdfAnnotationConfig } from "~/components/vibeboss/PdfAnnotationLayer";
+import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 import { assetEnvironment } from "~/state/assets";
 import { useFileDownload } from "./useFileDownload";
@@ -338,6 +348,7 @@ export function WorkspaceBrowserPreview(props: {
   readonly title: string;
   readonly workspaceMutationId: string | null;
   readonly refreshRevision?: number;
+  readonly pdfAnnotation?: PdfAnnotationConfig | undefined;
 }) {
   const messages = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
@@ -421,6 +432,8 @@ export function WorkspaceBrowserPreview(props: {
       pdf={pdf}
       isLocalFile={isLocalFile}
       threadRef={props.threadRef}
+      preferInAppPdfViewer={pdf}
+      pdfAnnotation={pdf ? props.pdfAnnotation : undefined}
       pdfActions={
         <WorkspacePdfSaveAction
           environmentId={props.environmentId}
@@ -597,6 +610,7 @@ function WorkspaceDocumentPreview(props: {
   readonly workspaceMutationId: string | null;
   readonly refreshRevision: number;
   readonly actionsTarget: HTMLElement | null | undefined;
+  readonly spreadsheetAnnotation?: SpreadsheetAnnotationConfig | undefined;
 }) {
   const resource =
     props.draft && props.document
@@ -644,6 +658,7 @@ function WorkspaceDocumentPreview(props: {
       origin={gt({ context: "label for a file opened from the workspace" })`File`}
       sourceOnly={props.sourceOnly}
       actionsTarget={props.actionsTarget}
+      spreadsheetAnnotation={props.spreadsheetAnnotation}
     />
   );
 }
@@ -1529,6 +1544,8 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   );
 }
 
+const EMPTY_PREVIEW_ANNOTATIONS: ReadonlyArray<PreviewAnnotationPayload> = [];
+
 function FilePreviewPanelContent({
   environmentId,
   cwd,
@@ -1561,6 +1578,44 @@ function FilePreviewPanelContent({
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const addPreviewAnnotation = useComposerDraftStore((store) => store.addPreviewAnnotation);
+  const addImages = useComposerDraftStore((store) => store.addImages);
+  const draftPreviewAnnotations = useComposerDraftStore(
+    (store) =>
+      store.getComposerDraft(composerDraftTarget)?.previewAnnotations ?? EMPTY_PREVIEW_ANNOTATIONS,
+  );
+  const addDocumentReviewComment = useStableCallback((comment: ReviewCommentContext) => {
+    addReviewComment(composerDraftTarget, comment);
+  });
+  const addPdfRegionAnnotation = useStableCallback(async (annotation: PreviewAnnotationPayload) => {
+    const capture = capturePreviewAnnotationScreenshot(annotation);
+    const effectiveAnnotation =
+      capture.status === "failed" ? { ...annotation, screenshot: null } : annotation;
+    if (capture.status === "captured") {
+      await readComposerImageBytes(capture.file);
+    }
+    addPreviewAnnotation(composerDraftTarget, effectiveAnnotation);
+    if (capture.status === "captured" && effectiveAnnotation.screenshot) {
+      const image: ComposerImageAttachment = {
+        type: "image",
+        id: effectiveAnnotation.id,
+        name: capture.file.name,
+        mimeType: capture.file.type,
+        sizeBytes: capture.file.size,
+        previewUrl: effectiveAnnotation.screenshot.dataUrl,
+        file: capture.file,
+      };
+      addImages(composerDraftTarget, [image], { allowDuplicates: true });
+    }
+  });
+  const draftPdfRegions =
+    relativePath === null
+      ? []
+      : draftPreviewAnnotations.flatMap((annotation) => {
+          const parsed = parsePdfRegionAnnotationLocation(annotation.pageUrl);
+          if (!parsed || parsed.filePath !== relativePath) return [];
+          return [{ id: annotation.id, pageNumber: parsed.pageNumber, box: parsed.box }];
+        });
   const quoteReadOnlySelection = (filePath: string, selection: ReadOnlySourceQuoteSelection) => {
     addReviewComment(
       composerDraftTarget,
@@ -2137,6 +2192,11 @@ function FilePreviewPanelContent({
                     refreshRevision={revision.refreshRevision}
                     // Only the shown document draws its actions in the panel's header.
                     actionsTarget={showsHeader ? (shown ? documentActionsSlot : null) : undefined}
+                    spreadsheetAnnotation={{
+                      filePath: path,
+                      active: shown,
+                      onAddReviewComment: addDocumentReviewComment,
+                    }}
                   />
                 )}
               </KeptWorkspaceDocument>
@@ -2212,6 +2272,16 @@ function FilePreviewPanelContent({
               title={relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
+              pdfAnnotation={
+                isPdf
+                  ? {
+                      filePath: relativePath,
+                      onAddReviewComment: addDocumentReviewComment,
+                      onAddRegionAnnotation: addPdfRegionAnnotation,
+                      draftRegions: draftPdfRegions,
+                    }
+                  : undefined
+              }
             />
           ) : relativePath && absolutePath && showsLargeText ? (
             <WorkspaceLargeTextPreview
@@ -2251,6 +2321,10 @@ function FilePreviewPanelContent({
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
               actionsTarget={showsHeader ? documentActionsSlot : undefined}
+              spreadsheetAnnotation={{
+                filePath: relativePath,
+                onAddReviewComment: addDocumentReviewComment,
+              }}
             />
           ) : relativePath && file.error && file.data === null ? (
             <div

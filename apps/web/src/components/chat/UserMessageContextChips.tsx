@@ -34,7 +34,14 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
-import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+import {
+  MessageCircleIcon,
+  MousePointerClickIcon,
+  PaintbrushIcon,
+  QuoteIcon,
+  ScanIcon,
+  Table2Icon,
+} from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
@@ -49,11 +56,18 @@ import {
 } from "../contextChipParts";
 import {
   isPullRequestSummaryContext,
+  previewAnnotationDisplayLabel,
+  previewAnnotationPdfRegionDetails,
   previewAnnotationTargetText,
   pullRequestContextDisplayState,
   pullRequestContextKindLabel,
   reviewCommentContextLabel,
 } from "~/lib/composerContextRecords";
+import {
+  isPdfTextReviewComment,
+  isSpreadsheetReviewComment,
+  parsePdfRegionAnnotationLocation,
+} from "../vibeboss/filePreviewAnnotation";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
@@ -228,8 +242,12 @@ function UserMessagePreviewAnnotationDetails(props: {
   const messages = useMessages();
   const visibleElements = props.record.elements ?? [];
   const targetText = previewAnnotationTargetText(props.record, messages);
+  const pdfDetails = previewAnnotationPdfRegionDetails(props.record.pageUrl, messages);
   const pageLabel =
-    props.record.pageTitle?.trim() || props.record.pageUrl || gt`Preview annotation`;
+    pdfDetails?.filePath ||
+    props.record.pageTitle?.trim() ||
+    props.record.pageUrl ||
+    gt`Preview annotation`;
   return (
     <div className="max-w-full overflow-hidden rounded-lg border border-border/70 bg-background/70">
       {props.image?.previewUrl ? (
@@ -258,6 +276,9 @@ function UserMessagePreviewAnnotationDetails(props: {
         <div className="text-message-foreground text-xs font-medium" dir={textDirection(pageLabel)}>
           {pageLabel}
         </div>
+        {pdfDetails ? (
+          <div className="mt-0.5 text-secondary-label text-2xs">{pdfDetails.location}</div>
+        ) : null}
         {props.record.comment ? (
           <div
             className="mt-1 whitespace-pre-wrap wrap-break-word text-sm"
@@ -548,6 +569,8 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         }
         const isPullRequest = isPullRequestSummaryContext(record);
         const isFileQuote = !isPullRequest && isFileQuoteReviewComment(record);
+        const isSpreadsheet = !isPullRequest && isSpreadsheetReviewComment(record);
+        const isPdfText = !isPullRequest && isPdfTextReviewComment(record);
         const label = reviewCommentContextLabel(record, context.m);
         const kindLabel = isPullRequest
           ? pullRequestContextKindLabel(record, context.m)
@@ -574,7 +597,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
               msg`${{ kind: kindLabel }}, ${{ label }}, ${{ title: record.pullRequest.title }}`,
             )
           : context.m(msg`${{ kind: kindLabel }}, ${{ label }}`);
-        if (isFileQuote) {
+        if (isFileQuote && !isSpreadsheet && !isPdfText) {
           return (
             <FileQuoteCard
               record={record}
@@ -590,8 +613,24 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           <UserMessageContextPopover
             copyMarkdown={context.copyMarkdown}
             accessibleLabel={accessibleLabel}
-            kind={isPullRequest ? PULL_REQUEST_CHIP_KINDS[pullRequestState] : "review-comment"}
-            icon={isPullRequest ? <PullRequestGlyph.pullRequest /> : <MessageCircleIcon />}
+            kind={
+              isPullRequest
+                ? PULL_REQUEST_CHIP_KINDS[pullRequestState]
+                : isSpreadsheet
+                  ? "doc-spreadsheet"
+                  : "review-comment"
+            }
+            icon={
+              isPullRequest ? (
+                <PullRequestGlyph.pullRequest />
+              ) : isSpreadsheet ? (
+                <Table2Icon />
+              ) : isFileQuote ? (
+                <QuoteIcon />
+              ) : (
+                <MessageCircleIcon />
+              )
+            }
             label={label}
             onPreload={preloadUserMessageReviewCommentCard}
           >
@@ -603,20 +642,37 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
     {
       kind: "preview-annotation",
       canRender: (record) => record.kind === "preview-annotation",
-      render: (record, context) =>
-        record.kind === "preview-annotation" ? (
+      render: (record, context) => {
+        if (record.kind !== "preview-annotation") {
+          return <UnavailableUserMessageContextChip {...context} />;
+        }
+        const isPdfRegion = parsePdfRegionAnnotationLocation(record.pageUrl) !== null;
+        const label = previewAnnotationDisplayLabel(record, context.m);
+        const icon =
+          isPdfRegion && context.annotationImage?.previewUrl ? (
+            <img
+              src={context.annotationImage.previewUrl}
+              alt=""
+              aria-hidden="true"
+              className="h-[1.1em] w-[1.45em] shrink-0 self-center rounded-xs border border-current/35 bg-white object-cover"
+            />
+          ) : isPdfRegion ? (
+            <ScanIcon />
+          ) : (
+            <MousePointerClickIcon />
+          );
+        return (
           <UserMessageContextPopover
             copyMarkdown={context.copyMarkdown}
-            accessibleLabel={context.m(msg`Preview annotation, ${{ label: record.label }}`)}
+            accessibleLabel={context.m(msg`Preview annotation, ${{ label }}`)}
             kind="preview-annotation"
-            icon={<MousePointerClickIcon />}
-            label={record.label}
+            icon={icon}
+            label={label}
           >
             <UserMessagePreviewAnnotationDetails record={record} image={context.annotationImage} />
           </UserMessageContextPopover>
-        ) : (
-          <UnavailableUserMessageContextChip {...context} />
-        ),
+        );
+      },
     },
   ],
   fallback: (_kind, _record, context) => <UnavailableUserMessageContextChip {...context} />,

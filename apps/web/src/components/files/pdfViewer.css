@@ -50,3 +50,7 @@
 [data-pdf-text-layer] .pdf-find-match {
   background: #ffc80066;
 }
+[data-pdf-region-mode="true"] [data-pdf-text-layer],
+[data-pdf-region-mode="true"] [data-pdf-links-layer] {
+  pointer-events: none;
+}

@@ -1,0 +1,224 @@
+import type { CellRange } from "@betteroffice/xlsx/headless";
+import { useEffect, useRef, useState } from "react";
+
+import type { FileSelectionPlacement } from "~/components/files/FileSelectionToolbar";
+import { nextFileCommentId } from "~/components/files/fileCommentAnnotations";
+import type { SheetMethods } from "~/components/files/office/sheet-protocol";
+import type { createWorkerClient } from "~/components/files/office/worker-rpc";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import type { SelectionPoint } from "~/lib/selectionActions";
+import type { ReviewCommentContext } from "~/reviewCommentContext";
+
+import {
+  type FileAnnotationAnchor,
+  FileAnnotationPopover,
+  FileAnnotationToolbar,
+} from "./FileAnnotationOverlay";
+import {
+  buildSpreadsheetReviewComment,
+  formatSpreadsheetRangeLabel,
+  summarizeSpreadsheetRowsForPopover,
+} from "./filePreviewAnnotation";
+
+type SheetEngineClient = ReturnType<typeof createWorkerClient<SheetMethods>>;
+
+export interface SpreadsheetAnnotationConfig {
+  readonly filePath: string;
+  readonly active?: boolean | undefined;
+  readonly onAddReviewComment: (comment: ReviewCommentContext) => void;
+}
+
+export interface SpreadsheetSelectionCommit {
+  readonly id: number;
+  readonly sheet: number;
+  readonly sheetName: string;
+  readonly range: CellRange;
+  readonly fetchRange: CellRange;
+  readonly truncated: boolean;
+  readonly placement: FileSelectionPlacement;
+  readonly release: SelectionPoint | null;
+}
+
+interface PendingSpreadsheetComment {
+  readonly commit: SpreadsheetSelectionCommit;
+  readonly rows: readonly (readonly string[])[];
+  readonly anchor: FileAnnotationAnchor;
+}
+
+function basename(filePath: string): string {
+  return filePath.split(/[\\/]/).at(-1) || filePath;
+}
+
+export function SpreadsheetAnnotationLayer(props: {
+  readonly annotation: SpreadsheetAnnotationConfig | undefined;
+  readonly engine: SheetEngineClient;
+  readonly commit: SpreadsheetSelectionCommit | null;
+  readonly onClear: () => void;
+}) {
+  const view = useOwnerWindow();
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [pendingComment, setPendingComment] = useState<PendingSpreadsheetComment | null>(null);
+  const [loadedCells, setLoadedCells] = useState<{
+    readonly commitId: number;
+    readonly rows: readonly (readonly string[])[];
+  } | null>(null);
+  const activeFetchRef = useRef<{
+    readonly commitId: number;
+    readonly promise: Promise<readonly (readonly string[])[]>;
+  } | null>(null);
+
+  const active = props.annotation !== undefined && props.annotation.active !== false;
+  const commit = active ? props.commit : null;
+
+  if (!active && pendingComment !== null) {
+    setPendingComment(null);
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- preloads the selected range display values from spreadsheet.worker so Quote and Annotate respond immediately
+  useEffect(() => {
+    if (!commit) {
+      activeFetchRef.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    const promise = props.engine
+      .call(
+        "cells",
+        { sheet: commit.sheet, range: commit.fetchRange },
+        { key: "annotation-cells", signal: controller.signal },
+      )
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setLoadedCells({ commitId: commit.id, rows });
+        }
+        return rows;
+      })
+      .catch(() => [] as readonly (readonly string[])[]);
+    activeFetchRef.current = { commitId: commit.id, promise };
+    return () => {
+      controller.abort();
+    };
+  }, [commit, props.engine]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismisses the floating toolbar on outside clicks or Escape
+  useEffect(() => {
+    if (!commit || pendingComment !== null) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && toolbarRef.current?.contains(target)) return;
+      props.onClear();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClear();
+      }
+    };
+    view.document.addEventListener("pointerdown", onPointerDown, true);
+    view.document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      view.document.removeEventListener("pointerdown", onPointerDown, true);
+      view.document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [commit, pendingComment, props, view]);
+
+  if (!active || !props.annotation) return null;
+  const annotation = props.annotation;
+
+  const resolveRows = async (target: SpreadsheetSelectionCommit) => {
+    if (loadedCells?.commitId === target.id) return loadedCells.rows;
+    if (activeFetchRef.current?.commitId === target.id) {
+      return activeFetchRef.current.promise;
+    }
+    return props.engine
+      .call("cells", { sheet: target.sheet, range: target.fetchRange }, { key: "annotation-cells" })
+      .catch(() => [] as readonly (readonly string[])[]);
+  };
+
+  const handleQuote = () => {
+    if (!commit) return;
+    const target = commit;
+    props.onClear();
+    void resolveRows(target).then((rows) => {
+      annotation.onAddReviewComment(
+        buildSpreadsheetReviewComment({
+          id: nextFileCommentId(),
+          filePath: annotation.filePath,
+          sheetName: target.sheetName,
+          range: target.range,
+          rows,
+          truncated: target.truncated,
+          comment: "",
+        }),
+      );
+    });
+  };
+
+  const handleAnnotate = () => {
+    if (!commit) return;
+    const target = commit;
+    props.onClear();
+    const initialRows = loadedCells?.commitId === target.id ? loadedCells.rows : [];
+    const anchor: FileAnnotationAnchor = {
+      x: target.release?.x ?? target.placement.anchorLeft + 100,
+      y: target.placement.selection.bottom,
+      top: target.placement.selection.top,
+    };
+    setPendingComment({ commit: target, rows: initialRows, anchor });
+    if (loadedCells?.commitId !== target.id) {
+      void resolveRows(target).then((rows) => {
+        setPendingComment((current) =>
+          current?.commit.id === target.id ? { ...current, rows } : current,
+        );
+      });
+    }
+  };
+
+  const handleSubmitComment = (commentText: string) => {
+    const current = pendingComment;
+    setPendingComment(null);
+    if (!current) return;
+    annotation.onAddReviewComment(
+      buildSpreadsheetReviewComment({
+        id: nextFileCommentId(),
+        filePath: annotation.filePath,
+        sheetName: current.commit.sheetName,
+        range: current.commit.range,
+        rows: current.rows,
+        truncated: current.commit.truncated,
+        comment: commentText,
+      }),
+    );
+  };
+
+  return (
+    <>
+      {commit && !pendingComment ? (
+        <FileAnnotationToolbar
+          placement={commit.placement}
+          release={commit.release}
+          onToolbarNode={(node) => {
+            toolbarRef.current = node;
+          }}
+          onQuote={handleQuote}
+          onAnnotate={handleAnnotate}
+          onDismiss={props.onClear}
+        />
+      ) : null}
+      {pendingComment ? (
+        <FileAnnotationPopover
+          anchor={pendingComment.anchor}
+          fileName={basename(annotation.filePath)}
+          locationLabel={formatSpreadsheetRangeLabel(
+            pendingComment.commit.sheetName,
+            pendingComment.commit.range,
+          )}
+          excerpt={summarizeSpreadsheetRowsForPopover(pendingComment.rows)}
+          onSubmit={handleSubmitComment}
+          onCancel={() => setPendingComment(null)}
+        />
+      ) : null}
+    </>
+  );
+}

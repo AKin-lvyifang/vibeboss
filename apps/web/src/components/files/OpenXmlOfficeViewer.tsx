@@ -4,6 +4,7 @@ import type { OfficePreviewKind } from "@t3tools/shared/filePreview";
 import { useMessages, msg, T, useGT } from "gt-react";
 import { useEffectEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 
+import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import {
   FileSurfaceFailure,
   FileSurfaceLoading,
@@ -24,6 +25,7 @@ const Presentation = lazy(() => import("./office/Presentation"));
 export default function OfficeViewer(
   props: OfficeFileSource & {
     readonly kind: Extract<OfficePreviewKind, "docx" | "xlsx" | "pptx">;
+    readonly spreadsheetAnnotation?: SpreadsheetAnnotationConfig | undefined;
   },
 ) {
   const m = useMessages();
@@ -163,6 +165,7 @@ export default function OfficeViewer(
             view={prepared.view}
             onDetails={setDetails}
             onError={fail}
+            annotation={props.spreadsheetAnnotation}
           />
         ) : (
           <Viewer bytes={prepared.bytes} onDetails={setDetails} onError={fail} />
