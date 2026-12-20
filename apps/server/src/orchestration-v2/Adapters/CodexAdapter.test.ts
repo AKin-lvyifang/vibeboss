@@ -7695,9 +7695,25 @@ describe("CodexAdapter file-change approval paths", () => {
         for (let i = 0; i < 3; i++) {
           const req = yield* turn.awaitRequest((r) => !seen.some((s) => s.id === r.id));
           seen.push(req);
-          yield* turn.respond({ requestId: req.id, decision: "accept" });
+          const id = req.nativeRequestRef?.nativeId;
+          const item = harness
+            .turnItems()
+            .find((it) => it.type === "file_change" && it.nativeItemRef?.nativeId === id);
+          if (id === "patch-late") assert.isUndefined(item);
+          else assert.equal(item?.status, "waiting");
+          yield* turn.respond({
+            requestId: req.id,
+            decision: id === "patch-b" ? "decline" : "accept",
+          });
         }
         yield* turn.awaitTerminal();
+        const updates = harness
+          .eventsOf("turn_item.updated")
+          .flatMap(({ turnItem }) => (turnItem.type === "file_change" ? [turnItem] : []));
+        const statuses = (id: string) =>
+          updates.filter((item) => item.nativeItemRef?.nativeId === id).map((item) => item.status);
+        assert.deepEqual(statuses("patch-a"), ["running", "waiting", "running", "completed"]);
+        assert.deepEqual(statuses("patch-b"), ["running", "waiting", "cancelled"]);
         assert.deepEqual(
           seen.map((req) => [req.nativeRequestRef?.nativeId, approvalItem(harness, req)?.prompt]),
           [
@@ -7745,6 +7761,22 @@ describe("CodexAdapter file-change approval paths", () => {
         yield* thread.turn("Edit.");
         const fileChanges = harness.turnItems().filter((item) => item.type === "file_change");
         assert.lengthOf(fileChanges, 3);
+        const started = harness
+          .eventsOf("turn_item.updated")
+          .flatMap(({ turnItem }) =>
+            turnItem.type === "file_change" && turnItem.status === "running" ? [turnItem] : [],
+          );
+        assert.lengthOf(started, fileChanges.length);
+        for (const [index, item] of started.entries()) {
+          const completed = fileChanges[index]!;
+          assert.equal(completed.status, "completed");
+          assert.equal(item.id, completed.id);
+          assert.equal(item.nodeId, completed.nodeId);
+          assert.equal(item.ordinal, completed.ordinal);
+          assert.deepEqual(item.startedAt, completed.startedAt);
+          assert.deepEqual(item.changes, completed.changes);
+          assert.isUndefined(item.diffStr);
+        }
         assert.equal(
           fileChanges[0]?.type === "file_change" ? fileChanges[0].fileName : undefined,
           "/w/c.ts",
