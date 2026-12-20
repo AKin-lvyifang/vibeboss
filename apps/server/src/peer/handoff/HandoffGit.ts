@@ -206,9 +206,9 @@ export class HandoffGit extends Context.Service<
 >()("t3/peer/handoff/HandoffGit") {}
 
 const IDENTITY = {
-  GIT_AUTHOR_NAME: "VibeBoss",
+  GIT_AUTHOR_NAME: "KevinHarness",
   GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-  GIT_COMMITTER_NAME: "VibeBoss",
+  GIT_COMMITTER_NAME: "KevinHarness",
   GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
 };
 
@@ -1242,7 +1242,7 @@ const make = Effect.gen(function* () {
       const staged =
         indexTree === tipTree || (input.extra && indexTree === tree)
           ? null
-          : yield* commitTree(indexTree, tip, "VibeBoss handoff index");
+          : yield* commitTree(indexTree, tip, "KevinHarness handoff index");
       const uncommitted = tree !== tipTree || staged !== null;
       const snapshot =
         input.extra && !uncommitted
@@ -1360,7 +1360,7 @@ const make = Effect.gen(function* () {
       topLevel,
       tip,
       indexPath,
-      message: `VibeBoss handoff ${input.handoffId}`,
+      message: `KevinHarness handoff ${input.handoffId}`,
       env: packNoHooksEnv,
     });
     // `origin` first: the peer most likely has it. The branch's own remote covers a clone without one.
@@ -1425,7 +1425,7 @@ const make = Effect.gen(function* () {
             tree,
             ...[...parents].flatMap((id) => ["-p", id]),
             "-m",
-            `VibeBoss handoff branches ${input.handoffId}`,
+            `KevinHarness handoff branches ${input.handoffId}`,
           ],
           { env: { ...packNoHooksEnv, ...IDENTITY } },
         );

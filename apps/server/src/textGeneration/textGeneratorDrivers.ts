@@ -109,7 +109,7 @@ export const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends
     Effect.mapError(
       (cause) =>
         new TextGeneratorRequestError({
-          detail: `${label} returned a reply VibeBoss couldn't read.`,
+          detail: `${label} returned a reply KevinHarness couldn't read.`,
           cause,
         }),
     ),

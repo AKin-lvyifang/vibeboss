@@ -221,7 +221,7 @@ export function renderIndex(docs: ReadonlyArray<VibeBossKnowledgeDoc>): string {
   const lines = [
     "# 知识库索引",
     "",
-    "由 VibeBoss 自动维护，别手改。找资料先看这里，再按路径打开原文件；路径相对本文件所在的文件夹。文件名规则：主题-版本-日期。同一主题下有多个版本时，按日期从新到旧排，第一个是最新版。",
+    "由 KevinHarness 自动维护，别手改。找资料先看这里，再按路径打开原文件；路径相对本文件所在的文件夹。文件名规则：主题-版本-日期。同一主题下有多个版本时，按日期从新到旧排，第一个是最新版。",
   ];
   const categories = [...new Set(organized.map((doc) => doc.category))];
   for (const category of categories) {

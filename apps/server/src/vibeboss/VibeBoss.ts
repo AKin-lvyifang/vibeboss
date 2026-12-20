@@ -48,12 +48,12 @@ const DEFAULT_LEAD_RULES = [
 
 // Other rule files may name a CLI for another agent; only delegate_task shows the work as a child thread.
 const DISPATCH_RULE =
-  "派活一律调用 delegate_task 工具，派出去的任务会在 VibeBoss 里显示成子会话，用户能看到谁在做什么。不要在命令行里直接运行 claude、codex、agy 等智能体，哪怕别的规则写了命令行用法。";
+  "派活一律调用 delegate_task 工具，派出去的任务会在 KevinHarness 里显示成子会话，用户能看到谁在做什么。不要在命令行里直接运行 claude、codex、agy 等智能体，哪怕别的规则写了命令行用法。";
 
 // Only the lead may write personal memory; the tool refuses delegated members.
 export const PERSONAL_MEMORY_RULE = [
   "## Personal memory",
-  "In VibeBoss, when you are the lead speaking directly with the user, use personal_memory_update to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
+  "In KevinHarness, when you are the lead speaking directly with the user, use personal_memory_update to record lasting facts about the person: name, language, reading and expression preferences, background, habits and hobbies. Write short descriptions in their language. Would this still hold across projects, agents and team roles? Does it describe the person? Only write if both are true. Skip facts already in global declarations and never store secrets.",
   "The personal memory tool saves in auto mode and displays a draft in manual mode. For a pending result, continue without asking again. Only report saved after a save receipt. Only the user can confirm using the draft card. Chat replies cannot save it.",
   "Most new collaboration rules belong to the current project: use project_memory_write. Global lead rules rarely need changes. For a genuinely cross-project rule read vibeboss_rules_read. In auto mode use vibeboss_rules_append only for additional text. In manual mode, or for replacements, deletions or any team change, use vibeboss_rules_propose and report success after its receipt. Deliverable corrections belong in pitfall memory; when it is off, leave them out of personal memory too.",
 ].join("\n\n");
@@ -425,7 +425,7 @@ export function renderRuleFile(
     isLead && config.leadRules.trim() !== ""
       ? [
           "## 主控规则",
-          "只在 VibeBoss 里（会话有 delegate_task 工具）、你作为主控直接和用户对话时适用；在普通终端里忽略这一节。",
+          "只在 KevinHarness 里（会话有 delegate_task 工具）、你作为主控直接和用户对话时适用；在普通终端里忽略这一节。",
           DISPATCH_RULE,
           expandMentions(config.leadRules.trim(), config.members, providers),
           team === "" ? "" : `### 成员\n\n${team}`,

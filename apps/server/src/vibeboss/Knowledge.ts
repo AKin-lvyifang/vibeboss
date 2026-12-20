@@ -94,7 +94,7 @@ const resolvePaths = Effect.gen(function* () {
   const path = yield* Path.Path;
   return {
     configPath: path.join(config.stateDir, "vibeboss", "knowledge.json"),
-    defaultFolder: path.join(NodeOS.homedir(), "VibeBoss", "Knowledge"),
+    defaultFolder: path.join(NodeOS.homedir(), "KevinHarness", "Knowledge"),
   };
 });
 
@@ -707,7 +707,7 @@ function feishuSyncTask(
     `只在一个飞书文件夹里操作，它的链接记在 ${rootPath}：`,
     "",
     "- 这个文件存在：就用里面记的文件夹，不另找、不另建。",
-    '- 这个文件不存在：在用户“我的空间”根目录下新建文件夹“VibeBoss 知识库”（已有同名的就用它），权限保持默认的仅自己可见，不要分享给别人；然后把它写进这个文件，内容是一行 JSON：`{"url":"文件夹链接","token":"文件夹 token"}`。',
+    '- 这个文件不存在：在用户“我的空间”根目录下新建文件夹“KevinHarness 知识库”（已有同名的就用它），权限保持默认的仅自己可见，不要分享给别人；然后把它写进这个文件，内容是一行 JSON：`{"url":"文件夹链接","token":"文件夹 token"}`。',
     "- 在这个文件夹里按文件的“分类/分组”建子文件夹，没有就新建。不要动这个文件夹以外的任何飞书内容。",
     "",
     "## 记录",

@@ -52,7 +52,7 @@ const runServerCommand = Effect.fnUntraced(function* (
   if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
     return yield* new CliError.UserError({
       cause:
-        "Project paths cannot end in whitespace. Rename the folder or start VibeBoss from another directory.",
+        "Project paths cannot end in whitespace. Rename the folder or start KevinHarness from another directory.",
     });
   }
   const run = Effect.raceFirst(
@@ -102,9 +102,9 @@ export const startCommand = Command.make("start", { ...sharedServerCommandFlags 
 const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCommandFlags;
 
 export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
-  Command.withShortDescription("Run VibeBoss in this terminal, with no browser."),
+  Command.withShortDescription("Run KevinHarness in this terminal, with no browser."),
   Command.withDescription(
-    "Run VibeBoss in this terminal without opening a browser, and print pairing details. The background service does not print credentials. Use Settings → Sharing & access in VibeBoss to pair another device.",
+    "Run KevinHarness in this terminal without opening a browser, and print pairing details. The background service does not print credentials. Use Settings → Sharing & access in KevinHarness to pair another device.",
   ),
   Command.withHandler((flags) =>
     runServerCommand(

@@ -237,7 +237,7 @@ const CreateThreadsTool = Tool.make("create_threads", {
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "Create VibeBoss threads")
+  .annotate(Tool.Title, "Create KevinHarness threads")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -251,7 +251,7 @@ const ThreadListTool = Tool.make("t3_thread_list", {
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "List VibeBoss threads")
+  .annotate(Tool.Title, "List KevinHarness threads")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
@@ -265,7 +265,7 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "Read a VibeBoss thread")
+  .annotate(Tool.Title, "Read a KevinHarness thread")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
@@ -284,7 +284,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
   failureMode: "return",
   dependencies: threadMetadataDependencies,
 })
-  .annotate(Tool.Title, "Update VibeBoss thread metadata")
+  .annotate(Tool.Title, "Update KevinHarness thread metadata")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false);
 
@@ -297,7 +297,7 @@ const ThreadSendTool = Tool.make("t3_thread_send", {
   failureMode: "return",
   dependencies: sendDependencies,
 })
-  .annotate(Tool.Title, "Send to a VibeBoss thread")
+  .annotate(Tool.Title, "Send to a KevinHarness thread")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
@@ -310,7 +310,7 @@ const ThreadWaitTool = Tool.make("t3_thread_wait", {
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "Wait for a VibeBoss thread")
+  .annotate(Tool.Title, "Wait for a KevinHarness thread")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
@@ -324,7 +324,7 @@ const ThreadInterruptTool = Tool.make("t3_thread_interrupt", {
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "Interrupt a VibeBoss thread")
+  .annotate(Tool.Title, "Interrupt a KevinHarness thread")
   .annotate(Tool.Destructive, true);
 
 const ThreadForceStopTool = Tool.make("t3_thread_force_stop", {
@@ -336,7 +336,7 @@ const ThreadForceStopTool = Tool.make("t3_thread_force_stop", {
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "Force stop a VibeBoss thread")
+  .annotate(Tool.Title, "Force stop a KevinHarness thread")
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 

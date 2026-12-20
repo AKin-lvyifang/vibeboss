@@ -157,7 +157,7 @@ const LineTool = Tool.make("vibeboss_mobile_access", {
   ...shared,
   dependencies: [...shared.dependencies, DesktopTelemetryReceiver.DesktopTelemetryReceiver],
   description:
-    "Check or refresh this desktop’s VibeBoss subscription. Only on request, enable the managed phone connection or disable phone access. Sign in, start a trial or pay in Settings.",
+    "Check or refresh this desktop’s KevinHarness subscription. Only on request, enable the managed phone connection or disable phone access. Sign in, start a trial or pay in Settings.",
   parameters: Schema.Struct({ action: VibeBossLineAction }),
   success: VibeBossLineStatus,
 })

@@ -29,8 +29,8 @@ const shared = {
 const ThemeReadTool = Tool.make("t3_theme_read", {
   ...shared,
   description: VIBEBOSS_SIDEBAR_ROW_LAYOUT
-    ? "Read VibeBoss's own themes, sidebar row layout, and the guide to change them: color roles, CSS selectors, row items. Call before `t3_theme_set`."
-    : "Read VibeBoss's own themes and the guide to restyle it: color roles and CSS selectors. Call before `t3_theme_set`.",
+    ? "Read KevinHarness's own themes, sidebar row layout, and the guide to change them: color roles, CSS selectors, row items. Call before `t3_theme_set`."
+    : "Read KevinHarness's own themes and the guide to restyle it: color roles and CSS selectors. Call before `t3_theme_set`.",
   parameters: Schema.Struct({
     themeId: Schema.optionalKey(
       EnvironmentThemeId.annotate({ description: "Also return this published theme's file." }),

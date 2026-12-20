@@ -70,7 +70,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
             instanceId: options.instanceId,
             operation: "runtime",
             detail:
-              "Could not prepare the private managed Codex token listener. Restart VibeBoss and retry.",
+              "Could not prepare the private managed Codex token listener. Restart KevinHarness and retry.",
             cause,
           }),
       ),

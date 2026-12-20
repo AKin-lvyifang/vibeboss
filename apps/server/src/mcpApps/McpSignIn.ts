@@ -269,7 +269,7 @@ const make = Effect.gen(function* () {
         throughRunOrdinal: 0,
         keepIf: unfinished,
         reason: "manual_shutdown",
-        detail: `Signed in to ${input.server}; reopening through VibeBoss's MCP gateway.`,
+        detail: `Signed in to ${input.server}; reopening through KevinHarness's MCP gateway.`,
       });
       if (!released) {
         yield* Effect.logInfo("mcp-sign-in.reopen-deferred", {
@@ -306,7 +306,7 @@ const make = Effect.gen(function* () {
     );
     if (runtime === undefined) return yield* stopped(input.server);
     if (runtime.mcpSignIn === undefined) {
-      return yield* fail(input.server, "This agent can't sign MCP servers in from VibeBoss.");
+      return yield* fail(input.server, "This agent can't sign MCP servers in from KevinHarness.");
     }
     return { providerThread, mcpSignIn: runtime.mcpSignIn };
   });
@@ -614,7 +614,7 @@ const make = Effect.gen(function* () {
       return yield* fail(name, "Turn on Labs → MCP gateway to sign servers in here.");
     }
     if (unavailable !== undefined || Option.isNone(oauth)) {
-      return yield* fail(name, `VibeBoss can't sign ${name} in for the gateway.`);
+      return yield* fail(name, `KevinHarness can't sign ${name} in for the gateway.`);
     }
     return { server, oauth: oauth.value };
   });
@@ -806,7 +806,7 @@ const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             fail(
               input.name,
-              `Saved, but VibeBoss couldn't sign out of the old address: ${error.detail}`,
+              `Saved, but KevinHarness couldn't sign out of the old address: ${error.detail}`,
             ),
           ),
         );

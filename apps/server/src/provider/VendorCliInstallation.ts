@@ -241,7 +241,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
       return yield* failure(
         driver,
         "verify",
-        `The ${name} installer finished, but VibeBoss cannot find the CLI.`,
+        `The ${name} installer finished, but KevinHarness cannot find the CLI.`,
       );
     const { executablePath } = spawn;
     const output = yield* Effect.gen(function* () {

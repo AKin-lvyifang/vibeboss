@@ -95,21 +95,21 @@ export function classifyReachability(
     fix: string,
     hint: string | null = null,
   ): Unreachable => ({ status: "unreachable", checkedAt, cause, reason, hint, fix });
-  const restart = "Restart VibeBoss. If it stays, run `t3 connect` again.";
+  const restart = "Restart KevinHarness. If it stays, run `t3 connect` again.";
 
   if (!facts.managedTunnelConfigured) {
     // A running server reads the link `t3 connect` stores only at startup.
     return fail(
       "not_linked",
       "The server has not set up a Remote Access tunnel.",
-      "Run `t3 connect`, then restart VibeBoss so it applies the link.",
+      "Run `t3 connect`, then restart KevinHarness so it applies the link.",
     );
   }
   if (connector === null) {
     return fail(
       "connector_not_running",
       "The tunnel client (cloudflared) is not running.",
-      "Restart VibeBoss. If it stays down, check the server log for relay client errors.",
+      "Restart KevinHarness. If it stays down, check the server log for relay client errors.",
     );
   }
   const status = endpoint?.kind === "status" ? endpoint.status : null;
@@ -148,8 +148,8 @@ export function classifyReachability(
   if (status === 502) {
     return fail(
       "origin_unreachable",
-      "The tunnel is up, but it cannot reach the VibeBoss server on this machine.",
-      "Restart VibeBoss so the tunnel uses the port the server listens on.",
+      "The tunnel is up, but it cannot reach the KevinHarness server on this machine.",
+      "Restart KevinHarness so the tunnel uses the port the server listens on.",
     );
   }
   if (endpoint === null || connector.readyConnections === 0) {
@@ -173,7 +173,7 @@ export function classifyReachability(
     return fail(
       "dns_failed",
       "The Remote Access address no longer points to this machine's tunnel (Cloudflare error 1016). Remote Access may have removed this environment.",
-      "Link this environment again. Turn Remote Access off and on in Settings > Sharing & access, or run `t3 connect link` and then restart VibeBoss.",
+      "Link this environment again. Turn Remote Access off and on in Settings > Sharing & access, or run `t3 connect link` and then restart KevinHarness.",
     );
   }
   if (status !== null) {

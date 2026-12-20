@@ -70,12 +70,12 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
 ) {
   override get message(): string {
     return [
-      "No running VibeBoss server found.",
+      "No running KevinHarness server found.",
       ...this.checkedStatePaths.map((statePath) => `  checked ${statePath}`),
       ...(this.inLinkedWorktree
         ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
         : []),
-      "Open VibeBoss on this computer, then create a link in Settings → Sharing & access.",
+      "Open KevinHarness on this computer, then create a link in Settings → Sharing & access.",
     ].join("\n");
   }
 }
@@ -89,8 +89,8 @@ export class IncompatibleServerProtocolError extends Schema.TaggedError<Incompat
 ) {
   override get message(): string {
     return [
-      `The running VibeBoss server (${this.serverVersion}) speaks orchestration protocol ${String(this.serverProtocolVersion)}, but this CLI speaks protocol ${String(ORCHESTRATION_PROTOCOL_VERSION)}.`,
-      "Use the pairing link from the running VibeBoss version, or update both versions and try again.",
+      `The running KevinHarness server (${this.serverVersion}) speaks orchestration protocol ${String(this.serverProtocolVersion)}, but this CLI speaks protocol ${String(ORCHESTRATION_PROTOCOL_VERSION)}.`,
+      "Use the pairing link from the running KevinHarness version, or update both versions and try again.",
     ].join("\n");
   }
 }
@@ -127,7 +127,7 @@ export class ServesOtherEnvironmentError extends Schema.TaggedError<ServesOtherE
   { servePort: Schema.Number },
 ) {
   override get message(): string {
-    return `Tailscale Serve on HTTPS port ${String(this.servePort)} already fronts a different VibeBoss server. Pass --tailscale-serve-port to publish this one on another port.`;
+    return `Tailscale Serve on HTTPS port ${String(this.servePort)} already fronts a different KevinHarness server. Pass --tailscale-serve-port to publish this one on another port.`;
   }
 }
 
@@ -163,7 +163,7 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
   { servePort: Schema.Number },
 ) {
   override get message(): string {
-    return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a VibeBoss server. Pass --tailscale-serve-port to publish this one on another port.`;
+    return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a KevinHarness server. Pass --tailscale-serve-port to publish this one on another port.`;
   }
 }
 
@@ -484,7 +484,7 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
     return yield* environmentAuth.createPairingLink({
       scopes: input.scopes,
       subject: "one-time-token",
-      label: Option.getOrElse(input.label, () => "VibeBoss pairing"),
+      label: Option.getOrElse(input.label, () => "KevinHarness pairing"),
       ...(Option.isSome(input.ttl) ? { ttl: input.ttl.value } : {}),
     });
   }).pipe(
@@ -532,7 +532,7 @@ export const pairCommand = Command.make("pair", {
   tailscaleServePort: tailscaleServePortFlag,
 }).pipe(
   Command.withDescription(
-    "Mint a pairing token for a running VibeBoss server and print it as a QR code.",
+    "Mint a pairing token for a running KevinHarness server and print it as a QR code.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -577,11 +577,11 @@ export const pairCommand = Command.make("pair", {
             Option.filter(flags.baseDir, (dir) => dir.trim().length > 0),
           );
           notes.push(
-            `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, open Sharing & access in VibeBoss, or re-run with --tailscale.`,
+            `This URL is only reachable from this machine. To reach it from your other devices, run \`${upCommand}\`, open Sharing & access in KevinHarness, or re-run with --tailscale.`,
           );
         } else if (target.state.privateNetworkOnly) {
           notes.push(
-            "This URL works only from this machine's local network. From elsewhere, use Phone access in VibeBoss or re-run with --tailscale.",
+            "This URL works only from this machine's local network. From elsewhere, use Phone access in KevinHarness or re-run with --tailscale.",
           );
         }
         if (target.variant === "dev" && target.state.devUrl === undefined) {

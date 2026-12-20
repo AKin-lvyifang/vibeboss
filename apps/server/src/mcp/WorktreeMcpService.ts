@@ -92,7 +92,7 @@ const make = Effect.gen(function* () {
       ? Effect.fail(
           failure(
             "thread_credential_required",
-            "Worktree handoff and status act as the calling VibeBoss thread, so they need an agent running inside VibeBoss.",
+            "Worktree handoff and status act as the calling KevinHarness thread, so they need an agent running inside KevinHarness.",
           ),
         )
       : Effect.succeed(scope as McpThreadInvocationScope);

@@ -88,7 +88,7 @@ export const protectedResourceMetadata = (
   authorization_servers: [urls.issuer],
   scopes_supported: MCP_OAUTH_SCOPES,
   bearer_methods_supported: ["header"],
-  resource_name: "VibeBoss",
+  resource_name: "KevinHarness",
 });
 
 export const authorizationServerMetadata = (
@@ -381,7 +381,7 @@ const make = Effect.gen(function* () {
       return yield* new McpOAuthPageError({
         // A local link opened on another computer reaches that computer's own server.
         description: LOOPBACK_HOSTNAMES.has(new URL(urls.issuer).hostname)
-          ? "This VibeBoss server doesn't recognize the app. If your agent runs on another computer, open this link on that computer."
+          ? "This KevinHarness server doesn't recognize the app. If your agent runs on another computer, open this link on that computer."
           : "This sign-in link names an unknown app. Start the sign-in again from it.",
       });
     }

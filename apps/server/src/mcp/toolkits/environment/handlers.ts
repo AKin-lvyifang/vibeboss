@@ -313,7 +313,9 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         receiver.mobileAccess?.(action).pipe(Effect.mapError(unavailable)) ?? Effect.undefined
       );
       if (!result)
-        return yield* invalid("Phone access requires the primary VibeBoss desktop environment.");
+        return yield* invalid(
+          "Phone access requires the primary KevinHarness desktop environment.",
+        );
       return result;
     }),
   ),

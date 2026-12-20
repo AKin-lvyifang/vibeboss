@@ -32,7 +32,7 @@ export class ServerOwnsDatabaseError extends Schema.TaggedError<ServerOwnsDataba
   { stateDir: Schema.String },
 ) {
   override get message(): string {
-    return `Another VibeBoss process, usually a running server, owns ${this.stateDir}, and this CLI would change its database schema. Use the \`t3\` that matches the running server, or stop that server, then retry. The database was not changed.`;
+    return `Another KevinHarness process, usually a running server, owns ${this.stateDir}, and this CLI would change its database schema. Use the \`t3\` that matches the running server, or stop that server, then retry. The database was not changed.`;
   }
 }
 
@@ -58,7 +58,7 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
     reason: new SqlError.UnknownError({
       cause,
       operation: "open",
-      message: `The VibeBoss database at ${dbPath} is damaged or is not a SQLite database, so VibeBoss cannot start. To recover, quit VibeBoss, then move that file and any -wal and -shm files next to it out of the folder, or replace them with a backup. VibeBoss creates a new database on the next start.`,
+      message: `The KevinHarness database at ${dbPath} is damaged or is not a SQLite database, so KevinHarness cannot start. To recover, quit KevinHarness, then move that file and any -wal and -shm files next to it out of the folder, or replace them with a backup. KevinHarness creates a new database on the next start.`,
     }),
   });
 

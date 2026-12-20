@@ -62,7 +62,7 @@ export const access = Effect.fn("KnowledgeSeeds.access")(
   Effect.orElseSucceed(() => null),
 );
 
-const control = /^\s*(?:\/\S+|\[VibeBoss:|<project_memory>|<system-reminder>)/iu;
+const control = /^\s*(?:\/\S+|\[KevinHarness:|<project_memory>|<system-reminder>)/iu;
 // Keep offsets in the original text. A skipped credential line must never
 // become part of a larger quotation when joining paragraphs.
 function* safeLines(text: string) {

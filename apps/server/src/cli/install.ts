@@ -60,7 +60,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   if (Option.isNone(runtime)) {
     return yield* new CliInstallError({
       reason:
-        "Only the standalone CLI can install itself. Use the CLI bundled with the VibeBoss desktop app.",
+        "Only the standalone CLI can install itself. Use the CLI bundled with the KevinHarness desktop app.",
     });
   }
   const { executable, versionsDir, runtimeDir } = runtime.value;

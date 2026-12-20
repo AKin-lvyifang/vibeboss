@@ -66,7 +66,7 @@ export function checkRules(sections: ReadonlyArray<RuleSection>): ReadonlyArray<
           kind: "cli",
           target: section.target,
           line,
-          reason: "让智能体用命令行直接调别的智能体，会绕开 VibeBoss 的派活和子会话。",
+          reason: "让智能体用命令行直接调别的智能体，会绕开 KevinHarness 的派活和子会话。",
           replacement: null,
           removals: [],
         });
@@ -109,7 +109,7 @@ function reviewRulesPrompt(sections: ReadonlyArray<RuleSection>): string {
     )
     .join("\n\n");
   return [
-    "你在检查 VibeBoss 的多智能体协作规则。VibeBoss 里，主控只能用 delegate_task 工具派活给别的智能体，任务会显示成子会话。个人记忆只描述用户本人，保留各家已有说明，不搬运到个人记忆。主控规则只给主控，专属规则只给那一家。",
+    "你在检查 KevinHarness 的多智能体协作规则。KevinHarness 里，主控只能用 delegate_task 工具派活给别的智能体，任务会显示成子会话。个人记忆只描述用户本人，保留各家已有说明，不搬运到个人记忆。主控规则只给主控，专属规则只给那一家。",
     "找出这些问题：",
     "1. cli：让智能体用命令行或后台进程直接调用别的智能体（包括没写命令、只是换了说法的，比如“让 Antigravity 在后台独立出一版”），绕开了 delegate_task。",
     "2. duplicate：和个人记忆意思相同、只是措辞不同的专属规则（直接删掉专属里的这一句）。",

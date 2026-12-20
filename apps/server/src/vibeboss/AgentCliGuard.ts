@@ -22,7 +22,7 @@ const COMMAND_PREFIXES = new Set([
 ]);
 
 function agentCliRefusal(name: string): string {
-  return `VibeBoss：这里不能直接运行 ${name}。派活请用 delegate_task 工具，任务会在 VibeBoss 里开成子会话，用户能看到。`;
+  return `KevinHarness：这里不能直接运行 ${name}。派活请用 delegate_task 工具，任务会在 KevinHarness 里开成子会话，用户能看到。`;
 }
 
 /** The agent CLI a shell command starts, if any, looking at every command a pipeline or list runs. */

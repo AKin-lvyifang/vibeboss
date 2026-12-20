@@ -3,7 +3,7 @@ import { LARK_MESSAGE_SYNC } from "./LarkMessageSync.ts";
 // VibeBoss: the fixed Lark fetch. The Lark agent runs it once with its own identity; it writes
 // facts.json (ids, senders, times, text, links) so the model never fetches or copies facts itself.
 export const LARK_FETCH_SCRIPT = String.raw`#!/usr/bin/env python3
-# VibeBoss: fixed Lark fetch. Run by an agent that holds the user's Lark identity (lark-cli --as user).
+# KevinHarness: fixed Lark fetch. Run by an agent that holds the user's Lark identity (lark-cli --as user).
 # Reads pinned chats in full, plus @me and private messages everywhere, within one time window.
 # Writes facts.json next to this file. Facts only: ids, senders, times, text, links. No judgment.
 import json, subprocess, sys, os, concurrent.futures as cf

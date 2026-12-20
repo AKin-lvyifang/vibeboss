@@ -163,7 +163,7 @@ const viaAgent = (via: string): Undici.Dispatcher => {
 const httpFetcher: Fetcher = Effect.fn("VibeBossClaudeEgress.fetch")(
   function* (url: string, _timeout: Duration.Duration, _via?: string) {
     const http = yield* HttpClient.HttpClient;
-    const response = yield* http.get(url, { headers: { "user-agent": "VibeBoss" } });
+    const response = yield* http.get(url, { headers: { "user-agent": "KevinHarness" } });
     return { status: response.status, text: yield* response.text };
   },
   (effect, _url, timeout, via) =>

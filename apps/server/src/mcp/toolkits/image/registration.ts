@@ -68,7 +68,7 @@ const errorMessages: Record<ImageGenerationErrorCode, string> = {
   no_image: "The image provider did not return a supported image.",
   unsupported_aspect_ratio: "The selected image model does not support that aspect ratio.",
   upstream_unavailable: "The image provider is unavailable or returned an unexpected response.",
-  storage_failed: "VibeBoss could not save the generated image.",
+  storage_failed: "KevinHarness could not save the generated image.",
 };
 
 const encodeMcpText = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

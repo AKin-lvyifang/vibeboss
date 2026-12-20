@@ -167,7 +167,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
   // This home's access settings reach no service, so only the service is shown.
   if (service.otherBaseDir !== undefined) {
     return [
-      `  ${"Service".padEnd(15)}installed for another VibeBoss home · ${service.otherBaseDir}`,
+      `  ${"Service".padEnd(15)}installed for another KevinHarness home · ${service.otherBaseDir}`,
       "",
       `Pass \`${BootService.formatBootServiceBaseDirOption(service.otherBaseDir)}\` to manage it.`,
     ].join("\n");
@@ -187,7 +187,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
           [
             "Remote Access",
             setup.connect
-              ? "on · your VibeBoss account"
+              ? "on · your KevinHarness account"
               : setup.connectRevoked
                 ? `off · link revoked. Run \`${hints.connect}\`.`
                 : "off",
@@ -228,8 +228,8 @@ const formatNextSteps = (routes: Routes, serviceInstalled: boolean, hints: Hints
       ? []
       : [
           serviceInstalled
-            ? "Remote access is off. VibeBoss still runs here in the background."
-            : `Remote access is off. Run \`${hints.run}\` to use VibeBoss here.`,
+            ? "Remote access is off. KevinHarness still runs here in the background."
+            : `Remote access is off. Run \`${hints.run}\` to use KevinHarness here.`,
         ]),
   ].join("\n");
 
@@ -338,7 +338,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     const confirmed = yield* Prompt.run(
       Prompt.Confirm({
         message: update
-          ? "Update and restart VibeBoss? Running agent turns will stop."
+          ? "Update and restart KevinHarness? Running agent turns will stop."
           : "Apply changes and restart? Running agent turns will stop.",
         initial: true,
       }),
@@ -413,7 +413,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       yield* Console.log(`Keeping installed service version t3@${installedVersion}.`);
     }
     if (update && !interactive) {
-      yield* Console.log("Updating VibeBoss. Running agent turns will stop.");
+      yield* Console.log("Updating KevinHarness. Running agent turns will stop.");
     }
     const progress = createUpdateProgress();
     const result = newer
@@ -453,7 +453,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
         yield* Console.log(`Run \`${command}\` to turn Remote Access off.`);
       } else {
         if (!interactive && !stopped) {
-          yield* Console.log("Restarting VibeBoss. Running agent turns will stop.");
+          yield* Console.log("Restarting KevinHarness. Running agent turns will stop.");
         }
         const outcome = yield* service.restart.pipe(Effect.tapError(() => rollBack));
         if (outcome === "queued") {
@@ -485,7 +485,7 @@ export const upCommand = Command.make("up", {
   ...projectLocationFlags,
   connect: Flag.Boolean("connect").pipe(
     Flag.withDescription(
-      "Allow access through Remote Access with your VibeBoss account. Turn off with --no-connect.",
+      "Allow access through Remote Access with your KevinHarness account. Turn off with --no-connect.",
     ),
     Flag.optional,
   ),
@@ -503,9 +503,9 @@ export const upCommand = Command.make("up", {
   ),
   headless: headlessFlag,
 }).pipe(
-  Command.withShortDescription("Set up remote access and the VibeBoss background service."),
+  Command.withShortDescription("Set up remote access and the KevinHarness background service."),
   Command.withDescription(
-    "Set up remote access and the VibeBoss background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
+    "Set up remote access and the KevinHarness background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
   ),
   Command.withExamples([
     { command: "t3 up", description: "Choose remote access." },

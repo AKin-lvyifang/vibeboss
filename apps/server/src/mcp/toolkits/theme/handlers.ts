@@ -68,7 +68,7 @@ export const layer = McpToolAccess.toLayer(ThemeToolkit, {
       if (!VIBEBOSS_SIDEBAR_ROW_LAYOUT && sidebarRowLayout !== undefined) {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
-          message: "VibeBoss has disabled sidebar row layout changes.",
+          message: "KevinHarness has disabled sidebar row layout changes.",
         });
       }
       if (

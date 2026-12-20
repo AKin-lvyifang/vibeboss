@@ -24,7 +24,7 @@ const hostFlag = Flag.String("host").pipe(
 );
 export const baseDirFlag = Flag.String("base-dir").pipe(
   Flag.withDescription(
-    "Explicit VibeBoss data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).",
+    "Explicit KevinHarness data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).",
   ),
   Flag.optional,
 );

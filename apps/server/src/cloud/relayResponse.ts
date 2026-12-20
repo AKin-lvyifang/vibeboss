@@ -69,16 +69,16 @@ export function relayRetryAfterMillis(error: unknown): number | undefined {
 function recoveryHint(error: RelayProtectedError): string {
   switch (error._tag) {
     case "RelayEnvironmentLinkLimitExceededError":
-      return "Unlink an unused environment in Remote Access, then restart VibeBoss on this machine.";
+      return "Unlink an unused environment in Remote Access, then restart KevinHarness on this machine.";
     case "RelayAuthInvalidError":
-      return "Run `t3 connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `t3 connect logout`, then run `t3 connect` again. Restart VibeBoss after signing in.";
+      return "Run `t3 connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `t3 connect logout`, then run `t3 connect` again. Restart KevinHarness after signing in.";
     case "RelayEnvironmentLinkProofInvalidError":
       if (error.reason === "environment_key_mismatch") {
-        return "Remote Access already has this environment linked with a different key. Unlink it in Remote Access, then restart VibeBoss on this machine.";
+        return "Remote Access already has this environment linked with a different key. Unlink it in Remote Access, then restart KevinHarness on this machine.";
       }
-      return "Check this machine's date and time, update VibeBoss, then restart it.";
+      return "Check this machine's date and time, update KevinHarness, then restart it.";
     case "RelayEnvironmentLinkProofExpiredError":
-      return "Check this machine's date and time, update VibeBoss, then restart it.";
+      return "Check this machine's date and time, update KevinHarness, then restart it.";
     default:
       return "Retry when the relay is available. If this continues, include the trace ID when reporting it.";
   }
@@ -95,7 +95,7 @@ export const filterRelayResponse = Effect.fn("cloud.filter_relay_response")(func
   const requestId = ray && /^[a-zA-Z0-9-]{1,128}$/.test(ray) ? ` Cloudflare Ray ID: ${ray}.` : "";
   const description = Option.isSome(decoded)
     ? `Remote Access: ${decoded.value.message}. ${recoveryHint(decoded.value)} Trace ID: ${decoded.value.traceId}.`
-    : `Remote Access relay returned HTTP ${response.status} without a recognized error response. Check relay access and any proxy or firewall restrictions, then restart VibeBoss.${requestId}`;
+    : `Remote Access relay returned HTTP ${response.status} without a recognized error response. Check relay access and any proxy or firewall restrictions, then restart KevinHarness.${requestId}`;
 
   // Only a schema-decoded expired-proof 401 is retryable for clock skew; every other 401 is permanent.
   if (

@@ -44,7 +44,7 @@ export class DeviceToolchainInstallError extends Schema.TaggedError<DeviceToolch
 ) {
   override get message(): string {
     if (this.reason === "npm_not_found")
-      return "Device support needs npm, which is not on the VibeBoss server's PATH. Install npm (it comes with Node.js from nodejs.org), restart VibeBoss, then retry.";
+      return "Device support needs npm, which is not on the KevinHarness server's PATH. Install npm (it comes with Node.js from nodejs.org), restart KevinHarness, then retry.";
     const suffix = this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`;
     return `Installing ${this.tool} failed while ${this.step}${suffix}.`;
   }

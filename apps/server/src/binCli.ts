@@ -162,13 +162,13 @@ function makeSubcommandEntries(
     helpCommand,
     {
       name: "acp-mcp-bridge",
-      description: "Bridge VibeBoss's MCP endpoint to stdio for ACP agents.",
+      description: "Bridge KevinHarness's MCP endpoint to stdio for ACP agents.",
       unlisted: true,
       load: () => import("./cli/acpMcpBridge.ts").then((m) => m.acpMcpBridgeCommand),
     },
     {
       name: "acp-mcp-call",
-      description: "Call one VibeBoss MCP tool from an ACP agent terminal.",
+      description: "Call one KevinHarness MCP tool from an ACP agent terminal.",
       unlisted: true,
       load: () => import("./cli/acpMcpBridge.ts").then((m) => m.acpMcpCallCommand),
     },
@@ -180,19 +180,20 @@ function makeSubcommandEntries(
     },
     {
       name: "serve",
-      shortDescription: "Run VibeBoss in this terminal, with no browser.",
+      shortDescription: "Run KevinHarness in this terminal, with no browser.",
       description:
-        "Run VibeBoss in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
+        "Run KevinHarness in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
       load: () => import("./cli/serverCommand.ts").then((m) => m.serveCommand),
     },
     {
       name: "app",
-      description: "Open a project in the running VibeBoss desktop app.",
+      description: "Open a project in the running KevinHarness desktop app.",
       load: () => import("./cli/app.ts").then((m) => m.appCommand),
     },
     {
       name: "pair",
-      description: "Mint a pairing token for a running VibeBoss server and print it as a QR code.",
+      description:
+        "Mint a pairing token for a running KevinHarness server and print it as a QR code.",
       load: () => import("./cli/pair.ts").then((m) => m.pairCommand),
     },
     {
@@ -203,7 +204,7 @@ function makeSubcommandEntries(
     {
       name: "environment",
       description:
-        "Name this environment, or link other VibeBoss environments so agents here can work there.",
+        "Name this environment, or link other KevinHarness environments so agents here can work there.",
       load: () => import("./cli/environment.ts").then((m) => m.environmentCommand),
     },
     {
@@ -213,7 +214,7 @@ function makeSubcommandEntries(
     },
     {
       name: "browser",
-      description: "Open pages in VibeBoss's browser and set it up on this host.",
+      description: "Open pages in KevinHarness's browser and set it up on this host.",
       load: () => import("./cli/browser.ts").then((m) => m.browserCommand),
     },
     {
@@ -229,7 +230,7 @@ function makeSubcommandEntries(
     {
       name: "feedback",
       description:
-        "Send feedback about VibeBoss to the VibeBoss team. Needs Agent feedback set to Automatic in Settings > Labs; to approve a report first, ask your agent in a thread.",
+        "Send feedback about KevinHarness to the KevinHarness team. Needs Agent feedback set to Automatic in Settings > Labs; to approve a report first, ask your agent in a thread.",
       load: () => import("./cli/feedback.ts").then((m) => m.feedbackCommand),
     },
     {
@@ -239,9 +240,9 @@ function makeSubcommandEntries(
     },
     {
       name: "up",
-      shortDescription: "Set up remote access and the VibeBoss background service.",
+      shortDescription: "Set up remote access and the KevinHarness background service.",
       description:
-        "Set up remote access and the VibeBoss background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
+        "Set up remote access and the KevinHarness background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
       load: () => import("./cli/up.ts").then((m) => m.upCommand),
     },
     {
@@ -251,7 +252,7 @@ function makeSubcommandEntries(
     },
     {
       name: "service",
-      description: "Manage the VibeBoss background service.",
+      description: "Manage the KevinHarness background service.",
       load: () => import("./cli/service.ts").then((m) => m.serviceCommand),
     },
     {
@@ -305,7 +306,7 @@ function makeSubcommandEntries(
     {
       name: "doctor",
       description:
-        "Inspect this VibeBoss data directory and repair it. Pauses and restarts the background service as needed.",
+        "Inspect this KevinHarness data directory and repair it. Pauses and restarts the background service as needed.",
       load: () => import("./cli/doctor.ts").then((m) => m.doctorCommand),
     },
     {
@@ -316,7 +317,7 @@ function makeSubcommandEntries(
     {
       name: "triage",
       description:
-        "Investigate a VibeBoss problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
+        "Investigate a KevinHarness problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
       load: () => import("./cli/triage.ts").then((m) => m.triageCommand),
     },
     cloudEnabled
@@ -371,7 +372,7 @@ async function buildCli({
 
   return Command.make("t3", { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run VibeBoss in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
+      "Run KevinHarness in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
     ),
     Command.withHandler((flags) =>
       Effect.promise(() => import("./cli/serverCommand.ts")).pipe(

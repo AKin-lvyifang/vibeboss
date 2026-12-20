@@ -268,7 +268,7 @@ export const renderTerminalQrCode = (value: string, margin = 2): string => {
 
 const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string =>
   [
-    "VibeBoss server is ready.",
+    "KevinHarness server is ready.",
     `Connection string: ${accessInfo.connectionString}`,
     `Token: ${accessInfo.token}`,
     `Pairing URL: ${accessInfo.pairingUrl}`,
@@ -362,10 +362,10 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
   }
   const { baseDir } = yield* ServerConfig.ServerConfig;
   return [
-    "VibeBoss server is ready.",
+    "KevinHarness server is ready.",
     `Connection string: ${yield* resolveServeConnectionString}`,
     baseDir === (yield* resolveBaseDir(undefined))
-      ? "Create a pairing link in VibeBoss on this machine to connect a device."
+      ? "Create a pairing link in KevinHarness on this machine to connect a device."
       : `Run \`t3 pair --base-dir ${hostShellWord(yield* HostProcess.Platform, baseDir)}\` on this machine to connect a device.`,
     "",
   ].join("\n");

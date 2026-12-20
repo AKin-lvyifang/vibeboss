@@ -129,7 +129,7 @@ const make = Effect.gen(function* () {
     if (threadId === undefined) {
       return yield* failure(
         "target_required",
-        "Pass threadId: this MCP client is not running inside a VibeBoss thread.",
+        "Pass threadId: this MCP client is not running inside a KevinHarness thread.",
       );
     }
     const shell = yield* threadManagement
