@@ -1,11 +1,15 @@
-import { useGT } from "gt-react";
-import { XIcon } from "lucide-react";
+import { msg, useGT, useMessages } from "gt-react";
+import { MessageCircleIcon, ScanIcon, Table2Icon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
+
+import { reviewCommentRangeText } from "~/lib/composerContextRecords";
+import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 import { ContextChip, ContextChipAction, type ContextChipKind } from "~/components/ContextChip";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/components/ui/popover";
 
 import { type FileAnnotationDetail, FileAnnotationDetailCard } from "./FileAnnotationDetailCard";
+import { parsePdfRegionAnnotationLocation } from "./filePreviewAnnotation";
 
 const NOTE_PREVIEW_CHARS = 18;
 
@@ -27,6 +31,8 @@ export function FileAnnotationContextChip(props: {
   readonly detail: FileAnnotationDetail;
   readonly accessibleLabel: string;
   readonly onRemove?: (() => void) | undefined;
+  /** Markdown copied for this chip when the message is copied. */
+  readonly copyMarkdown?: string | undefined;
 }) {
   const gt = useGT();
   const label = `${props.detail.fileName} · ${props.detail.location}`;
@@ -35,6 +41,7 @@ export function FileAnnotationContextChip(props: {
     <ContextChip
       kind={props.kind}
       data-file-annotation-chip=""
+      data-markdown-copy={props.copyMarkdown}
       className="h-6 gap-1.25 rounded-md border border-(--context-chip-accent)/24 bg-(--context-chip-accent)/11 px-1.75 align-middle text-xs leading-none transition-colors hover:border-(--context-chip-accent)/38 hover:bg-(--context-chip-accent)/17 [&_svg]:size-3.25 [&_svg]:text-(--context-chip-accent)"
     >
       <Popover>
@@ -68,5 +75,66 @@ export function FileAnnotationContextChip(props: {
         </ContextChipAction>
       ) : null}
     </ContextChip>
+  );
+}
+
+/** A PDF text or spreadsheet excerpt, with or without a comment, in the composer or a sent message. */
+export function DocumentExcerptAnnotationChip(props: {
+  readonly record: Pick<ReviewCommentContext, "filePath" | "rangeLabel" | "diff" | "text">;
+  readonly spreadsheet: boolean;
+  readonly onRemove?: (() => void) | undefined;
+  readonly copyMarkdown?: string | undefined;
+}) {
+  const m = useMessages();
+  const fileName = props.record.filePath.split(/[\\/]/).at(-1) || props.record.filePath;
+  const location = props.spreadsheet
+    ? props.record.rangeLabel
+    : reviewCommentRangeText(props.record.rangeLabel, m);
+  const excerpt = props.spreadsheet ? props.record.diff.replaceAll("\t", " | ") : props.record.diff;
+  return (
+    <FileAnnotationContextChip
+      kind={props.spreadsheet ? "doc-spreadsheet" : "review-comment"}
+      icon={props.spreadsheet ? <Table2Icon /> : <MessageCircleIcon />}
+      detail={{ fileName, location, excerpt, comment: props.record.text }}
+      accessibleLabel={`${m(props.record.text.trim() ? msg("Review comment") : msg("File excerpt"))}, ${fileName} · ${location}`}
+      onRemove={props.onRemove}
+      copyMarkdown={props.copyMarkdown}
+    />
+  );
+}
+
+/** A region drawn on a PDF page, shown with its thumbnail when one is available. */
+export function PdfRegionAnnotationChip(props: {
+  readonly pageUrl: string;
+  readonly comment: string;
+  readonly imageUrl: string | null | undefined;
+  readonly onRemove?: (() => void) | undefined;
+  readonly copyMarkdown?: string | undefined;
+}) {
+  const m = useMessages();
+  const parsed = parsePdfRegionAnnotationLocation(props.pageUrl);
+  const fileName = parsed ? parsed.filePath.split(/[\\/]/).at(-1) || parsed.filePath : "";
+  const location = parsed ? m(msg`Page ${{ page: String(parsed.pageNumber) }} · Region`) : "";
+  const imageUrl = props.imageUrl || undefined;
+  return (
+    <FileAnnotationContextChip
+      kind="preview-annotation"
+      icon={
+        imageUrl ? (
+          <img
+            src={imageUrl}
+            alt=""
+            aria-hidden="true"
+            className="h-3.5 w-4.5 shrink-0 rounded-xs border border-(--context-chip-accent)/40 bg-white object-cover"
+          />
+        ) : (
+          <ScanIcon />
+        )
+      }
+      detail={{ fileName, location, imageUrl, comment: props.comment }}
+      accessibleLabel={`${m(msg("Preview annotation"))}, ${fileName} · ${location}`}
+      onRemove={props.onRemove}
+      copyMarkdown={props.copyMarkdown}
+    />
   );
 }

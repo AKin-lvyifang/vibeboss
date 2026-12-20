@@ -39,7 +39,6 @@ import {
   MousePointerClickIcon,
   PaintbrushIcon,
   QuoteIcon,
-  ScanIcon,
   Table2Icon,
 } from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
@@ -67,7 +66,10 @@ import {
   isSpreadsheetReviewComment,
   parsePdfRegionAnnotationLocation,
 } from "../vibeboss/filePreviewAnnotation";
-import { FileAnnotationDetailCard } from "../vibeboss/FileAnnotationDetailCard";
+import {
+  DocumentExcerptAnnotationChip,
+  PdfRegionAnnotationChip,
+} from "../vibeboss/FileAnnotationContextChip";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
@@ -242,18 +244,6 @@ function UserMessagePreviewAnnotationDetails(props: {
   const messages = useMessages();
   const visibleElements = props.record.elements ?? [];
   const targetText = previewAnnotationTargetText(props.record, messages);
-  const pdfRegion = parsePdfRegionAnnotationLocation(props.record.pageUrl);
-  if (pdfRegion) {
-    return (
-      <FileAnnotationDetailCard
-        framed={false}
-        fileName={pdfRegion.filePath.split(/[\\/]/).at(-1) || pdfRegion.filePath}
-        location={messages(msg`Page ${{ page: String(pdfRegion.pageNumber) }} · Region`)}
-        imageUrl={props.image?.previewUrl ?? null}
-        comment={props.record.comment}
-      />
-    );
-  }
   const pageLabel =
     props.record.pageTitle?.trim() || props.record.pageUrl || gt`Preview annotation`;
   return (
@@ -602,7 +592,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
               msg`${{ kind: kindLabel }}, ${{ label }}, ${{ title: record.pullRequest.title }}`,
             )
           : context.m(msg`${{ kind: kindLabel }}, ${{ label }}`);
-        if (isFileQuote && !isSpreadsheet && !isPdfText) {
+        if (isSpreadsheet || isPdfText) {
+          return (
+            <DocumentExcerptAnnotationChip
+              record={record}
+              spreadsheet={isSpreadsheet}
+              copyMarkdown={context.copyMarkdown}
+            />
+          );
+        }
+        if (isFileQuote) {
           return (
             <FileQuoteCard
               record={record}
@@ -651,27 +650,23 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         if (record.kind !== "preview-annotation") {
           return <UnavailableUserMessageContextChip {...context} />;
         }
-        const isPdfRegion = parsePdfRegionAnnotationLocation(record.pageUrl) !== null;
-        const label = previewAnnotationDisplayLabel(record, context.m);
-        const icon =
-          isPdfRegion && context.annotationImage?.previewUrl ? (
-            <img
-              src={context.annotationImage.previewUrl}
-              alt=""
-              aria-hidden="true"
-              className="h-[1.1em] w-[1.45em] shrink-0 self-center rounded-xs border border-current/35 bg-white object-cover"
+        if (parsePdfRegionAnnotationLocation(record.pageUrl) !== null) {
+          return (
+            <PdfRegionAnnotationChip
+              pageUrl={record.pageUrl}
+              comment={record.comment}
+              imageUrl={context.annotationImage?.previewUrl}
+              copyMarkdown={context.copyMarkdown}
             />
-          ) : isPdfRegion ? (
-            <ScanIcon />
-          ) : (
-            <MousePointerClickIcon />
           );
+        }
+        const label = previewAnnotationDisplayLabel(record, context.m);
         return (
           <UserMessageContextPopover
             copyMarkdown={context.copyMarkdown}
             accessibleLabel={context.m(msg`Preview annotation, ${{ label }}`)}
             kind="preview-annotation"
-            icon={icon}
+            icon={<MousePointerClickIcon />}
             label={label}
           >
             <UserMessagePreviewAnnotationDetails record={record} image={context.annotationImage} />

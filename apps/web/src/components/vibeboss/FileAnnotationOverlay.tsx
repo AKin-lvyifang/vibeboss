@@ -192,8 +192,8 @@ export function FileAnnotationPopover(props: {
         <Textarea
           ref={textareaRef}
           size="sm"
-          // The annotation box keeps room for a short instruction before it scrolls.
-          style={{ minHeight: 60, maxHeight: 110 }}
+          // The annotation box keeps room for a short instruction before it scrolls; the design fixes its size.
+          style={{ minHeight: 60, maxHeight: 110, resize: "none" }}
           value={comment}
           placeholder={gt`Describe how you want the Agent to change this…`}
           onChange={(event) => setComment(event.target.value)}
