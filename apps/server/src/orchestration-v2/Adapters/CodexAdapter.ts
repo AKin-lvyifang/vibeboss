@@ -237,6 +237,18 @@ type CodexFileChangeKinds = Readonly<
   Record<string, CodexSchema.V2ItemStartedNotification__PatchChangeKind>
 >;
 
+type CodexFileChange = Extract<
+  CodexSchema.V2ItemCompletedNotification__ThreadItem,
+  { type: "fileChange" }
+>;
+
+type PendingFileChange = {
+  readonly changes: ReadonlyArray<
+    Pick<CodexSchema.V2ItemStartedNotification__FileUpdateChange, "path" | "kind">
+  >;
+  readonly status: "running" | "waiting" | "cancelled";
+};
+
 // Always quoted, so whitespace in a path stays inside its token.
 function quotedPatchPath(path: string): string {
   const quoted = quoteGitPatchPath(path);
@@ -279,6 +291,17 @@ function codexFileChangePatch(
     })
     .map((section) => (section.endsWith("\n") ? section : `${section}\n`))
     .join("");
+}
+
+function codexFileChangeDiff(changes: CodexFileChange["changes"]) {
+  const first = changes[0];
+  if (!first) return undefined;
+  // A lone added or deleted file's contents can themselves look like a patch.
+  return changes.length > 1 ||
+    (first.kind.type !== "update" && first.diff.length > 0) ||
+    (first.kind.type === "update" && Boolean(first.kind.move_path))
+    ? codexFileChangePatch(changes)
+    : first.diff;
 }
 
 // The prompt states the operation being approved; Codex's `reason` goes to the item's `reason`.
@@ -1558,7 +1581,7 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   readonly compactionStartUsage: Map<string, { readonly usedTokens: number } | null>;
   readonly runningWebSearchItems: Map<string, CodexWebSearchItem>;
   // Modern approval requests omit paths; keep the kinds without retaining patch bodies.
-  readonly fileChangeKindsByItem: Map<string, CodexFileChangeKinds>;
+  readonly pendingFileChanges: Map<string, PendingFileChange>;
   readonly messagePhases: Map<string, "commentary" | "partial_answer" | "final_answer">;
   readonly asyncMessageIds: Set<string>;
   readonly itemPositions: Map<
@@ -3303,7 +3326,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             subagent: null,
             startedAt: input.startedAt,
             itemPositions: new Map(),
-            fileChangeKindsByItem: new Map(),
+            pendingFileChanges: new Map(),
             messagePhases: new Map(),
             asyncMessageIds: new Set(),
             compactionStartUsage: new Map(),
@@ -4105,7 +4128,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               subagent,
               startedAt: turn.startedAt,
               itemPositions: new Map(),
-              fileChangeKindsByItem: new Map(),
+              pendingFileChanges: new Map(),
               messagePhases: new Map(),
               asyncMessageIds: new Set(),
               compactionStartUsage: new Map(),
@@ -5201,19 +5224,31 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const buildFileChangeArtifacts = Effect.fn("CodexAdapter.buildFileChangeArtifacts")(
           function* (
             context: ActiveCodexTurnContext,
-            item: Extract<
-              CodexSchema.V2ItemCompletedNotification__ThreadItem,
-              { type: "fileChange" }
-            >,
+            item:
+              | CodexFileChange
+              | {
+                  readonly id: string;
+                  readonly changes: PendingFileChange["changes"];
+                  readonly status: PendingFileChange["status"] | "interrupted" | "failed";
+                },
           ) {
-            const firstChange = item.changes[0];
-            if (firstChange === undefined) {
-              return null;
-            }
+            const changes =
+              item.changes.length > 0
+                ? item.changes
+                : context.pendingFileChanges.get(item.id)?.changes;
+            if (!changes?.[0]) return null;
 
             const updatedAt = yield* DateTime.now;
-            const status = codexItemStatus(item.status);
+            const status =
+              "type" in item
+                ? codexItemStatus(item.status)
+                : {
+                    node: item.status,
+                    turnItem: item.status,
+                    completed: item.status !== "running" && item.status !== "waiting",
+                  };
             const completedAt = status.completed ? updatedAt : null;
+            const diffStr = "type" in item ? codexFileChangeDiff(item.changes) : undefined;
             const nodeId = idAllocator.derive.nodeFromProviderItem({
               driver: CODEX_PROVIDER,
               nativeItemId: item.id,
@@ -5257,15 +5292,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               updatedAt,
               ...(item.status === "declined" ? { toolNonExecutionKind: "declined" } : {}),
               type: "file_change",
-              fileName: firstChange.path,
-              // A lone added or deleted file's contents can themselves look like a patch.
-              diffStr:
-                item.changes.length > 1 ||
-                (firstChange.kind.type !== "update" && firstChange.diff.length > 0) ||
-                (firstChange.kind.type === "update" && Boolean(firstChange.kind.move_path))
-                  ? codexFileChangePatch(item.changes)
-                  : firstChange.diff,
-              changes: item.changes.map((change) => {
+              fileName: changes[0].path,
+              ...(diffStr === undefined ? {} : { diffStr }),
+              changes: changes.map((change) => {
                 const movePath = change.kind.type === "update" ? change.kind.move_path : undefined;
                 return movePath
                   ? { operation: change.kind.type, path: movePath, oldPath: change.path }
@@ -5275,6 +5304,47 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             return { node, turnItem };
           },
         );
+
+        const emitFileChange = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          item: Parameters<typeof buildFileChangeArtifacts>[1],
+        ) {
+          const artifacts = yield* buildFileChangeArtifacts(context, item);
+          if (!artifacts) return;
+          yield* emitProviderEvent({
+            type: "node.updated",
+            driver: CODEX_PROVIDER,
+            node: artifacts.node,
+          });
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: artifacts.turnItem,
+          });
+        });
+
+        // An approval can arrive on either side of item/started. Serialize only the transition,
+        // never the wait for the user, with item notifications and turn settlement.
+        const fileChangeApproval = (
+          context: ActiveCodexTurnContext,
+          id: string,
+          decision?: ProviderApprovalDecision,
+        ) =>
+          turnTerminalizationPermit.withPermits(1)(
+            Effect.gen(function* () {
+              const current = context.pendingFileChanges.get(id);
+              if (decision !== undefined && !current) return;
+              const status =
+                decision === undefined
+                  ? "waiting"
+                  : decision === "decline" || decision === "cancel"
+                    ? "cancelled"
+                    : "running";
+              const changes = current?.changes ?? [];
+              context.pendingFileChanges.set(id, { changes, status });
+              yield* emitFileChange(context, { id, changes, status });
+            }),
+          );
 
         const buildWebSearchArtifacts = Effect.fn("CodexAdapter.buildWebSearchArtifacts")(
           function* (input: {
@@ -6641,10 +6711,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
 
             if (payload.item.type === "fileChange") {
-              context.fileChangeKindsByItem.set(
-                payload.item.id,
-                Object.fromEntries(payload.item.changes.map(({ path, kind }) => [path, kind])),
-              );
+              const { id, changes, status } = payload.item;
+              if (status !== "inProgress") return;
+              const pending = {
+                changes: changes.map(({ path, kind }) => ({ path, kind })),
+                status: context.pendingFileChanges.get(id)?.status ?? "running",
+              };
+              context.pendingFileChanges.set(id, pending);
+              yield* emitFileChange(context, { id, ...pending });
               return;
             }
 
@@ -6931,21 +7005,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
 
             if (payload.item.type === "fileChange") {
-              context.fileChangeKindsByItem.delete(payload.item.id);
-              const artifacts = yield* buildFileChangeArtifacts(context, payload.item);
-              if (artifacts === null) {
-                return;
-              }
-              yield* emitProviderEvent({
-                type: "node.updated",
-                driver: CODEX_PROVIDER,
-                node: artifacts.node,
-              });
-              yield* emitProviderEvent({
-                type: "turn_item.updated",
-                driver: CODEX_PROVIDER,
-                turnItem: artifacts.turnItem,
-              });
+              yield* emitFileChange(context, payload.item);
+              context.pendingFileChanges.delete(payload.item.id);
               return;
             }
 
@@ -7257,6 +7318,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               } satisfies CodexSchema.FileChangeRequestApprovalResponse;
             }
 
+            yield* fileChangeApproval(context, payload.itemId);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: payload.itemId,
@@ -7265,7 +7327,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               prompt:
                 codexFileChangeApprovalPrompt({
                   ...payload,
-                  fileChanges: context.fileChangeKindsByItem.get(payload.itemId) ?? {},
+                  fileChanges: Object.fromEntries(
+                    (context.pendingFileChanges.get(payload.itemId)?.changes ?? []).map(
+                      ({ path, kind }) => [path, kind],
+                    ),
+                  ),
                 }) ?? null,
               reason: payload.reason,
             });
@@ -7305,6 +7371,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
             );
+            yield* fileChangeApproval(context, payload.itemId, resolved);
             if (resolved === "acceptForSession" || resolved === "acceptAlways") {
               allowance.add("file-change");
             }
@@ -7627,6 +7694,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               } satisfies CodexSchema.ApplyPatchApprovalResponse;
             }
 
+            yield* fileChangeApproval(context, payload.callId);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: payload.callId,
@@ -7671,6 +7739,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
             );
+            yield* fileChangeApproval(context, payload.callId, resolved);
             if (resolved === "acceptForSession" || resolved === "acceptAlways") {
               allowance.add("file-change");
             }
@@ -8249,7 +8318,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }
                 input.context.latestProviderFailure ??= input.stalledRetry.failure;
               }
-              input.context.fileChangeKindsByItem.clear();
               const providerRetry = yield* Ref.modify(providerRetries, (current) => {
                 const retry = current.get(input.context.providerTurnId);
                 if (retry === undefined) {
@@ -8473,6 +8541,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 input.status === "interrupted" || input.status === "failed"
                   ? input.status
                   : "cancelled";
+              for (const [id, pending] of input.context.pendingFileChanges) {
+                if (pending.status !== "cancelled") {
+                  yield* emitFileChange(input.context, {
+                    id,
+                    changes: pending.changes,
+                    status: unfinishedToolStatus,
+                  });
+                }
+              }
+              input.context.pendingFileChanges.clear();
               // A completed turn does not establish whether an unfinished search succeeded.
               for (const item of input.context.runningWebSearchItems.values()) {
                 const artifacts = yield* buildWebSearchArtifacts({
@@ -8897,7 +8975,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             subagent: null,
             startedAt: now,
             itemPositions: new Map(),
-            fileChangeKindsByItem: new Map(),
+            pendingFileChanges: new Map(),
             messagePhases: new Map(),
             asyncMessageIds: new Set(),
             compactionStartUsage: new Map(),
