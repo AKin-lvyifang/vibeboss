@@ -206,7 +206,7 @@ export function useBusy() {
   ): Promise<void> => {
     if (busy !== null) return;
     setBusy({ working, done: null });
-    const [done] = await Promise.all([work(), wait(minimumMs)]);
+    const [done] = await Promise.all([work().catch(() => null), wait(minimumMs)]);
     if (!mounted.current) return;
     if (done === null) {
       setBusy(null);

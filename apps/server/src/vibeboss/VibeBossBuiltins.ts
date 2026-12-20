@@ -123,11 +123,31 @@ const larkSkillFiles: (
   "VibeBossBuiltins.larkSkillFiles",
 )(function* (path: string) {
   const listing = yield* decodeLarkSkillDir(yield* larkCli(["skills", "list", path]));
-  const files: Array<[string, string]> = [];
-  for (const entry of listing.entries) {
-    if (entry.is_dir) files.push(...(yield* larkSkillFiles(entry.path)));
-    else files.push([entry.path, yield* larkCli(["skills", "read", entry.path])]);
-  }
+  // lark-cli embeds its skills in the binary and has no bulk export: one process per file.
+  const parts = yield* Effect.forEach(
+    listing.entries,
+    (entry) =>
+      entry.is_dir
+        ? larkSkillFiles(entry.path)
+        : larkCli(["skills", "read", entry.path]).pipe(
+            Effect.map((text): Array<[string, string]> => [[entry.path, text]]),
+          ),
+    { concurrency: 8 },
+  );
+  return parts.flat();
+});
+
+/** Every agent installs the same Lark skill files; read them once per lark-cli version. */
+const larkFilesRead = new Map<string, Array<[string, string]>>();
+const cachedLarkSkillFiles = Effect.fn("VibeBossBuiltins.cachedLarkSkillFiles")(function* (
+  id: string,
+  version: string | null,
+) {
+  const key = `${id}@${version ?? ""}`;
+  const cached = larkFilesRead.get(key);
+  if (cached) return cached;
+  const files = yield* larkSkillFiles(id);
+  larkFilesRead.set(key, files);
   return files;
 });
 
@@ -259,7 +279,7 @@ const installSkill = Effect.fn("VibeBossBuiltins.installSkill")(function* (
   const files = bundled
     ? Object.entries(bundled)
     : lark?.has(id)
-      ? (yield* larkSkillFiles(id)).map(
+      ? (yield* cachedLarkSkillFiles(id, version)).map(
           ([file, text]) => [file.slice(id.length + 1), text] as const,
         )
       : yield* fail("先安装飞书 CLI：npm install -g @larksuite/cli")();
@@ -315,7 +335,7 @@ export const installBuiltin = Effect.fn("VibeBossBuiltins.install")(function* (
       id === LARK_MCP
         ? installLarkMcp(h, input.kind, input.mcpUrl)
         : installSkill(h, input.kind, id, lark),
-    { discard: true },
+    { discard: true, concurrency: 4 },
   ).pipe(
     Effect.mapError((cause) => (isVibeBossError(cause) ? cause : fail("安装内置项失败")(cause))),
   );
