@@ -22,10 +22,10 @@ import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 const connectionMessage = msg(
-  "Could not connect to the computer. Check the network and make sure VibeBoss is running on the computer.",
+  "Could not connect to the computer. Check the network and make sure KevinHarness is running on the computer.",
 );
 const invalidResponseMessage = msg(
-  "The computer returned an unexpected response. Check the address and make sure VibeBoss is running.",
+  "The computer returned an unexpected response. Check the address and make sure KevinHarness is running.",
 );
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);

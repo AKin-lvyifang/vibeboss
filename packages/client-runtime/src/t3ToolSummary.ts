@@ -1189,8 +1189,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Wrote ${{ count }} VibeBoss feedback report`,
-                other: part`Wrote ${{ count }} VibeBoss feedback reports`,
+                one: part`Wrote ${{ count }} KevinHarness feedback report`,
+                other: part`Wrote ${{ count }} KevinHarness feedback reports`,
               },
             )}`,
           )
@@ -1198,8 +1198,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to write ${{ count }} VibeBoss feedback report`,
-                other: part`Tried to write ${{ count }} VibeBoss feedback reports`,
+                one: part`Tried to write ${{ count }} KevinHarness feedback report`,
+                other: part`Tried to write ${{ count }} KevinHarness feedback reports`,
               },
             )}`,
           );
@@ -1212,8 +1212,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Searched VibeBoss tools ${{ count }} time`,
-                other: part`Searched VibeBoss tools ${{ count }} times`,
+                one: part`Searched KevinHarness tools ${{ count }} time`,
+                other: part`Searched KevinHarness tools ${{ count }} times`,
               },
             )}`,
           )
@@ -1221,8 +1221,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to search VibeBoss tools ${{ count }} time`,
-                other: part`Tried to search VibeBoss tools ${{ count }} times`,
+                one: part`Tried to search KevinHarness tools ${{ count }} time`,
+                other: part`Tried to search KevinHarness tools ${{ count }} times`,
               },
             )}`,
           );

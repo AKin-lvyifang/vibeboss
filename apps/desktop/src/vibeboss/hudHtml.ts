@@ -81,4 +81,4 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5
 
 export const HUD_HTML = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
-<title>VibeBoss</title><style>${HUD_CSS}</style></head><body><div id="hud"></div></body></html>`;
+<title>KevinHarness</title><style>${HUD_CSS}</style></head><body><div id="hud"></div></body></html>`;

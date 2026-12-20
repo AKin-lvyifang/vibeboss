@@ -796,10 +796,12 @@ async function persistScopedSettingsPlan(
             resolveVersionMismatch(environment.serverVersion) === null
               ? m(
                   msg(
-                    "This setting no longer exists in the VibeBoss version this environment runs.",
+                    "This setting no longer exists in the KevinHarness version this environment runs.",
                   ),
                 )
-              : m(msg("This environment does not support this setting. Update VibeBoss on it.")),
+              : m(
+                  msg("This environment does not support this setting. Update KevinHarness on it."),
+                ),
         },
       ];
     }

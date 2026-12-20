@@ -134,15 +134,15 @@ export type PromptLinkError =
 function englishPromptLinkError(error: PromptLinkError): string {
   switch (error) {
     case "prompt-too-long":
-      return `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters, so VibeBoss did not open it.`;
+      return `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters, so KevinHarness did not open it.`;
     case "prompt-only-hidden":
-      return "This prompt had only hidden characters, so it may be malicious. VibeBoss did not open it.";
+      return "This prompt had only hidden characters, so it may be malicious. KevinHarness did not open it.";
     case "unreadable-pull-request":
-      return "This link names a pull request VibeBoss cannot read.";
+      return "This link names a pull request KevinHarness cannot read.";
     case "missing-prompt":
       return "This link has no prompt.";
     case "unreadable-repository":
-      return "This link names a repository VibeBoss cannot read.";
+      return "This link names a repository KevinHarness cannot read.";
   }
 }
 

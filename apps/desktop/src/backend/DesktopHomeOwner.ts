@@ -184,7 +184,7 @@ export const reclaimHomeFromSshServer = Effect.fn("DesktopHomeOwner.reclaimHomeF
     }
 
     yield* Effect.logInfo(
-      "stopping a server launched over SSH to use this VibeBoss home",
+      "stopping a server launched over SSH to use this KevinHarness home",
       owner.value,
     );
     yield* Effect.try({
@@ -232,10 +232,10 @@ const homeVariable = "T3CODE_HOME";
 export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
   baseDir === null
     ? m(
-        msg`Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`--base-dir\` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
+        msg`Another KevinHarness server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`--base-dir\` with the service's KevinHarness home to each command. Then reopen KevinHarness. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
       )
     : m(
-        msg`Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server.`,
+        msg`Another KevinHarness server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen KevinHarness. You can also set a separate T3CODE_HOME and pair with the running server.`,
       );
 
 /** `baseDir` is the VibeBoss home itself, not its `userdata` state directory. */
@@ -252,18 +252,18 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: strin
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg`The VibeBoss background service is using this VibeBoss home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The KevinHarness background service is using this KevinHarness home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen KevinHarness. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg`The VibeBoss background service is using this VibeBoss home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The KevinHarness background service is using this KevinHarness home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen KevinHarness. You can also set a separate T3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
         ? m(
-            msg`Another VibeBoss server (for example \`t3 serve\`, or one started over SSH) is using this VibeBoss home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
+            msg`Another KevinHarness server (for example \`t3 serve\`, or one started over SSH) is using this KevinHarness home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a KevinHarness app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen KevinHarness. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
           )
         : m(
-            msg`Another VibeBoss server (for example \`t3 serve\`, or one started over SSH) is using this VibeBoss home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a VibeBoss app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen VibeBoss. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
+            msg`Another KevinHarness server (for example \`t3 serve\`, or one started over SSH) is using this KevinHarness home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a KevinHarness app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen KevinHarness. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
           );
     },
   });

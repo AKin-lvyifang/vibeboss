@@ -386,7 +386,7 @@ export function CapabilitiesPage() {
       })
       .join(gt({ context: "list separator" })`, `);
   const unreachedLabel = (agent: PageAgent) =>
-    gt`VibeBoss can only hand ${{ agent: providerName(agent.provider) }} MCP servers it starts by command`;
+    gt`KevinHarness can only hand ${{ agent: providerName(agent.provider) }} MCP servers it starts by command`;
 
   const openPanel = (mode: UnifiedPanelMode) => {
     setPanelCount((count) => count + 1);
@@ -697,7 +697,7 @@ export function CapabilitiesPage() {
         : usable.length === 0
           ? sources.length > 0
             ? gt`It uses SSE, which unified servers don't support`
-            : gt`VibeBoss can't read it from these agents' configs`
+            : gt`KevinHarness can't read it from these agents' configs`
           : null;
     const from = usable.find((source) => source.agent.key === selected?.key)?.key ?? usable[0]?.key;
     return (

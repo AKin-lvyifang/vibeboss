@@ -26,7 +26,7 @@ export function VibeBossAccountSettings({
   const lifetime = account.state === "active" && account.endsAt === undefined;
   const minutes = account.remainingMinutes ?? 0;
   const label = {
-    "signed-out": gt`Sign in to use the VibeBoss connection.`,
+    "signed-out": gt`Sign in to use the KevinHarness connection.`,
     pending: gt`Confirm this code in your browser`,
     unknown: account.refreshing ? gt`Checking subscription…` : gt`Subscription unavailable`,
     none: gt`No subscription`,
@@ -105,7 +105,7 @@ export function VibeBossAccountSettings({
                 size="sm"
                 disabled={busy || account.refreshing}
                 onClick={() => void send({ action: "login" })}
-              >{gt`Sign in to VibeBoss`}</Button>
+              >{gt`Sign in to KevinHarness`}</Button>
             ) : pending ? (
               <Button
                 variant="outline"

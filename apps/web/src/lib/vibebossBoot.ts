@@ -23,7 +23,7 @@ export function bootCopy(bridge: DesktopBridge | undefined) {
   return {
     language: zh ? "zh" : "en",
     // oxlint-disable-next-line t3code/no-untranslated-copy -- the error page works even when GT fails to load
-    title: zh ? "VibeBoss 启动失败" : "VibeBoss failed to start",
+    title: zh ? "KevinHarness 启动失败" : "KevinHarness failed to start",
     offline: zh
       ? "网络似乎已断开。请检查连接后重新加载。"
       : "This browser appears to be offline. Check the connection, then reload.",
@@ -42,13 +42,13 @@ export function bootCopy(bridge: DesktopBridge | undefined) {
     installFailed: zh
       ? "安装更新失败。请再次点击“重启并更新”。"
       : "The update install failed. Try Restart to update again.",
-    reinstall: zh ? "重新下载并安装 VibeBoss" : "Download and reinstall VibeBoss",
+    reinstall: zh ? "重新下载并安装 KevinHarness" : "Download and reinstall KevinHarness",
     reinstallNightly: zh
       ? "重新下载并安装最新每夜版"
       : "Download and reinstall the latest nightly build",
     triage: zh
-      ? "在运行 VibeBoss 的电脑上执行下方命令。智能体可以检查本机日志，帮你整理问题报告。"
-      : "Run this on the computer that runs VibeBoss. Your agent can check the local logs and help you file a bug report.",
+      ? "在运行 KevinHarness 的电脑上执行下方命令。智能体可以检查本机日志，帮你整理问题报告。"
+      : "Run this on the computer that runs KevinHarness. Your agent can check the local logs and help you file a bug report.",
     copyCommand: zh ? "复制命令" : "Copy command",
     copyError: zh ? "复制错误详情" : "Copy error details",
     copied: zh ? "已复制" : "Copied",
@@ -80,7 +80,7 @@ export function showMigrationProgress(bridge: DesktopBridge) {
   if (!title || !count || !elapsedLabel || !hint || !done || !step) return;
   if (zh) {
     title.textContent = "正在完成更新";
-    hint.textContent = "会话记录较多时，这一步可能需要一些时间。完成后会自动打开 VibeBoss。";
+    hint.textContent = "会话记录较多时，这一步可能需要一些时间。完成后会自动打开 KevinHarness。";
   }
   let stepKey = "",
     stepStartedAt = 0;

@@ -113,7 +113,7 @@ function headline(
     case "approval_pending":
       return resolve(msg`${{ host }} is waiting for someone to approve this device`);
     case "outdated":
-      return resolve(msg`${{ host }} runs an older VibeBoss`);
+      return resolve(msg`${{ host }} runs an older KevinHarness`);
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     case "session_expired":
@@ -121,11 +121,11 @@ function headline(
     case "session_revoked":
       return resolve(msg`This device's access to ${{ host }} was revoked`);
     case "missing_credential":
-      return resolve(msg`VibeBoss on ${{ host }} did not receive this device's sign-in`);
+      return resolve(msg`KevinHarness on ${{ host }} did not receive this device's sign-in`);
     case "dpop_proof_rejected":
       return located.hop === "relay"
         ? resolve(msg("Remote Access rejected this device's sign-in proof"))
-        : resolve(msg`VibeBoss on ${{ host }} rejected this device's sign-in proof`);
+        : resolve(msg`KevinHarness on ${{ host }} rejected this device's sign-in proof`);
     case "not_linked":
       return resolve(msg`${{ host }} is not linked to your Remote Access account`);
     case "relay_error":
@@ -138,9 +138,9 @@ function headline(
     case "tunnel_down":
       return resolve(msg`${{ host }}'s tunnel is offline`);
     case "origin_unreachable":
-      return resolve(msg`Tunnel works, but VibeBoss on ${{ host }} did not answer`);
+      return resolve(msg`Tunnel works, but KevinHarness on ${{ host }} did not answer`);
     case "invalid_response":
-      return resolve(msg`VibeBoss on ${{ host }} sent an unexpected answer`);
+      return resolve(msg`KevinHarness on ${{ host }} sent an unexpected answer`);
     case "dns":
       return resolve(msg`${{ host }}'s tunnel address did not resolve`);
     case "tls":
@@ -172,8 +172,8 @@ function headline(
         return resolve(msg`This device does not have permission to access ${{ host }}`);
       }
       return failure?.reason === "authentication"
-        ? resolve(msg`VibeBoss on ${{ host }} did not accept this device`)
-        : resolve(msg`VibeBoss on ${{ host }} did not answer`);
+        ? resolve(msg`KevinHarness on ${{ host }} did not accept this device`)
+        : resolve(msg`KevinHarness on ${{ host }} did not answer`);
   }
 }
 
@@ -189,11 +189,13 @@ function steps(
   );
   switch (located.cause) {
     case "offline":
-      return [resolve(msg`Connect this device to the internet. VibeBoss reconnects on its own.`)];
+      return [
+        resolve(msg`Connect this device to the internet. KevinHarness reconnects on its own.`),
+      ];
     case "session_pending":
       return [
-        resolve(msg`Wait a moment. VibeBoss retries on its own.`),
-        resolve(msg`If it keeps waiting, reload or restart VibeBoss on this device.`),
+        resolve(msg`Wait a moment. KevinHarness retries on its own.`),
+        resolve(msg`If it keeps waiting, reload or restart KevinHarness on this device.`),
       ];
     case "approval_pending": {
       const code =
@@ -209,7 +211,7 @@ function steps(
       ];
     }
     case "outdated":
-      return [resolve(msg`Update VibeBoss on ${{ host }}.`)];
+      return [resolve(msg`Update KevinHarness on ${{ host }}.`)];
     case "clock_skew":
       return [
         resolve(
@@ -260,10 +262,10 @@ function steps(
         resolve(msg`On ${{ host }}, open Settings > Sharing & access and turn Remote Access on.`),
       ];
     case "tunnel_pending":
-      return [resolve(msg`Wait a minute. VibeBoss retries on its own.`), checkHost];
+      return [resolve(msg`Wait a minute. KevinHarness retries on its own.`), checkHost];
     case "relay_error":
       return [
-        resolve(msg`Wait a few minutes. VibeBoss retries on its own.`),
+        resolve(msg`Wait a few minutes. KevinHarness retries on its own.`),
         resolve(msg("If it keeps failing, copy the diagnostics and report it.")),
       ];
     case "tunnel_not_enabled":
@@ -273,7 +275,7 @@ function steps(
     case "released":
     case "tunnel_down":
       return [
-        resolve(msg`Make sure ${{ host }} is awake and VibeBoss is running on it.`),
+        resolve(msg`Make sure ${{ host }} is awake and KevinHarness is running on it.`),
         checkHost,
         resolve(
           msg`A VPN or Tailscale exit node on ${{ host }} can block the tunnel (port 7844). Turn it off or allow the tunnel.`,
@@ -281,7 +283,7 @@ function steps(
       ];
     case "origin_unreachable":
     case "invalid_response":
-      return [resolve(msg`Open or restart VibeBoss on ${{ host }}.`), checkHost];
+      return [resolve(msg`Open or restart KevinHarness on ${{ host }}.`), checkHost];
     // The relay saw these on its way to the host, so the fix is on the host.
     case "dns":
     case "tls":
@@ -295,7 +297,7 @@ function steps(
   switch (located.hop) {
     case "device":
       return [
-        resolve(msg`Restart VibeBoss on this device.`),
+        resolve(msg`Restart KevinHarness on this device.`),
         resolve(msg`If it keeps failing, remove ${{ host }} from this device and add it again.`),
       ];
     case "relay":
@@ -330,14 +332,14 @@ function steps(
         ? [
             relayPath
               ? resolve(
-                  msg`VibeBoss on ${{ host }} did not accept this device's sign-in. Retry, or sign out of Remote Access and sign in again.`,
+                  msg`KevinHarness on ${{ host }} did not accept this device's sign-in. Retry, or sign out of Remote Access and sign in again.`,
                 )
               : resolve(
                   msg`This device's sign-in to ${{ host }} expired or was revoked. Pair it again with a new pairing link from ${{ host }}.`,
                 ),
           ]
         : [
-            resolve(msg`Make sure VibeBoss is running on ${{ host }}.`),
+            resolve(msg`Make sure KevinHarness is running on ${{ host }}.`),
             resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
           ];
   }
@@ -417,7 +419,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
     case "tunnel":
       return resolve(msg`${{ host }} tunnel`);
     case "server":
-      return resolve(msg`VibeBoss on ${{ host }}`);
+      return resolve(msg`KevinHarness on ${{ host }}`);
   }
 }
 
@@ -500,7 +502,7 @@ const HOP_MARK = { ok: "ok", failed: "FAILED", unchecked: "not checked" } as con
 /** One plain-text block for bug reports. */
 export function connectionDiagnosisText(hostLabel: string, diagnosis: ConnectionDiagnosis): string {
   return [
-    `VibeBoss connection to ${hostLabel}: ${diagnosis.headline}`,
+    `KevinHarness connection to ${hostLabel}: ${diagnosis.headline}`,
     "",
     ...diagnosis.hops.map((hop) => `${hop.label}: ${HOP_MARK[hop.result]}`),
     "",

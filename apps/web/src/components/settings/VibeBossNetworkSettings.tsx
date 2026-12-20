@@ -49,7 +49,7 @@ export function VibeBossNetworkSettingsPanel() {
           serverScoped
           settingKeys={["networkEgressMode"]}
           {...searchableSetting("network-egress")}
-          description={gt`Applies to VibeBoss requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.`}
+          description={gt`Applies to KevinHarness requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.`}
           resetAction={
             settings.networkEgressMode !== DEFAULT_UNIFIED_SETTINGS.networkEgressMode ? (
               <SettingResetButton

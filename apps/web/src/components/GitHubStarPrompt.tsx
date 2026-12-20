@@ -187,7 +187,7 @@ function showStarPrompt(environmentId: EnvironmentId, m: M) {
       toastManager.update(id, {
         type: "success",
         title: m(msg("Thanks for the star!")),
-        description: m(msg("It really helps VibeBoss grow.")),
+        description: m(msg("It really helps KevinHarness grow.")),
         timeout: 5_000,
         actionProps: undefined,
         data: {},
@@ -203,7 +203,7 @@ function showStarPrompt(environmentId: EnvironmentId, m: M) {
     });
   };
   const id = toastManager.add({
-    title: m(msg("Enjoying VibeBoss?")),
+    title: m(msg("Enjoying KevinHarness?")),
     description: m(msg("Give us a star on GitHub to let us know!")),
     timeout: 0,
     onClose: () => {

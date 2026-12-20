@@ -209,7 +209,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
   return (
     <Link
-      aria-label={gt`VibeBoss home`}
+      aria-label={gt`KevinHarness home`}
       className={cn(
         "relative ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
@@ -226,7 +226,7 @@ function SidebarBrandMark({ onBackdrop: _onBackdrop }: { onBackdrop: boolean }) 
     // White under "difference" blending inverts whatever is behind it, pixel by pixel:
     // dark over the light band, light over the mascot's sunglasses or a dark theme.
     <span className="truncate font-semibold text-sm tracking-tight text-white mix-blend-difference">
-      {"VibeBoss"}
+      {"KevinHarness"}
     </span>
   );
 }

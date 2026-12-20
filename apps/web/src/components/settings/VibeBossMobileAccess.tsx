@@ -227,7 +227,7 @@ export function VibeBossMobileAccess({
         <SettingsRow
           title={
             <span role="status">
-              {custom ? gt`Your Cloudflare tunnel` : gt`VibeBoss connection`} · {message}
+              {custom ? gt`Your Cloudflare tunnel` : gt`KevinHarness connection`} · {message}
             </span>
           }
           description={
@@ -247,7 +247,7 @@ export function VibeBossMobileAccess({
                   size="sm"
                   disabled={busy || !state}
                   onClick={chooseFree}
-                >{gt`Use VibeBoss connection`}</Button>
+                >{gt`Use KevinHarness connection`}</Button>
               ) : null}
             </div>
           }
@@ -274,7 +274,7 @@ export function VibeBossMobileAccess({
                 <T>Cloudflare tunnel</T>
               </DialogTitle>
               <DialogDescription>
-                {gt`In Cloudflare, set the domain’s service URL to ${{ origin: state?.localUrl ?? "" }}. While this computer is on, keep VibeBoss running to connect the tunnel automatically.`}
+                {gt`In Cloudflare, set the domain’s service URL to ${{ origin: state?.localUrl ?? "" }}. While this computer is on, keep KevinHarness running to connect the tunnel automatically.`}
               </DialogDescription>
             </DialogHeader>
             <DialogPanel>

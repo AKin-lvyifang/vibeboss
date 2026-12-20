@@ -2936,11 +2936,11 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 
 export function resolveDesktopProductName(version: string): string {
   return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "VibeBoss (Nightly)"
-    : (desktopPackageJson.productName ?? "VibeBoss");
+    ? "KevinHarness (Nightly)"
+    : (desktopPackageJson.productName ?? "KevinHarness");
 }
 
-const LOCAL_MAC_SIGNING_IDENTITY = "VibeBoss Local Signing";
+const LOCAL_MAC_SIGNING_IDENTITY = "KevinHarness Local Signing";
 
 /** Self-signed cert in the login keychain; "-" (ad hoc) when it is missing, e.g. on CI. */
 function resolveLocalMacSigningIdentity(hostPlatform: string): string {
@@ -2974,7 +2974,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    artifactName: "VibeBoss-${version}-${arch}.${ext}",
+    artifactName: "KevinHarness-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -3055,27 +3055,28 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "VibeBoss connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+          "KevinHarness connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSCalendarsUsageDescription:
-          "Commands you run in VibeBoss may need access to your calendars.",
+          "Commands you run in KevinHarness may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in VibeBoss may need to read and write your calendar events.",
+          "Commands you run in KevinHarness may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in VibeBoss may need to add events to your calendars.",
+          "Commands you run in KevinHarness may need to add events to your calendars.",
         // VibeBoss: the Today page lists reminders as to-dos and completes them.
-        NSRemindersUsageDescription: "VibeBoss shows your reminders as to-dos on the Today page.",
+        NSRemindersUsageDescription:
+          "KevinHarness shows your reminders as to-dos on the Today page.",
         NSRemindersFullAccessUsageDescription:
-          "VibeBoss shows your reminders as to-dos on the Today page and marks them done.",
+          "KevinHarness shows your reminders as to-dos on the Today page and marks them done.",
         NSScreenCaptureUsageDescription:
-          "VibeBoss captures the active window when you use the window capture shortcut.",
+          "KevinHarness captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "VibeBoss lets commands run by terminals and coding agents use the camera.",
+          "KevinHarness lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "VibeBoss lets commands run by terminals and coding agents use the microphone.",
+          "KevinHarness lets commands run by terminals and coding agents use the microphone.",
         NSAppleEventsUsageDescription:
-          "VibeBoss lets commands run by terminals and coding agents control other apps.",
+          "KevinHarness lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
-          "VibeBoss transcribes your dictation on this Mac when you choose Apple Speech.",
+          "KevinHarness transcribes your dictation on this Mac when you choose Apple Speech.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -3089,7 +3090,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       },
       protocols: [
         {
-          name: "VibeBoss",
+          name: "KevinHarness",
           schemes: ["vibeboss", "vibeboss-dev", "t3code", "t3code-dev"],
         },
         {
@@ -3146,10 +3147,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "VibeBoss contributors",
+      maintainer: "KevinHarness contributors",
       protocols: [
         {
-          name: "VibeBoss",
+          name: "KevinHarness",
           schemes: ["vibeboss", "vibeboss-dev", "t3code", "t3code-dev"],
         },
       ],
@@ -3165,8 +3166,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       buildConfig.appImage = {
         artifactName:
           updateChannel === "nightly"
-            ? "VibeBoss-Nightly-${arch}.${ext}"
-            : "VibeBoss-${arch}.${ext}",
+            ? "KevinHarness-Nightly-${arch}.${ext}"
+            : "KevinHarness-${arch}.${ext}",
       };
     }
     buildConfig.deb = {
@@ -4274,10 +4275,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "VibeBoss is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop or web to continue working remotely.",
+      "KevinHarness is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop or web to continue working remotely.",
     license: "MIT",
     homepage: "https://github.com/AKin-lvyifang/vibeboss",
-    author: "VibeBoss contributors",
+    author: "KevinHarness contributors",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -4598,7 +4599,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     Flag.optional,
   ),
 }).pipe(
-  Command.withDescription("Build a desktop artifact for VibeBoss."),
+  Command.withDescription("Build a desktop artifact for KevinHarness."),
   Command.withHandler((input) => Effect.flatMap(resolveBuildOptions(input), buildDesktopArtifact)),
 );
 

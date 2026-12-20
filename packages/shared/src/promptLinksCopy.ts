@@ -27,19 +27,19 @@ export function promptLinkErrorMessage(
         ? PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString(options.locale)
         : PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US");
       return resolve(
-        msg`This prompt is longer than ${{ maxLength }} characters, so VibeBoss did not open it.`,
+        msg`This prompt is longer than ${{ maxLength }} characters, so KevinHarness did not open it.`,
       );
     }
     case "prompt-only-hidden":
       return resolve(
-        msg`This prompt had only hidden characters, so it may be malicious. VibeBoss did not open it.`,
+        msg`This prompt had only hidden characters, so it may be malicious. KevinHarness did not open it.`,
       );
     case "unreadable-pull-request":
-      return resolve(msg`This link names a pull request VibeBoss cannot read.`);
+      return resolve(msg`This link names a pull request KevinHarness cannot read.`);
     case "missing-prompt":
       return resolve(msg("This link has no prompt."));
     case "unreadable-repository":
-      return resolve(msg`This link names a repository VibeBoss cannot read.`);
+      return resolve(msg`This link names a repository KevinHarness cannot read.`);
   }
 }
 

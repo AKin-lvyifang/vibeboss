@@ -66,7 +66,7 @@ import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
-  const title = `${gt`Use VibeBoss in another app (MCP)`} · ${label ?? "VibeBoss"}`;
+  const title = `${gt`Use KevinHarness in another app (MCP)`} · ${label ?? "KevinHarness"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
       <WizardPopup>
@@ -423,7 +423,7 @@ function GateScreen({
         </GateMessage>
       );
     case "update":
-      return <GateMessage title={gt`Update VibeBoss on ${{ environment: name }}`} />;
+      return <GateMessage title={gt`Update KevinHarness on ${{ environment: name }}`} />;
     case "no-relay-read":
       return (
         <GateMessage
@@ -482,7 +482,7 @@ function GateScreen({
               <CommandBlock command="t3 connect link" />
               <p>
                 <T>
-                  Restart VibeBoss on <Var>{name}</Var>.
+                  Restart KevinHarness on <Var>{name}</Var>.
                 </T>
               </p>
               {checkAgain}

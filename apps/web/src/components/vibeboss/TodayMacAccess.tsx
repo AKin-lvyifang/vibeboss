@@ -71,8 +71,8 @@ export function TodayMacAccess(props: {
         <CalendarXIcon className="size-4 shrink-0 text-warning" />
         <span className="flex-1">
           {openedAt === null
-            ? gt`Allow VibeBoss in ${{ what }} to see your reminders here.`
-            : gt`Turn on the switch next to VibeBoss. This updates by itself.`}
+            ? gt`Allow KevinHarness in ${{ what }} to see your reminders here.`
+            : gt`Turn on the switch next to KevinHarness. This updates by itself.`}
         </span>
         {button}
       </div>
@@ -83,8 +83,8 @@ export function TodayMacAccess(props: {
       <CalendarXIcon className="size-5 text-muted-foreground" />
       <p className="text-muted-foreground">
         {openedAt === null
-          ? gt`VibeBoss needs access to ${{ what }} to show your meetings.`
-          : gt`Turn on the switch next to VibeBoss. This updates by itself.`}
+          ? gt`KevinHarness needs access to ${{ what }} to show your meetings.`
+          : gt`Turn on the switch next to KevinHarness. This updates by itself.`}
       </p>
       {button}
     </div>

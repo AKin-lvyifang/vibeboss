@@ -133,11 +133,11 @@ function ProjectImportDialog({
         </DialogTitle>
         <DialogDescription>
           {sourceCount === 0 ? (
-            <T>Turn on Claude Code or Codex first. VibeBoss reads their session history.</T>
+            <T>Turn on Claude Code or Codex first. KevinHarness reads their session history.</T>
           ) : (
             <T>
-              VibeBoss can read your <Var>{sourcesLabel}</Var> session history to find the folders
-              you worked in, and their git remotes.
+              KevinHarness can read your <Var>{sourcesLabel}</Var> session history to find the
+              folders you worked in, and their git remotes.
             </T>
           )}
         </DialogDescription>

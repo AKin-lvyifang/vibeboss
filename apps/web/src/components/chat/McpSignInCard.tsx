@@ -74,7 +74,7 @@ export function McpSignInCard({
             <span className="truncate">
               {signedIn
                 ? gt`Signed in to ${{ server }}`
-                : gt`${{ server }} needs a sign-in in VibeBoss`}
+                : gt`${{ server }} needs a sign-in in KevinHarness`}
             </span>
             {signedIn ? (
               <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success-foreground" />

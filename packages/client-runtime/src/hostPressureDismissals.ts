@@ -54,7 +54,7 @@ export function hostPressureExplanation(
     case "disk":
       return pressure === null || pressure.diskFreeBytes === null
         ? msg("Agents cannot run if the disk fills up. Remove unused worktrees.")
-        : msg`${{ free: formatBytes(pressure.diskFreeBytes) }} left for VibeBoss data and worktrees. Remove unused worktrees before agents run out of space.`;
+        : msg`${{ free: formatBytes(pressure.diskFreeBytes) }} left for KevinHarness data and worktrees. Remove unused worktrees before agents run out of space.`;
     case "cpu":
       return msg("Some tasks are waiting for a free CPU.");
     case "io":
@@ -67,8 +67,8 @@ export function macOSMemoryMessage(
   formatBytes: (bytes: number) => string,
 ) {
   return memory.agentBytes === null
-    ? msg("macOS can include local agents and their tools in VibeBoss’s memory total.")
-    : msg`Local agents and their tools use about ${{ usage: formatBytes(memory.agentBytes) }}. macOS can include this in VibeBoss’s memory total.`;
+    ? msg("macOS can include local agents and their tools in KevinHarness’s memory total.")
+    : msg`Local agents and their tools use about ${{ usage: formatBytes(memory.agentBytes) }}. macOS can include this in KevinHarness’s memory total.`;
 }
 
 /** One machine's warning of one kind, hidden on this device. */

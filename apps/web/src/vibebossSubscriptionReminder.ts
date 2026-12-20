@@ -39,7 +39,7 @@ export function startSubscriptionReminder() {
     shown = info.endsAt;
     toastManager.add({
       type: "warning",
-      title: m(msg("VibeBoss connection")) + " · " + m(msg("Expiring soon")),
+      title: m(msg("KevinHarness connection")) + " · " + m(msg("Expiring soon")),
       description: formatDateTimeTimestamp(
         new Date(info.endsAt).toISOString(),
         getClientSettings().timestampFormat,

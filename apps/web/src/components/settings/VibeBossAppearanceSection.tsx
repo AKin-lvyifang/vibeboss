@@ -59,7 +59,7 @@ export function VibeBossAppearanceSection() {
       <SettingsSection id="appearance-vibeboss" title={gt`Mascot`}>
         <SettingsRow
           {...searchableSetting("vibeboss-splash")}
-          description={gt`Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.`}
+          description={gt`Shown while KevinHarness opens. Upload an image or GIF to replace the waving figure.`}
           resetAction={
             splashImage !== null ? (
               <SettingResetButton

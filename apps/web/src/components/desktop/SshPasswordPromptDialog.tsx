@@ -176,8 +176,8 @@ function ActiveSshPasswordPrompt({
               <code>
                 <Var>{target}</Var>
               </code>
-              . VibeBoss passes your response to the local SSH process and keeps it in memory to
-              reuse for this host. VibeBoss does not write it to disk.
+              . KevinHarness passes your response to the local SSH process and keeps it in memory to
+              reuse for this host. KevinHarness does not write it to disk.
             </T>
           </DialogDescription>
         </DialogHeader>

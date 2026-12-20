@@ -74,7 +74,7 @@ export function McpSignInAction({
           />
           {canDismiss && settings != null && ownServer ? (
             <InlineButton
-              aria-label={gt`Turn off ${{ server }} for agents in VibeBoss`}
+              aria-label={gt`Turn off ${{ server }} for agents in KevinHarness`}
               onClick={(event) => {
                 event.stopPropagation();
                 void writeAgentMcpServerOff(

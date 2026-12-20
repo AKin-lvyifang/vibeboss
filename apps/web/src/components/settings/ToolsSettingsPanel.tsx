@@ -689,7 +689,7 @@ function RemoveMcpServer({
         variant={compact ? "ghost" : "outline"}
         size={compact ? "icon-sm" : "sm"}
         disabled={disabled}
-        aria-label={gt`Remove ${{ server: name }} from VibeBoss`}
+        aria-label={gt`Remove ${{ server: name }} from KevinHarness`}
         onClick={() => setRemoving("confirm")}
       >
         <Trash2Icon aria-hidden />
@@ -710,13 +710,13 @@ function RemoveMcpServer({
               ) : null}
               {source === "agent" ? (
                 <T>
-                  Agents in VibeBoss will stop loading this server. The original config stays in
+                  Agents in KevinHarness will stop loading this server. The original config stays in
                   place. You can turn it back on under Found in your agents.
                 </T>
               ) : source.transport.type === "http" ? (
-                <T>VibeBoss signs out unless another configuration uses this sign-in.</T>
+                <T>KevinHarness signs out unless another configuration uses this sign-in.</T>
               ) : (
-                <T>Agents stop getting it from VibeBoss.</T>
+                <T>Agents stop getting it from KevinHarness.</T>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -879,7 +879,7 @@ function McpGatewayServerRow({
               size="sm"
               variant="outline"
               disabled={!canEdit}
-              aria-label={gt`Turn ${{ server: server.name }} back on for agents in VibeBoss`}
+              aria-label={gt`Turn ${{ server: server.name }} back on for agents in KevinHarness`}
               onClick={() =>
                 void save({
                   environmentId,
@@ -1030,17 +1030,17 @@ function mcpServerNoteCopy(
     case "signed-in-turned-off":
       return {
         label: gt({ context: "MCP server status" })`Turned off`,
-        detail: gt`Turned off in settings. VibeBoss still holds its sign-in.`,
+        detail: gt`Turned off in settings. KevinHarness still holds its sign-in.`,
       };
     case "signed-in-local":
       return {
         label: gt({ context: "MCP server runs locally as a command" })`Local`,
-        detail: gt`Runs on this machine. VibeBoss still holds its sign-in.`,
+        detail: gt`Runs on this machine. KevinHarness still holds its sign-in.`,
       };
     case "signed-in-insecure":
       return {
         label: gt({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
-        detail: gt`Plain HTTP to another machine; VibeBoss won't send it a sign-in. VibeBoss still holds its sign-in.`,
+        detail: gt`Plain HTTP to another machine; KevinHarness won't send it a sign-in. KevinHarness still holds its sign-in.`,
       };
     case "unreachable":
       return {
@@ -1069,7 +1069,7 @@ function mcpServerNoteCopy(
     case "insecure":
       return {
         label: gt({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
-        detail: gt`Plain HTTP to another machine; VibeBoss won't send it a sign-in.`,
+        detail: gt`Plain HTTP to another machine; KevinHarness won't send it a sign-in.`,
       };
     case "turned-off":
       return {
@@ -1174,7 +1174,7 @@ function AgentMcpServerRows({
       <Button
         size="sm"
         variant="outline"
-        aria-label={gt`Turn ${{ server: name }} back on for agents in VibeBoss`}
+        aria-label={gt`Turn ${{ server: name }} back on for agents in KevinHarness`}
         disabled={!canSwitch}
         onClick={() => {
           if (perServerUpdates) {
@@ -1203,8 +1203,8 @@ function AgentMcpServerRows({
       title={gt`Found in your agents`}
       description={
         <T>
-          Servers from your agents' own configs. Adding one copies it to VibeBoss without changing
-          their files.
+          Servers from your agents' own configs. Adding one copies it to KevinHarness without
+          changing their files.
         </T>
       }
       headerAction={filter}
@@ -1383,10 +1383,10 @@ function AgentMcpServerRows({
                     render={
                       <span className="inline-flex cursor-default items-center gap-1 text-xs leading-5 text-muted-foreground" />
                     }
-                    label={gt`Already in VibeBoss.`}
+                    label={gt`Already in KevinHarness.`}
                   >
                     <CheckIcon aria-hidden className="size-3.5 shrink-0" />
-                    <T context="agent MCP server already added to VibeBoss">Added</T>
+                    <T context="agent MCP server already added to KevinHarness">Added</T>
                   </SharedTooltipTrigger>
                 ) : unsupported ? (
                   <SharedTooltipTrigger
@@ -1396,7 +1396,7 @@ function AgentMcpServerRows({
                         className="inline-flex cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       />
                     }
-                    label={gt`Uses SSE, which VibeBoss doesn't support.`}
+                    label={gt`Uses SSE, which KevinHarness doesn't support.`}
                   >
                     <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
                     <T context="agent MCP server uses unsupported transport">Unsupported</T>
@@ -1406,11 +1406,11 @@ function AgentMcpServerRows({
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label={gt`Add ${{ server: server.name }} to VibeBoss`}
+                      aria-label={gt`Add ${{ server: server.name }} to KevinHarness`}
                       disabled={!canAdd}
                       onClick={() => onImport(server, suggestMcpServerName(server.name, names))}
                     >
-                      <T context="verb, adds an agent's MCP server to VibeBoss">Add</T>
+                      <T context="verb, adds an agent's MCP server to KevinHarness">Add</T>
                     </Button>
                   </EditControl>
                 )}

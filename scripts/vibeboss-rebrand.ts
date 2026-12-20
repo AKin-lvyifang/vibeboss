@@ -112,9 +112,9 @@ const repoLinks = (text: string) =>
     .replaceAll("github.com/pingdotgg/t3code/issues", "github.com/AKin-lvyifang/vibeboss/issues");
 const extensions = /\.(ts|tsx|mts|mjs|json)$/;
 const rules: ReadonlyArray<readonly [RegExp, string]> = [
-  [/T3 Code/g, "VibeBoss"],
-  [/\bT3(?=['’]s\b)/g, "VibeBoss"],
-  [/\bT3(?= (?!Connect\b|Chat\b)[A-Za-z一-鿿])/g, "VibeBoss"],
+  [/T3 Code/g, "KevinHarness"],
+  [/\bT3(?=['’]s\b)/g, "KevinHarness"],
+  [/\bT3(?= (?!Connect\b|Chat\b)[A-Za-z一-鿿])/g, "KevinHarness"],
 ];
 const rename = (text: string) =>
   guideLinks(rules.reduce((current, [pattern, value]) => current.replace(pattern, value), text));

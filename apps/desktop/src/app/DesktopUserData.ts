@@ -41,8 +41,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const path = yield* Path.Path;
     // VibeBoss: its own Chromium profile, never an installed VibeBoss's (and no VibeBoss legacy import).
     const names = input.isDevelopment
-      ? { current: "vibeboss-dev", legacy: "VibeBoss (Dev legacy)" }
-      : { current: "vibeboss", legacy: "VibeBoss (legacy)" };
+      ? { current: "vibeboss-dev", legacy: "KevinHarness (Dev legacy)" }
+      : { current: "vibeboss", legacy: "KevinHarness (legacy)" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>

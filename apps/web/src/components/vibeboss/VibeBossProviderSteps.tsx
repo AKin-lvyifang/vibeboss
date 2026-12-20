@@ -273,7 +273,7 @@ function VibeBossInstallControl(
               ? gt`Installation cancelled.`
               : failed
                 ? installFailureText(installation.failureReason, installation.message, gt)
-                : gt`VibeBoss downloads and installs ${{ name }} for you.`;
+                : gt`KevinHarness downloads and installs ${{ name }} for you.`;
 
   return (
     <div className="space-y-2 px-3 sm:px-4">
@@ -365,7 +365,7 @@ function DoubaoInstall(props: ProviderStepsProps & { readonly installed: boolean
       <p className="text-muted-foreground">
         {props.readOnly
           ? gt`This connection cannot install agents. Ask the computer's owner, or install it there.`
-          : gt`VibeBoss installs it for you, about 50 MB. The sign-in code shows up next.`}
+          : gt`KevinHarness installs it for you, about 50 MB. The sign-in code shows up next.`}
       </p>
       {props.readOnly ? null : (
         <Button

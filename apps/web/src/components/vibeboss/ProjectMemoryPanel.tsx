@@ -444,7 +444,7 @@ function LogList(props: {
       ? gt({ context: "the lead agent that wrote project memory" })`Lead`
       : entry.author === "user"
         ? gt`You`
-        : gt`VibeBoss`;
+        : gt`KevinHarness`;
   if (log.data !== undefined && days.size === 0) {
     return (
       <p className="text-muted-foreground text-sm">

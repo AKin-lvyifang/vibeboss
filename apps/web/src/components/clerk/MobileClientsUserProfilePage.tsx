@@ -111,8 +111,8 @@ function EmptyMobileClients() {
         </EmptyTitle>
         <EmptyDescription>
           <T>
-            Install VibeBoss on your phone and sign in to Remote Access to get push notifications
-            and Live Activities.
+            Install KevinHarness on your phone and sign in to Remote Access to get push
+            notifications and Live Activities.
           </T>
         </EmptyDescription>
       </EmptyHeader>

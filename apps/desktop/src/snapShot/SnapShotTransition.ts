@@ -114,7 +114,7 @@ function createWindow(
     resizable: false,
     show: false,
     skipTaskbar: true,
-    title: "VibeBoss Snapshot Animation",
+    title: "KevinHarness Snapshot Animation",
     transparent: true,
     webPreferences: {
       backgroundThrottling: false,

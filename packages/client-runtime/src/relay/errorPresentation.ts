@@ -150,7 +150,7 @@ export function relayOfflineReasonMessage(
   switch (status.offlineReason) {
     case "tunnel_released":
       return resolve(
-        msg`Offline for a while, so its Remote Access tunnel was removed. Start VibeBoss on that computer and update it to the latest version to reconnect.`,
+        msg`Offline for a while, so its Remote Access tunnel was removed. Start KevinHarness on that computer and update it to the latest version to reconnect.`,
       );
     case undefined:
       return null;

@@ -867,7 +867,7 @@ export function EnvironmentProviderSettings({
       toastManager.add({
         type: "error",
         title: gt`Could not update provider instance`,
-        description: gt`This environment does not support this setting. Update VibeBoss on it.`,
+        description: gt`This environment does not support this setting. Update KevinHarness on it.`,
       });
       return false;
     }

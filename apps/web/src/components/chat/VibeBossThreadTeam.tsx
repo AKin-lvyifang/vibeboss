@@ -511,7 +511,9 @@ export function ThreadDeliverablesSection(props: {
             .filter((entry) => entry.threadId !== props.threadId)
             .flatMap((entry) => entry.files.map((file) => file.path)),
         );
-        const leadName = gt({ context: "the agent the user talks to in a VibeBoss team" })`Lead`;
+        const leadName = gt({
+          context: "the agent the user talks to in a KevinHarness team",
+        })`Lead`;
         const leadMaker = lead
           ? { driver: lead.driver, instanceId: lead.instanceId, name: leadName }
           : null;

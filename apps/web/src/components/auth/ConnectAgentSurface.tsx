@@ -354,7 +354,7 @@ export function McpConsent({
             />
             <p className="text-xs text-muted-foreground">
               <T>
-                In VibeBoss on this computer, open Settings → Sharing & access and choose Use in
+                In KevinHarness on this computer, open Settings → Sharing & access and choose Use in
                 another app (MCP).
               </T>
             </p>

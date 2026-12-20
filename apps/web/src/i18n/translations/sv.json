@@ -23,6 +23,11 @@
   "ece7c59acc26a52f": "Löser deltan",
   "72ff7998c0bc5796": "Checkar ut filer",
   "f999afca00c8768e": "Har stannat",
+  "37d527540700aac2": [["organization"], " hanterar uppdateringar av KevinHarness."],
+  "c330f6ff6b9d2b3c": [
+    ["organization"],
+    " hanterar uppdateringar av KevinHarness. Bara stabila versioner kan installeras."
+  ],
   "78f24f0bffc911e5": [["organization"], " begränsar trådar till Övervakat."],
   "3d01047596ba4f86": [["organization"], " begränsar trådar till Godkänn ändringar automatiskt."],
   "82c17aed007413e9": [["organization"], " begränsar trådar till Auto."],
@@ -51,6 +56,13 @@
     ["organization"],
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
+  "4a215a7a3efbfe9f": [
+    "Förbered kontexten medan agenten arbetar med ",
+    ["providers"],
+    ". För ",
+    ["openCode"],
+    " börjar ändringarna gälla nästa gång KevinHarness startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+  ],
   "5d32a2f2dc3fa825": "Använd standard",
   "9166fb07e13f1ba7": "När du kommer tillbaka",
   "6df173423afc9e8e": "Innan cachen går ut (beta)",
@@ -58,6 +70,7 @@
   "173fdc5b4643db9d": "Inte installerad på den här datorn.",
   "844111bf06abda7b": "Behöver åtkomst till nyckelringen för att läsa sina cookies.",
   "5200d1e06ba2b6af": "Ingen krypteringsnyckel i nyckelringen. Logga in i webbläsaren en gång och försök sedan igen.",
+  "d4f7e809a659a87b": "Ge KevinHarness Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
   "0014fd338f658c7e": "Avsluta webbläsaren först så att dess cookie-databas kan läsas.",
   "a9c9b92f663fa340": "Import från den här webbläsaren går inte på den här plattformen.",
   "d8429a8868b599d8": "Systemets nyckelring kunde inte nås. Kontrollera att skrivbordets nyckelring körs och är upplåst och försök sedan igen.",
@@ -1340,6 +1353,46 @@
       {
         "one": ["Försökte skicka ", ["count"], " meddelande"],
         "other": ["Försökte skicka ", ["count"], " meddelanden"]
+      }
+    ]
+  ],
+  "4743ba66173a6058": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skrev ", ["count"], " VibeBoss-feedbackrapport"],
+        "other": ["Skrev ", ["count"], " VibeBoss-feedbackrapporter"]
+      }
+    ]
+  ],
+  "ffaac81bc92027ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapport"],
+        "other": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapporter"]
+      }
+    ]
+  ],
+  "356fdf2d29f4cc91": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sökte bland VibeBoss-verktyg ", ["count"], " gång"],
+        "other": ["Sökte bland VibeBoss-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "2441568d3cf0de52": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gång"],
+        "other": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gånger"]
       }
     ]
   ],
@@ -2714,11 +2767,19 @@
     ["host"],
     "."
   ],
+  "b8619ab02c9ca60a": [
+    "Den här klienten kräver en nyare server. Uppdatera KevinHarness på ",
+    ["host"],
+    " för att ansluta."
+  ],
   "061db4286660c980": "Den här enheten är offline",
   "bc1e9f13486ec3a5": [["host"], " väntar på att någon ska godkänna den här enheten"],
+  "1a2d46aa9d482987": [["host"], " kör en äldre KevinHarness"],
   "1264a8595d7f54c0": "Den här enhetens klocka går fel",
   "9cb566bb725d2984": ["Tunneln för ", ["host"], " håller fortfarande på att konfigureras"],
   "ec84381209552a7a": ["Tunneln för ", ["host"], " är offline"],
+  "bf9826ebef3e84b9": ["Tunneln fungerar, men KevinHarness på ", ["host"], " svarade inte"],
+  "f99ad9d40fc2e9d8": ["KevinHarness på ", ["host"], " skickade ett oväntat svar"],
   "1eaee247ae41504e": ["Tunneladressen för ", ["host"], " kunde inte slås upp"],
   "e10f24b8aaffb6cc": ["Den säkra anslutningen till tunneln för ", ["host"], " misslyckades"],
   "89afd6fd3f7e1da0": ["Tunneln för ", ["host"], " nekade anslutningen"],
@@ -2731,12 +2792,15 @@
     " och försök sedan igen."
   ],
   "e3f82d69d5f4af68": "Om det fortsätter att misslyckas, kopiera diagnostiken och rapportera det.",
+  "1c6a89723009b41b": ["Se till att ", ["host"], " är vaken och att KevinHarness körs på den."],
   "39eb7a38b5f05efa": [
     "Ett VPN eller en Tailscale-exitnod på ",
     ["host"],
     " kan blockera tunneln (port 7844). Stäng av det eller tillåt tunneln."
   ],
+  "c78534c16297b0c6": ["Öppna eller starta om KevinHarness på ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Se till att ", ["host"], " är vaken och online."],
+  "291d176f6b8ea7d0": "Starta om KevinHarness på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",
     ["host"],
@@ -2752,9 +2816,11 @@
     ["host"],
     "."
   ],
+  "32f62b9c95f04f13": ["Se till att KevinHarness körs på ", ["host"], "."],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
   "d794ec1b0592d85a": "Den här enheten",
   "febd60fc49e52e52": ["Tunnel för ", ["host"]],
+  "1803e09b21a48b69": ["KevinHarness på ", ["host"]],
   "19525502f7f9d83d": "Orsak",
   "142615b813f083e3": "HTTP-status",
   "5097e97ca9105f0b": "Försök",
@@ -2771,6 +2837,13 @@
     "Autentiseringsuppgiften för anslutningen ",
     ["connectionId"],
     " är inte tillgänglig."
+  ],
+  "d1414c392741b588": [
+    "Den här adressen kör nu en annan VibeBoss-installation (",
+    ["actual"],
+    ", inte ",
+    ["expected"],
+    "). Ta bort anslutningen och lägg till den igen."
   ],
   "6a7eefcdebd51956": "Miljöns autentiseringsuppgift är ogiltig.",
   "0a923bdf389555ac": "Miljöns autentiseringsuppgift ger inte den åtkomst som krävs.",
@@ -2793,6 +2866,7 @@
     ],
     ")."
   ],
+  "3b95297175ea8256": ["KevinHarness på ", ["host"], " var för upptagen för att svara."],
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
   "f0d1a3ad1f6a872f": [
     "Den adressen leder till ",
@@ -2802,6 +2876,12 @@
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
+  "e16af1b952044b35": [
+    "Uppdatera KevinHarness på ",
+    ["host"],
+    " manuellt; det kan inte uppdatera sig självt."
+  ],
+  "1066ccd7fdd9d4ba": [["host"], " kom inte tillbaka med en kompatibel version av KevinHarness."],
   "967e098b5f1cd486": "Tillgänglig",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Ansluter...",
@@ -2922,6 +3002,7 @@
   "95690dfe04bff138": ["Reläet råkade ut för ett internt fel (", ["reason"], ")."],
   "451052f59781a678": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "cd1b7f7fe4209f60": ["Reläet returnerade en oväntad HTTP ", ["status"], "."],
+  "f0913dc0ee24e763": "Har varit offline ett tag, så dess Fjärråtkomst-tunnel togs bort. Starta KevinHarness på den datorn och uppdatera till den senaste versionen för att återansluta.",
   "2047a3b7ca77f365": "Kunde inte läsa in reläets DPoP-bevisnyckel.",
   "9516251633488486": "Tidsgränsen nåddes vid utbyte av reläets DPoP-åtkomsttoken.",
   "1860144bdea16f13": "Tidsgränsen nåddes vid listning av reläets miljöer.",
@@ -2965,6 +3046,8 @@
   "5ccb5d6ac62fb4c4": "Kunde inte skapa DPoP-bevis för relä-begäran.",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " är inte ansluten."],
+  "d38b90d53321eb22": "Det gick inte att ansluta till datorn. Kontrollera nätverket och att KevinHarness körs på datorn.",
+  "12eaed7db8a125a0": "Datorn skickade ett oväntat svar. Kontrollera adressen och att KevinHarness körs.",
   "699cbc0e36dd2d82": [["host"], " kunde inte upprätta en WebSocket-anslutning."],
   "b98f498706dbc6e7": [["host"], " slutade svara i ", ["seconds"], " s."],
   "6fe3385a8943d5ae": [["host"], " kopplades från."],
@@ -3009,6 +3092,7 @@
   "805d4132c9755233": "Versionerna har inte kontrollerats. Återanslut värden och kontrollera versionerna.",
   "ee8f10f9673d9aa2": "Uppdatering väntar. Nödvändiga verktyg installeras automatiskt nästa gång de används. Värden behöver nätverksåtkomst; en äldre installation används inte som reserv.",
   "97ecf466ac79272d": "Nödvändiga verktyg installeras automatiskt när de behövs. Att kontrollera versioner installerar eller startar ingenting.",
+  "fa978b5b15707124": "Den här miljöns VibeBoss-server väljer versioner av enhetsverktygen för sig själv och sina SSH-värdar. Uppdatera den servern för att få nyare verktygsversioner; att bara uppdatera webbläsaren eller mobilappen uppdaterar inte en fjärrserver.",
   "eb6ece736b73c30b": "Ingen DPoP-signerare finns för att auktorisera miljöbegäran.",
   "1cc3606699b32265": "Kunde inte skapa auktoriseringsbeviset för miljöbegäran.",
   "80f2e896f90df81a": "Miljön är inte ansluten.",
@@ -3256,6 +3340,8 @@
   "94e485621988ab44": ["Sökväg: ", ["path"]],
   "ff56417bdb195448": ["Miljö: ", ["environment"]],
   "d4c2ae84e841347e": ["Det här tar bort ", ["count"], " grupperade projektposter."],
+  "494701a37f21920a": "De trådarna och eventuella arkiverade trådar tas bort från KevinHarness. Leverantörssessioner behålls.",
+  "020c67e4bf8bbf52": "Eventuella arkiverade trådar tas bort från KevinHarness. Leverantörssessioner behålls.",
   "bebcd316dae945d9": "Det här tar bara bort projektposterna, inte filerna på disken.",
   "35dbd4fa0d95b57e": "Andra poster i det här grupperade projektet påverkas inte.",
   "0e54bead1984a4c7": "Den här åtgärden kan inte ångras.",
@@ -3265,7 +3351,20 @@
   "bc5b3e98befaf0e5": ["Miljön ", ["environmentId"], " är offline."],
   "a73d2c3ed489108b": ["Miljön ", ["environmentId"], " är blockerad."],
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
+  "83be91f96b99031d": [
+    "Kunde inte bekräfta att servern startade igen på KevinHarness ",
+    ["version"],
+    ". Anslut igen för att kontrollera resultatet av uppdateringen."
+  ],
+  "9de01b2e9e95e8e4": [
+    "Uppdateringen till KevinHarness ",
+    ["version"],
+    " avslutades innan servern godkände omstarten."
+  ],
   "a21dc78925a16ea3": "Skrivbordsappen startade igen utan att installera den förberedda uppdateringen.",
+  "855ef22627a5d9d3": ["Uppdateringen till KevinHarness ", ["version"], " genomfördes."],
+  "714eacfdf69a5846": ["Uppdateringen till KevinHarness ", ["version"], " återställdes."],
+  "2f87ae64b032be11": ["Uppdateringen till KevinHarness ", ["version"], " misslyckades."],
   "271334d88b8554f9": "Serveruppdateringen misslyckades.",
   "65a0c52354e19a48": [
     "Den här ",
@@ -3307,6 +3406,7 @@
     " igen."
   ],
   "bea831d808c58a30": "Serveruppdateringen misslyckades:",
+  "b7ce0924ab4f71ce": "VibeBoss-verktyg",
   "4794fd5ae2302a97": ["Alltid tillåtna: ", ["count"]],
   "7d58eea9b7b3617b": "Kunde inte synkronisera miljöns data.",
   "1f18ce565b54190e": [
@@ -3502,6 +3602,7 @@
   "86fd5e56fce46f08": "Konfigurerad hook",
   "983f531acc51c3c2": "Varför får jag den här frågan?",
   "2f74dfe54d8347e3": "Full åtkomst hoppar över godkännanden, men en fråga-regel i agentens egna inställningar matchar den här åtgärden, så den frågar ändå. Ta bort eller begränsa regeln för att slippa de här frågorna.",
+  "d13a8cae0355063c": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. KevinHarness kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
   "1c7d050a23500052": [
     [
       "count",
@@ -4293,6 +4394,90 @@
       }
     ]
   ],
+  "59f1dbc2bb12e406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skapade VibeBoss-trådar",
+        "declined": "Avböjde att skapa VibeBoss-trådar",
+        "failed": "Kunde inte skapa VibeBoss-trådar",
+        "inProgress": "Skapar VibeBoss-trådar",
+        "other": "Skapar VibeBoss-trådar",
+        "stopped": "Slutade skapa VibeBoss-trådar"
+      }
+    ]
+  ],
+  "8296cc72f991db03": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Startade en VibeBoss-tråd",
+        "declined": "Avböjde att starta en VibeBoss-tråd",
+        "failed": "Kunde inte starta en VibeBoss-tråd",
+        "inProgress": "Startar en VibeBoss-tråd",
+        "other": "Startar en VibeBoss-tråd",
+        "stopped": "Slutade starta en VibeBoss-tråd"
+      }
+    ]
+  ],
+  "99911c5efc272fd2": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listade VibeBoss-trådar",
+        "declined": "Avböjde att lista VibeBoss-trådar",
+        "failed": "Kunde inte lista VibeBoss-trådar",
+        "inProgress": "Listar VibeBoss-trådar",
+        "other": "Listar VibeBoss-trådar",
+        "stopped": "Slutade lista VibeBoss-trådar"
+      }
+    ]
+  ],
+  "7fc041c9dca36a1a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Läste en VibeBoss-tråd",
+        "declined": "Avböjde att läsa en VibeBoss-tråd",
+        "failed": "Kunde inte läsa en VibeBoss-tråd",
+        "inProgress": "Läser en VibeBoss-tråd",
+        "other": "Läser en VibeBoss-tråd",
+        "stopped": "Slutade läsa en VibeBoss-tråd"
+      }
+    ]
+  ],
+  "800f20a7f4661d3a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skickade till en VibeBoss-tråd",
+        "declined": "Avböjde att skicka till en VibeBoss-tråd",
+        "failed": "Kunde inte skicka till en VibeBoss-tråd",
+        "inProgress": "Skickar till en VibeBoss-tråd",
+        "other": "Skickar till en VibeBoss-tråd",
+        "stopped": "Slutade skicka till en VibeBoss-tråd"
+      }
+    ]
+  ],
+  "e9a2f5b0e925af5a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Väntade på en VibeBoss-tråd",
+        "declined": "Avböjde att vänta på en VibeBoss-tråd",
+        "failed": "Kunde inte vänta på en VibeBoss-tråd",
+        "inProgress": "Väntar på en VibeBoss-tråd",
+        "other": "Väntar på en VibeBoss-tråd",
+        "stopped": "Slutade vänta på en VibeBoss-tråd"
+      }
+    ]
+  ],
   "f4dc2a76137673b2": [
     [
       "status",
@@ -4318,6 +4503,20 @@
         "inProgress": "Uppdaterar bakgrundsväntan",
         "other": "Uppdaterar bakgrundsväntan",
         "stopped": "Slutade uppdatera bakgrundsväntan"
+      }
+    ]
+  ],
+  "ae80d5f701ad8593": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Begärde avbrott av en VibeBoss-tråd",
+        "declined": "Avböjde att avbryta en VibeBoss-tråd",
+        "failed": "Kunde inte avbryta en VibeBoss-tråd",
+        "inProgress": "Avbryter en VibeBoss-tråd",
+        "other": "Avbryter en VibeBoss-tråd",
+        "stopped": "Slutade försöka avbryta en VibeBoss-tråd"
       }
     ]
   ],
@@ -4965,6 +5164,20 @@
       }
     ]
   ],
+  "f79cc07714c6bdb0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uppdaterade VibeBoss-trådens metadata",
+        "declined": "Avböjde att uppdatera VibeBoss-trådens metadata",
+        "failed": "Kunde inte uppdatera VibeBoss-trådens metadata",
+        "inProgress": "Uppdaterar VibeBoss-trådens metadata",
+        "other": "Uppdaterar VibeBoss-trådens metadata",
+        "stopped": "Slutade uppdatera VibeBoss-trådens metadata"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -5329,6 +5542,34 @@
       }
     ]
   ],
+  "4bf6b0d4debbc7b4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev VibeBoss-feedback",
+        "declined": "Avböjde att skriva VibeBoss-feedback",
+        "failed": "Kunde inte skriva VibeBoss-feedback",
+        "inProgress": "Skriver VibeBoss-feedback",
+        "other": "Skriver VibeBoss-feedback",
+        "stopped": "Slutade skriva VibeBoss-feedback"
+      }
+    ]
+  ],
+  "909f8b2eeb4fcf3c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sökte bland VibeBoss-verktyg",
+        "declined": "Avböjde att söka bland VibeBoss-verktyg",
+        "failed": "Kunde inte söka bland VibeBoss-verktyg",
+        "inProgress": "Söker bland VibeBoss-verktyg",
+        "other": "Söker bland VibeBoss-verktyg",
+        "stopped": "Slutade söka bland VibeBoss-verktyg"
+      }
+    ]
+  ],
   "946012c2d263ccd3": "Tänker",
   "e9425ec49c42b470": "Tanke",
   "547f96861c267f10": "Läste fil",
@@ -5451,7 +5692,20 @@
   "b6696b946a92478c": [["name"], " (installation, när klar)"],
   "28876a1af0f91aaf": [["name"], " (installation)"],
   "88cabe9d3d76aa3c": [["name"], " (när klar)"],
+  "57eb99efd8ddc4d7": [
+    "Den här prompten är längre än ",
+    ["maxLength"],
+    " tecken, så KevinHarness öppnade den inte."
+  ],
+  "5e72a9303d53910f": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. KevinHarness öppnade den inte.",
+  "1db2424e81e297e7": "Den här länken pekar på en pull request som KevinHarness inte kan läsa.",
   "7e2a2a42f64ae9aa": "Den här länken har ingen prompt.",
+  "f93752935023a9cb": "Den här länken pekar på ett repo som KevinHarness inte kan läsa.",
+  "0d51d6a5fce7dd04": [
+    "När du stoppar skickar ",
+    ["environment"],
+    " inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. KevinHarness begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl."
+  ],
   "3dddfb8a85fbfab9": [
     "När du stoppar skickar ",
     ["environment"],
@@ -5495,8 +5749,15 @@
   "40c8e225eed10ca7": "Uppdatera en schemalagd uppgift",
   "0e50139ae52e8574": "Ta bort en schemalagd uppgift",
   "426e688beafeafb5": "Be om en hemlighet",
+  "861fbc10480b25dc": "Skapa VibeBoss-trådar",
+  "f37ba44e4927ff5d": "Starta en VibeBoss-tråd",
+  "8c28df6139a7c832": "Lista VibeBoss-trådar",
+  "51f5239fac0611a5": "Läs en VibeBoss-tråd",
+  "07160c799873316e": "Skicka till en VibeBoss-tråd",
+  "66480473945c7310": "Vänta på en VibeBoss-tråd",
   "6c0f36e93d8e8707": "Stoppa ett arbetsflöde",
   "ad9eee7524568002": "Uppdatera bakgrundsväntan",
+  "311a3fab7b671a29": "Avbryt en VibeBoss-tråd",
   "c2df5bdda884d8bc": "Lämna över tråden till en git-worktree",
   "d27ed5407327d529": "Hämta trådens worktree-status",
   "fc504215ae399b8d": "Hämta förhandsvisningswebbläsarens status",
@@ -5543,6 +5804,7 @@
   "b8f026420851a65e": "Sök i trådinnehåll",
   "5f92fd5ae0997594": "Läs trådöverföringar",
   "51dba0dc3fafe4af": "Organisera en tråd",
+  "79ce22d3badd822b": "Uppdatera VibeBoss-trådens metadata",
   "bfe15d7f26aa7012": "Lista arbetsytans grenar",
   "509b376752a0aaac": "Lista förhandsvisningsflikar",
   "289a225a6b746ff3": "Stäng en förhandsvisningsflik",
@@ -5901,6 +6163,7 @@
   "6d29eb163aa86dc7": ["Går ut om ", ["duration"]],
   "33097b99f6ffff3b": "Filen är inte tillgänglig på den här datorn.",
   "5e082ee6394012c0": "Det gick inte att dra filen",
+  "6ff657ebbe0e0de5": "Versionerna matchar inte. Försök synka klienten och servern till samma VibeBoss-version.",
   "5a9071da109c45cb": "Temafilen är inte giltig JSON.",
   "891e0ec4c7b45484": "VS Code-tema",
   "a7bcc4ed3e4e3383": "VS Code-temat har ingen ”editor.background”-färg, så det finns inget att bygga en palett från.",
@@ -5974,6 +6237,13 @@
   "71ef516a6e88d519": "Kunde inte läsa in DPoP-bevisnyckeln.",
   "3f9563182b529c14": "Kunde inte signera DPoP-beviset.",
   "ff1dd4ea3170126c": "Kunde inte kontrollera om reläklienten är tillgänglig.",
+  "ac60721032832544": [
+    "KevinHarness kan inte installera reläklienten automatiskt på ",
+    ["platform"],
+    "-",
+    ["arch"],
+    "."
+  ],
   "d65253205c9f4a93": "Kunde inte bekräfta installationen av reläklienten.",
   "4a5bb477d80642f2": "Installationen av reläklienten avbröts.",
   "a5f4d16e788288fe": "Kunde inte installera reläklienten.",
@@ -6258,6 +6528,7 @@
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
   "809d0e3585ae77f9": "Subagenttrådar kan inte starta sidochattar.",
   "2bf8fbd744403f7e": "Sidochattar är inte redo än. Försök igen om en stund.",
+  "a6dc466e7da3ad6d": "Uppdatera den här miljöns VibeBoss-server för att använda sidochattar.",
   "7ce4baaec52762dd": "Återgå till huvudfönstret för att starta en sidochatt.",
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "48b6684ebd5e0190": "Tillgängligt när trådens worktree har konfigurerats.",
@@ -6324,6 +6595,7 @@
   "7ad1ff3a368cfe88": "Ny tråd i...",
   "571ffaa4bc0b1432": "Ny tråd utan projekt",
   "9a9813c9ac981d18": "Triagera ett ärende",
+  "9510074137d330dc": "En agent undersöker ett problem i KevinHarness och hjälper till att skapa ett ärende",
   "f6386ab1adfc0f0a": "Sök i aktuell tråd",
   "0a11016604287688": "Sök på sidan i webbläsaren",
   "1e4799a24780496c": "Kopiera promptlänk",
@@ -6340,6 +6612,7 @@
   "5e80a98bcdfca4b7": "Öppna WSL-mapp",
   "62b66356b58cb841": "Öppna pull requests",
   "6e63446be265174c": "Öppna ärenden",
+  "da9ae75e822ea0d2": "Använd KevinHarness i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
@@ -6646,6 +6919,7 @@
   "2c7dd1701c1e4878": "Leverantören sparade filinnehåll utan diff.",
   "7af7238975f15a8f": "Läser in kod...",
   "0b9f7b7a24d4faf3": ["Dator, ", ["label"]],
+  "631b2b44d920da99": "VibeBoss-miljö",
   "6f06b922ea9c03e7": "Datorn finns inte i den här appen",
   "ad68fc61081a248e": "Moln-VM",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -6979,7 +7253,9 @@
   "809d74fd98dd8b0f": "Checka ut funktionsgren och fortsätt",
   "cfb1a85746fe42a4": "Stjärnmärker…",
   "567b7f461cf778d0": "Tack för stjärnan!",
+  "da31a334ea92dace": "Det hjälper verkligen KevinHarness att växa.",
   "3c5be802ccc64b05": "Öppna GitHub",
+  "a57aa8bd9f843dd3": "Gillar du KevinHarness?",
   "99020a2649fd8ba8": "Ge oss en stjärna på GitHub och berätta det!",
   "0bd1b8f50cb4b363": "Stjärnmärk på GitHub",
   "a9c009ddc444e832": "Stäng",
@@ -6987,6 +7263,7 @@
   "ae659281075cedc6": "Ingen dator ansluten",
   "3ad17519c118edf8": "Slå på den igen eller anslut en annan dator.",
   "1fa714c0c7855545": "Dina agenter körs på din dator.",
+  "e447d50b8a00d42a": "Dina agenter körs på din dator. Starta KevinHarness där först.",
   "0e2f68b7c6915c72": "Öppna Miljöer",
   "6b4bbecf3df324fa": "Försök logga in igen",
   "83be7aade7ff6360": "Inloggad",
@@ -7316,6 +7593,7 @@
   "d71dae2d1974f886": ["Tryck på ", ["shortcut"], " igen för att avsluta"],
   "95edd468c7119d8f": "Kunde inte öppna vyn igen",
   "158a785cabe10dda": "Arbetsytepanel",
+  "52360a6eb31631e4": "Webbläsarförhandsvisningar finns bara i skrivbordsappen KevinHarness.",
   "0391227db64b87f9": "Terminalytor finns bara i en projekttråd.",
   "102c7f0fb471514a": "Filer är bara tillgängliga när ett projekt är öppet.",
   "f50dec606ae09c8d": "Diff är bara tillgänglig för servertrådar i Git-repon.",
@@ -7432,6 +7710,11 @@
   "a44c52a5872e5f6a": "Kunde inte kopiera uppdateringskommandot till urklipp.",
   "d301890d58e8e79d": "Urklipps-API:t är inte tillgängligt vid kopiering av omstartskommandot.",
   "2bf4d5fc40e2f0fa": "Kunde inte kopiera omstartskommandot till urklipp.",
+  "732a01301e3b1d95": [
+    "Uppdatera VibeBoss-skrivbordsapparna på ",
+    ["servers"],
+    "? De stängs och startas om på de datorerna."
+  ],
   "4b615738deb70c94": "Uppdatera alla",
   "fcd997c4fbc229c5": "Uppdateringskommandot kopierades",
   "8b21f11b7c0996f8": "Omstartskommandot kopierades",
@@ -7450,6 +7733,11 @@
     "` med samma underkommando och alternativ. Det här uppdaterar inte ett installerat t3-kommando."
   ],
   "bb3c0629dd10fa7b": "Kunde inte kopiera uppdateringskommandot",
+  "dc9bdfcce262ba65": [
+    "Uppdatera VibeBoss-skrivbordsappen som kör ",
+    ["serverLabel"],
+    "? Den stängs och startas om på den datorn."
+  ],
   "791034d8f578b489": "Kopiera uppdateringskommando",
   "e57d9acafee56822": "Kopiera omstartskommando",
   "bbcecf4812943489": "Uppdatera",
@@ -8133,6 +8421,9 @@
   "d8b012879dd4aea8": ["Bildbilaga, ", ["name"], ", ", ["size"]],
   "c8cd74c7315ff2e9": ["Otillgänglig kontext, ", ["label"]],
   "37f1cbba3275d771": "Den här installationen använder rätt arkitektur.",
+  "6452a5800604ab20": "Den här Macen har Apple Silicon, men KevinHarness kör fortfarande Intel-versionen under Rosetta. Ladda ned den tillgängliga uppdateringen för att byta till den inbyggda Apple Silicon-versionen.",
+  "d6a66a08b0227699": "Den här Macen har Apple Silicon, men KevinHarness kör fortfarande Intel-versionen under Rosetta. Starta om för att installera den nedladdade Apple Silicon-versionen.",
+  "b380c80aadaad20c": "Den här Macen har Apple Silicon, men KevinHarness kör fortfarande Intel-versionen under Rosetta. Nästa appuppdatering ersätter den med den inbyggda Apple Silicon-versionen.",
   "58403ab5a809153d": [
     "Uppdateringen ",
     ["version"],
@@ -8169,6 +8460,12 @@
   "da7dbb06eb0521bc": "Uppdaterad",
   "1d45e88138b4a837": "Uppdatering redo att laddas ned",
   "f44a122983fb1952": "Uppdatering redo att installeras",
+  "fcd40085cf6b1db1": [
+    "Installera uppdateringen ",
+    ["version"],
+    " och starta om KevinHarness?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter."
+  ],
+  "daf62b2066ecb11e": "Installera uppdateringen och starta om KevinHarness?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter.",
   "592fa6b64e637926": "Automatiska uppdateringar är inte tillgängliga i den här versionen.",
   "21f3082feec7a4a3": "Uppdateringar är inte tillgängliga",
   "785d723afe13e35d": "Sök efter uppdateringar",
@@ -8294,6 +8591,18 @@
     "Den värden når ",
     ["label"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
+  ],
+  "fe467be9872971a2": [
+    ["label"],
+    " kör KevinHarness ",
+    ["serverVersion"],
+    ", men den här skrivbordsappen är ",
+    ["appVersion"],
+    ", och servern kunde inte ta emot parkopplingen. Starta om VibeBoss-servern på ",
+    ["label"],
+    " så att den kör ",
+    ["appVersion"],
+    " och försök sedan igen."
   ],
   "584160a2f4e6cbc8": [
     "Kunde inte läsa in skrivbordsappens primära autentiseringsuppgift: ",
@@ -8466,6 +8775,7 @@
   "d13cfe60eca8e859": ["Skapade ", ["name"], " utan en första commit"],
   "9415847bb6dca558": [["error"], " Projektet finns i ", ["path"], "."],
   "6d9a543832f6486a": [["error"], " Det visas i sidofältet när den här klienten har kommit ikapp."],
+  "632ca2783bc71ecb": "KevinHarness kunde inte lägga till projektet.",
   "fb68ae7ea4686b5e": "Anslut den valda miljön och försök igen.",
   "12c17fc60b42a941": ["Anslut ", ["environment"], " och försök igen."],
   "03a98c96b3759e56": [["title"], " i den aktuella miljön"],
@@ -8503,6 +8813,7 @@
     ["command"],
     " i en terminal på den datorn i stället."
   ],
+  "0b81bd7dc02eb214": "KevinHarness kunde inte öppna en ny tråd.",
   "6e01e12de3f3f856": "Den här datorn kan inte starta trådar utan ett projekt.",
   "2154e532c4f5d9e7": "Startar felsökning…",
   "73a5d7d37a9886ae": "Trådåtgärder är inte tillgängliga",
@@ -8733,6 +9044,7 @@
     " för att ändra dess inställningar."
   ],
   "886648d451e3a22e": "Förhandsvisning finns bara i skrivbordsappen",
+  "3b82385ead96548e": "Öppna KevinHarness i skrivbordsappen för att använda förhandsvisningen i appen.",
   "ea57f4b5a0a6b25f": [
     [
       "mode",
@@ -8900,6 +9212,7 @@
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
   "e9f4b93c4ec30453": "Inloggningskod",
+  "7982c8fc2240aa63": "In KevinHarness on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
   "49e3cf16b3ac3e5f": "Åtkomst",
   "9699d255b374e215": "Vad den får göra",
   "86f5769278f5fa4d": "Utöver endast läsning kan den starta, skicka meddelanden till och stoppa trådar, och ingen av dem kan köras med mer än det läge du väljer.",
@@ -9415,6 +9728,8 @@
   "2b36dc7c5be8ad4e": "Nästa media",
   "49e543f73bb88d18": "Återanslut till den här miljön och öppna mediet igen.",
   "d6b607cda6d4b09c": "Miljön returnerade en ogiltig media-URL.",
+  "7a11072b1c1856e7": "Feedback for the KevinHarness team",
+  "441dd23600771902": "Skicka den här rapporten till VibeBoss-teamet?",
   "87d0ae0723ba75d1": "Det här är allt som lämnar din dator. Inget skickas förrän du trycker på Skicka.",
   "bf19826f81484328": "Ta med konversationen",
   "ddb7e6f8ce99e657": "Bara den som kan köra agenter på den här datorn kan skicka eller avböja rapporten.",
@@ -9654,13 +9969,16 @@
       "v": "v"
     }
   ],
+  "86c29e33eb685e15": ["Stäng av ", ["server"], " för agenter i KevinHarness"],
   "247271111f0b1553": ["Logga in på ", ["server"]],
   "44217ed844aab32e": ["Fråga inte igen om inloggning till ", ["server"]],
   "7833bb766b06f6d4": "Fråga inte igen",
   "34866ffe6c166212": "Stäng av",
   "f43fa890850a3e27": "Avstängd",
   "6e033e6754f40bdd": "Slå på",
+  "349dbfba3090a95c": "Servrar från dina agenters egna konfigurationer. När du lägger till en kopieras den till KevinHarness utan att ändra deras filer.",
   "03266c0790a8be16": ["Inloggad på ", ["server"]],
+  "f9af0c85ab16377b": [["server"], " behöver en inloggning i KevinHarness"],
   "40444c5493b45927": "Agenten behöver den här inloggningen för att använda servern. Du slutför den i webbläsaren.",
   "8aecbd38f1facf71": "Godkänn åtkomsten i webbläsaren. Den öppnar sedan en sida som kanske inte laddas: kopiera sidans adress och klistra in den här.",
   "2281dc87b05d4a4c": "Startar inloggningen…",
@@ -9963,10 +10281,13 @@
   "0a390286be34ef82": "Sparar",
   "aa48b4d278b7fae5": "Redigeras i inmatningsfältet",
   "49414ffb9aed57ab": "Ta bort från kön",
+  "d3caecc45fd640a5": "Skickat av KevinHarness",
   "ded43a280aed9f20": "Öppna tråd",
   "7635dd64bbbe10ec": "Öppna automatisering",
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
+  "b1392d163a2e7d13": "Uppdatera den här miljöns VibeBoss-server för att bläddra bland pull requests.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
+  "c3809e9877dddcbb": "Uppdatera VibeBoss-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
   "fe7cbb7c366db384": "Hela nyckeln visas i utkastet och i chatthistoriken om du skickar det.",
   "993dcd04611f9571": "Spara säkert",
@@ -10703,6 +11024,7 @@
   "75cdbffdefbbae3a": "Ultrasnabbt läge på",
   "79c3a186139f8c86": "Snabbläge på",
   "a772b49a38a3db40": "Vad gick fel?",
+  "afd4f5b466d753bd": "Agenten läser VibeBosss loggar och källkod här och frågar innan den tillämpar en åtgärd eller publicerar något.",
   "b29e1856c4aab31f": "Den här datorn",
   "275a97b4af3c6482": "Kopiera kommando, för en terminal",
   "e7588632064e0364": "Kopierat",
@@ -11254,6 +11576,7 @@
   "491887c4084c9d9a": "Kunde inte koppla från servern",
   "edf6969e56e3b571": "Det gick inte att koppla från.",
   "bc57fdef2cf44507": ["Servern ", ["environment"]],
+  "a69d5dde210de31f": "server",
   "d64269d2c1506700": "Dölj den här serverns trådar. Slå på den igen under Miljöer.",
   "b06850d51cab5711": [["environment"], " väntar på att godkänna den här enheten"],
   "a6528cf818473317": [["environment"], " återansluter"],
@@ -11302,6 +11625,7 @@
   "5f22769ea6e0ca23": "Mobilklienter",
   "e3fdf96d0915cc82": "Mobila enheter som får aviseringar från dina miljöer.",
   "fe4e834cd36123fe": "Inga mobilklienter",
+  "51943f25ea785102": "Installera KevinHarness på telefonen och logga in på Fjärråtkomst för att få push-aviseringar och liveaktiviteter.",
   "de111af2fe5653a6": "Kunde inte läsa in mobilklienter",
   "9bcc27e193d36027": [
     "Ta bort ",
@@ -11388,9 +11712,21 @@
   "cc1b93a186ef9ecd": "Validerar den körbara filen",
   "3d8d39f959fa89d0": "Aktiverar installationen",
   "3b60fb128c3c1e17": "Installera reläklienten?",
+  "aa67bcd969eb1d06": "KevinHarness förbereder den här miljön för säker åtkomst via Fjärråtkomst.",
+  "fc12707708237aa5": "KevinHarness behöver reläklienten för att göra den här miljön tillgänglig via Fjärråtkomst.",
   "6ea64dac7a097177": [["step"], " av ", ["total"]],
   "8ad71d41ce8a808e": "Förlopp för installationen av reläklienten",
+  "2fb30aee5a6e5993": "Håll KevinHarness öppet medan reläklienten installeras.",
   "0932e0330e2f409d": "Hanterad reläklient",
+  "8cd512e5dcef4936": [
+    "KevinHarness laddar ned och installerar version",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " lokalt."
+  ],
   "f042fc0f38af7e57": "Ladda ned och installera",
   "72ed38b42795f9db": [["used"], " av ", ["limit"], " tunnlar används"],
   "a9a310f1ecb28055": "Byt till Tailscale eller avregistrera en miljö som du inte längre använder (förlåt!)",
@@ -11416,6 +11752,19 @@
   "be40f211fbbc30c2": "SSH-verifieringsfrågan misslyckades.",
   "525b4957642458df": "Den här SSH-verifieringsfrågan har gått ut. Försök ansluta igen.",
   "f76ea65218a25f9f": "SSH-verifiering krävs",
+  "a4905477da5cddcc": [
+    "Ange lösenordet eller verifieringskoden som krävs av",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". KevinHarness skickar ditt svar till den lokala SSH-processen och behåller det i minnet för att återanvända det för den här värden. KevinHarness skriver det inte till disk."
+  ],
   "1c26f62937f27d39": "SSH-nycklar kan ersätta ett lösenord, men servern kan fortfarande kräva en verifieringskod.",
   "542ef10ed251b050": "Vikkommandot fick timeout.",
   "f3e4e502366e1243": "Kunde inte ändra vikläge.",
@@ -12343,6 +12692,7 @@
     "."
   ],
   "0433d09e488ada99": ["Anslut till ", ["environment"], " först."],
+  "d9e814d6d720c78d": ["Uppdatera KevinHarness på ", ["environment"]],
   "77270e69fabec88c": ["Den här enheten behöver behörigheten Visa relä på ", ["environment"], "."],
   "a9698336bd4db2c3": ["Åtgärd: ", ["fix"]],
   "764176096fdf8d5b": [["environment"], " får en publik https-adress, utan routerkonfiguration."],
@@ -12525,7 +12875,15 @@
   "e91952ce5869d80c": "nu",
   "674f963fef1a8064": "Import",
   "db71c9bcb6db3977": "Import projects and their threads",
-  "27d85d07522e0eac": "Turn on Claude Code or Codex first. VibeBoss reads their session history.",
+  "54612a61e46e4752": "Turn on Claude Code or Codex first. KevinHarness reads their session history.",
+  "bbb8c7feb5c7448a": [
+    "KevinHarness kan läsa din sessionshistorik från ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att hitta mapparna du arbetat i och deras git-remotes."
+  ],
   "f77d000c0710f066": "Aktivera",
   "f38cfff76578bff1": "Hitta mina projekt",
   "1c90379ba4454864": "Visa även min användningsstatistik från dessa agenter, vilket kan läsa deras inloggning för att kontrollera gränser",
@@ -12605,6 +12963,7 @@
   ],
   "ea8745cfdf25286d": "Rensa cookies",
   "2f7b5572591cd41e": "Rensa cache",
+  "539b64f26e13df49": "Förhandsvisning finns bara i skrivbordsappen KevinHarness.",
   "4c3c081c81a78125": "Parkoppla den här klienten igen med förhandsvisningsåtkomst för att styra webbläsarförhandsvisningar.",
   "62b5ae473fdf126c": ["Ta bort ", ["url"], " från historiken"],
   "88520f583bd9918c": "Dölj detaljer",
@@ -12673,6 +13032,7 @@
   "b0a1af4e89b4e8f3": "Kunde inte fånga det valda elementet",
   "41ac21fdaa637d6d": "Anteckningen behölls utan skärmbilden.",
   "9549a160004549ab": "Sidan lästes inte in. Välj är inte tillgängligt förrän sidan har renderats",
+  "c6f062c7bf2bffde": "Den här fliken är öppen i skrivbordsappen KevinHarness.",
   "f106196e1bc1a00a": "Det gick inte att bryta ut förhandsvisningen",
   "0e3e43dd1a4b9723": "Svävande webbläsarförhandsvisning",
   "8e68e7854bab1b9f": "Stäng utbruten förhandsvisning",
@@ -12703,14 +13063,34 @@
   "38227f5b6b4c543f": "Öppna den här prompten",
   "167cf684e9d85641": "Den öppnas som ett utkast. Ingenting körs förrän du trycker på Skicka.",
   "7c0f0bd5e505a698": "Öppna den här tråden",
+  "723e627db021863a": "Den öppnas i KevinHarness om du är ansluten till datorn den körs på.",
   "cbc73ea0c2e9b6cb": "Öppnar en av dina trådar.",
   "368639f5fb5b6e49": ["Pull request ", ["pullRequest"]],
   "b70691c3397cbb6f": ["Repo ", ["repository"]],
   "cd186c9e57ca07aa": ["Modell ", ["model"]],
+  "a397af48ff17604a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "KevinHarness tog bort ",
+          ["count"],
+          " dolt tecken. Läs prompten innan du skickar den."
+        ],
+        "other": [
+          "KevinHarness tog bort ",
+          ["count"],
+          " dolda tecken. Läs prompten innan du skickar den."
+        ]
+      }
+    ]
+  ],
   "0dbc4480080a386e": "Öppna i appen",
   "60abb7032bfcfda5": "Öppna i skrivbordsappen",
   "74da45ffb53c3ab1": "Den här prompten hade dolda tecken och kan vara skadlig",
   "2053d7c11214c657": "Fortsätt här",
+  "aba2265ddd50c0de": "Skaffa KevinHarness",
   "d2e48075c05360e5": "Kom ihåg mitt val",
   "f3498c9e655a4498": [
     "Länken bad om ",
@@ -12725,6 +13105,7 @@
     " inte erbjuder här, så dess standardmodell används."
   ],
   "4b20f4873b1cf837": "Ingen av dina datorer kan starta en tråd utan projekt just nu.",
+  "4c1c072f1faaf5ab": "Den här datorn kan inte klona från en länk. Uppdatera KevinHarness på den eller klona repot från kommandopaletten.",
   "d15324f768b3e25e": "Kloningen startade, men projektet dök inte upp.",
   "59be9c259fa76f57": ["Klonar ", ["repository"]],
   "1fe57bd1a1dcff23": "Öppna länken igen när kloningen är klar.",
@@ -14413,6 +14794,7 @@
   "a29603c0eaad2794": "Sök pull requests eller label:bug",
   "15ee8bc75c1646fe": "Välj en pull request först",
   "73b5306b70c02abc": "Läser in pull requests…",
+  "3d99f5f0de100279": "Uppdatera dina VibeBoss-servrar för att bläddra bland pull requests.",
   "afacf4f25b6a2a2a": [["error"], " Visar de senast inlästa pull requests."],
   "0dbb6316a2cd3f42": "Uppdaterar pull requests",
   "46980a32845968e2": "Läser in fler",
@@ -14830,6 +15212,7 @@
   "20f3cb39c1f669d7": "Kunde inte inaktivera ACP-leverantören",
   "47d6ece51d3ebbb2": "Kunde inte logga ut från ACP-agenten",
   "d625821545e3ae43": "Inbyggda sessioner",
+  "f7ef370236a9e9fc": "Återuppta agentägda konversationer som VibeBoss-trådar.",
   "e516960215bf709e": "Lägg till ett projekt innan du importerar sessioner.",
   "8b3cdd5bc557db66": "Loggar ut",
   "5271f62a8c9e39ef": "Logga ut",
@@ -15191,6 +15574,8 @@
   "cd5e05a529847cb4": "Kunde inte öppna Systeminställningar. Försök med Tillåt igen.",
   "47fc369e9a4a7dd4": "Full skivåtkomst",
   "a7d90441942c4c42": ["Läs cookies från ", ["browser"], " för den här importen."],
+  "835654a604e4b78d": "Åtkomst krävs fortfarande. Avsluta och öppna KevinHarness igen om du precis tillät det, och försök sedan importera igen.",
+  "61da24f595df63e1": "Om åtkomsten inte uppdateras efter att du har tillåtit den, avsluta och öppna KevinHarness igen och försök sedan importera igen.",
   "e4955b221bd7c8ed": "Du har nått gränsen för profiler. Välj en befintlig profil att importera till.",
   "85ad4f28189b521f": "Från",
   "d61bde17529b8cf1": "Till",
@@ -15267,6 +15652,21 @@
     " är öppen, så dess cookies kan inte läsas än. Avsluta den och fortsätt sedan."
   ],
   "33e46d95a6e43975": "Jag har avslutat den",
+  "1539c1dd2d299097": [
+    "Låt KevinHarness läsa cookies från ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "78c1ad9c5dc900bb": [
+    "För att importera cookies från ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " behöver KevinHarness Full skivåtkomst. Aktivera det i Systeminställningar och kom sedan tillbaka för att slutföra importen. Du kan återkalla det igen när importen är klar."
+  ],
   "defcbc970d66a405": [
     "Importera från ",
     {
@@ -15316,6 +15716,7 @@
   "23c1cb8450787fa4": "Förbereder ändringar…",
   "e5303c69b96c06dc": "Granska ändringar",
   "c2ab637b0bf64772": "Ansluter till ditt skrivbord…",
+  "72c8d2d553931768": "Starta om KevinHarness för att slutföra anslutningen av ditt kortkommando.",
   "85474a0da7454f91": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. En anpassad --config eller NIRI_CONFIG kan ändra dess plats.",
   "b62fb1454a000d47": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. På Omarchy använder du din egen bindningsfil, inte dess standardfil.",
   "1fea9b88e86bfcea": ["Säkerhetskopia: ", ["path"]],
@@ -15329,8 +15730,10 @@
   "256a718904049152": "Kortkommando",
   "8e69f303e7e62311": "Tryck på ditt kortkommando. Esc avbryter.",
   "8ab8ef3dc5c9ccbe": "Bara de här ändringarna sparas. Vi behåller en säkerhetskopia.",
+  "c3c0002f5aa01360": "Låt KevinHarness läsa dina skrivbordsinställningar. Du granskar eventuella ändringar här innan de sparas.",
   "0f3ce8b38a3b806f": "Felsökning",
   "b472a7b2482b54bf": "Inställningsfil",
+  "14fa508ab4547b75": "KevinHarness läser också alla filer som den här filen inkluderar.",
   "527020f2ae8b43af": [
     "Länkad till ",
     {
@@ -15343,6 +15746,15 @@
   "e1fcc4b74faaae02": "Ta bort kortkommando…",
   "efa55bbb1d3aa45e": "Granska ändringar",
   "3e02b74615e20d82": "Manuell konfiguration",
+  "884b64c89e4e6db0": [
+    "Turn capture off in KevinHarness to stop it. Remove the shortcut from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to free up the keys."
+  ],
   "4bf700ad94c0c486": "Jag har lagt till kortkommandot",
   "cfbbe439fd61d6dd": "ChatGPT-konto att ansluta",
   "b0f535667fb1e651": "Återanslut ChatGPT",
@@ -15351,6 +15763,7 @@
   "647aa17e2ff223b1": "Ta bort anslutning",
   "182883a609f139c2": "Fortsätt med ChatGPT",
   "6b9b6ebc5d641bc1": "Ditt ChatGPT-abonnemang är anslutet",
+  "02b9cabbc35035ad": "Kvalificerad användning i KevinHarness använder ditt ChatGPT-abonnemang. Hantera din delade användning och eventuella kreditinställningar i ChatGPT.",
   "9fab133b45263f32": [
     {
       "i": 1,
@@ -15365,6 +15778,12 @@
   "e2965944edd98775": "Kunde inte installera t3",
   "53d25c6a8148e181": "Kunde inte ta bort t3",
   "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
+  "ec5913fbe0e96352": [
+    "En annan t3 i ",
+    ["path"],
+    " körs först i en ny terminal. Ta bort den för att använda VibeBosss."
+  ],
+  "dab78f68b0a7ddb2": ["Kör VibeBosss CLI som `t3` från valfri terminal i WSL (", ["distro"], ")."],
   "985671631c3dd1db": [
     "Installerad i WSL (",
     ["distro"],
@@ -15379,6 +15798,7 @@
     ["path"],
     ", som inte finns i din PATH än. Lägg till mappen i din PATH för att köra `t3`."
   ],
+  "f501a8f969f92257": "Kör VibeBosss CLI som `t3` från valfri terminal.",
   "497204e7b2dfae2d": ["Installerad i ", ["path"], ". Öppna en ny terminal för att använda den."],
   "08a21c563e58a6e1": [
     "Installerad i ",
@@ -15487,7 +15907,9 @@
   "73e395d4cb08ad28": "Installerar Codex.",
   "2d911c334e9f2a0d": "Kontrollerar Codex.",
   "cbbe7293960a5d6f": ["Använder ditt installerade Codex · v", ["version"], "."],
+  "85bcd38fca0f7e61": ["Hanteras av KevinHarness · v", ["version"], "."],
   "ce84e0c74d921247": "Använder ditt installerade Codex.",
+  "0e9e549992c307cd": "Hanteras av KevinHarness.",
   "66f98835467ce801": "Slutför inloggningen...",
   "222f13f4adfb81ed": ["Fortsätt som ", ["email"], " hos OpenAI."],
   "ba40572040ee5f0f": "Slutför inloggningen i webbläsaren.",
@@ -15508,6 +15930,7 @@
   "06356117a40f80ea": "Återanslut konto",
   "564d9e9e3de4ea8d": "Kunde inte läsa konfigurationsstatusen för Codex. Återanslut och försök igen.",
   "9a12ec418f919ea5": "Sökväg till binärfil",
+  "fecc380d888928c7": "Vald av KevinHarness.",
   "5154ad8f04662671": "Sökväg till Codex-binärfilen",
   "3dade534f028d632": "Kunde inte läsa sökvägen till körmiljön",
   "9fe8ab688d5a67b8": "CODEX_HOME-sökväg",
@@ -15529,9 +15952,11 @@
     },
     "."
   ],
+  "9c3775cd0442fbba": "Om inloggningen inte återvänder till KevinHarness, klistra in URL:en från den sista localhost-sidan.",
   "90f46dbf8782cfde": "Anslut",
   "2c2103f711ffceb5": "Prova att logga in i webbläsaren",
   "f2400365e53495c3": "Andra sätt att ansluta",
+  "e95df0853c11b284": "Använd VibeBoss-skrivbordsappen för automatisk återgång",
   "ee07cdc25d1562d0": "Uppdatera Codex",
   "c4e68ca143d1cb28": "Byt konto",
   "d356add77d113720": "Koppla från",
@@ -15670,6 +16095,7 @@
   "4b3ae2362abf9fda": "WSL-backend",
   "40054beb65cb31c5": "(standard)",
   "d239ed7c6e542da6": "Endast WSL",
+  "fe41980a2671c22b": "Kör bara WSL-backenden. KevinHarness startar om när detta ändras.",
   "ba3bf51fa2a6ae22": "Kör endast WSL",
   "6a8d63ab52d247dd": "Använd Tailscale Serve för att exponera den här backenden via en HTTPS-URL i MagicDNS.",
   "98d6a6eacdf5ff2b": "Aktivera Tailscale HTTPS",
@@ -15691,6 +16117,8 @@
   "a353886ba6693ab7": "Auktoriserade klienter",
   "320abbac2c297ca3": "Aktivera nätverksåtkomst?",
   "e3f8e8aa11137a18": "Inaktivera nätverksåtkomst?",
+  "562fe3351e2bc129": "Allow paired devices on the local network to connect to KevinHarness. KevinHarness will restart.",
+  "5afb58de21ae31ef": "Local network connections will close. KevinHarness will restart and restore enabled remote connections.",
   "cbe80eca0e698d0a": "Starta om och aktivera",
   "2628614d596fcd69": "Starta om och inaktivera",
   "a2d5eb6f5a1d67ea": "Stänga av WSL och byta tillbaka till Windows?",
@@ -15699,7 +16127,12 @@
   "25514bc3306419ab": "Starta WSL-backenden",
   "05274816cd0b8669": "Köra bara WSL-backenden?",
   "c3e67c8230a47a12": "Aktivera Windows-backenden igen?",
+  "1aa4e6c721742450": "KevinHarness startar om med Windows-backenden. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen och blir tillgängliga igen när du aktiverar WSL igen.",
+  "c36e823ddca9fffb": "WSL-backenden stoppas. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen, men de är inte tillgängliga i KevinHarness förrän du aktiverar WSL igen.",
+  "08815871be513d1c": "KevinHarness startar om WSL-backenden på den nya distributionen. Sessioner som fortfarande körs på den nuvarande distributionen avbryts.",
   "bf5ef5a44a36a059": "Köra WSL-backenden parallellt med Windows-backenden, eller stoppa Windows-backenden och bara använda WSL? Du kan ändra det senare i Inställningar.",
+  "7f8c5460320e0f1a": "KevinHarness startar om och startar bara WSL-backenden. Dina projekt på Windows-sidan är inte åtkomliga förrän du stänger av det här igen.",
+  "a293fd0dc4085ebf": "KevinHarness startar om och startar Windows-backenden igen parallellt med WSL.",
   "033c5775e5fb5b00": "Använd endast WSL",
   "c920939b5c6dd8af": "Kör båda backendarna",
   "81c78109f4ae0e38": "Byt till Windows",
@@ -15729,8 +16162,10 @@
   "5efa21c55ba2ac54": "Den här anslutningen kan skapa åtkomstlänkar men kan inte visa auktoriserade klienter.",
   "40335d08877bc746": "Tillämpar…",
   "84fc63fcbcce915e": "Inaktivera Tailscale HTTPS?",
+  "8d2db625f76e58c1": "KevinHarness startar om den lokala backenden utan Tailscale Serve.",
   "336b538d6e55ed78": "Startar om…",
   "cd7ad8d91a063d09": "Konfigurera Tailscale HTTPS?",
+  "713a228c569123d6": "KevinHarness startar om den lokala backenden med Tailscale Serve aktiverat och ber Tailscale att vidarebefordra HTTPS-trafik till den här backenden.",
   "2a0148ea9068a814": "HTTPS-port",
   "7f4f2ba57d3d1c76": "Ange en port mellan 1 och 65535.",
   "82af9c66caf2f40c": "HTTPS-slutpunkt",
@@ -15762,7 +16197,17 @@
   "60edca873aeab5aa": "Databaserna håller fortfarande utrymme som frigjorts av historikrensning. Kör kommandot på varje dator för att återta det. Det startar om bakgrundstjänsten. Avsluta skrivbordsappen först om den är värd för miljön.",
   "63e94f9165c2d8be": [["amount"], " på ", ["environment"]],
   "5e566004b35a229c": ["Återtar ", ["amount"], " på ", ["environment"]],
+  "7450258f5741f916": [
+    "KevinHarness där startar om och är tillbaka om cirka ",
+    ["minutes"],
+    " min."
+  ],
   "891e6a0042a5823d": ["Kunde inte återta utrymme på ", ["environment"]],
+  "0c1ab569cf349537": [
+    "Startar om KevinHarness där. Det är offline i cirka ",
+    ["minutes"],
+    " min."
+  ],
   "127d03b4d22e1c7e": ["Senaste försöket misslyckades: ", ["reason"]],
   "2b083cdcf213ce2f": "Återta",
   "32441d85d8403ba4": "Kopiera kommando",
@@ -15778,6 +16223,19 @@
       "v": "v"
     },
     "?"
+  ],
+  "b7644dab78ed3299": [
+    "KevinHarness på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stoppar, bygger om sin databas och startar igen. Det är offline i cirka ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " min. Agenter som körs stoppas vid omstarten."
   ],
   "c56b618d212bf018": "Starta om och återta",
   "2f712bd044f73b7d": "Kontrollerar miljöer…",
@@ -15889,6 +16347,7 @@
   "e2ac02a6e1c73828": ["Kunde inte skicka ", ["signal"], "."],
   "ce6972cd8f367f64": ["Kunde inte skicka ", ["signal"]],
   "ffdd21efa04271ce": "Processen har redan avslutats",
+  "4e9cda4e033475c5": "Processen är inte en underprocess till VibeBoss-servern. Den kan redan ha avslutats.",
   "ed33043f6024489c": "Anslut en miljö för att se diagnostik.",
   "09dcfad3da6317c4": "Kontrollerar åtkomst till diagnostik…",
   "3eb589386105b027": "Aktiva processer",
@@ -15903,6 +16362,7 @@
   "d489f6ab9a0ef0cd": "Resurshistorik",
   "2f19f17367b3ab23": "Uppdatera resurshistorik",
   "cb4cf9fd738f6d4d": "CPU-tid",
+  "2e904bea720c2984": "Ungefärlig aktiv CPU-tid för VibeBoss-serverns rotprocess och dess underordnade processer under det valda fönstret. Den växer bara medan de samplade processerna använder CPU, och äldre sampel försvinner när fönstret flyttas.",
   "683c45c1912cd9de": "Sampel",
   "c3b9d0afcb711282": "Processampel som servern håller i minnet. Servern samplar bara medan diagnostiken är öppen, och detta nollställs när servern startar om.",
   "6fc1033f8bf7f4ed": "Intervall",
@@ -16355,6 +16815,7 @@
   "82af8a0e0d14fc69": "Anpassad sök-URL",
   "31d7676b713825e4": "Använd %s där söktermerna ska stå.",
   "a34a786b38317a5a": "Ange en http- eller https-URL som innehåller %s. Sökningar använder DuckDuckGo tills dess.",
+  "4bc9c396f90b94a1": "När du klickar på en länk till en pull request öppnas den i KevinHarness. Stäng av för att öppna länkar till pull requests som vanliga länkar, hos din Git-värd.",
   "62017ef7b25bf4cd": "Enhetsinställningarna sparades inte i alla miljöer",
   "1fa14cc049b3d8bc": ["Kunde inte uppdatera ", ["environments"], "."],
   "b54d5742ca89d371": "Uppdatera",
@@ -16581,6 +17042,7 @@
   "0d1271defa812dae": "Öppna keybindings.json",
   "ba861fd9cbf4595e": "Anslut en miljö för att ändra kortkommandon.",
   "d2579ef5c9a5da83": "Den här anslutningen kan visa kortkommandon men inte ändra dem.",
+  "bedffd7b69e4a6a8": "KevinHarness känner inte igen det här villkoret än. Det kan ändå sparas, men det kanske inte matchar om inte körmiljön tillhandahåller det.",
   "be1f3ea0fa490562": "Den senaste matchande bindningen vinner när båda villkoren kan gälla.",
   "bc73d7a0c9ccc021": "Rätta uttrycket ovan för att fortsätta redigera visuellt.",
   "7189314b73d9fe61": "Ej tilldelat",
@@ -16591,6 +17053,9 @@
   "30744965b7824336": "Av",
   "67b629d0f2dcabdb": "När jag ber om det",
   "7649181bd2173f19": "Automatisk",
+  "21b499bc9b084e75": "Agenter skickar ingen återkoppling till VibeBoss-teamet.",
+  "668e26111aa30db3": "När du ber om det visar agenter en kort rapport om KevinHarness och skickar den till VibeBoss-teamet om du godkänner den.",
+  "0b93fb99f54003c3": "Agenter rapporterar även problem med KevinHarness som de själva stöter på, till exempel ett VibeBoss-verktyg som misslyckats.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
   "36cb362e5532a52c": "Stäng av enkelt sidofält",
@@ -16605,6 +17070,7 @@
   "76d55f86413808ad": "Gruppfärg som bakgrund",
   "0fe6e693462795bc": "beta trådgrupp ton färg bakgrund markering sidofält tint colour background",
   "8d64869059ad6f90": "Gästlänkar",
+  "778e14c984470dcb": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns VibeBoss-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
   "1c1929d5704758d3": "Länkade miljöer",
   "b43641ed4dc3539a": "Arbetsflöden",
   "1740c3938dd7faa9": "Hur många överhoppade körningar varje arbetsflöde behåller i sin historik. Äldre överhoppade körningar tas bort; körningar som gjorde något behålls alltid.",
@@ -16614,8 +17080,10 @@
   "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",
+  "3671d6ada5aa3077": "Agenter når HTTP MCP-servrar via KevinHarness, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
   "889c35cc22f62748": "MCP-gateway",
   "a9a30551ce8c448f": "Simlock-enhetsvärdar",
+  "6b8497b7c956b071": "På en Mac klonas nya worktrees från en utcheckning som cachas i VibeBoss-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
   "c883c4e2a030429c": "De valda datorerna använder olika lägen för återkoppling från agenter.",
   "81db114dcfa23e26": "Återkoppling från agenter",
@@ -16705,6 +17173,7 @@
   "03860d65c4052ab5": "Kontrollerar vilka datorer som redan är länkade…",
   "6ae265d3fb660da8": "Kunde inte läsa in länkade miljöer",
   "0b6c86f601844b68": "Inga länkade miljöer",
+  "4a38b7b1d41c8ae1": "Länka en annan dator som kör KevinHarness, till exempel en VPS, så att agenter här kan starta och styra trådar där.",
   "193ef0f7d070bed2": [["via"], " kunde inte hämta en parkopplingskod från ", ["target"]],
   "bd3cdefd7c725f7f": "Ange dess adress och en parkopplingskod därifrån i stället.",
   "0e731b3862330fb5": "Kunde inte länka miljön",
@@ -16728,6 +17197,11 @@
     " avslutas också om den svarar."
   ],
   "0c2beb684fd0c722": [["label"], " svarade inte"],
+  "3a2b9f189287c67d": [
+    "Återkalla ”KevinHarness · …” under Delning och åtkomst på ",
+    ["label"],
+    " för att avsluta sessionen där också."
+  ],
   "135dc50eb50cd920": "Kunde inte glömma länken",
   "130e51beb6cf5aad": "Länka en miljö",
   "122c3e355699e69d": "Agenter här kan sedan starta, skicka meddelanden till och vänta på trådar där. Den visas under Auktoriserade klienter i miljöns Delning och åtkomst, där den kan återkallas.",
@@ -16744,19 +17218,25 @@
   "0437f14dc850d81d": ["Belastningsinställning för ", ["environment"]],
   "a49a651079f9664d": "Nya trådar i delade projekt startar på den dator som har mest ledig CPU och minne, viktat efter varje dators inställning.",
   "eee9cceb562f819c": "Det gick inte att ändra inställningen.",
+  "decd0437474dc7b8": "Kör agenter på den här datorn. Stäng av för att bara använda KevinHarness med fjärrmiljöer.",
   "6dae9abc78e31699": "Avstängd. Agenter körs bara i fjärrmiljöer.",
   "c876a52d35e9bda6": "Lokal miljö",
   "98f22d2462790e6b": "Stänga av den lokala miljön?",
   "b0923967c1b81c03": "Aktivera den lokala miljön?",
+  "a1bd9892e3ab4dcc": "KevinHarness startar om utan att köra en server på den här datorn. Agenter och terminaler som körs här stoppas, och andra enheter kan inte längre ansluta till den här datorn. Dina projekt, din historik och dina fjärrmiljöer påverkas inte.",
+  "5955cc51ca0fa148": "KevinHarness startar om och börjar köra en server på den här datorn igen.",
   "ad4c0dc7cb149010": "Starta om och stäng av",
   "6cf55bab5d92fa90": "Starta om och aktivera",
   "46d479d1b152442f": [["server"], " sparades"],
   "d4a54e392cc7b9aa": [["server"], " lades till"],
   "f59c4eab59b5c8dd": "Lägg till en MCP-server",
   "d3262164682ff1f5": ["Redigera ", ["server"]],
+  "9c37136963d8974f": ["Lägg till ", ["server"], " i KevinHarness"],
+  "c8a7b01e89d1b20b": "Hur KevinHarness når den",
   "b9c4c7d3dfe7987e": "Klientregistrering",
   "e97d4e7821636f8b": "Sparat. Skriv för att ersätta det.",
   "29dd981bf838aad1": "Bara om klienten har en",
+  "c2f6b7f7bac391a6": ["KevinHarness behåller inte de här inställningarna: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Rubriknamn",
   "1894118c5ac15892": "Variabelnamn",
   "3bcdb4aa83c99ebf": "Värde",
@@ -16764,6 +17244,7 @@
   "9d81377ebcc1ad8c": ["Värde för ", ["name"]],
   "305dbd9eab931373": "Ta bort rubrik",
   "a8f1086a51ee475d": "Ta bort variabel",
+  "d181c14f1d8471ec": "Alla agenter får den från KevinHarness. Agentens egen konfiguration förblir som den är.",
   "c6441dec648218e1": "Alla agenter i den här miljön får den.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argument, ett per rad",
@@ -16783,12 +17264,15 @@
   "8bc4b2121710b2ea": "Klientregistrering",
   "5f35cdb6701a255d": "Automatisk",
   "503855211a14e0ae": "Manuell",
+  "08a5354b873a8e14": "Använd en klient du registrerat hos servern, för servrar som Googles som inte låter KevinHarness registrera en.",
+  "b4e220c733d4b63a": "KevinHarness registrerar själv en klient när servern loggar in med OAuth och tillåter det.",
   "43c1f0f9ff920a00": "Klient-ID",
   "c684ff9c409fc8c0": "Klienthemlighet",
   "2645be659a9140fb": "Utfärdare, om det inte är serverns egen",
   "7cdd2d273988c65d": "Tokenslutpunkt, om den inte finns på utfärdarens adress",
   "ef9d2fa913e924e7": "MCP-servern finns inte längre.",
   "27b44316eab62b46": "Lägg till server",
+  "5e33c48503e2182c": "KevinHarness har redan en server med det här namnet.",
   "d5ae1220fef464ca": "Använd gemener, siffror, - och _, och börja med en bokstav.",
   "b8f689eb90bde889": "Ange kommandot som startar servern.",
   "5997d8db800cf069": "Ange serverns URL.",
@@ -16821,6 +17305,7 @@
   "0be6b2546df12f66": "Stoppa",
   "7dbd7e8943e8931f": "Öppnar mikrofonen…",
   "efa31f38b611e912": "Kunde inte spela upp inspelningen. Försök spela in igen.",
+  "b4496b0a2c344343": "KevinHarness mobile app",
   "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",
   "9ee6f063bf6f5ed6": "Tillåt aviseringar i webbläsarens eller systemets inställningar och välj sedan det här alternativet igen. Endast ljud är fortfarande tillgängligt.",
@@ -17277,6 +17762,7 @@
   "49c842ce00271970": "Sökväg till Kiro CLI-binären.",
   "8c50f508a32ef536": "Sökväg till Muse Code-binären i den här miljön. Logga in med muse login på den värden.",
   "55c5e772a15a272b": "Sökväg till OpenCode-binären.",
+  "65b9d98fa27d5656": "Lämna tomt för att låta KevinHarness starta servern vid behov.",
   "85ed7d87f9d82e97": "Lagras separat på värden.",
   "05100e67460b0231": "Sökväg till binären för kodagenten Pi.",
   "0cd1d572e8d4d0de": "Extra CLI-argument som skickas till pi --mode rpc när sessionen startar.",
@@ -17325,6 +17811,7 @@
   "e466d65f3252de93": ["Kunde inte uppdatera ", ["provider"]],
   "f3d22b20bb1626fd": "Leverantörens uppdateringskommando kunde inte startas.",
   "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
+  "cc61dddfd9e9fa78": "Miljön stöder inte den här inställningen. Uppdatera KevinHarness där.",
   "169deb753849aaea": ["Ta bort leverantörsinstansen ", ["provider"], "?"],
   "c7cbf68c5346e288": "Kunde inte ta bort leverantörsinstansen",
   "e2b388715f77b641": "Leverantören togs bort, men hanterade filer finns kvar",
@@ -17401,6 +17888,7 @@
   "e91d7f236678f00d": ["Routning av pull requests för ", ["environment"]],
   "ae4761ddc038b102": "Datorer du litar på här kan läsa PR-data via varandras åtkomst till versionshantering. Aktivera på båda datorerna. Läs och agera kan använda bredare behörigheter än den dator som äger dem. Gäller bara den här enheten.",
   "add9fe899cdbb545": "Anslut till den här miljön för att byta namn på den.",
+  "7e4359bb618582cc": "Uppdatera KevinHarness i den här miljön för att byta namn på den.",
   "d9b307729a2ddeaf": "Datornamn",
   "7a5b4572ef7aeae7": "Byt namn på miljö",
   "5316e9d9a5da0eb9": [["value"], " s"],
@@ -17425,6 +17913,7 @@
   "400a0f9306c4cf67": "Renderare",
   "c087e1da0dc9378b": "Electrons hjälpprocess",
   "3cbac41eddac50a5": "Övervakare",
+  "601ce9988cde2b50": "VibeBoss-process",
   "addc78bb457301d6": "Lagringsbyte",
   "dbcb24b060cb8669": "Logiska byte",
   "002cdca641ce0cb6": "Alla I/O-byte",
@@ -17554,6 +18043,7 @@
   "cd6fd6913adfa373": "Antal",
   "4d05417a58dd4fc2": "Ingen instrumenterad I/O i applikationen har registrerats än.",
   "ca04162de1fbce83": "Uppdatera telemetriögonblicksbild",
+  "8cafddfdb39d045d": "KevinHarness:s systemavtryck",
   "68adbf70a881158a": "Aktiva inbyggda räknare för servern, leverantörer, terminaler, skrivbordsprocesser och själva övervakaren.",
   "d8aa38c63052c605": "Försök starta övervakaren igen",
   "1486685f8451aff4": "Värdens tillstånd",
@@ -17570,6 +18060,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Logiska byte per åtgärd",
+  "df622b956c780ab8": "Inbyggda räknare visar vilken process som läser eller skriver. De här räknarna på applikationsnivå identifierar kända VibeBoss-åtgärder så att processtoppar kan kopplas till specifika lagrings- och loggningsvägar.",
   "080160002915c666": "Kräv godkännande för nya enheter",
   "73dd0f86f5363431": "Enheten måste godkännas här innan den kan ansluta igen.",
   "7df42b68a7c35187": ["Återansluter: ", ["error"]],
@@ -17597,6 +18088,7 @@
       }
     ]
   ],
+  "13dbb7f82ad06143": ["Servern ", ["label"]],
   "7c16da895b8f6c2a": "Uppdatera",
   "b0c86b3130480d20": ["Stäng av ", ["label"]],
   "84cc62623bcaa084": ["Slå på ", ["label"]],
@@ -17741,6 +18233,7 @@
   "4f24fa4f183c947d": "Ogiltigt intervall",
   "20ff7cde5d7004c3": "Ange ett intervall på minst en minut.",
   "5e234c337a1af33b": "En gång är inte tillgängligt här",
+  "0db1b31f38e7b08d": "Den här miljön kör en äldre version av KevinHarness. Uppdatera den för att schemalägga en engångsuppgift, eller välj ett annat schema.",
   "99799e968e7056d2": "Sökväg till utcheckningen krävs",
   "cab08d42617e77cc": "Ange sökvägen till utcheckningen som ska köras i.",
   "e9cb2528597b7ea5": "Kunde inte spara den schemalagda uppgiften",
@@ -17885,6 +18378,14 @@
   "64f4418aeb64d5dc": "Lägg till ett 1Password-konto och välj det sedan som källa för en leverantörsvariabel.",
   "89f807b5e63060fe": "Växla kontots synlighet",
   "c65abbd37077ac5b": ["Leverantör som inte stöds (", ["kind"], ")"],
+  "e923a547c7ee8088": [
+    "Uppdatera KevinHarness på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att hantera dess hemlighetsleverantörer."
+  ],
   "13d4f258e93f1dc1": "Anslut en miljö för att hantera de hemlighetsleverantörer som dess leverantörsvariabler läser från.",
   "88466f5a03be2419": "Inställning för hela miljön. Välj en miljö för att ändra den.",
   "086f5a6d6476d383": [
@@ -18211,7 +18712,9 @@
     ". Vissa inställningar och funktioner följer dess policy."
   ],
   "4caaafb5bd6e5556": "Juridiskt",
+  "e87ae7fbf62fbeb3": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som KevinHarness samlar in.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
+  "b0ab808defed9776": "Meddelanden för beroenden, resurser och valfria verktyg som KevinHarness använder.",
   "e39a57514be028e9": "Granska",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -18574,6 +19077,7 @@
   "7c4ba57761477cff": "Kunde inte tillåta fångst av apptext",
   "f39eb68f8fe1edc6": "Kunde inte kontrollera kortkommandot.",
   "33de3826e1268c6a": "Tryck på ditt kortkommando. Esc avbryter.",
+  "4fe352826956b6ec": ["KevinHarness använder redan detta för ”", ["command"], "”."],
   "eb34ce091b425e55": "Kontrollerar kortkommandot…",
   "8babdbdd84de9c84": "Redo att spara.",
   "3f6cbae9912730a2": "Prova ett kortkommando som Ctrl+Shift+2.",
@@ -18612,6 +19116,7 @@
   "2d192f49e02b8859": "Åtkomst",
   "17c269657b2c23a1": "Kortkommando",
   "1815b62081d354ef": "Installera tillägget",
+  "eb1c8dc72c890b86": "Med GNOME-tillägget för KevinHarness kan du fånga andra fönster och ta in dem i ditt utkast. Logga ut en gång efter installationen.",
   "08a52827eb121ee5": "Tillägget är installerat",
   "82803d4b15897dd5": "Spara ditt arbete och logga sedan ut och in igen. Din konfiguration väntar här.",
   "7fa9827113b721e0": "Uppdatera tillägget",
@@ -18619,11 +19124,13 @@
   "c0b46f14d6e28750": "Tillåt GNOME-tillägg",
   "18d968335ebca0e2": "Öppna GNOME Extensions och slå på tillägg, och kontrollera sedan igen.",
   "9f3f07294dea7d56": "Aktivera tillägget",
+  "dafe8058a7933737": "Aktivera KevinHarness SnapShots för att börja fånga fönster.",
   "a89203266254bb69": "Skärmfångsten är redo",
   "f9e09253d998c3a3": "Välj sedan ditt kortkommando.",
   "76a265aaea458a65": "Automatisk fångst är inte tillgänglig",
   "a34017c7bb90d72b": "Använd Ta ögonblicksbild i kommandopaletten för att välja ett fönster.",
   "9368ba432b822921": "Kunde inte konfigurera tillägget",
+  "2ee6c156c8b2c2f9": "Kontrollera KevinHarness SnapShots i GNOME Extensions och försök sedan igen.",
   "b330a212b79494e3": "Vi försöker igen",
   "b2ade4e31e35e148": "Kunde inte kontrollera ögonblicksbilder. Försök igen för att fortsätta.",
   "40ad1b4baf743921": "Kontrollera åtkomst för skärmfångst",
@@ -18632,6 +19139,7 @@
   "0cc7fef8947a1735": "Försök installera om fångsthjälpen och kontrollera sedan igen.",
   "09b4a36d585552d2": "Uppdatera fångsthjälpen",
   "b360e6afc4560223": "Tillåt ögonblicksbilder",
+  "98a1e4284e27bc0a": "Med VibeBosss fångsthjälp kan du fånga andra appar och återgå till ditt utkast. Den ingår i KevinHarness.",
   "1c17416799e52ded": "Välj ett fönster varje gång",
   "83c414f0c86928ae": "Ditt skrivbord stöder inte automatisk fångst. Du väljer i stället vilket fönster som ska fångas.",
   "f23678ed61f02362": "Ditt skrivbord kan be om behörighet första gången du fångar.",
@@ -18662,6 +19170,7 @@
   "065d4e8c98bf7fd1": "Installera om hjälpen",
   "96f626130ea0ccc5": "Skärmfångsten behöver åtgärdas. Gå tillbaka för att kontrollera åtkomsten.",
   "435b1ca4e061c17d": "Kunde inte slutföra det här steget. Försök igen eller se Avancerat för hjälp.",
+  "c5751c23ed223fb4": "Ingår i KevinHarness. Ingen nedladdning behövs.",
   "e67452f247cc5272": "Inaktivera tillägget",
   "199401965e68b97b": "Ta bort fångsthjälpen",
   "1da20f6040c60f86": [
@@ -19088,6 +19597,7 @@
   "4d6851557ad60082": "Ej committade ändringar",
   "768b9a26068535b1": "Redigerade spårade filer",
   "80efb3b748eec039": [["counts"], " på alla datorer"],
+  "1e4272098fe99d05": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att använda VibeBoss-hemmappen.",
   "d8db23c37e3b4683": "Återställ plats för worktrees till standard",
   "06488e13efb35ebc": "Plats för worktrees",
   "95e2dbc011342486": ["Minska ", ["label"]],
@@ -19301,6 +19811,7 @@
     ]
   ],
   "6ea933f0a2f54eea": "Lägg till generator",
+  "ed3edf9c2ae3178b": "A model API that KevinHarness calls directly to write short text: thread titles, commit messages, and organizing memory.",
   "c38a2b82dbc18e94": "Visa modeller",
   "8848060105e09176": [
     "Detta tar bort API-nyckeln som lagras på ",
@@ -19470,6 +19981,7 @@
   "2d5c2ae988aab0e2": "Temafilen är ogiltig.",
   "e0dba26c06830eb7": "Välj filer",
   "7a0519cb192a9918": "Läser…",
+  "f2dbff0cebe49d3a": "Släpp .json-filer från KevinHarness eller VS Code",
   "d9b33fc9ec6e71e5": "Lägg till ett tema",
   "bd980445dcea2bc1": "eller importera en fil",
   "00980f2deaad3a4c": "Tema-JSON",
@@ -19621,8 +20133,10 @@
   "7f29049c25857579": ["Utloggad från ", ["server"]],
   "50c4ca8304c74866": ["Det gick inte att ta bort ", ["server"]],
   "e63d54d19bfab6c5": [["server"], " togs bort"],
+  "b833abf5e8830f40": ["Ta bort ", ["server"], " från KevinHarness"],
   "3945df5ce3096fc9": ["Logga ut från ", ["server"]],
   "ca1bdac0c5379462": ["Kontrollera ", ["server"], " igen"],
+  "58ccc7e3e3a8265c": ["Slå på ", ["server"], " igen för agenter i KevinHarness"],
   "68175de4e6df4d1d": ["Ta bort ", ["server"], "?"],
   "88159ef0732ea254": [
     [
@@ -19638,9 +20152,13 @@
   "30a9a76e5bc07697": ["Kunde inte starta i ", ["provider"]],
   "ed16b7112186fcee": "Hittade i dina agenter",
   "ac0e43322ffe0fa7": "Visa servrar från",
+  "eb0ffff5c4be8cf0": "Redan i KevinHarness.",
   "62f675cebd956a18": "Avstängd",
+  "5130839cb3f06302": "Avstängd i inställningarna. KevinHarness har kvar inloggningen.",
   "0462bb0803bc46c8": "Lokal",
+  "57dd0c564927f99b": "Körs på den här datorn. KevinHarness har kvar inloggningen.",
   "4fb23f60717d69d3": "Okrypterad HTTP",
+  "5ebfd114f042f6b9": "Okrypterad HTTP till en annan dator; KevinHarness skickar ingen inloggning dit. KevinHarness har kvar inloggningen.",
   "eb18941d08cbd941": "Nåddes inte",
   "56f2dbd498ad43c7": "Kunde inte nå den för att kontrollera inloggning.",
   "6e26e63dc5feafca": "Använder rubriker",
@@ -19650,6 +20168,7 @@
   "9eac33b5dfe37339": "Behöver ingen inloggning. Alla agenter får den.",
   "c81395b5770debd2": "Behöver ingen inloggning. Alla agenter i det här projektet får den.",
   "df44fd2648fe2216": "Körs på den här datorn; agenter startar den själva.",
+  "cac23ef492a4f3e7": "Okrypterad HTTP till en annan dator; KevinHarness skickar ingen inloggning dit.",
   "87f474254f5564fe": "Avstängd i inställningarna.",
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
   "0b5843cf39b250c2": "Kunde inte kontrollera dina MCP-servrar",
@@ -19665,6 +20184,9 @@
   "1513719fec2eab1c": "Inloggad",
   "09699211838572a5": "Kräver inloggning",
   "4cfc9c05b5b568d7": "Andra servrar",
+  "940c694e39e9bc99": "Agenter i KevinHarness slutar läsa in den här servern. Den ursprungliga konfigurationen finns kvar. Du kan aktivera servern igen under Hittade i dina agenter.",
+  "d644da896849710c": "KevinHarness loggar ut dig om ingen annan konfiguration använder inloggningen.",
+  "d73c550070afe729": "Agenterna slutar få den från KevinHarness.",
   "ce3e67b64d87bb9c": "Loggar ut …",
   "7d15dc75ec276b91": "Läser dina agenters konfigurationer …",
   "14f96c8b70800339": "Det gick inte att läsa dina agenters konfigurationer",
@@ -19673,7 +20195,9 @@
   "3a47c1420ef44a91": "Alla agenter",
   "e9f4c03a60bb16e0": "Från",
   "1c5d25b5c3efcf91": "SSE-transport",
+  "3b76b7723efbc372": "Tillagd",
   "3b7f35692d960ae2": "Stöds inte",
+  "2ed4ada636f5afa0": "Lägg till",
   "885c3f0f158e54e3": "Systemets teckensnitt med fast bredd",
   "fcb3d30a4941a9ff": "Återställ gränssnittets typsnitt till standard",
   "cd06083d34011f56": "Allt utanför kodblock och terminalen.",
@@ -19716,6 +20240,7 @@
   ],
   "203b0c7de6b8a59b": ["Byta till ", ["label"], "?"],
   "b12bea69716ccd10": "Appens uppdateringar är avstängda här, så installera om den själv för att byta.",
+  "5eaab155a035aa08": "Om KevinHarness inte öppnas igen efter omstarten öppnar du det igen.",
   "af1ffbe630449b72": ["Byt till ", ["label"]],
   "3f2a49a89d19f97d": [
     "Byt till ",
@@ -19729,7 +20254,7 @@
   "d0c48c036ea14b08": [["name"], " · Inaktiverad"],
   "c792e744936dbe1b": "Lägg till HTTP-källa",
   "4032a03ee5301037": "Den sparade anslutningen och dess autentiseringsuppgifter tas bort från den här miljön.",
-  "8a16e7cb670a4d92": "Logga in för att använda VibeBoss-anslutningen.",
+  "02b578da96170955": "Logga in för att använda VibeBoss-anslutningen.",
   "c7875bdf923bc252": "Bekräfta koden i webbläsaren",
   "06354d682859934e": "Kontrollerar prenumerationen…",
   "516d09042480ab7d": "Prenumeration ej tillgänglig",
@@ -19911,6 +20436,20 @@
   "111dbc8f88feacff": "Inga språk matchar.",
   "003aa9115365f752": "Sortera efter",
   "736406a96ddadcd8": "Endast nedladdade",
+  "4783c35833d049b6": [
+    "Vi rekommenderar inte att du hanterar flera ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "-konton i KevinHarness.",
+    " ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Mer info"
+    }
+  ],
   "0b5ab0399461fdbd": "Använd befintlig",
   "790951b4fc82052f": "Testa modell",
   "a3eda37e8d337ebb": "Säg en mening. Rensningen hoppas över, så du ser exakt vad modellen hörde.",
@@ -19989,6 +20528,7 @@
   "d0e96f3fe761fab8": "Anpassad API-slutpunkt",
   "8666717172688da8": "Kontrollerar leverantörsstatus",
   "e855a298a345f695": "Väntar på att servern rapporterar detaljer om installation och autentisering.",
+  "422e8a4806c3d9ff": "Leverantören är installerad men inaktiverad för nya sessioner i KevinHarness.",
   "0e32cc7d63961210": "Hittades inte",
   "f07b905ec4f8c3cb": "CLI:t hittades inte i PATH.",
   "08edaeb8f59af541": ["Inte autentiserad · ", ["method"]],
@@ -20041,6 +20581,7 @@
   "12036a935185b94f": "Anslut en miljö för att spara inställningen.",
   "a13bf104e9658b64": "Anslut de valda utcheckningarna, eller uppdatera deras miljöer, för att återställa åsidosättningen.",
   "ccbf9b85953438d9": "Anslut miljöerna för att återställa åsidosättningarna.",
+  "df10b63878980249": "Den här inställningen finns inte längre i den VibeBoss-version som den här miljön kör.",
   "bb07d11abf370eed": "Detaljer om bakgrundspolicy",
   "0a8e9faa011e7f80": ["Återställ ", ["title"], " till standard"],
   "c0b6755ebd063022": "Återställ åsidosättning till standard",
@@ -20197,7 +20738,7 @@
   "44d8a71d6a8af6ff": "versionskanal stabil latest nightly förhandsversion",
   "57e546f4a6e5972e": "Kommandot t3",
   "53950e7deed2d40e": "cli terminal skal sökväg installera kommandorad",
-  "7e28d29ca88d9aea": "VibeBoss-konto",
+  "c5b1a1e587607f7e": "VibeBoss-konto",
   "9fd00997254ee3c0": "telefon surfplatta iPhone iPad iOS Android App Store Google Play QR",
   "c3bdc69d53bbc007": "Integritetspolicy",
   "0c46d104588a93ed": "telemetri analys användningsdata spårning juridiskt avböj",
@@ -20346,6 +20887,7 @@
   "5d79960ab601b701": "Välj kortkommando",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
+  "832a00c0b197e2c4": "KevinHarness home",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -20363,6 +20905,7 @@
   "559c03ba240f117f": "Datorns server är inte ansluten än",
   "4f9941ad8ed5c541": "Försök igen när den har anslutit.",
   "9a31dcf7a4717ebd": ["Kunde inte lägga till ”", ["name"], "”"],
+  "9c4cad366fe6548d": "KevinHarness kunde inte läsa mappens sökväg.",
   "975137f883225ea8": "Endast mappar kan läggas till som projekt",
   "b1334089f58d4000": "Släpp filer på en tråd för att bifoga dem.",
   "ba96aa0a018ba351": "Släpp mappar för att lägga till projekt",
@@ -20382,12 +20925,18 @@
   "20de429f218cecde": [["name"], " är överbelastad"],
   "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
   "79b5a1fc7175fd2e": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
-  "1a163bf42c1c7258": [
+  "1e692e8ba1446cd4": [
     ["free"],
-    " kvar där VibeBoss sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
+    " kvar där KevinHarness sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
   ],
   "a2ef71d438eccb33": "Vissa uppgifter väntar på en ledig processor.",
   "17fa2f20e4ca5c3f": "Vissa uppgifter väntar på att läsning eller skrivning till disken ska bli klar.",
+  "ecab2820ed7b8b16": "macOS kan räkna in lokala agenter och deras verktyg i minnesanvändningen för KevinHarness.",
+  "75d221f7c6d64aa2": [
+    "Lokala agenter och deras verktyg använder cirka ",
+    ["usage"],
+    ". macOS kan räkna in detta i minnesanvändningen för KevinHarness."
+  ],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -20565,6 +21114,7 @@
   "f2b9f0ec0a0cdd88": "Kunde inte starta nedladdningen av uppdateringen",
   "090e7070ddac5217": "Söker efter uppdateringar…",
   "8c7ca771b5379228": "Kunde inte uppdatera allt",
+  "c1eab8e0b6896a38": ["Uppdatera KevinHarness till ", ["version"], " manuellt på den här datorn."],
   "59872434619c8cae": [["tooltip"], ": ", ["detail"]],
   "27800417c1db21cd": "Versionsinformation för uppdateringen",
   "9dd53d8800e2c835": "Intel-version på Apple Silicon",
@@ -20948,6 +21498,13 @@
   "ef55990f7990c126": [["machine"], ": ", ["failure"]],
   "a7be9c004ebea0fa": ["Inte tillbaka efter ", ["minutes"], " minuter"],
   "2d7f09fb99b5c4a9": "Uppdateringen tillämpades inte",
+  "bbb4e9268ed02528": [
+    "KevinHarness har fortfarande ",
+    ["current"],
+    ". Installera ",
+    ["version"],
+    " igen med uppdateringsknappen."
+  ],
   "9e415f0ae5ad30e1": "Leverantörsuppdateringen avbröts",
   "aed147971ae54e39": "Kunde inte kopiera",
   "6f1987ad33d55517": ["Mättnad och ljusstyrka för ", ["label"]],
@@ -20974,11 +21531,13 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", steg ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", steg ", ["number"]],
   "8d802467f2a7f93b": "Visa agenternas användning?",
+  "c7c6cec803badede": "KevinHarness läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "d0eb90f0a42166b7": "Tillåt inte",
   "c23c1f8ee3808edb": "Tillåt",
   "bdce0ad68690fdc1": "Läser sessionshistoriken och inloggningen för att koppla gränserna till ditt konto och fråga Anthropic om dina återställningskrediter.",
   "693a46777fff9c2c": "Läser användningsdatabasen och Go-nyckeln för att fråga OpenCode om dina Go-gränser.",
   "642b2fc0473884a4": "Läser konversationshistoriken och inloggningen för att fråga Google om dina gränser.",
+  "621cd8373ddf0a76": "Frågar Grok Build om kontots användning med API-nyckeln du gav KevinHarness.",
   "dd05e52097323d6a": "Läser sessionshistoriken.",
   "7c9ec5cf59c9dbda": "Före takten: förbrukar snabbare än fönstret löper",
   "5c8b7faca2aff2b3": "I takt med fönstret",
@@ -21018,6 +21577,7 @@
   "b542cf2e60ab1a0a": "Kvar",
   "6bbf019322d4310a": "Tak på 0 $",
   "809a44f7d19a7a67": "Hantera användning",
+  "4f22895f4802d37b": "KevinHarness kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
   "d57eef71f53204b9": "Kostnad",
   "794c799ae95f95cd": "Utan pris",
   "f22f04439026c7a9": "Token",
@@ -21636,6 +22196,7 @@
   "16f1a3f1b6ae2035": "Den här tråden finns inte längre.",
   "4963c6955bddfb92": "Läser in tråden…",
   "11dd359b78813cb2": "Brödsmulor för arbetsflöden",
+  "9c07d45e3b212e97": "Miljö",
   "1cc2901cea59419c": "Visning av arbetsflöden",
   "5a91caa9e89d9378": "Definitioner",
   "97c2f81dfd3f97c7": "Arbetsflöden är avstängda",
@@ -21839,6 +22400,23 @@
   "8b883c038d6b98a6": "Det gick inte att avvisa datorn",
   "d87189f4efe88d9a": "Försök igen om en stund.",
   "cd54512f1e4f9f95": "Datorer som väntar på att ansluta",
+  "eadf0561f0d0f855": [
+    "Rapporterat: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", KevinHarness ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "e68641b96cc3941d": [
     "Sett från ",
     {
@@ -21872,7 +22450,10 @@
   "b71568956ab7ff02": ["Fäst ", ["label"]],
   "4b3c32488aeb6888": ["Den här enhetens session på ", ["host"], " har gått ut"],
   "4f999b756625e3c9": ["Den här enhetens åtkomst till ", ["host"], " har återkallats"],
+  "5c919ee74f921504": ["KevinHarness på ", ["host"], " tog inte emot den här enhetens inloggning"],
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
+  "b70e60a413c12725": ["KevinHarness på ", ["host"], " godtog inte den här enheten"],
+  "aec858eeff8a4f72": ["KevinHarness på ", ["host"], " svarade inte"],
   "296de0abdaad2844": [
     "Den här enhetens session på ",
     ["host"],
@@ -21913,11 +22494,17 @@
     ["host"],
     " som ger de behörigheter som behövs."
   ],
+  "8db8da231afa8766": [
+    "KevinHarness på ",
+    ["host"],
+    " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från Fjärråtkomst och logga in igen."
+  ],
   "57b997ea239b01eb": "Miljön tog inte emot några autentiseringsuppgifter för den här begäran.",
   "4e35f20768655e8d": "Miljösessionen har gått ut.",
   "3db2fe8775c0c11c": "Miljösessionen har återkallats.",
   "dfed99393c514126": "Den här miljösessionen har gått ut. Uppdatera sidan eller parkoppla den här enheten igen.",
   "e86e515f1ecc08b7": "Den här miljösessionen har återkallats. Parkoppla den här enheten igen för att återställa åtkomsten.",
+  "322f5783f61e157c": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna KevinHarness igen.",
   "34bb5bc6948a02bf": [
     "Kunde inte läsa in aktivitet för ",
     [
@@ -22067,6 +22654,7 @@
   "a7ed9f047a895afc": "Hoppa över kodblock vid uppläsning",
   "c4bc14284dfb850e": "Förhandsvisning",
   "327315889483ee44": "Spelar upp ett kort exempel med den valda talleverantören.",
+  "c2b04eabcec54f6a": "Det här är KevinHarness. Agentens svar är redo att läsas upp.",
   "95be9183d2878d55": "Stoppa förhandsvisningen",
   "92d17671e6a4dff8": "Spela upp förhandsvisning",
   "3b7e02db063aee0c": [
@@ -22223,6 +22811,8 @@
   "36f90da0385c22bf": ["Ansluter till ", ["target"], "…"],
   "a225a064cdcfc41a": [["target"], " har inte godkänt den här enheten än."],
   "9a0dec0467a9d35e": ["Kunde inte ansluta till ", ["target"], "."],
+  "2658a5747ee82217": [["target"], " är inte online i KevinHarness."],
+  "74e32ef6a45cdf6a": "Starta KevinHarness där och återanslut sedan för att länka utan parkopplingskod.",
   "fa895ba7c209a3e5": [
     "Din session på ",
     {
@@ -22370,6 +22960,7 @@
     ]
   ],
   "c9dfe145a351c5d0": "Hemskärmswidget",
+  "e710c73cfcc497de": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av VibeBoss-appen för telefonen kan lägga till den här widgeten.",
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
@@ -22398,98 +22989,6 @@
   "b782e83d7a9d58a7": "Använd samma bredd för högerpanelen i varje tråd. När avstängt behåller varje tråd sin egen bredd.",
   "73002d07c97d5cdf": "Återställ delad panelbredd till standard",
   "7617d40445b3d64c": "Använd samma bredd för högerpanelen i varje tråd",
-  "635aaa88695b599b": [
-    "Förbered kontexten medan agenten arbetar med ",
-    ["providers"],
-    ". För ",
-    ["openCode"],
-    " börjar ändringarna gälla nästa gång VibeBoss startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
-  ],
-  "59e2a35b5e51007b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Skrev ", ["count"], " VibeBoss-feedbackrapport"],
-        "other": ["Skrev ", ["count"], " VibeBoss-feedbackrapporter"]
-      }
-    ]
-  ],
-  "f13233220df241e4": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapport"],
-        "other": ["Försökte skriva ", ["count"], " VibeBoss-feedbackrapporter"]
-      }
-    ]
-  ],
-  "095a2ef577e079f7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Sökte bland VibeBoss-verktyg ", ["count"], " gång"],
-        "other": ["Sökte bland VibeBoss-verktyg ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "99c51b3d99f1b9ba": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gång"],
-        "other": ["Försökte söka bland VibeBoss-verktyg ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "c2545e738ac1f4ee": "Det gick inte att ansluta till datorn. Kontrollera nätverket och att VibeBoss körs på datorn.",
-  "ab853f412f372d47": "Datorn skickade ett oväntat svar. Kontrollera adressen och att VibeBoss körs.",
-  "d0fd14d92fe39fb7": [
-    "Kunde inte bekräfta att servern startade igen på VibeBoss ",
-    ["version"],
-    ". Anslut igen för att kontrollera resultatet av uppdateringen."
-  ],
-  "55e71635d89decc3": [
-    "Uppdateringen till VibeBoss ",
-    ["version"],
-    " avslutades innan servern godkände omstarten."
-  ],
-  "0065c71fa5fa55bb": ["Uppdateringen till VibeBoss ", ["version"], " genomfördes."],
-  "97b80bf7df2ec6c0": ["Uppdateringen till VibeBoss ", ["version"], " återställdes."],
-  "5dbffb3b35e5c91f": ["Uppdateringen till VibeBoss ", ["version"], " misslyckades."],
-  "418a32fc5f42d483": "VibeBoss-verktyg",
-  "b0f3872dd22533eb": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skrev VibeBoss-feedback",
-        "declined": "Avböjde att skriva VibeBoss-feedback",
-        "failed": "Kunde inte skriva VibeBoss-feedback",
-        "inProgress": "Skriver VibeBoss-feedback",
-        "other": "Skriver VibeBoss-feedback",
-        "stopped": "Slutade skriva VibeBoss-feedback"
-      }
-    ]
-  ],
-  "883feb7997808d83": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Sökte bland VibeBoss-verktyg",
-        "declined": "Avböjde att söka bland VibeBoss-verktyg",
-        "failed": "Kunde inte söka bland VibeBoss-verktyg",
-        "inProgress": "Söker bland VibeBoss-verktyg",
-        "other": "Söker bland VibeBoss-verktyg",
-        "stopped": "Slutade söka bland VibeBoss-verktyg"
-      }
-    ]
-  ],
-  "d8f83dfa47e6b5b0": "In VibeBoss on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
   "586c592413a2f460": [
     "Create a pairing code on ",
     ["environment"],
@@ -22512,37 +23011,18 @@
   "06c026d2828f9e1e": "Beviljade omfång",
   "3677f46b6a2bc158": "Pair phone",
   "e737271d7302a6a6": "Tillåt andra enheter att komma åt lokala tjänster",
-  "5d3f24369fe876b4": "Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.",
-  "1cc3f014bfc1710e": "Local network connections will close. VibeBoss will restart and restore enabled remote connections.",
   "852ebe984f8fd78c": "Illustrera komplexa svar",
   "39c23216cdd0ec39": "From “Sharing & access” on the other computer",
-  "4cc4b2cd0d6ce92f": "VibeBoss mobile app",
   "7547ac6f9e780140": "Download link",
-  "d4d4c40e249a6254": "Den här inställningen finns inte längre i den VibeBoss-version som den här miljön kör.",
   "7e334ba01cb542c9": "beta automatiska illustrationer rita diagram grafer komplexa svar",
   "e13018cbdf64c7be": "phone mobile QR pairing Cloudflare tunnel",
   "d744523ebdeb0b57": "Åtkomst till lokala tjänster",
-  "ffb92bdf80f3713a": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av VibeBoss-appen för telefonen kan lägga till den här widgeten.",
-  "bdb7c4a9d5519580": [["organization"], " hanterar uppdateringar av VibeBoss."],
-  "1803f8669316db86": [
-    ["organization"],
-    " hanterar uppdateringar av VibeBoss. Bara stabila versioner kan installeras."
-  ],
   "05616291551ce4e0": ["Policyn för ", ["organization"], " tillåter inte Fjärråtkomst."],
-  "253fe1ca8d8b6dd5": "Ge VibeBoss Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
   "5090bb6f64bd88c0": "Updates are turned off on this machine.",
   "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
   "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
   "5c17ee7c73076ee1": "Automatic updates are disabled for this app.",
   "12d8ea1893037f2e": "Automatic updates on Linux require the AppImage or the .deb package.",
-  "b6bb9c92792b9ab3": "macOS kan räkna in lokala agenter och deras verktyg i minnesanvändningen för VibeBoss.",
-  "fac6f266d03bb545": [
-    "Lokala agenter och deras verktyg använder cirka ",
-    ["usage"],
-    ". macOS kan räkna in detta i minnesanvändningen för VibeBoss."
-  ],
-  "8c0876d3f41bd26f": [["target"], " är inte online i VibeBoss."],
-  "4a7bee49d3518e96": "Starta VibeBoss där och återanslut sedan för att länka utan parkopplingskod.",
   "63f5d751868066a9": [
     [
       "count",
@@ -22587,34 +23067,23 @@
   "5e16042ef88d0761": "Bara den här datorn kan anropa den här adressen. Länka Fjärråtkomst för en publik URL.",
   "56f73199c5024801": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka Fjärråtkomst för en publik URL.",
   "55ac89cc7e180b96": "Väntar på att inloggningen till Fjärråtkomst ska laddas.",
-  "2b6d7d75cf1ed6bc": [
-    "Den här klienten kräver en nyare server. Uppdatera VibeBoss på ",
-    ["host"],
-    " för att ansluta."
-  ],
   "3dabd937efbeb555": "Den här enheten läser fortfarande in sin Fjärråtkomst-inloggning",
-  "b68860e067e1b886": [["host"], " kör en äldre VibeBoss"],
-  "8f1beaf9d124fcfd": ["VibeBoss på ", ["host"], " tog inte emot den här enhetens inloggning"],
   "292bb0fdc0e76dd1": "Fjärråtkomst avvisade den här enhetens inloggningsbevis",
-  "690df6986a48084c": ["VibeBoss på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
+  "1331e471b327e6a5": ["KevinHarness på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
   "198441ca6b72d64a": [["host"], " är inte länkad till ditt Fjärråtkomst-konto"],
   "d79123bd06afff9a": "Fjärråtkomst returnerade ett fel",
   "565938bea10565dc": ["Fjärråtkomst är inte aktiverat för ", ["host"]],
-  "c594e2c8cb5fd94f": ["Tunneln fungerar, men VibeBoss på ", ["host"], " svarade inte"],
-  "b6420c2ff6bdfb50": ["VibeBoss på ", ["host"], " skickade ett oväntat svar"],
   "375eacbfd58af79d": "Fjärråtkomst godtog inte den här enhetens inloggning",
   "f3afd74595dda694": "Den här enheten når inte Fjärråtkomst",
   "f7cbf40872dcbd9e": ["Fjärråtkomst kunde inte nå tunneln för ", ["host"]],
-  "2af736523173e082": ["VibeBoss på ", ["host"], " godtog inte den här enheten"],
-  "2024bc475e2d04cd": ["VibeBoss på ", ["host"], " svarade inte"],
   "083fb18ae707ab8a": [
     "Öppna Inställningar → Delning och åtkomst på ",
     ["host"],
     " för att kontrollera anslutningen."
   ],
-  "acaa50af4437f740": "Anslut den här enheten till internet. VibeBoss återansluter av sig själv.",
-  "25db8352c92b58ad": "Vänta en stund. VibeBoss försöker igen av sig själv.",
-  "11440deac3bbb481": "Om den fortsätter att vänta, läs in igen eller starta om VibeBoss på den här enheten.",
+  "01c5c0c663b5fa8f": "Anslut den här enheten till internet. KevinHarness återansluter av sig själv.",
+  "5d5c19a3894dad4e": "Vänta en stund. KevinHarness försöker igen av sig själv.",
+  "b42023d97f776e7c": "Om den fortsätter att vänta, läs in igen eller starta om KevinHarness på den här enheten.",
   "9e3c88a2b92d60d6": [
     "Öppna Inställningar → Delning och åtkomst på en enhet som redan är ansluten till ",
     ["host"],
@@ -22627,7 +23096,7 @@
     ["host"],
     " och godkänn den här enheten."
   ],
-  "39536a9d15298e3d": ["Uppdatera VibeBoss på ", ["host"], "."],
+  "a77eba8f8e931b38": ["Uppdatera KevinHarness på ", ["host"], "."],
   "247e083600b63c6b": [
     "Den här enhetens session på ",
     ["host"],
@@ -22640,11 +23109,8 @@
     ["host"],
     " och aktivera Fjärråtkomst."
   ],
-  "5396e2db36f85fa0": "Vänta en minut. VibeBoss försöker igen av sig själv.",
-  "5b5416e450016c1a": "Vänta några minuter. VibeBoss försöker igen av sig själv.",
-  "a0818f1fbe37ee62": ["Se till att ", ["host"], " är vaken och att VibeBoss körs på den."],
-  "abc08437e42b370f": ["Öppna eller starta om VibeBoss på ", ["host"], "."],
-  "e81c36ede1b2e75d": "Starta om VibeBoss på den här enheten.",
+  "52b918c1b148ffdf": "Vänta en minut. KevinHarness försöker igen av sig själv.",
+  "2d30365033c21ba6": "Vänta några minuter. KevinHarness försöker igen av sig själv.",
   "40d0e00edb233865": "Logga ut från Fjärråtkomst och logga in igen.",
   "9a350913ac62ce84": "Ett VPN, en brandvägg eller en annonsblockerare på den här enheten kan blockera Fjärråtkomst.",
   "10b2aad4524be179": [
@@ -22652,31 +23118,10 @@
     ["host"],
     " ger inte den åtkomst som krävs. Försök igen, eller logga ut från Fjärråtkomst och logga in igen."
   ],
-  "0c86174a3bbfa99c": [
-    "VibeBoss på ",
-    ["host"],
-    " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från Fjärråtkomst och logga in igen."
-  ],
-  "677c501ff8856314": ["Se till att VibeBoss körs på ", ["host"], "."],
-  "b7a8fa9d0bac5ccf": ["VibeBoss på ", ["host"]],
-  "c37570c4c824b9fe": [
-    "Den här adressen kör nu en annan VibeBoss-installation (",
-    ["actual"],
-    ", inte ",
-    ["expected"],
-    "). Ta bort anslutningen och lägg till den igen."
-  ],
-  "d63eed5ed8db2bd3": ["VibeBoss på ", ["host"], " var för upptagen för att svara."],
   "2149eb283c78e9da": "Bara en adress som Fjärråtkomst hittat kan parkopplas direkt.",
   "864bdbf653dcd616": "Anslut till den här miljön via Fjärråtkomst innan du parkopplar direkt.",
-  "f0460ca101fed9fb": "Uppdatera VibeBoss i den här miljön för att parkoppla direkt.",
+  "bd815ef70726db7c": "Uppdatera KevinHarness i den här miljön för att parkoppla direkt.",
   "0331fc7d9d590c54": "Du loggade ut från Fjärråtkomst under parkopplingen.",
-  "cfe54a9431ea0892": [
-    "Uppdatera VibeBoss på ",
-    ["host"],
-    " manuellt; det kan inte uppdatera sig självt."
-  ],
-  "fce83c3a7bdf4aaa": [["host"], " kom inte tillbaka med en kompatibel version av VibeBoss."],
   "8b9961149d43b0d5": "Din DNS eller brandvägg kanske blockerar Fjärråtkomst. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "30b8c8aef39a68c2": "Reläet har ingen aktiv länk för den här miljön. Om den avregistrerades från Fjärråtkomst, länka den igen på den datorn.",
   "8a5696c82120a990": "Miljöns Fjärråtkomst-tunnel håller fortfarande på att konfigureras.",
@@ -22690,7 +23135,6 @@
     ["premier"],
     "."
   ],
-  "29e1798112f5b1bb": "Har varit offline ett tag, så dess Fjärråtkomst-tunnel togs bort. Starta VibeBoss på den datorn och uppdatera till den senaste versionen för att återansluta.",
   "da31f0513463fc6e": "Tidsgränsen nåddes vid uppslag av Chatt-länk hos reläet.",
   "5f45997e84315a6c": "Tidsgränsen nåddes för begäran om Chatt-länk hos reläet.",
   "0320a729e332b9ff": "Tidsgränsen nåddes vid borttagning av Chatt-länk hos reläet.",
@@ -22710,11 +23154,6 @@
   "86017b7b588af6b9": "Logga in på Fjärråtkomst innan du läser in reläets data.",
   "37ffd185e5561e0e": "Kunde inte läsa in data från Fjärråtkomst.",
   "a03884836f0ef87f": "Kunde inte nå den miljön via Fjärråtkomst med det här kontot.",
-  "5ca688a7d6720419": "Den här miljöns VibeBoss-server väljer versioner av enhetsverktygen för sig själv och sina SSH-värdar. Uppdatera den servern för att få nyare verktygsversioner; att bara uppdatera webbläsaren eller mobilappen uppdaterar inte en fjärrserver.",
-  "24ac7bf663de47ed": "De trådarna och eventuella arkiverade trådar tas bort från VibeBoss. Leverantörssessioner behålls.",
-  "6e13f44a8133b6fb": "Eventuella arkiverade trådar tas bort från VibeBoss. Leverantörssessioner behålls.",
-  "33791679026f6872": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna VibeBoss igen.",
-  "496457fdc9d3a1d8": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. VibeBoss kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
   "dc6ca5da39e051ea": [
     [
       "status",
@@ -22813,143 +23252,8 @@
       }
     ]
   ],
-  "97cd8bc06fcde084": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skapade VibeBoss-trådar",
-        "declined": "Avböjde att skapa VibeBoss-trådar",
-        "failed": "Kunde inte skapa VibeBoss-trådar",
-        "inProgress": "Skapar VibeBoss-trådar",
-        "other": "Skapar VibeBoss-trådar",
-        "stopped": "Slutade skapa VibeBoss-trådar"
-      }
-    ]
-  ],
-  "a6f07c882db10285": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Startade en VibeBoss-tråd",
-        "declined": "Avböjde att starta en VibeBoss-tråd",
-        "failed": "Kunde inte starta en VibeBoss-tråd",
-        "inProgress": "Startar en VibeBoss-tråd",
-        "other": "Startar en VibeBoss-tråd",
-        "stopped": "Slutade starta en VibeBoss-tråd"
-      }
-    ]
-  ],
-  "22745b973d488829": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Listade VibeBoss-trådar",
-        "declined": "Avböjde att lista VibeBoss-trådar",
-        "failed": "Kunde inte lista VibeBoss-trådar",
-        "inProgress": "Listar VibeBoss-trådar",
-        "other": "Listar VibeBoss-trådar",
-        "stopped": "Slutade lista VibeBoss-trådar"
-      }
-    ]
-  ],
-  "538062d3bf60ec36": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Läste en VibeBoss-tråd",
-        "declined": "Avböjde att läsa en VibeBoss-tråd",
-        "failed": "Kunde inte läsa en VibeBoss-tråd",
-        "inProgress": "Läser en VibeBoss-tråd",
-        "other": "Läser en VibeBoss-tråd",
-        "stopped": "Slutade läsa en VibeBoss-tråd"
-      }
-    ]
-  ],
-  "2c5b1f59e8b4c376": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skickade till en VibeBoss-tråd",
-        "declined": "Avböjde att skicka till en VibeBoss-tråd",
-        "failed": "Kunde inte skicka till en VibeBoss-tråd",
-        "inProgress": "Skickar till en VibeBoss-tråd",
-        "other": "Skickar till en VibeBoss-tråd",
-        "stopped": "Slutade skicka till en VibeBoss-tråd"
-      }
-    ]
-  ],
-  "28eabd66d4f55253": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Väntade på en VibeBoss-tråd",
-        "declined": "Avböjde att vänta på en VibeBoss-tråd",
-        "failed": "Kunde inte vänta på en VibeBoss-tråd",
-        "inProgress": "Väntar på en VibeBoss-tråd",
-        "other": "Väntar på en VibeBoss-tråd",
-        "stopped": "Slutade vänta på en VibeBoss-tråd"
-      }
-    ]
-  ],
-  "70e20a8dff8f391a": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Begärde avbrott av en VibeBoss-tråd",
-        "declined": "Avböjde att avbryta en VibeBoss-tråd",
-        "failed": "Kunde inte avbryta en VibeBoss-tråd",
-        "inProgress": "Avbryter en VibeBoss-tråd",
-        "other": "Avbryter en VibeBoss-tråd",
-        "stopped": "Slutade försöka avbryta en VibeBoss-tråd"
-      }
-    ]
-  ],
-  "9043c5c0c02138b5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Uppdaterade VibeBoss-trådens metadata",
-        "declined": "Avböjde att uppdatera VibeBoss-trådens metadata",
-        "failed": "Kunde inte uppdatera VibeBoss-trådens metadata",
-        "inProgress": "Uppdaterar VibeBoss-trådens metadata",
-        "other": "Uppdaterar VibeBoss-trådens metadata",
-        "stopped": "Slutade uppdatera VibeBoss-trådens metadata"
-      }
-    ]
-  ],
-  "7622e97b4147321b": "Feedback for the VibeBoss team",
   "e92798f1e60b76cc": "Ändra reläinställningar eller koppla från Fjärråtkomst.",
   "12bc97c5b65d1f08": "Konfigurera eller ersätt Fjärråtkomst, inklusive dess betrodda utfärdare av parkopplingsuppgifter.",
-  "39ad7168561f3028": [
-    "Den här prompten är längre än ",
-    ["maxLength"],
-    " tecken, så VibeBoss öppnade den inte."
-  ],
-  "04db9a013d6eb1aa": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. VibeBoss öppnade den inte.",
-  "c5d65b141b2e7fc5": "Den här länken pekar på en pull request som VibeBoss inte kan läsa.",
-  "0018bb7dd0cd4580": "Den här länken pekar på ett repo som VibeBoss inte kan läsa.",
-  "e2dfffc71220a67c": [
-    "När du stoppar skickar ",
-    ["environment"],
-    " inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. VibeBoss begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl."
-  ],
-  "1a6eb489f0649c0d": "Skapa VibeBoss-trådar",
-  "758cf2cb4855c9e0": "Starta en VibeBoss-tråd",
-  "3e7a904f3a705147": "Lista VibeBoss-trådar",
-  "21b8c1a0a1a8fe9b": "Läs en VibeBoss-tråd",
-  "27c822f1fb3e8807": "Skicka till en VibeBoss-tråd",
-  "19183f8fbc810d54": "Vänta på en VibeBoss-tråd",
-  "62cf52330ad5dcf8": "Avbryt en VibeBoss-tråd",
-  "8fbf7164f7e50238": "Uppdatera VibeBoss-trådens metadata",
-  "531ffc1ab55ccfc4": "Versionerna matchar inte. Försök synka klienten och servern till samma VibeBoss-version.",
   "fedb1ca8c25b0b36": [["agent"], " needs approval"],
   "58ec52d24131135f": [["agent"], " has a question"],
   "e2643e6a64d5c54d": [["agent"], " has memory to confirm"],
@@ -22994,14 +23298,8 @@
   "b214ef855021619f": "This model doesn't support that aspect ratio. Try another aspect ratio.",
   "6a6467db74e8f52c": "The service is unavailable right now. Try again later.",
   "811da06433f63ce8": "The image couldn't be saved. Check free disk space and try again.",
+  "a6385b3f8b4b05d1": "VibeBoss-anslutning",
   "f9578ebfc773bd49": "Kunde inte läsa Fjärråtkomst-länkens status.",
-  "060bfbdf0448c75e": [
-    "VibeBoss kan inte installera reläklienten automatiskt på ",
-    ["platform"],
-    "-",
-    ["arch"],
-    "."
-  ],
   "0a9722307f70471e": "Kunde inte kontrollera Fjärråtkomst.",
   "a02e702c9c4e47db": ["Kunde inte kontrollera Fjärråtkomst: ", ["detail"]],
   "7c6ebce1e7103bf2": "Frånkopplad lokalt, men Fjärråtkomst bekräftade inte att miljön togs bort",
@@ -23016,78 +23314,29 @@
   "86443afe7a5ea389": "Logga in på Fjärråtkomst innan du aktiverar det här.",
   "85c809b08a05ae00": "Den här anslutningen behöver behörighet att konfigurera reläet för att konfigurera Fjärråtkomst.",
   "5072800bb23ebecb": "Resize column",
-  "7406a0cd051c0cf6": "Uppdatera den här miljöns VibeBoss-server för att använda sidochattar.",
-  "0198c84f95a34d0b": "En agent undersöker ett problem i VibeBoss och hjälper till att skapa ett ärende",
-  "bc5c283f2b4cdd43": "Använd VibeBoss i en annan app (MCP)",
   "47d6ff1f1ce9259b": "Skapa projekt",
   "06c2cd92e15a8979": ["Skapa projekt (", ["shortcut"], ")"],
   "e0c59823c4c86a97": "Öppna",
-  "589259cee12c5b59": "VibeBoss-miljö",
-  "12cfa71abde0aac2": "Det hjälper verkligen VibeBoss att växa.",
-  "7e3f3c4decf6ae85": "Gillar du VibeBoss?",
-  "32a59665a9ff217c": "Dina agenter körs på din dator. Starta VibeBoss där först.",
-  "fbc4dfdb6935dfd6": "Webbläsarförhandsvisningar finns bara i skrivbordsappen VibeBoss.",
   "7840f46d4319fe02": "Demos are only available when a project is open.",
   "fe2705a1000b4615": "Demo",
   "b4a488c1e9b569c1": "Memory preview",
   "e2633438ba15081e": "Memory",
-  "178832108b154caf": [
-    "Uppdatera VibeBoss-skrivbordsapparna på ",
-    ["servers"],
-    "? De stängs och startas om på de datorerna."
-  ],
-  "a6a3da6b2ba2341a": [
-    "Uppdatera VibeBoss-skrivbordsappen som kör ",
-    ["serverLabel"],
-    "? Den stängs och startas om på den datorn."
-  ],
   "146ba5e562e2673e": "Memory to confirm",
   "7108fc8e304a8ef2": ["Start a thread in ", ["project"], " to see its memory"],
   "2146229c844c526d": "Move to section",
-  "01267d9919d9027c": "Den här Macen har Apple Silicon, men VibeBoss kör fortfarande Intel-versionen under Rosetta. Ladda ned den tillgängliga uppdateringen för att byta till den inbyggda Apple Silicon-versionen.",
-  "6be8d4789b2f6ac2": "Den här Macen har Apple Silicon, men VibeBoss kör fortfarande Intel-versionen under Rosetta. Starta om för att installera den nedladdade Apple Silicon-versionen.",
-  "0ab7be4c4f08bb83": "Den här Macen har Apple Silicon, men VibeBoss kör fortfarande Intel-versionen under Rosetta. Nästa appuppdatering ersätter den med den inbyggda Apple Silicon-versionen.",
-  "000148b9972f6d4e": [
-    "Installera uppdateringen ",
-    ["version"],
-    " och starta om VibeBoss?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter."
-  ],
-  "5fa21f56b939f469": "Installera uppdateringen och starta om VibeBoss?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter.",
   "718b6dea0c312d8e": "Open the agent's own record",
-  "e0f8f097c03bf513": [
-    ["label"],
-    " kör VibeBoss ",
-    ["serverVersion"],
-    ", men den här skrivbordsappen är ",
-    ["appVersion"],
-    ", och servern kunde inte ta emot parkopplingen. Starta om VibeBoss-servern på ",
-    ["label"],
-    " så att den kör ",
-    ["appVersion"],
-    " och försök sedan igen."
-  ],
   "a32bffe3f57c93c8": "Logga in på Fjärråtkomst för att ansluta den här miljön.",
   "2067eb9717165d74": "Fjärråtkomst-sessionen är inte tillgänglig.",
-  "515fdd242caef684": "VibeBoss kunde inte lägga till projektet.",
-  "5ec1d56c624854a3": "VibeBoss kunde inte öppna en ny tråd.",
   "d1059cae999a9652": "Record not found",
   "f04fb971296adb97": "This agent has not saved a record for this thread on the machine.",
-  "b5bd926573ebc568": "Öppna VibeBoss i skrivbordsappen för att använda förhandsvisningen i appen.",
   "0a603e11bba89531": "Fjärråtkomst-inloggningen lästes inte in. Kontrollera anslutningen och försök igen.",
   "b6e2f809ad93b694": "Ansluter till Fjärråtkomst",
   "20f8a24ecc4b1cec": "Logga in på Fjärråtkomst med kontot som den här miljön är länkad till.",
-  "6eed848eabf4fe7d": "Skicka den här rapporten till VibeBoss-teamet?",
   "dacd2a085ffc70b9": "Öppna med standardappen",
-  "1a9cc049273928a6": ["Stäng av ", ["server"], " för agenter i VibeBoss"],
-  "39a534dae77fd560": [["server"], " behöver en inloggning i VibeBoss"],
-  "259e2bd2e782eeb2": "Skickat av VibeBoss",
-  "b08de7c5c056fd19": "Uppdatera den här miljöns VibeBoss-server för att bläddra bland pull requests.",
-  "819ff639dcfb9d69": "Uppdatera VibeBoss-servern i den här miljön för att bläddra bland ärenden.",
   "fd0a7c2b18ce228b": "Not started",
   "81c69eb620db8852": "Shows after the first reply",
   "a68d5d74846411f7": "Compact context",
   "8bdaab9ab0c18e39": "Check egress",
-  "92945fb88e4bfd80": "Agenten läser VibeBosss loggar och källkod här och frågar innan den tillämpar en åtgärd eller publicerar något.",
   "b29e8a539f3e812e": [["seconds"], " s"],
   "ed7b93deabc986b1": "View image",
   "3c6e7b02cb4c62de": "Prompt",
@@ -23115,11 +23364,9 @@
   "97930ffb71aafb87": "Cite selection in a new side chat",
   "bf1eaad21319e24e": "Team",
   "b167f47ac56531db": "All done",
-  "afd44e12286ab536": "Lead",
+  "b21a3c4e48289a55": "Lead",
   "c45dcf56aa7e14a9": "Deliverables",
   "6fb226d9b58b11db": "New",
-  "6b2a45d82097b46c": "server",
-  "fdd7ea2cf3a42515": "Installera VibeBoss på telefonen och logga in på Fjärråtkomst för att få push-aviseringar och liveaktiviteter.",
   "1daba23d167680d1": "Fjärråtkomst-inställningar",
   "2ee57872ce2146aa": "Den finns inte längre på ditt Fjärråtkomst-konto.",
   "48d40ddd383e65f5": "Fjärråtkomst-inställningar",
@@ -23217,35 +23464,6 @@
   "2c0e97a9a84216aa": "Konfigurera Fjärråtkomst",
   "66daf46f959cdf50": "Gör den här miljön tillgänglig för dina andra enheter via Fjärråtkomst.",
   "f20c56ff5e88b87a": "Enheter som loggar in på ditt Fjärråtkomst-konto väntar tills någon som redan är ansluten här godkänner dem.",
-  "9dc64c5c41cda0d1": [
-    "Rapporterat: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", VibeBoss ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "76fa73cc12e4d18c": "VibeBoss förbereder den här miljön för säker åtkomst via Fjärråtkomst.",
-  "43a3092638f62935": "VibeBoss behöver reläklienten för att göra den här miljön tillgänglig via Fjärråtkomst.",
-  "05e94461dda99c91": "Håll VibeBoss öppet medan reläklienten installeras.",
-  "b36b06b10a458a8f": [
-    "VibeBoss laddar ned och installerar version",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " lokalt."
-  ],
   "76b5516d65eaed9b": [
     "Länka Chatt Pro för upp till ",
     ["pro"],
@@ -23265,19 +23483,6 @@
   "d768923fff9751ae": "Byt till Tailscale eller få fler tunnlar genom att länka ditt Chatt-abonnemang (förlåt!)",
   "b741919c57c02db3": "Byt till Tailscale eller få fler tunnlar genom att uppgradera ditt Chatt-abonnemang (förlåt!)",
   "2a918aab25f0c3ef": "Länka Chatt",
-  "d7fd3f738c219b0b": [
-    "Ange lösenordet eller verifieringskoden som krävs av",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ". VibeBoss skickar ditt svar till den lokala SSH-processen och behåller det i minnet för att återanvända det för den här värden. VibeBoss skriver det inte till disk."
-  ],
   "8423a2f7fca2ec8b": "Fjärråtkomst är inte tillgängligt i den här versionen.",
   "e0f6fb384998bbfa": ["Fjärråtkomst på ", ["environment"], " är offline"],
   "099147e4e5bc75b5": ["Kan inte kontrollera Fjärråtkomst på ", ["environment"]],
@@ -23287,7 +23492,6 @@
     ["environment"],
     " den adressen. Varje app behöver fortfarande ditt godkännande."
   ],
-  "2872adc345e0b361": ["Uppdatera VibeBoss på ", ["environment"]],
   "2cfa5e46245281a4": ["Aktivera Fjärråtkomst för ", ["environment"]],
   "800ef44e4ef1be76": "När appen öppnar inloggningssidan väljer du vad den får göra och godkänner med ditt Fjärråtkomst-konto.",
   "da43cd0763f59f85": [
@@ -23297,8 +23501,8 @@
   ],
   "c383612cd6a2cd11": "Kontrollerar Fjärråtkomst…",
   "25b7d5a272eed64f": "Ditt Fjärråtkomst-konto har slut på tunnlar.",
-  "564139032153565d": [
-    "Starta om VibeBoss på ",
+  "dbc3cb8b98135952": [
+    "Starta om KevinHarness på ",
     {
       "i": 1,
       "v": "v"
@@ -23306,114 +23510,14 @@
     "."
   ],
   "9d487ce19d227507": "Kunde inte nå Fjärråtkomst.",
-  "e8c0ca82b7cc12f7": [
-    "VibeBoss kan läsa din sessionshistorik från ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " för att hitta mapparna du arbetat i och deras git-remotes."
-  ],
-  "611d18a800f55722": "Förhandsvisning finns bara i skrivbordsappen VibeBoss.",
-  "c2e7e790a23ba572": "Den här fliken är öppen i skrivbordsappen VibeBoss.",
-  "f789c4d1e77eb36f": "Den öppnas i VibeBoss om du är ansluten till datorn den körs på.",
-  "deb9dfd330779812": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "VibeBoss tog bort ",
-          ["count"],
-          " dolt tecken. Läs prompten innan du skickar den."
-        ],
-        "other": [
-          "VibeBoss tog bort ",
-          ["count"],
-          " dolda tecken. Läs prompten innan du skickar den."
-        ]
-      }
-    ]
-  ],
-  "34d599fdeef4b47b": "Skaffa VibeBoss",
-  "1dba826bd051cab1": "Den här datorn kan inte klona från en länk. Uppdatera VibeBoss på den eller klona repot från kommandopaletten.",
-  "23202c6033085652": "Uppdatera dina VibeBoss-servrar för att bläddra bland pull requests.",
   "e74490c3e957b5c1": "The agent directory is unavailable. Check the network or use a local command.",
-  "7c9e3d674e43a488": "Återuppta agentägda konversationer som VibeBoss-trådar.",
   "02a2e43d038ed07e": "Den här datorn finns på ditt Fjärråtkomst-konto. Använd den som reservväg.",
   "697f3a1a31e3f67b": "Lägg till Fjärråtkomst",
   "fd25c8d176c008db": "Konfiguration",
   "8cbbf03e068de50f": "Add and set up",
-  "897ba7b8412fa37c": "Åtkomst krävs fortfarande. Avsluta och öppna VibeBoss igen om du precis tillät det, och försök sedan importera igen.",
-  "b4928244a5bb4d9c": "Om åtkomsten inte uppdateras efter att du har tillåtit den, avsluta och öppna VibeBoss igen och försök sedan importera igen.",
-  "b7e5739477cbde38": [
-    "Låt VibeBoss läsa cookies från ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "0162131b6dcd4b37": [
-    "För att importera cookies från ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " behöver VibeBoss Full skivåtkomst. Aktivera det i Systeminställningar och kom sedan tillbaka för att slutföra importen. Du kan återkalla det igen när importen är klar."
-  ],
-  "79dde910ceac7064": "Starta om VibeBoss för att slutföra anslutningen av ditt kortkommando.",
-  "6f1c153ced17f609": "Låt VibeBoss läsa dina skrivbordsinställningar. Du granskar eventuella ändringar här innan de sparas.",
-  "5f1b73479337801c": "VibeBoss läser också alla filer som den här filen inkluderar.",
-  "54565df8aa43ab64": [
-    "Stäng av inspelning i VibeBoss för att stoppa den. Ta bort kortkommandot från ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    "för att frigöra tangenterna."
-  ],
-  "b3d4d8c72e825af0": "Kvalificerad användning i VibeBoss använder ditt ChatGPT-abonnemang. Hantera din delade användning och eventuella kreditinställningar i ChatGPT.",
-  "8da64e5c0d27514b": [
-    "En annan t3 i ",
-    ["path"],
-    " körs först i en ny terminal. Ta bort den för att använda VibeBosss."
-  ],
-  "ae8104ac4d630f39": ["Kör VibeBosss CLI som `t3` från valfri terminal i WSL (", ["distro"], ")."],
-  "fe9fe4953fb98a31": "Kör VibeBosss CLI som `t3` från valfri terminal.",
-  "2c99eb36cc932f86": ["Hanteras av VibeBoss · v", ["version"], "."],
-  "6d263ae0ec590c90": "Hanteras av VibeBoss.",
-  "7ee2a6d8fa25509e": "VibeBoss laddar ned och hanterar Codex åt dig.",
-  "885d575dc1a6bbff": "Vald av VibeBoss.",
-  "0a57a93f7288275e": "Om inloggningen inte återvänder till VibeBoss, klistra in URL:en från den sista localhost-sidan.",
-  "7fe3c616fb9bb5a1": "Använd VibeBoss-skrivbordsappen för automatisk återgång",
+  "83dcbb7192a6444f": "KevinHarness laddar ned och hanterar Codex åt dig.",
   "adae9536fe5ed3dc": "Fjärråtkomst-enheter",
   "5b72a0d5e8ee3d1f": "Ingen enhet har anslutit via Fjärråtkomst än.",
-  "3056dc6a32039010": "Kör bara WSL-backenden. VibeBoss startar om när detta ändras.",
-  "69970983fb626293": "VibeBoss startar om med Windows-backenden. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen och blir tillgängliga igen när du aktiverar WSL igen.",
-  "86a21f71052a93e7": "WSL-backenden stoppas. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen, men de är inte tillgängliga i VibeBoss förrän du aktiverar WSL igen.",
-  "e0f201b87d672c71": "VibeBoss startar om WSL-backenden på den nya distributionen. Sessioner som fortfarande körs på den nuvarande distributionen avbryts.",
-  "cf1f3b3eb1fad033": "VibeBoss startar om och startar bara WSL-backenden. Dina projekt på Windows-sidan är inte åtkomliga förrän du stänger av det här igen.",
-  "82243fd07d74bd79": "VibeBoss startar om och startar Windows-backenden igen parallellt med WSL.",
-  "e6a066dae62ecf09": "VibeBoss startar om den lokala backenden utan Tailscale Serve.",
-  "5aec6c3337c81b75": "VibeBoss startar om den lokala backenden med Tailscale Serve aktiverat och ber Tailscale att vidarebefordra HTTPS-trafik till den här backenden.",
-  "4c3dfdb729646216": ["VibeBoss där startar om och är tillbaka om cirka ", ["minutes"], " min."],
-  "81579aedd02160ee": ["Startar om VibeBoss där. Det är offline i cirka ", ["minutes"], " min."],
-  "198f1c21fe10240e": [
-    "VibeBoss på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " stoppar, bygger om sin databas och startar igen. Det är offline i cirka ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " min. Agenter som körs stoppas vid omstarten."
-  ],
-  "4a304b1e89748ec7": "Processen är inte en underprocess till VibeBoss-servern. Den kan redan ha avslutats.",
-  "b524bfdf71d26ffe": "Ungefärlig aktiv CPU-tid för VibeBoss-serverns rotprocess och dess underordnade processer under det valda fönstret. Den växer bara medan de samplade processerna använder CPU, och äldre sampel försvinner när fönstret flyttas.",
   "a8d1d9db5e2e2dea": "Tas bort när du loggar ut från Fjärråtkomst eller byter konto.",
   "c3dbaf001af3fc70": "Parkoppla adressen så att den fortsätter fungera utan Fjärråtkomst. Värden listar enheten under Delning och åtkomst.",
   "52f4eaad5e375801": [
@@ -23461,18 +23565,10 @@
   "bbcf208ec3f06dc9": "Länkar till HTML- och PDF-filer i chatten",
   "ea8df2d14d65c320": "Återställ var HTML och PDF öppnas",
   "9b63fb46e6d51f70": "Öppna HTML och PDF i",
-  "156308a2cbe06c4a": "När du klickar på en länk till en pull request öppnas den i VibeBoss. Stäng av för att öppna länkar till pull requests som vanliga länkar, hos din Git-värd.",
-  "ef01feeb6f51995c": "Återställ Öppna pull requests i VibeBoss till standard",
-  "9297647648bff0fa": "Öppna pull requests i VibeBoss",
-  "cad75b3a7d599547": "VibeBoss känner inte igen det här villkoret än. Det kan ändå sparas, men det kanske inte matchar om inte körmiljön tillhandahåller det.",
-  "40e19e17055f03c6": "Agenter skickar ingen återkoppling till VibeBoss-teamet.",
-  "d6400b5f3f3a917d": "När du ber om det visar agenter en kort rapport om VibeBoss och skickar den till VibeBoss-teamet om du godkänner den.",
-  "faed8e63bdf1c2d4": "Agenter rapporterar även problem med VibeBoss som de själva stöter på, till exempel ett VibeBoss-verktyg som misslyckats.",
+  "15c534582d80a30c": "Återställ Öppna pull requests i KevinHarness till standard",
+  "5663f3869b44527b": "Öppna pull requests i KevinHarness",
   "a8fbdcd03ab7f6b7": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på Fjärråtkomst för att använda gästlänkar.",
-  "4fe6da5bab98ae8d": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns VibeBoss-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
   "b13c12faa3f91d31": "Agenter förklarar komplexa frågor med en bild direkt i chatten på eget initiativ. När funktionen är avstängd ritar de fortfarande på begäran eller visar datatrender och jämförelser i diagram. Gäller nya chattar.",
-  "e5ca59583f879bd2": "Agenter når HTTP MCP-servrar via VibeBoss, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
-  "c58a9c19b616bbea": "På en Mac klonas nya worktrees från en utcheckning som cachas i VibeBoss-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "6e918e6a959da693": [
     "Guests can watch a thread live and send messages you approve. For Remote Access, sign in and link this machine in",
     " ",
@@ -23483,7 +23579,7 @@
     },
     ". Turning it off stops every guest link."
   ],
-  "e616e3fd9f4ef834": [
+  "60bd8275295e7ddc": [
     "Låt enhetspanelen hyra simulatorer och emulatorer från din egen",
     " ",
     {
@@ -23499,24 +23595,8 @@
       "i": 2,
       "c": "Enheter"
     },
-    ". En alfaversion som kan ändras eller sluta fungera. VibeBoss installerar aldrig Simlock."
+    ". En alfaversion som kan ändras eller sluta fungera. KevinHarness installerar aldrig Simlock."
   ],
-  "198e772439e617a5": "Länka en annan dator som kör VibeBoss, till exempel en VPS, så att agenter här kan starta och styra trådar där.",
-  "4d154affff44ceb8": [
-    "Återkalla ”VibeBoss · …” under Delning och åtkomst på ",
-    ["label"],
-    " för att avsluta sessionen där också."
-  ],
-  "8fb2d1254f6881f8": "Kör agenter på den här datorn. Stäng av för att bara använda VibeBoss med fjärrmiljöer.",
-  "5b3444046e6b4bbe": "VibeBoss startar om utan att köra en server på den här datorn. Agenter och terminaler som körs här stoppas, och andra enheter kan inte längre ansluta till den här datorn. Dina projekt, din historik och dina fjärrmiljöer påverkas inte.",
-  "8da364876f0b71d8": "VibeBoss startar om och börjar köra en server på den här datorn igen.",
-  "248d045456d7e502": ["Lägg till ", ["server"], " i VibeBoss"],
-  "ffbaf397858e8756": "Hur VibeBoss når den",
-  "ac40e5105ec30caf": ["VibeBoss behåller inte de här inställningarna: ", ["settings"], "."],
-  "1ad003e38b165c68": "Alla agenter får den från VibeBoss. Agentens egen konfiguration förblir som den är.",
-  "52fbe02a36438de1": "Använd en klient du registrerat hos servern, för servrar som Googles som inte låter VibeBoss registrera en.",
-  "e0a03f9f588b704e": "VibeBoss registrerar själv en klient när servern loggar in med OAuth och tillåter det.",
-  "cac2b65b2d0f697f": "VibeBoss har redan en server med det här namnet.",
   "b51b954619df3afe": ["Anslut ", ["label"], " igen för att ändra inställningarna."],
   "27fd106989430279": "Memory model",
   "c4d08add771c3972": "Minne",
@@ -23559,31 +23639,9 @@
   "fd9762d8a2862cd4": "This project's folder is not reachable from here.",
   "3b4581952506f323": "Tidy",
   "4562c87ace13d8aa": "Öppna i trådens panel",
-  "d26eb9280f87ad36": [
-    "Vi rekommenderar inte att du hanterar flera ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "-konton i VibeBoss.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Mer info"
-    }
-  ],
-  "ca77ecd34abaacb6": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan VibeBoss är öppen.",
+  "c50992ebe23422db": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan KevinHarness är öppen.",
   "453b2b8060c24b11": "This provider is ready to use and offers no in-app sign-in.",
-  "b6c2a77d7143b7ac": "Lämna tomt för att låta VibeBoss starta servern vid behov.",
-  "fb3387a8a69768bd": "Miljön stöder inte den här inställningen. Uppdatera VibeBoss där.",
-  "826f80ec12c8519f": "Det här är VibeBoss. Agentens svar är redo att läsas upp.",
-  "f200e8a0d9704bf0": "Uppdatera VibeBoss i den här miljön för att byta namn på den.",
-  "101d79c654ef51a2": "VibeBoss-process",
-  "65efbaf2804f1a16": "VibeBoss:s systemavtryck",
-  "96ec55d7d394381a": "Inbyggda räknare visar vilken process som läser eller skriver. De här räknarna på applikationsnivå identifierar kända VibeBoss-åtgärder så att processtoppar kan kopplas till specifika lagrings- och loggningsvägar.",
   "de21fcba913ab677": "Godkännande för nya enheter är avstängt, så en återkallad enhet som är inloggad på ditt Fjärråtkomst-konto kan ansluta igen på egen hand.",
-  "a559ebdd1a070884": ["Servern ", ["label"]],
   "a9f7ba7b632c3a23": [
     "Fjärråtkomst kan inte nås just nu. En molnbaserad agent kan använda denna URL när tunneln fungerar igen: ",
     ["url"]
@@ -23602,52 +23660,19 @@
   "c1f797c8dc1c1b7a": "Fjärråtkomst är på. Nåbarheten har inte kontrollerats än.",
   "dfb2ebc55e800368": "Fjärråtkomst är inte synkroniserat. Miljön är bara länkad för att publicera agentaktivitet, så andra enheter kan inte ansluta. Slå på Fjärråtkomst för att reparera det.",
   "500f838958fc21d9": "Miljön togs bort från Fjärråtkomst. Kör `t3 connect link` på värden för att länka den igen.",
-  "8d99a8e69b2a8ca2": "Kör `t3 connect link` på värden och starta sedan om VibeBoss där.",
+  "f0780d2b467f0b21": "Kör `t3 connect link` på värden och starta sedan om KevinHarness där.",
   "9334fa5eab68fe40": "Skicka aktivitet till mobilaviseringar och liveaktiviteter utan Fjärråtkomst.",
   "9e967ba5ef09ca85": "Behåll webhook-begäranden i upp till 24 timmar medan miljön är offline och leverera dem sedan. Av: Fjärråtkomst vidarebefordrar bara begäranden och lagrar ingenting.",
   "a3b61eb88b0b963c": "Kräv godkännande för nya Fjärråtkomst-enheter",
   "8a2797b1a0b59e69": "Klicka på ”Lägg till miljö” för att parkoppla en annan miljö, eller anslut en från Fjärråtkomst.",
-  "ad3ad6ceddaf0f1c": "Den här miljön kör en äldre version av VibeBoss. Uppdatera den för att schemalägga en engångsuppgift, eller välj ett annat schema.",
-  "3de4421a1ab41274": [
-    "Uppdatera VibeBoss på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " för att hantera dess hemlighetsleverantörer."
-  ],
-  "d2cdd3ef17d78267": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som VibeBoss samlar in.",
-  "59d337a828583907": "Meddelanden för beroenden, resurser och valfria verktyg som VibeBoss använder.",
-  "16d4125b316905a4": ["VibeBoss använder redan detta för ”", ["command"], "”."],
-  "18de31837416a8dd": "Med GNOME-tillägget för VibeBoss kan du fånga andra fönster och ta in dem i ditt utkast. Logga ut en gång efter installationen.",
-  "a618b8c92a7f2765": "Aktivera VibeBoss SnapShots för att börja fånga fönster.",
-  "97c57e961536883e": "Kontrollera VibeBoss SnapShots i GNOME Extensions och försök sedan igen.",
-  "0d17110fcf87e378": "Med VibeBosss fångsthjälp kan du fånga andra appar och återgå till ditt utkast. Den ingår i VibeBoss.",
-  "7ecf1c09c70313a9": "Ingår i VibeBoss. Ingen nedladdning behövs.",
-  "02a4b892b5abc04d": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att använda VibeBoss-hemmappen.",
   "3483c269996c5e45": "Memory and workflow",
-  "a8be988288ea4ecc": "Släpp .json-filer från VibeBoss eller VS Code",
-  "e82fc5d43e19ad88": ["Ta bort ", ["server"], " från VibeBoss"],
-  "cc2cce5f10c1de4a": ["Slå på ", ["server"], " igen för agenter i VibeBoss"],
-  "4d798d868fd2a040": "Redan i VibeBoss.",
-  "9669b029081aa4e5": "Använder SSE, som VibeBoss inte stöder.",
-  "81cd03bdc970edff": "Avstängd i inställningarna. VibeBoss har kvar inloggningen.",
-  "05136da3b8b4335d": "Körs på den här datorn. VibeBoss har kvar inloggningen.",
-  "5c217153478dee84": "Okrypterad HTTP till en annan dator; VibeBoss skickar ingen inloggning dit. VibeBoss har kvar inloggningen.",
-  "db93a2fac53f750a": "Okrypterad HTTP till en annan dator; VibeBoss skickar ingen inloggning dit.",
-  "d3d8abaa7e76ce16": "Agenter i VibeBoss slutar läsa in den här servern. Den ursprungliga konfigurationen finns kvar. Du kan aktivera servern igen under Hittade i dina agenter.",
-  "e60b300bc428eaf5": "VibeBoss loggar ut dig om ingen annan konfiguration använder inloggningen.",
-  "fc7da5f67e0d5b87": "Agenterna slutar få den från VibeBoss.",
-  "62bbaa55303887c3": "Servrar från dina agenters egna konfigurationer. När du lägger till en kopieras den till VibeBoss utan att ändra deras filer.",
-  "49c264b157131415": "Tillagd",
-  "72eb811b4ee5f4f7": "Lägg till",
-  "6c23eaeb586ffdfe": "Om VibeBoss inte öppnas igen efter omstarten öppnar du det igen.",
+  "e0d65d72c13b2ad3": "Använder SSE, som KevinHarness inte stöder.",
   "f5fbdebd9d0cfc73": "Left",
   "74e5d6f67adddcb2": "Right",
   "bdca3be41e2f2665": "Could not use this file",
   "381abeaa973bd821": "Choose an image or GIF under 2 MB.",
   "24b47f96fa6b6270": "Mascot",
-  "df83bde29b7d4e86": "Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.",
+  "60d5f859c7fe641b": "Shown while KevinHarness opens. Upload an image or GIF to replace the waving figure.",
   "ad6f30d35398b007": "Reset splash screen to default",
   "ecb02f394442a1e2": "Upload",
   "2ee54e30760ace1e": "Where the mascot sits in the top-left corner of the sidebar.",
@@ -23840,12 +23865,11 @@
   "b1f60475bb7e137a": "Phone access",
   "af1653db64e7b308": "Waiting for the public address to become available…",
   "546b41b8eb8327a9": "Your Cloudflare tunnel",
-  "3a68eb8b08c169a0": "VibeBoss-anslutning",
   "80402f005e28ec4c": "Cloudflare decrypts traffic before forwarding it to your computer.",
-  "4a7db7ec6fa103e3": "Använd VibeBoss-anslutning",
+  "380169507cca4946": "Använd VibeBoss-anslutning",
   "ec0488088169a10d": "Advanced · Cloudflare tunnel",
   "67e3f6bfdb22f98d": "Network egress",
-  "afb75e93e3d0dd2a": "Applies to VibeBoss requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
+  "09544fd4de1c6b0a": "Applies to KevinHarness requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
   "6d694402cab46648": "Reset network egress to default",
   "1f8dacce2da29237": "Proxy address",
   "bbcc94ad5e0147e7": "Enter a valid proxy address. Your current connection is still in use.",
@@ -23873,7 +23897,6 @@
   "6dc8313f92fba2f4": "Clear",
   "6627c242ede3d673": "What text generators are for",
   "4dd6f6ab5c5e6f7a": "What image generators are for",
-  "3f2c0974b4141c13": "A model API that VibeBoss calls directly to write short text: thread titles, commit messages, and organizing memory.",
   "c9e277ead0fb8422": "Unlike agent providers above, it only answers once. It does not read your project or change files, so a cheap API key is enough.",
   "f86749a833fcac12": "A model API that agents call when they need a picture, such as a cover or an icon.",
   "cd06cb025abf7e9d": "Unlike agent providers above, it does not work on tasks. It only turns a description into an image.",
@@ -23890,7 +23913,6 @@
   "3da06344d559b3f1": "Install the Claude CLI or check its executable path on this device.",
   "c0e08920c777e5da": "Install the Antigravity runtime here or select an existing ACP executable.",
   "94e92db9557e9515": "Install this agent on the selected device or check its executable path.",
-  "0f91d68cd9e1e204": "Leverantören är installerad men inaktiverad för nya sessioner i VibeBoss.",
   "6bc32cde321c1bad": "Splash screen",
   "512e65be5f50d930": "startup loading image gif mascot",
   "cd9d4ce093cbf197": "Mascot position",
@@ -23920,15 +23942,12 @@
   "c575369754f7f5e9": "pitfall memory systemone drex openai compatible pick select relevance",
   "69fe52b489ae3c8a": "länkar url webb systemets webbläsare inbyggd webbläsare i appen extern öppna",
   "644c359c856746b6": "html pdf fil länkar systemets webbläsare inbyggd webbläsare i appen extern öppna",
-  "b89d94a7a47876dd": "VibeBoss home",
   "24ae6c8911c03ca1": "Roles & rules",
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
-  "d1cd1fbeb69b7099": "VibeBoss kunde inte läsa mappens sökväg.",
   "e1ac91925ddaaa5f": "To confirm",
   "0fce4ffdf8dad6ef": "Needs you",
   "329c70a0d1fc62cc": "Unread",
-  "449b64a93242ea60": ["Uppdatera VibeBoss till ", ["version"], " manuellt på den här datorn."],
   "40bf829b6cf066c2": "Split by project",
   "13540218591f694b": [["count"], " unread"],
   "347887f960c99b2d": "Today",
@@ -23964,17 +23983,7 @@
     },
     "; its threads go back to Active"
   ],
-  "2bbe2ab2f26d97b0": "uppdatera VibeBoss på den datorn",
-  "5f488e4b6302f58d": [
-    "VibeBoss har fortfarande ",
-    ["current"],
-    ". Installera ",
-    ["version"],
-    " igen med uppdateringsknappen."
-  ],
-  "648bc80d1ca33377": "VibeBoss läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
-  "93dfb9806114c7c5": "Frågar Grok Build om kontots användning med API-nyckeln du gav VibeBoss.",
-  "dd974ffe9c5e22b1": "VibeBoss kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
+  "c129f5bd38e9b483": "uppdatera KevinHarness på den datorn",
   "60b330d6c0b5f65c": "Plugins",
   "bca7a735db04f3f6": "All",
   "5dff46a4a19a45cc": "Multiple agents",
@@ -23989,7 +23998,11 @@
   "a960cb92137c7e49": ["Installed ", ["count"], " items. New sessions pick them up."],
   "2db51c8c52e7e00a": "Install the Lark CLI first: npm install -g @larksuite/cli",
   "026574c440042919": ", ",
-  "24b088a808116401": ["VibeBoss can only hand ", ["agent"], " MCP servers it starts by command"],
+  "df6cb395ac8fd249": [
+    "KevinHarness can only hand ",
+    ["agent"],
+    " MCP servers it starts by command"
+  ],
   "ad3bb93fe8d16895": [
     ["name"],
     " still needs ",
@@ -24080,7 +24093,7 @@
   "3837b4f9690b3975": ["Saved ", ["name"], ". New sessions pick it up."],
   "cebf4fe55945625e": "Reading the agents' configs…",
   "46e6ba01b7e2cb6e": "It uses SSE, which unified servers don't support",
-  "efc180a87c50b30c": "VibeBoss can't read it from these agents' configs",
+  "628fca41fa3eb405": "KevinHarness can't read it from these agents' configs",
   "fdcf26a33767bef3": ["More for ", ["name"]],
   "5c58c4882c1b3880": [["agent"], " carries two copies; turn this one off"],
   "0ee6ab0c30b22c1d": "Enter its secrets first; turning it on opens them",
@@ -24124,7 +24137,7 @@
   "899fe73d5564114e": ["Startar ", ["date"]],
   "48e4e9717ac15d67": ["Återstående provpass på 24 timmar: ", ["count"]],
   "056fa69cd2791a9b": ["Kopplad till ", ["name"]],
-  "fef286fca8c134b6": "Logga in på VibeBoss",
+  "70a2e563ebb884f7": "Logga in på KevinHarness",
   "3e8ecbfdcac691ad": "Byt dator",
   "0b08e20f2cc07556": "Starta provperiod",
   "1803186eb50df9d4": "Prenumerera",
@@ -24215,7 +24228,7 @@
   "696ae8c0f32fe2ab": "Unorganized",
   "3045e75a54982584": "Knowledge graph",
   "b0a6d02fc627d1b7": "Naming and filing new files…",
-  "3a8b760ce9a46b4d": "Put files in the folder. VibeBoss names and files them.",
+  "82103b6387cbe460": "Put files in the folder. KevinHarness names and files them.",
   "ea1319a0c8e686c5": "Add cloud sources",
   "7d2a7e68d954e401": "Open folder",
   "1908d71f8751f132": ["Connect Lark MCP to ", ["agent"]],
@@ -24347,10 +24360,10 @@
   "4a2bad8c7cc9ecbd": "Open folder",
   "55ebc3c9be38a959": "Archive",
   "be53fcb88a74fd09": "Edit",
-  "45c510dbbad480c0": [
+  "8384ecf1fc5f4680": [
     "In Cloudflare, set the domain’s service URL to ",
     ["origin"],
-    ". While this computer is on, keep VibeBoss running to connect the tunnel automatically."
+    ". While this computer is on, keep KevinHarness running to connect the tunnel automatically."
   ],
   "a45d12c342bd575d": "e.g. phone.example.com",
   "c377b714359ee2d2": "Leave blank to keep saved token",
@@ -24364,7 +24377,7 @@
   "9b0ca051d8bcb47c": "Delete configuration",
   "def49c45703c6565": "Save and connect",
   "4d0348847916f105": "Lead",
-  "8bcb9de16aca7240": "VibeBoss",
+  "e8803ab36766781f": "KevinHarness",
   "09d0221b49a3d657": "No memory yet. Codex memory found.",
   "90084c335bd14e2b": "Creating and importing…",
   "fb758b059e51e7a7": "Create memory and import",
@@ -24733,15 +24746,15 @@
   "76aba628ad3b957d": "Sign in to Doubao Work",
   "f6d0456a0e5f451b": "Doubao Work finns inte på den här datorn än.",
   "ab8cce442283afb5": "Hämtar och installerar…",
-  "a623478dee2e36b7": "VibeBoss installerar det åt dig, cirka 50 MB. Sedan visas inloggningskoden.",
+  "008cd168bd8d6beb": "KevinHarness installerar det åt dig, cirka 50 MB. Sedan visas inloggningskoden.",
   "e29dd26c682981a9": "Det tar en minut eller två. Du kan stänga det här fönstret; installationen fortsätter.",
   "106f6e3b9f9c4420": "Scan with 豆包 on your phone and confirm",
   "7e4d240eadfecda7": "Calendars",
   "580c12cc86a05110": "Ingen kalender är ansluten, så dina möten kan inte visas här. Lägg till ditt Outlook-konto (Exchange) eller ett annat jobbkonto på den här Macen.",
   "e1e4c3d169a8bd5b": "Lägg till ditt konto under Internetkonton och låt Kalendrar vara påslaget. Det här uppdateras av sig självt.",
-  "f8b0f02729d76b27": ["Allow VibeBoss in ", ["what"], " to see your reminders here."],
-  "462be2c8eb4212c0": "Turn on the switch next to VibeBoss. This updates by itself.",
-  "49e2875580aef565": ["VibeBoss needs access to ", ["what"], " to show your meetings."],
+  "81ebb64c6d0e691c": ["Allow KevinHarness in ", ["what"], " to see your reminders here."],
+  "4ad233b1c5fbb9f6": "Turn on the switch next to KevinHarness. This updates by itself.",
+  "1599f346c14f665e": ["KevinHarness needs access to ", ["what"], " to show your meetings."],
   "2595997e75c72d23": "Anslut kalender",
   "d9610359e93336f7": "Open System Settings",
   "559b9c2584333c37": "View",
@@ -25016,8 +25029,6 @@
   "312f410abd0341c3": "Från konversation:",
   "02691f5fe14ee0e7": ["Next thread waiting on you, ", ["count"], " waiting"],
   "90f8899e6c1c42cc": "Next waiting",
-  "5403e4fce1b3c0e5": "Can’t reach VibeBoss on this computer",
-  "7dcdf0be2a3bd3df": "The VibeBoss service on this computer isn’t answering. It may still be starting, or it may have failed to start.",
   "a2e4dfe0b084148d": [
     "Still stuck? Send the logs in",
     " ",
@@ -25032,7 +25043,7 @@
     " ",
     "to whoever helps you."
   ],
-  "ea351f852e61905e": "Connecting to the VibeBoss service on this computer…",
+  "651295fd3a768b40": "Connecting to the KevinHarness service on this computer…",
   "90201f2048a59e2a": [["agent"], " is off"],
   "9aa983c6fcb375ac": ["Updated to ", ["version"]],
   "025b6c29fa4cb716": [
@@ -25081,7 +25092,6 @@
   "07ca13cf439ff3c7": ["Back at ", ["time"]],
   "591b2c42390a8b7e": "Back tomorrow",
   "031988470bd05699": "This was updated elsewhere. The latest is loaded; your edits are kept, save again.",
-  "0a734745e1808538": "Miljö",
   "9a1fb4d09251c7ec": [
     {
       "i": 1,
@@ -25139,6 +25149,8 @@
   "cf53199a40d12d3e": ["Show in slot ", ["slot"]],
   "481c4287ed5320ed": "Yesterday",
   "d6d67a9ab36948c8": "All",
+  "e4e40a04961c06cd": "Can’t reach KevinHarness on this computer",
+  "975967598667d68a": "The KevinHarness service on this computer isn’t answering. It may still be starting, or it may have failed to start.",
   "0649f8f40e03711f": "The demo slots changed elsewhere. Showing the latest layout.",
   "4e58812418e5222c": "Undo",
   "e057b0d87aeba75a": ["Swapped slots ", ["from"], " and ", ["slot"]],
@@ -25169,14 +25181,14 @@
   "7c7943c4c625d19c": ["Extracting ", ["name"], "…"],
   "f7a114ee27c1d80c": ["Checking ", ["name"], "…"],
   "b0bf82b5e9c4b828": "The installation did not finish.",
-  "e28bdf9fa7f1b1b4": ["VibeBoss downloads and installs ", ["name"], " for you."],
-  "548be97a3c646ec1": "VibeBoss installs it for you, about 50 MB. The sign-in code shows up next.",
   "5b6fb237a7bd4528": "Install it first, then sign in here.",
   "6e8ad3eebb64714d": "Verifying the API key…",
   "e6a3fa92798d438f": "API key verified",
   "35d59c349915bc11": "API key saved. Could not verify it right now; check again later.",
   "7c8e494b03e07faf": "DeepSeek rejected this API key. Check it and save again.",
   "a26d250ec9f8418a": "Installation cancelled.",
+  "5d22b7bd5d3f1768": ["KevinHarness downloads and installs ", ["name"], " for you."],
+  "c4d222938ad1e73b": "KevinHarness installerar det åt dig, cirka 50 MB. Sedan visas inloggningskoden.",
   "adb57f2a5777db68": "The download timed out. Check the network or proxy, then try again.",
   "da5c5a35f24280d3": "This computer needs Node.js (with npm) first. Install Node.js, then try again.",
   "eec568f2bfac531d": "The installer was not allowed to write its files. Check the folder permissions, then try again.",

@@ -246,7 +246,7 @@ function mountUpdateButton(
           : undefined;
     run?.then(
       (result) => render(result.state),
-      (error: unknown) => console.warn("Could not update VibeBoss.", error),
+      (error: unknown) => console.warn("Could not update KevinHarness.", error),
     );
   });
   // A pushed state is newer than the initial read, so the read must not overwrite it.
@@ -266,7 +266,7 @@ function mountUpdateButton(
 }
 
 export function showBootError(error: unknown) {
-  console.error("VibeBoss failed to start.", error);
+  console.error("KevinHarness failed to start.", error);
   const bootShell = document.getElementById("boot-shell");
   if (!bootShell) return;
 

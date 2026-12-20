@@ -96,9 +96,11 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update ready")),
       message:
         version === null
-          ? m(msg("A new version of VibeBoss is ready to install."))
-          : m(msg`VibeBoss ${{ version }} is ready to install.`),
-      detail: m(msg("VibeBoss will restart to install it. Any running tasks will be interrupted.")),
+          ? m(msg("A new version of KevinHarness is ready to install."))
+          : m(msg`KevinHarness ${{ version }} is ready to install.`),
+      detail: m(
+        msg("KevinHarness will restart to install it. Any running tasks will be interrupted."),
+      ),
       buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
@@ -115,7 +117,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       type: "info",
       title: m(msg("You're up to date!")),
       message: m(
-        msg`VibeBoss ${{ version: updateState.currentVersion }} is currently the newest version available.`,
+        msg`KevinHarness ${{ version: updateState.currentVersion }} is currently the newest version available.`,
       ),
       buttons: [m(msg("OK"))],
     });
@@ -123,7 +125,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("Manual update required")),
-      message: m(msg`VibeBoss ${{ version: updateState.availableVersion }} is available.`),
+      message: m(msg`KevinHarness ${{ version: updateState.availableVersion }} is available.`),
       detail: m(
         msg(
           "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
@@ -143,9 +145,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update available")),
       message:
         updateState.availableVersion === null
-          ? m(msg`A new version of VibeBoss is available.`)
-          : m(msg`VibeBoss ${{ version: updateState.availableVersion }} is available.`),
-      detail: m(msg`You're running VibeBoss ${{ version: updateState.currentVersion }}.`),
+          ? m(msg`A new version of KevinHarness is available.`)
+          : m(msg`KevinHarness ${{ version: updateState.availableVersion }} is available.`),
+      detail: m(msg`You're running KevinHarness ${{ version: updateState.currentVersion }}.`),
       buttons: [m(msg({ context: "button, downloads an app update" })`Download`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
@@ -157,8 +159,10 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update downloading")),
       message:
         updateState.availableVersion === null
-          ? m(msg`A new version of VibeBoss is already downloading.`)
-          : m(msg`VibeBoss ${{ version: updateState.availableVersion }} is already downloading.`),
+          ? m(msg`A new version of KevinHarness is already downloading.`)
+          : m(
+              msg`KevinHarness ${{ version: updateState.availableVersion }} is already downloading.`,
+            ),
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "error") {

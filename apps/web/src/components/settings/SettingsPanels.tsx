@@ -2661,7 +2661,7 @@ export function AboutSettingsPanel() {
             {...setting("privacy-policy")}
             description={
               telemetryOff === undefined
-                ? gt`How we handle your data, including the pseudonymous product usage data VibeBoss collects.`
+                ? gt`How we handle your data, including the pseudonymous product usage data KevinHarness collects.`
                 : gt`How we handle your data. ${{ telemetryOff }}`
             }
             control={
@@ -2677,7 +2677,7 @@ export function AboutSettingsPanel() {
         ) : null}
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt`Notices for dependencies, assets, and optional tools used by VibeBoss.`}
+          description={gt`Notices for dependencies, assets, and optional tools used by KevinHarness.`}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

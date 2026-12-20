@@ -971,7 +971,7 @@ export function ReadAloudSettingsSection() {
                     ? readAloudController.stop()
                     : void readAloudController.start(
                         "read-aloud-preview",
-                        gt`This is VibeBoss. Your agent’s response is ready to read aloud.`,
+                        gt`This is KevinHarness. Your agent’s response is ready to read aloud.`,
                         settings,
                       )
                 }

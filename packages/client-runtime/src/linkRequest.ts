@@ -411,9 +411,9 @@ export function linkPairingNotice(
       };
     case "offline":
       return {
-        title: resolve(msg`${{ target }} is not online in VibeBoss.`),
+        title: resolve(msg`${{ target }} is not online in KevinHarness.`),
         detail: resolve(
-          msg("Start VibeBoss there, then reconnect to link without a pairing code."),
+          msg("Start KevinHarness there, then reconnect to link without a pairing code."),
         ),
         reconnect: true,
       };

@@ -319,7 +319,7 @@ export class ServerUpdateResumeTimeoutError extends Schema.TaggedError<ServerUpd
 
   get i18nMessage(): MarkedText {
     return [
-      msg`Could not confirm that VibeBoss ${{ version: this.targetVersion }} restarted. Reconnect to check the update status.`,
+      msg`Could not confirm that KevinHarness ${{ version: this.targetVersion }} restarted. Reconnect to check the update status.`,
     ];
   }
 }
@@ -336,7 +336,7 @@ export class ServerUpdateProgressIncompleteError extends Schema.TaggedError<Serv
 
   get i18nMessage(): MarkedText {
     return [
-      msg`The VibeBoss ${{ version: this.targetVersion }} update stopped before the computer accepted the restart request.`,
+      msg`The KevinHarness ${{ version: this.targetVersion }} update stopped before the computer accepted the restart request.`,
     ];
   }
 }
@@ -369,11 +369,11 @@ export class ServerUpdateTerminalError extends Schema.TaggedError<ServerUpdateTe
     const version = this.targetVersion;
     switch (this.status) {
       case "committed":
-        return [msg`VibeBoss ${{ version }} was installed.`];
+        return [msg`KevinHarness ${{ version }} was installed.`];
       case "rolled-back":
-        return [msg`The VibeBoss ${{ version }} update was rolled back.`];
+        return [msg`The KevinHarness ${{ version }} update was rolled back.`];
       case "failed":
-        return [msg`The VibeBoss ${{ version }} update failed.`];
+        return [msg`The KevinHarness ${{ version }} update failed.`];
     }
   }
 }

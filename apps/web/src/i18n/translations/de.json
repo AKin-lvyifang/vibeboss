@@ -23,6 +23,11 @@
   "ece7c59acc26a52f": "Deltas werden aufgelöst",
   "72ff7998c0bc5796": "Dateien werden ausgecheckt",
   "f999afca00c8768e": "Stockt",
+  "37d527540700aac2": [["organization"], " verwaltet die Updates von KevinHarness."],
+  "c330f6ff6b9d2b3c": [
+    ["organization"],
+    " verwaltet die Updates von KevinHarness. Nur stabile Versionen können installiert werden."
+  ],
   "78f24f0bffc911e5": [["organization"], " beschränkt Threads auf „Beaufsichtigt“."],
   "3d01047596ba4f86": [
     ["organization"],
@@ -55,6 +60,13 @@
     ["organization"],
     " erlaubt keine Worktree-Layout-Befehle von Projekten."
   ],
+  "4a215a7a3efbfe9f": [
+    "Kontext vorbereiten, während der Agent mit ",
+    ["providers"],
+    " arbeitet. Für ",
+    ["openCode"],
+    " werden Änderungen beim nächsten Start des Servers durch KevinHarness wirksam. In Codex-Tests sanken Pausen von 7–8 Sekunden auf etwa 20 ms. Codex benötigt Remote-Kompaktierung v2 und übernimmt Änderungen im nächsten Zug."
+  ],
   "5d32a2f2dc3fa825": "Standard verwenden",
   "9166fb07e13f1ba7": "Wenn du zurückkommst",
   "6df173423afc9e8e": "Bevor der Cache abläuft (Beta)",
@@ -62,6 +74,7 @@
   "173fdc5b4643db9d": "Auf diesem Rechner nicht installiert.",
   "844111bf06abda7b": "Benötigt Zugriff auf den Schlüsselbund, um die Cookies zu lesen.",
   "5200d1e06ba2b6af": "Kein Verschlüsselungsschlüssel in deinem Schlüsselbund. Melde dich einmal in diesem Browser an und versuche es dann erneut.",
+  "d4f7e809a659a87b": "Gib KevinHarness in Systemeinstellungen → Datenschutz & Sicherheit den Festplattenvollzugriff und versuche es dann erneut.",
   "0014fd338f658c7e": "Beende zuerst den Browser, damit seine Cookie-Datenbank gelesen werden kann.",
   "a9c9b92f663fa340": "Der Import aus diesem Browser ist auf dieser Plattform nicht möglich.",
   "d8429a8868b599d8": "Auf den System-Schlüsselbund konnte nicht zugegriffen werden. Stelle sicher, dass der Schlüsselbund deines Desktops läuft und entsperrt ist, und versuche es dann erneut.",
@@ -1350,6 +1363,46 @@
       {
         "one": ["Versucht, ", ["count"], " Nachricht zu senden"],
         "other": ["Versucht, ", ["count"], " Nachrichten zu senden"]
+      }
+    ]
+  ],
+  "4743ba66173a6058": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " VibeBoss-Feedbackbericht verfasst"],
+        "other": [["count"], " VibeBoss-Feedbackberichte verfasst"]
+      }
+    ]
+  ],
+  "ffaac81bc92027ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " VibeBoss-Feedbackbericht zu verfassen"],
+        "other": ["Versucht, ", ["count"], " VibeBoss-Feedbackberichte zu verfassen"]
+      }
+    ]
+  ],
+  "356fdf2d29f4cc91": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"],
+        "other": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"]
+      }
+    ]
+  ],
+  "2441568d3cf0de52": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"],
+        "other": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"]
       }
     ]
   ],
@@ -2728,11 +2781,23 @@
     ["host"],
     " zu verbinden."
   ],
+  "b8619ab02c9ca60a": [
+    "Dieser Client benötigt einen neueren Server. Aktualisiere KevinHarness auf ",
+    ["host"],
+    ", um dich zu verbinden."
+  ],
   "061db4286660c980": "Dieses Gerät ist offline",
   "bc1e9f13486ec3a5": [["host"], " wartet darauf, dass jemand dieses Gerät genehmigt"],
+  "1a2d46aa9d482987": [["host"], " verwendet eine ältere VibeBoss-Version"],
   "1264a8595d7f54c0": "Die Uhr dieses Geräts geht falsch",
   "9cb566bb725d2984": ["Der Tunnel von ", ["host"], " wird noch eingerichtet"],
   "ec84381209552a7a": ["Der Tunnel von ", ["host"], " ist offline"],
+  "bf9826ebef3e84b9": [
+    "Der Tunnel funktioniert, aber KevinHarness auf ",
+    ["host"],
+    " hat nicht geantwortet"
+  ],
+  "f99ad9d40fc2e9d8": ["KevinHarness auf ", ["host"], " hat eine unerwartete Antwort gesendet"],
   "1eaee247ae41504e": ["Die Tunneladresse von ", ["host"], " konnte nicht aufgelöst werden"],
   "e10f24b8aaffb6cc": ["Sichere Verbindung zum Tunnel von ", ["host"], " fehlgeschlagen"],
   "89afd6fd3f7e1da0": ["Der Tunnel von ", ["host"], " hat die Verbindung abgelehnt"],
@@ -2745,12 +2810,19 @@
     " und versuche es dann erneut."
   ],
   "e3f82d69d5f4af68": "Wenn es weiter fehlschlägt, kopiere die Diagnosedaten und melde den Fehler.",
+  "1c6a89723009b41b": [
+    "Stelle sicher, dass ",
+    ["host"],
+    " wach ist und KevinHarness darauf läuft."
+  ],
   "39eb7a38b5f05efa": [
     "Ein VPN oder Tailscale-Exit-Node auf ",
     ["host"],
     " kann den Tunnel blockieren (Port 7844). Deaktiviere ihn oder lass den Tunnel zu."
   ],
+  "c78534c16297b0c6": ["Öffne KevinHarness auf ", ["host"], " oder starte es neu."],
   "9bf7e48e6694d2cf": ["Stelle sicher, dass ", ["host"], " wach und online ist."],
+  "291d176f6b8ea7d0": "Starte KevinHarness auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",
     ["host"],
@@ -2766,9 +2838,11 @@
     ["host"],
     "."
   ],
+  "32f62b9c95f04f13": ["Stelle sicher, dass KevinHarness auf ", ["host"], " läuft."],
   "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
   "d794ec1b0592d85a": "Dieses Gerät",
   "febd60fc49e52e52": ["Tunnel von ", ["host"]],
+  "1803e09b21a48b69": ["KevinHarness auf ", ["host"]],
   "19525502f7f9d83d": "Ursache",
   "142615b813f083e3": "HTTP-Status",
   "5097e97ca9105f0b": "Versuche",
@@ -2782,6 +2856,13 @@
   "1a0b465bc6ae14a6": [["host"], " hat auf keiner gespeicherten Route geantwortet."],
   "f5ab5f07f6647836": ["Verbindungsprofil ", ["connectionId"], " ist nicht verfügbar."],
   "1b71a62f4551088c": ["Zugangsdaten der Verbindung ", ["connectionId"], " sind nicht verfügbar."],
+  "d1414c392741b588": [
+    "Unter dieser Adresse läuft jetzt eine andere VibeBoss-Installation (",
+    ["actual"],
+    ", nicht ",
+    ["expected"],
+    "). Entferne diese Verbindung und füge sie erneut hinzu."
+  ],
   "6a7eefcdebd51956": "Die Zugangsdaten der Umgebung sind ungültig.",
   "0a923bdf389555ac": "Die Zugangsdaten der Umgebung gewähren nicht den erforderlichen Zugriff.",
   "b554ce38015db36b": "Die Umgebung hat die Authentifizierungsanfrage abgelehnt.",
@@ -2803,6 +2884,7 @@
     ],
     ")."
   ],
+  "3b95297175ea8256": ["KevinHarness auf ", ["host"], " war zu beschäftigt, um zu antworten."],
   "8abbb805af80b2a5": "Die Kopplungsdaten sind ungültig.",
   "f0d1a3ad1f6a872f": [
     "Diese Adresse führt zu ",
@@ -2812,6 +2894,15 @@
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
+  "e16af1b952044b35": [
+    "Aktualisiere KevinHarness auf ",
+    ["host"],
+    " manuell; es kann sich nicht selbst aktualisieren."
+  ],
+  "1066ccd7fdd9d4ba": [
+    ["host"],
+    " ist nicht mit einer kompatiblen VibeBoss-Version zurückgekommen."
+  ],
   "967e098b5f1cd486": "Verfügbar",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Verbinde...",
@@ -2956,6 +3047,7 @@
   "95690dfe04bff138": ["Im Relay ist ein interner Fehler aufgetreten (", ["reason"], ")."],
   "451052f59781a678": "Zeitüberschreitung des Relays vor Abschluss der Anfrage (HTTP 504). Versuche es in ein paar Minuten erneut. Wenn es weiter fehlschlägt, kopiere beim Melden die Trace-ID.",
   "cd1b7f7fe4209f60": ["Das Relay hat unerwartet HTTP ", ["status"], " zurückgegeben."],
+  "f0913dc0ee24e763": "Eine Weile offline, daher wurde der Fernzugriff-Tunnel entfernt. Starte KevinHarness auf diesem Computer und aktualisiere es auf die neueste Version, um die Verbindung wiederherzustellen.",
   "2047a3b7ca77f365": "Der DPoP-Nachweisschlüssel des Relays konnte nicht geladen werden.",
   "9516251633488486": "Zeitüberschreitung beim Austausch des DPoP-Zugriffstokens des Relays.",
   "1860144bdea16f13": "Zeitüberschreitung beim Auflisten der Relay-Umgebungen.",
@@ -2999,6 +3091,8 @@
   "5ccb5d6ac62fb4c4": "Der DPoP-Nachweis für die Relay-Anfrage konnte nicht erstellt werden.",
   "3d04fa76db44a4c8": ["Diese Verbindung erfordert ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " ist nicht verbunden."],
+  "d38b90d53321eb22": "Keine Verbindung zum Computer möglich. Prüfe das Netzwerk und stelle sicher, dass KevinHarness auf dem Computer läuft.",
+  "12eaed7db8a125a0": "Der Computer hat unerwartet geantwortet. Prüfe die Adresse und stelle sicher, dass KevinHarness läuft.",
   "699cbc0e36dd2d82": [["host"], " konnte keine WebSocket-Verbindung herstellen."],
   "b98f498706dbc6e7": [["host"], " hat ", ["seconds"], " s lang nicht geantwortet."],
   "6fe3385a8943d5ae": [["host"], " wurde getrennt."],
@@ -3050,6 +3144,7 @@
   "805d4132c9755233": "Die Versionen wurden nicht geprüft. Verbinde den Host neu und prüfe die Versionen.",
   "ee8f10f9673d9aa2": "Update ausstehend. Die erforderlichen Tools werden bei der nächsten Verwendung automatisch installiert. Der Host braucht Netzwerkzugriff; eine ältere Installation wird nicht als Ersatz verwendet.",
   "97ecf466ac79272d": "Erforderliche Tools werden bei Bedarf automatisch installiert. Das Prüfen der Versionen installiert oder startet nichts.",
+  "fa978b5b15707124": "Der VibeBoss-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
   "eb6ece736b73c30b": "Kein DPoP-Signierer verfügbar, um die Anfrage an die Umgebung zu autorisieren.",
   "1cc3606699b32265": "Der Autorisierungsnachweis für die Anfrage an die Umgebung konnte nicht erstellt werden.",
   "80f2e896f90df81a": "Die Umgebung ist nicht verbunden.",
@@ -3305,6 +3400,8 @@
   "94e485621988ab44": ["Pfad: ", ["path"]],
   "ff56417bdb195448": ["Umgebung: ", ["environment"]],
   "d4c2ae84e841347e": ["Dadurch werden ", ["count"], " gruppierte Projekteinträge entfernt."],
+  "494701a37f21920a": "Diese Threads und alle archivierten Threads werden aus KevinHarness gelöscht. Anbietersitzungen bleiben erhalten.",
+  "020c67e4bf8bbf52": "Alle archivierten Threads werden aus KevinHarness gelöscht. Anbietersitzungen bleiben erhalten.",
   "bebcd316dae945d9": "Dadurch werden nur die Projekteinträge entfernt, nicht die Dateien auf der Festplatte.",
   "35dbd4fa0d95b57e": "Andere Einträge in diesem gruppierten Projekt sind nicht betroffen.",
   "0e54bead1984a4c7": "Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -3314,7 +3411,20 @@
   "bc5b3e98befaf0e5": ["Umgebung ", ["environmentId"], " ist offline."],
   "a73d2c3ed489108b": ["Umgebung ", ["environmentId"], " ist blockiert."],
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
+  "83be91f96b99031d": [
+    "Es konnte nicht bestätigt werden, dass der Server mit KevinHarness ",
+    ["version"],
+    " weiterläuft. Verbinde dich erneut, um das Ergebnis des Updates zu prüfen."
+  ],
+  "9de01b2e9e95e8e4": [
+    "Das Update auf KevinHarness ",
+    ["version"],
+    " wurde beendet, bevor der Server den Neustart angenommen hat."
+  ],
   "a21dc78925a16ea3": "Die Desktop-App wurde fortgesetzt, ohne das vorbereitete Update zu installieren.",
+  "855ef22627a5d9d3": ["Das Update auf KevinHarness ", ["version"], " wurde übernommen."],
+  "714eacfdf69a5846": ["Das Update auf KevinHarness ", ["version"], " wurde zurückgerollt."],
+  "2f87ae64b032be11": ["Das Update auf KevinHarness ", ["version"], " ist fehlgeschlagen."],
   "271334d88b8554f9": "Server-Update fehlgeschlagen.",
   "65a0c52354e19a48": [
     "Dieser ",
@@ -3356,6 +3466,7 @@
     " erneut zu versuchen."
   ],
   "bea831d808c58a30": "Server-Update fehlgeschlagen:",
+  "b7ce0924ab4f71ce": "VibeBoss-Tools",
   "4794fd5ae2302a97": [["count"], " immer erlaubt"],
   "7d58eea9b7b3617b": "Die Umgebungsdaten konnten nicht synchronisiert werden.",
   "1f18ce565b54190e": [
@@ -3551,6 +3662,7 @@
   "86fd5e56fce46f08": "Konfigurierter Hook",
   "983f531acc51c3c2": "Warum werde ich das gefragt?",
   "2f74dfe54d8347e3": "Vollzugriff überspringt Genehmigungen, aber eine Nachfrageregel in den Einstellungen des Agenten trifft auf diese Aktion zu, daher fragt er trotzdem. Entferne diese Regel oder schränke sie ein, um diese Nachfragen zu beenden.",
+  "d13a8cae0355063c": "Vollzugriff überspringt Genehmigungen, aber der Agent hält trotzdem für einige eigene Sicherheitsprüfungen an, die keine Einstellung überspringen kann, etwa beim Löschen eines Pfads, den er nicht prüfen kann. KevinHarness kann diese nicht abschalten. Prüfe also die Anfrage und genehmige sie, wenn sie deinen Erwartungen entspricht.",
   "1c7d050a23500052": [
     [
       "count",
@@ -4366,6 +4478,90 @@
       }
     ]
   ],
+  "59f1dbc2bb12e406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss-Threads erstellt",
+        "declined": "Erstellen von VibeBoss-Threads abgelehnt",
+        "failed": "VibeBoss-Threads konnten nicht erstellt werden",
+        "inProgress": "VibeBoss-Threads werden erstellt",
+        "other": "VibeBoss-Threads werden erstellt",
+        "stopped": "Erstellen von VibeBoss-Threads abgebrochen"
+      }
+    ]
+  ],
+  "8296cc72f991db03": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss-Thread gestartet",
+        "declined": "Starten eines VibeBoss-Threads abgelehnt",
+        "failed": "VibeBoss-Thread konnte nicht gestartet werden",
+        "inProgress": "VibeBoss-Thread wird gestartet",
+        "other": "VibeBoss-Thread wird gestartet",
+        "stopped": "Starten eines VibeBoss-Threads abgebrochen"
+      }
+    ]
+  ],
+  "99911c5efc272fd2": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss-Threads aufgelistet",
+        "declined": "Auflisten von VibeBoss-Threads abgelehnt",
+        "failed": "VibeBoss-Threads konnten nicht aufgelistet werden",
+        "inProgress": "VibeBoss-Threads werden aufgelistet",
+        "other": "VibeBoss-Threads werden aufgelistet",
+        "stopped": "Auflisten von VibeBoss-Threads abgebrochen"
+      }
+    ]
+  ],
+  "7fc041c9dca36a1a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss-Thread gelesen",
+        "declined": "Lesen eines VibeBoss-Threads abgelehnt",
+        "failed": "VibeBoss-Thread konnte nicht gelesen werden",
+        "inProgress": "VibeBoss-Thread wird gelesen",
+        "other": "VibeBoss-Thread wird gelesen",
+        "stopped": "Lesen eines VibeBoss-Threads abgebrochen"
+      }
+    ]
+  ],
+  "800f20a7f4661d3a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "An einen VibeBoss-Thread gesendet",
+        "declined": "Senden an einen VibeBoss-Thread abgelehnt",
+        "failed": "Senden an einen VibeBoss-Thread fehlgeschlagen",
+        "inProgress": "Wird an einen VibeBoss-Thread gesendet",
+        "other": "Wird an einen VibeBoss-Thread gesendet",
+        "stopped": "Senden an einen VibeBoss-Thread abgebrochen"
+      }
+    ]
+  ],
+  "e9a2f5b0e925af5a": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Auf einen VibeBoss-Thread gewartet",
+        "declined": "Warten auf einen VibeBoss-Thread abgelehnt",
+        "failed": "Warten auf einen VibeBoss-Thread fehlgeschlagen",
+        "inProgress": "Wartet auf einen VibeBoss-Thread",
+        "other": "Wartet auf einen VibeBoss-Thread",
+        "stopped": "Warten auf einen VibeBoss-Thread abgebrochen"
+      }
+    ]
+  ],
   "f4dc2a76137673b2": [
     [
       "status",
@@ -4391,6 +4587,20 @@
         "inProgress": "Hintergrund-Wartevorgänge werden aktualisiert",
         "other": "Hintergrund-Wartevorgänge werden aktualisiert",
         "stopped": "Aktualisieren der Hintergrund-Wartevorgänge abgebrochen"
+      }
+    ]
+  ],
+  "ae80d5f701ad8593": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Unterbrechung eines VibeBoss-Threads angefordert",
+        "declined": "Unterbrechen eines VibeBoss-Threads abgelehnt",
+        "failed": "VibeBoss-Thread konnte nicht unterbrochen werden",
+        "inProgress": "VibeBoss-Thread wird unterbrochen",
+        "other": "VibeBoss-Thread wird unterbrochen",
+        "stopped": "Unterbrechen eines VibeBoss-Threads abgebrochen"
       }
     ]
   ],
@@ -5038,6 +5248,20 @@
       }
     ]
   ],
+  "f79cc07714c6bdb0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Metadaten des VibeBoss-Threads aktualisiert",
+        "declined": "Aktualisieren der Metadaten des VibeBoss-Threads abgelehnt",
+        "failed": "Metadaten des VibeBoss-Threads konnten nicht aktualisiert werden",
+        "inProgress": "Metadaten des VibeBoss-Threads werden aktualisiert",
+        "other": "Metadaten des VibeBoss-Threads werden aktualisiert",
+        "stopped": "Aktualisieren der Metadaten des VibeBoss-Threads abgebrochen"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -5402,6 +5626,34 @@
       }
     ]
   ],
+  "4bf6b0d4debbc7b4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss-Feedback verfasst",
+        "declined": "Verfassen von VibeBoss-Feedback abgelehnt",
+        "failed": "VibeBoss-Feedback konnte nicht verfasst werden",
+        "inProgress": "VibeBoss-Feedback wird verfasst",
+        "other": "VibeBoss-Feedback wird verfasst",
+        "stopped": "Verfassen von VibeBoss-Feedback abgebrochen"
+      }
+    ]
+  ],
+  "909f8b2eeb4fcf3c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "VibeBoss-Tools durchsucht",
+        "declined": "Durchsuchen von VibeBoss-Tools abgelehnt",
+        "failed": "VibeBoss-Tools konnten nicht durchsucht werden",
+        "inProgress": "VibeBoss-Tools werden durchsucht",
+        "other": "VibeBoss-Tools werden durchsucht",
+        "stopped": "Durchsuchen von VibeBoss-Tools abgebrochen"
+      }
+    ]
+  ],
   "946012c2d263ccd3": "Denkt nach",
   "e9425ec49c42b470": "Gedanke",
   "547f96861c267f10": "Datei gelesen",
@@ -5524,7 +5776,20 @@
   "b6696b946a92478c": [["name"], " (Setup, beim Erledigen)"],
   "28876a1af0f91aaf": [["name"], " (Setup)"],
   "88cabe9d3d76aa3c": [["name"], " (beim Erledigen)"],
+  "57eb99efd8ddc4d7": [
+    "Dieser Prompt ist länger als ",
+    ["maxLength"],
+    " Zeichen, daher hat KevinHarness ihn nicht geöffnet."
+  ],
+  "5e72a9303d53910f": "Dieser Prompt enthielt nur unsichtbare Zeichen und ist daher möglicherweise schädlich. KevinHarness hat ihn nicht geöffnet.",
+  "1db2424e81e297e7": "Dieser Link verweist auf einen Pull Request, den KevinHarness nicht lesen kann.",
   "7e2a2a42f64ae9aa": "Dieser Link enthält keinen Prompt.",
+  "f93752935023a9cb": "Dieser Link verweist auf ein Repository, das KevinHarness nicht lesen kann.",
+  "0d51d6a5fce7dd04": [
+    "Wenn du stoppst, sendet ",
+    ["environment"],
+    " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. KevinHarness fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."
+  ],
   "3dddfb8a85fbfab9": [
     "Wenn du stoppst, sendet ",
     ["environment"],
@@ -5568,8 +5833,15 @@
   "40c8e225eed10ca7": "Geplante Aufgabe aktualisieren",
   "0e50139ae52e8574": "Geplante Aufgabe löschen",
   "426e688beafeafb5": "Nach einem Geheimnis fragen",
+  "861fbc10480b25dc": "VibeBoss-Threads erstellen",
+  "f37ba44e4927ff5d": "VibeBoss-Thread starten",
+  "8c28df6139a7c832": "VibeBoss-Threads auflisten",
+  "51f5239fac0611a5": "VibeBoss-Thread lesen",
+  "07160c799873316e": "An einen VibeBoss-Thread senden",
+  "66480473945c7310": "Auf einen VibeBoss-Thread warten",
   "6c0f36e93d8e8707": "Workflow stoppen",
   "ad9eee7524568002": "Hintergrund-Wartevorgänge aktualisieren",
+  "311a3fab7b671a29": "VibeBoss-Thread unterbrechen",
   "c2df5bdda884d8bc": "Thread an einen Git-Worktree übergeben",
   "d27ed5407327d529": "Worktree-Status des Threads abrufen",
   "fc504215ae399b8d": "Status des Vorschaubrowsers abrufen",
@@ -5616,6 +5888,7 @@
   "b8f026420851a65e": "Thread-Inhalte durchsuchen",
   "5f92fd5ae0997594": "Thread-Übertragungen lesen",
   "51dba0dc3fafe4af": "Thread organisieren",
+  "79ce22d3badd822b": "Metadaten des VibeBoss-Threads aktualisieren",
   "bfe15d7f26aa7012": "Branches des Arbeitsbereichs auflisten",
   "509b376752a0aaac": "Vorschau-Tabs auflisten",
   "289a225a6b746ff3": "Vorschau-Tab schließen",
@@ -5994,6 +6267,7 @@
   "6d29eb163aa86dc7": ["Läuft in ", ["duration"], " ab"],
   "33097b99f6ffff3b": "Die Datei ist auf diesem Computer nicht verfügbar.",
   "5e082ee6394012c0": "Datei kann nicht gezogen werden",
+  "6ff657ebbe0e0de5": "Versionskonflikt. Bringe Client und Server auf dieselbe VibeBoss-Version.",
   "5a9071da109c45cb": "Diese Design-Datei ist kein gültiges JSON.",
   "891e0ec4c7b45484": "VS-Code-Design",
   "a7bcc4ed3e4e3383": "Dieses VS-Code-Design hat keine Farbe „editor.background“, daher lässt sich keine Palette daraus erstellen.",
@@ -6067,6 +6341,13 @@
   "71ef516a6e88d519": "Der DPoP-Nachweisschlüssel konnte nicht geladen werden.",
   "3f9563182b529c14": "Der DPoP-Nachweis konnte nicht signiert werden.",
   "ff1dd4ea3170126c": "Die Verfügbarkeit des Relay-Clients konnte nicht geprüft werden.",
+  "ac60721032832544": [
+    "KevinHarness kann den Relay-Client unter ",
+    ["platform"],
+    "-",
+    ["arch"],
+    " nicht automatisch installieren."
+  ],
   "d65253205c9f4a93": "Die Installation des Relay-Clients konnte nicht bestätigt werden.",
   "4a5bb477d80642f2": "Die Installation des Relay-Clients wurde abgebrochen.",
   "a5f4d16e788288fe": "Der Relay-Client konnte nicht installiert werden.",
@@ -6371,6 +6652,7 @@
   "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
   "809d0e3585ae77f9": "Subagenten-Threads können keine Nebenchats starten.",
   "2bf8fbd744403f7e": "Nebenchats sind noch nicht bereit. Versuche es gleich noch einmal.",
+  "a6dc466e7da3ad6d": "Aktualisiere den VibeBoss-Server dieser Umgebung, um Nebenchats zu nutzen.",
   "7ce4baaec52762dd": "Kehre zum Hauptfenster zurück, um einen Nebenchat zu starten.",
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
@@ -6437,6 +6719,7 @@
   "7ad1ff3a368cfe88": "Neuer Thread in...",
   "571ffaa4bc0b1432": "Neuer Thread ohne Projekt",
   "9a9813c9ac981d18": "Ein Issue einordnen",
+  "9510074137d330dc": "Ein Agent untersucht ein Problem mit KevinHarness und hilft beim Erstellen eines Issues",
   "f6386ab1adfc0f0a": "Im aktuellen Thread suchen",
   "0a11016604287688": "Auf der Seite im Browser suchen",
   "1e4799a24780496c": "Prompt-Link kopieren",
@@ -6453,6 +6736,7 @@
   "5e80a98bcdfca4b7": "WSL-Ordner öffnen",
   "62b66356b58cb841": "Pull Requests öffnen",
   "6e63446be265174c": "Issues öffnen",
+  "da9ae75e822ea0d2": "KevinHarness in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
   "cb786d50180baabf": "Nutzung öffnen",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
@@ -6765,6 +7049,7 @@
   "2c7dd1701c1e4878": "Der Anbieter hat Dateiinhalt ohne Diff aufgezeichnet.",
   "7af7238975f15a8f": "Code wird geladen...",
   "0b9f7b7a24d4faf3": ["Rechner, ", ["label"]],
+  "631b2b44d920da99": "VibeBoss-Umgebung",
   "6f06b922ea9c03e7": "Rechner nicht in dieser App",
   "ad68fc61081a248e": "Cloud-VM",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -7092,7 +7377,9 @@
   "809d74fd98dd8b0f": "Feature-Branch auschecken & fortfahren",
   "cfb1a85746fe42a4": "Stern wird vergeben…",
   "567b7f461cf778d0": "Danke für den Stern!",
+  "da31a334ea92dace": "Das hilft KevinHarness wirklich beim Wachsen.",
   "3c5be802ccc64b05": "GitHub öffnen",
+  "a57aa8bd9f843dd3": "Gefällt dir KevinHarness?",
   "99020a2649fd8ba8": "Gib uns einen Stern auf GitHub und lass es uns wissen!",
   "0bd1b8f50cb4b363": "Stern auf GitHub",
   "a9c009ddc444e832": "Verwerfen",
@@ -7100,6 +7387,7 @@
   "ae659281075cedc6": "Kein Computer verbunden",
   "3ad17519c118edf8": "Schalte ihn wieder ein oder verbinde einen anderen Computer.",
   "1fa714c0c7855545": "Deine Agenten laufen auf deinem Computer.",
+  "e447d50b8a00d42a": "Deine Agenten laufen auf deinem Computer. Starte dort zuerst KevinHarness.",
   "0e2f68b7c6915c72": "Umgebungen öffnen",
   "6b4bbecf3df324fa": "Anmeldung wiederholen",
   "83be7aade7ff6360": "Angemeldet",
@@ -7423,6 +7711,7 @@
   "d71dae2d1974f886": ["Drücke ", ["shortcut"], " erneut zum Beenden"],
   "95edd468c7119d8f": "Ansicht konnte nicht wieder geöffnet werden",
   "158a785cabe10dda": "Arbeitsbereichspanel",
+  "52360a6eb31631e4": "Browservorschauen sind nur in der VibeBoss-Desktop-App verfügbar.",
   "0391227db64b87f9": "Terminals sind nur aus einem Projekt-Thread verfügbar.",
   "102c7f0fb471514a": "Dateien sind nur verfügbar, wenn ein Projekt geöffnet ist.",
   "f50dec606ae09c8d": "Diffs sind nur für Server-Threads in Git-Repositorys verfügbar.",
@@ -7539,6 +7828,11 @@
   "a44c52a5872e5f6a": "Der Update-Befehl konnte nicht in die Zwischenablage kopiert werden.",
   "d301890d58e8e79d": "Die Zwischenablage-API ist beim Kopieren des Neustart-Befehls nicht verfügbar.",
   "2bf4d5fc40e2f0fa": "Der Neustart-Befehl konnte nicht in die Zwischenablage kopiert werden.",
+  "732a01301e3b1d95": [
+    "Die VibeBoss-Desktop-Apps auf ",
+    ["servers"],
+    " aktualisieren? Sie werden auf diesen Rechnern geschlossen und neu gestartet."
+  ],
   "4b615738deb70c94": "Alle aktualisieren",
   "fcd997c4fbc229c5": "Update-Befehl kopiert",
   "8b21f11b7c0996f8": "Neustart-Befehl kopiert",
@@ -7557,6 +7851,11 @@
     "` und demselben Unterbefehl und denselben Optionen neu. Ein installierter t3-Befehl wird dadurch nicht aktualisiert."
   ],
   "bb3c0629dd10fa7b": "Update-Befehl konnte nicht kopiert werden",
+  "dc9bdfcce262ba65": [
+    "Die VibeBoss-Desktop-App aktualisieren, auf der ",
+    ["serverLabel"],
+    " läuft? Sie wird auf diesem Rechner geschlossen und neu gestartet."
+  ],
   "791034d8f578b489": "Update-Befehl kopieren",
   "e57d9acafee56822": "Neustart-Befehl kopieren",
   "bbcecf4812943489": "Aktualisieren",
@@ -8221,6 +8520,9 @@
   "d8b012879dd4aea8": ["Bildanhang, ", ["name"], ", ", ["size"]],
   "c8cd74c7315ff2e9": ["Nicht verfügbarer Kontext, ", ["label"]],
   "37f1cbba3275d771": "Diese Installation verwendet die richtige Architektur.",
+  "6452a5800604ab20": "Dieser Mac hat Apple Silicon, aber KevinHarness läuft noch als Intel-Build unter Rosetta. Lade das verfügbare Update herunter, um zum nativen Apple-Silicon-Build zu wechseln.",
+  "d6a66a08b0227699": "Dieser Mac hat Apple Silicon, aber KevinHarness läuft noch als Intel-Build unter Rosetta. Starte neu, um den heruntergeladenen Apple-Silicon-Build zu installieren.",
+  "b380c80aadaad20c": "Dieser Mac hat Apple Silicon, aber KevinHarness läuft noch als Intel-Build unter Rosetta. Das nächste App-Update ersetzt ihn durch den nativen Apple-Silicon-Build.",
   "58403ab5a809153d": [
     "Update ",
     ["version"],
@@ -8257,6 +8559,12 @@
   "da7dbb06eb0521bc": "Auf dem neuesten Stand",
   "1d45e88138b4a837": "Update bereit zum Herunterladen",
   "f44a122983fb1952": "Update bereit zum Installieren",
+  "fcd40085cf6b1db1": [
+    "Update ",
+    ["version"],
+    " installieren und KevinHarness neu starten?\n\nLaufende Aufgaben werden unterbrochen. Stelle sicher, dass du bereit bist, bevor du fortfährst."
+  ],
+  "daf62b2066ecb11e": "Update installieren und KevinHarness neu starten?\n\nLaufende Aufgaben werden unterbrochen. Stelle sicher, dass du bereit bist, bevor du fortfährst.",
   "592fa6b64e637926": "Automatische Updates sind in diesem Build nicht verfügbar.",
   "21f3082feec7a4a3": "Updates nicht verfügbar",
   "785d723afe13e35d": "Nach Updates suchen",
@@ -8387,6 +8695,18 @@
     "Dieser Host erreicht ",
     ["label"],
     ", einen anderen Rechner. Füge ihn stattdessen als eigene Umgebung hinzu."
+  ],
+  "fe467be9872971a2": [
+    ["label"],
+    " verwendet KevinHarness ",
+    ["serverVersion"],
+    ", dieser Desktop aber ",
+    ["appVersion"],
+    ", und der Server konnte die Kopplung nicht annehmen. Starte den VibeBoss-Server auf ",
+    ["label"],
+    " neu, damit er ",
+    ["appVersion"],
+    " verwendet, und versuche es dann erneut."
   ],
   "584160a2f4e6cbc8": [
     "Die primären Anmeldedaten des Desktops konnten nicht geladen werden: ",
@@ -8580,6 +8900,7 @@
     ["error"],
     " Es erscheint in der Seitenleiste, sobald dieser Client aufgeholt hat."
   ],
+  "632ca2783bc71ecb": "KevinHarness konnte das Projekt nicht hinzufügen.",
   "fb68ae7ea4686b5e": "Verbinde die ausgewählte Umgebung und versuche es erneut.",
   "12c17fc60b42a941": ["Verbinde ", ["environment"], " und versuche es erneut."],
   "03a98c96b3759e56": [["title"], " in der aktuellen Umgebung"],
@@ -8617,6 +8938,7 @@
     ["command"],
     " in einem Terminal auf diesem Rechner aus."
   ],
+  "0b81bd7dc02eb214": "KevinHarness konnte keinen neuen Thread öffnen.",
   "6e01e12de3f3f856": "Dieser Rechner kann keine Threads ohne Projekt starten.",
   "2154e532c4f5d9e7": "Einordnung wird gestartet…",
   "73a5d7d37a9886ae": "Thread-Aktionen nicht verfügbar",
@@ -8846,6 +9168,7 @@
     " neu, um die Einstellungen zu ändern."
   ],
   "886648d451e3a22e": "Vorschau nur auf dem Desktop",
+  "3b82385ead96548e": "Öffne KevinHarness in der Desktop-App, um die App-Vorschau zu nutzen.",
   "ea57f4b5a0a6b25f": [
     [
       "mode",
@@ -9013,6 +9336,7 @@
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
   "e9f4b93c4ec30453": "Anmeldecode",
+  "7982c8fc2240aa63": "In KevinHarness on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
   "49e3cf16b3ac3e5f": "Zugriff",
   "9699d255b374e215": "Was es tun darf",
   "86f5769278f5fa4d": "Über das reine Lesen hinaus kann es Threads starten, Nachrichten senden und Threads stoppen, und keiner davon kann mit mehr als dem gewählten Modus laufen.",
@@ -9533,6 +9857,8 @@
   "2b36dc7c5be8ad4e": "Nächstes Medium",
   "49e543f73bb88d18": "Verbinde dich erneut mit dieser Umgebung und öffne das Medium noch einmal.",
   "d6b607cda6d4b09c": "Die Umgebung hat eine ungültige Medien-URL zurückgegeben.",
+  "7a11072b1c1856e7": "Feedback for the KevinHarness team",
+  "441dd23600771902": "Diesen Bericht an das VibeBoss-Team senden?",
   "87d0ae0723ba75d1": "Das ist alles, was deinen Rechner verlässt. Erst wenn du auf Senden klickst, wird etwas gesendet.",
   "bf19826f81484328": "Unterhaltung mitsenden",
   "ddb7e6f8ce99e657": "Nur wer auf diesem Rechner Agenten ausführen kann, kann den Bericht senden oder ablehnen.",
@@ -9769,13 +10095,16 @@
     },
     " kann nicht geladen werden"
   ],
+  "86c29e33eb685e15": [["server"], " für Agenten in KevinHarness deaktivieren"],
   "247271111f0b1553": ["Bei ", ["server"], " anmelden"],
   "44217ed844aab32e": ["Nicht mehr nach der Anmeldung bei ", ["server"], " fragen"],
   "7833bb766b06f6d4": "Nicht mehr fragen",
   "34866ffe6c166212": "Deaktivieren",
   "f43fa890850a3e27": "Deaktiviert",
   "6e033e6754f40bdd": "Aktivieren",
+  "349dbfba3090a95c": "Server aus den eigenen Konfigurationen deiner Agenten. Beim Hinzufügen wird ein Eintrag nach KevinHarness kopiert, ohne ihre Dateien zu ändern.",
   "03266c0790a8be16": ["Bei ", ["server"], " angemeldet"],
+  "f9af0c85ab16377b": [["server"], " braucht eine Anmeldung in KevinHarness"],
   "40444c5493b45927": "Der Agent braucht diese Anmeldung, um den Server zu nutzen. Du schließt sie in deinem Browser ab.",
   "8aecbd38f1facf71": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
   "2281dc87b05d4a4c": "Anmeldung wird gestartet…",
@@ -10089,10 +10418,13 @@
   "0a390286be34ef82": "Wird gespeichert",
   "aa48b4d278b7fae5": "Wird im Eingabefeld bearbeitet",
   "49414ffb9aed57ab": "Aus der Warteschlange entfernen",
+  "d3caecc45fd640a5": "Von KevinHarness gesendet",
   "ded43a280aed9f20": "Thread öffnen",
   "7635dd64bbbe10ec": "Automatisierung öffnen",
   "6f0e108a57a89d78": "Pull Requests nicht verfügbar",
+  "b1392d163a2e7d13": "Aktualisiere den VibeBoss-Server dieser Umgebung, um Pull Requests zu durchsuchen.",
   "9d4dd7d1d3c2c1bf": "Issues nicht verfügbar",
+  "c3809e9877dddcbb": "Aktualisiere den VibeBoss-Server dieser Umgebung, um Issues zu durchsuchen.",
   "d11234c744676a1e": [["label"], " anzeigen"],
   "fe7cbb7c366db384": "Der vollständige Schlüssel erscheint im Entwurf und nach dem Senden im Chatverlauf.",
   "993dcd04611f9571": "Sicher speichern",
@@ -10852,6 +11184,7 @@
   "75cdbffdefbbae3a": "Ultrafast-Modus an",
   "79c3a186139f8c86": "Fast-Modus an",
   "a772b49a38a3db40": "Was ist schiefgelaufen?",
+  "afd4f5b466d753bd": "Der Agent liest hier die Logs und den Quellcode von KevinHarness und fragt nach, bevor er eine Korrektur anwendet oder etwas veröffentlicht.",
   "b29e1856c4aab31f": "Dieser Rechner",
   "275a97b4af3c6482": "Befehl für ein Terminal kopieren",
   "e7588632064e0364": "Kopiert",
@@ -11410,6 +11743,7 @@
   "491887c4084c9d9a": "Server konnte nicht getrennt werden",
   "edf6969e56e3b571": "Trennen fehlgeschlagen.",
   "bc57fdef2cf44507": ["Server ", ["environment"]],
+  "a69d5dde210de31f": "Server",
   "d64269d2c1506700": "Threads dieses Servers ausblenden. Schalte ihn unter Umgebungen wieder ein.",
   "b06850d51cab5711": [["environment"], " wartet darauf, dieses Gerät zu genehmigen"],
   "a6528cf818473317": [["environment"], " verbindet sich neu"],
@@ -11458,6 +11792,7 @@
   "5f22769ea6e0ca23": "Mobile Clients",
   "e3fdf96d0915cc82": "Mobilgeräte, die Benachrichtigungen von deinen Umgebungen erhalten.",
   "fe4e834cd36123fe": "Keine mobilen Clients",
+  "51943f25ea785102": "Installiere KevinHarness auf deinem Smartphone und melde dich bei Fernzugriff an, um Push-Benachrichtigungen und Live-Aktivitäten zu erhalten.",
   "de111af2fe5653a6": "Mobile Clients konnten nicht geladen werden",
   "9bcc27e193d36027": [
     {
@@ -11543,9 +11878,21 @@
   "cc1b93a186ef9ecd": "Programmdatei wird geprüft",
   "3d8d39f959fa89d0": "Installation wird aktiviert",
   "3b60fb128c3c1e17": "Relay-Client installieren?",
+  "aa67bcd969eb1d06": "KevinHarness bereitet diese Umgebung für den sicheren Zugriff über Fernzugriff vor.",
+  "fc12707708237aa5": "KevinHarness braucht den Relay-Client, um diese Umgebung über Fernzugriff verfügbar zu machen.",
   "6ea64dac7a097177": [["step"], " von ", ["total"]],
   "8ad71d41ce8a808e": "Installationsfortschritt des Relay-Clients",
+  "2fb30aee5a6e5993": "Lass KevinHarness geöffnet, während der Relay-Client installiert wird.",
   "0932e0330e2f409d": "Verwalteter Relay-Client",
+  "8cd512e5dcef4936": [
+    "KevinHarness lädt Version",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " herunter und installiert sie lokal."
+  ],
   "f042fc0f38af7e57": "Herunterladen und installieren",
   "72ed38b42795f9db": [["used"], " von ", ["limit"], " Tunneln in Gebrauch"],
   "a9a310f1ecb28055": "Wechsle zu Tailscale oder melde eine Umgebung ab, die du nicht mehr nutzt (sorry!)",
@@ -11571,6 +11918,19 @@
   "be40f211fbbc30c2": "SSH-Verifizierungsabfrage fehlgeschlagen.",
   "525b4957642458df": "Diese SSH-Verifizierungsabfrage ist abgelaufen. Versuche erneut, dich zu verbinden.",
   "f76ea65218a25f9f": "SSH-Verifizierung erforderlich",
+  "a4905477da5cddcc": [
+    "Gib das Passwort oder den Verifizierungscode ein, den",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " verlangt. KevinHarness gibt deine Antwort an den lokalen SSH-Prozess weiter und hält sie im Arbeitsspeicher, um sie für diesen Host wiederzuverwenden. KevinHarness schreibt sie nicht auf die Festplatte."
+  ],
   "1c26f62937f27d39": "SSH-Schlüssel können ein Passwort ersetzen, aber dein Server kann trotzdem einen Verifizierungscode verlangen.",
   "542ef10ed251b050": "Zeitüberschreitung beim Faltbefehl.",
   "f3e4e502366e1243": "Faltzustand konnte nicht geändert werden.",
@@ -12503,6 +12863,7 @@
     " zu erreichen."
   ],
   "0433d09e488ada99": ["Verbinde dich zuerst mit ", ["environment"], "."],
+  "d9e814d6d720c78d": ["KevinHarness auf ", ["environment"], " aktualisieren"],
   "77270e69fabec88c": [
     "Dieses Gerät braucht die Berechtigung „Relay anzeigen“ auf ",
     ["environment"],
@@ -12696,7 +13057,15 @@
   "e91952ce5869d80c": "jetzt",
   "674f963fef1a8064": "Import",
   "db71c9bcb6db3977": "Import projects and their threads",
-  "27d85d07522e0eac": "Turn on Claude Code or Codex first. VibeBoss reads their session history.",
+  "54612a61e46e4752": "Turn on Claude Code or Codex first. KevinHarness reads their session history.",
+  "bbb8c7feb5c7448a": [
+    "KevinHarness kann deinen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Sitzungsverlauf lesen, um die Ordner zu finden, in denen du gearbeitet hast, und ihre Git-Remotes."
+  ],
   "f77d000c0710f066": "Aktivieren",
   "f38cfff76578bff1": "Meine Projekte finden",
   "1c90379ba4454864": "Auch meine Nutzungsstatistiken dieser Agents anzeigen, wofür ihre Anmeldung gelesen werden kann, um Limits abzufragen",
@@ -12776,6 +13145,7 @@
   ],
   "ea8745cfdf25286d": "Cookies löschen",
   "2f7b5572591cd41e": "Cache leeren",
+  "539b64f26e13df49": "Die Vorschau ist nur in der VibeBoss-Desktop-App verfügbar.",
   "4c3c081c81a78125": "Kopple diesen Client erneut mit Vorschauzugriff, um Browservorschauen zu steuern.",
   "62b5ae473fdf126c": [["url"], " aus dem Verlauf entfernen"],
   "88520f583bd9918c": "Details ausblenden",
@@ -12844,6 +13214,7 @@
   "b0a1af4e89b4e8f3": "Das ausgewählte Element konnte nicht erfasst werden",
   "41ac21fdaa637d6d": "Die Anmerkung wurde ohne Screenshot behalten.",
   "9549a160004549ab": "Die Seite wurde nicht geladen. Auswählen ist erst möglich, wenn die Seite gerendert ist",
+  "c6f062c7bf2bffde": "Dieser Tab ist in der VibeBoss-Desktop-App geöffnet.",
   "f106196e1bc1a00a": "Vorschau kann nicht ausgelagert werden",
   "0e3e43dd1a4b9723": "Schwebende Browservorschau",
   "8e68e7854bab1b9f": "Ausgelagerte Vorschau schließen",
@@ -12874,14 +13245,34 @@
   "38227f5b6b4c543f": "Diesen Prompt öffnen",
   "167cf684e9d85641": "Er öffnet sich als Entwurf. Nichts läuft, bevor du auf Senden drückst.",
   "7c0f0bd5e505a698": "Diesen Thread öffnen",
+  "723e627db021863a": "Er öffnet sich in KevinHarness, wenn du mit dem Rechner verbunden bist, auf dem er läuft.",
   "cbc73ea0c2e9b6cb": "Öffnet einen deiner Threads.",
   "368639f5fb5b6e49": ["Pull Request ", ["pullRequest"]],
   "b70691c3397cbb6f": ["Repository ", ["repository"]],
   "cd186c9e57ca07aa": ["Modell ", ["model"]],
+  "a397af48ff17604a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "KevinHarness hat ",
+          ["count"],
+          " verstecktes Zeichen entfernt. Lies den Prompt, bevor du ihn sendest."
+        ],
+        "other": [
+          "KevinHarness hat ",
+          ["count"],
+          " versteckte Zeichen entfernt. Lies den Prompt, bevor du ihn sendest."
+        ]
+      }
+    ]
+  ],
   "0dbc4480080a386e": "In der App öffnen",
   "60abb7032bfcfda5": "In der Desktop-App öffnen",
   "74da45ffb53c3ab1": "Dieser Prompt enthielt versteckte Zeichen und ist möglicherweise bösartig",
   "2053d7c11214c657": "Hier fortfahren",
+  "aba2265ddd50c0de": "KevinHarness holen",
   "d2e48075c05360e5": "Meine Auswahl merken",
   "f3498c9e655a4498": [
     "Der Link verlangte ",
@@ -12896,6 +13287,7 @@
     " hier nicht anbietet, daher wird dessen Standardmodell verwendet."
   ],
   "4b20f4873b1cf837": "Keiner deiner Rechner kann gerade einen Thread ohne Projekt starten.",
+  "4c1c072f1faaf5ab": "Dieser Rechner kann nicht über einen Link klonen. Aktualisiere KevinHarness darauf oder klone das Repository über die Befehlspalette.",
   "d15324f768b3e25e": "Das Klonen wurde gestartet, aber das Projekt ist nicht erschienen.",
   "59be9c259fa76f57": [["repository"], " wird geklont"],
   "1fe57bd1a1dcff23": "Öffne diesen Link erneut, wenn das Klonen abgeschlossen ist.",
@@ -14505,6 +14897,7 @@
   "a29603c0eaad2794": "Pull Requests durchsuchen oder label:bug",
   "15ee8bc75c1646fe": "Wähle zuerst einen Pull Request",
   "73b5306b70c02abc": "Pull Requests werden geladen…",
+  "3d99f5f0de100279": "Aktualisiere deine VibeBoss-Server, um Pull Requests zu durchsuchen.",
   "afacf4f25b6a2a2a": [["error"], " Die zuletzt geladenen Pull Requests werden angezeigt."],
   "0dbb6316a2cd3f42": "Pull Requests werden aktualisiert",
   "46980a32845968e2": "Weitere werden geladen",
@@ -14933,6 +15326,7 @@
   "20f3cb39c1f669d7": "ACP-Anbieter konnte nicht deaktiviert werden",
   "47d6ece51d3ebbb2": "Abmelden vom ACP-Agenten fehlgeschlagen",
   "d625821545e3ae43": "Native Sitzungen",
+  "f7ef370236a9e9fc": "Unterhaltungen des Agenten als VibeBoss-Threads fortsetzen.",
   "e516960215bf709e": "Füge ein Projekt hinzu, bevor du Sitzungen importierst.",
   "8b3cdd5bc557db66": "Wird abgemeldet",
   "5271f62a8c9e39ef": "Abmelden",
@@ -15298,6 +15692,8 @@
   "cd5e05a529847cb4": "Systemeinstellungen konnten nicht geöffnet werden. Versuche „Erlauben“ erneut.",
   "47fc369e9a4a7dd4": "Festplattenvollzugriff",
   "a7d90441942c4c42": ["Cookies von ", ["browser"], " für diesen Import lesen."],
+  "835654a604e4b78d": "Der Zugriff ist weiterhin erforderlich. Beende KevinHarness und öffne es erneut, falls du ihn gerade erlaubt hast, und wiederhole dann den Import.",
+  "61da24f595df63e1": "Falls der Zugriff nach dem Erlauben nicht übernommen wird, beende KevinHarness, öffne es erneut und wiederhole dann den Import.",
   "e4955b221bd7c8ed": "Du hast das Profillimit erreicht. Wähle ein vorhandenes Profil für den Import.",
   "85ad4f28189b521f": "Von",
   "d61bde17529b8cf1": "Nach",
@@ -15373,6 +15769,22 @@
     " ist geöffnet, daher können seine Cookies noch nicht gelesen werden. Beende es und fahre dann fort."
   ],
   "33e46d95a6e43975": "Ich habe es beendet",
+  "1539c1dd2d299097": [
+    "KevinHarness die Cookies von ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " lesen lassen"
+  ],
+  "78c1ad9c5dc900bb": [
+    "Um Cookies aus ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zu importieren, braucht KevinHarness Festplattenvollzugriff. Aktiviere ihn in den Systemeinstellungen und kehre dann zurück, um den Import abzuschließen. Nach dem Import kannst du ihn wieder entziehen."
+  ],
   "defcbc970d66a405": [
     "Aus ",
     {
@@ -15428,6 +15840,7 @@
   "23c1cb8450787fa4": "Änderungen werden vorbereitet…",
   "e5303c69b96c06dc": "Änderungen prüfen",
   "c2ab637b0bf64772": "Verbindung mit deinem Desktop…",
+  "72c8d2d553931768": "Starte KevinHarness neu, um die Einrichtung des Tastenkürzels abzuschließen.",
   "85474a0da7454f91": "Verwende die Tastenkürzel-Einstellungsdatei deines Desktops. Ein eigenes --config oder NIRI_CONFIG kann ihren Ort ändern.",
   "b62fb1454a000d47": "Verwende die Tastenkürzel-Einstellungsdatei deines Desktops. Unter Omarchy verwende deine eigene Bindings-Datei, nicht die Standarddatei.",
   "1fea9b88e86bfcea": ["Sicherung: ", ["path"]],
@@ -15441,8 +15854,10 @@
   "256a718904049152": "Tastenkürzel",
   "8e69f303e7e62311": "Drücke dein Tastenkürzel. Esc bricht ab.",
   "8ab8ef3dc5c9ccbe": "Nur diese Änderungen werden gespeichert. Wir behalten eine Sicherung.",
+  "c3c0002f5aa01360": "Erlaube KevinHarness, deine Desktop-Einstellungen zu lesen. Du prüfst alle Änderungen hier, bevor sie gespeichert werden.",
   "0f3ce8b38a3b806f": "Fehlerbehebung",
   "b472a7b2482b54bf": "Einstellungsdatei",
+  "14fa508ab4547b75": "KevinHarness liest auch alle Dateien, die diese Datei einbindet.",
   "527020f2ae8b43af": [
     "Verknüpft mit ",
     {
@@ -15455,6 +15870,15 @@
   "e1fcc4b74faaae02": "Tastenkürzel entfernen…",
   "efa55bbb1d3aa45e": "Änderungen prüfen",
   "3e02b74615e20d82": "Manuelle Einrichtung",
+  "884b64c89e4e6db0": [
+    "Turn capture off in KevinHarness to stop it. Remove the shortcut from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to free up the keys."
+  ],
   "4bf700ad94c0c486": "Ich habe das Tastenkürzel hinzugefügt",
   "cfbbe439fd61d6dd": "Zu verbindendes ChatGPT-Konto",
   "b0f535667fb1e651": "ChatGPT neu verbinden",
@@ -15463,6 +15887,7 @@
   "647aa17e2ff223b1": "Verbindung entfernen",
   "182883a609f139c2": "Mit ChatGPT fortfahren",
   "6b9b6ebc5d641bc1": "Dein ChatGPT-Abo ist verbunden",
+  "02b9cabbc35035ad": "Berechtigte Nutzung in KevinHarness läuft über dein ChatGPT-Abo. Verwalte deine geteilte Nutzung und Guthabeneinstellungen in ChatGPT.",
   "9fab133b45263f32": [
     {
       "i": 1,
@@ -15477,6 +15902,16 @@
   "e2965944edd98775": "t3 konnte nicht installiert werden",
   "53d25c6a8148e181": "t3 konnte nicht entfernt werden",
   "c5e4d388ae5d901d": "t3 konnte nicht zu PATH hinzugefügt werden",
+  "ec5913fbe0e96352": [
+    "Ein anderes t3 unter ",
+    ["path"],
+    " wird in einem neuen Terminal zuerst ausgeführt. Entferne es, um das von KevinHarness zu verwenden."
+  ],
+  "dab78f68b0a7ddb2": [
+    "Die CLI von KevinHarness als `t3` in jedem Terminal in WSL (",
+    ["distro"],
+    ") ausführen."
+  ],
   "985671631c3dd1db": [
     "In WSL (",
     ["distro"],
@@ -15491,6 +15926,7 @@
     ["path"],
     " installiert, das noch nicht in deinem PATH ist. Füge den Ordner zu deinem PATH hinzu, um `t3` auszuführen."
   ],
+  "f501a8f969f92257": "Die CLI von KevinHarness als `t3` in jedem Terminal ausführen.",
   "497204e7b2dfae2d": [
     "Installiert unter ",
     ["path"],
@@ -15603,7 +16039,9 @@
   "73e395d4cb08ad28": "Codex wird installiert.",
   "2d911c334e9f2a0d": "Codex wird geprüft.",
   "cbbe7293960a5d6f": ["Verwendet dein installiertes Codex · v", ["version"], "."],
+  "85bcd38fca0f7e61": ["Verwaltet von KevinHarness · v", ["version"], "."],
   "ce84e0c74d921247": "Verwendet dein installiertes Codex.",
+  "0e9e549992c307cd": "Verwaltet von KevinHarness.",
   "66f98835467ce801": "Anmeldung wird abgeschlossen...",
   "222f13f4adfb81ed": ["Fahre bei OpenAI als ", ["email"], " fort."],
   "ba40572040ee5f0f": "Schließe die Anmeldung in deinem Browser ab.",
@@ -15624,6 +16062,7 @@
   "06356117a40f80ea": "Konto neu verbinden",
   "564d9e9e3de4ea8d": "Der Einrichtungsstatus von Codex konnte nicht gelesen werden. Verbinde dich neu und versuche es erneut.",
   "9a12ec418f919ea5": "Programmpfad",
+  "fecc380d888928c7": "Von KevinHarness ausgewählt.",
   "5154ad8f04662671": "Codex-Programmpfad",
   "3dade534f028d632": "Laufzeitpfad konnte nicht gelesen werden",
   "9fe8ab688d5a67b8": "CODEX_HOME-Pfad",
@@ -15645,9 +16084,11 @@
     },
     "."
   ],
+  "9c3775cd0442fbba": "Wenn die Anmeldung nicht zu KevinHarness zurückkehrt, füge die URL der letzten localhost-Seite ein.",
   "90f46dbf8782cfde": "Verbinden",
   "2c2103f711ffceb5": "Anmeldung im Browser versuchen",
   "f2400365e53495c3": "Andere Verbindungswege",
+  "e95df0853c11b284": "KevinHarness Desktop für automatische Rückkehr verwenden",
   "ee07cdc25d1562d0": "Codex aktualisieren",
   "c4e68ca143d1cb28": "Konto wechseln",
   "d356add77d113720": "Trennen",
@@ -15785,6 +16226,7 @@
   "4b3ae2362abf9fda": "WSL-Backend",
   "40054beb65cb31c5": "(Standard)",
   "d239ed7c6e542da6": "Nur WSL",
+  "fe41980a2671c22b": "Nur das WSL-Backend ausführen. KevinHarness startet neu, wenn sich dies ändert.",
   "ba3bf51fa2a6ae22": "Nur WSL ausführen",
   "6a8d63ab52d247dd": "Tailscale Serve verwenden, um dieses Backend über eine MagicDNS-HTTPS-URL freizugeben.",
   "98d6a6eacdf5ff2b": "Tailscale HTTPS aktivieren",
@@ -15810,6 +16252,8 @@
   "a353886ba6693ab7": "Autorisierte Clients",
   "320abbac2c297ca3": "Netzwerkzugriff aktivieren?",
   "e3f8e8aa11137a18": "Netzwerkzugriff deaktivieren?",
+  "562fe3351e2bc129": "Allow paired devices on the local network to connect to KevinHarness. KevinHarness will restart.",
+  "5afb58de21ae31ef": "Local network connections will close. KevinHarness will restart and restore enabled remote connections.",
   "cbe80eca0e698d0a": "Neu starten und aktivieren",
   "2628614d596fcd69": "Neu starten und deaktivieren",
   "a2d5eb6f5a1d67ea": "WSL deaktivieren und zu Windows zurückwechseln?",
@@ -15818,7 +16262,12 @@
   "25514bc3306419ab": "WSL-Backend starten",
   "05274816cd0b8669": "Nur das WSL-Backend ausführen?",
   "c3e67c8230a47a12": "Windows-Backend wieder aktivieren?",
+  "1aa4e6c721742450": "KevinHarness startet mit dem Windows-Backend neu. Threads und Projekte, die in WSL geöffnet wurden, bleiben sicher in der Distribution und sind wieder verfügbar, wenn du WSL erneut aktivierst.",
+  "c36e823ddca9fffb": "Das WSL-Backend wird gestoppt. Threads und Projekte, die in WSL geöffnet wurden, bleiben sicher in der Distribution, sind in KevinHarness aber nicht verfügbar, bis du WSL erneut aktivierst.",
+  "08815871be513d1c": "KevinHarness startet das WSL-Backend mit der neuen Distribution neu. Sitzungen, die noch in der aktuellen Distribution laufen, werden unterbrochen.",
   "bf5ef5a44a36a059": "Das WSL-Backend neben dem Windows-Backend ausführen oder das Windows-Backend stoppen und nur WSL verwenden? Du kannst das später in den Einstellungen ändern.",
+  "7f8c5460320e0f1a": "KevinHarness startet neu und startet nur das WSL-Backend. Deine Projekte auf der Windows-Seite sind nicht zugänglich, bis du dies wieder ausschaltest.",
+  "a293fd0dc4085ebf": "KevinHarness startet neu und bringt das Windows-Backend neben WSL wieder hoch.",
   "033c5775e5fb5b00": "Nur WSL verwenden",
   "c920939b5c6dd8af": "Beide Backends ausführen",
   "81c78109f4ae0e38": "Zu Windows wechseln",
@@ -15848,8 +16297,10 @@
   "5efa21c55ba2ac54": "Diese Verbindung kann Zugriffslinks erstellen, aber keine autorisierten Clients anzeigen.",
   "40335d08877bc746": "Wird angewendet…",
   "84fc63fcbcce915e": "Tailscale HTTPS deaktivieren?",
+  "8d2db625f76e58c1": "KevinHarness startet das lokale Backend ohne Tailscale Serve neu.",
   "336b538d6e55ed78": "Wird neu gestartet…",
   "cd7ad8d91a063d09": "Tailscale HTTPS einrichten?",
+  "713a228c569123d6": "KevinHarness startet das lokale Backend mit aktiviertem Tailscale Serve neu und bittet Tailscale, HTTPS-Verkehr an dieses Backend weiterzuleiten.",
   "2a0148ea9068a814": "HTTPS-Port",
   "7f4f2ba57d3d1c76": "Gib einen Port von 1 bis 65535 ein.",
   "82af9c66caf2f40c": "HTTPS-Endpunkt",
@@ -15881,7 +16332,17 @@
   "60edca873aeab5aa": "Diese Datenbanken belegen noch Speicher, der durch die Verlaufsbereinigung frei wurde. Führe den Befehl auf jedem Rechner aus, um ihn zurückzugewinnen. Dabei wird der Hintergrunddienst neu gestartet. Beende zuerst die Desktop-App, falls sie die Umgebung hostet.",
   "63e94f9165c2d8be": [["amount"], " auf ", ["environment"]],
   "5e566004b35a229c": [["amount"], " auf ", ["environment"], " wird zurückgewonnen"],
+  "7450258f5741f916": [
+    "KevinHarness wird dort neu gestartet und ist in etwa ",
+    ["minutes"],
+    " Min. wieder da."
+  ],
   "891e6a0042a5823d": ["Speicher auf ", ["environment"], " konnte nicht zurückgewonnen werden"],
+  "0c1ab569cf349537": [
+    "Startet KevinHarness dort neu. Es ist etwa ",
+    ["minutes"],
+    " Min. offline."
+  ],
   "127d03b4d22e1c7e": ["Der letzte Versuch ist fehlgeschlagen: ", ["reason"]],
   "2b083cdcf213ce2f": "Zurückgewinnen",
   "32441d85d8403ba4": "Befehl kopieren",
@@ -15896,6 +16357,19 @@
       "v": "v"
     },
     " zurückgewinnen?"
+  ],
+  "b7644dab78ed3299": [
+    "KevinHarness auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wird beendet, baut seine Datenbank neu auf und startet erneut. Es ist etwa ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " Min. offline. Laufende Agenten werden beim Neustart beendet."
   ],
   "c56b618d212bf018": "Neu starten und zurückgewinnen",
   "2f712bd044f73b7d": "Umgebungen werden geprüft…",
@@ -16007,6 +16481,7 @@
   "e2ac02a6e1c73828": [["signal"], " konnte nicht gesendet werden."],
   "ce6972cd8f367f64": [["signal"], " konnte nicht gesendet werden"],
   "ffdd21efa04271ce": "Prozess wurde bereits beendet",
+  "4e9cda4e033475c5": "Der Prozess ist kein Unterprozess des VibeBoss-Servers. Er wurde möglicherweise bereits beendet.",
   "ed33043f6024489c": "Verbinde eine Umgebung, um die Diagnose zu sehen.",
   "09dcfad3da6317c4": "Diagnosezugriff wird geprüft…",
   "3eb589386105b027": "Laufende Prozesse",
@@ -16021,6 +16496,7 @@
   "d489f6ab9a0ef0cd": "Ressourcenverlauf",
   "2f19f17367b3ab23": "Ressourcenverlauf aktualisieren",
   "cb4cf9fd738f6d4d": "CPU-Zeit",
+  "2e904bea720c2984": "Ungefähre aktive CPU-Zeit des VibeBoss-Server-Stammprozesses und seiner Unterprozesse im gewählten Zeitraum. Sie wächst nur, solange erfasste Prozesse CPU nutzen, und ältere Messwerte fallen heraus, wenn sich das Zeitfenster verschiebt.",
   "683c45c1912cd9de": "Messwerte",
   "c3b9d0afcb711282": "Vom Server im Speicher gehaltene Prozessmesswerte. Der Server misst nur, solange die Diagnose geöffnet ist, und die Werte werden beim Neustart des Servers zurückgesetzt.",
   "6fc1033f8bf7f4ed": "Intervall",
@@ -16488,6 +16964,7 @@
   "82af8a0e0d14fc69": "Benutzerdefinierte Such-URL",
   "31d7676b713825e4": "Setze %s an die Stelle der Suchbegriffe.",
   "a34a786b38317a5a": "Gib eine http- oder https-URL mit %s ein. Bis dahin wird DuckDuckGo verwendet.",
+  "4bc9c396f90b94a1": "Ein Klick auf einen Pull-Request-Link öffnet ihn in KevinHarness. Schalte das aus, um Pull-Request-Links wie andere Links bei deinem Git-Host zu öffnen.",
   "62017ef7b25bf4cd": "Geräteeinstellungen nicht in allen Umgebungen gespeichert",
   "1fa14cc049b3d8bc": [["environments"], " konnte nicht aktualisiert werden."],
   "b54d5742ca89d371": "Aktualisieren",
@@ -16714,6 +17191,7 @@
   "0d1271defa812dae": "keybindings.json öffnen",
   "ba861fd9cbf4595e": "Verbinde eine Umgebung, um Tastenkürzel zu ändern.",
   "d2579ef5c9a5da83": "Diese Verbindung kann Tastenkürzel anzeigen, aber nicht ändern.",
+  "bedffd7b69e4a6a8": "KevinHarness erkennt diese Bedingung noch nicht. Sie kann trotzdem gespeichert werden, greift aber möglicherweise nicht, sofern die Laufzeit sie nicht bereitstellt.",
   "be1f3ea0fa490562": "Wenn beide Bedingungen zutreffen können, gewinnt die zuletzt passende Zuweisung.",
   "bc73d7a0c9ccc021": "Korrigiere den Ausdruck oben, um visuell weiterzubearbeiten.",
   "7189314b73d9fe61": "Nicht zugewiesen",
@@ -16724,6 +17202,9 @@
   "30744965b7824336": "Aus",
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
   "7649181bd2173f19": "Automatisch",
+  "21b499bc9b084e75": "Agenten senden kein Feedback an das VibeBoss-Team.",
+  "668e26111aa30db3": "Wenn du darum bittest, zeigen Agenten dir einen kurzen Bericht über KevinHarness und senden ihn mit deiner Zustimmung an das VibeBoss-Team.",
+  "0b93fb99f54003c3": "Agenten melden auch selbstständig Probleme mit KevinHarness, auf die sie stoßen, etwa ein fehlgeschlagenes VibeBoss-Tool.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.",
   "36cb362e5532a52c": "Schlichte Seitenleiste ausschalten",
@@ -16738,6 +17219,7 @@
   "76d55f86413808ad": "Gruppenfarbe als Hintergrund",
   "0fe6e693462795bc": "beta thread gruppe tönung farbe hintergrund hervorhebung seitenleiste tint colour background",
   "8d64869059ad6f90": "Gastlinks",
+  "778e14c984470dcb": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des VibeBoss-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
   "1c1929d5704758d3": "Verknüpfte Umgebungen",
   "b43641ed4dc3539a": "Workflows",
   "1740c3938dd7faa9": "Wie viele übersprungene Läufe jeder Workflow in seinem Verlauf behält. Ältere übersprungene Läufe werden gelöscht; Läufe, die etwas getan haben, bleiben immer erhalten.",
@@ -16747,8 +17229,10 @@
   "8c876bf61f962449": "Nach einer Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen, sofern der Anbieter das unterstützt. Im Web und auf dem Desktop übernimmt Tab sie, auf Mobilgeräten die Leertaste. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
   "ab8c13ed56c1c28b": "Nächsten Prompt vorschlagen",
   "bfe8496c33b2169d": "Komprimierung im Hintergrund",
+  "3671d6ada5aa3077": "Agenten erreichen HTTP-MCP-Server über KevinHarness, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
   "889c35cc22f62748": "MCP-Gateway",
   "a9a30551ce8c448f": "Simlock-Geräte-Hosts",
+  "6b8497b7c956b071": "Auf einem Mac neue Worktrees aus einem im VibeBoss-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
   "c883c4e2a030429c": "Die ausgewählten Rechner verwenden unterschiedliche Modi für Agenten-Feedback.",
   "81db114dcfa23e26": "Agenten-Feedback",
@@ -16837,6 +17321,7 @@
   "03860d65c4052ab5": "Es wird geprüft, welche Rechner bereits verknüpft sind…",
   "6ae265d3fb660da8": "Verknüpfte Umgebungen konnten nicht geladen werden",
   "0b6c86f601844b68": "Keine verknüpften Umgebungen",
+  "4a38b7b1d41c8ae1": "Verknüpfe einen anderen Rechner mit KevinHarness, etwa einen VPS, damit Agenten hier dort Threads starten und steuern können.",
   "193ef0f7d070bed2": [["via"], " konnte keinen Kopplungscode von ", ["target"], " abrufen"],
   "bd3cdefd7c725f7f": "Gib stattdessen die Adresse und einen Kopplungscode von dort ein.",
   "0e731b3862330fb5": "Umgebung konnte nicht verknüpft werden",
@@ -16865,6 +17350,11 @@
     " endet ebenfalls, wenn es antwortet."
   ],
   "0c2beb684fd0c722": [["label"], " hat nicht geantwortet"],
+  "3a2b9f189287c67d": [
+    "Widerrufe „KevinHarness · …“ unter „Freigabe & Zugriff“ auf ",
+    ["label"],
+    ", um die Sitzung auch dort zu beenden."
+  ],
   "135dc50eb50cd920": "Verknüpfung konnte nicht vergessen werden",
   "130e51beb6cf5aad": "Umgebung verknüpfen",
   "122c3e355699e69d": "Agenten hier können dort dann Threads starten, ihnen Nachrichten senden und auf sie warten. Sie erscheint unter „Autorisierte Clients“ in „Freigabe & Zugriff“ dieser Umgebung und kann dort widerrufen werden.",
@@ -16881,19 +17371,25 @@
   "0437f14dc850d81d": ["Lastpräferenz für ", ["environment"]],
   "a49a651079f9664d": "Neue Threads in gemeinsamen Projekten starten auf dem Rechner mit der meisten freien CPU und dem meisten freien Speicher, gewichtet nach der Präferenz jedes Rechners.",
   "eee9cceb562f819c": "Diese Einstellung konnte nicht geändert werden.",
+  "decd0437474dc7b8": "Agenten auf diesem Computer ausführen. Ausschalten, um KevinHarness nur mit Remote-Umgebungen zu nutzen.",
   "6dae9abc78e31699": "Ausgeschaltet. Agenten laufen nur in Remote-Umgebungen.",
   "c876a52d35e9bda6": "Lokale Umgebung",
   "98f22d2462790e6b": "Lokale Umgebung ausschalten?",
   "b0923967c1b81c03": "Lokale Umgebung einschalten?",
+  "a1bd9892e3ab4dcc": "KevinHarness startet neu, ohne einen Server auf diesem Computer auszuführen. Hier laufende Agenten und Terminals werden beendet, und andere Geräte können sich nicht mehr mit diesem Computer verbinden. Deine Projekte, dein Verlauf und deine Remote-Umgebungen sind nicht betroffen.",
+  "5955cc51ca0fa148": "KevinHarness startet neu und führt wieder einen Server auf diesem Computer aus.",
   "ad4c0dc7cb149010": "Neu starten und ausschalten",
   "6cf55bab5d92fa90": "Neu starten und einschalten",
   "46d479d1b152442f": [["server"], " gespeichert"],
   "d4a54e392cc7b9aa": [["server"], " hinzugefügt"],
   "f59c4eab59b5c8dd": "MCP-Server hinzufügen",
   "d3262164682ff1f5": [["server"], " bearbeiten"],
+  "9c37136963d8974f": [["server"], " zu KevinHarness hinzufügen"],
+  "c8a7b01e89d1b20b": "Wie KevinHarness ihn erreicht",
   "b9c4c7d3dfe7987e": "Client-Registrierung",
   "e97d4e7821636f8b": "Gespeichert. Tippe, um ihn zu ersetzen.",
   "29dd981bf838aad1": "Nur falls der Client eines hat",
+  "c2f6b7f7bac391a6": ["Diese Einstellungen übernimmt KevinHarness nicht: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Header-Name",
   "1894118c5ac15892": "Variablenname",
   "3bcdb4aa83c99ebf": "Wert",
@@ -16901,6 +17397,7 @@
   "9d81377ebcc1ad8c": ["Wert von ", ["name"]],
   "305dbd9eab931373": "Header entfernen",
   "a8f1086a51ee475d": "Variable entfernen",
+  "d181c14f1d8471ec": "Jeder Agent erhält ihn über KevinHarness. Die eigene Konfiguration des Agenten bleibt unverändert.",
   "c6441dec648218e1": "Jeder Agent in dieser Umgebung erhält ihn.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argumente, eines pro Zeile",
@@ -16920,12 +17417,15 @@
   "8bc4b2121710b2ea": "Client-Registrierung",
   "5f35cdb6701a255d": "Automatisch",
   "503855211a14e0ae": "Manuell",
+  "08a5354b873a8e14": "Nutze einen Client, den du beim Server registriert hast, für Server wie die von Google, bei denen KevinHarness keinen registrieren kann.",
+  "b4e220c733d4b63a": "KevinHarness registriert selbst einen Client, wenn sich der Server per OAuth anmeldet und das erlaubt.",
   "43c1f0f9ff920a00": "Client-ID",
   "c684ff9c409fc8c0": "Client-Secret",
   "2645be659a9140fb": "Aussteller, falls nicht der des Servers",
   "7cdd2d273988c65d": "Token-Endpunkt, falls nicht unter der Adresse des Ausstellers",
   "ef9d2fa913e924e7": "Dieser MCP-Server existiert nicht mehr.",
   "27b44316eab62b46": "Server hinzufügen",
+  "5e33c48503e2182c": "KevinHarness hat bereits einen Server mit diesem Namen.",
   "d5ae1220fef464ca": "Verwende Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben.",
   "b8f689eb90bde889": "Gib den Befehl ein, der den Server startet.",
   "5997d8db800cf069": "Gib die URL des Servers ein.",
@@ -16958,6 +17458,7 @@
   "0be6b2546df12f66": "Stoppen",
   "7dbd7e8943e8931f": "Mikrofon wird geöffnet…",
   "efa31f38b611e912": "Diese Aufnahme konnte nicht abgespielt werden. Versuch erneut aufzunehmen.",
+  "b4496b0a2c344343": "KevinHarness mobile app",
   "8f3543ce0f2efc8f": "Benachrichtigungen erfordern einen unterstützten Browser über HTTPS oder die Desktop-App. Nur Ton ist weiterhin verfügbar.",
   "ef17f1556922239b": "Benachrichtigungen sind in diesem Browser nicht verfügbar. Nur Ton ist weiterhin verfügbar.",
   "9ee6f063bf6f5ed6": "Erlaube Benachrichtigungen in deinen Browser- oder Systemeinstellungen und wähle diese Option dann erneut. Nur Ton ist weiterhin verfügbar.",
@@ -17418,6 +17919,7 @@
   "49c842ce00271970": "Pfad zur Kiro-CLI-Binärdatei.",
   "8c50f508a32ef536": "Pfad zur Muse-Code-Binärdatei in dieser Umgebung. Melde dich auf diesem Host mit muse login an.",
   "55c5e772a15a272b": "Pfad zur OpenCode-Binärdatei.",
+  "65b9d98fa27d5656": "Leer lassen, damit KevinHarness den Server bei Bedarf startet.",
   "85ed7d87f9d82e97": "Wird separat auf dem Host gespeichert.",
   "05100e67460b0231": "Pfad zur Binärdatei des Pi-Coding-Agenten.",
   "0cd1d572e8d4d0de": "Zusätzliche CLI-Argumente, die beim Sitzungsstart an pi --mode rpc übergeben werden.",
@@ -17466,6 +17968,7 @@
   "e466d65f3252de93": [["provider"], " konnte nicht aktualisiert werden"],
   "f3d22b20bb1626fd": "Der Update-Befehl des Anbieters konnte nicht gestartet werden.",
   "bf8dc75bfb03ff52": "Anbieterinstanz konnte nicht aktualisiert werden",
+  "cc61dddfd9e9fa78": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere KevinHarness dort.",
   "169deb753849aaea": ["Die Anbieterinstanz ", ["provider"], " entfernen?"],
   "c7cbf68c5346e288": "Anbieterinstanz konnte nicht gelöscht werden",
   "e2b388715f77b641": "Anbieter gelöscht, aber verwaltete Dateien sind noch vorhanden",
@@ -17542,6 +18045,7 @@
   "e91d7f236678f00d": ["Pull-Request-Routing für ", ["environment"]],
   "ae4761ddc038b102": "Rechner, denen du hier vertraust, können PR-Daten über den Versionskontrollzugriff des jeweils anderen lesen. Aktiviere es auf beiden Rechnern. „Lesen und handeln“ kann weitergehende Berechtigungen nutzen als der Rechner, dem sie gehören. Gilt nur für dieses Gerät.",
   "add9fe899cdbb545": "Verbinde dich mit dieser Umgebung, um sie umzubenennen.",
+  "7e4359bb618582cc": "Aktualisiere KevinHarness in dieser Umgebung, um sie umzubenennen.",
   "d9b307729a2ddeaf": "Rechnername",
   "7a5b4572ef7aeae7": "Umgebung umbenennen",
   "5316e9d9a5da0eb9": [["value"], " s"],
@@ -17566,6 +18070,7 @@
   "400a0f9306c4cf67": "Renderer",
   "c087e1da0dc9378b": "Electron Utility",
   "3cbac41eddac50a5": "Monitor",
+  "601ce9988cde2b50": "VibeBoss-Prozess",
   "addc78bb457301d6": "Speicher-Bytes",
   "dbcb24b060cb8669": "Logische Bytes",
   "002cdca641ce0cb6": "Alle I/O-Bytes",
@@ -17683,6 +18188,7 @@
   "cd6fd6913adfa373": "Anzahl",
   "4d05417a58dd4fc2": "Es wurden noch keine instrumentierten Anwendungs-I/O erfasst.",
   "ca04162de1fbce83": "Telemetrie-Snapshot aktualisieren",
+  "8cafddfdb39d045d": "Systembedarf von KevinHarness",
   "68adbf70a881158a": "Native Live-Zähler für den Server, Anbieter, Terminals, Desktop-Prozesse und den Monitor selbst.",
   "d8aa38c63052c605": "Monitor erneut versuchen",
   "1486685f8451aff4": "Host-Zustand",
@@ -17699,6 +18205,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Logische Bytes nach Vorgang",
+  "df622b956c780ab8": "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene identifizieren bekannte VibeBoss-Vorgänge, sodass sich Prozessspitzen bestimmten Persistenz- und Logging-Pfaden zuordnen lassen.",
   "080160002915c666": "Genehmigung für neue Geräte verlangen",
   "73dd0f86f5363431": "Das Gerät muss hier genehmigt werden, bevor es sich erneut verbinden kann.",
   "7df42b68a7c35187": ["Verbindung wird wiederhergestellt: ", ["error"]],
@@ -17726,6 +18233,7 @@
       }
     ]
   ],
+  "13dbb7f82ad06143": ["Server ", ["label"]],
   "7c16da895b8f6c2a": "Aktualisieren",
   "b0c86b3130480d20": [["label"], " ausschalten"],
   "84cc62623bcaa084": [["label"], " einschalten"],
@@ -17870,6 +18378,7 @@
   "4f24fa4f183c947d": "Ungültiges Intervall",
   "20ff7cde5d7004c3": "Gib ein Intervall von mindestens einer Minute ein.",
   "5e234c337a1af33b": "„Einmal“ ist hier nicht verfügbar",
+  "0db1b31f38e7b08d": "Diese Umgebung verwendet eine ältere Version von KevinHarness. Aktualisiere sie, um eine einmalige Aufgabe zu planen, oder wähle einen anderen Zeitplan.",
   "99799e968e7056d2": "Checkout-Pfad ist erforderlich",
   "cab08d42617e77cc": "Gib den Pfad des Checkouts ein, in dem die Aufgabe laufen soll.",
   "e9cb2528597b7ea5": "Geplante Aufgabe konnte nicht gespeichert werden",
@@ -18014,6 +18523,14 @@
   "64f4418aeb64d5dc": "Füge ein 1Password-Konto hinzu und wähle es dann als Quelle einer Anbietervariable.",
   "89f807b5e63060fe": "Kontosichtbarkeit umschalten",
   "c65abbd37077ac5b": ["Nicht unterstützter Anbieter (", ["kind"], ")"],
+  "e923a547c7ee8088": [
+    "Aktualisiere KevinHarness auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um seine Geheimnisanbieter zu verwalten."
+  ],
   "13d4f258e93f1dc1": "Verbinde eine Umgebung, um die Geheimnisanbieter zu verwalten, aus denen ihre Anbietervariablen lesen.",
   "88466f5a03be2419": "Umgebungsweite Einstellung. Wähle eine Umgebung, um sie zu ändern.",
   "086f5a6d6476d383": [
@@ -18339,7 +18856,9 @@
     " verwaltet. Einige Einstellungen und Funktionen folgen deren Richtlinie."
   ],
   "4caaafb5bd6e5556": "Rechtliches",
+  "e87ae7fbf62fbeb3": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die KevinHarness erfasst.",
   "839480a750be0623": ["Wie wir mit deinen Daten umgehen. ", ["telemetryOff"]],
+  "b0ab808defed9776": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die KevinHarness verwendet.",
   "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -18706,6 +19225,7 @@
   "7c4ba57761477cff": "Textaufnahme aus Apps konnte nicht erlaubt werden",
   "f39eb68f8fe1edc6": "Dieses Tastenkürzel konnte nicht geprüft werden.",
   "33de3826e1268c6a": "Drücke dein Tastenkürzel. Esc bricht ab.",
+  "4fe352826956b6ec": ["KevinHarness verwendet das bereits für „", ["command"], "“."],
   "eb34ce091b425e55": "Tastenkürzel wird geprüft…",
   "8babdbdd84de9c84": "Bereit zum Speichern.",
   "3f6cbae9912730a2": "Versuch ein Tastenkürzel wie Ctrl+Shift+2.",
@@ -18744,6 +19264,7 @@
   "2d192f49e02b8859": "Zugriff",
   "17c269657b2c23a1": "Tastenkürzel",
   "1815b62081d354ef": "Erweiterung installieren",
+  "eb1c8dc72c890b86": "Mit der GNOME-Erweiterung von KevinHarness kannst du andere Fenster aufnehmen und in deinen Entwurf übernehmen. Melde dich nach der Installation einmal ab.",
   "08a52827eb121ee5": "Erweiterung installiert",
   "82803d4b15897dd5": "Speichere deine Arbeit und melde dich dann ab und wieder an. Deine Einrichtung wartet hier auf dich.",
   "7fa9827113b721e0": "Erweiterung aktualisieren",
@@ -18751,11 +19272,13 @@
   "c0b46f14d6e28750": "GNOME-Erweiterungen erlauben",
   "18d968335ebca0e2": "Öffne GNOME-Erweiterungen, schalte Erweiterungen ein und prüfe dann erneut.",
   "9f3f07294dea7d56": "Erweiterung aktivieren",
+  "dafe8058a7933737": "Aktiviere KevinHarness SnapShots, um Fenster aufzunehmen.",
   "a89203266254bb69": "Aufnahme ist bereit",
   "f9e09253d998c3a3": "Wähle als Nächstes dein Tastenkürzel.",
   "76a265aaea458a65": "Automatische Aufnahme ist nicht verfügbar",
   "a34017c7bb90d72b": "Verwende „Snapshot aufnehmen“ in der Befehlspalette, um ein Fenster zu wählen.",
   "9368ba432b822921": "Erweiterung konnte nicht eingerichtet werden",
+  "2ee6c156c8b2c2f9": "Prüfe KevinHarness SnapShots in GNOME-Erweiterungen und versuch es dann erneut.",
   "b330a212b79494e3": "Versuchen wir es noch einmal",
   "b2ade4e31e35e148": "Snapshots konnten nicht geprüft werden. Versuch es erneut, um fortzufahren.",
   "40ad1b4baf743921": "Aufnahmezugriff prüfen",
@@ -18764,6 +19287,7 @@
   "0cc7fef8947a1735": "Installiere das Aufnahme-Hilfsprogramm neu und prüfe dann erneut.",
   "09b4a36d585552d2": "Aufnahme-Hilfsprogramm aktualisieren",
   "b360e6afc4560223": "Snapshots erlauben",
+  "98a1e4284e27bc0a": "Mit dem Aufnahme-Hilfsprogramm von KevinHarness kannst du andere Apps aufnehmen und zu deinem Entwurf zurückkehren. Es ist in KevinHarness enthalten.",
   "1c17416799e52ded": "Jedes Mal ein Fenster wählen",
   "83c414f0c86928ae": "Dein Desktop unterstützt keine automatische Aufnahme. Du wählst stattdessen das aufzunehmende Fenster.",
   "f23678ed61f02362": "Dein Desktop fragt bei der ersten Aufnahme möglicherweise nach einer Berechtigung.",
@@ -18794,6 +19318,7 @@
   "065d4e8c98bf7fd1": "Hilfsprogramm neu installieren",
   "96f626130ea0ccc5": "Aufnahme erfordert Aufmerksamkeit. Geh zurück, um den Zugriff zu prüfen.",
   "435b1ca4e061c17d": "Dieser Schritt konnte nicht abgeschlossen werden. Versuch es erneut oder sieh unter „Erweitert“ nach Hilfe.",
+  "c5751c23ed223fb4": "In KevinHarness enthalten. Kein Download nötig.",
   "e67452f247cc5272": "Erweiterung deaktivieren",
   "199401965e68b97b": "Aufnahme-Hilfsprogramm entfernen",
   "1da20f6040c60f86": [
@@ -19220,6 +19745,7 @@
   "4d6851557ad60082": "Nicht committete Änderungen",
   "768b9a26068535b1": "Bearbeitete versionierte Dateien",
   "80efb3b748eec039": [["counts"], " auf jedem Rechner"],
+  "1e4272098fe99d05": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um den VibeBoss-Home-Ordner zu verwenden.",
   "d8db23c37e3b4683": "Worktree-Speicherort auf Standard zurücksetzen",
   "06488e13efb35ebc": "Worktree-Speicherort",
   "95e2dbc011342486": [["label"], " verringern"],
@@ -19436,6 +19962,7 @@
     ]
   ],
   "6ea933f0a2f54eea": "Generator hinzufügen",
+  "ed3edf9c2ae3178b": "A model API that KevinHarness calls directly to write short text: thread titles, commit messages, and organizing memory.",
   "c38a2b82dbc18e94": "Modelle anzeigen",
   "8848060105e09176": [
     "Dadurch wird der auf ",
@@ -19613,6 +20140,7 @@
   "2d5c2ae988aab0e2": "Diese Design-Datei ist ungültig.",
   "e0dba26c06830eb7": "Dateien auswählen",
   "7a0519cb192a9918": "Wird gelesen…",
+  "f2dbff0cebe49d3a": "VibeBoss- oder VS-Code-.json-Dateien hier ablegen",
   "d9b33fc9ec6e71e5": "Design hinzufügen",
   "bd980445dcea2bc1": "oder eine Datei importieren",
   "00980f2deaad3a4c": "Design-JSON",
@@ -19754,8 +20282,10 @@
   "7f29049c25857579": ["Abgemeldet von ", ["server"]],
   "50c4ca8304c74866": [["server"], " konnte nicht entfernt werden"],
   "e63d54d19bfab6c5": [["server"], " entfernt"],
+  "b833abf5e8830f40": [["server"], " aus KevinHarness entfernen"],
   "3945df5ce3096fc9": ["Abmelden von ", ["server"]],
   "ca1bdac0c5379462": [["server"], " erneut prüfen"],
+  "58ccc7e3e3a8265c": [["server"], " für Agenten in KevinHarness wieder aktivieren"],
   "68175de4e6df4d1d": [["server"], " entfernen?"],
   "88159ef0732ea254": [
     [
@@ -19771,9 +20301,13 @@
   "30a9a76e5bc07697": ["Start in ", ["provider"], " fehlgeschlagen"],
   "ed16b7112186fcee": "In deinen Agenten gefunden",
   "ac0e43322ffe0fa7": "Server anzeigen von",
+  "eb0ffff5c4be8cf0": "Bereits in KevinHarness.",
   "62f675cebd956a18": "Deaktiviert",
+  "5130839cb3f06302": "In den Einstellungen deaktiviert. KevinHarness ist weiterhin angemeldet.",
   "0462bb0803bc46c8": "Lokal",
+  "57dd0c564927f99b": "Läuft auf diesem Rechner. KevinHarness ist weiterhin angemeldet.",
   "4fb23f60717d69d3": "Nur HTTP",
+  "5ebfd114f042f6b9": "Unverschlüsseltes HTTP zu einem anderen Rechner; KevinHarness sendet keine Anmeldung dorthin. KevinHarness ist weiterhin angemeldet.",
   "eb18941d08cbd941": "Nicht erreichbar",
   "56f2dbd498ad43c7": "Konnte ihn nicht erreichen, um eine Anmeldung zu prüfen.",
   "6e26e63dc5feafca": "Nutzt Header",
@@ -19783,6 +20317,7 @@
   "9eac33b5dfe37339": "Braucht keine Anmeldung. Jeder Agent erhält ihn.",
   "c81395b5770debd2": "Braucht keine Anmeldung. Jeder Agent in diesem Projekt erhält ihn.",
   "df44fd2648fe2216": "Läuft auf diesem Rechner; Agenten starten ihn selbst.",
+  "cac23ef492a4f3e7": "Unverschlüsseltes HTTP zu einem anderen Rechner; KevinHarness sendet keine Anmeldung dorthin.",
   "87f474254f5564fe": "In den Einstellungen deaktiviert.",
   "d7bf7c4fdd617190": "MCP-Server werden geprüft …",
   "0b5843cf39b250c2": "MCP-Server konnten nicht geprüft werden",
@@ -19798,6 +20333,9 @@
   "1513719fec2eab1c": "Angemeldet",
   "09699211838572a5": "Anmeldung erforderlich",
   "4cfc9c05b5b568d7": "Weitere Server",
+  "940c694e39e9bc99": "Agenten in KevinHarness laden diesen Server nicht mehr. Die ursprüngliche Konfiguration bleibt erhalten. Unter „In deinen Agenten gefunden“ kannst du ihn wieder aktivieren.",
+  "d644da896849710c": "KevinHarness meldet dich ab, sofern keine andere Konfiguration diese Anmeldung verwendet.",
+  "d73c550070afe729": "Agenten erhalten ihn nicht mehr über KevinHarness.",
   "ce3e67b64d87bb9c": "Wird abgemeldet …",
   "7d15dc75ec276b91": "Konfigurationen deiner Agenten werden gelesen …",
   "14f96c8b70800339": "Konfigurationen deiner Agenten konnten nicht gelesen werden",
@@ -19806,7 +20344,9 @@
   "3a47c1420ef44a91": "Alle Agenten",
   "e9f4c03a60bb16e0": "Von",
   "1c5d25b5c3efcf91": "SSE-Transport",
+  "3b76b7723efbc372": "Hinzugefügt",
   "3b7f35692d960ae2": "Nicht unterstützt",
+  "2ed4ada636f5afa0": "Hinzufügen",
   "885c3f0f158e54e3": "System-Monospace",
   "fcb3d30a4941a9ff": "Schrift der Oberfläche auf Standard zurücksetzen",
   "cd06083d34011f56": "Alles außerhalb von Codeblöcken und dem Terminal.",
@@ -19849,6 +20389,7 @@
   ],
   "203b0c7de6b8a59b": ["Zu ", ["label"], " wechseln?"],
   "b12bea69716ccd10": "Updates dieser App sind hier deaktiviert, daher musst du sie selbst neu installieren, um zu wechseln.",
+  "5eaab155a035aa08": "Falls sich KevinHarness nach dem Neustart nicht wieder öffnet, öffne es erneut.",
   "af1ffbe630449b72": ["Zu ", ["label"], " wechseln"],
   "3f2a49a89d19f97d": [
     "Zu ",
@@ -19863,7 +20404,7 @@
   "d0c48c036ea14b08": [["name"], " · Deaktiviert"],
   "c792e744936dbe1b": "HTTP-Quelle hinzufügen",
   "4032a03ee5301037": "Die gespeicherte Verbindung und ihre Zugangsdaten werden aus dieser Umgebung entfernt.",
-  "8a16e7cb670a4d92": "Melde dich für die VibeBoss-Verbindung an.",
+  "02b578da96170955": "Melde dich für die VibeBoss-Verbindung an.",
   "c7875bdf923bc252": "Bestätige diesen Code im Browser",
   "06354d682859934e": "Abo wird geprüft…",
   "516d09042480ab7d": "Abo nicht verfügbar",
@@ -20053,6 +20594,20 @@
   "111dbc8f88feacff": "Keine passenden Sprachen.",
   "003aa9115365f752": "Sortieren nach",
   "736406a96ddadcd8": "Nur heruntergeladene",
+  "4783c35833d049b6": [
+    "Wir raten davon ab, mehrere ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "-Konten in KevinHarness zu verwalten.",
+    " ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Mehr Infos"
+    }
+  ],
   "0b5ab0399461fdbd": "Vorhandenes verwenden",
   "790951b4fc82052f": "Modell testen",
   "a3eda37e8d337ebb": "Sprich einen Satz. Die Bereinigung wird übersprungen, damit du genau siehst, was das Modell gehört hat.",
@@ -20131,6 +20686,7 @@
   "d0e96f3fe761fab8": "Eigener API-Endpunkt",
   "8666717172688da8": "Anbieterstatus wird geprüft",
   "e855a298a345f695": "Warte darauf, dass der Server Installations- und Authentifizierungsdetails meldet.",
+  "422e8a4806c3d9ff": "Dieser Anbieter ist installiert, aber in KevinHarness für neue Sitzungen deaktiviert.",
   "0e32cc7d63961210": "Nicht gefunden",
   "f07b905ec4f8c3cb": "CLI nicht im PATH gefunden.",
   "08edaeb8f59af541": ["Nicht authentifiziert · ", ["method"]],
@@ -20183,6 +20739,7 @@
   "12036a935185b94f": "Verbinde eine Umgebung, um diese Einstellung zu speichern.",
   "a13bf104e9658b64": "Verbinde die ausgewählten Checkouts oder aktualisiere ihre Umgebungen, um diese Überschreibung zurückzusetzen.",
   "ccbf9b85953438d9": "Verbinde die Umgebungen, um diese Überschreibungen zurückzusetzen.",
+  "df10b63878980249": "Diese Einstellung gibt es in der VibeBoss-Version dieser Umgebung nicht mehr.",
   "bb07d11abf370eed": "Details zur Hintergrundrichtlinie",
   "0a8e9faa011e7f80": [["title"], " auf Standard zurücksetzen"],
   "c0b6755ebd063022": "Überschreibung auf Standard zurücksetzen",
@@ -20339,7 +20896,7 @@
   "44d8a71d6a8af6ff": "release-kanal stabil latest nightly vorabversion",
   "57e546f4a6e5972e": "t3-Befehl",
   "53950e7deed2d40e": "cli terminal shell pfad installieren kommandozeile",
-  "7e28d29ca88d9aea": "VibeBoss-Konto",
+  "c5b1a1e587607f7e": "VibeBoss-Konto",
   "9fd00997254ee3c0": "telefon tablet iPhone iPad iOS Android App Store Google Play QR",
   "c3bdc69d53bbc007": "Datenschutzerklärung",
   "0c46d104588a93ed": "telemetrie analyse nutzungsdaten tracking rechtliches deaktivieren",
@@ -20496,6 +21053,7 @@
   "5d79960ab601b701": "Tastenkürzel wählen",
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
+  "832a00c0b197e2c4": "KevinHarness home",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -20513,6 +21071,7 @@
   "559c03ba240f117f": "Der Server dieses Computers ist noch nicht verbunden",
   "4f9941ad8ed5c541": "Versuch es erneut, wenn er verbunden ist.",
   "9a31dcf7a4717ebd": ["„", ["name"], "“ konnte nicht hinzugefügt werden"],
+  "9c4cad366fe6548d": "KevinHarness konnte den Pfad des Ordners nicht lesen.",
   "975137f883225ea8": "Nur Ordner können als Projekte hinzugefügt werden",
   "b1334089f58d4000": "Lege Dateien auf einem Thread ab, um sie anzuhängen.",
   "ba96aa0a018ba351": "Ordner ablegen, um Projekte hinzuzufügen",
@@ -20532,13 +21091,19 @@
   "20de429f218cecde": [["name"], " ist überlastet"],
   "cc68f10e6c5a1150": "Agents warten immer wieder, während das System Arbeitsspeicher freigibt, und reagieren eventuell nicht mehr. Den größten Agent zu stoppen hilft den übrigen.",
   "79b5a1fc7175fd2e": "Agents schlagen fehl, sobald die Festplatte voll ist. Entferne Worktrees, die du nicht mehr brauchst.",
-  "1a163bf42c1c7258": [
+  "1e692e8ba1446cd4": [
     "Noch ",
     ["free"],
-    " frei, wo VibeBoss seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
+    " frei, wo KevinHarness seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
   ],
   "a2ef71d438eccb33": "Einige Aufgaben warten auf eine freie CPU.",
   "17fa2f20e4ca5c3f": "Einige Aufgaben warten auf Lese- oder Schreibvorgänge.",
+  "ecab2820ed7b8b16": "macOS kann lokale Agenten und ihre Tools zum Speicherverbrauch von KevinHarness zählen.",
+  "75d221f7c6d64aa2": [
+    "Lokale Agenten und ihre Tools nutzen etwa ",
+    ["usage"],
+    ". macOS kann diesen Speicher zu KevinHarness zählen."
+  ],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -20716,6 +21281,11 @@
   "f2b9f0ec0a0cdd88": "Download des Updates konnte nicht gestartet werden",
   "090e7070ddac5217": "Suche nach Updates…",
   "8c7ca771b5379228": "Nicht alles konnte aktualisiert werden",
+  "c1eab8e0b6896a38": [
+    "Aktualisiere KevinHarness auf diesem Computer manuell auf ",
+    ["version"],
+    "."
+  ],
   "59872434619c8cae": [["tooltip"], ": ", ["detail"]],
   "27800417c1db21cd": "Versionshinweise zum Update",
   "9dd53d8800e2c835": "Intel-Build auf Apple Silicon",
@@ -21110,6 +21680,13 @@
   "ef55990f7990c126": [["machine"], ": ", ["failure"]],
   "a7be9c004ebea0fa": ["Nach ", ["minutes"], " Minuten nicht zurück"],
   "2d7f09fb99b5c4a9": "Update wurde nicht angewendet",
+  "bbb4e9268ed02528": [
+    "KevinHarness ist noch auf ",
+    ["current"],
+    ". Installiere ",
+    ["version"],
+    " erneut über die Update-Schaltfläche."
+  ],
   "9e415f0ae5ad30e1": "Anbieter-Update unterbrochen",
   "aed147971ae54e39": "Kopieren fehlgeschlagen",
   "6f1987ad33d55517": ["Sättigung und Helligkeit von ", ["label"]],
@@ -21136,11 +21713,13 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", Schritt ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", Schritt ", ["number"]],
   "8d802467f2a7f93b": "Agenten-Nutzung anzeigen?",
+  "c7c6cec803badede": "KevinHarness liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "d0eb90f0a42166b7": "Nicht erlauben",
   "c23c1f8ee3808edb": "Erlauben",
   "bdce0ad68690fdc1": "Liest den Sitzungsverlauf und die Anmeldung, um Limits deinem Konto zuzuordnen und bei Anthropic deine Reset-Guthaben abzufragen.",
   "693a46777fff9c2c": "Liest die Nutzungsdatenbank und den Go-Schlüssel, um bei OpenCode deine Go-Limits abzufragen.",
   "642b2fc0473884a4": "Liest den Gesprächsverlauf und die Anmeldung, um bei Google deine Limits abzufragen.",
+  "621cd8373ddf0a76": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du KevinHarness gegeben hast.",
   "dd05e52097323d6a": "Liest den Sitzungsverlauf.",
   "7c9ec5cf59c9dbda": "Über dem Tempo: Verbrauch schneller als das Zeitfenster vergeht",
   "5c8b7faca2aff2b3": "Im Tempo des Zeitfensters",
@@ -21180,6 +21759,7 @@
   "b542cf2e60ab1a0a": "Übrig",
   "6bbf019322d4310a": "0-$-Limit",
   "809a44f7d19a7a67": "Nutzung verwalten",
+  "4f22895f4802d37b": "KevinHarness kann für ChatGPT-Verbindungen keine Limits anzeigen. Sieh dir deine Nutzung in ChatGPT an oder verwende ein Codex-CLI-Abo-Login, um die Limits hier zu sehen.",
   "d57eef71f53204b9": "Kosten",
   "794c799ae95f95cd": "Ohne Preis",
   "f22f04439026c7a9": "Tokens",
@@ -21821,6 +22401,7 @@
   "16f1a3f1b6ae2035": "Diesen Thread gibt es nicht mehr.",
   "4963c6955bddfb92": "Thread wird geladen…",
   "11dd359b78813cb2": "Workflows-Breadcrumb",
+  "9c07d45e3b212e97": "Umgebung",
   "1cc2901cea59419c": "Anzeige der Workflows",
   "5a91caa9e89d9378": "Definitionen",
   "97c2f81dfd3f97c7": "Workflows sind aus",
@@ -22023,6 +22604,23 @@
   "8b883c038d6b98a6": "Rechner konnte nicht abgelehnt werden",
   "d87189f4efe88d9a": "Versuche es gleich noch einmal.",
   "cd54512f1e4f9f95": "Rechner, die beitreten möchten",
+  "eadf0561f0d0f855": [
+    "Gemeldet: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", KevinHarness ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "e68641b96cc3941d": [
     "Gesehen aus ",
     {
@@ -22056,7 +22654,14 @@
   "b71568956ab7ff02": [["label"], " anheften"],
   "4b3c32488aeb6888": ["Die Sitzung dieses Geräts auf ", ["host"], " ist abgelaufen"],
   "4f999b756625e3c9": ["Der Zugriff dieses Geräts auf ", ["host"], " wurde widerrufen"],
+  "5c919ee74f921504": [
+    "KevinHarness auf ",
+    ["host"],
+    " hat die Anmeldung dieses Geräts nicht erhalten"
+  ],
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
+  "b70e60a413c12725": ["KevinHarness auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
+  "aec858eeff8a4f72": ["KevinHarness auf ", ["host"], " hat nicht geantwortet"],
   "296de0abdaad2844": [
     "Die Sitzung dieses Geräts auf ",
     ["host"],
@@ -22097,11 +22702,17 @@
     ["host"],
     ", der die benötigten Berechtigungen enthält."
   ],
+  "8db8da231afa8766": [
+    "KevinHarness auf ",
+    ["host"],
+    " hat die Anmeldung dieses Geräts nicht akzeptiert. Versuche es erneut oder melde dich bei Fernzugriff ab und wieder an."
+  ],
   "57b997ea239b01eb": "Die Umgebung hat keine Zugangsdaten für diese Anfrage erhalten.",
   "4e35f20768655e8d": "Die Umgebungssitzung ist abgelaufen.",
   "3db2fe8775c0c11c": "Die Umgebungssitzung wurde widerrufen.",
   "dfed99393c514126": "Diese Umgebungssitzung ist abgelaufen. Lade die Seite neu oder kopple dieses Gerät erneut.",
   "e86e515f1ecc08b7": "Diese Umgebungssitzung wurde widerrufen. Kopple dieses Gerät erneut, um den Zugriff wiederherzustellen.",
+  "322f5783f61e157c": "Diese Umgebungssitzung ist nicht mehr gültig (invalid_credential). Lade die Seite neu oder beende KevinHarness und öffne es erneut.",
   "34bb5bc6948a02bf": [
     "Aktivität für ",
     [
@@ -22252,6 +22863,7 @@
   "a7ed9f047a895afc": "Codeblöcke beim Vorlesen überspringen",
   "c4bc14284dfb850e": "Vorschau",
   "327315889483ee44": "Spielt ein kurzes Beispiel mit dem ausgewählten Sprachanbieter ab.",
+  "c2b04eabcec54f6a": "Das ist KevinHarness. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
   "95be9183d2878d55": "Vorschau beenden",
   "92d17671e6a4dff8": "Vorschau abspielen",
   "3b7e02db063aee0c": [
@@ -22407,6 +23019,8 @@
   "36f90da0385c22bf": ["Verbindung zu ", ["target"], " wird hergestellt…"],
   "a225a064cdcfc41a": [["target"], " hat dieses Gerät noch nicht genehmigt."],
   "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
+  "2658a5747ee82217": [["target"], " ist in KevinHarness nicht online."],
+  "74e32ef6a45cdf6a": "Starte KevinHarness dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
   "fa895ba7c209a3e5": [
     "Deine Sitzung auf ",
     {
@@ -22554,6 +23168,7 @@
     ]
   ],
   "c9dfe145a351c5d0": "Home-Bildschirm-Widget",
+  "e710c73cfcc497de": "Home-Bildschirm-Widgets werden auf dieser Plattform nicht unterstützt. Die nächste Version der VibeBoss-App für Handys kann dieses Widget hinzufügen.",
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
@@ -22582,98 +23197,6 @@
   "b782e83d7a9d58a7": "In jedem Thread dieselbe Breite für das rechte Panel verwenden. Wenn deaktiviert, behält jeder Thread seine eigene Breite.",
   "73002d07c97d5cdf": "Gemeinsame Panelbreite auf Standard zurücksetzen",
   "7617d40445b3d64c": "In jedem Thread dieselbe Breite für das rechte Panel verwenden",
-  "635aaa88695b599b": [
-    "Kontext vorbereiten, während der Agent mit ",
-    ["providers"],
-    " arbeitet. Für ",
-    ["openCode"],
-    " werden Änderungen beim nächsten Start des Servers durch VibeBoss wirksam. In Codex-Tests sanken Pausen von 7–8 Sekunden auf etwa 20 ms. Codex benötigt Remote-Kompaktierung v2 und übernimmt Änderungen im nächsten Zug."
-  ],
-  "59e2a35b5e51007b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " VibeBoss-Feedbackbericht verfasst"],
-        "other": [["count"], " VibeBoss-Feedbackberichte verfasst"]
-      }
-    ]
-  ],
-  "f13233220df241e4": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " VibeBoss-Feedbackbericht zu verfassen"],
-        "other": ["Versucht, ", ["count"], " VibeBoss-Feedbackberichte zu verfassen"]
-      }
-    ]
-  ],
-  "095a2ef577e079f7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"],
-        "other": ["VibeBoss-Tools ", ["count"], "-mal durchsucht"]
-      }
-    ]
-  ],
-  "99c51b3d99f1b9ba": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"],
-        "other": ["Versucht, VibeBoss-Tools ", ["count"], "-mal zu durchsuchen"]
-      }
-    ]
-  ],
-  "c2545e738ac1f4ee": "Keine Verbindung zum Computer möglich. Prüfe das Netzwerk und stelle sicher, dass VibeBoss auf dem Computer läuft.",
-  "ab853f412f372d47": "Der Computer hat unerwartet geantwortet. Prüfe die Adresse und stelle sicher, dass VibeBoss läuft.",
-  "d0fd14d92fe39fb7": [
-    "Es konnte nicht bestätigt werden, dass der Server mit VibeBoss ",
-    ["version"],
-    " weiterläuft. Verbinde dich erneut, um das Ergebnis des Updates zu prüfen."
-  ],
-  "55e71635d89decc3": [
-    "Das Update auf VibeBoss ",
-    ["version"],
-    " wurde beendet, bevor der Server den Neustart angenommen hat."
-  ],
-  "0065c71fa5fa55bb": ["Das Update auf VibeBoss ", ["version"], " wurde übernommen."],
-  "97b80bf7df2ec6c0": ["Das Update auf VibeBoss ", ["version"], " wurde zurückgerollt."],
-  "5dbffb3b35e5c91f": ["Das Update auf VibeBoss ", ["version"], " ist fehlgeschlagen."],
-  "418a32fc5f42d483": "VibeBoss-Tools",
-  "b0f3872dd22533eb": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Feedback verfasst",
-        "declined": "Verfassen von VibeBoss-Feedback abgelehnt",
-        "failed": "VibeBoss-Feedback konnte nicht verfasst werden",
-        "inProgress": "VibeBoss-Feedback wird verfasst",
-        "other": "VibeBoss-Feedback wird verfasst",
-        "stopped": "Verfassen von VibeBoss-Feedback abgebrochen"
-      }
-    ]
-  ],
-  "883feb7997808d83": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Tools durchsucht",
-        "declined": "Durchsuchen von VibeBoss-Tools abgelehnt",
-        "failed": "VibeBoss-Tools konnten nicht durchsucht werden",
-        "inProgress": "VibeBoss-Tools werden durchsucht",
-        "other": "VibeBoss-Tools werden durchsucht",
-        "stopped": "Durchsuchen von VibeBoss-Tools abgebrochen"
-      }
-    ]
-  ],
-  "d8f83dfa47e6b5b0": "In VibeBoss on this computer, open Settings → Sharing & access and choose Use in another app (MCP).",
   "586c592413a2f460": [
     "Create a pairing code on ",
     ["environment"],
@@ -22696,37 +23219,18 @@
   "06c026d2828f9e1e": "Erteilte Berechtigungen",
   "3677f46b6a2bc158": "Pair phone",
   "e737271d7302a6a6": "Anderen Geräten den Zugriff auf lokale Dienste erlauben",
-  "5d3f24369fe876b4": "Allow paired devices on the local network to connect to VibeBoss. VibeBoss will restart.",
-  "1cc3f014bfc1710e": "Local network connections will close. VibeBoss will restart and restore enabled remote connections.",
   "852ebe984f8fd78c": "Komplexe Antworten veranschaulichen",
   "39c23216cdd0ec39": "From “Sharing & access” on the other computer",
-  "4cc4b2cd0d6ce92f": "VibeBoss mobile app",
   "7547ac6f9e780140": "Download link",
-  "d4d4c40e249a6254": "Diese Einstellung gibt es in der VibeBoss-Version dieser Umgebung nicht mehr.",
   "7e334ba01cb542c9": "Beta automatisch zeichnen Grafiken Diagramme komplexe Antworten",
   "e13018cbdf64c7be": "phone mobile QR pairing Cloudflare tunnel",
   "d744523ebdeb0b57": "Zugriff auf lokale Dienste",
-  "ffb92bdf80f3713a": "Home-Bildschirm-Widgets werden auf dieser Plattform nicht unterstützt. Die nächste Version der VibeBoss-App für Handys kann dieses Widget hinzufügen.",
-  "bdb7c4a9d5519580": [["organization"], " verwaltet die Updates von VibeBoss."],
-  "1803f8669316db86": [
-    ["organization"],
-    " verwaltet die Updates von VibeBoss. Nur stabile Versionen können installiert werden."
-  ],
   "05616291551ce4e0": ["Die Richtlinie von ", ["organization"], " erlaubt Fernzugriff nicht."],
-  "253fe1ca8d8b6dd5": "Gib VibeBoss in Systemeinstellungen → Datenschutz & Sicherheit den Festplattenvollzugriff und versuche es dann erneut.",
   "5090bb6f64bd88c0": "Updates are turned off on this machine.",
   "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
   "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
   "5c17ee7c73076ee1": "Automatic updates are disabled for this app.",
   "12d8ea1893037f2e": "Automatic updates on Linux require the AppImage or the .deb package.",
-  "b6bb9c92792b9ab3": "macOS kann lokale Agenten und ihre Tools zum Speicherverbrauch von VibeBoss zählen.",
-  "fac6f266d03bb545": [
-    "Lokale Agenten und ihre Tools nutzen etwa ",
-    ["usage"],
-    ". macOS kann diesen Speicher zu VibeBoss zählen."
-  ],
-  "8c0876d3f41bd26f": [["target"], " ist in VibeBoss nicht online."],
-  "4a7bee49d3518e96": "Starte VibeBoss dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
   "63f5d751868066a9": [
     [
       "count",
@@ -22771,46 +23275,27 @@
   "5e16042ef88d0761": "Nur dieser Computer kann diese Adresse aufrufen. Verknüpfe Fernzugriff für eine öffentliche URL.",
   "56f73199c5024801": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy. Verknüpfe Fernzugriff für eine öffentliche URL.",
   "55ac89cc7e180b96": "Warte, bis die Anmeldung bei Fernzugriff geladen ist.",
-  "2b6d7d75cf1ed6bc": [
-    "Dieser Client benötigt einen neueren Server. Aktualisiere VibeBoss auf ",
-    ["host"],
-    ", um dich zu verbinden."
-  ],
   "3dabd937efbeb555": "Dieses Gerät lädt noch seine Fernzugriff-Anmeldung",
-  "b68860e067e1b886": [["host"], " verwendet eine ältere VibeBoss-Version"],
-  "8f1beaf9d124fcfd": [
-    "VibeBoss auf ",
-    ["host"],
-    " hat die Anmeldung dieses Geräts nicht erhalten"
-  ],
   "292bb0fdc0e76dd1": "Fernzugriff hat den Anmeldenachweis dieses Geräts abgelehnt",
-  "690df6986a48084c": [
-    "VibeBoss auf ",
+  "1331e471b327e6a5": [
+    "KevinHarness auf ",
     ["host"],
     " hat den Anmeldenachweis dieses Geräts abgelehnt"
   ],
   "198441ca6b72d64a": [["host"], " ist nicht mit deinem Fernzugriff-Konto verknüpft"],
   "d79123bd06afff9a": "Fernzugriff hat einen Fehler zurückgegeben",
   "565938bea10565dc": ["Fernzugriff ist für ", ["host"], " nicht aktiviert"],
-  "c594e2c8cb5fd94f": [
-    "Der Tunnel funktioniert, aber VibeBoss auf ",
-    ["host"],
-    " hat nicht geantwortet"
-  ],
-  "b6420c2ff6bdfb50": ["VibeBoss auf ", ["host"], " hat eine unerwartete Antwort gesendet"],
   "375eacbfd58af79d": "Fernzugriff hat die Anmeldung dieses Geräts nicht akzeptiert",
   "f3afd74595dda694": "Dieses Gerät kann Fernzugriff nicht erreichen",
   "f7cbf40872dcbd9e": ["Fernzugriff konnte den Tunnel von ", ["host"], " nicht erreichen"],
-  "2af736523173e082": ["VibeBoss auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
-  "2024bc475e2d04cd": ["VibeBoss auf ", ["host"], " hat nicht geantwortet"],
   "083fb18ae707ab8a": [
     "Öffne auf ",
     ["host"],
     " Einstellungen → Freigabe & Zugriff, um den Verbindungsstatus zu prüfen."
   ],
-  "acaa50af4437f740": "Verbinde dieses Gerät mit dem Internet. VibeBoss verbindet sich von selbst neu.",
-  "25db8352c92b58ad": "Warte einen Moment. VibeBoss versucht es von selbst erneut.",
-  "11440deac3bbb481": "Wenn es weiter wartet, lade VibeBoss auf diesem Gerät neu oder starte es neu.",
+  "01c5c0c663b5fa8f": "Verbinde dieses Gerät mit dem Internet. KevinHarness verbindet sich von selbst neu.",
+  "5d5c19a3894dad4e": "Warte einen Moment. KevinHarness versucht es von selbst erneut.",
+  "b42023d97f776e7c": "Wenn es weiter wartet, lade KevinHarness auf diesem Gerät neu oder starte es neu.",
   "9e3c88a2b92d60d6": [
     "Öffne auf einem Gerät, das bereits mit ",
     ["host"],
@@ -22823,7 +23308,7 @@
     ["host"],
     " verbunden ist, Einstellungen → Freigabe & Zugriff und genehmige dieses Gerät."
   ],
-  "39536a9d15298e3d": ["Aktualisiere VibeBoss auf ", ["host"], "."],
+  "a77eba8f8e931b38": ["Aktualisiere KevinHarness auf ", ["host"], "."],
   "247e083600b63c6b": [
     "Die Sitzung dieses Geräts auf ",
     ["host"],
@@ -22836,11 +23321,8 @@
     ["host"],
     " Einstellungen > Freigabe & Zugriff und aktiviere Fernzugriff."
   ],
-  "5396e2db36f85fa0": "Warte eine Minute. VibeBoss versucht es von selbst erneut.",
-  "5b5416e450016c1a": "Warte ein paar Minuten. VibeBoss versucht es von selbst erneut.",
-  "a0818f1fbe37ee62": ["Stelle sicher, dass ", ["host"], " wach ist und VibeBoss darauf läuft."],
-  "abc08437e42b370f": ["Öffne VibeBoss auf ", ["host"], " oder starte es neu."],
-  "e81c36ede1b2e75d": "Starte VibeBoss auf diesem Gerät neu.",
+  "52b918c1b148ffdf": "Warte eine Minute. KevinHarness versucht es von selbst erneut.",
+  "2d30365033c21ba6": "Warte ein paar Minuten. KevinHarness versucht es von selbst erneut.",
   "40d0e00edb233865": "Melde dich bei Fernzugriff ab und wieder an.",
   "9a350913ac62ce84": "Ein VPN, eine Firewall oder ein Werbeblocker auf diesem Gerät kann Fernzugriff blockieren.",
   "10b2aad4524be179": [
@@ -22848,34 +23330,10 @@
     ["host"],
     " gewährt nicht den erforderlichen Zugriff. Versuche es erneut oder melde dich bei Fernzugriff ab und wieder an."
   ],
-  "0c86174a3bbfa99c": [
-    "VibeBoss auf ",
-    ["host"],
-    " hat die Anmeldung dieses Geräts nicht akzeptiert. Versuche es erneut oder melde dich bei Fernzugriff ab und wieder an."
-  ],
-  "677c501ff8856314": ["Stelle sicher, dass VibeBoss auf ", ["host"], " läuft."],
-  "b7a8fa9d0bac5ccf": ["VibeBoss auf ", ["host"]],
-  "c37570c4c824b9fe": [
-    "Unter dieser Adresse läuft jetzt eine andere VibeBoss-Installation (",
-    ["actual"],
-    ", nicht ",
-    ["expected"],
-    "). Entferne diese Verbindung und füge sie erneut hinzu."
-  ],
-  "d63eed5ed8db2bd3": ["VibeBoss auf ", ["host"], " war zu beschäftigt, um zu antworten."],
   "2149eb283c78e9da": "Nur eine Adresse, die Fernzugriff gefunden hat, kann direkt gekoppelt werden.",
   "864bdbf653dcd616": "Verbinde dich über Fernzugriff mit dieser Umgebung, bevor du direkt koppelst.",
-  "f0460ca101fed9fb": "Aktualisiere VibeBoss in dieser Umgebung, um direkt zu koppeln.",
+  "bd815ef70726db7c": "Aktualisiere KevinHarness in dieser Umgebung, um direkt zu koppeln.",
   "0331fc7d9d590c54": "Du hast dich während der Kopplung von Fernzugriff abgemeldet.",
-  "cfe54a9431ea0892": [
-    "Aktualisiere VibeBoss auf ",
-    ["host"],
-    " manuell; es kann sich nicht selbst aktualisieren."
-  ],
-  "fce83c3a7bdf4aaa": [
-    ["host"],
-    " ist nicht mit einer kompatiblen VibeBoss-Version zurückgekommen."
-  ],
   "8b9961149d43b0d5": "Dein DNS oder deine Firewall blockiert möglicherweise Fernzugriff. Versuche ein anderes Netzwerk, etwa ein anderes WLAN oder mobile Daten.",
   "30b8c8aef39a68c2": "Das Relay hat keine aktive Verknüpfung für diese Umgebung. Falls sie bei Fernzugriff abgemeldet wurde, verknüpfe sie auf diesem Rechner erneut.",
   "8a5696c82120a990": "Der Fernzugriff-Tunnel der Umgebung wird noch eingerichtet.",
@@ -22889,7 +23347,6 @@
     ["premier"],
     "."
   ],
-  "29e1798112f5b1bb": "Eine Weile offline, daher wurde der Fernzugriff-Tunnel entfernt. Starte VibeBoss auf diesem Computer und aktualisiere es auf die neueste Version, um die Verbindung wiederherzustellen.",
   "da31f0513463fc6e": "Zeitüberschreitung bei der Suche nach der Chat-Verknüpfung über das Relay.",
   "5f45997e84315a6c": "Zeitüberschreitung bei der Chat-Verknüpfungsanfrage über das Relay.",
   "0320a729e332b9ff": "Zeitüberschreitung beim Trennen von Chat über das Relay.",
@@ -22909,11 +23366,6 @@
   "86017b7b588af6b9": "Melde dich bei Fernzugriff an, bevor du Relay-Daten lädst.",
   "37ffd185e5561e0e": "Fernzugriff-Daten konnten nicht geladen werden.",
   "a03884836f0ef87f": "Diese Umgebung war mit diesem Konto über Fernzugriff nicht erreichbar.",
-  "5ca688a7d6720419": "Der VibeBoss-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
-  "24ac7bf663de47ed": "Diese Threads und alle archivierten Threads werden aus VibeBoss gelöscht. Anbietersitzungen bleiben erhalten.",
-  "6e13f44a8133b6fb": "Alle archivierten Threads werden aus VibeBoss gelöscht. Anbietersitzungen bleiben erhalten.",
-  "33791679026f6872": "Diese Umgebungssitzung ist nicht mehr gültig (invalid_credential). Lade die Seite neu oder beende VibeBoss und öffne es erneut.",
-  "496457fdc9d3a1d8": "Vollzugriff überspringt Genehmigungen, aber der Agent hält trotzdem für einige eigene Sicherheitsprüfungen an, die keine Einstellung überspringen kann, etwa beim Löschen eines Pfads, den er nicht prüfen kann. VibeBoss kann diese nicht abschalten. Prüfe also die Anfrage und genehmige sie, wenn sie deinen Erwartungen entspricht.",
   "dc6ca5da39e051ea": [
     [
       "status",
@@ -23012,143 +23464,8 @@
       }
     ]
   ],
-  "97cd8bc06fcde084": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Threads erstellt",
-        "declined": "Erstellen von VibeBoss-Threads abgelehnt",
-        "failed": "VibeBoss-Threads konnten nicht erstellt werden",
-        "inProgress": "VibeBoss-Threads werden erstellt",
-        "other": "VibeBoss-Threads werden erstellt",
-        "stopped": "Erstellen von VibeBoss-Threads abgebrochen"
-      }
-    ]
-  ],
-  "a6f07c882db10285": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Thread gestartet",
-        "declined": "Starten eines VibeBoss-Threads abgelehnt",
-        "failed": "VibeBoss-Thread konnte nicht gestartet werden",
-        "inProgress": "VibeBoss-Thread wird gestartet",
-        "other": "VibeBoss-Thread wird gestartet",
-        "stopped": "Starten eines VibeBoss-Threads abgebrochen"
-      }
-    ]
-  ],
-  "22745b973d488829": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Threads aufgelistet",
-        "declined": "Auflisten von VibeBoss-Threads abgelehnt",
-        "failed": "VibeBoss-Threads konnten nicht aufgelistet werden",
-        "inProgress": "VibeBoss-Threads werden aufgelistet",
-        "other": "VibeBoss-Threads werden aufgelistet",
-        "stopped": "Auflisten von VibeBoss-Threads abgebrochen"
-      }
-    ]
-  ],
-  "538062d3bf60ec36": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "VibeBoss-Thread gelesen",
-        "declined": "Lesen eines VibeBoss-Threads abgelehnt",
-        "failed": "VibeBoss-Thread konnte nicht gelesen werden",
-        "inProgress": "VibeBoss-Thread wird gelesen",
-        "other": "VibeBoss-Thread wird gelesen",
-        "stopped": "Lesen eines VibeBoss-Threads abgebrochen"
-      }
-    ]
-  ],
-  "2c5b1f59e8b4c376": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "An einen VibeBoss-Thread gesendet",
-        "declined": "Senden an einen VibeBoss-Thread abgelehnt",
-        "failed": "Senden an einen VibeBoss-Thread fehlgeschlagen",
-        "inProgress": "Wird an einen VibeBoss-Thread gesendet",
-        "other": "Wird an einen VibeBoss-Thread gesendet",
-        "stopped": "Senden an einen VibeBoss-Thread abgebrochen"
-      }
-    ]
-  ],
-  "28eabd66d4f55253": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Auf einen VibeBoss-Thread gewartet",
-        "declined": "Warten auf einen VibeBoss-Thread abgelehnt",
-        "failed": "Warten auf einen VibeBoss-Thread fehlgeschlagen",
-        "inProgress": "Wartet auf einen VibeBoss-Thread",
-        "other": "Wartet auf einen VibeBoss-Thread",
-        "stopped": "Warten auf einen VibeBoss-Thread abgebrochen"
-      }
-    ]
-  ],
-  "70e20a8dff8f391a": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Unterbrechung eines VibeBoss-Threads angefordert",
-        "declined": "Unterbrechen eines VibeBoss-Threads abgelehnt",
-        "failed": "VibeBoss-Thread konnte nicht unterbrochen werden",
-        "inProgress": "VibeBoss-Thread wird unterbrochen",
-        "other": "VibeBoss-Thread wird unterbrochen",
-        "stopped": "Unterbrechen eines VibeBoss-Threads abgebrochen"
-      }
-    ]
-  ],
-  "9043c5c0c02138b5": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Metadaten des VibeBoss-Threads aktualisiert",
-        "declined": "Aktualisieren der Metadaten des VibeBoss-Threads abgelehnt",
-        "failed": "Metadaten des VibeBoss-Threads konnten nicht aktualisiert werden",
-        "inProgress": "Metadaten des VibeBoss-Threads werden aktualisiert",
-        "other": "Metadaten des VibeBoss-Threads werden aktualisiert",
-        "stopped": "Aktualisieren der Metadaten des VibeBoss-Threads abgebrochen"
-      }
-    ]
-  ],
-  "7622e97b4147321b": "Feedback for the VibeBoss team",
   "e92798f1e60b76cc": "Relay-Einstellungen ändern oder Fernzugriff trennen.",
   "12bc97c5b65d1f08": "Fernzugriff einrichten oder ersetzen, einschließlich der vertrauenswürdigen Stelle, die Kopplungsdaten ausstellt.",
-  "39ad7168561f3028": [
-    "Dieser Prompt ist länger als ",
-    ["maxLength"],
-    " Zeichen, daher hat VibeBoss ihn nicht geöffnet."
-  ],
-  "04db9a013d6eb1aa": "Dieser Prompt enthielt nur unsichtbare Zeichen und ist daher möglicherweise schädlich. VibeBoss hat ihn nicht geöffnet.",
-  "c5d65b141b2e7fc5": "Dieser Link verweist auf einen Pull Request, den VibeBoss nicht lesen kann.",
-  "0018bb7dd0cd4580": "Dieser Link verweist auf ein Repository, das VibeBoss nicht lesen kann.",
-  "e2dfffc71220a67c": [
-    "Wenn du stoppst, sendet ",
-    ["environment"],
-    " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. VibeBoss fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."
-  ],
-  "1a6eb489f0649c0d": "VibeBoss-Threads erstellen",
-  "758cf2cb4855c9e0": "VibeBoss-Thread starten",
-  "3e7a904f3a705147": "VibeBoss-Threads auflisten",
-  "21b8c1a0a1a8fe9b": "VibeBoss-Thread lesen",
-  "27c822f1fb3e8807": "An einen VibeBoss-Thread senden",
-  "19183f8fbc810d54": "Auf einen VibeBoss-Thread warten",
-  "62cf52330ad5dcf8": "VibeBoss-Thread unterbrechen",
-  "8fbf7164f7e50238": "Metadaten des VibeBoss-Threads aktualisieren",
-  "531ffc1ab55ccfc4": "Versionskonflikt. Bringe Client und Server auf dieselbe VibeBoss-Version.",
   "fedb1ca8c25b0b36": [["agent"], " needs approval"],
   "58ec52d24131135f": [["agent"], " has a question"],
   "e2643e6a64d5c54d": [["agent"], " has memory to confirm"],
@@ -23193,14 +23510,8 @@
   "b214ef855021619f": "This model doesn't support that aspect ratio. Try another aspect ratio.",
   "6a6467db74e8f52c": "The service is unavailable right now. Try again later.",
   "811da06433f63ce8": "The image couldn't be saved. Check free disk space and try again.",
+  "a6385b3f8b4b05d1": "VibeBoss-Verbindung",
   "f9578ebfc773bd49": "Der Verknüpfungsstatus von Fernzugriff konnte nicht gelesen werden.",
-  "060bfbdf0448c75e": [
-    "VibeBoss kann den Relay-Client unter ",
-    ["platform"],
-    "-",
-    ["arch"],
-    " nicht automatisch installieren."
-  ],
   "0a9722307f70471e": "Fernzugriff konnte nicht geprüft werden.",
   "a02e702c9c4e47db": ["Fernzugriff konnte nicht geprüft werden: ", ["detail"]],
   "7c6ebce1e7103bf2": "Lokal getrennt, aber Fernzugriff hat nicht bestätigt, dass diese Umgebung entfernt wurde",
@@ -23215,78 +23526,29 @@
   "86443afe7a5ea389": "Melde dich bei Fernzugriff an, bevor du dies aktivierst.",
   "85c809b08a05ae00": "Diese Verbindung benötigt die Berechtigung zur Relay-Konfiguration, um Fernzugriff einzurichten.",
   "5072800bb23ebecb": "Resize column",
-  "7406a0cd051c0cf6": "Aktualisiere den VibeBoss-Server dieser Umgebung, um Nebenchats zu nutzen.",
-  "0198c84f95a34d0b": "Ein Agent untersucht ein Problem mit VibeBoss und hilft beim Erstellen eines Issues",
-  "bc5c283f2b4cdd43": "VibeBoss in einer anderen App verwenden (MCP)",
   "47d6ff1f1ce9259b": "Projekt erstellen",
   "06c2cd92e15a8979": ["Projekt erstellen (", ["shortcut"], ")"],
   "e0c59823c4c86a97": "Öffnen",
-  "589259cee12c5b59": "VibeBoss-Umgebung",
-  "12cfa71abde0aac2": "Das hilft VibeBoss wirklich beim Wachsen.",
-  "7e3f3c4decf6ae85": "Gefällt dir VibeBoss?",
-  "32a59665a9ff217c": "Deine Agenten laufen auf deinem Computer. Starte dort zuerst VibeBoss.",
-  "fbc4dfdb6935dfd6": "Browservorschauen sind nur in der VibeBoss-Desktop-App verfügbar.",
   "7840f46d4319fe02": "Demos are only available when a project is open.",
   "fe2705a1000b4615": "Demo",
   "b4a488c1e9b569c1": "Memory preview",
   "e2633438ba15081e": "Memory",
-  "178832108b154caf": [
-    "Die VibeBoss-Desktop-Apps auf ",
-    ["servers"],
-    " aktualisieren? Sie werden auf diesen Rechnern geschlossen und neu gestartet."
-  ],
-  "a6a3da6b2ba2341a": [
-    "Die VibeBoss-Desktop-App aktualisieren, auf der ",
-    ["serverLabel"],
-    " läuft? Sie wird auf diesem Rechner geschlossen und neu gestartet."
-  ],
   "146ba5e562e2673e": "Memory to confirm",
   "7108fc8e304a8ef2": ["Start a thread in ", ["project"], " to see its memory"],
   "2146229c844c526d": "Move to section",
-  "01267d9919d9027c": "Dieser Mac hat Apple Silicon, aber VibeBoss läuft noch als Intel-Build unter Rosetta. Lade das verfügbare Update herunter, um zum nativen Apple-Silicon-Build zu wechseln.",
-  "6be8d4789b2f6ac2": "Dieser Mac hat Apple Silicon, aber VibeBoss läuft noch als Intel-Build unter Rosetta. Starte neu, um den heruntergeladenen Apple-Silicon-Build zu installieren.",
-  "0ab7be4c4f08bb83": "Dieser Mac hat Apple Silicon, aber VibeBoss läuft noch als Intel-Build unter Rosetta. Das nächste App-Update ersetzt ihn durch den nativen Apple-Silicon-Build.",
-  "000148b9972f6d4e": [
-    "Update ",
-    ["version"],
-    " installieren und VibeBoss neu starten?\n\nLaufende Aufgaben werden unterbrochen. Stelle sicher, dass du bereit bist, bevor du fortfährst."
-  ],
-  "5fa21f56b939f469": "Update installieren und VibeBoss neu starten?\n\nLaufende Aufgaben werden unterbrochen. Stelle sicher, dass du bereit bist, bevor du fortfährst.",
   "718b6dea0c312d8e": "Open the agent's own record",
-  "e0f8f097c03bf513": [
-    ["label"],
-    " verwendet VibeBoss ",
-    ["serverVersion"],
-    ", dieser Desktop aber ",
-    ["appVersion"],
-    ", und der Server konnte die Kopplung nicht annehmen. Starte den VibeBoss-Server auf ",
-    ["label"],
-    " neu, damit er ",
-    ["appVersion"],
-    " verwendet, und versuche es dann erneut."
-  ],
   "a32bffe3f57c93c8": "Melde dich bei Fernzugriff an, um diese Umgebung zu verbinden.",
   "2067eb9717165d74": "Die Fernzugriff-Sitzung ist nicht verfügbar.",
-  "515fdd242caef684": "VibeBoss konnte das Projekt nicht hinzufügen.",
-  "5ec1d56c624854a3": "VibeBoss konnte keinen neuen Thread öffnen.",
   "d1059cae999a9652": "Record not found",
   "f04fb971296adb97": "This agent has not saved a record for this thread on the machine.",
-  "b5bd926573ebc568": "Öffne VibeBoss in der Desktop-App, um die App-Vorschau zu nutzen.",
   "0a603e11bba89531": "Die Fernzugriff-Anmeldung wurde nicht geladen. Prüfe deine Verbindung und versuche es erneut.",
   "b6e2f809ad93b694": "Verbindung mit Fernzugriff",
   "20f8a24ecc4b1cec": "Melde dich bei Fernzugriff mit dem Konto an, mit dem diese Umgebung verknüpft ist.",
-  "6eed848eabf4fe7d": "Diesen Bericht an das VibeBoss-Team senden?",
   "dacd2a085ffc70b9": "Mit Standard-App öffnen",
-  "1a9cc049273928a6": [["server"], " für Agenten in VibeBoss deaktivieren"],
-  "39a534dae77fd560": [["server"], " braucht eine Anmeldung in VibeBoss"],
-  "259e2bd2e782eeb2": "Von VibeBoss gesendet",
-  "b08de7c5c056fd19": "Aktualisiere den VibeBoss-Server dieser Umgebung, um Pull Requests zu durchsuchen.",
-  "819ff639dcfb9d69": "Aktualisiere den VibeBoss-Server dieser Umgebung, um Issues zu durchsuchen.",
   "fd0a7c2b18ce228b": "Not started",
   "81c69eb620db8852": "Shows after the first reply",
   "a68d5d74846411f7": "Compact context",
   "8bdaab9ab0c18e39": "Check egress",
-  "92945fb88e4bfd80": "Der Agent liest hier die Logs und den Quellcode von VibeBoss und fragt nach, bevor er eine Korrektur anwendet oder etwas veröffentlicht.",
   "b29e8a539f3e812e": [["seconds"], " s"],
   "ed7b93deabc986b1": "View image",
   "3c6e7b02cb4c62de": "Prompt",
@@ -23314,11 +23576,9 @@
   "97930ffb71aafb87": "Cite selection in a new side chat",
   "bf1eaad21319e24e": "Team",
   "b167f47ac56531db": "All done",
-  "afd44e12286ab536": "Lead",
+  "b21a3c4e48289a55": "Lead",
   "c45dcf56aa7e14a9": "Deliverables",
   "6fb226d9b58b11db": "New",
-  "6b2a45d82097b46c": "Server",
-  "fdd7ea2cf3a42515": "Installiere VibeBoss auf deinem Smartphone und melde dich bei Fernzugriff an, um Push-Benachrichtigungen und Live-Aktivitäten zu erhalten.",
   "1daba23d167680d1": "Fernzugriff-Einstellungen",
   "2ee57872ce2146aa": "Es ist nicht mehr in deinem Fernzugriff-Konto.",
   "48d40ddd383e65f5": "Fernzugriff-Einstellungen",
@@ -23416,35 +23676,6 @@
   "2c0e97a9a84216aa": "Fernzugriff einrichten",
   "66daf46f959cdf50": "Diese Umgebung über Fernzugriff für deine anderen Geräte verfügbar machen.",
   "f20c56ff5e88b87a": "Geräte, die sich bei deinem Fernzugriff-Konto anmelden, warten, bis jemand, der hier bereits verbunden ist, sie genehmigt.",
-  "9dc64c5c41cda0d1": [
-    "Gemeldet: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", VibeBoss ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "76fa73cc12e4d18c": "VibeBoss bereitet diese Umgebung für den sicheren Zugriff über Fernzugriff vor.",
-  "43a3092638f62935": "VibeBoss braucht den Relay-Client, um diese Umgebung über Fernzugriff verfügbar zu machen.",
-  "05e94461dda99c91": "Lass VibeBoss geöffnet, während der Relay-Client installiert wird.",
-  "b36b06b10a458a8f": [
-    "VibeBoss lädt Version",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " herunter und installiert sie lokal."
-  ],
   "76b5516d65eaed9b": [
     "Verknüpfe Chat Pro für bis zu ",
     ["pro"],
@@ -23464,19 +23695,6 @@
   "d768923fff9751ae": "Wechsle zu Tailscale oder hol dir mehr Tunnel, indem du dein Chat-Abo verknüpfst (sorry!)",
   "b741919c57c02db3": "Wechsle zu Tailscale oder hol dir mehr Tunnel mit einem Upgrade deines Chat-Abos (sorry!)",
   "2a918aab25f0c3ef": "Chat verknüpfen",
-  "d7fd3f738c219b0b": [
-    "Gib das Passwort oder den Verifizierungscode ein, den",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " verlangt. VibeBoss gibt deine Antwort an den lokalen SSH-Prozess weiter und hält sie im Arbeitsspeicher, um sie für diesen Host wiederzuverwenden. VibeBoss schreibt sie nicht auf die Festplatte."
-  ],
   "8423a2f7fca2ec8b": "Fernzugriff ist in diesem Build nicht verfügbar.",
   "e0f6fb384998bbfa": ["Fernzugriff von ", ["environment"], " ist offline"],
   "099147e4e5bc75b5": ["Fernzugriff auf ", ["environment"], " kann nicht geprüft werden"],
@@ -23486,7 +23704,6 @@
     ["environment"],
     " diese Adresse. Jede App braucht trotzdem deine Genehmigung."
   ],
-  "2872adc345e0b361": ["VibeBoss auf ", ["environment"], " aktualisieren"],
   "2cfa5e46245281a4": ["Fernzugriff für ", ["environment"], " aktivieren"],
   "800ef44e4ef1be76": "Wenn die App die Anmeldeseite öffnet, wähle aus, was sie darf, und genehmige es mit deinem Fernzugriff-Konto.",
   "da43cd0763f59f85": [
@@ -23496,8 +23713,8 @@
   ],
   "c383612cd6a2cd11": "Fernzugriff wird geprüft…",
   "25b7d5a272eed64f": "Dein Fernzugriff-Konto hat keine Tunnel mehr.",
-  "564139032153565d": [
-    "Starte VibeBoss auf ",
+  "dbc3cb8b98135952": [
+    "Starte KevinHarness auf ",
     {
       "i": 1,
       "v": "v"
@@ -23505,123 +23722,14 @@
     " neu."
   ],
   "9d487ce19d227507": "Fernzugriff ist nicht erreichbar.",
-  "e8c0ca82b7cc12f7": [
-    "VibeBoss kann deinen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " Sitzungsverlauf lesen, um die Ordner zu finden, in denen du gearbeitet hast, und ihre Git-Remotes."
-  ],
-  "611d18a800f55722": "Die Vorschau ist nur in der VibeBoss-Desktop-App verfügbar.",
-  "c2e7e790a23ba572": "Dieser Tab ist in der VibeBoss-Desktop-App geöffnet.",
-  "f789c4d1e77eb36f": "Er öffnet sich in VibeBoss, wenn du mit dem Rechner verbunden bist, auf dem er läuft.",
-  "deb9dfd330779812": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "VibeBoss hat ",
-          ["count"],
-          " verstecktes Zeichen entfernt. Lies den Prompt, bevor du ihn sendest."
-        ],
-        "other": [
-          "VibeBoss hat ",
-          ["count"],
-          " versteckte Zeichen entfernt. Lies den Prompt, bevor du ihn sendest."
-        ]
-      }
-    ]
-  ],
-  "34d599fdeef4b47b": "VibeBoss holen",
-  "1dba826bd051cab1": "Dieser Rechner kann nicht über einen Link klonen. Aktualisiere VibeBoss darauf oder klone das Repository über die Befehlspalette.",
-  "23202c6033085652": "Aktualisiere deine VibeBoss-Server, um Pull Requests zu durchsuchen.",
   "e74490c3e957b5c1": "The agent directory is unavailable. Check the network or use a local command.",
-  "7c9e3d674e43a488": "Unterhaltungen des Agenten als VibeBoss-Threads fortsetzen.",
   "02a2e43d038ed07e": "Dieser Rechner ist in deinem Fernzugriff-Konto. Verwende ihn als Ausweichroute.",
   "697f3a1a31e3f67b": "Fernzugriff hinzufügen",
   "fd25c8d176c008db": "Setup",
   "8cbbf03e068de50f": "Add and set up",
-  "897ba7b8412fa37c": "Der Zugriff ist weiterhin erforderlich. Beende VibeBoss und öffne es erneut, falls du ihn gerade erlaubt hast, und wiederhole dann den Import.",
-  "b4928244a5bb4d9c": "Falls der Zugriff nach dem Erlauben nicht übernommen wird, beende VibeBoss, öffne es erneut und wiederhole dann den Import.",
-  "b7e5739477cbde38": [
-    "VibeBoss die Cookies von ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " lesen lassen"
-  ],
-  "0162131b6dcd4b37": [
-    "Um Cookies aus ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " zu importieren, braucht VibeBoss Festplattenvollzugriff. Aktiviere ihn in den Systemeinstellungen und kehre dann zurück, um den Import abzuschließen. Nach dem Import kannst du ihn wieder entziehen."
-  ],
-  "79dde910ceac7064": "Starte VibeBoss neu, um die Einrichtung des Tastenkürzels abzuschließen.",
-  "6f1c153ced17f609": "Erlaube VibeBoss, deine Desktop-Einstellungen zu lesen. Du prüfst alle Änderungen hier, bevor sie gespeichert werden.",
-  "5f1b73479337801c": "VibeBoss liest auch alle Dateien, die diese Datei einbindet.",
-  "54565df8aa43ab64": [
-    "Deaktiviere die Aufnahme in VibeBoss, um sie zu beenden. Entferne das Tastenkürzel aus ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", ",
-    "um die Tasten freizugeben."
-  ],
-  "b3d4d8c72e825af0": "Berechtigte Nutzung in VibeBoss läuft über dein ChatGPT-Abo. Verwalte deine geteilte Nutzung und Guthabeneinstellungen in ChatGPT.",
-  "8da64e5c0d27514b": [
-    "Ein anderes t3 unter ",
-    ["path"],
-    " wird in einem neuen Terminal zuerst ausgeführt. Entferne es, um das von VibeBoss zu verwenden."
-  ],
-  "ae8104ac4d630f39": [
-    "Die CLI von VibeBoss als `t3` in jedem Terminal in WSL (",
-    ["distro"],
-    ") ausführen."
-  ],
-  "fe9fe4953fb98a31": "Die CLI von VibeBoss als `t3` in jedem Terminal ausführen.",
-  "2c99eb36cc932f86": ["Verwaltet von VibeBoss · v", ["version"], "."],
-  "6d263ae0ec590c90": "Verwaltet von VibeBoss.",
-  "7ee2a6d8fa25509e": "VibeBoss lädt Codex für dich herunter und verwaltet es.",
-  "885d575dc1a6bbff": "Von VibeBoss ausgewählt.",
-  "0a57a93f7288275e": "Wenn die Anmeldung nicht zu VibeBoss zurückkehrt, füge die URL der letzten localhost-Seite ein.",
-  "7fe3c616fb9bb5a1": "VibeBoss Desktop für automatische Rückkehr verwenden",
+  "83dcbb7192a6444f": "KevinHarness lädt Codex für dich herunter und verwaltet es.",
   "adae9536fe5ed3dc": "Fernzugriff-Geräte",
   "5b72a0d5e8ee3d1f": "Noch kein Gerät hat sich über Fernzugriff verbunden.",
-  "3056dc6a32039010": "Nur das WSL-Backend ausführen. VibeBoss startet neu, wenn sich dies ändert.",
-  "69970983fb626293": "VibeBoss startet mit dem Windows-Backend neu. Threads und Projekte, die in WSL geöffnet wurden, bleiben sicher in der Distribution und sind wieder verfügbar, wenn du WSL erneut aktivierst.",
-  "86a21f71052a93e7": "Das WSL-Backend wird gestoppt. Threads und Projekte, die in WSL geöffnet wurden, bleiben sicher in der Distribution, sind in VibeBoss aber nicht verfügbar, bis du WSL erneut aktivierst.",
-  "e0f201b87d672c71": "VibeBoss startet das WSL-Backend mit der neuen Distribution neu. Sitzungen, die noch in der aktuellen Distribution laufen, werden unterbrochen.",
-  "cf1f3b3eb1fad033": "VibeBoss startet neu und startet nur das WSL-Backend. Deine Projekte auf der Windows-Seite sind nicht zugänglich, bis du dies wieder ausschaltest.",
-  "82243fd07d74bd79": "VibeBoss startet neu und bringt das Windows-Backend neben WSL wieder hoch.",
-  "e6a066dae62ecf09": "VibeBoss startet das lokale Backend ohne Tailscale Serve neu.",
-  "5aec6c3337c81b75": "VibeBoss startet das lokale Backend mit aktiviertem Tailscale Serve neu und bittet Tailscale, HTTPS-Verkehr an dieses Backend weiterzuleiten.",
-  "4c3dfdb729646216": [
-    "VibeBoss wird dort neu gestartet und ist in etwa ",
-    ["minutes"],
-    " Min. wieder da."
-  ],
-  "81579aedd02160ee": ["Startet VibeBoss dort neu. Es ist etwa ", ["minutes"], " Min. offline."],
-  "198f1c21fe10240e": [
-    "VibeBoss auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " wird beendet, baut seine Datenbank neu auf und startet erneut. Es ist etwa ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " Min. offline. Laufende Agenten werden beim Neustart beendet."
-  ],
-  "4a304b1e89748ec7": "Der Prozess ist kein Unterprozess des VibeBoss-Servers. Er wurde möglicherweise bereits beendet.",
-  "b524bfdf71d26ffe": "Ungefähre aktive CPU-Zeit des VibeBoss-Server-Stammprozesses und seiner Unterprozesse im gewählten Zeitraum. Sie wächst nur, solange erfasste Prozesse CPU nutzen, und ältere Messwerte fallen heraus, wenn sich das Zeitfenster verschiebt.",
   "a8d1d9db5e2e2dea": "Wird entfernt, wenn du dich von Fernzugriff abmeldest oder das Konto wechselst.",
   "c3dbaf001af3fc70": "Kopple diese Adresse, damit sie ohne Fernzugriff weiter funktioniert. Der Host listet dieses Gerät unter „Freigabe & Zugriff“.",
   "52f4eaad5e375801": [
@@ -23669,18 +23777,10 @@
   "bbcf208ec3f06dc9": "HTML- und PDF-Dateilinks im Chat",
   "ea8df2d14d65c320": "Ziel für HTML und PDF zurücksetzen",
   "9b63fb46e6d51f70": "HTML und PDF öffnen in",
-  "156308a2cbe06c4a": "Ein Klick auf einen Pull-Request-Link öffnet ihn in VibeBoss. Schalte das aus, um Pull-Request-Links wie andere Links bei deinem Git-Host zu öffnen.",
-  "ef01feeb6f51995c": "Pull Requests in VibeBoss öffnen auf Standard zurücksetzen",
-  "9297647648bff0fa": "Pull Requests in VibeBoss öffnen",
-  "cad75b3a7d599547": "VibeBoss erkennt diese Bedingung noch nicht. Sie kann trotzdem gespeichert werden, greift aber möglicherweise nicht, sofern die Laufzeit sie nicht bereitstellt.",
-  "40e19e17055f03c6": "Agenten senden kein Feedback an das VibeBoss-Team.",
-  "d6400b5f3f3a917d": "Wenn du darum bittest, zeigen Agenten dir einen kurzen Bericht über VibeBoss und senden ihn mit deiner Zustimmung an das VibeBoss-Team.",
-  "faed8e63bdf1c2d4": "Agenten melden auch selbstständig Probleme mit VibeBoss, auf die sie stoßen, etwa ein fehlgeschlagenes VibeBoss-Tool.",
+  "15c534582d80a30c": "Pull Requests in KevinHarness öffnen auf Standard zurücksetzen",
+  "5663f3869b44527b": "Pull Requests in KevinHarness öffnen",
   "a8fbdcd03ab7f6b7": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Melde dich bei Fernzugriff an, um Gastlinks zu nutzen.",
-  "4fe6da5bab98ae8d": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des VibeBoss-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
   "b13c12faa3f91d31": "Agenten erklären komplexe Fragen von sich aus mit einer Grafik im Chat. Ist die Option aus, zeichnen sie weiterhin auf Wunsch oder zeigen Datentrends und Vergleiche als Diagramm. Gilt für neue Chats.",
-  "e5ca59583f879bd2": "Agenten erreichen HTTP-MCP-Server über VibeBoss, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
-  "c58a9c19b616bbea": "Auf einem Mac neue Worktrees aus einem im VibeBoss-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "6e918e6a959da693": [
     "Guests can watch a thread live and send messages you approve. For Remote Access, sign in and link this machine in",
     " ",
@@ -23691,7 +23791,7 @@
     },
     ". Turning it off stops every guest link."
   ],
-  "e616e3fd9f4ef834": [
+  "60bd8275295e7ddc": [
     "Lass den Gerätebereich Simulatoren und Emulatoren aus deinem eigenen",
     " ",
     {
@@ -23707,24 +23807,8 @@
       "i": 2,
       "c": "Geräte"
     },
-    ". Eine Alpha-Version, die sich ändern oder kaputtgehen kann. VibeBoss installiert Simlock nie."
+    ". Eine Alpha-Version, die sich ändern oder kaputtgehen kann. KevinHarness installiert Simlock nie."
   ],
-  "198e772439e617a5": "Verknüpfe einen anderen Rechner mit VibeBoss, etwa einen VPS, damit Agenten hier dort Threads starten und steuern können.",
-  "4d154affff44ceb8": [
-    "Widerrufe „VibeBoss · …“ unter „Freigabe & Zugriff“ auf ",
-    ["label"],
-    ", um die Sitzung auch dort zu beenden."
-  ],
-  "8fb2d1254f6881f8": "Agenten auf diesem Computer ausführen. Ausschalten, um VibeBoss nur mit Remote-Umgebungen zu nutzen.",
-  "5b3444046e6b4bbe": "VibeBoss startet neu, ohne einen Server auf diesem Computer auszuführen. Hier laufende Agenten und Terminals werden beendet, und andere Geräte können sich nicht mehr mit diesem Computer verbinden. Deine Projekte, dein Verlauf und deine Remote-Umgebungen sind nicht betroffen.",
-  "8da364876f0b71d8": "VibeBoss startet neu und führt wieder einen Server auf diesem Computer aus.",
-  "248d045456d7e502": [["server"], " zu VibeBoss hinzufügen"],
-  "ffbaf397858e8756": "Wie VibeBoss ihn erreicht",
-  "ac40e5105ec30caf": ["Diese Einstellungen übernimmt VibeBoss nicht: ", ["settings"], "."],
-  "1ad003e38b165c68": "Jeder Agent erhält ihn über VibeBoss. Die eigene Konfiguration des Agenten bleibt unverändert.",
-  "52fbe02a36438de1": "Nutze einen Client, den du beim Server registriert hast, für Server wie die von Google, bei denen VibeBoss keinen registrieren kann.",
-  "e0a03f9f588b704e": "VibeBoss registriert selbst einen Client, wenn sich der Server per OAuth anmeldet und das erlaubt.",
-  "cac2b65b2d0f697f": "VibeBoss hat bereits einen Server mit diesem Namen.",
   "b51b954619df3afe": ["Verbinde ", ["label"], " erneut, um die Einstellungen zu ändern."],
   "27fd106989430279": "Memory model",
   "c4d08add771c3972": "Gedächtnis",
@@ -23767,31 +23851,9 @@
   "fd9762d8a2862cd4": "This project's folder is not reachable from here.",
   "3b4581952506f323": "Tidy",
   "4562c87ace13d8aa": "Im Thread-Seitenbereich öffnen",
-  "d26eb9280f87ad36": [
-    "Wir raten davon ab, mehrere ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "-Konten in VibeBoss zu verwalten.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Mehr Infos"
-    }
-  ],
-  "ca77ecd34abaacb6": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange VibeBoss geöffnet ist.",
+  "c50992ebe23422db": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange KevinHarness geöffnet ist.",
   "453b2b8060c24b11": "This provider is ready to use and offers no in-app sign-in.",
-  "b6c2a77d7143b7ac": "Leer lassen, damit VibeBoss den Server bei Bedarf startet.",
-  "fb3387a8a69768bd": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere VibeBoss dort.",
-  "826f80ec12c8519f": "Das ist VibeBoss. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
-  "f200e8a0d9704bf0": "Aktualisiere VibeBoss in dieser Umgebung, um sie umzubenennen.",
-  "101d79c654ef51a2": "VibeBoss-Prozess",
-  "65efbaf2804f1a16": "Systembedarf von VibeBoss",
-  "96ec55d7d394381a": "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene identifizieren bekannte VibeBoss-Vorgänge, sodass sich Prozessspitzen bestimmten Persistenz- und Logging-Pfaden zuordnen lassen.",
   "de21fcba913ab677": "Die Genehmigung neuer Geräte ist aus, daher kann sich ein widerrufenes Gerät, das bei deinem Fernzugriff-Konto angemeldet ist, von selbst wieder verbinden.",
-  "a559ebdd1a070884": ["Server ", ["label"]],
   "a9f7ba7b632c3a23": [
     "Fernzugriff ist derzeit nicht erreichbar. Ein gehosteter Agent kann diese URL verwenden, sobald der Tunnel wieder funktioniert: ",
     ["url"]
@@ -23810,52 +23872,19 @@
   "c1f797c8dc1c1b7a": "Fernzugriff ist aktiv. Die Erreichbarkeit wurde noch nicht geprüft.",
   "dfb2ebc55e800368": "Fernzugriff ist nicht synchron. Diese Umgebung ist nur zum Veröffentlichen der Agentenaktivität verknüpft, daher können sich andere Geräte nicht verbinden. Schalte Fernzugriff ein, um das zu reparieren.",
   "500f838958fc21d9": "Diese Umgebung wurde aus Fernzugriff entfernt. Führe `t3 connect link` auf dem Host aus, um sie erneut zu verknüpfen.",
-  "8d99a8e69b2a8ca2": "Führe `t3 connect link` auf dem Host aus und starte VibeBoss dort neu.",
+  "f0780d2b467f0b21": "Führe `t3 connect link` auf dem Host aus und starte KevinHarness dort neu.",
   "9334fa5eab68fe40": "Aktivität ohne Fernzugriff an mobile Benachrichtigungen und Live-Aktivitäten senden.",
   "9e967ba5ef09ca85": "Webhook-Anfragen bis zu 24 Stunden zurückhalten, solange diese Umgebung offline ist, und sie dann zustellen. Aus: Fernzugriff leitet Anfragen nur weiter und speichert nichts.",
   "a3b61eb88b0b963c": "Genehmigung für neue Fernzugriff-Geräte verlangen",
   "8a2797b1a0b59e69": "Klicke auf „Umgebung hinzufügen“, um eine weitere Umgebung zu koppeln, oder verbinde eine über Fernzugriff.",
-  "ad3ad6ceddaf0f1c": "Diese Umgebung verwendet eine ältere Version von VibeBoss. Aktualisiere sie, um eine einmalige Aufgabe zu planen, oder wähle einen anderen Zeitplan.",
-  "3de4421a1ab41274": [
-    "Aktualisiere VibeBoss auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", um seine Geheimnisanbieter zu verwalten."
-  ],
-  "d2cdd3ef17d78267": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die VibeBoss erfasst.",
-  "59d337a828583907": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die VibeBoss verwendet.",
-  "16d4125b316905a4": ["VibeBoss verwendet das bereits für „", ["command"], "“."],
-  "18de31837416a8dd": "Mit der GNOME-Erweiterung von VibeBoss kannst du andere Fenster aufnehmen und in deinen Entwurf übernehmen. Melde dich nach der Installation einmal ab.",
-  "a618b8c92a7f2765": "Aktiviere VibeBoss SnapShots, um Fenster aufzunehmen.",
-  "97c57e961536883e": "Prüfe VibeBoss SnapShots in GNOME-Erweiterungen und versuch es dann erneut.",
-  "0d17110fcf87e378": "Mit dem Aufnahme-Hilfsprogramm von VibeBoss kannst du andere Apps aufnehmen und zu deinem Entwurf zurückkehren. Es ist in VibeBoss enthalten.",
-  "7ecf1c09c70313a9": "In VibeBoss enthalten. Kein Download nötig.",
-  "02a4b892b5abc04d": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um den VibeBoss-Home-Ordner zu verwenden.",
   "3483c269996c5e45": "Memory and workflow",
-  "a8be988288ea4ecc": "VibeBoss- oder VS-Code-.json-Dateien hier ablegen",
-  "e82fc5d43e19ad88": [["server"], " aus VibeBoss entfernen"],
-  "cc2cce5f10c1de4a": [["server"], " für Agenten in VibeBoss wieder aktivieren"],
-  "4d798d868fd2a040": "Bereits in VibeBoss.",
-  "9669b029081aa4e5": "Verwendet SSE, das VibeBoss nicht unterstützt.",
-  "81cd03bdc970edff": "In den Einstellungen deaktiviert. VibeBoss ist weiterhin angemeldet.",
-  "05136da3b8b4335d": "Läuft auf diesem Rechner. VibeBoss ist weiterhin angemeldet.",
-  "5c217153478dee84": "Unverschlüsseltes HTTP zu einem anderen Rechner; VibeBoss sendet keine Anmeldung dorthin. VibeBoss ist weiterhin angemeldet.",
-  "db93a2fac53f750a": "Unverschlüsseltes HTTP zu einem anderen Rechner; VibeBoss sendet keine Anmeldung dorthin.",
-  "d3d8abaa7e76ce16": "Agenten in VibeBoss laden diesen Server nicht mehr. Die ursprüngliche Konfiguration bleibt erhalten. Unter „In deinen Agenten gefunden“ kannst du ihn wieder aktivieren.",
-  "e60b300bc428eaf5": "VibeBoss meldet dich ab, sofern keine andere Konfiguration diese Anmeldung verwendet.",
-  "fc7da5f67e0d5b87": "Agenten erhalten ihn nicht mehr über VibeBoss.",
-  "62bbaa55303887c3": "Server aus den eigenen Konfigurationen deiner Agenten. Beim Hinzufügen wird ein Eintrag nach VibeBoss kopiert, ohne ihre Dateien zu ändern.",
-  "49c264b157131415": "Hinzugefügt",
-  "72eb811b4ee5f4f7": "Hinzufügen",
-  "6c23eaeb586ffdfe": "Falls sich VibeBoss nach dem Neustart nicht wieder öffnet, öffne es erneut.",
+  "e0d65d72c13b2ad3": "Verwendet SSE, das KevinHarness nicht unterstützt.",
   "f5fbdebd9d0cfc73": "Left",
   "74e5d6f67adddcb2": "Right",
   "bdca3be41e2f2665": "Could not use this file",
   "381abeaa973bd821": "Choose an image or GIF under 2 MB.",
   "24b47f96fa6b6270": "Mascot",
-  "df83bde29b7d4e86": "Shown while VibeBoss opens. Upload an image or GIF to replace the waving figure.",
+  "60d5f859c7fe641b": "Shown while KevinHarness opens. Upload an image or GIF to replace the waving figure.",
   "ad6f30d35398b007": "Reset splash screen to default",
   "ecb02f394442a1e2": "Upload",
   "2ee54e30760ace1e": "Where the mascot sits in the top-left corner of the sidebar.",
@@ -24048,12 +24077,11 @@
   "b1f60475bb7e137a": "Phone access",
   "af1653db64e7b308": "Waiting for the public address to become available…",
   "546b41b8eb8327a9": "Your Cloudflare tunnel",
-  "3a68eb8b08c169a0": "VibeBoss-Verbindung",
   "80402f005e28ec4c": "Cloudflare decrypts traffic before forwarding it to your computer.",
-  "4a7db7ec6fa103e3": "VibeBoss-Verbindung nutzen",
+  "380169507cca4946": "VibeBoss-Verbindung nutzen",
   "ec0488088169a10d": "Advanced · Cloudflare tunnel",
   "67e3f6bfdb22f98d": "Network egress",
-  "afb75e93e3d0dd2a": "Applies to VibeBoss requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
+  "09544fd4de1c6b0a": "Applies to KevinHarness requests and all agents. New sessions use changes immediately. Follow system uses this computer’s proxy settings, including PAC.",
   "6d694402cab46648": "Reset network egress to default",
   "1f8dacce2da29237": "Proxy address",
   "bbcc94ad5e0147e7": "Enter a valid proxy address. Your current connection is still in use.",
@@ -24081,7 +24109,6 @@
   "6dc8313f92fba2f4": "Clear",
   "6627c242ede3d673": "What text generators are for",
   "4dd6f6ab5c5e6f7a": "What image generators are for",
-  "3f2c0974b4141c13": "A model API that VibeBoss calls directly to write short text: thread titles, commit messages, and organizing memory.",
   "c9e277ead0fb8422": "Unlike agent providers above, it only answers once. It does not read your project or change files, so a cheap API key is enough.",
   "f86749a833fcac12": "A model API that agents call when they need a picture, such as a cover or an icon.",
   "cd06cb025abf7e9d": "Unlike agent providers above, it does not work on tasks. It only turns a description into an image.",
@@ -24098,7 +24125,6 @@
   "3da06344d559b3f1": "Install the Claude CLI or check its executable path on this device.",
   "c0e08920c777e5da": "Install the Antigravity runtime here or select an existing ACP executable.",
   "94e92db9557e9515": "Install this agent on the selected device or check its executable path.",
-  "0f91d68cd9e1e204": "Dieser Anbieter ist installiert, aber in VibeBoss für neue Sitzungen deaktiviert.",
   "6bc32cde321c1bad": "Splash screen",
   "512e65be5f50d930": "startup loading image gif mascot",
   "cd9d4ce093cbf197": "Mascot position",
@@ -24128,15 +24154,12 @@
   "c575369754f7f5e9": "pitfall memory systemone drex openai compatible pick select relevance",
   "69fe52b489ae3c8a": "links url web systembrowser integrierter browser in-app extern öffnen",
   "644c359c856746b6": "html pdf datei links systembrowser integrierter browser in-app extern öffnen",
-  "b89d94a7a47876dd": "VibeBoss home",
   "24ae6c8911c03ca1": "Roles & rules",
   "632447155a5f4d07": "Skills, MCP & plugins",
   "fbbb8c3a5baf67b1": "Knowledge",
-  "d1cd1fbeb69b7099": "VibeBoss konnte den Pfad des Ordners nicht lesen.",
   "e1ac91925ddaaa5f": "To confirm",
   "0fce4ffdf8dad6ef": "Needs you",
   "329c70a0d1fc62cc": "Unread",
-  "449b64a93242ea60": ["Aktualisiere VibeBoss auf diesem Computer manuell auf ", ["version"], "."],
   "40bf829b6cf066c2": "Split by project",
   "13540218591f694b": [["count"], " unread"],
   "347887f960c99b2d": "Today",
@@ -24172,17 +24195,7 @@
     },
     "; its threads go back to Active"
   ],
-  "2bbe2ab2f26d97b0": "VibeBoss auf diesem Rechner aktualisieren",
-  "5f488e4b6302f58d": [
-    "VibeBoss ist noch auf ",
-    ["current"],
-    ". Installiere ",
-    ["version"],
-    " erneut über die Update-Schaltfläche."
-  ],
-  "648bc80d1ca33377": "VibeBoss liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
-  "93dfb9806114c7c5": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du VibeBoss gegeben hast.",
-  "dd974ffe9c5e22b1": "VibeBoss kann für ChatGPT-Verbindungen keine Limits anzeigen. Sieh dir deine Nutzung in ChatGPT an oder verwende ein Codex-CLI-Abo-Login, um die Limits hier zu sehen.",
+  "c129f5bd38e9b483": "KevinHarness auf diesem Rechner aktualisieren",
   "60b330d6c0b5f65c": "Plugins",
   "bca7a735db04f3f6": "All",
   "5dff46a4a19a45cc": "Multiple agents",
@@ -24197,7 +24210,11 @@
   "a960cb92137c7e49": ["Installed ", ["count"], " items. New sessions pick them up."],
   "2db51c8c52e7e00a": "Install the Lark CLI first: npm install -g @larksuite/cli",
   "026574c440042919": ", ",
-  "24b088a808116401": ["VibeBoss can only hand ", ["agent"], " MCP servers it starts by command"],
+  "df6cb395ac8fd249": [
+    "KevinHarness can only hand ",
+    ["agent"],
+    " MCP servers it starts by command"
+  ],
   "ad3bb93fe8d16895": [
     ["name"],
     " still needs ",
@@ -24288,7 +24305,7 @@
   "3837b4f9690b3975": ["Saved ", ["name"], ". New sessions pick it up."],
   "cebf4fe55945625e": "Reading the agents' configs…",
   "46e6ba01b7e2cb6e": "It uses SSE, which unified servers don't support",
-  "efc180a87c50b30c": "VibeBoss can't read it from these agents' configs",
+  "628fca41fa3eb405": "KevinHarness can't read it from these agents' configs",
   "fdcf26a33767bef3": ["More for ", ["name"]],
   "5c58c4882c1b3880": [["agent"], " carries two copies; turn this one off"],
   "0ee6ab0c30b22c1d": "Enter its secrets first; turning it on opens them",
@@ -24332,7 +24349,7 @@
   "899fe73d5564114e": ["Beginn am ", ["date"]],
   "48e4e9717ac15d67": ["Verbleibende 24-Stunden-Testpässe: ", ["count"]],
   "056fa69cd2791a9b": ["Verknüpft mit ", ["name"]],
-  "fef286fca8c134b6": "Bei VibeBoss anmelden",
+  "70a2e563ebb884f7": "Bei KevinHarness anmelden",
   "3e8ecbfdcac691ad": "Computer wechseln",
   "0b08e20f2cc07556": "Test starten",
   "1803186eb50df9d4": "Abonnieren",
@@ -24423,7 +24440,7 @@
   "696ae8c0f32fe2ab": "Unorganized",
   "3045e75a54982584": "Knowledge graph",
   "b0a6d02fc627d1b7": "Naming and filing new files…",
-  "3a8b760ce9a46b4d": "Put files in the folder. VibeBoss names and files them.",
+  "82103b6387cbe460": "Put files in the folder. KevinHarness names and files them.",
   "ea1319a0c8e686c5": "Add cloud sources",
   "7d2a7e68d954e401": "Open folder",
   "1908d71f8751f132": ["Connect Lark MCP to ", ["agent"]],
@@ -24554,10 +24571,10 @@
   "4a2bad8c7cc9ecbd": "Open folder",
   "55ebc3c9be38a959": "Archive",
   "be53fcb88a74fd09": "Edit",
-  "45c510dbbad480c0": [
+  "8384ecf1fc5f4680": [
     "In Cloudflare, set the domain’s service URL to ",
     ["origin"],
-    ". While this computer is on, keep VibeBoss running to connect the tunnel automatically."
+    ". While this computer is on, keep KevinHarness running to connect the tunnel automatically."
   ],
   "a45d12c342bd575d": "e.g. phone.example.com",
   "c377b714359ee2d2": "Leave blank to keep saved token",
@@ -24571,7 +24588,7 @@
   "9b0ca051d8bcb47c": "Delete configuration",
   "def49c45703c6565": "Save and connect",
   "4d0348847916f105": "Lead",
-  "8bcb9de16aca7240": "VibeBoss",
+  "e8803ab36766781f": "KevinHarness",
   "09d0221b49a3d657": "No memory yet. Codex memory found.",
   "90084c335bd14e2b": "Creating and importing…",
   "fb758b059e51e7a7": "Create memory and import",
@@ -24940,15 +24957,15 @@
   "76aba628ad3b957d": "Sign in to Doubao Work",
   "f6d0456a0e5f451b": "Doubao Work ist auf diesem Computer noch nicht installiert.",
   "ab8cce442283afb5": "Wird heruntergeladen und installiert …",
-  "a623478dee2e36b7": "VibeBoss installiert es für dich, etwa 50 MB. Danach erscheint der Anmeldecode.",
+  "008cd168bd8d6beb": "KevinHarness installiert es für dich, etwa 50 MB. Danach erscheint der Anmeldecode.",
   "e29dd26c682981a9": "Das dauert ein bis zwei Minuten. Du kannst dieses Fenster schließen; die Installation läuft weiter.",
   "106f6e3b9f9c4420": "Scan with 豆包 on your phone and confirm",
   "7e4d240eadfecda7": "Calendars",
   "580c12cc86a05110": "Es ist kein Kalender verbunden, deshalb erscheinen deine Meetings hier nicht. Füge deinen Outlook-Account (Exchange) oder einen anderen Arbeitsaccount zu diesem Mac hinzu.",
   "e1e4c3d169a8bd5b": "Füge unter „Internetaccounts“ deinen Account hinzu und lass „Kalender“ eingeschaltet. Die Anzeige aktualisiert sich von selbst.",
-  "f8b0f02729d76b27": ["Allow VibeBoss in ", ["what"], " to see your reminders here."],
-  "462be2c8eb4212c0": "Turn on the switch next to VibeBoss. This updates by itself.",
-  "49e2875580aef565": ["VibeBoss needs access to ", ["what"], " to show your meetings."],
+  "81ebb64c6d0e691c": ["Allow KevinHarness in ", ["what"], " to see your reminders here."],
+  "4ad233b1c5fbb9f6": "Turn on the switch next to KevinHarness. This updates by itself.",
+  "1599f346c14f665e": ["KevinHarness needs access to ", ["what"], " to show your meetings."],
   "2595997e75c72d23": "Kalender verbinden",
   "d9610359e93336f7": "Open System Settings",
   "559b9c2584333c37": "View",
@@ -25223,8 +25240,6 @@
   "312f410abd0341c3": "Aus Unterhaltung:",
   "02691f5fe14ee0e7": ["Next thread waiting on you, ", ["count"], " waiting"],
   "90f8899e6c1c42cc": "Next waiting",
-  "5403e4fce1b3c0e5": "Can’t reach VibeBoss on this computer",
-  "7dcdf0be2a3bd3df": "The VibeBoss service on this computer isn’t answering. It may still be starting, or it may have failed to start.",
   "a2e4dfe0b084148d": [
     "Still stuck? Send the logs in",
     " ",
@@ -25239,7 +25254,7 @@
     " ",
     "to whoever helps you."
   ],
-  "ea351f852e61905e": "Connecting to the VibeBoss service on this computer…",
+  "651295fd3a768b40": "Connecting to the KevinHarness service on this computer…",
   "90201f2048a59e2a": [["agent"], " is off"],
   "9aa983c6fcb375ac": ["Updated to ", ["version"]],
   "025b6c29fa4cb716": [
@@ -25288,7 +25303,6 @@
   "07ca13cf439ff3c7": ["Back at ", ["time"]],
   "591b2c42390a8b7e": "Back tomorrow",
   "031988470bd05699": "This was updated elsewhere. The latest is loaded; your edits are kept, save again.",
-  "0a734745e1808538": "Umgebung",
   "9a1fb4d09251c7ec": [
     {
       "i": 1,
@@ -25346,6 +25360,8 @@
   "cf53199a40d12d3e": ["Show in slot ", ["slot"]],
   "481c4287ed5320ed": "Yesterday",
   "d6d67a9ab36948c8": "All",
+  "e4e40a04961c06cd": "Can’t reach KevinHarness on this computer",
+  "975967598667d68a": "The KevinHarness service on this computer isn’t answering. It may still be starting, or it may have failed to start.",
   "0649f8f40e03711f": "The demo slots changed elsewhere. Showing the latest layout.",
   "4e58812418e5222c": "Undo",
   "e057b0d87aeba75a": ["Swapped slots ", ["from"], " and ", ["slot"]],
@@ -25376,14 +25392,14 @@
   "7c7943c4c625d19c": ["Extracting ", ["name"], "…"],
   "f7a114ee27c1d80c": ["Checking ", ["name"], "…"],
   "b0bf82b5e9c4b828": "The installation did not finish.",
-  "e28bdf9fa7f1b1b4": ["VibeBoss downloads and installs ", ["name"], " for you."],
-  "548be97a3c646ec1": "VibeBoss installs it for you, about 50 MB. The sign-in code shows up next.",
   "5b6fb237a7bd4528": "Install it first, then sign in here.",
   "6e8ad3eebb64714d": "Verifying the API key…",
   "e6a3fa92798d438f": "API key verified",
   "35d59c349915bc11": "API key saved. Could not verify it right now; check again later.",
   "7c8e494b03e07faf": "DeepSeek rejected this API key. Check it and save again.",
   "a26d250ec9f8418a": "Installation cancelled.",
+  "5d22b7bd5d3f1768": ["KevinHarness downloads and installs ", ["name"], " for you."],
+  "c4d222938ad1e73b": "KevinHarness installiert es für dich, etwa 50 MB. Danach erscheint der Anmeldecode.",
   "adb57f2a5777db68": "The download timed out. Check the network or proxy, then try again.",
   "da5c5a35f24280d3": "This computer needs Node.js (with npm) first. Install Node.js, then try again.",
   "eec568f2bfac531d": "The installer was not allowed to write its files. Check the folder permissions, then try again.",

@@ -229,10 +229,10 @@ const mediaRequestMessage = (devices: ReadonlyArray<MediaDevice>, origin: string
 
 const mediaBlockedMessage = (devices: ReadonlyArray<MediaDevice>): string =>
   devices.length === 2
-    ? m(msg`macOS blocked VibeBoss from using your camera and microphone`)
+    ? m(msg`macOS blocked KevinHarness from using your camera and microphone`)
     : devices[0] === "microphone"
-      ? m(msg`macOS blocked VibeBoss from using your microphone`)
-      : m(msg`macOS blocked VibeBoss from using your camera`);
+      ? m(msg`macOS blocked KevinHarness from using your microphone`)
+      : m(msg`macOS blocked KevinHarness from using your camera`);
 
 /**
  * macOS gates capture devices per app and lists an app under Privacy & Security
@@ -629,7 +629,7 @@ ${{ url: truncateForPrompt(url) }}`),
                         electronDialog.showErrorBox(
                           m(msg`Could not trust the certificate for ${{ host }}`),
                           m(
-                            msg`VibeBoss could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.`,
+                            msg`KevinHarness could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.`,
                           ),
                         ),
                       ),
@@ -849,7 +849,7 @@ ${{ url: truncateForPrompt(url) }}`),
                             buttons: [m(msg("OK"))],
                             message: mediaBlockedMessage(blocked),
                             detail: m(
-                              msg`Allow VibeBoss in System Settings › Privacy & Security, then restart VibeBoss.`,
+                              msg`Allow KevinHarness in System Settings › Privacy & Security, then restart KevinHarness.`,
                             ),
                           },
                           previewHostWindow(requester),

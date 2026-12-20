@@ -33,6 +33,6 @@ export function hostFreezeNotice(
               },
             )}).`,
           )
-        : resolve(msg`VibeBoss on ${{ host: hostLabel }} was too busy to answer.`),
+        : resolve(msg`KevinHarness on ${{ host: hostLabel }} was too busy to answer.`),
   };
 }

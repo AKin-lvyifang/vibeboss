@@ -52,7 +52,7 @@ export function VibeBossTextGeneratorHelp() {
     <VibeBossGeneratorHelp label={gt`What text generators are for`}>
       <p>
         <T>
-          A model API that VibeBoss calls directly to write short text: thread titles, commit
+          A model API that KevinHarness calls directly to write short text: thread titles, commit
           messages, and organizing memory.
         </T>
       </p>

@@ -894,11 +894,11 @@ export function PullRequestLinksOpenInAppSetting() {
   return (
     <SettingsRow
       {...searchableSetting("pull-request-links-open-in-app")}
-      description={gt`Clicking a pull request link opens it in VibeBoss. Turn off to open pull request links like any other link, on your git host.`}
+      description={gt`Clicking a pull request link opens it in KevinHarness. Turn off to open pull request links like any other link, on your git host.`}
       resetAction={
         openInApp ? null : (
           <SettingResetButton
-            ariaLabel={gt`Reset open pull requests in VibeBoss to default`}
+            ariaLabel={gt`Reset open pull requests in KevinHarness to default`}
             onClick={() => updateSettings({ pullRequestLinksOpenInApp: true })}
           />
         )
@@ -909,7 +909,7 @@ export function PullRequestLinksOpenInAppSetting() {
           onCheckedChange={(checked) =>
             updateSettings({ pullRequestLinksOpenInApp: Boolean(checked) })
           }
-          aria-label={gt`Open pull requests in VibeBoss`}
+          aria-label={gt`Open pull requests in KevinHarness`}
         />
       }
     />

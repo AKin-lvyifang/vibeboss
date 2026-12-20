@@ -250,12 +250,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
-  create_threads: tool(["Create", "Creating", "Created", "VibeBoss threads"], "thread-create"),
-  t3_thread_start: tool(["Start", "Starting", "Started", "a VibeBoss thread"], "thread-create"),
-  t3_thread_list: tool(["List", "Listing", "Listed", "VibeBoss threads"], "thread-list"),
-  t3_thread_read: tool(["Read", "Reading", "Read", "a VibeBoss thread"], "thread-read"),
-  t3_thread_send: tool(["Send", "Sending", "Sent", "to a VibeBoss thread"], "thread-send"),
-  t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for a VibeBoss thread"], "thread-wait"),
+  create_threads: tool(["Create", "Creating", "Created", "KevinHarness threads"], "thread-create"),
+  t3_thread_start: tool(["Start", "Starting", "Started", "a KevinHarness thread"], "thread-create"),
+  t3_thread_list: tool(["List", "Listing", "Listed", "KevinHarness threads"], "thread-list"),
+  t3_thread_read: tool(["Read", "Reading", "Read", "a KevinHarness thread"], "thread-read"),
+  t3_thread_send: tool(["Send", "Sending", "Sent", "to a KevinHarness thread"], "thread-send"),
+  t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for a KevinHarness thread"], "thread-wait"),
   t3_workflow_stop: tool(
     ["Stop", "Stopping", "Requested a stop for", "a workflow"],
     "workflow-stop",
@@ -265,11 +265,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "background-wait",
   ),
   t3_thread_interrupt: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "a VibeBoss thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a KevinHarness thread"],
     "thread-interrupt",
   ),
   t3_thread_force_stop: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "a VibeBoss thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a KevinHarness thread"],
     "thread-interrupt",
   ),
   t3_worktree_handoff: tool(
@@ -426,14 +426,14 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_update: tool(
-    ["Update", "Updating", "Updated", "VibeBoss thread metadata"],
+    ["Update", "Updating", "Updated", "KevinHarness thread metadata"],
     "thread-update",
   ),
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
   vibeboss_mobile_access: tool(
-    ["Manage", "Managing", "Managed", "VibeBoss phone access"],
+    ["Manage", "Managing", "Managed", "KevinHarness phone access"],
     "environment-update",
   ),
   t3_environment_read: tool(
@@ -525,8 +525,8 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   generate_image: tool(["Generate", "Generating", "Generated", "an image"], null),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-  t3_feedback: tool(["Write", "Writing", "Wrote", "VibeBoss feedback"], "feedback"),
-  tool_search: tool(["Search", "Searching", "Searched", "VibeBoss tools"], "tool-search"),
+  t3_feedback: tool(["Write", "Writing", "Wrote", "KevinHarness feedback"], "feedback"),
+  tool_search: tool(["Search", "Searching", "Searched", "KevinHarness tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;
 
 /** Every VibeBoss MCP tool with row and summary copy; the server type-checks its toolkits against it. */

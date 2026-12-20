@@ -73,8 +73,8 @@ export function RelayClientInstallDialog() {
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? gt`VibeBoss is preparing this environment for secure access through Remote Access.`
-              : gt`VibeBoss needs the relay client to make this environment available through Remote Access.`}
+              ? gt`KevinHarness is preparing this environment for secure access through Remote Access.`
+              : gt`KevinHarness needs the relay client to make this environment available through Remote Access.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>
@@ -95,7 +95,7 @@ export function RelayClientInstallDialog() {
                 value={activeStepIndex + 1}
               />
               <p className="text-xs leading-relaxed text-muted-foreground">
-                <T>Keep VibeBoss open while the relay client is installed.</T>
+                <T>Keep KevinHarness open while the relay client is installed.</T>
               </p>
             </div>
           ) : (
@@ -105,7 +105,7 @@ export function RelayClientInstallDialog() {
               </p>
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 <T>
-                  VibeBoss will download and install version{" "}
+                  KevinHarness will download and install version{" "}
                   <Var>{view.status === "confirming" ? view.version : ""}</Var> locally.
                 </T>
               </p>

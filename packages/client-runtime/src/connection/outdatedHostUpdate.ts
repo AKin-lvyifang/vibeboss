@@ -115,7 +115,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg`Update VibeBoss on ${{ host: descriptor.label }} manually; it cannot update itself.`,
+          msg`Update KevinHarness on ${{ host: descriptor.label }} manually; it cannot update itself.`,
         ),
       });
     }
@@ -237,7 +237,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg`${{ host: descriptor.label }} did not come back on a compatible VibeBoss version.`,
+          msg`${{ host: descriptor.label }} did not come back on a compatible KevinHarness version.`,
         ),
       });
     }

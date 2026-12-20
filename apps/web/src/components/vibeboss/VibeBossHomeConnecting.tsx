@@ -47,12 +47,12 @@ function ConnectingState() {
       {failed ? (
         <EmptyHeader className="max-w-md">
           <EmptyTitle>
-            <T>Can’t reach VibeBoss on this computer</T>
+            <T>Can’t reach KevinHarness on this computer</T>
           </EmptyTitle>
           <EmptyDescription>
             <T>
-              The VibeBoss service on this computer isn’t answering. It may still be starting, or it
-              may have failed to start.
+              The KevinHarness service on this computer isn’t answering. It may still be starting,
+              or it may have failed to start.
             </T>
           </EmptyDescription>
           <div className="mt-5 flex justify-center">
@@ -75,7 +75,7 @@ function ConnectingState() {
         <EmptyHeader className="max-w-md">
           <Spinner className="mx-auto size-5" />
           <EmptyDescription className="mt-3">
-            <T>Connecting to the VibeBoss service on this computer…</T>
+            <T>Connecting to the KevinHarness service on this computer…</T>
           </EmptyDescription>
         </EmptyHeader>
       )}

@@ -389,7 +389,7 @@ function KnowledgeBody(props: {
       ) : page.data && scanStatus === "complete" && !page.isPending && page.error === null ? (
         <p className="rounded-xl border px-4 py-6 text-center text-muted-foreground text-sm">
           {allCount === 0 ? (
-            <T>Put files in the folder. VibeBoss names and files them.</T>
+            <T>Put files in the folder. KevinHarness names and files them.</T>
           ) : (
             <T>No matching files.</T>
           )}

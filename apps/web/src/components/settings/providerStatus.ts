@@ -101,7 +101,7 @@ export function getProviderSummary(
       headline: resolve(msg({ context: "provider status" })`Disabled`),
       detail:
         provider.message ??
-        resolve(msg("This provider is installed but disabled for new sessions in VibeBoss.")),
+        resolve(msg("This provider is installed but disabled for new sessions in KevinHarness.")),
     };
   }
   // Not installed, warning and unknown sign-in is what a provider reports before its first check.

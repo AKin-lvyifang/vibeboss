@@ -131,7 +131,9 @@ export function TodayLoginDialog(props: {
             )}
             <p className="text-sm">
               {login.phase === "missing" ? (
-                <T>VibeBoss installs it for you, about 50 MB. The sign-in code shows up next.</T>
+                <T>
+                  KevinHarness installs it for you, about 50 MB. The sign-in code shows up next.
+                </T>
               ) : login.phase === "installing" ? (
                 <T>This takes a minute or two. You can close this; it keeps going.</T>
               ) : (

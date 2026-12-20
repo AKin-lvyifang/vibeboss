@@ -72,11 +72,13 @@ export function planProjectRemoval<
     ...(threadCount > 0
       ? [
           resolve(
-            msg`Those threads and any archived threads are deleted from VibeBoss. Provider sessions are kept.`,
+            msg`Those threads and any archived threads are deleted from KevinHarness. Provider sessions are kept.`,
           ),
         ]
       : [
-          resolve(msg`Any archived threads are deleted from VibeBoss. Provider sessions are kept.`),
+          resolve(
+            msg`Any archived threads are deleted from KevinHarness. Provider sessions are kept.`,
+          ),
         ]),
     isWholeGroup && !hasOtherMembers
       ? resolve(msg("This removes only the project entries, not the files on disk."))

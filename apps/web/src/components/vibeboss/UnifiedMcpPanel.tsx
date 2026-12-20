@@ -178,7 +178,7 @@ export function UnifiedMcpPanel(props: {
     ? (installOf(promote.item, source?.agent.key ?? "")?.tokens ?? props.tokensOf(name))
     : props.tokensOf(name);
   const unreachedLabel = (agent: PageAgent) =>
-    gt`VibeBoss can only hand ${{ agent: providerName(agent.provider) }} MCP servers it starts by command`;
+    gt`KevinHarness can only hand ${{ agent: providerName(agent.provider) }} MCP servers it starts by command`;
   const names = (list: ReadonlyArray<PageAgent>) =>
     list.map((agent) => providerName(agent.provider)).join(gt({ context: "list separator" })`, `);
   const closeAgents = (split?.close ?? []).flatMap((install) => {
@@ -464,7 +464,7 @@ export function UnifiedMcpPanel(props: {
       ) : null}
       {promote && source && source.server.dropped.length > 0 ? (
         <p className="text-muted-foreground text-xs">
-          {gt`VibeBoss doesn't keep these settings: ${{ settings: source.server.dropped.join(", ") }}.`}
+          {gt`KevinHarness doesn't keep these settings: ${{ settings: source.server.dropped.join(", ") }}.`}
         </p>
       ) : null}
       <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
