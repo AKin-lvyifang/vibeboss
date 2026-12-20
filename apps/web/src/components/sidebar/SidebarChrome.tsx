@@ -44,7 +44,6 @@ import { VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "../../vibeboss";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { observeResize } from "~/lib/observeResize";
 import { AnimateIcon } from "@animate-ui/react/icons";
-import { BlocksIcon } from "../animate-ui/icons/blocks";
 import { BotIcon } from "../animate-ui/icons/bot";
 import { CalendarClockIcon } from "../animate-ui/icons/calendar-clock";
 import { ChartNoAxesColumnIcon } from "../animate-ui/icons/chart-no-axes-column";
@@ -268,7 +267,6 @@ type VibeBossNavTarget =
   | "/settings/scheduled-tasks"
   | "/usage"
   | "/agents"
-  | "/capabilities"
   | "/knowledge"
   | "/today";
 
@@ -282,7 +280,6 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
     { to: "/today", label: gt`Today`, icon: <SunIcon /> },
     { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
     { to: "/agents", label: gt`Roles & rules`, icon: <BotIcon /> },
-    { to: "/capabilities", label: gt`Skills, MCP & plugins`, icon: <BlocksIcon /> },
     { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
   ];
   return (

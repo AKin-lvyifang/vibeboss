@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { CapabilitiesPage } from "../components/vibeboss/CapabilitiesPage";
-
+// VibeBoss: skills, MCP & plugins moved into Settings.
 export const Route = createFileRoute("/_chat/capabilities")({
-  component: CapabilitiesPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/capabilities", replace: true });
+  },
 });
