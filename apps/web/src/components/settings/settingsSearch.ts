@@ -35,6 +35,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/capabilities"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -119,6 +120,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/capabilities": msg("Skills, MCP & plugins"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -171,6 +173,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
+      "/settings/capabilities",
     ],
   },
   {
@@ -1487,6 +1490,11 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "capabilities",
+    title: msg("Skills, MCP & plugins"),
+    to: "/settings/capabilities",
+  },
+  {
     id: "mcp-servers",
     title: msg("MCP servers"),
     to: "/settings/tools",
@@ -1958,6 +1966,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/network": "environment",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
+  "/settings/capabilities": null,
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,

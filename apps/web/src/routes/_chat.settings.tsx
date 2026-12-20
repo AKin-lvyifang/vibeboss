@@ -117,10 +117,12 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
     );
   }
   // Scheduled tasks shows disconnected machines itself and must keep an open editor's draft.
+  // VibeBoss: skills, MCP & plugins always works on the primary environment.
   if (
     SETTINGS_DEVICE_ONLY_PATHS.has(pathname) ||
     pathname === "/settings/projects" ||
-    pathname === "/settings/scheduled-tasks"
+    pathname === "/settings/scheduled-tasks" ||
+    pathname === "/settings/capabilities"
   ) {
     return children;
   }
