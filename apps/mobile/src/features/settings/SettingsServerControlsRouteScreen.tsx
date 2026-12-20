@@ -1,4 +1,5 @@
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "@t3tools/shared/VibeBossSettingsVisibility";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope, codexMcpToolApprovalKey } from "@t3tools/contracts";
@@ -692,7 +693,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   </View>
                 </SettingsSection>
-                {!projectSelected ? (
+                {!projectSelected && !VIBEBOSS_HIDDEN_SETTING_ROWS.has("agent-feedback") ? (
                   <AgentFeedbackSection targets={selectedTargets} writable={writableEnvironments} />
                 ) : null}
               </>

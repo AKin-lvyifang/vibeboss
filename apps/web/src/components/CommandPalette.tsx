@@ -3778,7 +3778,7 @@ function OpenCommandPaletteDialog(props: {
           keybindings={keybindings}
           onExecuteItem={executeItem}
           onHoverItem={(value) => {
-            if (!highlightClearedRef.current) return;
+            if (hasFooterSubmit || !highlightClearedRef.current) return;
             highlightClearedRef.current = false;
             setHighlightedItemValue(value);
             if (threadSearchQuery.length > 0) setInteractedSearchQuery(threadSearchQuery);

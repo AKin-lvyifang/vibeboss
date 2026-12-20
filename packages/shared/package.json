@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./VibeBossThreadHandoff": "./src/vibeboss/ThreadHandoff.ts",
+    "./VibeBossSettingsVisibility": "./src/vibeboss/SettingsVisibility.ts",
     "./VibeBossSidebarRowLayout": "./src/vibeboss/SidebarRowLayout.ts",
     "./VibeBossDoubao": "./src/vibeboss/Doubao.ts",
     "./VibeBossCloudflaredRuntime": "./src/vibeboss/CloudflaredRuntime.ts",

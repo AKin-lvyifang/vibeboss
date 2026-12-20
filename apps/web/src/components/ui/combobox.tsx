@@ -212,19 +212,6 @@ function ComboboxPopup({
           )}
         >
           {render ? React.cloneElement(render, { className: "contents" }, popup) : popup}
-          <ComboboxPrimitive.Popup
-            // Electron drag hit-testing ignores z-index; items over a drag region would swallow clicks.
-            className={cn(
-              "flex min-w-0 flex-1 flex-col overflow-hidden text-foreground [-webkit-app-region:no-drag]",
-              maxHeight === "available"
-                ? "max-h-(--available-height)"
-                : "max-h-[min(var(--available-height),23rem)]",
-            )}
-            data-slot="combobox-popup"
-            {...props}
-          >
-            {children}
-          </ComboboxPrimitive.Popup>
         </span>
       </ComboboxPrimitive.Positioner>
     </ComboboxPrimitive.Portal>

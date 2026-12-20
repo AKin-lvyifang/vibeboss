@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterSettingsSections } from "./settings-search";
+import { filterSettingsSections, maintenanceSearchTerms } from "./settings-search";
 
 const SECTIONS = [
   { rows: [{ id: "usage", label: "Usage" }] },
@@ -38,6 +38,17 @@ function visible(query: string) {
 }
 
 describe("filterSettingsSections", () => {
+  it("finds maintenance controls but omits agent feedback even on a server that supports it", () => {
+    const row = {
+      id: "SettingsEnvironmentMaintenance",
+      label: "Maintenance",
+      terms: maintenanceSearchTerms(true),
+    };
+    const sections = [{ rows: [row] }];
+    expect(filterSettingsSections(sections, "provider updates")).toEqual(sections);
+    expect(filterSettingsSections(sections, "agent feedback")).toEqual([]);
+  });
+
   it.each([
     {
       query: "",

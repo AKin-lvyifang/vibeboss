@@ -1,7 +1,10 @@
 // VibeBoss product choices layered on top of T3 Code. Keep fork-specific switches here so
 // upstream merges touch as few files as possible.
 
-import { VIBEBOSS_SIDEBAR_ROW_LAYOUT } from "@t3tools/shared/VibeBossSidebarRowLayout";
+export {
+  VIBEBOSS_HIDDEN_SETTING_ROWS,
+  VIBEBOSS_MOBILE_DOWNLOAD_URL,
+} from "@t3tools/shared/VibeBossSettingsVisibility";
 
 /** Settings pages aimed at developers; VibeBoss hides them from navigation and search. */
 export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
@@ -12,23 +15,6 @@ export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "/settings/maintenance",
   // MCP servers every agent gets live in Skills, MCP & plugins instead.
   "/settings/tools",
-]);
-
-export const VIBEBOSS_MOBILE_DOWNLOAD_URL: string = "";
-
-/** Setting rows VibeBoss has no use for (switches all off by default); hidden from the page and search. */
-export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
-  "guest-links",
-  "privacy-policy",
-  "telemetry-export",
-  "simlock-hosts",
-  "agent-feedback",
-  "cli-command",
-  ...(!VIBEBOSS_MOBILE_DOWNLOAD_URL ? ["mobile-app"] : []),
-  "workflows-beta",
-  "workflow-skipped-runs",
-  // Rows keep VibeBoss's own layout; the upstream row editor stays out of the way.
-  ...(VIBEBOSS_SIDEBAR_ROW_LAYOUT ? [] : ["sidebar-row-layout"]),
 ]);
 
 export { VIBEBOSS_THREAD_HANDOFF } from "@t3tools/shared/VibeBossThreadHandoff";
