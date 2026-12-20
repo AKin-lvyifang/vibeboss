@@ -23,8 +23,7 @@ export function DemoVersionsButton(props: {
   );
 }
 
-/** The library toggle itself, for a panel that keeps its versions elsewhere. */
-export function DemoVersionsToggle(props: {
+function DemoVersionsToggle(props: {
   readonly count: number;
   readonly open: boolean;
   readonly unseen: boolean;

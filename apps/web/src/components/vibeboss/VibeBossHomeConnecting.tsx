@@ -32,15 +32,6 @@ export function VibeBossHomeConnecting() {
   );
 }
 
-/** The same wait, before the app shell mounts (the first-run gate still deciding). */
-export function VibeBossAppConnecting() {
-  return (
-    <main className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
-      <ConnectingState />
-    </main>
-  );
-}
-
 /**
  * Until the server answers, nothing proves the workspace is empty, so this says what it waits for
  * and, after a while, how to recover.

@@ -72,7 +72,7 @@ const docFiles = [
 const removedFiles = [
   ".github/ISSUE_TEMPLATE/via-triage.yml",
   ".github/SECURITY.md",
-  // The comic onboarding (components/vibeboss/VibeBossOnboarding*) replaces the welcome page.
+  // VibeBoss drops upstream's welcome page.
   "apps/web/src/components/onboarding",
   "apps/web/src/onboarding",
   "apps/web/src/routes/welcome.tsx",

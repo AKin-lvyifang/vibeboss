@@ -1,13 +1,12 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
-import { CompassIcon, MessageSquareDashedIcon, PlusIcon } from "lucide-react";
+import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { Button } from "./ui/button";
-import { openOnboarding } from "./vibeboss/VibeBossOnboardingStore";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
@@ -54,12 +53,6 @@ export function NoProjectsHero() {
                     <T>Start without a project</T>
                   </Button>
                 )}
-              </div>
-              <div className="mt-3 flex justify-center">
-                <Button size="sm" variant="ghost" onClick={() => openOnboarding()}>
-                  <CompassIcon className="size-4" />
-                  <T>Open quick start</T>
-                </Button>
               </div>
             </EmptyHeader>
           </div>

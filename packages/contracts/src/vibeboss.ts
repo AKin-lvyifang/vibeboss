@@ -160,64 +160,6 @@ export const VibeBossState = Schema.Struct({
 });
 export type VibeBossState = typeof VibeBossState.Type;
 
-export const VibeBossOnboardingRole = Schema.Literals(["代码", "设计", "调研", "文本", "前端"]);
-export type VibeBossOnboardingRole = typeof VibeBossOnboardingRole.Type;
-
-export const VibeBossOnboardingInput = Schema.Struct({
-  installedInstanceIds: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
-});
-export type VibeBossOnboardingInput = typeof VibeBossOnboardingInput.Type;
-
-const OnboardingMember = Schema.Struct({
-  instanceId: ProviderInstanceId,
-  role: VibeBossOnboardingRole,
-});
-export const VibeBossOnboardingTeam = Schema.Struct({
-  status: Schema.Literals(["ready", "needsLead", "unchanged"]),
-  configVersion: Schema.String,
-  leadInstanceId: Schema.NullOr(Schema.String),
-  providers: Schema.Array(
-    Schema.Struct({
-      ...OnboardingMember.fields,
-      canLead: Schema.Boolean,
-      model: Schema.String,
-    }),
-  ),
-});
-export type VibeBossOnboardingTeam = typeof VibeBossOnboardingTeam.Type;
-
-const onboardingVersion = { expectedVersion: Schema.NonEmptyString };
-export const VibeBossApplyOnboardingTeamInput = Schema.Union([
-  Schema.Struct({
-    ...onboardingVersion,
-    ...VibeBossOnboardingInput.fields,
-    mode: Schema.Literal("skip"),
-  }),
-  Schema.Struct({
-    ...onboardingVersion,
-    ...VibeBossOnboardingInput.fields,
-    mode: Schema.Literal("confirm"),
-    leadInstanceId: ProviderInstanceId,
-    members: Schema.Array(OnboardingMember),
-  }),
-  Schema.Struct({ ...onboardingVersion, mode: Schema.Literal("retry") }),
-]);
-export type VibeBossApplyOnboardingTeamInput = typeof VibeBossApplyOnboardingTeamInput.Type;
-export const VibeBossApplyOnboardingTeamResult = Schema.Struct({
-  status: Schema.Literals([
-    "success",
-    "conflict",
-    "syncFailed",
-    "partial",
-    "needsLead",
-    "unchanged",
-  ]),
-  configVersion: Schema.String,
-  leadInstanceId: Schema.NullOr(Schema.String),
-  pendingFiles: Schema.Array(Schema.String),
-});
-export type VibeBossApplyOnboardingTeamResult = typeof VibeBossApplyOnboardingTeamResult.Type;
-
 export const VibeBossSaveConfigInput = Schema.Struct({
   expectedVersion: Schema.NonEmptyString,
   patch: Schema.Struct({

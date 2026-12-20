@@ -49,8 +49,6 @@ import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
 import { VibeBossWhatsNewDialog } from "../components/vibeboss/VibeBossWhatsNewDialog";
-import { VibeBossOnboardingGate } from "../components/vibeboss/VibeBossOnboardingGate";
-import { VibeBossOnboardingHost } from "../components/vibeboss/VibeBossOnboardingHost";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -220,7 +218,6 @@ function RootRouteBranch() {
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
-      {primaryEnvironmentAuthenticated ? <VibeBossOnboardingHost /> : null}
     </>
   );
   const appShell = (
@@ -236,20 +233,14 @@ function RootRouteBranch() {
   return (
     <>
       <ChatGptWelcomeCoordinator />
-      {/* Outside the first-run gate, so the gate settling never drops an activation in flight. */}
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
         <DesktopAppActivationCoordinator />
       ) : null}
-      <VibeBossOnboardingGate
-        enabled={primaryEnvironmentAuthenticated}
-        hostedStatic={authGateState.status === "hosted-static"}
-      >
-        {appHosts}
-        {primaryEnvironmentAuthenticated ? (
-          <EventRouter skipInitialBootstrapNavigation={false} />
-        ) : null}
-        {appShell}
-      </VibeBossOnboardingGate>
+      {appHosts}
+      {primaryEnvironmentAuthenticated ? (
+        <EventRouter skipInitialBootstrapNavigation={false} />
+      ) : null}
+      {appShell}
       {/* Above the shell and the router, so drafts survive navigation. */}
       <ThemeEditorHost />
     </>

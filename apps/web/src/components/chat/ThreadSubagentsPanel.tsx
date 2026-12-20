@@ -187,7 +187,7 @@ function RowActionButton(props: {
   );
 }
 
-export function SubagentRowTrailing(props: {
+function SubagentRowTrailing(props: {
   readonly status: ThreadSubagentOverviewRow["status"];
   readonly active: boolean;
   readonly attention?: string | null;
@@ -226,7 +226,7 @@ export function SubagentRowTrailing(props: {
   );
 }
 
-export function SubagentRowLayout(props: {
+function SubagentRowLayout(props: {
   readonly rowId?: string;
   readonly depth: number;
   readonly rail?: boolean;

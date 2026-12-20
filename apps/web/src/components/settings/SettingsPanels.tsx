@@ -129,7 +129,6 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -878,7 +877,6 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <VibeBossOnboardingSettingsSection />
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
         <SettingsRow

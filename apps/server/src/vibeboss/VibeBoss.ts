@@ -97,7 +97,7 @@ const RULE_TARGET_LABEL: Record<RuleTargetId, string> = {
 };
 
 /** Which global rule file an enabled provider reads; null when VibeBoss does not know one. */
-export function ruleTargetFor(provider: ServerProvider): RuleTargetId | null {
+function ruleTargetFor(provider: ServerProvider): RuleTargetId | null {
   switch (provider.driver) {
     case "claudeAgent":
       return "claude";
@@ -195,7 +195,6 @@ const writeText = Effect.fn("VibeBoss.writeText")(function* (file: string, text:
 // These server-owned revisions travel in the same atomic write as the values they protect.
 const DiskConfig = Schema.Struct({
   ...VibeBossConfigSchema.fields,
-  onboardingPending: Schema.optionalKey(Schema.Literal(true)),
   memoryProposalFiles: Schema.optionalKey(Schema.Unknown),
   draftRevisions: Schema.optionalKey(
     Schema.Struct({ rules: Schema.String, memory: Schema.String }),
@@ -460,31 +459,17 @@ const loadDiskConfig = Effect.fn("VibeBoss.loadDiskConfig")(function* (paths: Pa
     }
     return yield* Versions.error("规则配置损坏，请检查 config.json。原文件已保留。");
   }
-  const imported = { ...(yield* importInitialConfig(paths)), onboardingPending: true as const };
+  const imported = yield* importInitialConfig(paths);
   yield* writeConfig(paths.configPath, imported);
   return imported;
 }, serializeLoad);
 
 const initialRevisions = { rules: "initial", memory: "initial" };
 function publicConfig(disk: typeof DiskConfig.Type): VibeBossConfig {
-  const {
-    draftRevisions: _private,
-    memoryProposalFiles: _files,
-    onboardingPending: _pending,
-    ...config
-  } = disk;
+  const { draftRevisions: _private, memoryProposalFiles: _files, ...config } = disk;
   return config;
 }
 const loadConfig = (paths: Paths) => loadDiskConfig(paths).pipe(Effect.map(publicConfig));
-
-export const readOnboardingConfig = Effect.fn("VibeBoss.readOnboardingConfig")(function* () {
-  const disk: typeof DiskConfig.Type = yield* loadDiskConfig(yield* resolvePaths);
-  return {
-    config: publicConfig(disk),
-    pending:
-      disk.onboardingPending === true && !disk.lead.providerInstanceId && disk.members.length === 0,
-  };
-});
 
 const decodeMemoryFiles = Schema.decodeUnknownEffect(Schema.Array(RegisteredMemoryFile));
 export const readMemoryProposalFiles = Effect.gen(function* () {
@@ -555,31 +540,6 @@ export const readConfig = Effect.fn("VibeBoss.readConfig")(function* () {
   return yield* loadConfig(yield* resolvePaths);
 });
 
-function sameRecord(
-  a: Readonly<Record<string, string>>,
-  b: Readonly<Record<string, string>>,
-): boolean {
-  const keysA = Object.keys(a);
-  if (keysA.length !== Object.keys(b).length) return false;
-  return keysA.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
-}
-
-function sameMembers(a: VibeBossConfig["members"], b: VibeBossConfig["members"]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((member, index) => {
-    const other = b[index];
-    return (
-      other !== undefined &&
-      member.id === other.id &&
-      member.name === other.name &&
-      member.providerInstanceId === other.providerInstanceId &&
-      member.model === other.model &&
-      member.effort === other.effort &&
-      member.note === other.note
-    );
-  });
-}
-
 export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
   config: VibeBossConfig,
   options: {
@@ -587,7 +547,6 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
     revision?: string;
     memoryChange?: MemoryHistory.Change;
     sync?: MemoryHistory.PendingSync;
-    preserveOnboardingPending?: boolean;
   } = {},
 ) {
   const paths = yield* resolvePaths;
@@ -616,24 +575,8 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
       options.sync,
     );
   }
-  const teamOrRulesChanged =
-    before.lead.providerInstanceId !== config.lead.providerInstanceId ||
-    before.lead.note !== config.lead.note ||
-    !sameMembers(before.members, config.members) ||
-    before.leadRules !== config.leadRules ||
-    !sameRecord(before.perAgent, config.perAgent) ||
-    (before.leadRulesWriteMode ?? "manual") !== (config.leadRulesWriteMode ?? "manual");
-  const keepPending =
-    disk.onboardingPending &&
-    before.lead.providerInstanceId === config.lead.providerInstanceId &&
-    !config.lead.providerInstanceId &&
-    config.members.length === 0 &&
-    (options.preserveOnboardingPending === true
-      ? !teamOrRulesChanged
-      : !rulesChanged && options.ruleSource?.kind !== "manual");
   const save = writeConfig(paths.configPath, {
     ...config,
-    ...(keepPending ? { onboardingPending: true as const } : {}),
     ...(Object.hasOwn(disk, "memoryProposalFiles")
       ? { memoryProposalFiles: disk.memoryProposalFiles }
       : {}),
@@ -657,12 +600,10 @@ export const persistConfig = Effect.fn("VibeBoss.persistConfig")(function* (
 export const saveConfig = Effect.fn("VibeBoss.saveConfig")(function* (
   config: VibeBossConfig,
   providers: ReadonlyArray<ServerProvider>,
-  options: { readonly preserveOnboardingPending?: boolean } = {},
 ) {
   yield* persistConfig(config, {
     ruleSource: { kind: "manual" },
     memoryChange: { author: "user", source: "" },
-    ...(options.preserveOnboardingPending === true ? { preserveOnboardingPending: true } : {}),
   });
   return yield* buildState(yield* resolvePaths, config, providers);
 });

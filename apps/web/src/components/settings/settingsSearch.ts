@@ -980,18 +980,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
-    id: "onboarding-guide",
-    title: msg("Onboarding guide"),
-    to: "/settings/general",
-    searchTerms: [msg("quick start tour comic replay first run getting started help")],
-  },
-  {
-    id: "sample-project",
-    title: msg("Sample project"),
-    to: "/settings/general",
-    searchTerms: [msg("onboarding demo example threads sidebar show hide")],
-  },
-  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
