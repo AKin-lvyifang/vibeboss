@@ -1005,6 +1005,8 @@ export interface ProviderAdapterSessionRuntime {
   }) => Effect.Effect<void, ProviderAdapterError>;
   /** True while an archive by `unloadThread` holds, so the thread is unloaded and asking again is futile. */
   readonly isThreadArchived?: (providerThread: OrchestrationV2ProviderThread) => boolean;
+  /** Check before marking a live answer delivered. Decline and cancel must remain available. */
+  readonly runtimeResponseBlockReason?: () => string | undefined;
   readonly respondToRuntimeRequest: (
     input: ProviderAdapterRuntimeRequestResponseInput,
   ) => Effect.Effect<void, ProviderAdapterError>;

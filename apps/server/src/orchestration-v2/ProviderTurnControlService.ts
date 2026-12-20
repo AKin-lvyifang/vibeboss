@@ -1,3 +1,4 @@
+import { ClaudeEgressBlockedError } from "../vibeboss/ClaudeEgress.ts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
@@ -42,6 +43,7 @@ export class ProviderTurnControlError extends Schema.TaggedError<ProviderTurnCon
 ) {}
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlError);
+const isEgressBlocked = Schema.is(ClaudeEgressBlockedError);
 
 export interface ProviderTurnControlServiceV2Shape {
   readonly interrupt: (input: {
@@ -480,6 +482,22 @@ export const layer: Layer.Layer<
               Effect.catch((cause) =>
                 Effect.gen(function* () {
                   if (isProviderTurnControlError(cause)) return yield* cause;
+                  // Codex already warned the user. Retrying a blocked steer could send it as a
+                  // follow-up after the turn ends, in addition to the user's manual resend.
+                  if (
+                    cause._tag === "ProviderAdapterSteerRunError" &&
+                    isEgressBlocked(cause.cause)
+                  ) {
+                    if (ownership === undefined) return;
+                    // A delegated completion has no user to resend it. Queue it on the new route.
+                    return yield* new ProviderTurnControlError({
+                      threadId: input.threadId,
+                      operation: "steer",
+                      providerTurnId: input.providerTurnId,
+                      steerDeclined: true,
+                      cause,
+                    });
+                  }
                   const current = yield* projections.getProviderControlContext(
                     input.threadId,
                     input,

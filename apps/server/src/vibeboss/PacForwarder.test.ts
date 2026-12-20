@@ -421,6 +421,35 @@ it.effect(
 );
 
 describe("PAC listener on loopback", () => {
+  it("orders DIRECT lookups IPv4 first and falls back to IPv6 without resolving proxy destinations", async () => {
+    const target = NodeHttp.createServer((_req, res) => res.end("ipv6"));
+    target.listen(0, "::1");
+    await NodeEvents.EventEmitter.once(target, "listening");
+    const port = (target.address() as NodeNet.AddressInfo).port;
+    const upstream = NodeHttp.createServer((_req, res) => res.end("proxy"));
+    const upstreamPort = await listen(upstream);
+    const lookups: string[] = [];
+    const pac = await startPacForwarder(
+      `function FindProxyForURL(url,host){return host === "via.invalid" ? "PROXY 127.0.0.1:${upstreamPort}" : "DIRECT";}`,
+      (hostname, options, done) => {
+        lookups.push(hostname + " " + options.order + " " + options.all);
+        const addresses = [{ address: "::1", family: 6 }];
+        if (hostname === "dual.invalid") addresses.unshift({ address: "127.0.0.1", family: 4 });
+        queueMicrotask(() => done(null, addresses));
+      },
+    );
+    try {
+      expect((await request(pac.url, "http://via.invalid/")).text).toBe("proxy");
+      for (const host of ["dual.invalid", "only6.invalid", "[::1]"]) {
+        expect((await request(pac.url, "http://" + host + ":" + port + "/")).text).toBe("ipv6");
+      }
+      expect(lookups).toEqual(["dual.invalid ipv4first true", "only6.invalid ipv4first true"]);
+    } finally {
+      pac.release();
+      target.close();
+      upstream.close();
+    }
+  });
   it("forwards HTTP through the first available proxy and preserves an old listener while leased", async () => {
     const seen: string[] = [];
     const upstream = NodeHttp.createServer((req, res) => {

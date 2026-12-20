@@ -1,4 +1,8 @@
-import type { ClaudeEgressCheckResult, EgressRouteCheck } from "@t3tools/contracts";
+import type {
+  ClaudeEgressCheckResult,
+  EgressIpv6Check,
+  EgressRouteCheck,
+} from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
 import {
   CheckIcon,
@@ -184,6 +188,61 @@ function HopCell({ hop, last, rail }: { hop: Hop | null; last: boolean; rail: Ho
           detail
         )}
       </div>
+    </div>
+  );
+}
+
+const LINE_TAG = "w-9 shrink-0 rounded bg-muted px-1 text-center font-medium text-muted-foreground";
+
+/** The card's IPv6 row: red with a fix when IPv6 leaves around the proxy or its egress can't be read. */
+export function EgressIpv6Line({ ipv6 }: { ipv6: EgressIpv6Check }) {
+  const gt = useGT();
+  const regionName = useRegionName();
+  const bad =
+    (ipv6.status === "ok" && ipv6.risk !== "none") ||
+    (ipv6.status === "unknown" && ipv6.stage === "echo");
+  const text: ReactNode =
+    ipv6.status === "proxied" ? (
+      gt`Uses the proxy; the proxy's exit is what counts`
+    ) : ipv6.status === "none" ? (
+      gt`This computer has no public IPv6`
+    ) : ipv6.status === "unreachable" ? (
+      gt`This computer has IPv6, but it can't connect out`
+    ) : ipv6.status === "unknown" ? (
+      ipv6.stage === "route" ? (
+        gt`Can't confirm the IPv6 route`
+      ) : (
+        gt`Can't confirm the IPv6 egress`
+      )
+    ) : (
+      <>
+        <span className="font-mono font-semibold">{ipv6.data.ip}</span>
+        {ipv6.data.loc ? ` · ${regionName(ipv6.data.loc)}` : null}
+        {bad ? ` · ${gt`IPv6 egress risk`}` : null}
+      </>
+    );
+  return (
+    <div data-testid="egress-ipv6" data-bad={bad || undefined}>
+      <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs">
+        <span className={cn(LINE_TAG, bad && "bg-destructive/10 text-destructive")}>
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- protocol name, same in every language. */}
+          IPv6
+        </span>
+        {bad ? <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" /> : null}
+        <span
+          className={cn(
+            "truncate tabular-nums",
+            bad ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {text}
+        </span>
+      </div>
+      {bad ? (
+        <p className="mt-1.5 ps-11 text-xs text-muted-foreground">
+          {gt`Let your proxy app take over IPv6 (for example in Clash Verge: turn on IPv6 and use TUN mode, or turn on the system proxy and choose “Follow system” under Network egress), or set Configure IPv6 to Link-local only in System Settings → Network → Wi‑Fi → Details → TCP/IP.`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -514,9 +573,7 @@ export function ClaudeEgressSettings() {
           })}
         </div>
         <div className="mt-3 flex min-w-0 items-center gap-2 border-t pt-2.5 text-xs">
-          <span className="shrink-0 rounded bg-muted px-1 font-medium text-muted-foreground">
-            DNS
-          </span>
+          <span className={LINE_TAG}>DNS</span>
           {dns.bad ? <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" /> : null}
           <span
             className={cn(
@@ -527,6 +584,7 @@ export function ClaudeEgressSettings() {
             {dns.text}
           </span>
         </div>
+        {route.ipv6 ? <EgressIpv6Line ipv6={route.ipv6} /> : null}
       </div>
     );
   };

@@ -20,6 +20,7 @@ import {
 import { DesktopTelemetryReceiver } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { isLoopbackProxy, makePacResolver, parseScutilPac, remotePacProxy } from "./EgressRoute.ts";
 import { installEgressListener } from "./EgressSettingsListener.ts";
+import { ipv4FirstConnect } from "./Ipv6Egress.ts";
 import { startPacForwarder } from "./PacForwarder.ts";
 import { readProxiedPac, readSystemPac } from "./SystemPac.ts";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -204,7 +205,7 @@ function install(route: EgressRoute) {
           allowH2: false,
           clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
         })
-      : new undici.Agent({ allowH2: false });
+      : new undici.Agent({ allowH2: false, connect: ipv4FirstConnect() });
   undici.setGlobalDispatcher(dispatcher);
   publishEgress(route);
   ClaudeEgress.invalidateClaudeEgress();
@@ -272,8 +273,13 @@ export const start = Effect.fn("VibeBossNetworkEgress.start")(function* () {
             }),
           ),
         );
+        const settingsChanged = previousSettings !== settingsKey;
         previousSettings = settingsKey;
-        if (!next) return;
+        if (!next) {
+          // A settings change can resolve to the already installed route. Release the guard then too.
+          if (settingsChanged) ClaudeEgress.invalidateClaudeEgress();
+          return;
+        }
         const previous = dispatcher;
         dispatcher = install(next.route);
         // Let in-flight HTTP requests finish before dropping their old PAC listener.

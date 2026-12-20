@@ -8,7 +8,8 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient } from "effect/http";
-import { configureEgressGuard, invalidateClaudeEgress } from "../ClaudeEgress.ts";
+import { invalidateClaudeEgress } from "../ClaudeEgress.ts";
+import { applyEgressSettings } from "../EgressSettingsListener.ts";
 import { checkCodexClientEgress, checkCodexGenerationEgress } from "../CodexEgress.ts";
 import { prepareRoute, start } from "../NetworkEgress.ts";
 import * as DesktopTelemetryReceiver from "../../resourceTelemetry/DesktopTelemetryReceiver.ts";
@@ -66,7 +67,8 @@ try {
           .generate({ label: "fixture", baseUrl: target + "/v1" }, "fixture", "title")
           .pipe(Effect.provide(FetchHttpClient.layer));
         NodeAssert.equal(title, "fixture title");
-        yield* configureEgressGuard(settings);
+        // The proxy setting changed but resolves to the same route. Checks must resume.
+        yield* applyEgressSettings({ ...settings, networkEgressProxyUrl: " " + proxy + " " });
         NodeAssert.ok(
           yield* Effect.isFailure(checkCodexClientEgress(client("/split/v1"), ".", prepared.route)),
         );
