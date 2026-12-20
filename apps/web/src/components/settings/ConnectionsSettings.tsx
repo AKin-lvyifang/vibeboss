@@ -1495,8 +1495,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               title={gt`Authorized clients`}
               collapsedContent={canReadAccess ? latestLink : undefined}
               summary={summarizeAuthorizedClients(
-                desktopClientSessions,
-                visibleDesktopPairingLinks,
+                authAccessChanges.data?.type === "snapshot"
+                  ? { sessions: desktopClientSessions, links: visibleDesktopPairingLinks }
+                  : null,
+                isLoadingDesktopAccessManagement,
                 m,
               )}
               control={

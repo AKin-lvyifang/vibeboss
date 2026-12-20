@@ -38,6 +38,14 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+it("keeps agent feedback off unless a mode was explicitly saved", () => {
+  expect(decodeServerSettings({}).agentFeedback.mode).toBe("off");
+  expect(decodeServerSettings({ agentFeedback: {} }).agentFeedback.mode).toBe("off");
+  expect(decodeServerSettings({ agentFeedback: { mode: "on-request" } }).agentFeedback.mode).toBe(
+    "on-request",
+  );
+});
+
 it("defaults proactive visuals on and preserves both choices through settings and patch encoding", () => {
   expect(decodeServerSettings({}).proactiveVisualsEnabled).toBe(true);
   for (const proactiveVisualsEnabled of [false, true]) {

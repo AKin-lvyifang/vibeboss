@@ -14,6 +14,7 @@ import { CommandFooterSubmit } from "./ui/command";
 import { PickerRowContent } from "./ui/picker-row-content";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { textDirection } from "~/textDirection";
 
 export function remoteProjectSourceIcon(
   source: AddProjectRemoteSource,
@@ -131,7 +132,9 @@ export function NewProjectSummary(props: {
           variant="palette"
           icon={<FolderGit2Icon className={ITEM_ICON_CLASS} />}
           title={
-            <span className="truncate">{props.name.length > 0 ? props.name : gt`New project`}</span>
+            <span className="truncate" dir={textDirection(props.name)}>
+              {props.name.length > 0 ? props.name : gt`New project`}
+            </span>
           }
           description={
             <span className="truncate text-muted-foreground/85 text-xs">

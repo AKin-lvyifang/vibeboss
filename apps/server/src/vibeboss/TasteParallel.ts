@@ -5,7 +5,6 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import { readTurnContext } from "./TasteContext.ts";
 import * as Recall from "./TasteRecall.ts";
 import * as TurnMemory from "./TurnMemory.ts";
 
@@ -35,7 +34,7 @@ function makeAttempt() {
       );
   }).pipe(Effect.uninterruptible);
   const begin = Effect.fn("TasteParallel.begin")(function* (input: TurnMemory.Input) {
-    const { root, store, projection, run, message, boundary, sink } = input;
+    const { root, run, message, sink } = input;
     const skip = TurnMemory.skip(input);
     const state = Recall.active(root);
     if (!skip && state?.settings.judgeModel && Recall.enabled(root)) {
@@ -48,7 +47,7 @@ function makeAttempt() {
         return yield* Recall.prefetch(
           state,
           message.delegatedCompletion ? "" : message.text,
-          readTurnContext(store, projection, run, message, null, new Set(), boundary),
+          input.readContext(run, null),
         ).pipe(
           Effect.updateService(FetchHttpClient.Fetch, (send) => (url, init) => {
             calls++;
@@ -73,7 +72,6 @@ function makeAttempt() {
     return (
       running: OrchestrationV2Run,
       target: TurnMemory.ContextArgs[4],
-      nativeInputs: TurnMemory.ContextArgs[5],
       sequence: number,
       remainingChars?: number,
     ) => {
@@ -91,15 +89,7 @@ function makeAttempt() {
           () => ({
             text: message.text,
             delegatedReturn: !!message.delegatedCompletion,
-            context: readTurnContext(
-              store,
-              projection,
-              running,
-              message,
-              target,
-              nativeInputs,
-              boundary,
-            ),
+            context: input.readContext(running, target),
           }),
           { early, remainingChars },
         );

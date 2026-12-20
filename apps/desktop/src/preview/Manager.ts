@@ -77,7 +77,6 @@ import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 import { flattenBitmapOntoWhite } from "./flattenOntoWhite.ts";
 import * as PreviewPasskeys from "./Passkeys.ts";
 import * as BrowserSession from "./BrowserSession.ts";
-import { applyChromeIdentity } from "./ChromeIdentity.ts";
 import {
   ANNOTATION_CAPTURED_CHANNEL,
   ANNOTATION_SEND_ENABLED_CHANNEL,
@@ -595,7 +594,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const fileSystem = yield* FileSystem.FileSystem;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
   const hostPlatform = yield* HostProcess.Platform;
-  const hostArch = yield* HostProcess.Architecture;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const parentScope = yield* Scope.Scope;
@@ -1217,16 +1215,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
                   color: { r: 255, g: 255, b: 255, a: 1 },
                 }),
             );
-            // Sign-in pages refuse a browser that reads as Electron. A failure only loses the disguise.
-            yield* attemptPromise(
-              { operation: "initializeDebugger.chromeIdentity", webContentsId: wc.id },
-              () =>
-                applyChromeIdentity(wcDebugger, {
-                  userAgent: wc.getUserAgent(),
-                  platform: hostPlatform,
-                  arch: hostArch,
-                }),
-            ).pipe(Effect.ignore);
             return [
               control,
               replaceMap(sessions, (copy) => {
@@ -1679,18 +1667,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     };
     // Popups inherit Electron's unrestricted window handler; block nested popups to bound the chain.
     const windowCreated = (window: Electron.BrowserWindow): void => {
-      // OAuth popups are not tabs, so no control session gives them the Chrome identity.
-      runFork(
-        attemptPromise({ operation: "popupChromeIdentity", tabId, webContentsId: wc.id }, () => {
-          const popup = window.webContents;
-          if (!popup.debugger.isAttached()) popup.debugger.attach("1.3");
-          return applyChromeIdentity(popup.debugger, {
-            userAgent: popup.getUserAgent(),
-            platform: hostPlatform,
-            arch: hostArch,
-          });
-        }).pipe(Effect.ignore),
-      );
       window.webContents.setIgnoreMenuShortcuts(true);
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("before-input-event", (_event, input) => {

@@ -260,7 +260,7 @@ function sourceControlHostSearchItems(
         to: "/settings/source-control" as const,
         searchTerms: [
           credentials
-            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential`
+            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential${credentials.accountRules ? " owner organization org work company per repository" : ""}`
             : `${names} ${Object.keys(definition.settings.fields).join(" ")} token credentials sign in`,
         ],
         environmentOnly: true,
@@ -1347,7 +1347,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "agent-feedback",
     title: msg("Agent feedback"),
-    to: "/settings/labs",
+    to: "/settings/maintenance",
     scope: "environment-defaults",
     agentFeedbackOnly: true,
     searchTerms: [
@@ -2144,6 +2144,7 @@ export function searchSettings(
   const queryTokens = normalizedQuery.split(" ");
 
   return settingsForThisPlatform(items)
+    .filter((item) => !VIBEBOSS_HIDDEN_SETTING_ROWS.has(item.id))
     .flatMap((item, index) => {
       const title = normalizeSearchText(mSource(item.title));
       // The title as displayed, so search also works in the active language.

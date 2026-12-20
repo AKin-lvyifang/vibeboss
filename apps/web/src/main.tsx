@@ -6,7 +6,7 @@ import "@fontsource-variable/inter";
 import "./index.css";
 
 import { watchFreeTunnelSession } from "./environments/primary/VibeBossSessionRenewal";
-import { trackKeyboardLayout } from "./keyboardLayout";
+import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";

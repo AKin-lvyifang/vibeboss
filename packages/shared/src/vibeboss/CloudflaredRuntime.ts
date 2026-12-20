@@ -427,16 +427,21 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
                           "Relay client did not start after the update",
                           status,
                         );
-                        // The supervisor skips exits while detached; request recovery explicitly.
-                        const previousRunning = previous
-                          ? yield* previous.child.isRunning.pipe(Effect.orElseSucceed(() => false))
-                          : false;
-                        if (previous && previousRunning) {
+                        // Restore ownership before probing so the supervisor cannot miss an exit.
+                        if (previous) {
                           yield* Ref.set(activeRef, previous);
-                        } else {
-                          yield* stopConnector(previous);
-                          yield* requestRecovery(desiredConfig);
+                          const previousRunning = yield* previous.child.isRunning.pipe(
+                            Effect.orElseSucceed(() => false),
+                          );
+                          if (previousRunning) {
+                            return;
+                          }
+                          yield* Ref.update(activeRef, (current) =>
+                            current === previous ? null : current,
+                          );
                         }
+                        yield* stopConnector(previous);
+                        yield* requestRecovery(desiredConfig);
                         return;
                       }
                       if (previous) {

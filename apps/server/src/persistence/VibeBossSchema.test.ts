@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { runServicePreflight } from "../cloud/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
+import { ensureVibeBossSchema } from "../vibeboss/VibeBossSchema.ts";
 import { databaseMigrationHead } from "./databaseMigrationHead.ts";
 import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
 
@@ -179,16 +180,32 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("keeps upstream 152 and 153 when upgrading the main database at 161", () =>
+  it.effect("upgrades the 0.1.93 ledger and keeps both private tables and their data", () =>
     Effect.gen(function* () {
-      const { layer } = yield* openTemporaryDatabase;
+      const { layer, filename } = yield* openTemporaryDatabase;
       yield* Effect.gen(function* () {
         yield* runMigrations({ toMigrationInclusive: 161 });
-        expect(yield* runMigrations()).toEqual([
-          [162, "VibeBossTasteLinks"],
-          [163, "VibeBossTasteDesignAttempts"],
-        ]);
+        yield* ensureVibeBossSchema();
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+          (162, 'VibeBossTasteLinks'), (163, 'VibeBossTasteDesignAttempts')`;
+        yield* sql`INSERT INTO vibeboss_taste_links VALUES ('a','b','manual','keep','op')`;
+        yield* sql`INSERT INTO vibeboss_taste_design_attempts VALUES
+          ('thread','run','delivery','demo_open','now','[]',2)`;
+      }).pipe(Effect.provide(layer));
+      expect(
+        runServicePreflight({ databasePath: filename, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL })
+          .status,
+      ).toBe("ready");
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        expect(yield* runMigrations()).toEqual(migrationManifest.filter(([id]) => id > 161));
         yield* expectCurrentSchema;
+        expect(yield* sql`SELECT reason FROM vibeboss_taste_links`).toEqual([{ reason: "keep" }]);
+        expect(yield* sql`SELECT delivery_id FROM vibeboss_taste_design_attempts`).toEqual([
+          { delivery_id: "delivery" },
+        ]);
+        expect(yield* runMigrations()).toEqual([]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
