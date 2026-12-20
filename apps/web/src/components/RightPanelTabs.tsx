@@ -161,6 +161,7 @@ export interface RightPanelTabsProps {
   environmentId: EnvironmentId | null;
   activeSurfaceId: string | null;
   pendingSurfaceIds: ReadonlySet<string>;
+  editingSurfaceIds?: ReadonlySet<string> | undefined;
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
   /** Maps server-local session ids to desktop runtime ids; session ids cannot address desktop operations. */
@@ -1107,6 +1108,7 @@ function RightPanelTab(
     selected: boolean;
     tabListRef: RefObject<HTMLDivElement | null>;
     pending: boolean;
+    editing: boolean;
     title: string;
     audio: TabAudioState;
     audioRuntimeTabId: string | null;
@@ -1290,6 +1292,13 @@ function RightPanelTab(
               >
                 {title}
               </span>
+              {props.editing ? (
+                <span
+                  data-editing-tab-dot="true"
+                  className="ml-1 size-1.5 shrink-0 rounded-full bg-info"
+                  aria-hidden
+                />
+              ) : null}
             </button>
           }
           label={
@@ -1313,6 +1322,7 @@ function RightPanelTab(
     <div
       data-active-tab={props.active}
       data-selected-tab={props.selected || undefined}
+      data-editing-tab={props.editing || undefined}
       onClick={(event) => {
         if (event.target === event.currentTarget) onActivate(surface, event.shiftKey);
       }}
@@ -1329,6 +1339,9 @@ function RightPanelTab(
         props.active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        props.editing &&
+          !props.selected &&
+          "bg-info/12 text-foreground ring-1 ring-inset ring-info/55 hover:bg-info/16",
         props.selected &&
           "bg-primary/15 text-foreground ring-1 ring-inset ring-primary/50 hover:bg-primary/20",
         props.selected &&
@@ -1863,6 +1876,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       selected={selectedIds.includes(surface.id)}
                       tabListRef={tabListRef}
                       pending={props.pendingSurfaceIds.has(surface.id)}
+                      editing={props.editingSurfaceIds?.has(surface.id) === true}
                       title={surfaceTitle(
                         surface,
                         props.previewSessions,

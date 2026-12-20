@@ -91,6 +91,7 @@ function PdfDocument(props: {
   src: string;
   title: string;
   documentKey: string;
+  documentId?: string | undefined;
   isLocalFile: boolean;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
@@ -104,7 +105,9 @@ function PdfDocument(props: {
       src={props.src}
       title={props.title}
       isLocalFile={props.isLocalFile}
-      positionKey={props.documentKey}
+      positionKey={props.documentId ?? props.documentKey}
+      documentId={props.documentId}
+      revisionKey={props.documentKey}
       initialView={view}
       onViewChange={setView}
       threadRef={props.threadRef}
@@ -121,6 +124,8 @@ function PdfDocumentRevision(props: {
   title: string;
   isLocalFile: boolean;
   positionKey: string;
+  documentId?: string | undefined;
+  revisionKey?: string | undefined;
   initialView: PdfViewState;
   onViewChange: (view: PdfViewState) => void;
   threadRef: ScopedThreadRef | undefined;
@@ -154,6 +159,8 @@ function PdfDocumentRevision(props: {
         title={props.title}
         isLocalFile={props.isLocalFile}
         positionKey={props.positionKey}
+        documentId={props.documentId}
+        revisionKey={props.revisionKey}
         initialView={props.initialView}
         onViewChange={props.onViewChange}
         onOpenLink={(url, event) => {
@@ -193,6 +200,7 @@ export function BrowserDocumentFrame(props: {
     <PdfDocument
       key={props.documentId ?? key}
       documentKey={key}
+      documentId={props.documentId}
       isLocalFile={props.isLocalFile === true || props.src.startsWith("blob:")}
       src={props.src}
       title={props.title}

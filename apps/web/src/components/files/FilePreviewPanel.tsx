@@ -105,6 +105,7 @@ import {
 import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
 import { readComposerImageBytes } from "~/components/chat/composerAttachmentFiles";
 import { parsePdfRegionAnnotationLocation } from "~/components/vibeboss/filePreviewAnnotation";
+import { FileEditingGlow } from "~/components/vibeboss/FileEditingGlow";
 import type { PdfAnnotationConfig } from "~/components/vibeboss/PdfAnnotationLayer";
 import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
@@ -217,6 +218,7 @@ interface FilePreviewPanelProps {
   folderTrail: string | undefined;
   onPendingChange: (relativePath: string, pending: boolean) => void;
   selectedFilePending: boolean;
+  editingByAgent?: boolean | undefined;
   workspaceMutationId: string | null;
 }
 
@@ -648,6 +650,13 @@ function WorkspaceDocumentPreview(props: {
   if (revisioned && revision === undefined && assetUrl._tag === "Loading") {
     return <FileSurfaceLoading />;
   }
+  const spreadsheetPersistence = {
+    documentKey: `${props.environmentId}:${props.threadRef.threadId}:${props.absolutePath}`,
+    revisionKey: `${revision ?? ""}:${props.refreshRevision}`,
+  };
+  const spreadsheetAnnotation = props.spreadsheetAnnotation
+    ? { ...props.spreadsheetAnnotation, persistence: spreadsheetPersistence }
+    : undefined;
   return (
     <AttachmentFilePreview
       key={`${revision}:${props.refreshRevision}`}
@@ -658,7 +667,7 @@ function WorkspaceDocumentPreview(props: {
       origin={gt({ context: "label for a file opened from the workspace" })`File`}
       sourceOnly={props.sourceOnly}
       actionsTarget={props.actionsTarget}
-      spreadsheetAnnotation={props.spreadsheetAnnotation}
+      spreadsheetAnnotation={spreadsheetAnnotation}
     />
   );
 }
@@ -1568,6 +1577,7 @@ function FilePreviewPanelContent({
   folderTrail,
   onPendingChange,
   selectedFilePending,
+  editingByAgent,
   workspaceMutationId,
 }: FilePreviewPanelProps) {
   const handlePendingChange = useStableCallback((path: string, pending: boolean) => {
@@ -2005,7 +2015,8 @@ function FilePreviewPanelContent({
   const keptDocuments = attachment === undefined ? (keptDocumentPaths ?? []) : [];
   const showsKeptDocument = previewPath !== null && keptDocuments.includes(previewPath);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <FileEditingGlow active={editingByAgent === true && previewPath !== null} />
       {showsHeader ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea

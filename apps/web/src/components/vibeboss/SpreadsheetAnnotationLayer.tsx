@@ -19,12 +19,18 @@ import {
   formatSpreadsheetRangeLabel,
   summarizeSpreadsheetRowsForPopover,
 } from "./filePreviewAnnotation";
+import {
+  diffAndCacheSpreadsheetCells,
+  recordSpreadsheetAnnotatedRange,
+  type SpreadsheetPersistenceConfig,
+} from "./filePreviewDiffCache";
 
 type SheetEngineClient = ReturnType<typeof createWorkerClient<SheetMethods>>;
 
 export interface SpreadsheetAnnotationConfig {
   readonly filePath: string;
   readonly active?: boolean | undefined;
+  readonly persistence?: SpreadsheetPersistenceConfig | undefined;
   readonly onAddReviewComment: (comment: ReviewCommentContext) => void;
 }
 
@@ -136,11 +142,27 @@ export function SpreadsheetAnnotationLayer(props: {
       .catch(() => [] as readonly (readonly string[])[]);
   };
 
+  const recordAnnotatedCells = (
+    target: SpreadsheetSelectionCommit,
+    rows: readonly (readonly string[])[],
+  ) => {
+    const persistence = annotation.persistence;
+    if (!persistence) return;
+    recordSpreadsheetAnnotatedRange(persistence.documentKey, target.sheetName, target.fetchRange);
+    diffAndCacheSpreadsheetCells(
+      persistence.documentKey,
+      persistence.revisionKey,
+      target.sheetName,
+      [{ top: target.fetchRange.top, left: target.fetchRange.left, rows }],
+    );
+  };
+
   const handleQuote = () => {
     if (!commit) return;
     const target = commit;
     props.onClear();
     void resolveRows(target).then((rows) => {
+      recordAnnotatedCells(target, rows);
       annotation.onAddReviewComment(
         buildSpreadsheetReviewComment({
           id: nextFileCommentId(),
@@ -179,6 +201,7 @@ export function SpreadsheetAnnotationLayer(props: {
     const current = pendingComment;
     setPendingComment(null);
     if (!current) return;
+    recordAnnotatedCells(current.commit, current.rows);
     annotation.onAddReviewComment(
       buildSpreadsheetReviewComment({
         id: nextFileCommentId(),
