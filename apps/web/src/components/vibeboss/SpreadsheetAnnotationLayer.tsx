@@ -1,6 +1,9 @@
+import { useGT } from "gt-react";
+import { ScanIcon } from "lucide-react";
 import type { CellRange } from "@betteroffice/xlsx/headless";
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "~/components/ui/button";
 import { nextFileCommentId } from "~/components/files/fileCommentAnnotations";
 import type { SheetMethods } from "~/components/files/office/sheet-protocol";
 import type { createWorkerClient } from "~/components/files/office/worker-rpc";
@@ -250,26 +253,41 @@ export function SpreadsheetAnnotationLayer(props: {
 
 /** Above the grid: the selected range, its sheet and first value, and the workbook details. */
 export function SpreadsheetSelectionBar(props: {
+  readonly selecting: boolean;
+  readonly onToggle: () => void;
   readonly rangeLabel: string;
   readonly text: string;
   readonly details?: string | undefined;
 }) {
+  const gt = useGT();
   return (
     <div
       data-spreadsheet-selection-bar=""
-      className="flex h-8.5 shrink-0 items-center gap-2 border-b border-border/75 bg-background px-3 text-xs"
+      className="@container/selection flex h-8.5 shrink-0 items-center gap-2 border-b border-border/75 bg-background px-3 text-xs"
     >
-      <span className="min-w-17 shrink-0 rounded-sm border border-border bg-muted px-2 py-0.5 text-center font-mono text-2xs font-semibold text-foreground">
+      <span className="min-w-17 shrink-0 rounded-sm pointer-coarse:min-w-0 pointer-coarse:shrink pointer-coarse:truncate border border-border bg-muted px-2 py-0.5 text-center font-mono text-2xs font-semibold text-foreground">
         {props.rangeLabel}
       </span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground" aria-live="polite">
         {props.text}
       </span>
       {props.details ? (
-        <span className="shrink-0 text-2xs whitespace-nowrap text-muted-foreground">
+        <span className="shrink-0 text-2xs whitespace-nowrap text-muted-foreground pointer-coarse:@max-xs/selection:hidden">
           {props.details}
         </span>
       ) : null}
+      <span className="hidden shrink-0 pointer-coarse:flex">
+        <Button
+          type="button"
+          size="xs"
+          variant={props.selecting ? "default" : "outline"}
+          aria-pressed={props.selecting}
+          onClick={props.onToggle}
+        >
+          <ScanIcon className="size-3.5" aria-hidden="true" />
+          {gt({ context: "spreadsheet touch selection mode" })`Select range`}
+        </Button>
+      </span>
     </div>
   );
 }

@@ -55,6 +55,7 @@ interface SpreadsheetDraftRangeMark {
 
 /** What the sheet grid needs from the workbook: callbacks and marks, read through a link so the canvas engine never restarts for them. */
 export interface SpreadsheetGridAnnotation {
+  readonly selecting?: boolean;
   readonly onSelectionCommit?:
     | ((commit: Omit<SpreadsheetSelectionCommit, "id">) => void)
     | undefined;
@@ -155,6 +156,7 @@ export function useSpreadsheetAnnotation(
     readonly cells: readonly CellAddr[];
   }>({ sheet: -1, cells: [] });
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [selecting, setSelecting] = useState(false);
   const [selectionCommit, setSelectionCommit] = useState<SpreadsheetSelectionCommit | null>(null);
   const selectionCommitSeq = useRef(0);
   const [selectionSummary, setSelectionSummary] = useState<{
@@ -258,6 +260,7 @@ export function useSpreadsheetAnnotation(
 
   /** A tab switch: drop the floating toolbar and remember the sheet now shown. */
   const showSheet = (layout: SheetLayout) => {
+    setSelecting(false);
     if (!persistence) return;
     saveSpreadsheetViewState(persistence.documentKey, {
       sheetName: layout.info.sheetNames[layout.info.activeSheet] ?? String(layout.info.activeSheet),
@@ -311,6 +314,11 @@ export function useSpreadsheetAnnotation(
     const summary = selectionSummary?.sheet === activeSheet ? selectionSummary : null;
     return (
       <SpreadsheetSelectionBar
+        selecting={selecting}
+        onToggle={() => {
+          clearSelection();
+          setSelecting((value) => !value);
+        }}
         rangeLabel={summary ? formatSpreadsheetA1Range(summary.range) : "A1"}
         text={
           summary
@@ -333,8 +341,10 @@ export function useSpreadsheetAnnotation(
         label: m(msg`Annotation ${{ number: String(index + 1) }}`),
       }));
     return {
+      selecting,
       onSelectionCommit: annotation
         ? (commit) => {
+            setSelecting(false);
             selectionCommitSeq.current += 1;
             setSelectionCommit({ ...commit, id: selectionCommitSeq.current });
           }

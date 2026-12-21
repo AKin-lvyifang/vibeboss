@@ -115,7 +115,7 @@ function RulesDraftCard(props: {
 }) {
   const agentName = useAgentName();
   return (
-    <div className="overflow-hidden rounded-xl border bg-card text-sm">
+    <div className="@container/roster overflow-hidden rounded-xl border bg-card text-sm">
       <div className="border-b bg-muted/40 px-3 py-1.5 font-medium text-xs">
         <T>Draft</T>
       </div>
@@ -124,15 +124,22 @@ function RulesDraftCard(props: {
           <div className="mb-1 text-muted-foreground text-xs">
             <T>Members</T>
           </div>
-          <table className="w-full text-xs">
-            <tbody>
+          <table className="w-full text-xs @max-md/roster:block">
+            <tbody className="@max-md/roster:block">
               {props.members.map((member) => (
-                <tr key={member.id} className="border-t first:border-t-0">
-                  <td className="py-1.5 pe-3 font-mono whitespace-nowrap">@{member.name}</td>
-                  <td className="py-1.5 pe-3 whitespace-nowrap">
+                <tr
+                  key={member.id}
+                  className="border-t first:border-t-0 @max-md/roster:grid @max-md/roster:grid-cols-2 @max-md/roster:py-1"
+                >
+                  <td className="py-1.5 pe-3 font-mono whitespace-nowrap @max-md/roster:whitespace-normal @max-md/roster:wrap-anywhere">
+                    @{member.name}
+                  </td>
+                  <td className="py-1.5 pe-3 whitespace-nowrap @max-md/roster:whitespace-normal @max-md/roster:wrap-anywhere">
                     {agentName(member.providerInstanceId)}
                   </td>
-                  <td className="py-1.5 text-muted-foreground">{member.note}</td>
+                  <td className="py-1.5 text-muted-foreground @max-md/roster:col-span-full @max-md/roster:wrap-anywhere">
+                    {member.note}
+                  </td>
                 </tr>
               ))}
             </tbody>

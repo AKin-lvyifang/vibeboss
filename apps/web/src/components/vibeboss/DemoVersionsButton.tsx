@@ -49,10 +49,12 @@ export function DemoVersionsToggle(props: {
           }
         >
           <HistoryIcon />
-          <span className="font-normal text-xs">{gt({
+          <span className="font-normal text-xs pointer-coarse:@max-sm/panel-tabs:sr-only">{gt({
             context: "demo drafts",
           })`Versions`}</span>
-          <span className="font-normal text-xs tabular-nums">{count}</span>
+          <span className="font-normal text-xs tabular-nums pointer-coarse:@max-sm/panel-tabs:sr-only">
+            {count}
+          </span>
           {props.unseen ? <span className="size-1.5 rounded-full bg-primary" /> : null}
         </Toggle>
       }

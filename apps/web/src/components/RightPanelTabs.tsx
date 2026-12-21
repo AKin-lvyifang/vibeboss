@@ -92,6 +92,7 @@ import {
   type ShortcutMatchContext,
 } from "~/keybindings";
 import { readLocalApi } from "~/localApi";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
 import { AndroidIcon, AppleIcon } from "~/components/Icons";
@@ -1374,6 +1375,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
   const browserProfiles = useBrowserDefaults().profiles;
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
@@ -1839,7 +1841,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     >
       <div
         className={cn(
-          "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
+          "@container/panel-tabs flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
           props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-3",
           ownsDesktopTitleBar && "drag-region",
           ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
@@ -2016,7 +2018,29 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
               ) : null}
             </div>
           </ScrollArea>
-          {tabScrollState.hasOverflow ? (
+          {tabScrollState.hasOverflow && coarsePointer && props.mode === "sheet" ? (
+            <Menu>
+              <MenuTrigger
+                render={<Button variant="ghost" size="icon-xs" aria-label={gt`Switch panel tab`} />}
+              >
+                <ChevronDown />
+              </MenuTrigger>
+              <MenuPopup align="start">
+                {props.surfaces.map((surface) => (
+                  <MenuItem key={surface.id} onClick={() => onActivateTab(surface, false)}>
+                    <span className="max-w-56 truncate">
+                      {surfaceTitle(
+                        surface,
+                        props.previewSessions,
+                        props.terminalLabelsById,
+                        messages,
+                      )}
+                    </span>
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+          ) : tabScrollState.hasOverflow ? (
             <div
               className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]"
               role="group"

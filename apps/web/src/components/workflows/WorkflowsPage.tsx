@@ -236,9 +236,15 @@ export function WorkflowsPage() {
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <div className="flex min-h-0 min-w-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          <WorkspacePageHeader electron={isElectron} className="border-b">
-            <WorkspaceBreadcrumb ariaLabel={gt`Workflows breadcrumb`} className="flex-1">
+        <div className="@container/workflows flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <WorkspacePageHeader
+            electron={isElectron}
+            className="border-b @max-xl/workflows:h-auto! @max-xl/workflows:max-h-none! @max-xl/workflows:flex-wrap @max-xl/workflows:gap-2 @max-xl/workflows:py-2"
+          >
+            <WorkspaceBreadcrumb
+              ariaLabel={gt`Workflows breadcrumb`}
+              className="flex-1 @max-xl/workflows:min-w-20"
+            >
               <WorkspaceBreadcrumbItem current={!editing}>
                 {editing ? (
                   <button
@@ -309,7 +315,7 @@ export function WorkflowsPage() {
               >
                 <SelectTrigger
                   size="sm"
-                  className="w-auto max-w-72"
+                  className="w-auto max-w-72 @max-xl/workflows:max-w-[60%]"
                   aria-label={gt({ context: "a VibeBoss server to pick" })`Environment`}
                 >
                   <SelectValue>{serverLabel}</SelectValue>
@@ -332,6 +338,7 @@ export function WorkflowsPage() {
             {environmentId === null || editing ? null : (
               <ToggleGroup
                 aria-label={gt`How to show workflows`}
+                className="@max-xl/workflows:ms-auto @max-xl/workflows:flex-wrap"
                 size="sm"
                 value={[queue ? "queue" : "all"]}
                 onValueChange={(next) => {
@@ -356,7 +363,7 @@ export function WorkflowsPage() {
                 onClick={() => openDefinitions(null)}
               >
                 <FileCode2Icon />
-                <span className="hidden sm:inline">
+                <span className="hidden sm:inline @max-xl/workflows:sr-only">
                   <T context="workflow definition files">Definitions</T>
                 </span>
               </Button>

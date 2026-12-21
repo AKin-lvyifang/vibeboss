@@ -7473,6 +7473,7 @@
   "d9175a848697d7aa": "Arbeitsbereichspanel",
   "e11629372e332e53": "Ansicht zum Panel hinzufügen",
   "b7d923328bbaa631": ["Ansicht zum Panel hinzufügen (", ["shortcut"], ")"],
+  "73ecec373d71d733": "Panel-Tab wechseln",
   "eb2279b8e7b7659f": "Panel-Tabs scrollen",
   "0a4d897ac2f3206b": "Tabs nach links scrollen",
   "325de97987514769": "Tabs nach rechts scrollen",
@@ -24606,6 +24607,7 @@
   "da91dcc8b7c05cd3": "Not started",
   "bce990591545dddc": "Not started",
   "e3a20ced48ee7bc1": "Effort",
+  "40ba797c7e8db82d": "Notiz",
   "cce49a6819116ac9": "Edit note",
   "006b6461bf7ea43e": "Change lead rules",
   "d09627b77f8b81a8": "To confirm",
@@ -24834,6 +24836,7 @@
       "v": "v"
     }
   ],
+  "2b7671696c779f46": "Bereich auswählen",
   "8084f60e6dccab24": [
     [
       "count",

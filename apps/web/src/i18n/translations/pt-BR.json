@@ -7418,6 +7418,7 @@
   "d9175a848697d7aa": "Painel do workspace",
   "e11629372e332e53": "Adicionar superfície ao painel",
   "b7d923328bbaa631": ["Adicionar superfície ao painel (", ["shortcut"], ")"],
+  "73ecec373d71d733": "Alternar aba do painel",
   "eb2279b8e7b7659f": "Rolar as abas do painel",
   "0a4d897ac2f3206b": "Rolar abas para a esquerda",
   "325de97987514769": "Rolar abas para a direita",
@@ -24553,6 +24554,7 @@
   "da91dcc8b7c05cd3": "Not started",
   "bce990591545dddc": "Not started",
   "e3a20ced48ee7bc1": "Effort",
+  "40ba797c7e8db82d": "Observação",
   "cce49a6819116ac9": "Edit note",
   "006b6461bf7ea43e": "Change lead rules",
   "d09627b77f8b81a8": "To confirm",
@@ -24782,6 +24784,7 @@
       "v": "v"
     }
   ],
+  "2b7671696c779f46": "Selecionar intervalo",
   "8084f60e6dccab24": [
     [
       "count",

@@ -231,7 +231,7 @@ export function NoteField(props: { value: string; onChange: (note: string) => vo
       <Input
         size="sm"
         autoFocus
-        aria-label={gt`Note`}
+        aria-label={gt({ context: "team member remark" })`Note`}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
