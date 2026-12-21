@@ -4327,6 +4327,11 @@ export default function ChatView(props: ChatViewProps) {
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
               threadId={activeThread.id}
+              threadProvider={
+                settings.providerInstances[
+                  activeRuntime?.providerInstanceId ?? activeThread.modelSelection.instanceId
+                ]
+              }
               threadError={
                 workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
               }

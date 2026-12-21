@@ -1,12 +1,15 @@
 import type {
   EnvironmentId,
   OrchestrationV2ProviderFailureClass,
+  ProviderInstanceConfig,
   ProviderInstanceId,
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
 import { displayVibeBossError } from "@t3tools/shared/vibebossRelease";
+import { useMessages } from "gt-react";
 import type { Dispatch, SetStateAction } from "react";
+import { geminiCredentialError } from "../vibeboss/GeminiAuth";
 import {
   dismissProviderStatusBannerForSession,
   ProviderStatusBanner,
@@ -24,6 +27,7 @@ export function ChatBannerLane(props: {
   providerStatusDismissalKey: string | null;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   threadId: ThreadId;
+  threadProvider: ProviderInstanceConfig | undefined;
   threadError: string | null;
   threadErrorClass: OrchestrationV2ProviderFailureClass | null;
   threadErrorCode: string | null;
@@ -31,6 +35,7 @@ export function ChatBannerLane(props: {
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   setThreadErrorBannerDismissTick: Dispatch<SetStateAction<number>>;
 }) {
+  const messages = useMessages();
   const {
     providerStatus,
     providerStatusDismissalKey,
@@ -57,6 +62,7 @@ export function ChatBannerLane(props: {
       />
       <ThreadErrorBanner
         error={threadError ? displayVibeBossError(threadError) : null}
+        hint={geminiCredentialError(props.threadProvider, threadError, messages)}
         errorClass={threadErrorClass}
         errorCode={threadErrorCode}
         onDismiss={() => {
