@@ -13,6 +13,7 @@ import {
   vendorCliBinary,
   vendorCliInstallCommand,
 } from "@t3tools/shared/vendorCliInstall";
+import * as VibeBossVendorPackage from "./VibeBossVendorPackage.ts";
 import { installDiagnostics } from "./VibeBossInstallDiagnostics.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -162,6 +163,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const home = yield* HostProcess.HomeDirectory;
   const serviceScope = yield* Effect.scope;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
+  const installPackage = yield* VibeBossVendorPackage.make();
   const gate = yield* Semaphore.make(1);
   const resolveExecutable = yield* SpawnExecutableResolution;
 
@@ -310,7 +312,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     }).pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
-        duration: SCRIPT_TIMEOUT,
+        duration: driver === "antigravity" ? "2 minutes" : SCRIPT_TIMEOUT,
         orElse: () =>
           Effect.fail(
             failure(
@@ -462,26 +464,34 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
               }
             }
           }
-          const script = yield* runScript(driver, input.env, append).pipe(Effect.result);
-          const scriptFailure =
-            script._tag === "Failure"
-              ? script.failure
-              : script.success !== 0
-                ? failure(
-                    driver,
-                    "install",
-                    `The ${name} installer failed (exit code ${script.success}).`,
-                  )
-                : undefined;
-          if (scriptFailure === undefined) {
-            // Lookups remember a missing command for a while; the CLI exists now.
+          const checkInstalled = Effect.fnUntraced(function* () {
             (yield* CommandResolutionCache).clear();
             yield* update({ phase: "verifying", message: `Checking the new ${name} CLI.` });
-            const installed = yield* verify.pipe(Effect.result);
-            if (installed._tag === "Success") return yield* succeed(installed.success);
-            if (!input.fallback) return yield* installed.failure;
-          } else if (!input.fallback) {
-            return yield* scriptFailure;
+            return yield* verify;
+          });
+          const primary = yield* runScript(driver, input.env, append).pipe(
+            Effect.flatMap((exit) =>
+              exit === 0
+                ? checkInstalled()
+                : Effect.fail(
+                    failure(driver, "install", `The ${name} installer failed (exit code ${exit}).`),
+                  ),
+            ),
+            Effect.result,
+          );
+          if (primary._tag === "Success") return yield* succeed(primary.success);
+          if (!input.fallback) {
+            if ((driver !== "codex" && driver !== "claudeAgent") || input.verify)
+              return yield* primary.failure;
+            (yield* CommandResolutionCache).clear();
+            // A broken executable earlier on PATH would shadow the fallback.
+            if (yield* resolveVersion(input)) return yield* primary.failure;
+            yield* update({ phase: "downloading", message: null });
+            const ready = yield* installPackage(driver, input.env, (downloadedBytes, totalBytes) =>
+              update({ downloadedBytes, totalBytes }),
+            );
+            if (!ready) return yield* primary.failure;
+            return yield* succeed(yield* checkInstalled());
           }
           yield* Effect.logInfo(
             "Vendor CLI installer did not produce a usable CLI; using fallback.",

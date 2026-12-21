@@ -10,6 +10,7 @@ import {
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
+import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
 import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -32,7 +33,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeCrypto from "node:crypto";
@@ -232,6 +233,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const http = yield* HttpClient.HttpClient;
+  const download = yield* makeAgentDownload();
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serviceScope = yield* Effect.scope;
   const platform = yield* HostProcess.Platform;
@@ -1360,68 +1362,26 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       const archivePath = path.join(staging, "download");
       const pairDirectory = path.join(staging, "runtime");
       yield* fs.makeDirectory(pairDirectory);
-      const hash = NodeCrypto.createHash("sha512");
-      let downloadedBytes = 0;
-      let lastProgressAt = yield* Clock.currentTimeMillis;
-      yield* Effect.gen(function* () {
-        const response = yield* http
-          .execute(HttpClientRequest.get(asset.url))
-          .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
-        const contentLengthHeader = response.headers["content-length"];
-        const parsedTotalBytes =
-          contentLengthHeader !== undefined && /^\d+$/u.test(contentLengthHeader.trim())
-            ? Number.parseInt(contentLengthHeader.trim(), 10)
-            : null;
-        const totalBytes =
-          parsedTotalBytes !== null &&
-          parsedTotalBytes > 0 &&
-          parsedTotalBytes <= MAX_DOWNLOAD_BYTES
-            ? parsedTotalBytes
-            : null;
-        if (totalBytes !== null) {
-          yield* SubscriptionRef.update(state, (current) => ({ ...current, totalBytes }));
-        }
-        yield* response.stream.pipe(
-          Stream.tap((chunk) =>
-            Effect.gen(function* () {
-              downloadedBytes += chunk.byteLength;
-              if (downloadedBytes > MAX_DOWNLOAD_BYTES) {
-                return yield* installationError(
-                  "download",
-                  "The Antigravity download exceeded its allowed size.",
-                );
-              }
-              hash.update(chunk);
-              const now = yield* Clock.currentTimeMillis;
-              if (now - lastProgressAt >= 250) {
-                lastProgressAt = now;
-                yield* SubscriptionRef.update(state, (current) => ({
-                  ...current,
-                  downloadedBytes,
-                }));
-              }
-            }),
-          ),
-          Stream.run(fs.sink(archivePath, { flag: "wx", mode: 0o600 })),
-        );
+      yield* download({
+        url: asset.url,
+        path: archivePath,
+        checksum: asset.sha512,
+        maxBytes: MAX_DOWNLOAD_BYTES,
+        timeout: DOWNLOAD_TIMEOUT,
+        progress: (downloadedBytes, totalBytes) =>
+          SubscriptionRef.update(state, (current) => ({ ...current, downloadedBytes, totalBytes })),
       }).pipe(
-        Effect.timeout(DOWNLOAD_TIMEOUT),
-        Effect.mapError((cause) =>
-          HttpClientError.isHttpClientError(cause) || Cause.isTimeoutError(cause)
-            ? installationError(
-                "download",
-                "Could not download Antigravity from Google. Check the network connection and any proxy settings, then try again.",
-                cause,
-              )
-            : cause,
-        ),
+        Effect.catchTags({
+          AgentDownloadError: (cause) =>
+            installationError(
+              "download",
+              cause.reason === "network"
+                ? "Could not download Antigravity from Google. Check the network connection and any proxy settings, then try again."
+                : "The Antigravity download failed its size or checksum check. Nothing was installed.",
+              cause,
+            ),
+        }),
       );
-      if (hash.digest("hex") !== asset.sha512) {
-        return yield* installationError(
-          "download",
-          "The Antigravity download failed its size or checksum check. Nothing was installed.",
-        );
-      }
 
       yield* report("extracting", "Extracting the verified runtime.");
       const executablePath = path.join(pairDirectory, asset.executable.name);
