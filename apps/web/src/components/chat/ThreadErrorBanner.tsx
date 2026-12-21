@@ -86,11 +86,13 @@ export function isThreadErrorBannerDismissedForSession(bannerKey: string | null)
 
 export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   error,
+  hint,
   onDismiss,
   errorClass,
   errorCode,
 }: {
   error: string | null;
+  hint?: string | undefined;
   errorClass?: OrchestrationV2ProviderFailureClass | null;
   errorCode?: string | null;
   onDismiss?: () => void;
@@ -121,7 +123,11 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               ) : null}
             </div>
           ) : (
-            <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
+            <ExpandableText
+              text={error}
+              collapsedText={hint ?? getThreadErrorBannerMessage(error)}
+              {...(hint ? { collapsedClassName: "" } : {})}
+            />
           )}
         </AlertDescription>
         {(chatGptLimit || onDismiss) && (
