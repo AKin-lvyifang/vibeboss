@@ -108,6 +108,7 @@ export const VibeBossPageInSettings = createContext(false);
 export function VibeBossPage({
   title,
   actions,
+  wrapActions,
   overlay,
   overlayOpen,
   aside,
@@ -116,6 +117,7 @@ export function VibeBossPage({
 }: {
   title: string;
   actions?: ReactNode;
+  wrapActions?: boolean;
   /** A second-level page that slides over this one. */
   overlay?: ReactNode;
   overlayOpen?: boolean;
@@ -127,7 +129,12 @@ export function VibeBossPage({
 }) {
   const inSettings = use(VibeBossPageInSettings);
   const page = (
-    <div className="group/vbpage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <div
+      className={cn(
+        "group/vbpage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
+        wrapActions && "@container/vbpage",
+      )}
+    >
       {inSettings ? (
         actions ? (
           <div
@@ -143,7 +150,11 @@ export function VibeBossPage({
         <WorkspacePageHeader
           electron={isElectron}
           inert={overlayOpen}
-          className="border-b group-has-[>[data-vibeboss-subpage]]/vbpage:[-webkit-app-region:initial]!"
+          className={cn(
+            "border-b group-has-[>[data-vibeboss-subpage]]/vbpage:[-webkit-app-region:initial]!",
+            wrapActions &&
+              "@max-lg/vbpage:h-auto! @max-lg/vbpage:max-h-none! @max-lg/vbpage:flex-wrap @max-lg/vbpage:justify-end @max-lg/vbpage:pt-4 @max-lg/vbpage:pb-3",
+          )}
         >
           <h1 className="flex-1 truncate font-medium text-sm">{title}</h1>
           {actions}
