@@ -68,7 +68,7 @@ function collapseDotSegments(slashPath: string): string {
   return driveMatch || uncPrefix ? joined.toLowerCase() : joined;
 }
 
-export function normalizeComparableFilePath(rawPath: string): string {
+function normalizeComparableFilePath(rawPath: string): string {
   const trimmed = rawPath.trim();
   if (!trimmed) return "";
   const slashed = trimmed.replaceAll("\\", "/");

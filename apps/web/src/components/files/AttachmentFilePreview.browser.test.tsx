@@ -1060,21 +1060,27 @@ it("pages a rendered Markdown attachment with Space and Shift+Space instead of t
 });
 
 it("keeps a workspace PDF open across URL renewals and reloads it when the file changes", async () => {
+  pdfOpens.length = 0;
   const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
+  // Workspace previews always use the in-app viewer so annotations work, even where Chromium's would.
   using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
-  const original = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
-  const edited = URL.createObjectURL(new Blob(["%PDF-1.4 edited"], { type: "application/pdf" }));
+  const original = URL.createObjectURL(planningPdf());
+  const edited = URL.createObjectURL(planningPdf(["Edited outlook", "Milestones", "Risks"]));
   const preview = (mutation: string) => (
-    <WorkspaceBrowserPreview
-      environmentId={EnvironmentId.make("test")}
-      threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
-      draft={false}
-      workspaceRoot="/repo"
-      absolutePath="/repo/planning.pdf"
-      title="Planning PDF"
-      workspaceMutationId={mutation}
-    />
+    <div className="flex h-[600px] w-[320px]">
+      <WorkspaceBrowserPreview
+        environmentId={EnvironmentId.make("test")}
+        threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
+        draft={false}
+        workspaceRoot="/repo"
+        absolutePath="/repo/planning.pdf"
+        title="Planning PDF"
+        workspaceMutationId={mutation}
+      />
+    </div>
   );
+  const viewer = () => screen.container.querySelector('[role="region"][aria-label="Planning PDF"]');
+  let screen!: Screen;
   assetUrlState.mockReturnValue({
     _tag: "Success",
     url: `${original}#initial`,
@@ -1082,9 +1088,14 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
     fileRevision: "one",
   });
   try {
-    await using screen = await render(preview("first"));
-    const opened = screen.container.querySelector("iframe");
-    expect(opened?.src.startsWith(original)).toBe(true);
+    const loaded = nextPdfLoad();
+    await using rendered = await render(preview("first"));
+    screen = rendered;
+    await loaded;
+    await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
+    expect(screen.container.querySelector("iframe")).toBeNull();
+    const opened = viewer();
+    expect(opened).not.toBeNull();
 
     // An agent command renews the signed URL but leaves the file alone.
     assetUrlState.mockReturnValue({
@@ -1095,18 +1106,20 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
     });
     await screen.rerender(preview("second"));
     expect(assetUrlState).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "second");
-    expect(screen.container.querySelector("iframe")).toBe(opened);
+    expect(viewer()).toBe(opened);
 
     assetUrlState.mockReturnValue({
       _tag: "Success",
-      url: edited,
+      url: `${edited}#edited`,
       expiresAt: 0,
       fileRevision: "two",
     });
+    const reloaded = nextPdfLoad();
     await screen.rerender(preview("third"));
-    const reloaded = screen.container.querySelector("iframe");
-    expect(reloaded).not.toBe(opened);
-    expect(reloaded?.src.startsWith(edited)).toBe(true);
+    await reloaded;
+    await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
+    expect(viewer()).not.toBeNull();
+    expect(viewer()).not.toBe(opened);
 
     // Servers without revisions hold the preview back until a fresh grant arrives.
     assetUrlState.mockReturnValue({
@@ -1116,10 +1129,12 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
       waiting: true,
     });
     await screen.rerender(preview("fourth"));
-    expect(screen.container.querySelector("iframe")).toBeNull();
-    assetUrlState.mockReturnValue({ _tag: "Success", url: original, expiresAt: 0 });
+    expect(viewer()).toBeNull();
+    assetUrlState.mockReturnValue({ _tag: "Success", url: `${original}#fresh`, expiresAt: 0 });
+    const fresh = nextPdfLoad();
     await screen.rerender(preview("fourth"));
-    expect(screen.container.querySelector("iframe")?.src.startsWith(original)).toBe(true);
+    await fresh;
+    await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
   } finally {
     URL.revokeObjectURL(original);
     URL.revokeObjectURL(edited);

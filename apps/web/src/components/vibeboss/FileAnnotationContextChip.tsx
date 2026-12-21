@@ -25,7 +25,7 @@ function fileAnnotationChipNote(detail: FileAnnotationDetail): string {
  * A pending PDF or spreadsheet annotation in the composer: a tinted, bordered chip with the file
  * and location, a short note, and a remove button that stays visible.
  */
-export function FileAnnotationContextChip(props: {
+function FileAnnotationContextChip(props: {
   readonly kind: ContextChipKind;
   readonly icon: ReactNode;
   readonly detail: FileAnnotationDetail;
