@@ -617,55 +617,62 @@ export function KnowledgePage() {
             </Button>
           </>
         ) : environmentId !== null && data && folder !== null ? (
-          <>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                void reveal({
-                  environmentId,
-                  input: { cwd: folder, editor: "file-manager", reveal: false },
-                })
-              }
-            >
-              <FolderOpenIcon />
-              <T>Open folder</T>
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={gt`Refresh`}
-              onClick={() => refresh()}
-            >
-              <RefreshCwIcon />
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={scanIncomplete || unsynced === 0}
-              onClick={() => void startFeishuSync()}
-            >
-              <T>Sync to Feishu</T>
-              {unsynced > 0 ? (
-                <span className="text-muted-foreground tabular-nums">{unsynced}</span>
-              ) : null}
-            </Button>
-            <OrganizeButton
-              environmentId={environmentId}
-              model={data.config.organizerModel}
-              organizing={organizing}
-              disabled={
-                !canOrganize ||
-                organizing ||
-                scanIncomplete ||
-                ((data.summary?.unorganized ?? unorganized.length) === 0 &&
-                  !automaticKey &&
-                  retryAfter === undefined)
-              }
-              onOrganize={() => void runOrganize(true)}
-              onModelChange={(model) => void setModel(model)}
-            />
-          </>
+          <div className="@container min-w-0 grow basis-md">
+            <div className="flex items-center justify-end gap-3 @max-xs:gap-1.5">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void reveal({
+                    environmentId,
+                    input: { cwd: folder, editor: "file-manager", reveal: false },
+                  })
+                }
+              >
+                <FolderOpenIcon />
+                <span className="@max-md:sr-only">
+                  <T>Open folder</T>
+                </span>
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt`Refresh`}
+                onClick={() => refresh()}
+              >
+                <RefreshCwIcon />
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-w-0 shrink"
+                disabled={scanIncomplete || unsynced === 0}
+                onClick={() => void startFeishuSync()}
+              >
+                <span className="truncate">
+                  <T>Sync to Feishu</T>
+                  {unsynced > 0 ? (
+                    <span className="ms-1.5 text-muted-foreground tabular-nums">{unsynced}</span>
+                  ) : null}
+                </span>
+              </Button>
+              <OrganizeButton
+                environmentId={environmentId}
+                model={data.config.organizerModel}
+                organizing={organizing}
+                disabled={
+                  !canOrganize ||
+                  organizing ||
+                  scanIncomplete ||
+                  ((data.summary?.unorganized ?? unorganized.length) === 0 &&
+                    !automaticKey &&
+                    retryAfter === undefined)
+                }
+                onOrganize={() => void runOrganize(true)}
+                onModelChange={(model) => void setModel(model)}
+              />
+            </div>
+          </div>
         ) : null
       }
     >

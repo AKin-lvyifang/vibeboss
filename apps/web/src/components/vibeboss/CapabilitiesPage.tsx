@@ -103,6 +103,11 @@ function matches(item: PageItem, filter: Filter) {
   }
 }
 
+const capabilityRowClass =
+  "group/row flex items-center gap-3 border-b px-4 py-2.5 last:border-b-0 @max-2xl/mcp:flex-wrap @max-2xl/mcp:gap-y-1.5";
+const mcpDetailsClass =
+  "contents @max-2xl/mcp:order-last @max-2xl/mcp:flex @max-2xl/mcp:w-full @max-2xl/mcp:flex-wrap @max-2xl/mcp:items-center @max-2xl/mcp:gap-2";
+
 const formatNumber = (value: number) => value.toLocaleString();
 const formatShare = (value: number, window: number) => `${((value / window) * 100).toFixed(1)}%`;
 
@@ -801,87 +806,89 @@ export function CapabilitiesPage() {
     const variables =
       config.transport.type === "stdio" ? config.transport.env : config.transport.headers;
     return (
-      <div
-        key={name}
-        className="group/row flex items-center gap-3 border-b px-4 py-2.5 last:border-b-0"
-      >
+      <div key={name} className={capabilityRowClass}>
         <span
           className={cn(
-            "min-w-20 flex-1 truncate text-sm",
+            "min-w-20 flex-1 truncate text-sm @max-2xl/mcp:min-w-0",
             !config.enabled && "text-muted-foreground",
           )}
         >
           {name}
         </span>
-        <Badge variant="outline">
-          {config.transport.type === "stdio" ? (
-            <T context="MCP connection kind">Command</T>
-          ) : (
-            <T context="MCP connection kind">URL</T>
-          )}
-        </Badge>
-        {variables.some((variable) => variable.valueRedacted === true) ? (
+        <div className={mcpDetailsClass}>
           <Badge variant="outline">
-            <KeyRoundIcon />
-            <T>Secret saved</T>
-          </Badge>
-        ) : null}
-        {environmentId && config.enabled ? (
-          <McpFailureBadge environmentId={environmentId} failures={mcpFailures.unified.get(name)} />
-        ) : null}
-        <span className="flex items-center">
-          {agents.map((agent) => {
-            const receives = receivesUnified(agent, config.transport);
-            return (
-              <SharedTooltipTrigger
-                key={agent.key}
-                label={
-                  !receives
-                    ? unreachedLabel(agent)
-                    : config.enabled
-                      ? providerName(agent.provider)
-                      : gt`${{ agent: providerName(agent.provider) }} · off`
-                }
-                render={
-                  <span
-                    className={cn(
-                      "relative isolate ml-1.5 rounded-sm bg-background",
-                      (!receives || !config.enabled) && "opacity-30 grayscale",
-                    )}
-                  />
-                }
-              >
-                <ProviderIcon provider={agent.provider} />
-              </SharedTooltipTrigger>
-            );
-          })}
-        </span>
-        {!selected ? (
-          <span className="w-16" />
-        ) : !reached ? (
-          <SharedTooltipTrigger
-            label={unreachedLabel(selected)}
-            render={<span className="flex w-16 justify-end text-muted-foreground" />}
-          >
-            <MinusIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        ) : tokens === null ? (
-          <SharedTooltipTrigger
-            label={gt`Shown after a session has used it`}
-            render={<span className="w-16 text-right text-muted-foreground text-xs" />}
-          >
-            <T>Unknown</T>
-          </SharedTooltipTrigger>
-        ) : (
-          <span
-            className={cn(
-              "w-16 text-right text-xs tabular-nums",
-              config.enabled ? "text-muted-foreground" : "text-muted-foreground/50",
+            {config.transport.type === "stdio" ? (
+              <T context="MCP connection kind">Command</T>
+            ) : (
+              <T context="MCP connection kind">URL</T>
             )}
-          >
-            {formatNumber(tokens)}
+          </Badge>
+          {variables.some((variable) => variable.valueRedacted === true) ? (
+            <Badge variant="outline">
+              <KeyRoundIcon />
+              <T>Secret saved</T>
+            </Badge>
+          ) : null}
+          {environmentId && config.enabled ? (
+            <McpFailureBadge
+              environmentId={environmentId}
+              failures={mcpFailures.unified.get(name)}
+            />
+          ) : null}
+          <span className="flex items-center">
+            {agents.map((agent) => {
+              const receives = receivesUnified(agent, config.transport);
+              return (
+                <SharedTooltipTrigger
+                  key={agent.key}
+                  label={
+                    !receives
+                      ? unreachedLabel(agent)
+                      : config.enabled
+                        ? providerName(agent.provider)
+                        : gt`${{ agent: providerName(agent.provider) }} · off`
+                  }
+                  render={
+                    <span
+                      className={cn(
+                        "relative isolate ml-1.5 rounded-sm bg-background",
+                        (!receives || !config.enabled) && "opacity-30 grayscale",
+                      )}
+                    />
+                  }
+                >
+                  <ProviderIcon provider={agent.provider} />
+                </SharedTooltipTrigger>
+              );
+            })}
           </span>
-        )}
+          {!selected ? (
+            <span className="w-16" />
+          ) : !reached ? (
+            <SharedTooltipTrigger
+              label={unreachedLabel(selected)}
+              render={<span className="flex w-16 justify-end text-muted-foreground" />}
+            >
+              <MinusIcon className="size-3.5" />
+            </SharedTooltipTrigger>
+          ) : tokens === null ? (
+            <SharedTooltipTrigger
+              label={gt`Shown after a session has used it`}
+              render={<span className="w-16 text-right text-muted-foreground text-xs" />}
+            >
+              <T>Unknown</T>
+            </SharedTooltipTrigger>
+          ) : (
+            <span
+              className={cn(
+                "w-16 text-right text-xs tabular-nums",
+                config.enabled ? "text-muted-foreground" : "text-muted-foreground/50",
+              )}
+            >
+              {formatNumber(tokens)}
+            </span>
+          )}
+        </div>
         {unifiedSwitch(name, config)}
         <Menu>
           <MenuTrigger
@@ -1149,7 +1156,7 @@ export function CapabilitiesPage() {
         <McpFailureNotice environmentId={environmentId} failures={mcpFailures.unmatched} />
       ) : null}
       {section === "mcpServers" ? (
-        <section className="overflow-hidden rounded-xl border">
+        <section className="@container/mcp overflow-hidden rounded-xl border">
           <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
             <LayersIcon className="size-4 text-muted-foreground" />
             <h2 className="font-medium text-sm">
@@ -1173,7 +1180,12 @@ export function CapabilitiesPage() {
           )}
         </section>
       ) : null}
-      <section className="overflow-hidden rounded-xl border">
+      <section
+        className={cn(
+          "overflow-hidden rounded-xl border",
+          section === "mcpServers" && "@container/mcp",
+        )}
+      >
         {section === "mcpServers" ? (
           <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2">
             <BotIcon className="size-4 text-muted-foreground" />
@@ -1210,10 +1222,7 @@ export function CapabilitiesPage() {
               install?.enabled === false && "text-muted-foreground",
             );
             return (
-              <div
-                key={item.key}
-                className="group/row flex items-center gap-3 border-b px-4 py-2.5 last:border-b-0"
-              >
+              <div key={item.key} className={capabilityRowClass}>
                 {/* Two servers of one name come from different plugins; the id tells them apart. */}
                 {itemId && itemId !== item.name ? (
                   <SharedTooltipTrigger label={itemId} render={<span className={nameClass} />}>
@@ -1222,21 +1231,23 @@ export function CapabilitiesPage() {
                 ) : (
                   <span className={nameClass}>{item.name}</span>
                 )}
-                {item.differs ? (
-                  <Badge variant="warning">
-                    <T>Versions differ</T>
-                  </Badge>
-                ) : null}
-                {builtinBadge(item.name)}
-                {section === "mcpServers" ? markFor(item) : null}
-                {section === "mcpServers" && environmentId && install?.enabled !== false ? (
-                  <McpFailureBadge
-                    environmentId={environmentId}
-                    failures={mcpFailures.agent.get(item.name)}
-                  />
-                ) : null}
-                <InstallIcons item={item} agents={agents} />
-                {tokensFor(item)}
+                <div className={mcpDetailsClass}>
+                  {item.differs ? (
+                    <Badge variant="warning">
+                      <T>Versions differ</T>
+                    </Badge>
+                  ) : null}
+                  {builtinBadge(item.name)}
+                  {section === "mcpServers" ? markFor(item) : null}
+                  {section === "mcpServers" && environmentId && install?.enabled !== false ? (
+                    <McpFailureBadge
+                      environmentId={environmentId}
+                      failures={mcpFailures.agent.get(item.name)}
+                    />
+                  ) : null}
+                  <InstallIcons item={item} agents={agents} />
+                  {tokensFor(item)}
+                </div>
                 {switchFor(section, item)}
                 {section === "mcpServers" ? promoteMenu(item) : null}
               </div>

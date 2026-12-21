@@ -250,12 +250,12 @@ export function TodayPage(props: {
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <WorkspacePageHeader electron={isElectron} className="border-b">
-          <h1 className="truncate font-medium text-sm">{gt`Today`}</h1>
+      <div className="@container/today relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <WorkspacePageHeader electron={isElectron} className="border-b @max-lg/today:gap-2">
+          <h1 className="truncate font-medium text-sm @max-lg/today:sr-only">{gt`Today`}</h1>
           <ToggleGroup
             aria-label={gt`Today`}
-            className="ml-3"
+            className="ml-3 min-w-0 @max-lg/today:ml-0"
             value={[tab]}
             onValueChange={(next) => {
               if (next[0] === "meetings" || next[0] === "todos" || next[0] === "insight") {
@@ -272,19 +272,23 @@ export function TodayPage(props: {
                 <span className="text-muted-foreground tabular-nums">{openTodos}</span>
               ) : null}
             </Toggle>
-            <Toggle value="insight">
-              <T>Work insight</T>
-              {unread ? <span className="size-1.5 rounded-full bg-primary" /> : null}
+            <Toggle value="insight" className="shrink">
+              <span className="truncate">
+                <T>Work insight</T>
+              </span>
+              {unread ? <span className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
             </Toggle>
           </ToggleGroup>
-          <span className="flex-1" />
           <Button
+            className="ml-auto"
             size="sm"
             variant="outline"
             onClick={() => setSide(side === "goals" || side === "goalsFromGroups" ? null : "goals")}
           >
             <TargetIcon />
-            <T>Goals & principles</T>
+            <span className="@max-lg/today:sr-only">
+              <T>Goals & principles</T>
+            </span>
           </Button>
         </WorkspacePageHeader>
         {environmentId === null || state === undefined || state === null ? (
@@ -307,7 +311,7 @@ export function TodayPage(props: {
             )}
           </div>
         ) : (
-          <div className="flex min-h-0 min-w-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 @max-xl/today:relative">
             {tab === "meetings" ? (
               <TodayMeetings
                 environmentId={environmentId}
@@ -1021,7 +1025,10 @@ function Fold(props: {
   readonly id?: string;
 }) {
   return (
-    <div id={props.id} className="scroll-mt-4 overflow-hidden rounded-lg border bg-card">
+    <div
+      id={props.id}
+      className="@container/fold scroll-mt-4 overflow-hidden rounded-lg border bg-card"
+    >
       <button
         type="button"
         className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-muted-foreground text-sm hover:bg-accent/50"
@@ -1064,7 +1071,7 @@ function TodoRow(props: {
   if (proof !== null) {
     const ProofIcon = PROOF_ICONS[proof.kind];
     trailing = (
-      <>
+      <div className="contents @max-md/fold:flex @max-md/fold:basis-full @max-md/fold:items-center @max-md/fold:gap-3 @max-md/fold:pl-7.5">
         <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground text-xs">
           <ProofIcon className="size-3.5" />
           {proofLabel(proof.label, resolve)}
@@ -1073,17 +1080,17 @@ function TodoRow(props: {
           <Button
             size="xs"
             variant="ghost-muted"
-            className="invisible group-hover:visible"
+            className="invisible group-hover:visible pointer-coarse:visible @max-md/fold:order-last"
             onClick={props.onUndoAuto}
           >
             <Undo2Icon />
             {gt({ context: "verb, takes back an automatic completion" })`Undo`}
           </Button>
         )}
-        <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+        <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums @max-md/fold:ml-auto @max-md/fold:w-auto">
           {todo.doneAt === undefined ? "" : dayStamp(todo.doneAt, props.now, gt`Today`)}
         </span>
-      </>
+      </div>
     );
   } else if (shelved) {
     trailing = (
@@ -1094,7 +1101,7 @@ function TodoRow(props: {
         <Button
           size="xs"
           variant="ghost-muted"
-          className="invisible group-hover:visible"
+          className="invisible group-hover:visible pointer-coarse:visible"
           onClick={props.onRestore}
         >
           <Undo2Icon />
@@ -1122,7 +1129,7 @@ function TodoRow(props: {
               ? "text-warning"
               : props.readOnly
                 ? "invisible"
-                : "text-muted-foreground opacity-0 group-hover:opacity-60",
+                : "text-muted-foreground opacity-0 group-hover:opacity-60 pointer-coarse:opacity-60",
           )}
           onClick={props.onToggleFlag}
         >
@@ -1147,6 +1154,7 @@ function TodoRow(props: {
     <div
       className={cn(
         "group flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0 hover:bg-accent/40",
+        proof !== null && "@max-md/fold:flex-wrap @max-md/fold:gap-y-1",
         props.selected && "bg-accent/60",
       )}
     >
