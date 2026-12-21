@@ -252,7 +252,14 @@ export function TodayPage(props: {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="@container/today relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <WorkspacePageHeader electron={isElectron} className="border-b @max-lg/today:gap-2">
-          <h1 className="truncate font-medium text-sm @max-lg/today:sr-only">{gt`Today`}</h1>
+          <h1
+            className={cn(
+              "shrink-0 font-medium text-sm",
+              openTodos > 0 && unread ? "@max-[27rem]/today:sr-only" : "@max-[25rem]/today:sr-only",
+            )}
+          >
+            {gt`Today`}
+          </h1>
           <ToggleGroup
             aria-label={gt`Today`}
             className="ml-3 min-w-0 @max-lg/today:ml-0"
@@ -286,7 +293,7 @@ export function TodayPage(props: {
             onClick={() => setSide(side === "goals" || side === "goalsFromGroups" ? null : "goals")}
           >
             <TargetIcon />
-            <span className="@max-lg/today:sr-only">
+            <span className="@max-[38rem]/today:sr-only">
               <T>Goals & principles</T>
             </span>
           </Button>

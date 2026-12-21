@@ -569,6 +569,7 @@ export function KnowledgePage() {
   return (
     <VibeBossPage
       title={gt`Knowledge`}
+      wrapActions={tab === "local" && folder !== null}
       overlayOpen={cloudPage !== null || (graphOpen && environmentId !== null && folder !== null)}
       overlay={
         <>
@@ -617,8 +618,8 @@ export function KnowledgePage() {
             </Button>
           </>
         ) : environmentId !== null && data && folder !== null ? (
-          <div className="@container min-w-0 grow basis-md">
-            <div className="flex items-center justify-end gap-3 @max-xs:gap-1.5">
+          <>
+            <div className="flex items-center gap-3 @max-xl/vbpage:gap-1.5">
               <Button
                 size="sm"
                 variant="ghost"
@@ -630,7 +631,7 @@ export function KnowledgePage() {
                 }
               >
                 <FolderOpenIcon />
-                <span className="@max-md:sr-only">
+                <span className="@max-[39rem]/vbpage:sr-only">
                   <T>Open folder</T>
                 </span>
               </Button>
@@ -642,19 +643,18 @@ export function KnowledgePage() {
               >
                 <RefreshCwIcon />
               </Button>
+            </div>
+            <div className="flex items-center justify-end gap-3 @max-lg/vbpage:basis-full @max-xl/vbpage:gap-1">
               <Button
                 size="sm"
                 variant="outline"
-                className="min-w-0 shrink"
                 disabled={scanIncomplete || unsynced === 0}
                 onClick={() => void startFeishuSync()}
               >
-                <span className="truncate">
-                  <T>Sync to Feishu</T>
-                  {unsynced > 0 ? (
-                    <span className="ms-1.5 text-muted-foreground tabular-nums">{unsynced}</span>
-                  ) : null}
-                </span>
+                <T>Sync to Feishu</T>
+                {unsynced > 0 ? (
+                  <span className="text-muted-foreground tabular-nums">{unsynced}</span>
+                ) : null}
               </Button>
               <OrganizeButton
                 environmentId={environmentId}
@@ -672,7 +672,7 @@ export function KnowledgePage() {
                 onModelChange={(model) => void setModel(model)}
               />
             </div>
-          </div>
+          </>
         ) : null
       }
     >
