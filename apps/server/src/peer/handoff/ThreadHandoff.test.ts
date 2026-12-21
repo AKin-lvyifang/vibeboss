@@ -671,6 +671,14 @@ it.live.each([
             yield* linkTo(a.links, b, "full-access");
           }
           yield* a.handoff.settle(threadId);
+          if (relink) {
+            expect(
+              (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state,
+            ).toBe("departing");
+            const after = (yield* b.orchestrator.getShellSnapshot()).threads;
+            expect(after.map((shell) => shell.id)).toEqual([destination[0]!.id]);
+            return;
+          }
           expect(
             (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff,
           ).toMatchObject({

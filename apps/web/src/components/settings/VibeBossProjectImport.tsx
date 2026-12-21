@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -30,7 +31,6 @@ import { projectEnvironment } from "../../state/projects";
 import { environmentProvidersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTime } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -738,16 +738,8 @@ function ImportRowMeta({
   readonly threadCount: number;
   readonly lastActiveAt: string | null;
 }) {
-  const gt = useGT();
   const messages = useMessages();
-  const relative =
-    lastActiveAt === null ? null : formatRelativeTime(lastActiveAt, undefined, messages);
-  const age =
-    relative === null
-      ? ""
-      : relative.suffix === null
-        ? gt({ context: "relative time" })`now`
-        : relative.value;
+  const age = lastActiveAt === null ? "" : formatCompactRelativeTime(lastActiveAt, messages);
   return (
     <span className="ml-auto grid shrink-0 grid-cols-[1rem_1rem_1rem_2.5rem_2.25rem] items-center gap-x-1 text-xs text-muted-foreground tabular-nums">
       {AgentSessionSource.literals.map((source) => (

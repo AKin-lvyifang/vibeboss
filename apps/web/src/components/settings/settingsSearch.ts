@@ -995,6 +995,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("onboarding demo example threads sidebar show hide")],
   },
   {
+    id: "notifications-only-when-needed",
+    title: msg("Only when a thread needs you"),
+    to: "/settings/general",
+    searchTerms: [msg("notification sound quiet completion finished approval input failure")],
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",

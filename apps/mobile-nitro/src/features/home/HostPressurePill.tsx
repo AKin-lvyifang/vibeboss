@@ -27,7 +27,6 @@ import { formatBytes } from "@t3tools/shared/formatBytes";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { createContext, use, useEffect, useState, useSyncExternalStore } from "react";
-import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
@@ -47,6 +46,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { useFloatingBottom } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirm } from "../../ui/uikit.ts";
@@ -78,9 +78,8 @@ function useNowMinuteMs(): number {
   return Date.parse(`${minute}:00Z`);
 }
 
-// Android's new chat button sits 16dp above the tabs and is 56dp tall.
-const BOTTOM_OFFSET = Platform.OS === "android" ? 16 + 56 + 12 : 12;
-const HOST_PRESSURE_COLLAPSED_CLEARANCE = BOTTOM_OFFSET + 42 + 2 + 8;
+/** The collapsed pill's height and the room above it. */
+const HOST_PRESSURE_COLLAPSED_HEIGHT = 42 + 2 + 8;
 
 // Leaving the warning for another screen collapses it, as opening a thread does.
 const CollapseWarning = createContext<() => void>(() => {});
@@ -95,7 +94,8 @@ export function HostPressurePill(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const insets = useSafeArea("left", "right", "bottom");
+  const insets = useSafeArea("left", "right");
+  const bottomOffset = useFloatingBottom(12);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const loaded = useAtomValue(preferencesLoadedAtom);
@@ -123,11 +123,7 @@ export function HostPressurePill(props: {
     }
   }
   const visible = loaded && strained.length > 0;
-  const clearance = visible
-    ? Platform.OS === "android"
-      ? insets.bottom + HOST_PRESSURE_COLLAPSED_CLEARANCE
-      : HOST_PRESSURE_COLLAPSED_CLEARANCE
-    : 0;
+  const clearance = visible ? bottomOffset + HOST_PRESSURE_COLLAPSED_HEIGHT : 0;
   const { onClearanceChange } = props;
   useEffect(() => {
     onClearanceChange?.(clearance);
@@ -159,7 +155,7 @@ export function HostPressurePill(props: {
         position: "absolute",
         left: insets.left + 16,
         right: insets.right + 16,
-        bottom: insets.bottom + BOTTOM_OFFSET,
+        bottom: bottomOffset,
       }}
     >
       <View

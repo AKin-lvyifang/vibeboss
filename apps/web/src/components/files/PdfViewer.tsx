@@ -455,13 +455,14 @@ export default function PdfViewer(props: {
         );
         if (controller.signal.aborted) return;
         setPageWidth(first.width);
+        // A revision can resize pages without changing their count. Restore against its measured prefix.
+        const cachedRatios =
+          savedPosition?.ratios.length === document.numPages ? savedPosition.ratios : undefined;
         setRatios(
-          savedPosition?.ratios.length === document.numPages
-            ? savedPosition.ratios
-            : Array.from(
-                { length: document.numPages },
-                (_, index) => sizes[index] ?? first.height / first.width,
-              ),
+          Array.from(
+            { length: document.numPages },
+            (_, index) => sizes[index] ?? cachedRatios?.[index] ?? first.height / first.width,
+          ),
         );
         setPdf(document);
         const { documentId, revisionKey } = readDiffIdentity();
