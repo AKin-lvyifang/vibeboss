@@ -473,6 +473,13 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { useVibeBossUnreadSnapshot } from "./chat/VibeBossUnreadDivider";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
+import {
+  deriveActiveEditingSurfaceIds,
+  deriveCompletedEditSurfaceIds,
+  draftAnnotationCountsBySurface,
+  useDelayedEditingSurfaceIds,
+} from "./vibeboss/activeFileEdits";
+import { countDraftFileAnnotations } from "./vibeboss/filePreviewAnnotation";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
@@ -2209,6 +2216,38 @@ export default function ChatView(props: ChatViewProps) {
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
+  const rawEditingFileSurfaceIds = deriveActiveEditingSurfaceIds({
+    activeRunId: activeRuntime?.activeRunId ?? null,
+    runtime: activeRuntime,
+    runCompleted: activeActivityRun !== null && activeActivityRun.completedAt !== null,
+    turnItems: serverVisibleTurnItems,
+    workspaceRoot: activeWorkspaceRoot,
+    surfaces: renderedRightPanelSurfaces,
+  });
+  const completedEditFileSurfaceIds = deriveCompletedEditSurfaceIds({
+    runId: activeActivityRun?.runId ?? null,
+    turnItems: serverVisibleTurnItems,
+    workspaceRoot: activeWorkspaceRoot,
+    surfaces: renderedRightPanelSurfaces,
+  });
+  const draftReviewCommentsForTabs = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments,
+  );
+  const draftPreviewAnnotationsForTabs = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.previewAnnotations,
+  );
+  const draftAnnotationCounts = draftAnnotationCountsBySurface(
+    renderedRightPanelSurfaces,
+    activeWorkspaceRoot,
+    countDraftFileAnnotations({
+      reviewComments: draftReviewCommentsForTabs ?? [],
+      previewAnnotations: draftPreviewAnnotationsForTabs ?? [],
+    }),
+  );
+  const editingFileSurfaceIds = useDelayedEditingSurfaceIds(
+    rawEditingFileSurfaceIds,
+    `${activeThreadKey}:${activeRuntime?.activeRunId ?? ""}`,
+  );
   const activeTerminalLaunchContext =
     terminalUiLaunchContext?.threadId === activeThreadId ? terminalUiLaunchContext : null;
   const liveIsGitRepo = gitStatusQuery.data?.isRepo;
@@ -4117,6 +4156,8 @@ export default function ChatView(props: ChatViewProps) {
         workspaceRoot: activeWorkspaceRoot,
         availableEditors,
         pendingSurfaceIds: pendingFileSurfaceIds,
+        editingSurfaceIds: editingFileSurfaceIds,
+        completedEditSurfaceIds: completedEditFileSurfaceIds,
         onOpenFile: openFileSurfaceStable,
         onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
         onAddSelectionToChat:
@@ -4949,6 +4990,8 @@ export default function ChatView(props: ChatViewProps) {
           projectId={activeProject?.id ?? null}
           activeSurfaceId={renderedRightPanelSurface?.id ?? null}
           pendingSurfaceIds={pendingFileSurfaceIds}
+          editingSurfaceIds={editingFileSurfaceIds}
+          annotationCounts={draftAnnotationCounts}
           terminalLabelsById={activeTerminalLabelsById}
           onActivate={activateRightPanelSurfaceStable}
           onKeepFile={keepFileSurfaceStable}

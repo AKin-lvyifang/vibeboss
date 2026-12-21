@@ -720,9 +720,10 @@ describe("Antigravity tool results", () => {
     const replaced = normalizeAntigravityToolCall({
       toolCallId: "replace-edit",
       kind: "edit",
-      status: "completed",
+      status: "inProgress",
       data: { rawInput: { TargetFile: path, TargetContent: "a", ReplacementContent: "b" } },
     });
+    expect(replaced.data.locations).toEqual([{ path }]);
     expect(replaced.data.content).toEqual([{ type: "diff", patch: { format: "omitted" } }]);
   });
 

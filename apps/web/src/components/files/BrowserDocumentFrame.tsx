@@ -43,6 +43,7 @@ import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
 import type { PdfViewState } from "./PdfViewer";
+import type { PdfAnnotationConfig } from "~/components/vibeboss/PdfAnnotationLayer";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
@@ -90,9 +91,12 @@ function PdfDocument(props: {
   src: string;
   title: string;
   documentKey: string;
+  documentId?: string | undefined;
   isLocalFile: boolean;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
+  preferInAppPdfViewer?: boolean | undefined;
+  pdfAnnotation?: PdfAnnotationConfig | undefined;
 }) {
   const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
   return (
@@ -101,11 +105,15 @@ function PdfDocument(props: {
       src={props.src}
       title={props.title}
       isLocalFile={props.isLocalFile}
-      positionKey={props.documentKey}
+      positionKey={props.documentId ?? props.documentKey}
+      documentId={props.documentId}
+      revisionKey={props.documentKey}
       initialView={view}
       onViewChange={setView}
       threadRef={props.threadRef}
       actions={props.actions}
+      preferInAppPdfViewer={props.preferInAppPdfViewer}
+      pdfAnnotation={props.pdfAnnotation}
     />
   );
 }
@@ -116,16 +124,22 @@ function PdfDocumentRevision(props: {
   title: string;
   isLocalFile: boolean;
   positionKey: string;
+  documentId?: string | undefined;
+  revisionKey?: string | undefined;
   initialView: PdfViewState;
   onViewChange: (view: PdfViewState) => void;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
+  preferInAppPdfViewer?: boolean | undefined;
+  pdfAnnotation?: PdfAnnotationConfig | undefined;
 }) {
   const [src] = useState(props.src);
   const openLink = useOpenLink(props.threadRef);
   // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
   // expose only the first page, even when pdfViewerEnabled reports support.
   const native =
+    !props.preferInAppPdfViewer &&
+    props.pdfAnnotation === undefined &&
     props.isLocalFile &&
     !isElectron &&
     navigator.pdfViewerEnabled &&
@@ -145,12 +159,15 @@ function PdfDocumentRevision(props: {
         title={props.title}
         isLocalFile={props.isLocalFile}
         positionKey={props.positionKey}
+        documentId={props.documentId}
+        revisionKey={props.revisionKey}
         initialView={props.initialView}
         onViewChange={props.onViewChange}
         onOpenLink={(url, event) => {
           void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
         }}
         actions={props.actions}
+        annotation={props.pdfAnnotation}
       />
     </Suspense>
   );
@@ -173,17 +190,24 @@ export function BrowserDocumentFrame(props: {
   readonly documentId?: string | undefined;
   /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
   readonly pdfActions?: ReactNode;
+  /** Force the in-app PDF.js viewer (e.g. workspace preview where annotations are enabled). */
+  readonly preferInAppPdfViewer?: boolean | undefined;
+  /** Enables text & region annotation in the in-app PDF viewer. */
+  readonly pdfAnnotation?: PdfAnnotationConfig | undefined;
 }) {
   const key = props.documentKey ?? props.src;
   return props.pdf ? (
     <PdfDocument
       key={props.documentId ?? key}
       documentKey={key}
+      documentId={props.documentId}
       isLocalFile={props.isLocalFile === true || props.src.startsWith("blob:")}
       src={props.src}
       title={props.title}
       threadRef={props.threadRef}
       actions={props.pdfActions}
+      preferInAppPdfViewer={props.preferInAppPdfViewer}
+      pdfAnnotation={props.pdfAnnotation}
     />
   ) : props.htmlRender ? (
     <HtmlRenderDocument

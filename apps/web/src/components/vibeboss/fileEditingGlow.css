@@ -1,0 +1,126 @@
+[data-vb-file-editing-glow] {
+  --vb-glow-edge: rgb(59 130 246 / 0.24);
+  --vb-glow-mid: rgb(96 165 250 / 0.09);
+  --vb-glow-line: rgb(59 130 246 / 0.72);
+  --vb-glow-pill-bg: rgb(239 246 255 / 0.94);
+  --vb-glow-pill-border: rgb(59 130 246 / 0.34);
+  --vb-glow-pill-fg: #1d4ed8;
+  --vb-glow-pill-shadow: 0 6px 18px -6px rgb(59 130 246 / 0.35);
+}
+
+.dark [data-vb-file-editing-glow] {
+  --vb-glow-edge: rgb(59 130 246 / 0.34);
+  --vb-glow-mid: rgb(96 165 250 / 0.12);
+  --vb-glow-line: rgb(96 165 250 / 0.82);
+  --vb-glow-pill-bg: rgb(15 23 42 / 0.92);
+  --vb-glow-pill-border: rgb(96 165 250 / 0.42);
+  --vb-glow-pill-fg: #93c5fd;
+  --vb-glow-pill-shadow: 0 6px 18px -6px rgb(59 130 246 / 0.45);
+}
+
+[data-vb-file-editing-glow-frame] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  opacity: 0;
+  transition: opacity 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+  background:
+    linear-gradient(to bottom, var(--vb-glow-edge) 0%, var(--vb-glow-mid) 22px, transparent 56px),
+    linear-gradient(to top, var(--vb-glow-edge) 0%, var(--vb-glow-mid) 22px, transparent 56px),
+    linear-gradient(to right, var(--vb-glow-edge) 0%, var(--vb-glow-mid) 20px, transparent 52px),
+    linear-gradient(to left, var(--vb-glow-edge) 0%, var(--vb-glow-mid) 20px, transparent 52px);
+  box-shadow: inset 0 0 0 2px var(--vb-glow-line);
+}
+
+[data-vb-file-editing-glow-frame][data-active="true"] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-vb-file-editing-glow-frame][data-active="true"] {
+    animation: vb-file-glow-breathe 4.8s ease-in-out 380ms infinite;
+    animation-play-state: var(--visible-animation-state, running);
+  }
+}
+
+@keyframes vb-file-glow-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.74;
+  }
+}
+
+[data-vb-file-editing-glow-pill] {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 32;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--vb-glow-pill-bg);
+  border: 1px solid var(--vb-glow-pill-border);
+  color: var(--vb-glow-pill-fg);
+  box-shadow: var(--vb-glow-pill-shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition:
+    opacity 260ms ease-out,
+    transform 260ms ease-out,
+    visibility 260ms ease-out;
+}
+
+[data-vb-file-editing-glow-pill][data-active="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+[data-vb-file-refreshed-notice] {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 32;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--color-popover);
+  border: 1px solid color-mix(in srgb, var(--color-success) 42%, var(--color-border));
+  color: var(--color-success-foreground);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition:
+    opacity 220ms ease-out,
+    transform 220ms ease-out,
+    visibility 220ms ease-out;
+}
+
+[data-vb-file-refreshed-notice] svg {
+  color: var(--color-success);
+}
+
+[data-vb-file-refreshed-notice][data-active="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}

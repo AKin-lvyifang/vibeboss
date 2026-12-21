@@ -83,6 +83,8 @@ interface RightPanelFileProps {
   readonly workspaceRoot: string | undefined;
   readonly availableEditors: ReadonlyArray<EditorId>;
   readonly pendingSurfaceIds: ReadonlySet<string>;
+  readonly editingSurfaceIds?: ReadonlySet<string> | undefined;
+  readonly completedEditSurfaceIds?: ReadonlySet<string> | undefined;
   readonly onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
@@ -254,6 +256,12 @@ function FilePanel(
       folderTrail={surface.folderTrail}
       onPendingChange={files.onPendingChange}
       selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
+      editingByAgent={
+        shown && surface.kind === "file" && files.editingSurfaceIds?.has(surface.id) === true
+      }
+      editCompletedByAgent={
+        surface.kind === "file" && files.completedEditSurfaceIds?.has(surface.id) === true
+      }
       workspaceMutationId={shown ? props.workspaceMutationId : workspaceMutationId}
     />
   );

@@ -20,7 +20,7 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@t3tools/shared/video";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
-import { MessageCircleIcon, MousePointerClickIcon, QuoteIcon } from "lucide-react";
+import { MessageCircleIcon, MousePointerClickIcon, QuoteIcon, Table2Icon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -51,6 +51,15 @@ import {
 } from "~/lib/composerContextRecords";
 import type { TerminalContextDraft } from "~/lib/terminalContext";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
+import {
+  isPdfTextReviewComment,
+  isSpreadsheetReviewComment,
+  parsePdfRegionAnnotationLocation,
+} from "./vibeboss/filePreviewAnnotation";
+import {
+  DocumentExcerptAnnotationChip,
+  PdfRegionAnnotationChip,
+} from "./vibeboss/FileAnnotationContextChip";
 import { isQueuedFileAttachment, isQueuedImageAttachment } from "./chat/queuedMessageEdit";
 import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTerminalContexts";
 import { EnvironmentContextChip } from "./EnvironmentContextChip";
@@ -379,11 +388,14 @@ function ReviewCommentContextChip(props: {
 }) {
   const messages = useMessages();
   const isFileQuote = !props.isPullRequest && isFileQuoteReviewComment(props.record);
+  const isSpreadsheet = !props.isPullRequest && isSpreadsheetReviewComment(props.record);
   return (
     <ContextChip
       icon={
         props.isPullRequest ? (
           <PullRequestGlyph.pullRequest />
+        ) : isSpreadsheet ? (
+          <Table2Icon />
         ) : isFileQuote ? (
           <QuoteIcon />
         ) : (
@@ -478,6 +490,7 @@ function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentConte
     isFileReviewSectionId(comment.sectionId) || (comment.fenceLanguage ?? "diff") !== "diff"
       ? comment.filePath || `review.${comment.fenceLanguage || "txt"}`
       : "review.diff";
+  const isDocumentExcerpt = isSpreadsheetReviewComment(comment) || isPdfTextReviewComment(comment);
   return (
     <div className="space-y-2 overflow-hidden rounded-lg border border-border/70 bg-background/70 p-3">
       <div className="space-y-1">
@@ -497,9 +510,15 @@ function ComposerReviewCommentDetails({ comment }: { comment: ReviewCommentConte
         />
       ) : null}
       {comment.diff.trim() ? (
-        <div className="flex h-64 min-h-0 flex-col overflow-hidden rounded-md border border-border">
-          <ReadOnlySourcePreview name={previewName} text={comment.diff} />
-        </div>
+        isDocumentExcerpt ? (
+          <pre className="max-h-48 overflow-auto rounded-md border border-border bg-muted/40 px-2.5 py-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+            {comment.diff}
+          </pre>
+        ) : (
+          <div className="flex h-64 min-h-0 flex-col overflow-hidden rounded-md border border-border">
+            <ReadOnlySourcePreview name={previewName} text={comment.diff} />
+          </div>
+        )
       ) : null}
     </div>
   );
@@ -658,12 +677,28 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
             />
           );
         }
+        const isSpreadsheet = !isPullRequest && isSpreadsheetReviewComment(entry.record);
+        if (!isPullRequest && (isSpreadsheet || isPdfTextReviewComment(entry.record))) {
+          return (
+            <DocumentExcerptAnnotationChip
+              record={entry.record}
+              spreadsheet={isSpreadsheet}
+              onRemove={context.onRemove}
+            />
+          );
+        }
         return (
           <ReviewCommentContextChip
             record={entry.record}
             isPullRequest={isPullRequest}
             detailsMode={definition.capabilities.details}
-            kind={isPullRequest ? PULL_REQUEST_CHIP_KINDS[pullRequestState] : "review-comment"}
+            kind={
+              isPullRequest
+                ? PULL_REQUEST_CHIP_KINDS[pullRequestState]
+                : isSpreadsheet
+                  ? "doc-spreadsheet"
+                  : "review-comment"
+            }
           />
         );
       },
@@ -672,7 +707,15 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       kind: "preview-annotation",
       canRender: (entry) => entry.kind === "preview-annotation",
       render: (entry, context, definition) =>
-        entry.kind === "preview-annotation" ? (
+        entry.kind === "preview-annotation" &&
+        parsePdfRegionAnnotationLocation(entry.record.pageUrl) !== null ? (
+          <PdfRegionAnnotationChip
+            pageUrl={entry.record.pageUrl}
+            comment={entry.record.comment}
+            imageUrl={entry.record.screenshot?.dataUrl || entry.screenshot?.previewUrl}
+            onRemove={context.onRemove}
+          />
+        ) : entry.kind === "preview-annotation" ? (
           <PreviewAnnotationContextChip
             annotation={entry.record}
             screenshot={entry.screenshot}

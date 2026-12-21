@@ -16,6 +16,13 @@ import {
   type Selection,
   type CellAddr,
 } from "@betteroffice/xlsx/headless";
+import {
+  attachSpreadsheetGridAnnotation,
+  type SpreadsheetGridAnnotation,
+  useSpreadsheetAnnotation,
+  useSpreadsheetGridAnnotationLink,
+} from "~/components/vibeboss/useSpreadsheetAnnotation";
+import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import { FileSurfaceLoading, FileSurfaceNotice } from "../fileSurfaceChrome";
 import type { WorkbookView } from "../officePreviewProtocol";
 import { createWorkerClient, SupersededError } from "./worker-rpc";
@@ -58,10 +65,15 @@ export default function Spreadsheet(props: {
   view: WorkbookView;
   onDetails: (text: string) => void;
   onError: (cause: unknown) => void;
+  annotation?: SpreadsheetAnnotationConfig | undefined;
+  /** Workbook details shown at the end of the selection bar when annotation is on. */
+  details?: string | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
   const { onError, bytes: source, onDetails, view } = props;
+  const annotations = useSpreadsheetAnnotation(props.annotation, props.details);
+  const restoreAnnotatedView = useEffectEvent(annotations.restoreView);
   const gt = useGT();
   const [preview, setPreview] = useState<{ opened: Opened; error?: string | undefined }>();
   const picking = useRef<AbortController | null>(null);
@@ -129,6 +141,11 @@ export default function Spreadsheet(props: {
               },
             },
           };
+        opened = await restoreAnnotatedView(opened, {
+          resumed: !!resume,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         const focusGrid = opened.target !== undefined && root?.ownerDocument.activeElement === root;
         setPreview({ opened: { ...opened, focusGrid }, error });
         onDetails(
@@ -152,6 +169,7 @@ export default function Spreadsheet(props: {
   }, [source, view, onDetails, onError, resume]);
   const show = (sheet: number, target?: CellAddr) => {
     if (!preview) return;
+    annotations.clearSelection();
     const { opened } = preview;
     picking.current?.abort();
     // The previous reply may have queued a state update that React has yet to commit.
@@ -170,6 +188,7 @@ export default function Spreadsheet(props: {
         if (!controller.signal.aborted) {
           const root = sheetView.current;
           const focusGrid = target !== undefined && root?.ownerDocument.activeElement === root;
+          annotations.showSheet(layout);
           setPreview({ opened: { ...opened, layout, target, selection: undefined, focusGrid } });
         }
       })
@@ -185,6 +204,7 @@ export default function Spreadsheet(props: {
   const { opened, error } = preview;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {annotations.selectionBar(opened.layout)}
       {error ? <FileSurfaceNotice>{error}</FileSurfaceNotice> : null}
       <SpreadsheetGrid
         key={opened.layout.info.activeSheet}
@@ -199,7 +219,9 @@ export default function Spreadsheet(props: {
           const tab = opened.tabs.find((tab) => tab.name.toLowerCase() === name.toLowerCase());
           if (tab) show(tab.index, cell);
         }}
+        annotation={props.annotation ? annotations.grid(opened) : undefined}
       />
+      {annotations.layer(opened.engine)}
       <div
         role="tablist"
         aria-label={gt`Sheets`}
@@ -261,6 +283,7 @@ function SpreadsheetGrid(props: {
   initialFocus: boolean | undefined;
   selectedRef: RefObject<{ sheet: number; selection: Selection } | undefined>;
   onNavigate: (sheet: string, cell: CellAddr) => void;
+  annotation?: SpreadsheetGridAnnotation | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
@@ -282,6 +305,7 @@ function SpreadsheetGrid(props: {
   const [reader, setReader] = useState<{ row: number; col: number; text: string }[]>([]);
   const [active, setActive] = useState({ row: 0, col: 0 });
   const navigate = useRef(onNavigate);
+  const annotationRef = useSpreadsheetGridAnnotationLink(props.annotation);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the installed native pointer listener calling the latest navigation handler without restarting the canvas engine.
   useEffect(() => {
     navigate.current = onNavigate;
@@ -343,6 +367,18 @@ function SpreadsheetGrid(props: {
         paint();
       });
     };
+    const annotations = attachSpreadsheetGridAnnotation(annotationRef, {
+      root,
+      canvas: target,
+      engine,
+      layout,
+      sheet,
+      headers,
+      signal: controller.signal,
+      schedule,
+      selection: () => selection,
+      range,
+    });
     const resizeArea = () => {
       const width = Math.min(
         (end?.x ?? Infinity) + (painted?.frame.frozen.width ?? 0),
@@ -456,6 +492,7 @@ function SpreadsheetGrid(props: {
           y: painted.frame.viewport.y - drawn.y,
         });
       if (!grid) return;
+      annotations.paint(context, { grid, ratio, headers, ...size });
       const anchor = selection.anchor;
       paintSelection(context, {
         grid,
@@ -490,6 +527,7 @@ function SpreadsheetGrid(props: {
     };
     const read = () => {
       selectedRef.current = { sheet, selection };
+      annotations.read();
       const focus = selection.focus;
       setActive(focus);
       readController?.abort();
@@ -625,6 +663,7 @@ function SpreadsheetGrid(props: {
       }
       const found = hit(event);
       if (!found) return;
+      annotations.press();
       root.focus({ preventScroll: true });
       root.setPointerCapture(event.pointerId);
       drag = true;
@@ -730,12 +769,13 @@ function SpreadsheetGrid(props: {
           });
         return;
       }
+      const dragged = drag;
       drag = false;
       const start = pressed;
       pressed = undefined;
       const found = hit(event);
-      if (!found || !start || found.cell.row !== start.row || found.cell.col !== start.col) return;
-      followLink(found.cell);
+      const same = found && start && found.cell.row === start.row && found.cell.col === start.col;
+      if (!(same && followLink(found.cell)) && dragged && grid) annotations.commit(grid);
     };
     const copy = () => {
       const used = layout.used;
@@ -839,6 +879,7 @@ function SpreadsheetGrid(props: {
     read();
     schedule();
     return () => {
+      annotations.dispose();
       controller.abort();
       readController?.abort();
       revealController?.abort();
@@ -855,7 +896,16 @@ function SpreadsheetGrid(props: {
       root.removeEventListener("lostpointercapture", cancel);
       root.removeEventListener("pointerleave", leave);
     };
-  }, [engine, layout, initialCell, initialSelection, initialFocus, selectedRef, scroller]);
+  }, [
+    engine,
+    layout,
+    initialCell,
+    initialSelection,
+    initialFocus,
+    selectedRef,
+    scroller,
+    annotationRef,
+  ]);
   return (
     <div className="relative flex min-h-0 flex-1">
       <div
@@ -866,6 +916,7 @@ function SpreadsheetGrid(props: {
         role="grid"
         aria-label={layout.info.sheetNames[layout.info.activeSheet]}
         data-sheet={layout.info.activeSheet}
+        data-highlighted-cells={props.annotation?.highlightedCells?.length || undefined}
         aria-readonly="true"
         aria-multiselectable="true"
         aria-rowcount={lastCell.row + 1}
