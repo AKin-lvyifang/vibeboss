@@ -9,34 +9,20 @@ import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import {
   cellAtPoint,
   normalizeRange,
-  rangeRect,
   selectionKeyReducer,
   extendTo,
   safeExternalHyperlink,
   parseHyperlinkLocation,
   type Selection,
   type CellAddr,
-  type CellRange,
 } from "@betteroffice/xlsx/headless";
 import {
-  boundSpreadsheetCellsFetchRange,
-  formatSpreadsheetA1Range,
-  unionVisibleAnnotationRects,
-} from "~/components/vibeboss/filePreviewAnnotation";
-import {
-  diffAndCacheSpreadsheetCells,
-  getSpreadsheetTrackedRanges,
-  getSpreadsheetViewState,
-  saveSpreadsheetViewState,
-  type SpreadsheetCellBatch,
-  type SpreadsheetPersistenceConfig,
-} from "~/components/vibeboss/filePreviewDiffCache";
-import {
-  type SpreadsheetAnnotationConfig,
-  SpreadsheetAnnotationLayer,
-  SpreadsheetSelectionBar,
-  type SpreadsheetSelectionCommit,
-} from "~/components/vibeboss/SpreadsheetAnnotationLayer";
+  attachSpreadsheetGridAnnotation,
+  type SpreadsheetGridAnnotation,
+  useSpreadsheetAnnotation,
+  useSpreadsheetGridAnnotationLink,
+} from "~/components/vibeboss/useSpreadsheetAnnotation";
+import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import { FileSurfaceLoading, FileSurfaceNotice } from "../fileSurfaceChrome";
 import type { WorkbookView } from "../officePreviewProtocol";
 import { createWorkerClient, SupersededError } from "./worker-rpc";
@@ -65,94 +51,6 @@ import { isPressMove } from "~/lib/pressPointer";
 
 const isSupersededError = Schema.is(SupersededError);
 
-const DIFF_HIGHLIGHT_DURATION_MS = 5_000;
-
-function paintChangedCells(
-  context: CanvasRenderingContext2D,
-  input: {
-    readonly grid: ReturnType<typeof shiftGrid>;
-    readonly ratio: number;
-    readonly headers: { readonly width: number; readonly height: number };
-    readonly width: number;
-    readonly height: number;
-    readonly cells: readonly CellAddr[];
-  },
-) {
-  if (input.cells.length === 0) return;
-  context.save();
-  context.setTransform(input.ratio, 0, 0, input.ratio, 0, 0);
-  context.beginPath();
-  context.rect(input.headers.width, input.headers.height, input.width, input.height);
-  context.clip();
-  context.fillStyle = "rgba(16, 185, 129, 0.22)";
-  context.strokeStyle = "rgba(16, 185, 129, 0.65)";
-  context.lineWidth = 1;
-  for (const cell of input.cells) {
-    const rect = rangeRect(input.grid, {
-      top: cell.row,
-      bottom: cell.row,
-      left: cell.col,
-      right: cell.col,
-    });
-    if (!rect || rect.w <= 0 || rect.h <= 0) continue;
-    const x = input.headers.width + rect.x;
-    const y = input.headers.height + rect.y;
-    context.fillRect(x, y, rect.w, rect.h);
-    context.strokeRect(x + 0.5, y + 0.5, Math.max(0, rect.w - 1), Math.max(0, rect.h - 1));
-  }
-  context.restore();
-}
-
-/** The composer's pending annotations on this sheet: a dashed frame with its number in the corner. */
-function paintAnnotationRanges(
-  context: CanvasRenderingContext2D,
-  input: {
-    readonly grid: ReturnType<typeof shiftGrid>;
-    readonly ratio: number;
-    readonly headers: { readonly width: number; readonly height: number };
-    readonly width: number;
-    readonly height: number;
-    readonly ranges: readonly SpreadsheetDraftRangeMark[];
-  },
-) {
-  if (input.ranges.length === 0) return;
-  context.save();
-  context.setTransform(input.ratio, 0, 0, input.ratio, 0, 0);
-  context.beginPath();
-  context.rect(input.headers.width, input.headers.height, input.width, input.height);
-  context.clip();
-  context.font = "600 9.5px system-ui, -apple-system, sans-serif";
-  context.textBaseline = "middle";
-  for (const mark of input.ranges) {
-    const rect = rangeRect(input.grid, mark.range);
-    if (!rect || rect.w <= 0 || rect.h <= 0) continue;
-    const x = input.headers.width + rect.x;
-    const y = input.headers.height + rect.y;
-    context.fillStyle = "rgba(33, 115, 70, 0.06)";
-    context.fillRect(x, y, rect.w, rect.h);
-    context.strokeStyle = "#217346";
-    context.lineWidth = 1.5;
-    context.setLineDash([4, 3]);
-    context.strokeRect(x + 0.75, y + 0.75, Math.max(0, rect.w - 1.5), Math.max(0, rect.h - 1.5));
-    context.setLineDash([]);
-    const tagWidth = Math.ceil(context.measureText(mark.label).width) + 8;
-    const tagHeight = 13;
-    const tagX = x + rect.w - tagWidth;
-    context.fillStyle = "#217346";
-    context.beginPath();
-    context.roundRect(tagX, y, tagWidth, tagHeight, [0, 0, 0, 4]);
-    context.fill();
-    context.fillStyle = "#fff";
-    context.fillText(mark.label, tagX + 4, y + tagHeight / 2 + 0.5);
-  }
-  context.restore();
-}
-
-interface SpreadsheetDraftRangeMark {
-  readonly range: CellRange;
-  readonly label: string;
-}
-
 type Client = ReturnType<typeof createWorkerClient<SheetMethods>>;
 type Opened = {
   engine: Client;
@@ -174,53 +72,13 @@ export default function Spreadsheet(props: {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
   const { onError, bytes: source, onDetails, view } = props;
-  const persistence = props.annotation?.persistence;
-  const readPersistence = useEffectEvent(() => persistence);
+  const annotations = useSpreadsheetAnnotation(props.annotation, props.details);
+  const restoreAnnotatedView = useEffectEvent(annotations.restoreView);
   const gt = useGT();
   const [preview, setPreview] = useState<{ opened: Opened; error?: string | undefined }>();
-  const [highlightedCells, setHighlightedCells] = useState<{
-    readonly sheet: number;
-    readonly cells: readonly CellAddr[];
-  }>({ sheet: -1, cells: [] });
-  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [selectionCommit, setSelectionCommit] = useState<SpreadsheetSelectionCommit | null>(null);
-  const selectionCommitSeq = useRef(0);
-  const [selectionSummary, setSelectionSummary] = useState<{
-    readonly sheet: number;
-    readonly range: CellRange;
-    readonly text: string;
-  } | null>(null);
-  const summaryController = useRef<AbortController | null>(null);
   const picking = useRef<AbortController | null>(null);
   const sheetView = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<{ sheet: number; selection: Selection }>(undefined);
-  const flashChangedCells = useEffectEvent((sheet: number, nextCells: readonly CellAddr[]) => {
-    if (nextCells.length === 0) return;
-    setHighlightedCells((current) => {
-      const existing = current.sheet === sheet ? current.cells : [];
-      const seen = new Set(existing.map((cell) => `${cell.row}:${cell.col}`));
-      const merged = [...existing];
-      for (const cell of nextCells) {
-        const key = `${cell.row}:${cell.col}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          merged.push(cell);
-        }
-      }
-      return { sheet, cells: merged };
-    });
-    if (highlightTimerRef.current !== null) clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = setTimeout(() => {
-      highlightTimerRef.current = null;
-      setHighlightedCells({ sheet: -1, cells: [] });
-    }, DIFF_HIGHLIGHT_DURATION_MS);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clear pending highlight timer when the workbook unmounts.
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current !== null) clearTimeout(highlightTimerRef.current);
-    };
-  }, []);
   // A sheet switch that stopped the worker reopens the workbook in a new one, on the sheet to show.
   const [restart, setRestart] = useState<{
     source: ArrayBuffer;
@@ -248,11 +106,6 @@ export default function Spreadsheet(props: {
         if (!value) throw new Error(readMessages()(msg("This workbook has no visible sheets.")));
         let opened: Opened = { ...value, engine };
         let error = resume?.error;
-        const currentPersistence = readPersistence();
-        const savedView =
-          !resume && currentPersistence
-            ? getSpreadsheetViewState(currentPersistence.documentKey)
-            : null;
         if (resume?.sheet === value.layout.info.activeSheet)
           opened = { ...opened, target: resume.target };
         else if (resume) {
@@ -268,17 +121,6 @@ export default function Spreadsheet(props: {
               setRestart({ source, sheet: value.layout.info.activeSheet, error });
               return;
             }
-          }
-        } else if (savedView) {
-          const matchingTab =
-            value.tabs.find((tab) => tab.name === savedView.sheetName) ??
-            value.tabs.find((tab) => tab.index === savedView.sheetIndex);
-          if (matchingTab && matchingTab.index !== value.layout.info.activeSheet) {
-            const layout = await engine
-              .call("show", { sheet: matchingTab.index }, { signal: controller.signal })
-              .catch(() => undefined);
-            if (controller.signal.aborted) return;
-            if (layout) opened = { ...opened, layout };
           }
         }
         if (controller.signal.aborted) return;
@@ -299,52 +141,11 @@ export default function Spreadsheet(props: {
               },
             },
           };
-        else if (savedView && !opened.target) {
-          opened = {
-            ...opened,
-            selection: savedView.selection,
-            layout: {
-              ...opened.layout,
-              info: {
-                ...opened.layout.info,
-                initialScrollX: savedView.scrollLeft,
-                initialScrollY: savedView.scrollTop,
-              },
-            },
-          };
-        }
-        if (currentPersistence) {
-          const sheetName = opened.layout.info.sheetNames[sheet] ?? String(sheet);
-          const trackedRanges = getSpreadsheetTrackedRanges(
-            currentPersistence.documentKey,
-            sheetName,
-          );
-          if (trackedRanges.length > 0) {
-            const batches: SpreadsheetCellBatch[] = [];
-            for (const tracked of trackedRanges) {
-              const bounded = boundSpreadsheetCellsFetchRange(
-                tracked,
-                opened.layout.used,
-              ).fetchRange;
-              const rows = await engine
-                .call("cells", { sheet, range: bounded }, { signal: controller.signal })
-                .catch(() => null);
-              if (controller.signal.aborted) return;
-              if (rows) batches.push({ top: bounded.top, left: bounded.left, rows });
-            }
-            if (batches.length > 0) {
-              const changed = diffAndCacheSpreadsheetCells(
-                currentPersistence.documentKey,
-                currentPersistence.revisionKey,
-                sheetName,
-                batches,
-              );
-              if (changed.length > 0) {
-                flashChangedCells(sheet, changed);
-              }
-            }
-          }
-        }
+        opened = await restoreAnnotatedView(opened, {
+          resumed: !!resume,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         const focusGrid = opened.target !== undefined && root?.ownerDocument.activeElement === root;
         setPreview({ opened: { ...opened, focusGrid }, error });
         onDetails(
@@ -368,7 +169,7 @@ export default function Spreadsheet(props: {
   }, [source, view, onDetails, onError, resume]);
   const show = (sheet: number, target?: CellAddr) => {
     if (!preview) return;
-    setSelectionCommit(null);
+    annotations.clearSelection();
     const { opened } = preview;
     picking.current?.abort();
     // The previous reply may have queued a state update that React has yet to commit.
@@ -387,15 +188,7 @@ export default function Spreadsheet(props: {
         if (!controller.signal.aborted) {
           const root = sheetView.current;
           const focusGrid = target !== undefined && root?.ownerDocument.activeElement === root;
-          if (persistence) {
-            const nextName = layout.info.sheetNames[layout.info.activeSheet] ?? String(sheet);
-            saveSpreadsheetViewState(persistence.documentKey, {
-              sheetName: nextName,
-              sheetIndex: layout.info.activeSheet,
-              scrollLeft: layout.info.initialScrollX,
-              scrollTop: layout.info.initialScrollY,
-            });
-          }
+          annotations.showSheet(layout);
           setPreview({ opened: { ...opened, layout, target, selection: undefined, focusGrid } });
         }
       })
@@ -409,28 +202,9 @@ export default function Spreadsheet(props: {
   };
   if (!preview) return <FileSurfaceLoading />;
   const { opened, error } = preview;
-  const activeSheet = opened.layout.info.activeSheet;
-  const activeSheetName = opened.layout.info.sheetNames[activeSheet] ?? "";
-  const summary = selectionSummary?.sheet === activeSheet ? selectionSummary : null;
-  const draftMarks = (props.annotation?.draftRanges ?? [])
-    .filter((draft) => draft.sheetName === activeSheetName)
-    .map((draft, index) => ({
-      range: draft.range,
-      label: m(msg`Annotation ${{ number: String(index + 1) }}`),
-    }));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {props.annotation ? (
-        <SpreadsheetSelectionBar
-          rangeLabel={summary ? formatSpreadsheetA1Range(summary.range) : "A1"}
-          text={
-            summary
-              ? `${activeSheetName ? `${activeSheetName}!` : ""}${formatSpreadsheetA1Range(summary.range)}${summary.text ? ` · ${summary.text}` : ""}`
-              : gt`Click or drag cells to quote them or add an annotation`
-          }
-          details={props.details}
-        />
-      ) : null}
+      {annotations.selectionBar(opened.layout)}
       {error ? <FileSurfaceNotice>{error}</FileSurfaceNotice> : null}
       <SpreadsheetGrid
         key={opened.layout.info.activeSheet}
@@ -445,77 +219,9 @@ export default function Spreadsheet(props: {
           const tab = opened.tabs.find((tab) => tab.name.toLowerCase() === name.toLowerCase());
           if (tab) show(tab.index, cell);
         }}
-        onSelectionCommit={
-          props.annotation
-            ? (commit) => {
-                selectionCommitSeq.current += 1;
-                setSelectionCommit({ ...commit, id: selectionCommitSeq.current });
-              }
-            : undefined
-        }
-        onSelectionClear={props.annotation ? () => setSelectionCommit(null) : undefined}
-        onSelectionRead={
-          props.annotation
-            ? (sheet, range) => {
-                summaryController.current?.abort();
-                const controller = new AbortController();
-                summaryController.current = controller;
-                setSelectionSummary((current) => ({
-                  sheet,
-                  range,
-                  text:
-                    current?.sheet === sheet &&
-                    current.range.top === range.top &&
-                    current.range.left === range.left
-                      ? current.text
-                      : "",
-                }));
-                void opened.engine
-                  .call(
-                    "cells",
-                    {
-                      sheet,
-                      range: {
-                        top: range.top,
-                        left: range.left,
-                        bottom: range.top,
-                        right: range.left,
-                      },
-                    },
-                    { key: "selection-summary", signal: controller.signal },
-                  )
-                  .then((rows) => {
-                    if (controller.signal.aborted) return;
-                    const text = rows[0]?.[0] ?? "";
-                    setSelectionSummary((current) =>
-                      current?.sheet === sheet && current.range === range
-                        ? { ...current, text }
-                        : current,
-                    );
-                  })
-                  .catch(() => undefined);
-              }
-            : undefined
-        }
-        draftRanges={draftMarks.length > 0 ? draftMarks : undefined}
-        persistence={persistence}
-        highlightedCells={
-          highlightedCells.sheet === opened.layout.info.activeSheet
-            ? highlightedCells.cells
-            : undefined
-        }
-        onDiffCells={
-          persistence
-            ? (cells) => flashChangedCells(opened.layout.info.activeSheet, cells)
-            : undefined
-        }
+        annotation={props.annotation ? annotations.grid(opened) : undefined}
       />
-      <SpreadsheetAnnotationLayer
-        annotation={props.annotation}
-        engine={opened.engine}
-        commit={selectionCommit}
-        onClear={() => setSelectionCommit(null)}
-      />
+      {annotations.layer(opened.engine)}
       <div
         role="tablist"
         aria-label={gt`Sheets`}
@@ -577,25 +283,12 @@ function SpreadsheetGrid(props: {
   initialFocus: boolean | undefined;
   selectedRef: RefObject<{ sheet: number; selection: Selection } | undefined>;
   onNavigate: (sheet: string, cell: CellAddr) => void;
-  onSelectionCommit?: ((commit: Omit<SpreadsheetSelectionCommit, "id">) => void) | undefined;
-  onSelectionClear?: (() => void) | undefined;
-  onSelectionRead?: ((sheet: number, range: CellRange) => void) | undefined;
-  draftRanges?: readonly SpreadsheetDraftRangeMark[] | undefined;
-  persistence?: SpreadsheetPersistenceConfig | undefined;
-  highlightedCells?: readonly CellAddr[] | undefined;
-  onDiffCells?: ((cells: readonly CellAddr[]) => void) | undefined;
+  annotation?: SpreadsheetGridAnnotation | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
   const {
     onNavigate,
-    onSelectionCommit,
-    onSelectionClear,
-    onSelectionRead,
-    draftRanges,
-    persistence,
-    highlightedCells,
-    onDiffCells,
     layout,
     engine,
     initialCell,
@@ -612,35 +305,11 @@ function SpreadsheetGrid(props: {
   const [reader, setReader] = useState<{ row: number; col: number; text: string }[]>([]);
   const [active, setActive] = useState({ row: 0, col: 0 });
   const navigate = useRef(onNavigate);
-  const selectionCommitRef = useRef(onSelectionCommit);
-  const selectionClearRef = useRef(onSelectionClear);
-  const selectionReadRef = useRef(onSelectionRead);
-  const draftRangesRef = useRef<readonly SpreadsheetDraftRangeMark[]>(draftRanges ?? []);
-  const persistenceRef = useRef(persistence);
-  const highlightedCellsRef = useRef<readonly CellAddr[]>(highlightedCells ?? []);
-  const onDiffCellsRef = useRef(onDiffCells);
-  const repaintRef = useRef<(() => void) | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the installed native pointer listener calling the latest navigation, annotation, and diff highlight callbacks without restarting the canvas engine.
+  const annotationRef = useSpreadsheetGridAnnotationLink(props.annotation);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the installed native pointer listener calling the latest navigation handler without restarting the canvas engine.
   useEffect(() => {
     navigate.current = onNavigate;
-    selectionCommitRef.current = onSelectionCommit;
-    selectionClearRef.current = onSelectionClear;
-    selectionReadRef.current = onSelectionRead;
-    persistenceRef.current = persistence;
-    onDiffCellsRef.current = onDiffCells;
-    highlightedCellsRef.current = highlightedCells ?? [];
-    draftRangesRef.current = draftRanges ?? [];
-    repaintRef.current?.();
-  }, [
-    onNavigate,
-    onSelectionCommit,
-    onSelectionClear,
-    onSelectionRead,
-    persistence,
-    onDiffCells,
-    highlightedCells,
-    draftRanges,
-  ]);
+  }, [onNavigate]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Own canvas painting, worker requests, resize observation, and native scroll, keyboard, and pointer listeners for this sheet.
   useEffect(() => {
     const root = scroller.current;
@@ -687,69 +356,6 @@ function SpreadsheetGrid(props: {
     let reachY = 0;
     let readController: AbortController | undefined;
     let revealController: AbortController | undefined;
-    let snapshotController: AbortController | undefined;
-    let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastSnapshotKey = "";
-    const sheetName = info.sheetNames[sheet] ?? String(sheet);
-    const persistView = () => {
-      const currentPersistence = persistenceRef.current;
-      if (!currentPersistence) return;
-      saveSpreadsheetViewState(currentPersistence.documentKey, {
-        sheetName,
-        sheetIndex: sheet,
-        scrollLeft: root.scrollLeft,
-        scrollTop: root.scrollTop,
-        selection,
-      });
-    };
-    const scheduleVisibleSnapshot = (currentGrid: ReturnType<typeof shiftGrid>) => {
-      const currentPersistence = persistenceRef.current;
-      if (!currentPersistence) return;
-      const rowCount = Math.max(0, currentGrid.rowOffsets.length - 1);
-      const colCount = Math.max(0, currentGrid.colOffsets.length - 1);
-      if (rowCount === 0 || colCount === 0) return;
-      const top = currentGrid.rowIndices?.[0] ?? currentGrid.startRow;
-      const bottom = currentGrid.rowIndices?.[rowCount - 1] ?? currentGrid.startRow + rowCount - 1;
-      const leftCol = currentGrid.colIndices?.[0] ?? currentGrid.startCol;
-      const rightCol =
-        currentGrid.colIndices?.[colCount - 1] ?? currentGrid.startCol + colCount - 1;
-      const bounded = boundSpreadsheetCellsFetchRange(
-        {
-          top: Math.max(0, top),
-          bottom: Math.max(top, bottom),
-          left: Math.max(0, leftCol),
-          right: Math.max(leftCol, rightCol),
-        },
-        layout.used,
-      ).fetchRange;
-      const snapshotKey = `${currentPersistence.revisionKey}:${bounded.top}:${bounded.bottom}:${bounded.left}:${bounded.right}`;
-      if (snapshotKey === lastSnapshotKey) return;
-      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
-      snapshotTimer = setTimeout(() => {
-        snapshotTimer = undefined;
-        if (controller.signal.aborted) return;
-        lastSnapshotKey = snapshotKey;
-        snapshotController?.abort();
-        snapshotController = new AbortController();
-        void engine
-          .call(
-            "cells",
-            { sheet, range: bounded },
-            { key: "diff-snapshot", signal: snapshotController.signal },
-          )
-          .then((rows) => {
-            if (controller.signal.aborted) return;
-            const changed = diffAndCacheSpreadsheetCells(
-              currentPersistence.documentKey,
-              currentPersistence.revisionKey,
-              sheetName,
-              [{ top: bounded.top, left: bounded.left, rows }],
-            );
-            if (changed.length > 0) onDiffCellsRef.current?.(changed);
-          })
-          .catch(() => undefined);
-      }, 120);
-    };
     const at = (cell: CellAddr) => selectCell(cell, layout.merges, layout.hidden);
     let selection = initialCell ? at(initialCell) : (initialSelection ?? at({ row: 0, col: 0 }));
     const range = () => coverMerges(normalizeRange(selection), layout.merges);
@@ -761,7 +367,18 @@ function SpreadsheetGrid(props: {
         paint();
       });
     };
-    repaintRef.current = schedule;
+    const annotations = attachSpreadsheetGridAnnotation(annotationRef, {
+      root,
+      canvas: target,
+      engine,
+      layout,
+      sheet,
+      headers,
+      signal: controller.signal,
+      schedule,
+      selection: () => selection,
+      range,
+    });
     const resizeArea = () => {
       const width = Math.min(
         (end?.x ?? Infinity) + (painted?.frame.frozen.width ?? 0),
@@ -875,25 +492,7 @@ function SpreadsheetGrid(props: {
           y: painted.frame.viewport.y - drawn.y,
         });
       if (!grid) return;
-      scheduleVisibleSnapshot(grid);
-      if (highlightedCellsRef.current.length > 0) {
-        paintChangedCells(context, {
-          grid,
-          ratio,
-          headers,
-          ...size,
-          cells: highlightedCellsRef.current,
-        });
-      }
-      if (draftRangesRef.current.length > 0) {
-        paintAnnotationRanges(context, {
-          grid,
-          ratio,
-          headers,
-          ...size,
-          ranges: draftRangesRef.current,
-        });
-      }
+      annotations.paint(context, { grid, ratio, headers, ...size });
       const anchor = selection.anchor;
       paintSelection(context, {
         grid,
@@ -928,26 +527,21 @@ function SpreadsheetGrid(props: {
     };
     const read = () => {
       selectedRef.current = { sheet, selection };
-      persistView();
-      selectionReadRef.current?.(sheet, range());
+      annotations.read();
       const focus = selection.focus;
       setActive(focus);
       readController?.abort();
       readController = new AbortController();
       const top = Math.max(0, focus.row - 5);
       const left = Math.max(0, focus.col - 3);
-      const readerRange = {
+      const range = {
         top,
         left,
         bottom: Math.min(lastCell.row, top + 10),
         right: Math.min(lastCell.col, left + 6),
       };
       void engine
-        .call(
-          "cells",
-          { sheet, range: readerRange },
-          { key: "reader", signal: readController.signal },
-        )
+        .call("cells", { sheet, range }, { key: "reader", signal: readController.signal })
         .then((rows) => {
           if (!controller.signal.aborted)
             setReader(
@@ -1069,7 +663,7 @@ function SpreadsheetGrid(props: {
       }
       const found = hit(event);
       if (!found) return;
-      selectionClearRef.current?.();
+      annotations.press();
       root.focus({ preventScroll: true });
       root.setPointerCapture(event.pointerId);
       drag = true;
@@ -1175,51 +769,13 @@ function SpreadsheetGrid(props: {
           });
         return;
       }
-      const wasDragging = drag;
+      const dragged = drag;
       drag = false;
       const start = pressed;
       pressed = undefined;
       const found = hit(event);
-      const followed =
-        found && start && found.cell.row === start.row && found.cell.col === start.col
-          ? followLink(found.cell)
-          : false;
-      if (wasDragging && !followed && grid && selectionCommitRef.current) {
-        const selected = range();
-        const cellRect = rangeRect(grid, selected);
-        if (cellRect && cellRect.w > 0 && cellRect.h > 0) {
-          const canvasRect = target.getBoundingClientRect();
-          const rootRect = root.getBoundingClientRect();
-          const visibleBounds = new DOMRect(
-            rootRect.left + headers.width,
-            rootRect.top + headers.height,
-            Math.max(0, root.clientWidth - headers.width),
-            Math.max(0, root.clientHeight - headers.height),
-          );
-          const selectionRect = new DOMRect(
-            canvasRect.left + headers.width + cellRect.x,
-            canvasRect.top + headers.height + cellRect.y,
-            cellRect.w,
-            cellRect.h,
-          );
-          const selectionVisible = unionVisibleAnnotationRects(visibleBounds, [selectionRect]);
-          if (selectionVisible) {
-            const { fetchRange, truncated } = boundSpreadsheetCellsFetchRange(
-              selected,
-              layout.used,
-            );
-            selectionCommitRef.current({
-              sheet,
-              sheetName: info.sheetNames[sheet] ?? "",
-              range: selected,
-              fetchRange,
-              truncated,
-              selection: selectionVisible,
-              bounds: visibleBounds,
-            });
-          }
-        }
-      }
+      const same = found && start && found.cell.row === start.row && found.cell.col === start.col;
+      if (!(same && followLink(found.cell)) && dragged && grid) annotations.commit(grid);
     };
     const copy = () => {
       const used = layout.used;
@@ -1306,12 +862,7 @@ function SpreadsheetGrid(props: {
     const leave = () => {
       if (!drag && !resizing) root.style.cursor = "";
     };
-    const onScroll = () => {
-      selectionClearRef.current?.();
-      persistView();
-      schedule();
-    };
-    root.addEventListener("scroll", onScroll);
+    root.addEventListener("scroll", schedule);
     root.addEventListener("keydown", key);
     root.addEventListener("pointerdown", pointerDown);
     root.addEventListener("pointermove", pointerMove);
@@ -1328,17 +879,15 @@ function SpreadsheetGrid(props: {
     read();
     schedule();
     return () => {
-      repaintRef.current = null;
+      annotations.dispose();
       controller.abort();
       readController?.abort();
       revealController?.abort();
-      snapshotController?.abort();
-      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
       cancelAnimationFrame(raf);
       unobserve();
       window.removeEventListener("resize", schedule);
       painted?.frame.bitmap.close();
-      root.removeEventListener("scroll", onScroll);
+      root.removeEventListener("scroll", schedule);
       root.removeEventListener("keydown", key);
       root.removeEventListener("pointerdown", pointerDown);
       root.removeEventListener("pointermove", pointerMove);
@@ -1347,7 +896,16 @@ function SpreadsheetGrid(props: {
       root.removeEventListener("lostpointercapture", cancel);
       root.removeEventListener("pointerleave", leave);
     };
-  }, [engine, layout, initialCell, initialSelection, initialFocus, selectedRef, scroller]);
+  }, [
+    engine,
+    layout,
+    initialCell,
+    initialSelection,
+    initialFocus,
+    selectedRef,
+    scroller,
+    annotationRef,
+  ]);
   return (
     <div className="relative flex min-h-0 flex-1">
       <div
@@ -1358,7 +916,7 @@ function SpreadsheetGrid(props: {
         role="grid"
         aria-label={layout.info.sheetNames[layout.info.activeSheet]}
         data-sheet={layout.info.activeSheet}
-        data-highlighted-cells={highlightedCells?.length ? highlightedCells.length : undefined}
+        data-highlighted-cells={props.annotation?.highlightedCells?.length || undefined}
         aria-readonly="true"
         aria-multiselectable="true"
         aria-rowcount={lastCell.row + 1}

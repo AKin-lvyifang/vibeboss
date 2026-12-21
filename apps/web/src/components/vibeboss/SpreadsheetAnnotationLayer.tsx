@@ -73,7 +73,8 @@ export function SpreadsheetAnnotationLayer(props: {
   } | null>(null);
   const activeFetchRef = useRef<{
     readonly commitId: number;
-    readonly promise: Promise<readonly (readonly string[])[]>;
+    /** Null when the read failed or a newer selection's read replaced it in the worker queue. */
+    readonly promise: Promise<readonly (readonly string[])[] | null>;
   } | null>(null);
 
   const active = props.annotation !== undefined && props.annotation.active !== false;
@@ -89,23 +90,19 @@ export function SpreadsheetAnnotationLayer(props: {
       activeFetchRef.current = null;
       return;
     }
-    const controller = new AbortController();
+    // Not aborted on cleanup: Quote and Annotate clear the selection first and still wait for these rows.
+    // The shared key lets a newer selection's read replace this one while it is still queued.
+    let current = true;
     const promise = props.engine
-      .call(
-        "cells",
-        { sheet: commit.sheet, range: commit.fetchRange },
-        { key: "annotation-cells", signal: controller.signal },
-      )
+      .call("cells", { sheet: commit.sheet, range: commit.fetchRange }, { key: "annotation-cells" })
       .then((rows) => {
-        if (!controller.signal.aborted) {
-          setLoadedCells({ commitId: commit.id, rows });
-        }
+        if (current) setLoadedCells({ commitId: commit.id, rows });
         return rows;
       })
-      .catch(() => [] as readonly (readonly string[])[]);
+      .catch(() => null);
     activeFetchRef.current = { commitId: commit.id, promise };
     return () => {
-      controller.abort();
+      current = false;
     };
   }, [commit, props.engine]);
 
@@ -135,14 +132,17 @@ export function SpreadsheetAnnotationLayer(props: {
   if (!active || !props.annotation) return null;
   const annotation = props.annotation;
 
+  const fetchRows = (target: SpreadsheetSelectionCommit) =>
+    props.engine
+      .call("cells", { sheet: target.sheet, range: target.fetchRange }, { key: "annotation-cells" })
+      .catch(() => [] as readonly (readonly string[])[]);
+
   const resolveRows = async (target: SpreadsheetSelectionCommit) => {
     if (loadedCells?.commitId === target.id) return loadedCells.rows;
     if (activeFetchRef.current?.commitId === target.id) {
-      return activeFetchRef.current.promise;
+      return (await activeFetchRef.current.promise) ?? fetchRows(target);
     }
-    return props.engine
-      .call("cells", { sheet: target.sheet, range: target.fetchRange }, { key: "annotation-cells" })
-      .catch(() => [] as readonly (readonly string[])[]);
+    return fetchRows(target);
   };
 
   const recordAnnotatedCells = (
