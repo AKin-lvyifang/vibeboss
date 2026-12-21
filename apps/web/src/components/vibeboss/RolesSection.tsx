@@ -14,48 +14,60 @@ import {
 } from "./MemberFields";
 import { ProviderSelect, renameMention, useEnabledProviders } from "./VibeBossShared";
 
-// Both tables share these widths so every column lines up from the lead down.
-function Columns() {
+const labels = {
+  name: <T>Name</T>,
+  agent: <T>Agent</T>,
+  model: <T>Model</T>,
+  effort: <T context="reasoning effort level of a model">Effort</T>,
+  note: <T>Note</T>,
+};
+
+// The fixed columns take 44rem before the note. Stack fields when the table runs out of room.
+const roleRow =
+  "border-t @max-4xl:grid @max-4xl:grid-cols-[minmax(0,1fr)_auto] @max-4xl:items-center @max-4xl:gap-3 @max-4xl:p-3 @max-4xl:first:border-t-0";
+
+function TableHeader() {
+  const cell = "px-2 pt-3 pb-2 text-left font-normal text-muted-foreground text-xs first:pl-4";
   return (
-    <colgroup>
-      <col className="w-36" />
-      <col className="w-48" />
-      <col className="w-48" />
-      <col className="w-32" />
-      <col />
-      <col className="w-12" />
-    </colgroup>
+    <>
+      <colgroup className="@max-4xl:hidden">
+        <col className="w-36" />
+        <col className="w-48" />
+        <col className="w-48" />
+        <col className="w-32" />
+        <col />
+        <col className="w-12" />
+      </colgroup>
+      <thead className="@max-4xl:hidden">
+        <tr>
+          {Object.entries(labels).map(([field, label]) => (
+            <th key={field} className={cell}>
+              {label}
+            </th>
+          ))}
+          <th className={cell} />
+        </tr>
+      </thead>
+    </>
   );
 }
 
-function HeaderRow() {
-  const cell = "px-2 pb-2 text-left font-normal text-muted-foreground text-xs first:pl-4";
+function Cell({ field, children }: { field?: keyof typeof labels; children?: ReactNode }) {
+  if (!field) {
+    return (
+      <td className="col-start-2 row-start-1 align-middle @4xl:py-2 @4xl:pr-3 @4xl:pl-2">
+        {children}
+      </td>
+    );
+  }
   return (
-    <thead>
-      <tr>
-        <th className={cell}>
-          <T>Name</T>
-        </th>
-        <th className={cell}>
-          <T>Agent</T>
-        </th>
-        <th className={cell}>
-          <T>Model</T>
-        </th>
-        <th className={cell}>
-          <T context="reasoning effort level of a model">Effort</T>
-        </th>
-        <th className={cell}>
-          <T>Note</T>
-        </th>
-        <th className={cell} />
-      </tr>
-    </thead>
+    <td className="min-w-0 items-center gap-2 align-middle not-first:col-span-full @max-4xl:grid @max-4xl:grid-cols-[3.5rem_minmax(0,1fr)] @4xl:p-2 @4xl:first:pl-4">
+      <span className="wrap-anywhere text-muted-foreground text-xs @4xl:hidden">
+        {labels[field]}
+      </span>
+      {children}
+    </td>
   );
-}
-
-function Cell({ children }: { children?: ReactNode }) {
-  return <td className="px-2 py-2 align-middle first:pl-4 last:pr-3">{children}</td>;
 }
 
 const NAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
@@ -91,18 +103,17 @@ export function RolesSection({
 
   return (
     <>
-      <section className="overflow-hidden rounded-xl border pt-3">
-        <table className="w-full table-fixed text-sm">
-          <Columns />
-          <HeaderRow />
-          <tbody>
-            <tr className="border-t">
-              <Cell>
+      <section className="@container overflow-hidden rounded-xl border">
+        <table className="w-full table-fixed text-sm @max-4xl:block">
+          <TableHeader />
+          <tbody className="@max-4xl:block">
+            <tr className={roleRow}>
+              <Cell field="name">
                 <span className="font-medium">
                   <T>Lead</T>
                 </span>
               </Cell>
-              <Cell>
+              <Cell field="agent">
                 <ProviderSelect
                   value={config.lead.providerInstanceId}
                   providers={providers}
@@ -111,17 +122,17 @@ export function RolesSection({
                   }
                 />
               </Cell>
-              <Cell>
-                <span className="px-2 text-muted-foreground text-xs">
+              <Cell field="model">
+                <span className="text-muted-foreground text-xs @4xl:px-2">
                   <T>Picked in the chat</T>
                 </span>
               </Cell>
-              <Cell>
-                <span className="px-2 text-muted-foreground text-xs">
+              <Cell field="effort">
+                <span className="text-muted-foreground text-xs @4xl:px-2">
                   <T>In the chat</T>
                 </span>
               </Cell>
-              <Cell>
+              <Cell field="note">
                 <NoteField
                   value={config.lead.note}
                   onChange={(note) => update({ lead: { ...config.lead, note } })}
@@ -133,14 +144,13 @@ export function RolesSection({
         </table>
       </section>
 
-      <section className="overflow-hidden rounded-xl border pt-3">
-        <table className="w-full table-fixed text-sm">
-          <Columns />
-          <HeaderRow />
-          <tbody>
+      <section className="@container overflow-hidden rounded-xl border">
+        <table className="w-full table-fixed text-sm @max-4xl:block">
+          <TableHeader />
+          <tbody className="@max-4xl:block">
             {config.members.map((member) => (
-              <tr key={member.id} className="border-t">
-                <Cell>
+              <tr key={member.id} className={roleRow}>
+                <Cell field="name">
                   <Input
                     size="sm"
                     aria-label={gt`Name`}
@@ -152,7 +162,7 @@ export function RolesSection({
                     }
                   />
                 </Cell>
-                <Cell>
+                <Cell field="agent">
                   <ProviderSelect
                     value={member.providerInstanceId}
                     providers={providers}
@@ -169,7 +179,7 @@ export function RolesSection({
                     }
                   />
                 </Cell>
-                <Cell>
+                <Cell field="model">
                   <ModelSelect
                     provider={providerOf(member)}
                     value={member.model}
@@ -197,7 +207,7 @@ export function RolesSection({
                     }}
                   />
                 </Cell>
-                <Cell>
+                <Cell field="effort">
                   <MemberLevelSelect
                     model={memberModel(providerOf(member), member.model)}
                     effort={member.effort}
@@ -212,7 +222,7 @@ export function RolesSection({
                     }}
                   />
                 </Cell>
-                <Cell>
+                <Cell field="note">
                   <NoteField
                     value={member.note}
                     onChange={(note) => updateMember(member, { ...member, note })}
@@ -234,8 +244,8 @@ export function RolesSection({
                 </Cell>
               </tr>
             ))}
-            <tr className="border-t">
-              <td colSpan={6} className="px-2 py-2">
+            <tr className="border-t @max-4xl:block">
+              <td colSpan={6} className="px-2 py-2 @max-4xl:block">
                 <Button
                   size="sm"
                   variant="ghost"
