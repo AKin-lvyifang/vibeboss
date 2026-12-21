@@ -1931,7 +1931,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
                 ? `ACP Registry agent ${agent.id} download did not match its declared SHA-256.`
                 : reason === "size"
                   ? `ACP Registry agent ${agent.id} archive exceeds ${MAX_ARCHIVE_BYTES} bytes.`
-                  : `Could not download ACP Registry agent ${agent.id} ${agent.version}.`,
+                  : reason === "disk"
+                    ? `Could not save ACP Registry agent ${agent.id} ${agent.version}.`
+                    : `Could not download ACP Registry agent ${agent.id} ${agent.version}.`,
             cause,
           });
         }),

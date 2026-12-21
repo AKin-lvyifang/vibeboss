@@ -36,6 +36,8 @@ const release = Schema.Struct({
 });
 
 function alternatives(url: string) {
+  const parsed = URL.parse(url);
+  if (!parsed || parsed.username || parsed.password || /[?#]/u.test(url)) return [];
   if (githubAsset.test(url)) return ["https://gh-proxy.org/" + url, "https://gh-proxy.com/" + url];
   if (url.startsWith("https://storage.googleapis.com/antigravity-public/")) {
     return [

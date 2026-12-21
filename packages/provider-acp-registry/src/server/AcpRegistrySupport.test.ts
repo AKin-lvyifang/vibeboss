@@ -857,8 +857,12 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
-  it.effect("never sends a signed archive URL to a third party", () => {
-    const url = "https://github.com/example/agent/releases/download/v1/agent.bin?signature=private";
+  const privateArchiveUrls = [
+    githubUrl,
+    "https://registry.npmmirror.com/@example/agent/-/agent.bin",
+    "https://storage.googleapis.com/antigravity-public/agent.bin",
+  ].flatMap((url) => [url + "?signature=private", url + "#private"]);
+  it.effect.each(privateArchiveUrls)("never sends a private archive URL to a mirror: %s", (url) => {
     const requests: string[] = [];
     const agent = makeAgent({
       binary: { "linux-x86_64": { archive: url, cmd: "./agent", sha256: "a".repeat(64) } },
