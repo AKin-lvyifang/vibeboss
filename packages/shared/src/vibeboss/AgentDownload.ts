@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -77,7 +78,7 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
     archive: Archive,
     url: string,
     checksum: string | undefined,
-    canSwitch: boolean,
+    canSwitch: Effect.Effect<boolean> | undefined,
   ) {
     const response = yield* http.get(url).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -113,7 +114,8 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
             canSwitch &&
             now - start >= 20_000 &&
             bytes < 2 * 1024 * 1024 &&
-            (!total || bytes < total / 4)
+            (!total || bytes < total / 4) &&
+            (yield* canSwitch)
           ) {
             return yield* new DownloadError({ reason: "network" });
           }
@@ -137,16 +139,30 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
   return Effect.fn("AgentDownload.download")(
     function* (archive: Archive) {
       const backups = alternatives(archive.url);
+      const scope = yield* Effect.scope;
       let checksum = archive.checksum;
+      let lookup: Fiber.Fiber<string | undefined> | undefined;
+      const canSwitch = Effect.gen(function* () {
+        if (checksum) return true;
+        if (!githubAsset.test(archive.url)) return false;
+        // Keep consuming the original stream while GitHub looks up the digest.
+        lookup ??= yield* Effect.forkIn(officialDigest(archive.url), scope);
+        const result = lookup.pollUnsafe();
+        return result?._tag === "Success" && result.value !== undefined;
+      });
       let previous: DownloadError | undefined;
       for (const [index, url] of [archive.url, ...backups].entries()) {
         if (index > 0 && !checksum) {
-          checksum = yield* officialDigest(archive.url);
+          if (lookup) checksum = yield* Fiber.join(lookup);
+          checksum ??= yield* officialDigest(archive.url);
           if (!checksum) break;
         }
-        const result = yield* attempt(archive, url, checksum, index < backups.length).pipe(
-          Effect.result,
-        );
+        const result = yield* attempt(
+          archive,
+          url,
+          checksum,
+          index < backups.length ? canSwitch : undefined,
+        ).pipe(Effect.result);
         if (result._tag === "Success") return;
         if (result.failure._tag !== "AgentDownloadError") return yield* result.failure;
         previous = result.failure;
@@ -155,6 +171,7 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
     },
     (effect, archive) =>
       effect.pipe(
+        Effect.scoped,
         Effect.timeoutOrElse({
           duration: archive.timeout,
           orElse: () => Effect.fail(new DownloadError({ reason: "network" })),

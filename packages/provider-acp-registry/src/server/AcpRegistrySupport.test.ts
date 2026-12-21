@@ -775,17 +775,86 @@ describe("AcpRegistrySupport", () => {
       expect(yield* Deferred.isDone(closed)).toBe(true);
       expect(yield* fs.readFileString(resolved.spawn.command)).toBe("#!/bin/sh\necho example\n");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
-    function makeRelease() {
-      return encodeUnknownJson({
-        tag_name: "v1.2.3",
-        assets: [
-          {
-            name: "agent.bin",
-            digest: "sha256:97b29a636d7ddf7bf3567ae4d48c0f2a9b03943fd808b6efbf74f1dd3db131b7",
-          },
-        ],
+  });
+
+  function makeRelease() {
+    return encodeUnknownJson({
+      tag_name: "v1.2.3",
+      assets: [
+        {
+          name: "agent.bin",
+          digest: "sha256:97b29a636d7ddf7bf3567ae4d48c0f2a9b03943fd808b6efbf74f1dd3db131b7",
+        },
+      ],
+    });
+  }
+
+  const githubUrl = "https://github.com/example/agent/releases/download/v1.2.3/agent.bin";
+  const digestUrl = "https://api.github.com/repos/example/agent/releases/tags/v1.2.3";
+  it.effect.each([
+    { name: "skips the lookup on a fast download", url: githubUrl, digest: false, fast: true },
+    { name: "keeps downloading when GitHub is unavailable", url: githubUrl, digest: false },
+    { name: "switches only to a verified mirror", url: githubUrl, digest: true },
+    {
+      name: "keeps downloading without npm integrity",
+      url: "https://registry.npmmirror.com/agent.bin",
+      digest: false,
+    },
+  ])("archive without a declared checksum: $name", ({ url, digest, fast }) => {
+    const agent = makeAgent({ binary: { "linux-x86_64": { archive: url, cmd: "./agent" } } });
+    const requests: string[] = [];
+    const source = Stream.fromIterable(["slow", " but", " still", " downloading"], {
+      chunkSize: 1,
+    }).pipe(
+      Stream.mapEffect((part) =>
+        TestClock.adjust(fast ? "1 second" : "10 seconds").pipe(
+          Effect.as(new TextEncoder().encode(part)),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fs.makeTempDirectoryScoped();
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: cacheDir + "/tools",
+        registryUrl,
       });
-    }
+      const resolved = yield* resolver.resolve(settings(), "/workspace");
+      expect(yield* fs.readFileString(resolved.spawn.command)).toBe(
+        digest ? "#!/bin/sh\necho example\n" : "slow but still downloading",
+      );
+      expect(requests).toEqual([
+        url,
+        ...(url === githubUrl && !fast ? [digestUrl] : []),
+        ...(digest ? ["https://gh-proxy.org/" + url, "https://gh-proxy.com/" + url] : []),
+      ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          const respond = (response: Response) => HttpClientResponse.fromWeb(request, response);
+          if (request.url === registryUrl)
+            return Effect.succeed(respond(new Response(makeRegistry(agent))));
+          requests.push(request.url);
+          if (request.url === url) {
+            return Effect.succeed(
+              Object.defineProperty(respond(new Response(null)), "stream", { value: source }),
+            );
+          }
+          if (request.url === digestUrl) {
+            if (!digest) return Effect.succeed(respond(new Response(null, { status: 503 })));
+            return Effect.succeed(respond(new Response(makeRelease()))).pipe(
+              Effect.delay("5 seconds"),
+            );
+          }
+          const body = request.url.startsWith("https://gh-proxy.org/")
+            ? "unverified"
+            : "#!/bin/sh\necho example\n";
+          return Effect.succeed(respond(new Response(body)));
+        }),
+      ),
+    );
   });
 
   it.effect("never sends a signed archive URL to a third party", () => {
