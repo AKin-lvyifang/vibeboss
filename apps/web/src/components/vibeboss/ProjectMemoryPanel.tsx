@@ -455,18 +455,21 @@ function LogList(props: {
   return (
     <>
       {[...days].map(([day, entries]) => (
-        <div key={day} className="mb-3">
+        <div key={day} className="@container/log mb-3">
           <div className="px-2 pb-1 text-muted-foreground text-xs">{day}</div>
           {entries.map((entry) => (
-            <div key={entry.id} className="flex min-h-10 items-center gap-2 rounded-md px-2">
-              <span className="w-16 shrink-0 text-muted-foreground text-xs tabular-nums">
+            <div
+              key={entry.id}
+              className="flex min-h-10 items-center gap-2 rounded-md px-2 @max-[13rem]/log:flex-wrap @max-[13rem]/log:gap-y-0 @max-[13rem]/log:py-1"
+            >
+              <span className="w-16 shrink-0 text-muted-foreground text-xs tabular-nums @max-[13rem]/log:me-auto @max-[13rem]/log:w-auto">
                 {formatShortTimestamp(entry.at, timestampFormat)}
               </span>
               <button
                 type="button"
                 disabled={entry.paths.length === 0}
                 onClick={() => props.onOpen(entry)}
-                className="min-w-0 flex-1 py-1 text-left"
+                className="min-w-0 flex-1 py-1 text-left @max-[13rem]/log:order-last @max-[13rem]/log:basis-full @max-[13rem]/log:[&>span]:whitespace-normal @max-[13rem]/log:[&>span]:wrap-anywhere"
               >
                 <span
                   className={cn(

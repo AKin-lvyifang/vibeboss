@@ -958,7 +958,7 @@ export default function PdfViewer(props: {
           className={cn(
             "relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-muted/40",
             !ready && "flex flex-col",
-            regionMode && "cursor-crosshair select-none",
+            regionMode && "touch-none cursor-crosshair select-none",
           )}
           onScroll={(event) => {
             setScrolled({ top: event.currentTarget.scrollTop, width, pdf });
