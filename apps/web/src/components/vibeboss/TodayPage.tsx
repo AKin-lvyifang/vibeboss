@@ -590,7 +590,7 @@ function TodayBody(props: {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="scrollbar-gutter-both min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
+        <div className="@container/todos mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
           {focus !== "" ? (
             <button
               type="button"
@@ -1025,10 +1025,7 @@ function Fold(props: {
   readonly id?: string;
 }) {
   return (
-    <div
-      id={props.id}
-      className="@container/fold scroll-mt-4 overflow-hidden rounded-lg border bg-card"
-    >
+    <div id={props.id} className="scroll-mt-4 overflow-hidden rounded-lg border bg-card">
       <button
         type="button"
         className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-muted-foreground text-sm hover:bg-accent/50"
@@ -1067,11 +1064,13 @@ function TodoRow(props: {
   const proof = todo.done && todo.doneBy === "auto" ? (todo.doneProof ?? null) : null;
   const shelved = !todo.done && todo.shelvedAt !== undefined;
   const snoozed = snoozedTag(todo, props.now, resolve);
+  const hasDetails =
+    proof !== null || shelved || snoozed !== null || people !== "" || todo.due !== null;
   let trailing: React.ReactNode;
   if (proof !== null) {
     const ProofIcon = PROOF_ICONS[proof.kind];
     trailing = (
-      <div className="contents @max-md/fold:flex @max-md/fold:basis-full @max-md/fold:items-center @max-md/fold:gap-3 @max-md/fold:pl-7.5">
+      <>
         <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground text-xs">
           <ProofIcon className="size-3.5" />
           {proofLabel(proof.label, resolve)}
@@ -1080,17 +1079,17 @@ function TodoRow(props: {
           <Button
             size="xs"
             variant="ghost-muted"
-            className="invisible group-hover:visible pointer-coarse:visible @max-md/fold:order-last"
+            className="invisible group-hover:visible pointer-coarse:visible @max-md/todos:order-last"
             onClick={props.onUndoAuto}
           >
             <Undo2Icon />
             {gt({ context: "verb, takes back an automatic completion" })`Undo`}
           </Button>
         )}
-        <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums @max-md/fold:ml-auto @max-md/fold:w-auto">
+        <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums @max-md/todos:ml-auto @max-md/todos:w-auto">
           {todo.doneAt === undefined ? "" : dayStamp(todo.doneAt, props.now, gt`Today`)}
         </span>
-      </div>
+      </>
     );
   } else if (shelved) {
     trailing = (
@@ -1101,7 +1100,7 @@ function TodoRow(props: {
         <Button
           size="xs"
           variant="ghost-muted"
-          className="invisible group-hover:visible pointer-coarse:visible"
+          className="invisible group-hover:visible pointer-coarse:visible @max-md/todos:ml-auto"
           onClick={props.onRestore}
         >
           <Undo2Icon />
@@ -1118,13 +1117,15 @@ function TodoRow(props: {
             {snoozed}
           </span>
         ) : null}
-        <span className="max-w-32 truncate text-muted-foreground text-xs">{people}</span>
+        <span className="max-w-32 truncate text-muted-foreground text-xs @max-md/todos:empty:hidden">
+          {people}
+        </span>
         <button
           type="button"
           aria-label={todo.tier === "hi" ? gt`Not important` : gt`Mark important`}
           disabled={props.readOnly}
           className={cn(
-            "grid size-6 place-items-center rounded-md enabled:hover:bg-accent",
+            "grid size-6 place-items-center rounded-md enabled:hover:bg-accent @max-md/todos:order-last @max-md/todos:ml-auto @max-md/todos:shrink-0",
             todo.tier === "hi"
               ? "text-warning"
               : props.readOnly
@@ -1137,7 +1138,7 @@ function TodoRow(props: {
         </button>
         <span
           className={cn(
-            "w-24 shrink-0 text-right text-xs tabular-nums",
+            "w-24 shrink-0 text-right text-xs tabular-nums @max-md/todos:w-auto @max-md/todos:empty:hidden",
             rolled ? "text-warning" : "text-muted-foreground",
           )}
         >
@@ -1154,7 +1155,7 @@ function TodoRow(props: {
     <div
       className={cn(
         "group flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0 hover:bg-accent/40",
-        proof !== null && "@max-md/fold:flex-wrap @max-md/fold:gap-y-1",
+        hasDetails && "@max-md/todos:flex-wrap @max-md/todos:gap-y-1",
         props.selected && "bg-accent/60",
       )}
     >
@@ -1186,7 +1187,15 @@ function TodoRow(props: {
         ) : null}
         {todo.title}
       </button>
-      {trailing}
+      <div
+        className={cn(
+          "contents",
+          hasDetails &&
+            "@max-md/todos:flex @max-md/todos:min-w-0 @max-md/todos:basis-full @max-md/todos:items-center @max-md/todos:gap-2 @max-md/todos:pl-7.5",
+        )}
+      >
+        {trailing}
+      </div>
     </div>
   );
 }
