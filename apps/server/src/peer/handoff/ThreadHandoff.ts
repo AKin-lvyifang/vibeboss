@@ -998,8 +998,9 @@ const make = Effect.gen(function* () {
         return yield* fromRemote(reply.failure);
       }
       if (reply.failure.code !== "orchestration_error") {
-        // A new pairing cannot confirm an import made over a different link.
-        if (reply.failure.message === "This handoff was already imported over another link.") {
+        // Older peers report a different project or link as invalid_request. A thread ID alone
+        // cannot confirm the intended import in either case.
+        if (ALREADY_IMPORTED_REFUSAL.test(reply.failure.message)) {
           uncertain = true;
           return yield* fromRemote(reply.failure);
         }

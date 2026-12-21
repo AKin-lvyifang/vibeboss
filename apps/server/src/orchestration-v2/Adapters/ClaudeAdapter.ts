@@ -6641,6 +6641,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   ).pipe(Effect.provideService(Path.Path, path));
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
+  const autoClaudeInChrome = yield* VIBEBOSS_CLAUDE_IN_CHROME_AUTO;
   const hostHome = yield* HostProcess.HomeDirectory;
   const customHome =
     adapterOptions.settings.homePath.trim().length > 0 ||
@@ -6751,7 +6752,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   // running Claude has the extension. User and managed settings env still win over it in Claude.
   const resolveClaudeInChrome = Effect.fn("ClaudeAdapter.resolveClaudeInChrome")(
     function* (browserToolsAvailable: boolean, cwd: string | null) {
-      if (!VIBEBOSS_CLAUDE_IN_CHROME_AUTO) return false;
+      if (!autoClaudeInChrome) return false;
       // Windows env names ignore case, so an existing Claude_Code_Enable_Cfc is still a choice.
       // Node's Windows spawn keeps the first case-insensitive match in sorted key order.
       const instanceEnv = (name: string) => {

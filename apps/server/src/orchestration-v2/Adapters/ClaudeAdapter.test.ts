@@ -83,6 +83,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
 import { KnowledgeToolkit } from "../../mcp/toolkits/knowledge/tools.ts";
+import { VIBEBOSS_CLAUDE_IN_CHROME_AUTO } from "../../vibeboss/ClaudeInChrome.ts";
 import { ClaudeEgressBlockedError } from "../../vibeboss/ClaudeEgress.ts";
 import * as Cause from "effect/Cause";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
@@ -2206,53 +2207,68 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  const makeChromeFixture = Effect.fn(function* (onProbe: Effect.Effect<void>) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-chrome-" });
+    const cwd = path.join(home, "project");
+    yield* fileSystem.makeDirectory(path.join(cwd, ".claude"), { recursive: true });
+    yield* fileSystem.writeFileString(
+      path.join(cwd, ".claude/settings.json"),
+      '{"env":{"CLAUDE_CODE_ENABLE_CFC":"1"}}',
+    );
+    const sharedEnv = { PATH: "/usr/bin" };
+    const opened = (opts?: {
+      readonly environment?: NodeJS.ProcessEnv;
+      readonly launchArgs?: string;
+      readonly browserAccess?: boolean;
+    }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeClaudeHarness({
+            fileSystem: {
+              ...fileSystem,
+              readDirectoryEntries: (root) =>
+                root === path.join(home, ".config/google-chrome")
+                  ? onProbe.pipe(Effect.andThen(fileSystem.readDirectoryEntries(root)))
+                  : fileSystem.readDirectoryEntries(root),
+            },
+            environment: opts?.environment ?? sharedEnv,
+            settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: opts?.launchArgs ?? "" },
+            runtimePolicy: { cwd },
+          }).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.provideService(HostProcess.Environment, {}),
+          );
+          const browserAccess = opts?.browserAccess ?? true;
+          yield* (yield* McpProviderSessions.McpProviderSessions).set(
+            makeMcpSession(h.threadId, {
+              browserToolsAvailable: browserAccess,
+              capabilities: new Set(
+                browserAccess ? ["orchestration", "preview"] : ["orchestration"],
+              ),
+            }),
+          );
+          yield* h.startTurn("Open my dashboard.");
+          const openedOpts = h.claude.latestOptions();
+          if (opts?.launchArgs !== "--chrome")
+            assert.notProperty(openedOpts?.extraArgs ?? {}, "chrome");
+          return { env: openedOpts?.env, extraArgs: openedOpts?.extraArgs ?? {} };
+        }),
+      );
+
+    return { fileSystem, path, home, opened, sharedEnv };
+  });
+
   it.effect(
     "VibeBoss leaves Claude in Chrome off even with the extension and honors --chrome",
     () =>
       Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-chrome-" });
-        const cwd = path.join(home, "project");
-        yield* fileSystem.makeDirectory(path.join(cwd, ".claude"), { recursive: true });
-        yield* fileSystem.writeFileString(
-          path.join(cwd, ".claude/settings.json"),
-          '{"env":{"CLAUDE_CODE_ENABLE_CFC":"1"}}',
+        const probes = yield* Ref.make(0);
+        const { fileSystem, path, home, opened, sharedEnv } = yield* makeChromeFixture(
+          Ref.update(probes, (count) => count + 1),
         );
-        const sharedEnv = { PATH: "/usr/bin" };
-        const opened = (opts?: {
-          readonly environment?: NodeJS.ProcessEnv;
-          readonly launchArgs?: string;
-          readonly browserAccess?: boolean;
-        }) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              const h = yield* makeClaudeHarness({
-                environment: opts?.environment ?? sharedEnv,
-                settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: opts?.launchArgs ?? "" },
-                runtimePolicy: { cwd },
-              }).pipe(
-                Effect.provideService(HostProcess.HomeDirectory, home),
-                Effect.provideService(HostProcess.Platform, "linux"),
-                Effect.provideService(HostProcess.Environment, {}),
-              );
-              const browserAccess = opts?.browserAccess ?? true;
-              yield* (yield* McpProviderSessions.McpProviderSessions).set(
-                makeMcpSession(h.threadId, {
-                  browserToolsAvailable: browserAccess,
-                  capabilities: new Set(
-                    browserAccess ? ["orchestration", "preview"] : ["orchestration"],
-                  ),
-                }),
-              );
-              yield* h.startTurn("Open my dashboard.");
-              const openedOpts = h.claude.latestOptions();
-              if (opts?.launchArgs !== "--chrome")
-                assert.notProperty(openedOpts?.extraArgs ?? {}, "chrome");
-              return { env: openedOpts?.env, extraArgs: openedOpts?.extraArgs ?? {} };
-            }),
-          );
-
         assert.isUndefined((yield* opened()).env?.CLAUDE_CODE_ENABLE_CFC);
         yield* fileSystem.makeDirectory(
           path.join(
@@ -2264,28 +2280,6 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         assert.isUndefined((yield* opened()).env?.CLAUDE_CODE_ENABLE_CFC);
         assert.isNull((yield* opened({ launchArgs: "--chrome" })).extraArgs.chrome);
         assert.deepStrictEqual(sharedEnv, { PATH: "/usr/bin" });
-
-        const reading = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const stalled = yield* opened().pipe(
-          Effect.provideService(FileSystem.FileSystem, {
-            ...fileSystem,
-            readDirectoryEntries: (root) =>
-              root === path.join(home, ".config/google-chrome")
-                ? Deferred.succeed(reading, undefined).pipe(
-                    Effect.andThen(Deferred.await(release)),
-                    Effect.as([]),
-                  )
-                : fileSystem.readDirectoryEntries(root),
-          }),
-          Effect.forkScoped,
-        );
-        yield* Deferred.await(reading);
-        yield* TestClock.adjust("1 second");
-        const fallback = yield* Fiber.join(stalled).pipe(
-          Effect.ensuring(Deferred.succeed(release, undefined)),
-        );
-        assert.isUndefined(fallback.env?.CLAUDE_CODE_ENABLE_CFC);
 
         assert.isUndefined((yield* opened({ browserAccess: false })).env?.CLAUDE_CODE_ENABLE_CFC);
         const optedOut = yield* opened({ launchArgs: "--no-chrome" });
@@ -2301,7 +2295,29 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
           '{"claudeInChromeDefaultEnabled":false}',
         );
         assert.isUndefined((yield* opened()).env?.CLAUDE_CODE_ENABLE_CFC);
+        assert.strictEqual(yield* Ref.get(probes), 0);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("falls back when automatic Claude in Chrome detection stalls", () =>
+    Effect.gen(function* () {
+      const reading = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { opened } = yield* makeChromeFixture(
+        Deferred.succeed(reading, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      // An explicit --chrome is forwarded to the CLI. Only automatic detection reads profiles.
+      yield* Effect.gen(function* () {
+        const stalled = yield* opened().pipe(
+          Effect.provideService(VIBEBOSS_CLAUDE_IN_CHROME_AUTO, true),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(reading);
+        yield* TestClock.adjust("1 second");
+        const fallback = yield* Fiber.join(stalled);
+        assert.isUndefined(fallback.env?.CLAUDE_CODE_ENABLE_CFC);
+      }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect.each([

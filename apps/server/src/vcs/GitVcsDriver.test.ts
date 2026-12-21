@@ -1816,10 +1816,13 @@ it.effect.each(["ignored", "ordinary", "ignored beside a large import"])(
       if (kind === "ignored beside a large import") {
         // Quoted as octal, each set of paths lists more than the 16 MiB output cap: one is
         // committed and later ignored, the other a staged import.
-        const deep = path.join(...Array.from({ length: 12 }, () => "記事資料集目録".repeat(12)));
+        const segment = "記事資料集目録".repeat(12);
+        const deep = path.join(segment, segment, segment);
+        // Keep individual paths below macOS PATH_MAX. Each non-ASCII byte quotes to four bytes.
+        const fileCount = Math.floor((16 * 1024 * 1024) / (3 * Buffer.byteLength(segment) * 4)) + 1;
         for (const folder of ["committed", "imported"]) {
           yield* fs.makeDirectory(path.join(cwd, folder, deep), { recursive: true });
-          for (let index = 0; index < 1500; index++) {
+          for (let index = 0; index < fileCount; index++) {
             yield* fs.writeFileString(path.join(cwd, folder, deep, `${index}.txt`), "x\n");
           }
           yield* git(["-C", cwd, "add", "--", folder]);

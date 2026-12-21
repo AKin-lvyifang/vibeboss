@@ -295,12 +295,21 @@ const serveBox = (
     };
   });
 
+const lostImportReply = new OrchestratorMcpFailure({
+  code: "orchestration_error",
+  message: "The linked environment stopped answering.",
+});
+const legacyProjectRefusal = new OrchestratorMcpFailure({
+  code: "invalid_request",
+  message: "This handoff was already imported into another project (project:other).",
+});
+
 /** The laptop: a real orchestrator with a thread mid-conversation, linked to the box. */
 const makeLaptop = (
   laptopRepo: string,
   captured: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   holdTurn?: Effect.Effect<void>,
-  lostImportReplies?: Ref.Ref<number>,
+  importReplyFailures?: readonly OrchestratorMcpFailure[],
   pauseFirstPack?: Effect.Effect<void>,
   laptopProjects: ReadonlyArray<Project> = [projectAt("project:laptop", laptopRepo)],
   taskFolder?: TaskFolder,
@@ -325,34 +334,22 @@ const makeLaptop = (
       Layer.build,
     );
     const forwarding =
-      lostImportReplies === undefined
+      importReplyFailures === undefined
         ? PeerForwarding.layer
         : Layer.effect(
             PeerForwarding.PeerForwarding,
             Effect.gen(function* () {
               const peer = yield* PeerForwarding.PeerForwarding;
+              const failures = [...importReplyFailures];
               return PeerForwarding.PeerForwarding.of({
                 ...peer,
                 call: (scope, tool, environmentId, input) =>
                   peer.call(scope, tool, environmentId, input).pipe(
-                    Effect.tap(() =>
-                      tool.name === "t3_thread_import"
-                        ? Ref.getAndUpdate(lostImportReplies, (count) =>
-                            Math.max(0, count - 1),
-                          ).pipe(
-                            Effect.flatMap((count) =>
-                              count > 0
-                                ? Effect.fail(
-                                    new OrchestratorMcpFailure({
-                                      code: "orchestration_error",
-                                      message: "The linked environment stopped answering.",
-                                    }),
-                                  )
-                                : Effect.void,
-                            ),
-                          )
-                        : Effect.void,
-                    ),
+                    Effect.tap(() => {
+                      const failure =
+                        tool.name === "t3_thread_import" ? failures.shift() : undefined;
+                      return failure === undefined ? Effect.void : Effect.fail(failure);
+                    }),
                   ),
               });
             }),
@@ -614,13 +611,14 @@ it.live("finishes the original thread move after disconnecting during packaging"
 );
 
 it.live.each([
-  { lost: 0, checkoutRemoved: false, relink: false },
-  { lost: 2, checkoutRemoved: false, relink: false },
-  { lost: 2, checkoutRemoved: true, relink: false },
-  { lost: 2, checkoutRemoved: false, relink: true },
+  { lost: 0, checkoutRemoved: false, recovery: "same link" },
+  { lost: 2, checkoutRemoved: false, recovery: "same link" },
+  { lost: 2, checkoutRemoved: true, recovery: "same link" },
+  { lost: 2, checkoutRemoved: false, recovery: "relink" },
+  { lost: 2, checkoutRemoved: false, recovery: "legacy project refusal" },
 ])(
-  "a thread moves with its conversation and work after $lost lost import replies (checkout removed: $checkoutRemoved, relink: $relink)",
-  ({ lost, checkoutRemoved, relink }) =>
+  "a thread moves with its conversation and work after $lost lost import replies (checkout removed: $checkoutRemoved, recovery: $recovery)",
+  ({ lost, checkoutRemoved, recovery }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -632,8 +630,9 @@ it.live.each([
         const b = yield* serveBox(boxRepo, path.join(root, "box-state"), boxTurns).pipe(
           Effect.provideService(VIBEBOSS_THREAD_HANDOFF, false),
         );
-        const dropped = yield* Ref.make(lost);
-        const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
+        const failures = Array.from({ length: lost }, () => lostImportReply);
+        if (recovery === "legacy project refusal") failures.push(legacyProjectRefusal);
+        const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, failures);
         yield* linkTo(a.links, b, "full-access");
         yield* seedThread(a, laptopRepo);
 
@@ -666,12 +665,12 @@ it.live.each([
           const destination = (yield* b.orchestrator.getShellSnapshot()).threads;
           expect(destination).toHaveLength(1);
           if (checkoutRemoved) yield* fileSystem.remove(laptopRepo, { recursive: true });
-          if (relink) {
+          if (recovery === "relink") {
             yield* a.links.unlink(box.environmentId);
             yield* linkTo(a.links, b, "full-access");
           }
           yield* a.handoff.settle(threadId);
-          if (relink) {
+          if (recovery !== "same link") {
             expect(
               (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state,
             ).toBe("departing");
@@ -909,7 +908,7 @@ it.live("moves only this No project folder and resumes once after a lost reply",
         path.join(root, "laptop"),
         turns,
         undefined,
-        yield* Ref.make(2),
+        [lostImportReply, lostImportReply],
         undefined,
         [projectAt("project:laptop", scratch)],
       );
