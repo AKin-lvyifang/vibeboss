@@ -44,6 +44,7 @@ import * as Tracer from "effect/Tracer";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { makeContextReader } from "../vibeboss/TurnMemory.ts";
 import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
 import * as TasteLinks from "../vibeboss/TasteLinks.ts";
@@ -953,6 +954,7 @@ function makeLocalCommandHarness(input: {
   const getTurnStartContext = vi.fn(() =>
     Effect.succeed({
       ...projection,
+      omittedCompletedRuns: false,
       routableSubagents: (projection.subagents ?? [])
         .filter(
           (subagent) => subagent.origin === "provider_native" && subagent.status === "completed",
@@ -1046,6 +1048,7 @@ function makeLocalCommandHarness(input: {
               return {
                 project: {
                   workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+                  trackedFolders: [],
                 } as never,
                 worktreePath: input.worktreePath,
               };
@@ -1058,6 +1061,7 @@ function makeLocalCommandHarness(input: {
           : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
         input.gitWorkflow === undefined
           ? Layer.mock(GitWorkflow.GitWorkflowService)({
+              repositoryRoot: () => Effect.succeed(null),
               pruneWorktrees: () => Effect.void,
               listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
               createWorktree,
@@ -1069,6 +1073,7 @@ function makeLocalCommandHarness(input: {
           get: () =>
             Effect.succeedSome({
               workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+              trackedFolders: [],
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -1227,7 +1232,14 @@ effectIt.effect(
       const current = { ...run, ordinal: 12, startedAt: m.createdAt };
       const projection = { ...p, runs: [...history, current], messages, turnItems, attempts };
       h.setProjection(projection);
-      const context = yield* readTurnContext(h, projection, current, m, target, new Set(), 0);
+      const readMemory = makeContextReader(
+        h,
+        { ...projection, runs: [current], attempts: [] },
+        Effect.succeed(projection),
+        m,
+        0,
+      );
+      const context = yield* readMemory(current, target);
       expect(context).toMatchObject({ previousUser: "真实任务", previousAssistant: "真实答复" });
       const interrupted = {
         ...first,

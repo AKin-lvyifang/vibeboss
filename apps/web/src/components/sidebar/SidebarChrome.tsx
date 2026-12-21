@@ -2,11 +2,12 @@ import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -43,7 +44,6 @@ import { VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "../../vibeboss";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { observeResize } from "~/lib/observeResize";
 import { AnimateIcon } from "@animate-ui/react/icons";
-import { BlocksIcon } from "../animate-ui/icons/blocks";
 import { BotIcon } from "../animate-ui/icons/bot";
 import { CalendarClockIcon } from "../animate-ui/icons/calendar-clock";
 import { ChartNoAxesColumnIcon } from "../animate-ui/icons/chart-no-axes-column";
@@ -207,6 +207,7 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
+  const router = useRouter();
   return (
     <Link
       aria-label={gt`VibeBoss home`}
@@ -214,6 +215,12 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
         "relative ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
       )}
+      onClick={(event) => {
+        // Modified clicks open another tab or window.
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        // Home would replace itself with this same draft, leaving a duplicate Back stop.
+        if (isHomeDraftOpen(router)) event.preventDefault();
+      }}
       to="/"
     >
       <SidebarBrandMark onBackdrop={onBackdrop} />
@@ -260,7 +267,6 @@ type VibeBossNavTarget =
   | "/settings/scheduled-tasks"
   | "/usage"
   | "/agents"
-  | "/capabilities"
   | "/knowledge"
   | "/today";
 
@@ -274,7 +280,6 @@ export const SidebarVibeBossNav = memo(function SidebarVibeBossNav() {
     { to: "/today", label: gt`Today`, icon: <SunIcon /> },
     { to: "/settings/scheduled-tasks", label: gt`Scheduled tasks`, icon: <CalendarClockIcon /> },
     { to: "/agents", label: gt`Roles & rules`, icon: <BotIcon /> },
-    { to: "/capabilities", label: gt`Skills, MCP & plugins`, icon: <BlocksIcon /> },
     { to: "/knowledge", label: gt`Knowledge`, icon: <LibraryIcon /> },
   ];
   return (

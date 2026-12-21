@@ -3,6 +3,7 @@ import { act, fakeTimers, render, stubGlobal, type Screen } from "../../../test/
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { isMacPlatform } from "~/lib/utils";
 import "~/index.css";
 
 // Prepare the real worker before tests; Vite's worker transform adds a large inline source map.
@@ -700,6 +701,38 @@ it("keeps an attachment URL when the parent passes a fresh asset object for the 
   }
 });
 
+it("stays in HTML source mode when the file cannot be decoded", async () => {
+  const file = new File(["<p>hello</p>\0"], "page.html", { type: "text/html" });
+  await using screen = await render(
+    <AttachmentFilePreview
+      name={file.name}
+      mimeType={file.type}
+      sizeBytes={file.size}
+      file={file}
+    />,
+  );
+  await screen.getByRole("button", { name: "Show HTML source" }).click();
+  await expect.element(screen.getByText("No preview for this file")).toBeVisible();
+  expect(screen.container.querySelector("iframe")).toBeNull();
+  await screen.getByRole("button", { name: "Show rendered page" }).click();
+  await vi.waitFor(() => expect(screen.container.querySelector("iframe")).not.toBeNull());
+});
+
+it.each([
+  ["NOTICE.doc", "application/octet-stream"],
+  ["report.xls", "application/vnd.ms-excel"],
+] as const)("keeps binary %s out of the text viewer", async (name, mimeType) => {
+  // Word and Excel both use the OLE compound file header.
+  const header = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
+  const file = new File([header], name, { type: mimeType });
+  await using screen = await render(
+    <AttachmentFilePreview name={name} mimeType={mimeType} sizeBytes={file.size} file={file} />,
+  );
+  await expect.element(screen.getByText("No preview for this file")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy contents" }).query()).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" }).query()).toBeNull();
+});
+
 it.each(["draft", "thread"] as const)(
   "reads an unknown-size %s workspace file instead of treating it as empty",
   async (source) => {
@@ -721,14 +754,10 @@ it.each(["draft", "thread"] as const)(
               : { _tag: "media-file", threadId: ThreadId.make("test"), path: "/repo/binary.txt" },
         }}
       />,
+      { locale: "de" },
     );
-    await vi.waitFor(() =>
-      expect(screen.container.textContent).toContain(
-        "This file contains binary data and cannot be shown as text.",
-      ),
-    );
+    await expect.element(screen.getByText("Diese Datei enthält Binärdaten.")).toBeVisible();
     expect(fetch).toHaveBeenCalled();
-    expect(screen.container.textContent).not.toContain("This file is empty.");
   },
 );
 
@@ -802,6 +831,7 @@ it("reports a denied clipboard write when copying an attached file's contents", 
   using write = vi
     .spyOn(navigator.clipboard, "writeText")
     .mockRejectedValue(new DOMException("Write permission denied.", "NotAllowedError"));
+  using _execCommand = vi.spyOn(document, "execCommand").mockReturnValue(false);
   await screen.getByRole("button", { name: "Copy contents" }).click();
   await expect.element(page.getByText("Could not copy file")).toBeVisible();
   expect(write).toHaveBeenCalledWith("attached notes\n");
@@ -826,19 +856,38 @@ it("copies every indexed line rather than the mounted preview rows", async () =>
   expect(screen.container.querySelector('[role="alert"]')).toBeNull();
 });
 
-it.each([["two.csv", "text/csv", "name,count\nAda,1\nGrace,2\n", "2 rows · 2 columns ·"]] as const)(
-  "labels the counts of %s in the status line",
-  async (name, mimeType, text, label) => {
-    const file = new Blob([text], { type: mimeType });
-    await using screen = await render(
-      <AttachmentFilePreview name={name} mimeType={mimeType} sizeBytes={file.size} file={file} />,
-    );
-    const status = () => screen.container.querySelector('[role="status"]')?.textContent ?? "";
-    // A cold large-text worker can take longer than waitFor's default to boot on CI.
-    await vi.waitFor(() => expect(status()).toMatch(/ [KM]?B$/), { timeout: 10_000 });
-    expect(status()).toContain(label);
-  },
-);
+it("copies offscreen CSV rows with Select All on a non-Latin layout", async () => {
+  const text = "name,count\n" + Array.from({ length: 500 }, (_, i) => `item,${i}`).join("\n");
+  await using screen = await render(<LargeTextViewer name="items.csv" text={text} delimiter="," />);
+  const table = await vi.waitFor(() => {
+    const node = screen.container.querySelector('[role="table"]');
+    expect(node).not.toBeNull();
+    return node!;
+  });
+  const mod = isMacPlatform(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const init = { bubbles: true, cancelable: true, code: "KeyA", ...mod };
+  // On AZERTY this physical key types Q and must not select the file.
+  expect(table.dispatchEvent(new KeyboardEvent("keydown", { ...init, key: "q" }))).toBe(true);
+  table.dispatchEvent(new KeyboardEvent("keydown", { ...init, key: "ф" }));
+  const clipboardData = new DataTransfer();
+  const copy = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData });
+  expect(table.dispatchEvent(copy)).toBe(false);
+  expect(clipboardData.getData("text/plain")).toBe(text);
+});
+
+it.each([
+  ["two.csv", "text/csv"],
+  ["report.CSV", "application/vnd.ms-excel"],
+] as const)("labels the counts of %s in the status line", async (name, mimeType) => {
+  const file = new Blob(["name,count\nAda,1\nGrace,2\n"], { type: mimeType });
+  await using screen = await render(
+    <AttachmentFilePreview name={name} mimeType={mimeType} sizeBytes={file.size} file={file} />,
+  );
+  const status = () => screen.container.querySelector('[role="status"]')?.textContent ?? "";
+  // A cold large-text worker can take longer than waitFor's default to boot on CI.
+  await vi.waitFor(() => expect(status()).toMatch(/ [KM]?B$/), { timeout: 10_000 });
+  expect(status()).toContain("2 rows · 2 columns ·");
+});
 
 it.each(["archive"] as const)("reauthorizes and retries a failed %s attachment", async (kind) => {
   const bad = URL.createObjectURL(new Blob(["invalid"]));
@@ -1011,21 +1060,27 @@ it("pages a rendered Markdown attachment with Space and Shift+Space instead of t
 });
 
 it("keeps a workspace PDF open across URL renewals and reloads it when the file changes", async () => {
+  pdfOpens.length = 0;
   const { WorkspaceBrowserPreview } = await import("./FilePreviewPanel");
+  // Workspace previews always use the in-app viewer so annotations work, even where Chromium's would.
   using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
-  const original = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
-  const edited = URL.createObjectURL(new Blob(["%PDF-1.4 edited"], { type: "application/pdf" }));
+  const original = URL.createObjectURL(planningPdf());
+  const edited = URL.createObjectURL(planningPdf(["Edited outlook", "Milestones", "Risks"]));
   const preview = (mutation: string) => (
-    <WorkspaceBrowserPreview
-      environmentId={EnvironmentId.make("test")}
-      threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
-      draft={false}
-      workspaceRoot="/repo"
-      absolutePath="/repo/planning.pdf"
-      title="Planning PDF"
-      workspaceMutationId={mutation}
-    />
+    <div className="flex h-[600px] w-[320px]">
+      <WorkspaceBrowserPreview
+        environmentId={EnvironmentId.make("test")}
+        threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
+        draft={false}
+        workspaceRoot="/repo"
+        absolutePath="/repo/planning.pdf"
+        title="Planning PDF"
+        workspaceMutationId={mutation}
+      />
+    </div>
   );
+  const viewer = () => screen.container.querySelector('[role="region"][aria-label="Planning PDF"]');
+  let screen!: Screen;
   assetUrlState.mockReturnValue({
     _tag: "Success",
     url: `${original}#initial`,
@@ -1033,9 +1088,14 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
     fileRevision: "one",
   });
   try {
-    await using screen = await render(preview("first"));
-    const opened = screen.container.querySelector("iframe");
-    expect(opened?.src.startsWith(original)).toBe(true);
+    const loaded = nextPdfLoad();
+    await using rendered = await render(preview("first"));
+    screen = rendered;
+    await loaded;
+    await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
+    expect(screen.container.querySelector("iframe")).toBeNull();
+    const opened = viewer();
+    expect(opened).not.toBeNull();
 
     // An agent command renews the signed URL but leaves the file alone.
     assetUrlState.mockReturnValue({
@@ -1046,18 +1106,20 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
     });
     await screen.rerender(preview("second"));
     expect(assetUrlState).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "second");
-    expect(screen.container.querySelector("iframe")).toBe(opened);
+    expect(viewer()).toBe(opened);
 
     assetUrlState.mockReturnValue({
       _tag: "Success",
-      url: edited,
+      url: `${edited}#edited`,
       expiresAt: 0,
       fileRevision: "two",
     });
+    const reloaded = nextPdfLoad();
     await screen.rerender(preview("third"));
-    const reloaded = screen.container.querySelector("iframe");
-    expect(reloaded).not.toBe(opened);
-    expect(reloaded?.src.startsWith(edited)).toBe(true);
+    await reloaded;
+    await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
+    expect(viewer()).not.toBeNull();
+    expect(viewer()).not.toBe(opened);
 
     // Servers without revisions hold the preview back until a fresh grant arrives.
     assetUrlState.mockReturnValue({
@@ -1067,10 +1129,12 @@ it("keeps a workspace PDF open across URL renewals and reloads it when the file 
       waiting: true,
     });
     await screen.rerender(preview("fourth"));
-    expect(screen.container.querySelector("iframe")).toBeNull();
-    assetUrlState.mockReturnValue({ _tag: "Success", url: original, expiresAt: 0 });
+    expect(viewer()).toBeNull();
+    assetUrlState.mockReturnValue({ _tag: "Success", url: `${original}#fresh`, expiresAt: 0 });
+    const fresh = nextPdfLoad();
     await screen.rerender(preview("fourth"));
-    expect(screen.container.querySelector("iframe")?.src.startsWith(original)).toBe(true);
+    await fresh;
+    await expect.element(screen.getByText("1 / 3 pages", { exact: true })).toBeVisible();
   } finally {
     URL.revokeObjectURL(original);
     URL.revokeObjectURL(edited);

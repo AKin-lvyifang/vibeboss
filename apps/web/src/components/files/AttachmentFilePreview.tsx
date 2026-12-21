@@ -10,6 +10,8 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import {
+  type FilePreviewDecodeError,
+  isFilePreviewDecodeError,
   filePreviewKind,
   officePreviewKind,
   FILE_TEXT_PREVIEW_MAX_BYTES,
@@ -46,9 +48,11 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useFileContextMenu } from "~/fileContextMenu";
 import { cn } from "~/lib/utils";
 
+import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { localFileUrl } from "./archiveImageUrl";
 import { BinaryFilePreview } from "./BinaryFilePreview";
+import { previewFailureText } from "./previewFailureMessages";
 import { PreviewImage } from "./PreviewImage";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame } from "./BrowserDocumentFrame";
@@ -146,6 +150,7 @@ export function AttachmentFilePreview(props: {
    * renders its actions into this element. `null` while the host's slot is mounting.
    */
   actionsTarget?: HTMLElement | null | undefined;
+  spreadsheetAnnotation?: SpreadsheetAnnotationConfig | undefined;
 }) {
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(props.asset?.environmentId ?? null));
   const isLocalFile = !!props.file || isClientHost;
@@ -230,7 +235,7 @@ export function AttachmentFilePreview(props: {
   const [revision, setRevision] = useState(0);
   const [content, setContent] = useState<{ text: string; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [contentError, setContentError] = useState<string | null>(null);
+  const [contentError, setContentError] = useState<string | FilePreviewDecodeError | null>(null);
   const copyContents = useRef<(() => Promise<string>) | null>(null);
   const authorizedAt = useRef(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- creates a URL for the local file and revokes it on cleanup
@@ -326,13 +331,16 @@ export function AttachmentFilePreview(props: {
     })().catch((cause: unknown) => {
       if (!controller.signal.aborted)
         setContentError(
-          thrownErrorMessage(cause, readMessages()) ??
-            readMessages()(msg("Could not load this file.")),
+          isFilePreviewDecodeError(cause)
+            ? cause
+            : (thrownErrorMessage(cause, readMessages()) ??
+                readMessages()(msg("Could not load this file."))),
         );
     });
     return () => controller.abort();
   }, [url, needsText, streamsText, revision, props.sizeBytes, props.file, refresh]);
-  const failure = error ?? (needsText ? contentError : null);
+  const unsupported = needsText && typeof contentError === "object" ? contentError : null;
+  const failure = error ?? (needsText && typeof contentError === "string" ? contentError : null);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
@@ -405,7 +413,7 @@ export function AttachmentFilePreview(props: {
         wordWrap={wordWrap}
       />
     </Suspense>
-  ) : !url || (needsText && !content) ? (
+  ) : !url || (needsText && !content && !unsupported) ? (
     <FileSurfaceLoading />
   ) : needsText && content ? (
     delimiter && rendered ? (
@@ -459,9 +467,10 @@ export function AttachmentFilePreview(props: {
         kind={officeKind}
         sizeBytes={props.sizeBytes}
         isLocalFile={isLocalFile}
+        spreadsheetAnnotation={props.spreadsheetAnnotation}
       />
     </Suspense>
-  ) : kind === "pdf" || kind === "html" ? (
+  ) : kind === "pdf" || (kind === "html" && rendered) ? (
     <BrowserDocumentFrame
       src={url}
       title={props.name}
@@ -510,7 +519,9 @@ export function AttachmentFilePreview(props: {
         <T>No preview for this file</T>
       </p>
       <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-        {extension ? (
+        {unsupported ? (
+          previewFailureText(unsupported, messages)
+        ) : extension ? (
           <T>
             Save it to open in an app that supports <Var>{extension}</Var> files.
           </T>

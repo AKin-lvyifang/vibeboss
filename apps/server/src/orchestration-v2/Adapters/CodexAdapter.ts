@@ -153,7 +153,12 @@ import { makeCodexMcpCounts } from "../../vibeboss/VibeBossCodexMcpCounts.ts";
 import { ensureAgentCliGuard, withAgentCliGuardPath } from "../../vibeboss/AgentCliGuard.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { codexAudioExtensions, isCodexAudio } from "../../provider/CodexAudio.ts";
+import {
+  codexAudioExtensions,
+  codexDecodedAudioBudget,
+  codexDecodedAudioBytes,
+  isCodexAudio,
+} from "../../provider/CodexAudio.ts";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
@@ -164,6 +169,7 @@ import {
   codexHomeLaunchArgs,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
+  withCodexSqliteHome,
 } from "../../provider/Drivers/CodexHomeLayout.ts";
 import {
   boundProviderEventForLogging,
@@ -231,6 +237,18 @@ type CodexFileChangeKinds = Readonly<
   Record<string, CodexSchema.V2ItemStartedNotification__PatchChangeKind>
 >;
 
+type CodexFileChange = Extract<
+  CodexSchema.V2ItemCompletedNotification__ThreadItem,
+  { type: "fileChange" }
+>;
+
+type PendingFileChange = {
+  readonly changes: ReadonlyArray<
+    Pick<CodexSchema.V2ItemStartedNotification__FileUpdateChange, "path" | "kind">
+  >;
+  readonly status: "running" | "waiting" | "cancelled";
+};
+
 // Always quoted, so whitespace in a path stays inside its token.
 function quotedPatchPath(path: string): string {
   const quoted = quoteGitPatchPath(path);
@@ -273,6 +291,17 @@ function codexFileChangePatch(
     })
     .map((section) => (section.endsWith("\n") ? section : `${section}\n`))
     .join("");
+}
+
+function codexFileChangeDiff(changes: CodexFileChange["changes"]) {
+  const first = changes[0];
+  if (!first) return undefined;
+  // A lone added or deleted file's contents can themselves look like a patch.
+  return changes.length > 1 ||
+    (first.kind.type !== "update" && first.diff.length > 0) ||
+    (first.kind.type === "update" && Boolean(first.kind.move_path))
+    ? codexFileChangePatch(changes)
+    : first.diff;
 }
 
 // The prompt states the operation being approved; Codex's `reason` goes to the item's `reason`.
@@ -1524,7 +1553,8 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   /** Auto-review rationale by the command it denied; the declined item arrives after it. */
   autoReviewDenials?: Map<string, string>;
   recoveredProviderRetries?: number;
-  retriedFinalAnswers?: Map<string, "awaiting-replacement" | "superseded">;
+  /** The latest non-async reply to show text or complete; earlier unfinished ones are dropped. */
+  latestAgentMessageId?: string;
   latestProviderFailure?: {
     readonly needsQuotaCheck?: boolean;
     readonly nativeMessage: string;
@@ -1547,10 +1577,11 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
   readonly subagent: CodexSubagentThreadContext | null;
   readonly startedAt: DateTime.Utc;
-  readonly runningCompactionItemIds: Set<string>;
+  latestContextUsage?: ReturnType<typeof codexProviderTurnTokenUsage>;
+  readonly compactionStartUsage: Map<string, { readonly usedTokens: number } | null>;
   readonly runningWebSearchItems: Map<string, CodexWebSearchItem>;
   // Modern approval requests omit paths; keep the kinds without retaining patch bodies.
-  readonly fileChangeKindsByItem: Map<string, CodexFileChangeKinds>;
+  readonly pendingFileChanges: Map<string, PendingFileChange>;
   readonly messagePhases: Map<string, "commentary" | "partial_answer" | "final_answer">;
   readonly asyncMessageIds: Set<string>;
   readonly itemPositions: Map<
@@ -1897,6 +1928,13 @@ function codexThreadRuntimeParamsBase(input: {
         ? {}
         : {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
+            // The workspace's own variables, such as the GitHub login for its repository. Protocol
+            // logging redacts keys that end in a secret's name, as `GH_TOKEN` does.
+            ...Object.fromEntries(
+              Object.entries(ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy)).map(
+                ([name, value]) => [`shell_environment_policy.set.${name}`, value],
+              ),
+            ),
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
               (input.mcpServerNames?.stdio ?? [])
@@ -2323,7 +2361,10 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
     launchArgs: codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs),
   } satisfies CodexSettings;
 
-  const mergedEnvironment = yield* mergeProviderInstanceEnvironment(environment, hostEnvironment);
+  const mergedEnvironment = withCodexSqliteHome(
+    homeLayout,
+    yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
+  );
   return yield* makeCodexAdapter({
     instanceId,
     settings,
@@ -2790,11 +2831,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // `codex resume` and the Codex app list the native name. A failed rename, including on a
         // Codex without thread/name/set, is forgotten so the next turn sends it again.
         const appliedThreadNames = new Map<string, string>();
+        // thread/name/set waits for every in-flight thread/resume on the app-server, and Codex
+        // queues the thread's later requests, like turn/start, behind it. It cannot be cancelled,
+        // so a rename waits here until the last resume ends; the latest name per thread wins.
+        let nativeResumesInFlight = 0;
+        const deferredThreadNames = new Map<string, string>();
         const applyThreadName = Effect.fn("CodexAdapter.applyThreadName")(function* (
           threadId: string,
           name: string,
         ) {
+          deferredThreadNames.delete(threadId);
           if (appliedThreadNames.get(threadId) === name) return;
+          if (nativeResumesInFlight > 0) {
+            appliedThreadNames.delete(threadId);
+            deferredThreadNames.set(threadId, name);
+            return;
+          }
           const renamed = yield* client
             .request("thread/name/set", { threadId, name })
             .pipe(Effect.timeout("10 seconds"), Effect.isSuccess);
@@ -3274,10 +3326,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             subagent: null,
             startedAt: input.startedAt,
             itemPositions: new Map(),
-            fileChangeKindsByItem: new Map(),
+            pendingFileChanges: new Map(),
             messagePhases: new Map(),
             asyncMessageIds: new Set(),
-            runningCompactionItemIds: new Set(),
+            compactionStartUsage: new Map(),
             runningWebSearchItems: new Map(),
           };
           const nativeThreadId = input.turnInput.providerThread.nativeThreadRef?.nativeId;
@@ -4076,10 +4128,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               subagent,
               startedAt: turn.startedAt,
               itemPositions: new Map(),
-              fileChangeKindsByItem: new Map(),
+              pendingFileChanges: new Map(),
               messagePhases: new Map(),
               asyncMessageIds: new Set(),
-              runningCompactionItemIds: new Set(),
+              compactionStartUsage: new Map(),
               runningWebSearchItems: new Map(),
             };
             beginTurnTokenUsage(activeContext);
@@ -4686,15 +4738,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           } satisfies CodexSchema.V2TurnStartParams__UserInput;
         });
 
+        const codexEncodedAudioBudget = 50 * 1024 * 1024;
+
         // A queued message can outlive the original file size.
         const nativeAudioBytes = Effect.fn("CodexAdapter.nativeAudioBytes")(
-          function* (path: string, extension: string) {
+          function* (path: string, extension: string, remainingEncodedBytes: number) {
             const file = yield* fileSystem.open(path);
             const size = Number((yield* file.stat).size);
-            return (yield* isCodexAudio(file, extension, size)) ? size : 0;
+            if (!(yield* isCodexAudio(file, extension, size))) return undefined;
+            return {
+              size,
+              decoded:
+                size > remainingEncodedBytes
+                  ? size
+                  : yield* codexDecodedAudioBytes(file, extension, size),
+            };
           },
           Effect.scoped,
-          Effect.orElseSucceed(() => 0),
+          Effect.orElseSucceed(() => undefined),
         );
 
         const toCodexInput = Effect.fn("CodexAdapter.toCodexInput")(function* (
@@ -4720,6 +4781,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           }
           let sendAudio: boolean | undefined;
           let audioBytes = 0;
+          let decodedAudioBytes = 0;
           for (const attachment of message.attachments) {
             if (isProviderNativeImageAttachment(attachment)) {
               inputItems.push(yield* resolveCodexAttachment(attachment));
@@ -4740,13 +4802,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               attachment,
             });
             if (path === null) continue;
-            const size = yield* nativeAudioBytes(path, extension);
-            if (size === 0) continue;
-            audioBytes += size;
+            if (
+              audioBytes > codexEncodedAudioBudget ||
+              decodedAudioBytes > codexDecodedAudioBudget
+            ) {
+              continue;
+            }
+            const audio = yield* nativeAudioBytes(
+              path,
+              extension,
+              codexEncodedAudioBudget - audioBytes,
+            );
+            if (audio === undefined) continue;
+            audioBytes += audio.size;
+            decodedAudioBytes += audio.decoded;
             inputItems.push({ type: "localAudio", path });
           }
           // Codex limits each local audio file to 50 MiB. Bound each request to that budget.
-          if (audioBytes > 50 * 1024 * 1024) {
+          if (audioBytes > codexEncodedAudioBudget || decodedAudioBytes > codexDecodedAudioBudget) {
             return inputItems.filter((item) => item.type !== "localAudio");
           }
           if (inputItems.length === 0) {
@@ -5151,19 +5224,31 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const buildFileChangeArtifacts = Effect.fn("CodexAdapter.buildFileChangeArtifacts")(
           function* (
             context: ActiveCodexTurnContext,
-            item: Extract<
-              CodexSchema.V2ItemCompletedNotification__ThreadItem,
-              { type: "fileChange" }
-            >,
+            item:
+              | CodexFileChange
+              | {
+                  readonly id: string;
+                  readonly changes: PendingFileChange["changes"];
+                  readonly status: PendingFileChange["status"] | "interrupted" | "failed";
+                },
           ) {
-            const firstChange = item.changes[0];
-            if (firstChange === undefined) {
-              return null;
-            }
+            const changes =
+              item.changes.length > 0
+                ? item.changes
+                : context.pendingFileChanges.get(item.id)?.changes;
+            if (!changes?.[0]) return null;
 
             const updatedAt = yield* DateTime.now;
-            const status = codexItemStatus(item.status);
+            const status =
+              "type" in item
+                ? codexItemStatus(item.status)
+                : {
+                    node: item.status,
+                    turnItem: item.status,
+                    completed: item.status !== "running" && item.status !== "waiting",
+                  };
             const completedAt = status.completed ? updatedAt : null;
+            const diffStr = "type" in item ? codexFileChangeDiff(item.changes) : undefined;
             const nodeId = idAllocator.derive.nodeFromProviderItem({
               driver: CODEX_PROVIDER,
               nativeItemId: item.id,
@@ -5207,15 +5292,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               updatedAt,
               ...(item.status === "declined" ? { toolNonExecutionKind: "declined" } : {}),
               type: "file_change",
-              fileName: firstChange.path,
-              // A lone added or deleted file's contents can themselves look like a patch.
-              diffStr:
-                item.changes.length > 1 ||
-                (firstChange.kind.type !== "update" && firstChange.diff.length > 0) ||
-                (firstChange.kind.type === "update" && Boolean(firstChange.kind.move_path))
-                  ? codexFileChangePatch(item.changes)
-                  : firstChange.diff,
-              changes: item.changes.map((change) => {
+              fileName: changes[0].path,
+              ...(diffStr === undefined ? {} : { diffStr }),
+              changes: changes.map((change) => {
                 const movePath = change.kind.type === "update" ? change.kind.move_path : undefined;
                 return movePath
                   ? { operation: change.kind.type, path: movePath, oldPath: change.path }
@@ -5225,6 +5304,47 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             return { node, turnItem };
           },
         );
+
+        const emitFileChange = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          item: Parameters<typeof buildFileChangeArtifacts>[1],
+        ) {
+          const artifacts = yield* buildFileChangeArtifacts(context, item);
+          if (!artifacts) return;
+          yield* emitProviderEvent({
+            type: "node.updated",
+            driver: CODEX_PROVIDER,
+            node: artifacts.node,
+          });
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: artifacts.turnItem,
+          });
+        });
+
+        // An approval can arrive on either side of item/started. Serialize only the transition,
+        // never the wait for the user, with item notifications and turn settlement.
+        const fileChangeApproval = (
+          context: ActiveCodexTurnContext,
+          id: string,
+          decision?: ProviderApprovalDecision,
+        ) =>
+          turnTerminalizationPermit.withPermits(1)(
+            Effect.gen(function* () {
+              const current = context.pendingFileChanges.get(id);
+              if (decision !== undefined && !current) return;
+              const status =
+                decision === undefined
+                  ? "waiting"
+                  : decision === "decline" || decision === "cancel"
+                    ? "cancelled"
+                    : "running";
+              const changes = current?.changes ?? [];
+              context.pendingFileChanges.set(id, { changes, status });
+              yield* emitFileChange(context, { id, changes, status });
+            }),
+          );
 
         const buildWebSearchArtifacts = Effect.fn("CodexAdapter.buildWebSearchArtifacts")(
           function* (input: {
@@ -5915,6 +6035,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const context = (yield* Ref.get(activeTurns)).get(payload.turnId);
             if (context !== undefined) {
               yield* completeProviderRetry(context, yield* DateTime.now);
+              // Whitespace alone shows nothing, so it must not supersede a reply that showed text.
+              if (!context.asyncMessageIds.has(payload.itemId) && payload.delta.trim().length > 0) {
+                context.latestAgentMessageId = payload.itemId;
+              }
             }
             yield* agentMessageDeltas.append({
               turnId: payload.turnId,
@@ -6072,7 +6196,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             if (context === undefined) {
               return;
             }
-            const now = yield* DateTime.now;
+            const tokenUsage = codexProviderTurnTokenUsage(
+              payload.tokenUsage,
+              DateTime.formatIso(yield* DateTime.now),
+            );
+            context.latestContextUsage = tokenUsage;
             yield* emitProviderEvent({
               type: "provider_turn.updated",
               driver: CODEX_PROVIDER,
@@ -6091,10 +6219,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 status: "running",
                 startedAt: context.startedAt,
                 completedAt: null,
-                tokenUsage: codexProviderTurnTokenUsage(
-                  payload.tokenUsage,
-                  DateTime.formatIso(now),
-                ),
+                tokenUsage,
               },
             });
           }).pipe(Effect.orDie),
@@ -6348,15 +6473,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               };
               return;
             }
-            const streamingFinalAnswers = (yield* Ref.get(finalAnswerItemIdsByTurn)).get(
-              payload.turnId,
-            );
-            if (streamingFinalAnswers?.size) {
-              const retried = (context.retriedFinalAnswers ??= new Map());
-              for (const id of streamingFinalAnswers) {
-                if (!retried.has(id)) retried.set(id, "awaiting-replacement");
-              }
-            }
             const updatedAt = yield* DateTime.now;
             const previous = (yield* Ref.get(providerRetries)).get(context.providerTurnId);
             const progress = parseCodexRetryProgress(payload.error.message);
@@ -6429,8 +6545,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             nativeItemId,
             updatedAt,
           );
-          if (status === "running") context.runningCompactionItemIds.add(nativeItemId);
-          else context.runningCompactionItemIds.delete(nativeItemId);
+          // Codex reports the compacted size in a usage update just before item/completed.
+          const before = context.compactionStartUsage.get(nativeItemId);
+          const latest = context.latestContextUsage;
+          if (status === "running") {
+            context.compactionStartUsage.set(
+              nativeItemId,
+              latest ?? context.providerThread.contextUsage ?? null,
+            );
+          } else {
+            context.compactionStartUsage.delete(nativeItemId);
+          }
           yield* emitProviderEvent({
             type: "turn_item.updated",
             driver: CODEX_PROVIDER,
@@ -6450,6 +6575,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               type: "compaction",
               driver: CODEX_PROVIDER,
               status,
+              ...(status === "completed" && before && latest && latest !== before
+                ? { beforeTokenCount: before.usedTokens, afterTokenCount: latest.usedTokens }
+                : {}),
               title:
                 status === "running"
                   ? "Compacting context"
@@ -6583,10 +6711,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
 
             if (payload.item.type === "fileChange") {
-              context.fileChangeKindsByItem.set(
-                payload.item.id,
-                Object.fromEntries(payload.item.changes.map(({ path, kind }) => [path, kind])),
-              );
+              const { id, changes, status } = payload.item;
+              if (status !== "inProgress") return;
+              const pending = {
+                changes: changes.map(({ path, kind }) => ({ path, kind })),
+                status: context.pendingFileChanges.get(id)?.status ?? "running",
+              };
+              context.pendingFileChanges.set(id, pending);
+              yield* emitFileChange(context, { id, ...pending });
               return;
             }
 
@@ -6595,7 +6727,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 context.messagePhases.set(payload.item.id, payload.item.phase);
               if (payload.item.delivery === "async") context.asyncMessageIds.add(payload.item.id);
               if (payload.item.phase == null || payload.item.phase === "final_answer") {
-                context.retriedFinalAnswers?.delete(payload.item.id);
                 yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
                   const updated = new Map(current);
                   const itemIds = new Set(updated.get(payload.turnId) ?? []);
@@ -6874,21 +7005,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
 
             if (payload.item.type === "fileChange") {
-              context.fileChangeKindsByItem.delete(payload.item.id);
-              const artifacts = yield* buildFileChangeArtifacts(context, payload.item);
-              if (artifacts === null) {
-                return;
-              }
-              yield* emitProviderEvent({
-                type: "node.updated",
-                driver: CODEX_PROVIDER,
-                node: artifacts.node,
-              });
-              yield* emitProviderEvent({
-                type: "turn_item.updated",
-                driver: CODEX_PROVIDER,
-                turnItem: artifacts.turnItem,
-              });
+              yield* emitFileChange(context, payload.item);
+              context.pendingFileChanges.delete(payload.item.id);
               return;
             }
 
@@ -7050,6 +7168,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             if (payload.item.phase != null)
               context.messagePhases.set(payload.item.id, payload.item.phase);
             if (payload.item.delivery === "async") context.asyncMessageIds.add(payload.item.id);
+            // An empty completion replaces nothing, so it must not supersede a reply that showed text.
+            else if (payload.item.text.trim().length > 0)
+              context.latestAgentMessageId = payload.item.id;
             const finalAnswer = payload.item.phase == null || payload.item.phase === "final_answer";
             if (finalAnswer) {
               yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
@@ -7088,13 +7209,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               completedTextsBefore.size === 0 ||
               (text.length > 0 &&
                 (payload.item.phase !== "final_answer" || !completedTextsBefore.has(text)));
-            const retried = context.retriedFinalAnswers;
-            if (retried) {
-              retried.delete(payload.item.id);
-              if (finalAnswer && text.trim().length > 0) {
-                for (const id of retried.keys()) retried.set(id, "superseded");
-              }
-            }
             if (emitted && context.subagent !== null && finalAnswer) {
               yield* emitSubagentTaskUpdate({
                 subagent: context.subagent,
@@ -7204,6 +7318,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               } satisfies CodexSchema.FileChangeRequestApprovalResponse;
             }
 
+            yield* fileChangeApproval(context, payload.itemId);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: payload.itemId,
@@ -7212,7 +7327,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               prompt:
                 codexFileChangeApprovalPrompt({
                   ...payload,
-                  fileChanges: context.fileChangeKindsByItem.get(payload.itemId) ?? {},
+                  fileChanges: Object.fromEntries(
+                    (context.pendingFileChanges.get(payload.itemId)?.changes ?? []).map(
+                      ({ path, kind }) => [path, kind],
+                    ),
+                  ),
                 }) ?? null,
               reason: payload.reason,
             });
@@ -7252,6 +7371,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
             );
+            yield* fileChangeApproval(context, payload.itemId, resolved);
             if (resolved === "acceptForSession" || resolved === "acceptAlways") {
               allowance.add("file-change");
             }
@@ -7574,6 +7694,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               } satisfies CodexSchema.ApplyPatchApprovalResponse;
             }
 
+            yield* fileChangeApproval(context, payload.callId);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: payload.callId,
@@ -7618,6 +7739,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
             );
+            yield* fileChangeApproval(context, payload.callId, resolved);
             if (resolved === "acceptForSession" || resolved === "acceptAlways") {
               allowance.add("file-change");
             }
@@ -8196,7 +8318,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }
                 input.context.latestProviderFailure ??= input.stalledRetry.failure;
               }
-              input.context.fileChangeKindsByItem.clear();
               const providerRetry = yield* Ref.modify(providerRetries, (current) => {
                 const retry = current.get(input.context.providerTurnId);
                 if (retry === undefined) {
@@ -8238,20 +8359,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   return updated;
                 });
               }
-              const retried = input.context.retriedFinalAnswers;
-              const discardRetriedAnswer =
-                input.status === "completed" && retried?.size
-                  ? (id: string) =>
-                      retried.get(id) === "superseded" && !input.reportedAgentItemIds?.has(id)
-                  : undefined;
-              yield* agentMessageDeltas.flushTurn(input.nativeTurnId, discardRetriedAnswer);
+              // Replies still buffered at turn end never completed; one a later reply superseded
+              // (as after a silent stream retry) is dropped, while the latest and async ones stay.
+              const latestReply = input.context.latestAgentMessageId;
+              const discardAbandonedReply = (id: string) =>
+                !input.reportedAgentItemIds?.has(id) &&
+                latestReply !== undefined &&
+                id !== latestReply &&
+                !input.context.asyncMessageIds.has(id);
+              yield* agentMessageDeltas.flushTurn(input.nativeTurnId, discardAbandonedReply);
               yield* reasoningDeltas.flushTurn(input.nativeTurnId);
               yield* planDeltas.flushTurn(input.nativeTurnId);
               for (const [key, part] of reasoningParts) {
                 if (part.turnId === input.nativeTurnId) reasoningParts.delete(key);
               }
               // Failed compaction can end the turn without item/completed.
-              for (const nativeItemId of input.context.runningCompactionItemIds) {
+              for (const nativeItemId of input.context.compactionStartUsage.keys()) {
                 yield* emitCompactionItem(
                   input.context,
                   nativeItemId,
@@ -8418,6 +8541,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 input.status === "interrupted" || input.status === "failed"
                   ? input.status
                   : "cancelled";
+              for (const [id, pending] of input.context.pendingFileChanges) {
+                if (pending.status !== "cancelled") {
+                  yield* emitFileChange(input.context, {
+                    id,
+                    changes: pending.changes,
+                    status: unfinishedToolStatus,
+                  });
+                }
+              }
+              input.context.pendingFileChanges.clear();
               // A completed turn does not establish whether an unfinished search succeeded.
               for (const item of input.context.runningWebSearchItems.values()) {
                 const artifacts = yield* buildWebSearchArtifacts({
@@ -8794,13 +8927,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               nativeTurnId: payload.turn.id,
               status,
               completedAt: codexTimestamp(payload.turn.completedAt),
-              ...(context.retriedFinalAnswers?.size && {
-                reportedAgentItemIds: new Set(
-                  payload.turn.items
-                    .filter((item) => item.type === "agentMessage")
-                    .map(({ id }) => id),
-                ),
-              }),
+              reportedAgentItemIds: new Set(
+                payload.turn.items
+                  .filter((item) => item.type === "agentMessage")
+                  .map(({ id }) => id),
+              ),
               ...(promptDropped ? { promptDropped: true as const } : {}),
               ...(payload.turn.error?.message === undefined
                 ? {}
@@ -8844,10 +8975,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             subagent: null,
             startedAt: now,
             itemPositions: new Map(),
-            fileChangeKindsByItem: new Map(),
+            pendingFileChanges: new Map(),
             messagePhases: new Map(),
             asyncMessageIds: new Set(),
-            runningCompactionItemIds: new Set(),
+            compactionStartUsage: new Map(),
             runningWebSearchItems: new Map(),
           };
           const providerTurn = {
@@ -8997,7 +9128,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
           if (mcpCounts) yield* mcpCounts.resuming(threadId);
-          const resume = client.raw.request("thread/resume", { threadId, ...params });
+          const resume = Effect.acquireUseRelease(
+            Effect.sync(() => nativeResumesInFlight++),
+            () => client.raw.request("thread/resume", { threadId, ...params }),
+            () =>
+              Effect.suspend(() => {
+                nativeResumesInFlight--;
+                if (nativeResumesInFlight > 0 || deferredThreadNames.size === 0) return Effect.void;
+                // Read each name when it is sent: a newer rename may have replaced or sent it.
+                return Effect.forEach(
+                  [...deferredThreadNames.keys()],
+                  (id) => {
+                    const name = deferredThreadNames.get(id);
+                    return name === undefined ? Effect.void : applyThreadName(id, name);
+                  },
+                  { discard: true },
+                ).pipe(Effect.forkIn(scope), Effect.asVoid);
+              }),
+          );
           return yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {
@@ -10054,7 +10202,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }
             }),
           resumeTurn: (input) => runtime.startTurn(ProviderAdapter.resumeTurnInput(input)),
+          prefersMessageReferences: true,
           supportsRestartSteerReceipts: () => supportsRestartSteerReceipts,
+          reportsSteerAcceptance: true,
           startTurn: (turnInput) => {
             const continuation =
               turnInput.restartContinuationOfRunId !== undefined || turnInput.resume === true;
@@ -10188,10 +10338,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   threadId,
                 })
                 .pipe(
-                  // A steer Codex did not take is not waiting to be read; the caller handles the failure.
+                  // A steer Codex did not take is not waiting to be read; the caller handles the
+                  // failure. One the orchestrator requeues is reported unread instead.
                   Effect.onError(() =>
                     pendingSteers.delete(clientUserMessageId)
-                      ? emitProviderEvent({ ...pendingSteer, status: "completed" })
+                      ? emitProviderEvent({
+                          ...pendingSteer,
+                          status: turnInput.requeuedIfUnread === true ? "cancelled" : "completed",
+                        })
                       : Effect.void,
                   ),
                 );

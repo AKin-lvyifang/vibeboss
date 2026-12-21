@@ -17,7 +17,12 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
-import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  checkMigrationHistory,
+  migrationManifest,
+  runMigrations,
+} from "./Migrations.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
@@ -39,6 +44,26 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it("releases only the exact 0.1.93 rows during compatibility checks", () => {
+    const prefix = migrationManifest
+      .filter(([id]) => id <= 161)
+      .map(([id, name]) => ({ id, name }));
+    const rows = [
+      ...prefix,
+      { id: 162, name: "VibeBossTasteLinks" },
+      { id: 163, name: "VibeBossTasteDesignAttempts" },
+    ];
+    assert.equal(checkMigrationHistory(rows).latest, 161);
+    assert.include(
+      checkMigrationHistory([...prefix, { id: 162, name: "Unknown" }]).reason ?? "",
+      "Unknown",
+    );
+    assert.equal(
+      checkMigrationHistory(migrationManifest.map(([id, name]) => ({ id, name }))).latest,
+      BUILD_MIGRATION_HEAD,
+    );
+  });
+
   it.effect("refuses to start when another migration took a V2 id", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -171,6 +196,37 @@ describe("runMigrations", () => {
         details.some((detail) => detail.includes("TEMP B-TREE")),
         details.join("\n"),
       );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("seeks the provider thread that owns a native id, past malformed payloads", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 163 });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_provider_threads
+          (provider_thread_id, thread_id, provider, status, updated_at, payload_json, driver, provider_instance_id)
+        VALUES
+          ('owned', 'thread-a', 'codex', 'idle', '2026-01-01', '{"nativeThreadRef":{"nativeId":"n1"}}', 'codex', 'codex'),
+          ('broken', 'thread-b', 'codex', 'idle', '2026-01-01', 'not json', 'codex', 'codex')
+      `;
+      yield* runMigrations();
+      const rows = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT 1 FROM orchestration_v2_projection_provider_threads
+        WHERE driver = 'codex'
+          AND provider_instance_id = 'codex'
+          AND thread_id IS NOT 'thread-c'
+          AND (
+            CASE
+              WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.nativeThreadRef.nativeId')
+            END
+          ) = 'n1'
+        LIMIT 1
+      `;
+      const details = rows.map((row) => row.detail).join("\n");
+      assert.include(details, "orchestration_v2_projection_provider_threads_native_id_idx");
+      assert.include(details, "<expr>=?");
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

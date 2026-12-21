@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
+import "./vibeboss/editingTabGlow.css";
 import {
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
@@ -161,6 +162,9 @@ export interface RightPanelTabsProps {
   environmentId: EnvironmentId | null;
   activeSurfaceId: string | null;
   pendingSurfaceIds: ReadonlySet<string>;
+  editingSurfaceIds?: ReadonlySet<string> | undefined;
+  /** Pending composer annotations per file tab. */
+  annotationCounts?: ReadonlyMap<string, number> | undefined;
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
   /** Maps server-local session ids to desktop runtime ids; session ids cannot address desktop operations. */
@@ -1107,6 +1111,8 @@ function RightPanelTab(
     selected: boolean;
     tabListRef: RefObject<HTMLDivElement | null>;
     pending: boolean;
+    editing: boolean;
+    annotationCount: number;
     title: string;
     audio: TabAudioState;
     audioRuntimeTabId: string | null;
@@ -1233,11 +1239,15 @@ function RightPanelTab(
       {props.renaming ? (
         <input
           aria-label={gt`Device tab name`}
+          dir={textDirection(title) ?? "auto"}
           className="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
           defaultValue={title}
           ref={(element) => {
             element?.focus();
             element?.select();
+          }}
+          onInput={(event) => {
+            event.currentTarget.dir = textDirection(event.currentTarget.value) ?? "auto";
           }}
           onBlur={(event) => onFinishRename(surface.id, event.currentTarget.value)}
           onKeyDown={(event) => {
@@ -1278,10 +1288,29 @@ function RightPanelTab(
             >
               <span
                 className={cn("truncate", isPreviewFileSurface(surface) && "italic")}
-                dir={sideChatTitle === null ? undefined : textDirection(title)}
+                dir={
+                  sideChatTitle === null && surface.kind !== "device"
+                    ? undefined
+                    : textDirection(title)
+                }
               >
                 {title}
               </span>
+              {props.editing ? (
+                <span
+                  data-editing-tab-dot="true"
+                  className="ml-1 size-1.5 shrink-0 rounded-full bg-info "
+                  aria-hidden
+                />
+              ) : props.annotationCount > 0 ? (
+                <span
+                  data-annotation-tab-count="true"
+                  className="ml-1 shrink-0 rounded-full bg-primary/14 px-1.25 py-0.5 text-3xs leading-none font-semibold text-primary tabular-nums"
+                  aria-label={gt`${{ count: String(props.annotationCount) }} pending annotations`}
+                >
+                  {props.annotationCount}
+                </span>
+              ) : null}
             </button>
           }
           label={
@@ -1305,6 +1334,7 @@ function RightPanelTab(
     <div
       data-active-tab={props.active}
       data-selected-tab={props.selected || undefined}
+      data-editing-tab={props.editing || undefined}
       onClick={(event) => {
         if (event.target === event.currentTarget) onActivate(surface, event.shiftKey);
       }}
@@ -1321,6 +1351,9 @@ function RightPanelTab(
         props.active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        props.editing &&
+          !props.selected &&
+          "bg-info/12 text-foreground ring-1 ring-inset ring-info/55 hover:bg-info/16",
         props.selected &&
           "bg-primary/15 text-foreground ring-1 ring-inset ring-primary/50 hover:bg-primary/20",
         props.selected &&
@@ -1855,6 +1888,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       selected={selectedIds.includes(surface.id)}
                       tabListRef={tabListRef}
                       pending={props.pendingSurfaceIds.has(surface.id)}
+                      editing={props.editingSurfaceIds?.has(surface.id) === true}
+                      annotationCount={props.annotationCounts?.get(surface.id) ?? 0}
                       title={surfaceTitle(
                         surface,
                         props.previewSessions,
@@ -2042,7 +2077,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           />
         ) : null}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
+      {/* Positioned for the document panels kept behind the selected tab. */}
+      <div className="relative flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
         {props.activeSurfaceId === null ? (
           <RightPanelEmptyState
             open={props.open ?? true}
@@ -2092,7 +2128,7 @@ function DeviceTabTooltip(props: {
   const host = target ? state.hosts.find((entry) => entry.id === target.hostId) : undefined;
   return (
     <div className="flex flex-col gap-0.5">
-      <span>{props.title}</span>
+      <span dir={textDirection(props.title)}>{props.title}</span>
       {target ? (
         <span className="text-muted-foreground">
           {host?.label ?? gt`Device host`} ·{" "}

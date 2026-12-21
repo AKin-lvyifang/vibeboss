@@ -1,8 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import ensureTasteLinks from "../persistence/Migrations/162_VibeBossTasteLinks.ts";
-import ensureTasteDesignAttempts from "../persistence/Migrations/163_VibeBossTasteDesignAttempts.ts";
+import ensureTasteLinks from "./TasteLinksSchema.ts";
+import ensureTasteDesignAttempts from "./TasteDesignAttemptsSchema.ts";
 import * as KnowledgeFiles164 from "./knowledge/164_KnowledgeFiles.ts";
 import * as KnowledgePoints165 from "./knowledge/165_KnowledgePoints.ts";
 import * as KnowledgeChunks166 from "./knowledge/166_KnowledgeChunks.ts";
@@ -14,18 +14,20 @@ import * as TurnReceipts171 from "./171_TurnReceipts.ts";
 import * as KnowledgeReplies172 from "./knowledge/172_KnowledgeReplies.ts";
 
 // Match both fields so upstream migrations with the same numbers are never removed.
-// 0.1.40 used 126/127. Pre-merge memory builds used 152/153 for the tables now at 162/163.
+// 0.1.40 used 126/127. Memory builds used 152/153 before release and 162/163 through 0.1.93.
 const RELEASED_MIGRATIONS = [
   [126, "VibeBossTaste"],
   [127, "VibeBossTasteDelivery"],
   [152, "VibeBossTasteLinks"],
   [153, "VibeBossTasteDesignAttempts"],
+  [162, "VibeBossTasteLinks"],
+  [163, "VibeBossTasteDesignAttempts"],
 ] as const;
 
 export const isVibeBossLegacyMigration = (id: number, name: string) =>
   RELEASED_MIGRATIONS.some(([legacyId, legacyName]) => id === legacyId && name === legacyName);
 
-export const vibeBossLegacyMigrationPredicate = (sql: SqlClient.SqlClient) =>
+const vibeBossLegacyMigrationPredicate = (sql: SqlClient.SqlClient) =>
   sql.or(RELEASED_MIGRATIONS.map(([id, name]) => sql`(migration_id = ${id} AND name = ${name})`));
 
 export const releaseVibeBossMigrationIds = Effect.fn("VibeBossSchema.releaseMigrationIds")(
@@ -106,7 +108,6 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_retries (message_id TEXT PRIMARY KEY, retry_at TEXT NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_state (id INTEGER PRIMARY KEY CHECK(id=1), since TEXT NOT NULL, enabled INTEGER NOT NULL)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_taste_settlements (entry_id TEXT NOT NULL, week TEXT NOT NULL, rewritten INTEGER NOT NULL, PRIMARY KEY(entry_id, week))`;
-      // Repair a missing table even when the ledger already includes migration 162.
       yield* ensureTasteLinks;
 
       yield* ensureTasteDesignAttempts;

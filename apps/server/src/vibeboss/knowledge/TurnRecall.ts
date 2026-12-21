@@ -15,7 +15,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { judge } from "../JudgeModel.ts";
 import { configRevision } from "../Knowledge.ts";
 import { watchSelection } from "../KnowledgeSelection.ts";
-import { readTurnContext, type TurnContext } from "../TasteContext.ts";
+import type { TurnContext } from "../TasteContext.ts";
 import { sensitive } from "../TastePicks.ts";
 import { sameJudge } from "../TasteRecall.ts";
 import { TURN_RECALL_BUDGET_MS } from "../TasteSelection.ts";
@@ -71,7 +71,7 @@ export const make = Effect.gen(function* () {
     onClose: (cancel: Effect.Effect<void>) => void,
   ) {
     if (!db || TurnMemory.skip(input)) return null;
-    const { store, projection, run, message, boundary } = input;
+    const { projection, run, message } = input;
     const scope = { threadId: run.threadId, projectId: projection.thread.projectId };
     const started = (yield* DateTime.now).epochMilliseconds;
     const revision = configRevision;
@@ -99,10 +99,7 @@ export const make = Effect.gen(function* () {
       const cursor = yield* input.sink.latestSequence({ threadId: run.threadId });
       if (!(yield* input.starting) || !current()) return null;
       return yield* Effect.gen(function* () {
-        const q = task(
-          message.text,
-          yield* readTurnContext(store, projection, run, message, null, new Set(), boundary),
-        );
+        const q = task(message.text, yield* input.readContext(run, null));
         if (!q.state) return null;
         const groups = yield* pool(q, true);
         const questions = Object.fromEntries(groups.map((g) => [g.id, question(g)]));
@@ -138,22 +135,13 @@ export const make = Effect.gen(function* () {
     const select = Effect.fn("KnowledgeTurn.select")(function* (
       running: OrchestrationV2Run,
       target: TurnMemory.ContextArgs[4],
-      nativeInputs: TurnMemory.ContextArgs[5],
       sequence: number,
     ) {
       return yield* Effect.gen(function* () {
         if (!current()) return null;
         const result = yield* Fiber.join(early);
         if (!current()) return null;
-        const context = yield* readTurnContext(
-          store,
-          projection,
-          running,
-          message,
-          target,
-          nativeInputs,
-          boundary,
-        );
+        const context = yield* input.readContext(running, target);
         const q = task(message.text, context);
         const state = yield* getSettings;
         const fresh = yield* access(scope).pipe(Effect.provide(env));

@@ -35,6 +35,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/capabilities"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -119,6 +120,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/capabilities": msg("Skills, MCP & plugins"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -171,6 +173,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
+      "/settings/capabilities",
     ],
   },
   {
@@ -260,7 +263,7 @@ function sourceControlHostSearchItems(
         to: "/settings/source-control" as const,
         searchTerms: [
           credentials
-            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential`
+            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential${credentials.accountRules ? " owner organization org work company per repository" : ""}`
             : `${names} ${Object.keys(definition.settings.fields).join(" ")} token credentials sign in`,
         ],
         environmentOnly: true,
@@ -1347,7 +1350,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "agent-feedback",
     title: msg("Agent feedback"),
-    to: "/settings/labs",
+    to: "/settings/maintenance",
     scope: "environment-defaults",
     agentFeedbackOnly: true,
     searchTerms: [
@@ -1485,6 +1488,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "scheduled-tasks",
     title: msg("Scheduled tasks"),
     to: "/settings/scheduled-tasks",
+  },
+  {
+    id: "capabilities",
+    title: msg("Skills, MCP & plugins"),
+    to: "/settings/capabilities",
   },
   {
     id: "mcp-servers",
@@ -1958,6 +1966,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/network": "environment",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
+  "/settings/capabilities": null,
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
@@ -2144,6 +2153,7 @@ export function searchSettings(
   const queryTokens = normalizedQuery.split(" ");
 
   return settingsForThisPlatform(items)
+    .filter((item) => !VIBEBOSS_HIDDEN_SETTING_ROWS.has(item.id))
     .flatMap((item, index) => {
       const title = normalizeSearchText(mSource(item.title));
       // The title as displayed, so search also works in the active language.

@@ -10,6 +10,7 @@ import {
   Table2Icon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { shortcutLabelForCommand } from "~/keybindings";
 import { type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -19,6 +20,7 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
+  type PreviewAnnotationPayload,
   type ProjectId,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
@@ -69,6 +71,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ReactNode,
   type RefObject,
 } from "react";
 
@@ -94,7 +97,20 @@ import { isHostPath } from "@t3tools/shared/path";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  type ComposerImageAttachment,
+  type DraftId,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
+import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
+import { readComposerImageBytes } from "~/components/chat/composerAttachmentFiles";
+import {
+  parsePdfRegionAnnotationLocation,
+  spreadsheetDraftRangesForFile,
+} from "~/components/vibeboss/filePreviewAnnotation";
+import { FileEditingGlow } from "~/components/vibeboss/FileEditingGlow";
+import type { PdfAnnotationConfig } from "~/components/vibeboss/PdfAnnotationLayer";
+import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 import { assetEnvironment } from "~/state/assets";
 import { useFileDownload } from "./useFileDownload";
@@ -184,6 +200,11 @@ interface FilePreviewPanelProps {
   projectId?: ProjectId | undefined;
   relativePath: string | null;
   attachment?: ChatFileAttachment;
+  /**
+   * Workspace documents whose previews stay mounted while the panel shows another file, in a
+   * stable order. The right panel keeps the Office documents of its recent tabs this way.
+   */
+  keptDocumentPaths?: ReadonlyArray<string> | undefined;
   onAttachFile?: AttachPreviewFile | undefined;
   /** VibeBoss: rendered-Markdown selections offer Add to chat when set. */
   onAddSelectionToChat?: AddMarkdownSelectionToChat | undefined;
@@ -200,6 +221,8 @@ interface FilePreviewPanelProps {
   folderTrail: string | undefined;
   onPendingChange: (relativePath: string, pending: boolean) => void;
   selectedFilePending: boolean;
+  editingByAgent?: boolean | undefined;
+  editCompletedByAgent?: boolean | undefined;
   workspaceMutationId: string | null;
 }
 
@@ -331,6 +354,7 @@ export function WorkspaceBrowserPreview(props: {
   readonly title: string;
   readonly workspaceMutationId: string | null;
   readonly refreshRevision?: number;
+  readonly pdfAnnotation?: PdfAnnotationConfig | undefined;
 }) {
   const messages = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
@@ -414,6 +438,8 @@ export function WorkspaceBrowserPreview(props: {
       pdf={pdf}
       isLocalFile={isLocalFile}
       threadRef={props.threadRef}
+      preferInAppPdfViewer={pdf}
+      pdfAnnotation={pdf ? props.pdfAnnotation : undefined}
       pdfActions={
         <WorkspacePdfSaveAction
           environmentId={props.environmentId}
@@ -590,6 +616,7 @@ function WorkspaceDocumentPreview(props: {
   readonly workspaceMutationId: string | null;
   readonly refreshRevision: number;
   readonly actionsTarget: HTMLElement | null | undefined;
+  readonly spreadsheetAnnotation?: SpreadsheetAnnotationConfig | undefined;
 }) {
   const resource =
     props.draft && props.document
@@ -627,6 +654,13 @@ function WorkspaceDocumentPreview(props: {
   if (revisioned && revision === undefined && assetUrl._tag === "Loading") {
     return <FileSurfaceLoading />;
   }
+  const spreadsheetPersistence = {
+    documentKey: `${props.environmentId}:${props.threadRef.threadId}:${props.absolutePath}`,
+    revisionKey: `${revision ?? ""}:${props.refreshRevision}`,
+  };
+  const spreadsheetAnnotation = props.spreadsheetAnnotation
+    ? { ...props.spreadsheetAnnotation, persistence: spreadsheetPersistence }
+    : undefined;
   return (
     <AttachmentFilePreview
       key={`${revision}:${props.refreshRevision}`}
@@ -637,7 +671,47 @@ function WorkspaceDocumentPreview(props: {
       origin={gt({ context: "label for a file opened from the workspace" })`File`}
       sourceOnly={props.sourceOnly}
       actionsTarget={props.actionsTarget}
+      spreadsheetAnnotation={spreadsheetAnnotation}
     />
+  );
+}
+
+/**
+ * A document preview that stays mounted, at the size it had, while the panel shows another
+ * file. Hidden, it keeps the revision it last showed, so it reloads only once it is read again.
+ */
+function KeptWorkspaceDocument(props: {
+  readonly shown: boolean;
+  readonly workspaceMutationId: string | null;
+  readonly refreshRevision: number;
+  readonly children: (revision: {
+    readonly workspaceMutationId: string | null;
+    readonly refreshRevision: number;
+  }) => ReactNode;
+}) {
+  const live = {
+    workspaceMutationId: props.workspaceMutationId,
+    refreshRevision: props.refreshRevision,
+  };
+  const [latest, setLatest] = useState(live);
+  if (
+    props.shown &&
+    (latest.workspaceMutationId !== live.workspaceMutationId ||
+      latest.refreshRevision !== live.refreshRevision)
+  ) {
+    setLatest(live);
+  }
+  return (
+    <div
+      inert={!props.shown}
+      className={
+        props.shown
+          ? "contents"
+          : "pointer-events-none invisible absolute inset-0 flex flex-col overflow-hidden"
+      }
+    >
+      {props.children(props.shown ? live : latest)}
+    </div>
   );
 }
 
@@ -1483,6 +1557,9 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   );
 }
 
+const EMPTY_PREVIEW_ANNOTATIONS: ReadonlyArray<PreviewAnnotationPayload> = [];
+const EMPTY_DRAFT_IMAGES: ReadonlyArray<ComposerImageAttachment> = [];
+
 function FilePreviewPanelContent({
   environmentId,
   cwd,
@@ -1490,6 +1567,7 @@ function FilePreviewPanelContent({
   projectId,
   relativePath: requestedPath,
   attachment,
+  keptDocumentPaths,
   onAttachFile,
   onAddSelectionToChat,
   threadRef,
@@ -1504,6 +1582,8 @@ function FilePreviewPanelContent({
   folderTrail,
   onPendingChange,
   selectedFilePending,
+  editingByAgent,
+  editCompletedByAgent,
   workspaceMutationId,
 }: FilePreviewPanelProps) {
   const handlePendingChange = useStableCallback((path: string, pending: boolean) => {
@@ -1514,6 +1594,62 @@ function FilePreviewPanelContent({
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const addPreviewAnnotation = useComposerDraftStore((store) => store.addPreviewAnnotation);
+  const addImages = useComposerDraftStore((store) => store.addImages);
+  const draftPreviewAnnotations = useComposerDraftStore(
+    (store) =>
+      store.getComposerDraft(composerDraftTarget)?.previewAnnotations ?? EMPTY_PREVIEW_ANNOTATIONS,
+  );
+  const draftImages = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.images ?? EMPTY_DRAFT_IMAGES,
+  );
+  const draftReviewComments = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
+  );
+  const addDocumentReviewComment = useStableCallback((comment: ReviewCommentContext) => {
+    addReviewComment(composerDraftTarget, comment);
+  });
+  const addPdfRegionAnnotation = useStableCallback(async (annotation: PreviewAnnotationPayload) => {
+    const capture = capturePreviewAnnotationScreenshot(annotation);
+    const effectiveAnnotation =
+      capture.status === "failed" ? { ...annotation, screenshot: null } : annotation;
+    if (capture.status === "captured") {
+      await readComposerImageBytes(capture.file);
+    }
+    addPreviewAnnotation(composerDraftTarget, effectiveAnnotation);
+    if (capture.status === "captured" && effectiveAnnotation.screenshot) {
+      const image: ComposerImageAttachment = {
+        type: "image",
+        id: effectiveAnnotation.id,
+        name: capture.file.name,
+        mimeType: capture.file.type,
+        sizeBytes: capture.file.size,
+        previewUrl: effectiveAnnotation.screenshot.dataUrl,
+        file: capture.file,
+      };
+      addImages(composerDraftTarget, [image], { allowDuplicates: true });
+    }
+  });
+  const draftPdfRegions =
+    relativePath === null
+      ? []
+      : draftPreviewAnnotations.flatMap((annotation) => {
+          const parsed = parsePdfRegionAnnotationLocation(annotation.pageUrl);
+          if (!parsed || parsed.filePath !== relativePath) return [];
+          return [
+            {
+              id: annotation.id,
+              pageNumber: parsed.pageNumber,
+              box: parsed.box,
+              comment: annotation.comment,
+              // Saved drafts drop the inline data URL; the staged image keeps the preview.
+              imageUrl:
+                annotation.screenshot?.dataUrl ||
+                draftImages.find((image) => image.id === annotation.id)?.previewUrl ||
+                null,
+            },
+          ];
+        });
   const quoteReadOnlySelection = (filePath: string, selection: ReadOnlySourceQuoteSelection) => {
     addReviewComment(
       composerDraftTarget,
@@ -1900,8 +2036,15 @@ function FilePreviewPanelContent({
   }
 
   const showsHeader = breadcrumbPath !== null && breadcrumbTrail !== null;
+  const keptDocuments = attachment === undefined ? (keptDocumentPaths ?? []) : [];
+  const showsKeptDocument = previewPath !== null && keptDocuments.includes(previewPath);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <FileEditingGlow
+        active={editingByAgent === true && previewPath !== null}
+        completed={editCompletedByAgent === true}
+        fileKey={previewPath}
+      />
       {showsHeader ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea
@@ -1931,7 +2074,10 @@ function FilePreviewPanelContent({
             remoteOpenState.mode !== "local-exec") ? (
             <OpenInPicker
               environmentId={environmentId}
-              keybindings={keybindings}
+              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                keybindings,
+                "editor.openFavorite",
+              )}
               availableEditors={availableEditors}
               enableShortcut={openInShortcutEnabled}
               openInCwd={absolutePath}
@@ -1961,6 +2107,12 @@ function FilePreviewPanelContent({
                     ? { path: relativePath, requestId: revealRequestId }
                     : null,
                 );
+                // The local flag resets on remount; settle the stored reveal so the choice sticks.
+                if (pressed && requestedPath !== null && attachment === undefined) {
+                  useRightPanelStore
+                    .getState()
+                    .settleFileReveal(threadRef, requestedPath, revealRequestId);
+                }
               }}
             >
               {rendered ? (
@@ -2037,10 +2189,59 @@ function FilePreviewPanelContent({
           )}`}
         </div>
       ) : null}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 overflow-hidden",
+          keptDocuments.length > 0 && "relative",
+        )}
+      >
         <div
-          className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
+          className={cn(
+            "min-w-0 flex-1 flex-col overflow-hidden",
+            previewPath
+              ? "flex"
+              : keptDocuments.length > 0
+                ? // Kept documents need a laid-out box while the explorer has the panel.
+                  "pointer-events-none invisible absolute inset-0 flex"
+                : "hidden",
+            keptDocuments.length > 0 && previewPath && "relative",
+          )}
         >
+          {keptDocuments.map((path) => {
+            const shown = path === previewPath;
+            return (
+              <KeptWorkspaceDocument
+                key={path}
+                shown={shown}
+                workspaceMutationId={workspaceMutationId}
+                refreshRevision={fileRefreshRevision}
+              >
+                {(revision) => (
+                  <WorkspaceDocumentPreview
+                    key={`${environmentId}:${threadRef.threadId}:${resolvePathLinkTarget(path, cwd)}`}
+                    environmentId={environmentId}
+                    threadRef={threadRef}
+                    draft={draft}
+                    document
+                    sourceOnly={false}
+                    absolutePath={resolvePathLinkTarget(path, cwd)}
+                    workspaceRoot={cwd}
+                    name={path.split(/[\\/]/).at(-1) || path}
+                    workspaceMutationId={revision.workspaceMutationId}
+                    refreshRevision={revision.refreshRevision}
+                    // Only the shown document draws its actions in the panel's header.
+                    actionsTarget={showsHeader ? (shown ? documentActionsSlot : null) : undefined}
+                    spreadsheetAnnotation={{
+                      filePath: path,
+                      active: shown,
+                      onAddReviewComment: addDocumentReviewComment,
+                      draftRanges: spreadsheetDraftRangesForFile(draftReviewComments, path),
+                    }}
+                  />
+                )}
+              </KeptWorkspaceDocument>
+            );
+          })}
           {mayOpenEditor ? (
             // Panel focus lands here and passes to the editor once it attaches. sr-only keeps the
             // 1px box workspace focus needs, and clips it so clicks in the file never reach it.
@@ -2055,7 +2256,7 @@ function FilePreviewPanelContent({
               onFocus={() => queueMicrotask(focusEditorFromContent)}
             />
           ) : null}
-          {isFolder ? null : relativePath && attachment ? (
+          {isFolder || showsKeptDocument ? null : relativePath && attachment ? (
             <AttachmentFilePreview
               key={`${environmentId}:${attachment.id}`}
               name={attachment.name}
@@ -2111,6 +2312,16 @@ function FilePreviewPanelContent({
               title={relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
+              pdfAnnotation={
+                isPdf
+                  ? {
+                      filePath: relativePath,
+                      onAddReviewComment: addDocumentReviewComment,
+                      onAddRegionAnnotation: addPdfRegionAnnotation,
+                      draftRegions: draftPdfRegions,
+                    }
+                  : undefined
+              }
             />
           ) : relativePath && absolutePath && showsLargeText ? (
             <WorkspaceLargeTextPreview
@@ -2150,6 +2361,11 @@ function FilePreviewPanelContent({
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
               actionsTarget={showsHeader ? documentActionsSlot : undefined}
+              spreadsheetAnnotation={{
+                filePath: relativePath,
+                onAddReviewComment: addDocumentReviewComment,
+                draftRanges: spreadsheetDraftRangesForFile(draftReviewComments, relativePath),
+              }}
             />
           ) : relativePath && file.error && file.data === null ? (
             <div

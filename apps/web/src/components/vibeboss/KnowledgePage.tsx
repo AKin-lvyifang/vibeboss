@@ -569,6 +569,7 @@ export function KnowledgePage() {
   return (
     <VibeBossPage
       title={gt`Knowledge`}
+      wrapActions={tab === "local" && folder !== null}
       overlayOpen={cloudPage !== null || (graphOpen && environmentId !== null && folder !== null)}
       overlay={
         <>
@@ -618,53 +619,59 @@ export function KnowledgePage() {
           </>
         ) : environmentId !== null && data && folder !== null ? (
           <>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                void reveal({
-                  environmentId,
-                  input: { cwd: folder, editor: "file-manager", reveal: false },
-                })
-              }
-            >
-              <FolderOpenIcon />
-              <T>Open folder</T>
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={gt`Refresh`}
-              onClick={() => refresh()}
-            >
-              <RefreshCwIcon />
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={scanIncomplete || unsynced === 0}
-              onClick={() => void startFeishuSync()}
-            >
-              <T>Sync to Feishu</T>
-              {unsynced > 0 ? (
-                <span className="text-muted-foreground tabular-nums">{unsynced}</span>
-              ) : null}
-            </Button>
-            <OrganizeButton
-              environmentId={environmentId}
-              model={data.config.organizerModel}
-              organizing={organizing}
-              disabled={
-                !canOrganize ||
-                organizing ||
-                scanIncomplete ||
-                ((data.summary?.unorganized ?? unorganized.length) === 0 &&
-                  !automaticKey &&
-                  retryAfter === undefined)
-              }
-              onOrganize={() => void runOrganize(true)}
-              onModelChange={(model) => void setModel(model)}
-            />
+            <div className="flex items-center gap-3 @max-xl/vbpage:gap-1.5">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void reveal({
+                    environmentId,
+                    input: { cwd: folder, editor: "file-manager", reveal: false },
+                  })
+                }
+              >
+                <FolderOpenIcon />
+                <span className="@max-[39rem]/vbpage:sr-only">
+                  <T>Open folder</T>
+                </span>
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt`Refresh`}
+                onClick={() => refresh()}
+              >
+                <RefreshCwIcon />
+              </Button>
+            </div>
+            <div className="flex items-center justify-end gap-3 @max-lg/vbpage:basis-full @max-xl/vbpage:gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={scanIncomplete || unsynced === 0}
+                onClick={() => void startFeishuSync()}
+              >
+                <T>Sync to Feishu</T>
+                {unsynced > 0 ? (
+                  <span className="text-muted-foreground tabular-nums">{unsynced}</span>
+                ) : null}
+              </Button>
+              <OrganizeButton
+                environmentId={environmentId}
+                model={data.config.organizerModel}
+                organizing={organizing}
+                disabled={
+                  !canOrganize ||
+                  organizing ||
+                  scanIncomplete ||
+                  ((data.summary?.unorganized ?? unorganized.length) === 0 &&
+                    !automaticKey &&
+                    retryAfter === undefined)
+                }
+                onOrganize={() => void runOrganize(true)}
+                onModelChange={(model) => void setModel(model)}
+              />
+            </div>
           </>
         ) : null
       }

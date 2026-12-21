@@ -47,7 +47,7 @@ export function TodayGoals(props: {
   };
 
   return (
-    <aside className="flex w-[420px] shrink-0 flex-col border-l bg-background">
+    <aside className="flex shrink-0 flex-col bg-background @max-xl/today:absolute @max-xl/today:inset-0 @max-xl/today:z-10 @xl/today:w-[420px] @xl/today:border-l">
       <div
         className={cn(
           "flex h-12 shrink-0 items-center gap-2 border-b pr-2",

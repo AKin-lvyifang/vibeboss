@@ -39,6 +39,8 @@ const nitroCopyFiles = [
   "apps/mobile-nitro/src/ui/uikit.ts",
 ];
 const webCopyFiles = [
+  "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+  "apps/web/src/components/settings/SettingsPanels.tsx",
   "apps/web/index.html",
   "apps/web/public/manifest.webmanifest",
   "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
@@ -91,6 +93,7 @@ const guideLinkFiles = [
   "apps/web/src/components/workflows/WorkflowInbox.tsx",
 ];
 const repoLinkFiles = [
+  "packages/client-runtime/src/githubStarPrompt.ts",
   "apps/web/src/components/GitHubStarPrompt.tsx",
   "apps/web/src/lib/bootError.ts",
 ];

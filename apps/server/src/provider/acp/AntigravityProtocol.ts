@@ -1213,6 +1213,18 @@ export function normalizeAntigravityToolCall(
         ? content
         : [...content, { type: "diff", patch: { format: "omitted" } }];
     const writtenFile = antigravityWrittenFile(input, data.locations);
+    // Only fill the display path after approval. Pending locations also feed ACP permission checks.
+    const target = (input?.TargetFile ?? input?.target_file)?.trim();
+    if (
+      (toolCall.status === "inProgress" || toolCall.status === "completed") &&
+      writtenFile === undefined &&
+      data.locations === undefined &&
+      target &&
+      target.length <= TOOL_TEXT_LIMIT &&
+      !hasTruncatedText(target)
+    ) {
+      data.locations = [{ path: target }];
+    }
     data.content = writtenFile === undefined ? edited : withWrittenFileChange(edited, writtenFile);
   }
   if (kind === "execute") {

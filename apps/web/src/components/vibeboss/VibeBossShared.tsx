@@ -3,7 +3,7 @@ import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import type { ReactNode } from "react";
+import { createContext, use, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
 import { cn } from "~/lib/utils";
@@ -102,9 +102,13 @@ export function ProviderSelect({
   );
 }
 
+/** Set inside Settings: the settings header already names the page and holds the window chrome. */
+export const VibeBossPageInSettings = createContext(false);
+
 export function VibeBossPage({
   title,
   actions,
+  wrapActions,
   overlay,
   overlayOpen,
   aside,
@@ -113,6 +117,7 @@ export function VibeBossPage({
 }: {
   title: string;
   actions?: ReactNode;
+  wrapActions?: boolean;
   /** A second-level page that slides over this one. */
   overlay?: ReactNode;
   overlayOpen?: boolean;
@@ -122,39 +127,65 @@ export function VibeBossPage({
   asideOverWide?: boolean;
   children: ReactNode;
 }) {
-  return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="group/vbpage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        {/* Desktop drag hit-testing ignores z-index: while a sub page covers this header, its
-            drag region would swallow clicks on the sub page's Back button and actions. */}
+  const inSettings = use(VibeBossPageInSettings);
+  const page = (
+    <div
+      className={cn(
+        "group/vbpage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
+        wrapActions && "@container/vbpage",
+      )}
+    >
+      {inSettings ? (
+        actions ? (
+          <div
+            inert={overlayOpen}
+            className="flex h-11 shrink-0 items-center justify-end gap-2 border-b px-5"
+          >
+            {actions}
+          </div>
+        ) : null
+      ) : (
+        /* Desktop drag hit-testing ignores z-index: while a sub page covers this header, its
+            drag region would swallow clicks on the sub page's Back button and actions. */
         <WorkspacePageHeader
           electron={isElectron}
           inert={overlayOpen}
-          className="border-b group-has-[>[data-vibeboss-subpage]]/vbpage:[-webkit-app-region:initial]!"
+          className={cn(
+            "border-b group-has-[>[data-vibeboss-subpage]]/vbpage:[-webkit-app-region:initial]!",
+            wrapActions &&
+              "@max-lg/vbpage:h-auto! @max-lg/vbpage:max-h-none! @max-lg/vbpage:flex-wrap @max-lg/vbpage:justify-end @max-lg/vbpage:pt-4 @max-lg/vbpage:pb-3",
+          )}
         >
           <h1 className="flex-1 truncate font-medium text-sm">{title}</h1>
           {actions}
         </WorkspacePageHeader>
-        <div inert={overlayOpen} className="relative flex min-h-0 flex-1">
-          <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">{children}</div>
-          </div>
-          {aside ? (
-            <aside
-              className={cn(
-                "absolute inset-0 z-10 flex min-h-0 flex-col bg-background",
-                asideOverWide
+      )}
+      <div inert={overlayOpen} className="relative flex min-h-0 flex-1">
+        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">{children}</div>
+        </div>
+        {aside ? (
+          <aside
+            className={cn(
+              "absolute inset-0 z-10 flex min-h-0 flex-col bg-background",
+              // Settings' own sidebar leaves the rows too narrow to share with a docked aside.
+              inSettings
+                ? "sm:left-auto sm:w-96 sm:border-l sm:shadow-lg"
+                : asideOverWide
                   ? "sm:left-auto sm:w-96 sm:border-l sm:shadow-lg xl:static xl:shrink-0 xl:shadow-none"
                   : "md:static md:w-96 md:shrink-0 md:border-l",
-              )}
-            >
-              {aside}
-            </aside>
-          ) : null}
-        </div>
-        {overlay}
+            )}
+          >
+            {aside}
+          </aside>
+        ) : null}
       </div>
-    </SidebarInset>
+      {overlay}
+    </div>
+  );
+  if (inSettings) return page;
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">{page}</SidebarInset>
   );
 }
 

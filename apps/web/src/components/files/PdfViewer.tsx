@@ -46,10 +46,24 @@ import {
   stepPdfZoom,
   visiblePdfPages,
 } from "./pdfLayout";
+import {
+  PdfAnnotationController,
+  type PdfAnnotationConfig,
+  PdfPageAnnotationOverlay,
+  type PdfRegionMarquee,
+  PdfRegionToolbarButton,
+} from "~/components/vibeboss/PdfAnnotationLayer";
+import {
+  computeCanvasVisualDigest,
+  diffAndCachePdfPageTexts,
+  diffAndCachePdfPageVisual,
+} from "~/components/vibeboss/filePreviewDiffCache";
 import "./pdfViewer.css";
 
 const MAX_PAGES = 2000;
 const MAX_FIND_TEXT = 4 * 1024 * 1024;
+const MAX_PDF_DIFF_PAGES = 20;
+const PDF_DIFF_HIGHLIGHT_DURATION_MS = 5_000;
 
 const MAX_POSITIONS = 50;
 type PdfPosition = PdfViewState & { width: number; ratios: readonly number[] };
@@ -87,9 +101,13 @@ function PdfPage(props: {
   onError: (error: string) => void;
   onPageLink: (index: number) => void;
   onOpenLink: ((url: string, event: MouseEvent) => void) | undefined;
+  onVisualDigest?: ((index: number, digest: string) => void) | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
+  const reportVisualDigest = useEffectEvent((pageIndex: number, digest: string) => {
+    props.onVisualDigest?.(pageIndex, digest);
+  });
   const gt = useGT();
   const [links, setLinks] = useState<readonly PdfLink[]>([]);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -140,11 +158,13 @@ function PdfPage(props: {
       });
       const shown = paint.promise.then(() => {
         if (cancelled || !canvas.current) return;
+        const digest = computeCanvasVisualDigest(buffer);
         canvas.current.width = buffer.width;
         canvas.current.height = buffer.height;
         canvas.current.getContext("2d", { alpha: false })?.drawImage(buffer, 0, 0);
         buffer.width = 0;
         painted.current = pdf;
+        if (digest !== null) reportVisualDigest(index, digest);
       });
       const linked = page.getAnnotations({ intent: "display" }).then(async (annotations) => {
         const found: PdfLink[] = [];
@@ -218,7 +238,7 @@ function PdfPage(props: {
       />
       <div ref={text} data-pdf-text-layer />
       {links.length ? (
-        <div className="pointer-events-none absolute inset-0">
+        <div data-pdf-links-layer="" className="pointer-events-none absolute inset-0">
           {links.map((link) => {
             const [left, top, width, height] = link.box;
             const key = `${link.box.join()}:${"url" in link ? link.url : link.page}`;
@@ -272,10 +292,13 @@ export default function PdfViewer(props: {
   title: string;
   isLocalFile?: boolean | undefined;
   positionKey?: string;
+  documentId?: string | undefined;
+  revisionKey?: string | undefined;
   initialView?: PdfViewState;
   onViewChange?: (view: PdfViewState) => void;
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
+  annotation?: PdfAnnotationConfig | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
@@ -315,7 +338,44 @@ export default function PdfViewer(props: {
   const [finding, setFinding] = useState(false);
   const [findError, setFindError] = useState<string | null>(null);
   const [match, setMatch] = useState(0);
+  const [regionMode, setRegionMode] = useState(false);
+  const [marquee, setMarquee] = useState<PdfRegionMarquee | null>(null);
+  const [changedPages, setChangedPages] = useState<ReadonlySet<number>>(() => new Set());
+  const changedPagesTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
+  const readDiffIdentity = useEffectEvent(() => ({
+    documentId: props.documentId,
+    revisionKey: props.revisionKey,
+  }));
+  const markChangedPages = useEffectEvent((indices: readonly number[]) => {
+    if (indices.length === 0) return;
+    setChangedPages((prev) => {
+      let next: Set<number> | null = null;
+      for (const index of indices) {
+        if (!prev.has(index)) {
+          if (next === null) next = new Set(prev);
+          next.add(index);
+        }
+      }
+      return next ?? prev;
+    });
+    if (changedPagesTimerRef.current !== null) clearTimeout(changedPagesTimerRef.current);
+    changedPagesTimerRef.current = setTimeout(() => {
+      changedPagesTimerRef.current = null;
+      setChangedPages(new Set());
+    }, PDF_DIFF_HIGHLIGHT_DURATION_MS);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clear pending PDF changed-page highlight timer on unmount.
+  useEffect(() => {
+    return () => {
+      if (changedPagesTimerRef.current !== null) clearTimeout(changedPagesTimerRef.current);
+    };
+  }, []);
   const scroll = useRef<HTMLDivElement>(null);
+  const setScrollRef = (node: HTMLDivElement | null) => {
+    scroll.current = node;
+    setScrollElement(node);
+  };
   const find = useRef<HTMLInputElement>(null);
   const findText = useRef<{ pdf: PDFDocumentProxy; pages: string[] } | null>(null);
   const zoomAnchor = useRef<{
@@ -404,6 +464,39 @@ export default function PdfViewer(props: {
               ),
         );
         setPdf(document);
+        const { documentId, revisionKey } = readDiffIdentity();
+        if (documentId && revisionKey) {
+          const scanIndices = new Set<number>();
+          for (
+            let pageIndex = Math.max(0, initialPage - 1);
+            pageIndex < Math.min(document.numPages, initialPage + 3);
+            pageIndex += 1
+          ) {
+            scanIndices.add(pageIndex);
+          }
+          for (
+            let pageIndex = 0;
+            pageIndex < Math.min(document.numPages, MAX_PDF_DIFF_PAGES);
+            pageIndex += 1
+          ) {
+            scanIndices.add(pageIndex);
+          }
+          const textByPage = new Map<number, string>();
+          for (const pageIndex of scanIndices) {
+            if (controller.signal.aborted) return;
+            const page = await document.getPage(pageIndex + 1);
+            const content = await page.getTextContent();
+            if (controller.signal.aborted) return;
+            textByPage.set(pageIndex, pdfPageText(content.items));
+          }
+          const changed = diffAndCachePdfPageTexts(
+            documentId,
+            revisionKey,
+            document.numPages,
+            textByPage,
+          );
+          if (changed.length > 0) markChangedPages(changed);
+        }
       })
       .catch((cause: unknown) => {
         if (!disposed && !controller.signal.aborted) {
@@ -775,6 +868,15 @@ export default function PdfViewer(props: {
           >
             <PlusIcon className="size-3.5" />
           </FileSurfaceAction>
+          {props.annotation ? (
+            <PdfRegionToolbarButton
+              active={regionMode}
+              onToggle={() => {
+                setMarquee(null);
+                setRegionMode((active) => !active);
+              }}
+            />
+          ) : null}
           {props.actions}
         </div>
       ) : null}
@@ -846,15 +948,17 @@ export default function PdfViewer(props: {
           </div>
         ) : null}
         <div
-          ref={scroll}
+          ref={setScrollRef}
           role="region"
           aria-label={props.title}
           tabIndex={0}
           aria-keyshortcuts="Space Shift+Space"
           data-workspace-focus-default
+          data-pdf-region-mode={regionMode ? "true" : undefined}
           className={cn(
             "relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-muted/40",
             !ready && "flex flex-col",
+            regionMode && "cursor-crosshair select-none",
           )}
           onScroll={(event) => {
             setScrolled({ top: event.currentTarget.scrollTop, width, pdf });
@@ -891,6 +995,7 @@ export default function PdfViewer(props: {
               {visible.map(({ index, ratio }) => (
                 <div
                   key={index}
+                  data-pdf-page-index={index}
                   className="absolute bg-white shadow-sm"
                   style={
                     {
@@ -911,12 +1016,53 @@ export default function PdfViewer(props: {
                     onError={setError}
                     onPageLink={showPage}
                     onOpenLink={props.onOpenLink}
+                    onVisualDigest={
+                      props.documentId && props.revisionKey
+                        ? (pageIndex, digest) => {
+                            if (
+                              diffAndCachePdfPageVisual(
+                                props.documentId!,
+                                props.revisionKey!,
+                                pdf.numPages,
+                                pageIndex,
+                                digest,
+                              )
+                            ) {
+                              markChangedPages([pageIndex]);
+                            }
+                          }
+                        : undefined
+                    }
                   />
+                  {changedPages.has(index) ? (
+                    <div
+                      data-pdf-page-changed="true"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-10 bg-info/10 ring-2 ring-inset ring-info/60"
+                    />
+                  ) : null}
+                  {props.annotation ? (
+                    <PdfPageAnnotationOverlay
+                      pageIndex={index}
+                      marquee={marquee}
+                      draftRegions={props.annotation.draftRegions}
+                    />
+                  ) : null}
                 </div>
               ))}
             </div>
           )}
         </div>
+        {ready && props.annotation ? (
+          <PdfAnnotationController
+            annotation={props.annotation}
+            scrollContainer={scrollElement}
+            regionMode={regionMode}
+            findOpen={findOpen}
+            onRegionModeChange={setRegionMode}
+            onMarqueeChange={setMarquee}
+          />
+        ) : null}
       </div>
     </div>
   );

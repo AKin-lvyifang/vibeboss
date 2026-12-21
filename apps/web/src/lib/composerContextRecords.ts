@@ -51,7 +51,7 @@ import {
 import {
   type ComposerContextReference,
   producerIdFromComposerContextId,
-} from "./composerContextReferences";
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import type { AttachmentUploadState } from "./attachmentUploadState";
 import {
@@ -70,6 +70,10 @@ import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { MessageResolver } from "~/i18n/messages";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { changeRequestTermKind } from "~/components/pullRequest/changeRequestTerm";
+import {
+  parsePdfPageRangeLabel,
+  parsePdfRegionAnnotationLocation,
+} from "~/components/vibeboss/filePreviewAnnotation";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
 const RESPONSE_LABEL_MAX_CHARS = 64;
@@ -127,7 +131,9 @@ export function reviewCommentContextLabel(
   const diffRange = /^([+-]?)(\d+)(?: to \1(\d+))?$/u.exec(comment.rangeLabel);
   const rangeLabel = diffRange
     ? diffRangeLabel(diffRange[2]!, diffRange[3], diffRange[1] === "-", resolve)
-    : comment.rangeLabel;
+    : resolve === undefined
+      ? comment.rangeLabel
+      : reviewCommentRangeText(comment.rangeLabel, resolve);
   const sectionPullRequest = /^pull-request:(\d+)$/u.exec(comment.sectionId)?.[1];
   const prefix = sectionPullRequest === undefined ? "" : `#${sectionPullRequest} `;
   return `${prefix}${basename(comment.filePath)} ${rangeLabel}`;
@@ -147,8 +153,16 @@ export function reviewCommentSectionText(sectionTitle: string, resolve: MessageR
   return number === undefined ? sectionTitle : resolve(msg`PR #${{ number }} review`);
 }
 
-/** A stored `rangeLabel` such as "+12 to +15" or "L3 to L9" for display. */
+/** A stored `rangeLabel` such as "+12 to +15", "L3 to L9", or "Page 1" for display. */
 export function reviewCommentRangeText(rangeLabel: string, resolve: MessageResolver): string {
+  const pdfPages = parsePdfPageRangeLabel(rangeLabel);
+  if (pdfPages !== null) {
+    return pdfPages.startPage === pdfPages.endPage
+      ? resolve(msg`Page ${{ page: String(pdfPages.startPage) }}`)
+      : resolve(
+          msg`Pages ${{ start: String(pdfPages.startPage) }}–${{ end: String(pdfPages.endPage) }}`,
+        );
+  }
   const range = /^([+-]?L?\d+) to ([+-]?L?\d+)$/u.exec(rangeLabel);
   return range === null
     ? rangeLabel
@@ -324,21 +338,55 @@ export function pullRequestContextKindLabel(
   return `${capitalizeTerm(state)} ${term}`;
 }
 
+function truncateLabel(value: string, maxChars: number): string {
+  if (value.length <= maxChars) return value;
+  const characters = Array.from(value);
+  let end = 0;
+  for (let units = 0; units + characters[end]!.length < maxChars; end++) {
+    units += characters[end]!.length;
+  }
+  end = graphemeCutIndex(characters, end);
+  return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}…`;
+}
+
+function pdfRegionAnnotationLabel(
+  pageUrl: string,
+  commentText: string,
+  resolve: MessageResolver | undefined,
+): string | null {
+  const parsed = parsePdfRegionAnnotationLocation(pageUrl);
+  if (!parsed) return null;
+  const fileName = basename(parsed.filePath);
+  const page = String(parsed.pageNumber);
+  const pageText = resolve ? resolve(msg`Page ${{ page }}`) : `Page ${page}`;
+  const regionText = resolve ? resolve(msg`Region`) : "Region";
+  const normalizedComment = commentText.trim().replace(/\s+/g, " ");
+  if (normalizedComment) {
+    return truncateLabel(
+      `${fileName} · ${pageText} · ${normalizedComment}`,
+      PREVIEW_LABEL_MAX_CHARS + 16,
+    );
+  }
+  return `${fileName} · ${pageText} · ${regionText}`;
+}
+
+export function previewAnnotationDisplayLabel(
+  record: Pick<PreviewAnnotationContextRecord, "label" | "pageUrl" | "comment">,
+  resolve: MessageResolver,
+): string {
+  return pdfRegionAnnotationLabel(record.pageUrl, record.comment, resolve) ?? record.label;
+}
+
 /** Without `resolve` the fallback stays English, for records sent to the agent. */
 export function previewAnnotationContextLabel(
   annotation: PreviewAnnotationPayload,
   resolve?: MessageResolver,
 ): string {
+  const pdfLabel = pdfRegionAnnotationLabel(annotation.pageUrl, annotation.comment, resolve);
+  if (pdfLabel !== null) return pdfLabel;
   const comment = annotation.comment.trim().replace(/\s+/g, " ");
   if (comment) {
-    if (comment.length <= PREVIEW_LABEL_MAX_CHARS) return comment;
-    const characters = Array.from(comment);
-    let end = 0;
-    for (let units = 0; units + characters[end]!.length < PREVIEW_LABEL_MAX_CHARS; end++) {
-      units += characters[end]!.length;
-    }
-    end = graphemeCutIndex(characters, end);
-    return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}…`;
+    return truncateLabel(comment, PREVIEW_LABEL_MAX_CHARS);
   }
   const fallback = msg("Preview annotation");
   return annotation.pageTitle?.trim() || (resolve ?? mSource)(fallback);
@@ -434,19 +482,6 @@ export function environmentContextReference(
   record: EnvironmentContextRecord,
 ): ComposerContextReference {
   return { kind: "environment", contextId: record.contextId, label: record.label };
-}
-
-export function environmentContextRecord(
-  environmentId: EnvironmentId,
-  label: string,
-): EnvironmentContextRecord {
-  return {
-    version: 1,
-    kind: "environment",
-    contextId: toKindScopedComposerContextId("environment", environmentId),
-    label: sanitizeComposerContextLabel(label, "environment"),
-    environmentId,
-  };
 }
 
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {

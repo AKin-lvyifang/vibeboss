@@ -1,17 +1,22 @@
 // Shared by turn-time memory selectors. Activity, permissions and persistence
 // belong to each selector, never to the other selector's feature switch.
-import type { OrchestrationV2Run, RunAttemptId } from "@t3tools/contracts";
+import {
+  isDeliveredProviderTurn,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+  type RunAttemptId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { EventSinkV2Shape } from "../orchestration-v2/EventSink.ts";
 import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore.ts";
-import { isReceipt, type readTurnContext } from "./TasteContext.ts";
+import { isReceipt, readTurnContext } from "./TasteContext.ts";
 import { NOTE_BUDGET } from "./TastePicks.ts";
 
 export type ContextArgs = Parameters<typeof readTurnContext>;
 export type Input = {
   root: string;
-  store: ContextArgs[0];
+  readContext: ReturnType<typeof makeContextReader>;
   projection: ContextArgs[1];
   run: OrchestrationV2Run;
   message: ContextArgs[3];
@@ -21,6 +26,50 @@ export type Input = {
   starting: Effect.Effect<boolean, ProjectionStoreV2Error>;
   skip: boolean;
 };
+
+// Opening a turn normally uses a bounded projection. Only a memory selector that
+// reads history needs the omitted runs, shared with the upstream handoff budget.
+export function makeContextReader(
+  store: ContextArgs[0],
+  projection: ContextArgs[1],
+  records: Effect.Effect<
+    Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">,
+    ProjectionStoreV2Error
+  >,
+  message: ContextArgs[3],
+  boundary: number,
+) {
+  return Effect.fn("TurnMemory.readContext")(function* (
+    run: OrchestrationV2Run,
+    target: ContextArgs[4],
+  ) {
+    const { runs, attempts, providerTurns } = yield* records;
+    const nativeId = target?.nativeThreadRef?.nativeId;
+    const nativeInputs = new Set<OrchestrationV2Run["id"]>();
+    if (target && nativeId !== undefined) {
+      const delivered = new Set(
+        providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
+      );
+      for (const attempt of attempts) {
+        if (
+          attempt.providerThreadId === target.id &&
+          attempt.nativeThreadId === nativeId &&
+          delivered.has(attempt.id)
+        )
+          nativeInputs.add(attempt.runId);
+      }
+    }
+    return yield* readTurnContext(
+      store,
+      { ...projection, runs, attempts },
+      run,
+      message,
+      target,
+      nativeInputs,
+      boundary,
+    );
+  });
+}
 
 export function stopped({ sink, run, attemptId }: Input, afterSequence: number, starting: boolean) {
   return sink.stream({ threadId: run.threadId, afterSequence, eventType: "run.updated" }).pipe(

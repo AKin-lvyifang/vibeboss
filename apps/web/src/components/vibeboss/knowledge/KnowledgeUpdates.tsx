@@ -933,7 +933,7 @@ function BatchView(props: {
       : []),
   ];
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-6">
+    <div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         {counts.map(([label, count]) => (
           <span key={label}>
@@ -953,9 +953,9 @@ function BatchView(props: {
         </p>
       ) : null}
       {update.items.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border">
-          <table className={TABLE} aria-label={gt`Changes in this update`}>
-            <thead className="border-b">
+        <div className="overflow-hidden rounded-xl border @max-lg:shrink-0 @max-lg:overflow-x-auto">
+          <table className={`${TABLE} @max-lg:block`} aria-label={gt`Changes in this update`}>
+            <thead className="border-b @max-lg:sr-only">
               <tr className={ROW}>
                 <th className={TH}>
                   <T>Change</T>
@@ -968,10 +968,15 @@ function BatchView(props: {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="@max-lg:block">
               {update.items.map((item) => (
-                <tr key={item.entryId} className={ROW}>
-                  <td className={`${TD} text-muted-foreground`}>
+                <tr
+                  key={item.entryId}
+                  className={`${ROW} @max-lg:grid @max-lg:grid-cols-[minmax(0,1fr)_auto] @max-lg:items-center`}
+                >
+                  <td
+                    className={`${TD} text-muted-foreground @max-lg:pr-0 @max-lg:whitespace-normal @max-lg:wrap-anywhere`}
+                  >
                     {item.kind === "topic" && item.action === "skipped" && item.reason
                       ? item.reason
                       : item.current || item.action === "skipped"
@@ -980,7 +985,9 @@ function BatchView(props: {
                     {item.corrections.length > 0 ? ` · ${gt`Conflict`}` : ""}
                     {item.kind !== "topic" && item.origin ? ` · ${originLabel(item.origin)}` : ""}
                   </td>
-                  <td className={`${TD} max-w-56 truncate`}>
+                  <td
+                    className={`${TD} max-w-56 truncate @max-lg:col-span-2 @max-lg:row-start-1 @max-lg:max-w-none @max-lg:pb-0`}
+                  >
                     {item.title}
                     {item.kind === "topic" ? (
                       <span className="ms-2">

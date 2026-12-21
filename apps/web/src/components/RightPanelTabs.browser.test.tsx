@@ -250,6 +250,40 @@ describe("preview file tab context menu", () => {
     const keptItems = showContextMenu.mock.calls[1]?.[0] as Array<{ id: string; label: string }>;
     expect(keptItems.some((item) => item.id === "keep-open")).toBe(false);
   });
+
+  it("glows the tab the agent is editing and counts pending annotations on file tabs", async () => {
+    const editedFile: RightPanelSurface = {
+      id: "file:docs/plan.pdf",
+      kind: "file",
+      relativePath: "docs/plan.pdf",
+      revealLine: null,
+      revealRequestId: 1,
+    };
+    const annotatedFile: RightPanelSurface = {
+      id: "file:data.xlsx",
+      kind: "file",
+      relativePath: "data.xlsx",
+      revealLine: null,
+      revealRequestId: 2,
+    };
+    await using screen = await render(
+      <RightPanelTabs
+        {...(panel(editedFile).props as RightPanelTabsProps)}
+        surfaces={[DIFF_SURFACE, editedFile, annotatedFile]}
+        activeSurfaceId={DIFF_SURFACE.id}
+        editingSurfaceIds={new Set([editedFile.id])}
+        annotationCounts={new Map([[annotatedFile.id, 2]])}
+      >
+        {null}
+      </RightPanelTabs>,
+    );
+
+    const editingTab = document.querySelector<HTMLElement>('[data-editing-tab="true"]');
+    expect(getComputedStyle(editingTab!).boxShadow).not.toBe("none");
+    const dot = document.querySelector<HTMLElement>('[data-editing-tab-dot="true"]');
+    expect(getComputedStyle(dot!).boxShadow).not.toBe("none");
+    await expect.element(screen.getByLabelText("2 pending annotations")).toHaveTextContent("2");
+  });
 });
 
 describe("side chat tab", () => {
