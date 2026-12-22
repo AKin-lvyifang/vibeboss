@@ -1,3 +1,4 @@
+import { WebPushLookup, WebPushSubscription } from "./vibebossWebPush.ts";
 import {
   SpeechSynthesisProvider,
   SpeechSynthesisRequest,
@@ -172,6 +173,7 @@ export const EnvironmentOperationForbiddenReason = Schema.Literals([
 export type EnvironmentOperationForbiddenReason = typeof EnvironmentOperationForbiddenReason.Type;
 
 export const EnvironmentInternalErrorReason = Schema.Literals([
+  "web_push_failed",
   "bootstrap_validation_failed",
   "browser_session_issuance_failed",
   "browser_session_cookie_failed",
@@ -1302,7 +1304,46 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
+const webPushOptions = { headers: OptionalBearerHeaders, error: EnvironmentScopedOperationErrors };
+class WebPushHttpApi extends HttpApiGroup.make("webPush")
+  .add(
+    HttpApiEndpoint.get("config", "/api/vibeboss/web-push/config", {
+      ...webPushOptions,
+      success: Schema.Struct({ publicKey: Schema.String }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("status", "/api/vibeboss/web-push/status", {
+      ...webPushOptions,
+      payload: WebPushLookup,
+      success: Schema.Struct({ registered: Schema.Boolean }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("subscribe", "/api/vibeboss/web-push/subscription", {
+      ...webPushOptions,
+      payload: WebPushSubscription,
+      success: Schema.Struct({ registered: Schema.Literal(true) }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("unsubscribe", "/api/vibeboss/web-push/subscription", {
+      ...webPushOptions,
+      payload: WebPushLookup,
+      success: Schema.Struct({ registered: Schema.Literal(false) }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("test", "/api/vibeboss/web-push/test", {
+      ...webPushOptions,
+      payload: WebPushLookup,
+      success: Schema.Struct({ accepted: Schema.Boolean }),
+    }),
+  )
+  .middleware(EnvironmentAuthenticatedAuth) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
+  .add(WebPushHttpApi)
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
   .add(EnvironmentMcpOAuthHttpApi)

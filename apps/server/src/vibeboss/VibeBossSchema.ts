@@ -56,6 +56,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
   }>`
     SELECT
       (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name IN (
+        'vibeboss_web_push_subscriptions',
         'vibeboss_demo_reservations',
         'vibeboss_taste_entries',
         'vibeboss_taste_links',
@@ -74,7 +75,7 @@ export const hasPendingVibeBossSchema = Effect.fn("VibeBossSchema.hasPending")(f
         AS hasSceneChecked
   `;
   if (
-    schema?.tableCount !== 12 ||
+    schema?.tableCount !== 13 ||
     schema.hasDeliveryId !== 1 ||
     schema.hasSelectionMeta !== 1 ||
     schema.hasSceneChecked !== 1
@@ -96,6 +97,10 @@ export const ensureVibeBossSchema = Effect.fn("VibeBossSchema.ensure")(function*
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_web_push_subscriptions (
+        endpoint TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL, created_at TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'zh'
+      )`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_proposals (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, body TEXT NOT NULL, pending INTEGER NOT NULL, revision INTEGER NOT NULL)`;
       yield* sql`CREATE INDEX IF NOT EXISTS vibeboss_memory_proposals_thread ON vibeboss_memory_proposals(thread_id,pending)`;
       yield* sql`CREATE TABLE IF NOT EXISTS vibeboss_memory_actions (id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL, body TEXT NOT NULL, done INTEGER NOT NULL)`;
