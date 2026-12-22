@@ -1408,6 +1408,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const splitProject =
     splitActive && scopedProjectGroups.length === 1 ? (scopedProjectGroups[0] ?? null) : null;
   const [splitThreadTab, setSplitThreadTab] = useSplitThreadTab();
+  // A selection must not outlive the view it was made in: its bulk actions would reach hidden threads.
+  const changeThreadTab = (tab: typeof splitThreadTab) => {
+    clearSelection();
+    setSplitThreadTab(tab);
+    if (!splitActive) scrollSidebarToTop(sidebarContentRef.current);
+  };
   // Custom sections belong to the All tab; another tab lists its threads flat.
   const splitSections =
     splitProject && splitThreadTab === "all"
@@ -1627,6 +1633,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     working: listedWorkingThreads,
     visibleWorking: listedVisibleWorkingThreads,
   });
+  const changeThreadRange = (range: typeof threadClasses.range) => {
+    clearSelection();
+    threadClasses.setRange(range);
+  };
   const splitTabFiltering = splitThreadTab !== "all";
   // The single column's All tab keeps the user's own order and project folders.
   const splitArranged = splitActive || splitTabFiltering ? arrangedThreads : null;
@@ -1656,7 +1666,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ...activeThreads,
         ...visibleWorkingThreads,
         ...visibleSnoozedThreads,
-        ...renderedSettledThreads,
+        ...(splitTabFiltering ? EMPTY_THREADS : renderedSettledThreads),
       ].map(threadShellKey)
     : listedOrderedThreadKeys;
 
@@ -2656,6 +2666,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
+    olderThreadCount === 0 &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
@@ -3228,8 +3239,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const selectedThreadKeys = [...useThreadSelectionStore.getState().selectedThreadKeys];
-      const threadKeys = selectedThreadKeys.filter((threadKey) =>
-        threadByKeyRef.current.has(threadKey),
+      // A selected thread can leave a filtered tab when its state changes.
+      const shownKeys = splitTabFiltering ? new Set(allOrderedThreadKeys) : null;
+      const threadKeys = selectedThreadKeys.filter(
+        (threadKey) =>
+          threadByKeyRef.current.has(threadKey) && (shownKeys === null || shownKeys.has(threadKey)),
       );
       if (threadKeys.length === 0) return;
       const count = threadKeys.length;
@@ -5012,13 +5026,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectScope={projectScopeMenu("title")}
                 onToggleSplit={toggleSplitByProject}
                 tab={splitThreadTab}
-                onTabChange={(tab) => {
-                  setSplitThreadTab(tab);
-                  scrollSidebarToTop(sidebarContentRef.current);
-                }}
+                onTabChange={changeThreadTab}
                 tabCounts={arrangedThreads.tabCounts}
                 range={threadClasses.range}
-                onRangeChange={threadClasses.setRange}
+                onRangeChange={changeThreadRange}
               />
             )}
           </SidebarGroup>
@@ -5061,10 +5072,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               <SplitColumnHeader
                 project={splitProject}
                 tab={splitThreadTab}
-                onTabChange={setSplitThreadTab}
+                onTabChange={changeThreadTab}
                 tabCounts={arrangedThreads.tabCounts}
                 range={threadClasses.range}
-                onRangeChange={threadClasses.setRange}
+                onRangeChange={changeThreadRange}
                 newThreadShortcutLabel={newThreadShortcutLabel}
                 onNewThread={() => {
                   if (splitProject) startThreadInProjectFolder(splitProject);

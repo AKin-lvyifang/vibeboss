@@ -331,11 +331,13 @@ export function SidebarProjectScopeMenu({
         {trigger === "title" ? (
           <>
             <span className="min-w-0 truncate">
-              {scopedProjectGroups.length === 0
-                ? gt`All projects`
-                : scopedProjectGroups.length === 1
-                  ? scopedProjectGroups[0]!.displayName
-                  : gt`${{ count: scopedProjectGroups.length }} projects`}
+              {scopedProjectGroups.length === 0 ? (
+                <T>All projects</T>
+              ) : scopedProjectGroups.length === 1 ? (
+                scopedProjectGroups[0]!.displayName
+              ) : (
+                gt`${{ count: scopedProjectGroups.length }} projects`
+              )}
             </span>
             <ChevronsUpDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           </>

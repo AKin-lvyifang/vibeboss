@@ -632,11 +632,15 @@ it("filters the single column by tab and time, and picks projects from its title
   const tabs = screen.getByRole("group", { name: "Thread list tabs" }).element().parentElement!;
   expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth);
 
+  // A hidden thread must not stay selected: bulk actions would reach it.
+  useThreadSelectionStore.getState().toggleThread("local:thread-1");
+  expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(1);
   await userEvent.click(screen.getByRole("button", { name: /^Needs you\s*1$/ }));
   await vi.waitFor(() => {
     expect(folders()).toBe(0);
     expect([row(0), row(1), row(2)].map(Boolean)).toEqual([true, false, false]);
   });
+  expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(0);
   await userEvent.click(screen.getByRole("button", { name: "Running", exact: true }));
   await expect.element(screen.getByText("No running threads")).toBeVisible();
 
