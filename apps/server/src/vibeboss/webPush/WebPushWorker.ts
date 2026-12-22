@@ -129,25 +129,30 @@ export const listen = Effect.fn("WebPushWorker.listen")(function* (
     } as const;
   });
 
-  const send = (key: string, alert: WebPush.Alert) =>
+  const send = (id: ThreadId, key: string, alert: WebPush.Alert) =>
     Effect.suspend(() => {
       if (seen.has(key)) return Effect.void;
       seen.add(key);
       if (seen.size > 4096) seen.delete(seen.values().next().value!);
-      return push.notify(alert).pipe(Effect.forkIn(scope), Effect.asVoid);
+      const stillNeeded = project(id).pipe(
+        Effect.map((latest) => latest?.key === key),
+        Effect.catch(() => failed().pipe(Effect.as(false))),
+      );
+      return push.notify(alert, stillNeeded).pipe(Effect.forkIn(scope), Effect.asVoid);
     });
   const process = Effect.fnUntraced(function* (id: ThreadId) {
     const result = yield* project(id);
     if (!result || seen.has(result.key)) return;
     const { key, alert } = result;
-    if (alert.kind !== "completed") return yield* send(key, alert);
+    if (alert.kind !== "completed") return yield* send(id, key, alert);
     if (pending.has(key)) return;
     pending.add(key);
     yield* Effect.gen(function* () {
       yield* Effect.sleep("5 seconds");
       if (!push.hasSubscriptions()) return;
       const latest = yield* project(id);
-      if (latest?.key === key && latest.alert.kind === "completed") yield* send(key, latest.alert);
+      if (latest?.key === key && latest.alert.kind === "completed")
+        yield* send(id, key, latest.alert);
     }).pipe(
       Effect.catch(failed),
       Effect.ensuring(Effect.sync(() => pending.delete(key))),

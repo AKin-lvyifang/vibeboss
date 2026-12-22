@@ -35,6 +35,8 @@ class WebPushDeliveryError extends Schema.TaggedError<WebPushDeliveryError>()(
   "WebPushDeliveryError",
   { cause: Schema.Defect() },
 ) {}
+// A brief outage of the network or the push service should not lose an alert.
+const RETRY_DELAYS = ["5 seconds", "30 seconds", "2 minutes"] as const;
 const validEndpoint = Schema.is(WebPushEndpoint);
 const titles = {
   zh: {
@@ -104,7 +106,8 @@ export class WebPush extends Context.Service<
       endpoint: string,
     ) => Effect.Effect<void, SqlError.SqlError>;
     readonly test: (sessionId: AuthSessionId, endpoint: string) => Effect.Effect<boolean>;
-    readonly notify: (alert: Alert) => Effect.Effect<void>;
+    /** Retries temporary failures while `stillNeeded` holds, so a handled request is not announced late. */
+    readonly notify: (alert: Alert, stillNeeded?: Effect.Effect<boolean>) => Effect.Effect<void>;
   }
 >()("t3/vibeboss/webPush/WebPush") {}
 
@@ -201,9 +204,9 @@ const make = Effect.gen(function* () {
   const deliver = Effect.fn("WebPush.deliver")(
     function* (row: Subscription, alert?: Alert) {
       const { sessionId, endpoint, p256dh, auth } = row;
-      if (!validEndpoint(endpoint)) return false;
+      if (!validEndpoint(endpoint)) return "rejected" as const;
       const vapid = yield* keys;
-      if (!(yield* active(row)) || subscriptions.get(endpoint) !== row) return false;
+      if (!(yield* active(row)) || subscriptions.get(endpoint) !== row) return "rejected" as const;
       const payload = yield* encodePayload(payloadFor(row.locale, alert));
       const status = yield* Effect.tryPromise({
         try: async (signal) => {
@@ -229,9 +232,12 @@ const make = Effect.gen(function* () {
         catch: (cause) => new WebPushDeliveryError({ cause }),
       });
       if (status === 404 || status === 410) yield* unsubscribe(sessionId, endpoint, row);
-      return status >= 200 && status < 300;
+      if (status >= 200 && status < 300) return "sent" as const;
+      return status === 429 || status >= 500 ? ("retry" as const) : ("rejected" as const);
     },
-    Effect.catch(() => Effect.logWarning("Web push delivery failed").pipe(Effect.as(false))),
+    Effect.catch(() =>
+      Effect.logWarning("Web push delivery failed").pipe(Effect.as("retry" as const)),
+    ),
   );
 
   return WebPush.of({
@@ -242,16 +248,25 @@ const make = Effect.gen(function* () {
     unsubscribe,
     test: Effect.fn("WebPush.test")(function* (sessionId, endpoint) {
       const row = subscriptions.get(endpoint);
-      return row?.sessionId === sessionId ? yield* deliver(row) : false;
+      return row?.sessionId === sessionId ? (yield* deliver(row)) === "sent" : false;
     }),
-    notify: Effect.fn("WebPush.notify")(function* (alert) {
+    notify: Effect.fn("WebPush.notify")(function* (alert, stillNeeded = Effect.succeed(true)) {
       const targets = [...subscriptions.values()].filter(
         (row) => Date.parse(row.createdAt) <= alert.at,
       );
-      yield* Effect.forEach(targets, (row) => deliver(row, alert), {
-        concurrency: 4,
-        discard: true,
-      });
+      yield* Effect.forEach(
+        targets,
+        Effect.fnUntraced(function* (row) {
+          let result = yield* deliver(row, alert);
+          for (const delay of RETRY_DELAYS) {
+            if (result !== "retry") return;
+            yield* Effect.sleep(delay);
+            if (!(yield* stillNeeded)) return;
+            result = yield* deliver(row, alert);
+          }
+        }),
+        { concurrency: "unbounded", discard: true },
+      );
     }),
   });
 });

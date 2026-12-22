@@ -295,6 +295,46 @@ it.effect("retains temporary failures and deletes 404 and 410 subscriptions", ()
   }).pipe(Effect.scoped, Effect.provide(services)),
 );
 
+it.effect("retries temporary failures only while the alert is still needed", () =>
+  Effect.gen(function* () {
+    const { state, requests } = yield* fakePush;
+    const push = yield* WebPush.WebPush;
+    const { sessionId } = yield* (yield* SessionStore.SessionStore).issue();
+    yield* push.subscribe(sessionId, subscription);
+    // Requests cross real sockets, so let each response reach the fiber before moving the test clock.
+    const settle = (count: number) =>
+      Effect.promise(() => vi.waitFor(() => expect(requests).toHaveLength(count))).pipe(
+        Effect.andThen(TestClock.withLive(Effect.sleep("50 millis"))),
+      );
+
+    state.status = 503;
+    yield* push.notify(alert).pipe(Effect.forkChild);
+    yield* settle(1);
+    yield* TestClock.adjust("5 seconds");
+    yield* settle(2);
+    state.status = 201;
+    yield* TestClock.adjust("30 seconds");
+    yield* settle(3);
+    yield* TestClock.adjust("10 minutes");
+    yield* settle(3);
+
+    state.status = 503;
+    yield* push.notify(alert).pipe(Effect.forkChild);
+    yield* settle(4);
+    for (const [index, delay] of (["5 seconds", "30 seconds", "2 minutes"] as const).entries()) {
+      yield* TestClock.adjust(delay);
+      yield* settle(5 + index);
+    }
+    yield* TestClock.adjust("10 minutes");
+    yield* settle(7);
+
+    yield* push.notify(alert, Effect.succeed(false)).pipe(Effect.forkChild);
+    yield* settle(8);
+    yield* TestClock.adjust("10 minutes");
+    yield* settle(8);
+  }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
 it.effect(
   "skips pre-registration activity and removes revoked, expired and downgraded subscriptions before sending",
   () =>

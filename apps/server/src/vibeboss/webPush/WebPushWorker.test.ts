@@ -49,6 +49,7 @@ const harness = Effect.gen(function* () {
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const pulls = yield* Queue.unbounded<void>();
   const alerts: Alert[] = [];
+  const stillNeeded: Array<Effect.Effect<boolean>> = [];
   let enabled = true;
   let reads = 0;
   const threads = new Map<ThreadId, AgentAwarenessThread>([[parent, initial]]);
@@ -67,9 +68,10 @@ const harness = Effect.gen(function* () {
     env,
     {
       hasSubscriptions: () => enabled,
-      notify: (alert) =>
+      notify: (alert, needed) =>
         Effect.sync(() => {
           alerts.push(alert);
+          if (needed) stillNeeded.push(needed);
         }),
     },
   );
@@ -101,6 +103,7 @@ const harness = Effect.gen(function* () {
   return {
     emit,
     alerts,
+    stillNeeded,
     threads,
     reads: () => reads,
     enable: (value: boolean) => {
@@ -222,4 +225,19 @@ it.effect(
       yield* TestClock.adjust("5 seconds");
       expect(alerts).toEqual([]);
     }).pipe(Effect.scoped),
+);
+
+it.effect("stops needing a retry once the request is answered or a new run starts", () =>
+  Effect.gen(function* () {
+    const { emit, stillNeeded } = yield* harness;
+    yield* emit({ pendingRuntimeRequest: approval });
+    expect(yield* stillNeeded[0]!).toBe(true);
+    yield* emit({ status: "running" });
+    expect(yield* stillNeeded[0]!).toBe(false);
+    yield* emit(completed);
+    yield* TestClock.adjust("5 seconds");
+    expect(yield* stillNeeded[1]!).toBe(true);
+    yield* emit({ status: "running", latestRunId: RunId.make("next") });
+    expect(yield* stillNeeded[1]!).toBe(false);
+  }).pipe(Effect.scoped),
 );
