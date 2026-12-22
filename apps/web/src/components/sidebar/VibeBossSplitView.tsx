@@ -205,7 +205,7 @@ function SplitProjectRow(props: {
         className={cn(SPLIT_ROW_CLASS_NAME, splitRowStateClassName(props.selected))}
       >
         <ProjectFavicon project={group} className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate group-hover/split-project:pr-6">
+        <span className="min-w-0 flex-1 truncate group-hover/split-project:pr-6 pointer-coarse:pr-6">
           {group.displayName}
         </span>
         {/* The memory button takes this place on hover. */}

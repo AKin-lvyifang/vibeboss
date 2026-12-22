@@ -250,12 +250,19 @@ export function TodayPage(props: {
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <WorkspacePageHeader electron={isElectron} className="border-b">
-          <h1 className="truncate font-medium text-sm">{gt`Today`}</h1>
+      <div className="@container/today relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <WorkspacePageHeader electron={isElectron} className="border-b @max-lg/today:gap-2">
+          <h1
+            className={cn(
+              "shrink-0 font-medium text-sm",
+              openTodos > 0 && unread ? "@max-[27rem]/today:sr-only" : "@max-[25rem]/today:sr-only",
+            )}
+          >
+            {gt`Today`}
+          </h1>
           <ToggleGroup
             aria-label={gt`Today`}
-            className="ml-3"
+            className="ml-3 min-w-0 @max-lg/today:ml-0"
             value={[tab]}
             onValueChange={(next) => {
               if (next[0] === "meetings" || next[0] === "todos" || next[0] === "insight") {
@@ -272,19 +279,23 @@ export function TodayPage(props: {
                 <span className="text-muted-foreground tabular-nums">{openTodos}</span>
               ) : null}
             </Toggle>
-            <Toggle value="insight">
-              <T>Work insight</T>
-              {unread ? <span className="size-1.5 rounded-full bg-primary" /> : null}
+            <Toggle value="insight" className="shrink">
+              <span className="truncate">
+                <T>Work insight</T>
+              </span>
+              {unread ? <span className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
             </Toggle>
           </ToggleGroup>
-          <span className="flex-1" />
           <Button
+            className="ml-auto"
             size="sm"
             variant="outline"
             onClick={() => setSide(side === "goals" || side === "goalsFromGroups" ? null : "goals")}
           >
             <TargetIcon />
-            <T>Goals & principles</T>
+            <span className="@max-[38rem]/today:sr-only">
+              <T>Goals & principles</T>
+            </span>
           </Button>
         </WorkspacePageHeader>
         {environmentId === null || state === undefined || state === null ? (
@@ -307,7 +318,7 @@ export function TodayPage(props: {
             )}
           </div>
         ) : (
-          <div className="flex min-h-0 min-w-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 @max-xl/today:relative">
             {tab === "meetings" ? (
               <TodayMeetings
                 environmentId={environmentId}
@@ -586,7 +597,7 @@ function TodayBody(props: {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="scrollbar-gutter-both min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
+        <div className="@container/todos mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
           {focus !== "" ? (
             <button
               type="button"
@@ -1060,6 +1071,8 @@ function TodoRow(props: {
   const proof = todo.done && todo.doneBy === "auto" ? (todo.doneProof ?? null) : null;
   const shelved = !todo.done && todo.shelvedAt !== undefined;
   const snoozed = snoozedTag(todo, props.now, resolve);
+  const hasDetails =
+    proof !== null || shelved || snoozed !== null || people !== "" || todo.due !== null;
   let trailing: React.ReactNode;
   if (proof !== null) {
     const ProofIcon = PROOF_ICONS[proof.kind];
@@ -1073,14 +1086,14 @@ function TodoRow(props: {
           <Button
             size="xs"
             variant="ghost-muted"
-            className="invisible group-hover:visible"
+            className="invisible group-hover:visible pointer-coarse:visible @max-md/todos:order-last"
             onClick={props.onUndoAuto}
           >
             <Undo2Icon />
             {gt({ context: "verb, takes back an automatic completion" })`Undo`}
           </Button>
         )}
-        <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+        <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums @max-md/todos:ml-auto @max-md/todos:w-auto">
           {todo.doneAt === undefined ? "" : dayStamp(todo.doneAt, props.now, gt`Today`)}
         </span>
       </>
@@ -1094,7 +1107,7 @@ function TodoRow(props: {
         <Button
           size="xs"
           variant="ghost-muted"
-          className="invisible group-hover:visible"
+          className="invisible group-hover:visible pointer-coarse:visible @max-md/todos:ml-auto"
           onClick={props.onRestore}
         >
           <Undo2Icon />
@@ -1111,18 +1124,20 @@ function TodoRow(props: {
             {snoozed}
           </span>
         ) : null}
-        <span className="max-w-32 truncate text-muted-foreground text-xs">{people}</span>
+        <span className="max-w-32 truncate text-muted-foreground text-xs @max-md/todos:empty:hidden">
+          {people}
+        </span>
         <button
           type="button"
           aria-label={todo.tier === "hi" ? gt`Not important` : gt`Mark important`}
           disabled={props.readOnly}
           className={cn(
-            "grid size-6 place-items-center rounded-md enabled:hover:bg-accent",
+            "grid size-6 place-items-center rounded-md enabled:hover:bg-accent @max-md/todos:order-last @max-md/todos:ml-auto @max-md/todos:shrink-0",
             todo.tier === "hi"
               ? "text-warning"
               : props.readOnly
                 ? "invisible"
-                : "text-muted-foreground opacity-0 group-hover:opacity-60",
+                : "text-muted-foreground opacity-0 group-hover:opacity-60 pointer-coarse:opacity-60",
           )}
           onClick={props.onToggleFlag}
         >
@@ -1130,7 +1145,7 @@ function TodoRow(props: {
         </button>
         <span
           className={cn(
-            "w-24 shrink-0 text-right text-xs tabular-nums",
+            "w-24 shrink-0 text-right text-xs tabular-nums @max-md/todos:w-auto @max-md/todos:empty:hidden",
             rolled ? "text-warning" : "text-muted-foreground",
           )}
         >
@@ -1147,6 +1162,7 @@ function TodoRow(props: {
     <div
       className={cn(
         "group flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0 hover:bg-accent/40",
+        hasDetails && "@max-md/todos:flex-wrap @max-md/todos:gap-y-1",
         props.selected && "bg-accent/60",
       )}
     >
@@ -1178,7 +1194,15 @@ function TodoRow(props: {
         ) : null}
         {todo.title}
       </button>
-      {trailing}
+      <div
+        className={cn(
+          "contents",
+          hasDetails &&
+            "@max-md/todos:flex @max-md/todos:min-w-0 @max-md/todos:basis-full @max-md/todos:items-center @max-md/todos:gap-2 @max-md/todos:pl-7.5",
+        )}
+      >
+        {trailing}
+      </div>
     </div>
   );
 }

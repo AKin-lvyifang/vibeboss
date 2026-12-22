@@ -538,6 +538,7 @@ function ResourceHistoryWindowSelector({
     <ToggleGroup
       aria-label={gt`Process history period`}
       variant="segmented"
+      className="@max-sm/history:grid @max-sm/history:w-full @max-sm/history:grid-cols-2"
       value={[String(selectedWindowMs)]}
       onValueChange={(next) => {
         const selected = RESOURCE_HISTORY_WINDOWS.find(
@@ -1015,9 +1016,10 @@ function DiagnosticsSettingsBody() {
       </SettingsSection>
 
       <SettingsSection
+        className="@container/history"
         title={gt`Resource History`}
         headerAction={
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <ResourceHistoryWindowSelector
               selectedWindowMs={resourceWindowMs}
               onSelect={setResourceWindowMs}

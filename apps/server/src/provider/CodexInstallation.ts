@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Effect has no incremental digest.
 import {
   ProviderDriverKind,
   type ProviderInstallState,
@@ -7,6 +6,7 @@ import {
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import { cliArchiveTarCommand, parseChecksums } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { makeAgentDownload } from "@t3tools/shared/VibeBossAgentDownload";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
@@ -27,7 +27,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as NodeCrypto from "node:crypto";
 import * as ServerConfig from "../config.ts";
 import {
   isLauncherExecutable,
@@ -196,6 +195,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const http = yield* HttpClient.HttpClient;
+  const download = yield* makeAgentDownload();
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serviceScope = yield* Effect.scope;
   const platform = yield* HostProcess.Platform;
@@ -672,49 +672,27 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       const archivePath = path.join(staging, "download.tar.gz");
       const runtime = path.join(staging, "runtime");
       yield* fs.makeDirectory(runtime);
-      const hash = NodeCrypto.createHash("sha256");
-      const maxArchiveBytes = release.archiveBytes ?? UPSTREAM_MAX_ARCHIVE_BYTES;
-      let downloadedBytes = 0;
-      let lastProgressAt = yield* Clock.currentTimeMillis;
-      const response = yield* http
-        .execute(HttpClientRequest.get(release.url))
-        .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
-      yield* response.stream.pipe(
-        Stream.tap((chunk) =>
-          Effect.gen(function* () {
-            downloadedBytes += chunk.byteLength;
-            if (downloadedBytes > maxArchiveBytes)
-              return yield* installationError(
-                "download",
-                "The Codex download exceeded the expected release size.",
-              );
-            hash.update(chunk);
-            const now = yield* Clock.currentTimeMillis;
-            if (now - lastProgressAt >= 250 || downloadedBytes === release.archiveBytes) {
-              lastProgressAt = now;
-              yield* SubscriptionRef.update(state, (current) => ({ ...current, downloadedBytes }));
-            }
-          }),
-        ),
-        Stream.run(fs.sink(archivePath, { flag: "wx", mode: 0o600 })),
-        Effect.timeout("45 minutes"),
+      yield* download({
+        url: release.url,
+        path: archivePath,
+        checksum: release.sha256,
+        exactBytes: release.archiveBytes,
+        maxBytes: release.archiveBytes ?? UPSTREAM_MAX_ARCHIVE_BYTES,
+        timeout: "45 minutes",
+        progress: (downloadedBytes, totalBytes) =>
+          SubscriptionRef.update(state, (current) => ({ ...current, downloadedBytes, totalBytes })),
+      }).pipe(
         Effect.catchTags({
-          TimeoutError: (cause) =>
+          AgentDownloadError: (cause) =>
             installationError(
               "download",
-              "The Codex download timed out. Retry installation.",
+              cause.reason === "network"
+                ? "The Codex download was interrupted. Check your internet connection, then retry installation."
+                : "The Codex download failed its size or SHA-256 check. Nothing was installed.",
               cause,
             ),
         }),
       );
-      if (
-        (release.archiveBytes !== null && downloadedBytes !== release.archiveBytes) ||
-        hash.digest("hex") !== release.sha256
-      )
-        return yield* installationError(
-          "download",
-          "The Codex download failed its size or SHA-256 check. Nothing was installed.",
-        );
       yield* SubscriptionRef.update(
         state,
         (current) =>
@@ -773,20 +751,6 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       yield* activate();
     },
     Effect.scoped,
-    Effect.catchTags({
-      HttpClientError: (cause) => {
-        const httpStatus =
-          cause.reason._tag === "StatusCodeError" ? cause.reason.response.status : undefined;
-        return new CodexInstallationError({
-          operation: "download",
-          detail:
-            httpStatus === undefined
-              ? "The Codex download was interrupted. Check your internet connection, then retry installation."
-              : `The Codex download server returned HTTP ${httpStatus}. Try again later.`,
-          cause,
-        });
-      },
-    }),
     Effect.mapError(
       wrapFailure(
         "install",

@@ -916,6 +916,7 @@ function SpreadsheetGrid(props: {
         role="grid"
         aria-label={layout.info.sheetNames[layout.info.activeSheet]}
         data-sheet={layout.info.activeSheet}
+        data-selecting={props.annotation?.selecting || undefined}
         data-highlighted-cells={props.annotation?.highlightedCells?.length || undefined}
         aria-readonly="true"
         aria-multiselectable="true"
@@ -923,7 +924,7 @@ function SpreadsheetGrid(props: {
         aria-colcount={lastCell.col + 1}
         aria-activedescendant={`office-cell-${active.row}-${active.col}`}
         // The sheet is white in every theme, so its scrollbars keep the light theme's thumb.
-        className="relative min-h-0 min-w-0 flex-1 select-none overflow-auto bg-white scheme-light outline-none [--app-scrollbar-thumb-hover:rgb(191_191_191)] [--app-scrollbar-thumb:rgb(217_217_217)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="relative min-h-0 min-w-0 flex-1 select-none overflow-auto bg-white scheme-light pointer-coarse:data-selecting:touch-none outline-none [--app-scrollbar-thumb-hover:rgb(191_191_191)] [--app-scrollbar-thumb:rgb(217_217_217)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <div
           ref={spacer}

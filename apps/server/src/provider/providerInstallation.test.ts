@@ -368,7 +368,13 @@ describe("provider installation routing", () => {
           "mkdir -p $HOME/.local/bin && printf '#!/bin/sh\\necho 1.2.3\\n' > $HOME/.local/bin/traecli && chmod +x $HOME/.local/bin/traecli";
         const vendor = yield* VendorCliInstallation.make({
           scriptCommand: () => ({ command: "/bin/sh", args: ["-c", script] }),
-        }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        }).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("Unexpected network request")),
+          ),
+        );
         const harness = yield* makeHarness({
           actualVendor: vendor,
           instance: Object.assign(instance(acp, presetId), { enabled: true }),

@@ -208,7 +208,10 @@ describe("withVendorCliInstallPath", () => {
   ])("puts vendor CLI install folders on PATH: $label", ({ path, home, expected }) =>
     Effect.gen(function* () {
       const env = home === undefined ? { PATH: path } : { PATH: path, HOME: home };
-      expect((yield* withVendorCliInstallPath(env)).PATH).toBe(expected);
+      const root = home ?? "/home/ada";
+      expect((yield* withVendorCliInstallPath(env)).PATH).toBe(
+        `${expected}:${root}/.vibeboss/tools/vendor/codex/bin:${root}/.vibeboss/tools/vendor/claudeAgent/bin`,
+      );
       // No PATH means the platform default; adding one would hide it.
       expect(yield* withVendorCliInstallPath({})).toEqual({});
     }).pipe(
@@ -226,7 +229,7 @@ describe("withVendorCliInstallPath", () => {
           LOCALAPPDATA: "D:\\Local",
         }),
       ).toEqual({
-        Path: "C:\\Windows;c:\\users\\ada\\.local\\bin;D:\\Local\\Programs\\OpenAI\\Codex\\bin;D:\\Local\\agy\\bin",
+        Path: "C:\\Windows;c:\\users\\ada\\.local\\bin;D:\\Local\\Programs\\OpenAI\\Codex\\bin;D:\\Local\\agy\\bin;C:\\Users\\ada\\.vibeboss\\tools\\vendor\\codex\\bin;C:\\Users\\ada\\.vibeboss\\tools\\vendor\\claudeAgent\\bin",
         USERPROFILE: "C:\\Users\\ada",
         LOCALAPPDATA: "D:\\Local",
       });

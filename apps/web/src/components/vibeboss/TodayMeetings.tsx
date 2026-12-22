@@ -339,7 +339,7 @@ function MeetingDetail(props: {
     pending: gt`Not answered`,
   } as const;
   return (
-    <aside className="flex w-[380px] shrink-0 flex-col border-l bg-background">
+    <aside className="flex shrink-0 flex-col bg-background @max-xl/today:absolute @max-xl/today:inset-0 @max-xl/today:z-10 @xl/today:w-[380px] @xl/today:border-l">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
         <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{meeting.title}</h2>
         <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>

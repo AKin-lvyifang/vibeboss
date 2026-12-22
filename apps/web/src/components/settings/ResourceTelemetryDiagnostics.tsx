@@ -383,6 +383,7 @@ function HistoryWindowSelector({
     <ToggleGroup
       aria-label={gt`Resource history period`}
       variant="segmented"
+      className="@max-sm/history:grid @max-sm/history:w-full @max-sm/history:grid-cols-2"
       value={[String(selectedWindowMs)]}
       onValueChange={(next) => {
         const selected = HISTORY_WINDOWS.find((option) => String(option.windowMs) === next[0]);
@@ -1364,10 +1365,11 @@ function ResourceTelemetryDiagnosticsBody({
       </SettingsSection>
 
       <SettingsSection
+        className="@container/history"
         title={gt`Resource timeline`}
         icon={<HardDriveIcon className="size-4 text-muted-foreground" />}
         headerAction={
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <HistoryWindowSelector selectedWindowMs={windowMs} onSelect={setWindowMs} />
             <Button
               size="icon-micro"

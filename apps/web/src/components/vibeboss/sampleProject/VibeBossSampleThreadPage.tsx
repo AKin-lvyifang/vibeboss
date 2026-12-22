@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { BotIcon, FilesIcon, FolderIcon, LayoutGridIcon } from "lucide-react";
+import { BotIcon, FilesIcon, FolderIcon, LayoutGridIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { isElectron } from "~/env";
@@ -16,6 +16,10 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { textDirection } from "~/textDirection";
 import ChatMarkdown from "../../ChatMarkdown";
 import type { RightPanelSurface } from "../../../rightPanelStore";
+import { useRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
+import { usePanelAnimationSettings } from "~/panelAnimations";
+import { Button } from "../../ui/button";
+import { RightPanelSheet } from "../../RightPanelSheet";
 import { RightPanelTabs } from "../../RightPanelTabs";
 import { ScrollArea } from "../../ui/scroll-area";
 import { SidebarInset } from "../../ui/sidebar";
@@ -229,6 +233,77 @@ function SampleThread(props: { readonly slug: SampleThreadSlug; readonly file: S
     }
   })();
 
+  const sheet = useRightPanelSheetLayout();
+  const animation = usePanelAnimationSettings();
+  const hidePanel = () => setPanel((current) => ({ ...current, open: false }));
+  const tabs =
+    panel.open && active !== null ? (
+      <RightPanelTabs
+        mode={sheet ? "sheet" : "inline"}
+        layoutControls={
+          sheet ? (
+            <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={hidePanel}>
+              <XIcon />
+            </Button>
+          ) : null
+        }
+        open={panel.open}
+        keybindings={keybindings}
+        getShortcutContext={getShortcutContext}
+        widthStorageKey="vibeboss:sample-panel-width"
+        defaultWidth={typeof window === "undefined" ? 560 : Math.floor(window.innerWidth * 0.42)}
+        tabRowEnd={
+          active.kind === "demo" ? (
+            <DemoVersionsToggle
+              count={versions.length}
+              open={libraryOpen}
+              unseen={false}
+              onToggle={() => setLibraryOpen((value) => !value)}
+            />
+          ) : null
+        }
+        surfaces={panel.surfaces}
+        environmentId={null}
+        activeSurfaceId={panel.activeId}
+        pendingSurfaceIds={EMPTY_PENDING_SURFACES}
+        previewSessions={previewSessions}
+        desktopByTabId={EMPTY_PREVIEW_DESKTOP_STATE}
+        terminalLabelsById={EMPTY_TERMINAL_LABELS}
+        onActivate={show}
+        onCloseSurface={(surface) => close([surface])}
+        onCloseSelectedSurfaces={close}
+        onCloseOtherSurfaces={(surface) =>
+          close(panel.surfaces.filter((candidate) => candidate.id !== surface.id))
+        }
+        onCloseSurfacesToRight={(surface) =>
+          close(
+            panel.surfaces.slice(
+              panel.surfaces.findIndex((candidate) => candidate.id === surface.id) + 1,
+            ),
+          )
+        }
+        onCloseAllSurfaces={() => close(panel.surfaces)}
+        onCopyFilePath={ignore}
+        onAddBrowser={ignore}
+        onAddBrowserInProfile={ignore}
+        onAddTerminal={ignore}
+        onAddDiff={ignore}
+        onAddFiles={ignore}
+        onAddPullRequest={ignore}
+        onAddPullRequests={ignore}
+        onAddDevice={ignore}
+        browserAvailable={false}
+        terminalAvailable={false}
+        diffAvailable={false}
+        filesAvailable={false}
+        pullRequestAvailable={false}
+        pullRequestsAvailable={false}
+        deviceAvailable={false}
+      >
+        {panelContent}
+      </RightPanelTabs>
+    ) : null;
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 flex-1">
@@ -302,67 +377,17 @@ function SampleThread(props: { readonly slug: SampleThreadSlug; readonly file: S
             footer={<SampleReadOnlyComposer />}
           />
         </div>
-        {panel.open && active !== null ? (
-          <RightPanelTabs
-            mode="inline"
-            open={panel.open}
-            keybindings={keybindings}
-            getShortcutContext={getShortcutContext}
-            widthStorageKey="vibeboss:sample-panel-width"
-            defaultWidth={
-              typeof window === "undefined" ? 560 : Math.floor(window.innerWidth * 0.42)
-            }
-            tabRowEnd={
-              active.kind === "demo" ? (
-                <DemoVersionsToggle
-                  count={versions.length}
-                  open={libraryOpen}
-                  unseen={false}
-                  onToggle={() => setLibraryOpen((value) => !value)}
-                />
-              ) : null
-            }
-            surfaces={panel.surfaces}
-            environmentId={null}
-            activeSurfaceId={panel.activeId}
-            pendingSurfaceIds={EMPTY_PENDING_SURFACES}
-            previewSessions={previewSessions}
-            desktopByTabId={EMPTY_PREVIEW_DESKTOP_STATE}
-            terminalLabelsById={EMPTY_TERMINAL_LABELS}
-            onActivate={show}
-            onCloseSurface={(surface) => close([surface])}
-            onCloseSelectedSurfaces={close}
-            onCloseOtherSurfaces={(surface) =>
-              close(panel.surfaces.filter((candidate) => candidate.id !== surface.id))
-            }
-            onCloseSurfacesToRight={(surface) =>
-              close(
-                panel.surfaces.slice(
-                  panel.surfaces.findIndex((candidate) => candidate.id === surface.id) + 1,
-                ),
-              )
-            }
-            onCloseAllSurfaces={() => close(panel.surfaces)}
-            onCopyFilePath={ignore}
-            onAddBrowser={ignore}
-            onAddBrowserInProfile={ignore}
-            onAddTerminal={ignore}
-            onAddDiff={ignore}
-            onAddFiles={ignore}
-            onAddPullRequest={ignore}
-            onAddPullRequests={ignore}
-            onAddDevice={ignore}
-            browserAvailable={false}
-            terminalAvailable={false}
-            diffAvailable={false}
-            filesAvailable={false}
-            pullRequestAvailable={false}
-            pullRequestsAvailable={false}
-            deviceAvailable={false}
+        {sheet && tabs ? (
+          <RightPanelSheet
+            open
+            animationDurationMs={animation.active ? animation.durationMs : 0}
+            onClose={hidePanel}
           >
-            {panelContent}
-          </RightPanelTabs>
-        ) : null}
+            {tabs}
+          </RightPanelSheet>
+        ) : (
+          tabs
+        )}
       </div>
     </SidebarInset>
   );

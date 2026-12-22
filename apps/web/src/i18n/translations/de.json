@@ -7469,6 +7469,7 @@
   "d9175a848697d7aa": "Arbeitsbereichspanel",
   "e11629372e332e53": "Ansicht zum Panel hinzufügen",
   "b7d923328bbaa631": ["Ansicht zum Panel hinzufügen (", ["shortcut"], ")"],
+  "73ecec373d71d733": "Panel-Tab wechseln",
   "eb2279b8e7b7659f": "Panel-Tabs scrollen",
   "0a4d897ac2f3206b": "Tabs nach links scrollen",
   "325de97987514769": "Tabs nach rechts scrollen",
@@ -17208,6 +17209,7 @@
   "706a381ab54273c1": "Keine In-App-Anmeldung angeboten. Folge der Dokumentation des Anbieters, um die Einrichtung abzuschließen.",
   "381447d7c9182f7e": ["Verbinde dich mit ", ["environment"], ", um Modelle zu laden."],
   "3447b7e316cd3161": ["Melde dich auf ", ["environment"], " an."],
+  "1d32ddee25b23347": "Sign-in failed. The previous method may still be active. Choose a method and retry.",
   "2ff57f87e8109ebd": "Anmeldung beim Anbieter fehlgeschlagen. Versuch es erneut.",
   "445d87468187ff0e": "Dieser Anmeldelink ist keine Webadresse und wurde daher nicht geöffnet.",
   "fc4d22d805be5987": "Konto",
@@ -24465,6 +24467,12 @@
   "a201f5977eefd0b6": [["shortcut"], " to add"],
   "0407a3f10f966a6a": "Agent is editing this file…",
   "8b91955efb20af0f": "Datei aktualisiert und neu geladen",
+  "57306dfaa0054084": "Google sign-in requires a Gemini Code Assist Standard or Enterprise license. For personal accounts, use Antigravity.",
+  "f7017ee0c40b0b25": "Gemini API key requires a paid key. Set GEMINI_API_KEY under Environment in Gemini CLI settings.",
+  "313a9fd9acdb0a7f": "Vertex AI requires a Vertex AI key in GOOGLE_API_KEY or a Google Cloud project, location and Application Default Credentials on the host.",
+  "c288b9dd6eccd218": "Set GOOGLE_GEMINI_BASE_URL to your gateway URL under Environment in Gemini CLI settings.",
+  "29df94479dbbf8e2": "Google default credentials are missing. In Settings → Providers → Gemini CLI, check Vertex AI or choose Gemini API key. For a licensed work account, choose Log in with Google. For a personal account, use Antigravity.",
+  "5d99db11b515fb7b": "Gemini CLI could not find an API key. Add GEMINI_API_KEY under Environment in Gemini CLI settings, then sign in with Gemini API key.",
   "505a2a9deaa8fa0e": "Sign out",
   "899fe73d5564114e": ["Beginn am ", ["date"]],
   "48e4e9717ac15d67": ["Verbleibende 24-Stunden-Testpässe: ", ["count"]],
@@ -24594,6 +24602,7 @@
   "da91dcc8b7c05cd3": "Not started",
   "bce990591545dddc": "Not started",
   "e3a20ced48ee7bc1": "Effort",
+  "40ba797c7e8db82d": "Notiz",
   "cce49a6819116ac9": "Edit note",
   "006b6461bf7ea43e": "Change lead rules",
   "d09627b77f8b81a8": "To confirm",
@@ -24822,6 +24831,7 @@
       "v": "v"
     }
   ],
+  "2b7671696c779f46": "Bereich auswählen",
   "8084f60e6dccab24": [
     [
       "count",

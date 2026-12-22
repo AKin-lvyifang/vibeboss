@@ -1329,12 +1329,14 @@ export default function DiffPanel({
     }
   };
 
-  // Two pickers leave no room for these in a phone-width panel, where a split view cannot fit anyway.
+  // Only the single-row header with two pickers needs to reclaim this space.
   const narrowHeaderHidden =
-    repositorySections.length > 0 ? "@max-[30rem]/diff-header:hidden" : undefined;
+    repositorySections.length > 0
+      ? "@min-[28rem]/diff-panel:@max-[30rem]/diff-header:hidden"
+      : undefined;
   const headerRow = (
     <>
-      <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag]">
+      <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag] @max-[28rem]/diff-panel:basis-full @max-[28rem]/diff-panel:flex-wrap @max-[28rem]/diff-panel:gap-1">
         <DropdownMenu
           onOpenChange={(open) => {
             setScopeMenuOpen(open);
@@ -1617,7 +1619,7 @@ export default function DiffPanel({
         )}
         {canSelectBranchBase && (
           <div
-            className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden text-xs text-muted-foreground"
+            className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden text-xs text-muted-foreground @max-[28rem]/diff-panel:gap-1"
             aria-label={gt`Comparing ${{ head: comparisonHeadRef }} against ${{ base: comparisonBaseRef }}`}
           >
             <Tooltip>
@@ -1766,7 +1768,7 @@ export default function DiffPanel({
       </div>
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]",
+          "flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag] @max-[28rem]/diff-panel:w-full @max-[28rem]/diff-panel:flex-wrap @max-[28rem]/diff-panel:justify-end",
           headerCommitSha !== null && "gap-0",
         )}
       >

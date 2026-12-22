@@ -18,6 +18,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { CopyIcon } from "lucide-react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { isWebUrl } from "../../browser/webUrl";
 import { ensureLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
@@ -27,6 +28,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow } from "./settingsLayout";
+import { ExpandableText } from "./ExpandableText";
+import { geminiSignInHint } from "../vibeboss/GeminiAuth";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readProviderAuthCallbackMode } from "./providerSignInRouting";
@@ -109,6 +112,14 @@ export function ProviderAuthenticationSection({
             ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
             : gt`Sign in on ${{ environment: environmentLabel }}.`;
   const statusMessage = auth?.phase === "failed" ? auth.message : null;
+  const instance = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.providerInstances[instanceId],
+  );
+  const signInHint =
+    !active && !needsExternalSetup && (!signedIn || statusMessage || methodId)
+      ? geminiSignInHint(instance, auth?.methods, methodId, m)
+      : undefined;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
@@ -184,7 +195,11 @@ export function ProviderAuthenticationSection({
     <SettingsRow
       title={gt`Account`}
       description={
-        signedIn && !active && provider.auth.email?.trim() ? (
+        signInHint && (!signedIn || statusMessage) ? (
+          <span role="status" className="[overflow-wrap:anywhere]">
+            {signInHint}
+          </span>
+        ) : signedIn && !active && provider.auth.email?.trim() ? (
           <span>
             <T>
               Signed in as{" "}
@@ -203,10 +218,20 @@ export function ProviderAuthenticationSection({
         )
       }
       status={
-        statusMessage ? (
+        statusMessage && signInHint ? (
+          <div role="status" className="[overflow-wrap:anywhere]">
+            <ExpandableText
+              text={statusMessage}
+              collapsedText={gt`Sign-in failed. The previous method may still be active. Choose a method and retry.`}
+              collapsedClassName=""
+            />
+          </div>
+        ) : statusMessage ? (
           <p role="status" className="[overflow-wrap:anywhere]">
             {statusMessage}
           </p>
+        ) : signedIn && signInHint ? (
+          <p className="[overflow-wrap:anywhere]">{signInHint}</p>
         ) : undefined
       }
       control={

@@ -113,7 +113,7 @@ function AppendedBlock({
         <span className="flex-1">{label}</span>
         {action}
       </div>
-      <pre className="whitespace-pre-wrap font-mono text-muted-foreground text-xs leading-6">
+      <pre className="whitespace-pre-wrap font-mono text-muted-foreground text-xs leading-6 @max-4xl:wrap-anywhere">
         {children}
       </pre>
     </div>
@@ -519,6 +519,7 @@ export function RolesRulesPage() {
   return (
     <VibeBossPage
       title={gt`Roles & rules`}
+      wrapActions
       aside={
         environmentId === null || aside === null || config === null ? null : aside.kind ===
           "history" ? (
@@ -561,23 +562,25 @@ export function RolesRulesPage() {
               )}
             </span>
           ) : null}
-          {environmentId === null ? null : (
-            <RuleCheckButton
-              environmentId={environmentId}
-              reviewModel={config?.reviewModel}
-              checking={checking}
-              disabled={checking || modelReviewing}
-              onCheck={runReview}
-              onReviewModelChange={saveReviewModel}
-            />
-          )}
-          <Button
-            size="sm"
-            disabled={busy || (!dirty && !outOfSync) || hasInvalidName}
-            onClick={saveAndSync}
-          >
-            {dirty ? <T>Save</T> : <T>Sync rule files</T>}
-          </Button>
+          <div className="contents @max-lg/vbpage:flex @max-lg/vbpage:basis-full @max-lg/vbpage:flex-wrap @max-lg/vbpage:justify-end @max-lg/vbpage:gap-3">
+            {environmentId === null ? null : (
+              <RuleCheckButton
+                environmentId={environmentId}
+                reviewModel={config?.reviewModel}
+                checking={checking}
+                disabled={checking || modelReviewing}
+                onCheck={runReview}
+                onReviewModelChange={saveReviewModel}
+              />
+            )}
+            <Button
+              size="sm"
+              disabled={busy || (!dirty && !outOfSync) || hasInvalidName}
+              onClick={saveAndSync}
+            >
+              {dirty ? <T>Save</T> : <T>Sync rule files</T>}
+            </Button>
+          </div>
         </>
       }
     >

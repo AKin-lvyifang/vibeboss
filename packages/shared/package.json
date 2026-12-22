@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./VibeBossAgentDownload": "./src/vibeboss/AgentDownload.ts",
     "./VibeBossThreadHandoff": "./src/vibeboss/ThreadHandoff.ts",
     "./VibeBossSettingsVisibility": "./src/vibeboss/SettingsVisibility.ts",
     "./VibeBossSidebarRowLayout": "./src/vibeboss/SidebarRowLayout.ts",

@@ -241,7 +241,7 @@ export function DemoSlotCard(props: {
         </div>
       </button>
       {draggable ? (
-        <span className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+        <span className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
           <Button
             type="button"
             variant="outline"
@@ -313,14 +313,15 @@ function DemoVersionRow(props: {
           variant="info"
           className={cn(
             "shrink-0",
-            props.arrangeable && "group-focus-within:hidden group-hover:hidden",
+            props.arrangeable &&
+              "group-focus-within:hidden group-hover:hidden pointer-coarse:hidden",
           )}
         >
           {gt`Slot ${{ slot: props.slot }}`}
         </Badge>
       )}
       {props.arrangeable ? (
-        <span className="hidden shrink-0 gap-0.5 group-focus-within:flex group-hover:flex">
+        <span className="hidden shrink-0 gap-0.5 group-focus-within:flex group-hover:flex pointer-coarse:flex">
           {VIBEBOSS_DEMO_SLOTS.map((slot) => (
             <Button
               key={slot}
