@@ -1,5 +1,6 @@
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
+import { isAppleMobile } from "../../vibebossWebPush.logic";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -64,6 +65,8 @@ export interface SettingsSearchItem {
   readonly searchTerms?: ReadonlyArray<string | Msg>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
+  /** VibeBoss: iPhone and iPad browsers only (web push from the home screen app). */
+  readonly appleMobileWebOnly?: boolean;
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
@@ -993,6 +996,13 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Sample project"),
     to: "/settings/general",
     searchTerms: [msg("onboarding demo example threads sidebar show hide")],
+  },
+  {
+    id: "phone-notifications",
+    title: msg("Phone notifications"),
+    to: "/settings/general",
+    searchTerms: [msg("iPhone iPad lock screen push home screen notification")],
+    appleMobileWebOnly: true,
   },
   {
     id: "in-app-notifications",
@@ -2130,6 +2140,8 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
+      (!item.appleMobileWebOnly ||
+        (!isElectron && typeof navigator !== "undefined" && isAppleMobile(navigator))) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),

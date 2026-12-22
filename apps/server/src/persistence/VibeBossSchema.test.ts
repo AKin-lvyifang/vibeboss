@@ -68,6 +68,9 @@ const readLegacyData = Effect.gen(function* () {
 
 const expectCurrentSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  expect(yield* sql`SELECT name FROM pragma_table_info('vibeboss_web_push_subscriptions')`).toEqual(
+    ["endpoint", "session_id", "p256dh", "auth", "created_at", "locale"].map((name) => ({ name })),
+  );
   const history = yield* sql<{ readonly migration_id: number; readonly name: string }>`
     SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -128,6 +131,21 @@ it.layer(NodeServices.layer)("VibeBoss schema upgrades", (it) => {
         expect(
           yield* sql`SELECT delivery_id, selection_meta FROM vibeboss_taste_runs WHERE run_id = 'run'`,
         ).toEqual([{ selection_meta: null, delivery_id: hasDeliveryId ? "delivery" : null }]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("repairs a missing push table once without consuming a migration number", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* openTemporaryDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        yield* sql`DROP TABLE vibeboss_web_push_subscriptions`;
+        expect(yield* hasPendingMigrations()).toBe(true);
+        expect(yield* runMigrations()).toEqual([]);
+        expect(yield* runMigrations()).toEqual([]);
+        yield* expectCurrentSchema;
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

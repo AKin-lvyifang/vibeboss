@@ -281,6 +281,7 @@ import {
 } from "./sidebar/VibeBossSplitView";
 import { useVibeBossSplitThreads } from "./sidebar/useVibeBossSplitThreads";
 import { VibeBossSampleProjectSidebar } from "./vibeboss/sampleProject/VibeBossSampleProjectSidebar";
+import { VibeBossWebPushPrompt } from "./vibeboss/VibeBossWebPushPrompt";
 import {
   SPLIT_WINDOW_MINIMUM_ROWS,
   VibeBossSplitThreadViewport,
@@ -4917,6 +4918,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      <VibeBossWebPushPrompt />
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
