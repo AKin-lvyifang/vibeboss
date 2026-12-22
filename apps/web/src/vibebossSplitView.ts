@@ -10,6 +10,7 @@ const COLLAPSED_KEY = "vibeboss:collapsed-sections";
 const COLUMN_WIDTH_KEY = "vibeboss:split-column-width";
 const THREAD_TAB_KEY = "vibeboss:split-thread-tab";
 const TIME_RANGE_KEY = "vibeboss:split-time-range";
+const LIST_TIME_RANGE_KEY = "vibeboss:list-time-range";
 const ALL_PROJECTS_DEFAULT_KEY = "vibeboss:split-all-projects-default-applied";
 
 const CustomSection = Schema.Struct({
@@ -36,7 +37,7 @@ export function useSplitByProject() {
 const SplitThreadTab = Schema.Literals(["all", "attention", "unread", "running"]);
 const SplitTimeRange = Schema.Literals(["today", "3d", "7d", "all"]);
 
-/** The second column's tab: All, or one class of thread. */
+/** The thread list's tab, in the split view and the single column: All, or one class of thread. */
 export function useSplitThreadTab() {
   return useLocalStorage(THREAD_TAB_KEY, "all", SplitThreadTab);
 }
@@ -44,6 +45,11 @@ export function useSplitThreadTab() {
 /** How far back the All tab lists read threads. */
 export function useSplitTimeRange() {
   return useLocalStorage(TIME_RANGE_KEY, "3d", SplitTimeRange);
+}
+
+/** The single column's time range. It starts on all time, so an update hides no thread. */
+export function useListTimeRange() {
+  return useLocalStorage(LIST_TIME_RANGE_KEY, "all", SplitTimeRange);
 }
 
 /**

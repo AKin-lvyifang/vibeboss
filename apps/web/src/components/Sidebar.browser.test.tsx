@@ -575,6 +575,92 @@ describe("split sidebar", () => {
   });
 });
 
+it("filters the single column by tab and time, and picks projects from its title", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  await using _viewport = await useDesktopViewport(720);
+  const keys = ["split-by-project", "split-thread-tab", "list-time-range"].map(
+    (key) => `vibeboss:${key}`,
+  );
+  const clear = () => keys.forEach((key) => window.localStorage.removeItem(key));
+  clear();
+  stack.defer(clear);
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({ ...previousSettings, boringSidebarEnabled: true });
+  const priorScope = useUiStateStore.getState().sidebarProjectScopeKeys;
+  useUiStateStore.getState().setSidebarProjectScopeKeys([]);
+  stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(priorScope));
+
+  const projects = [project("alpha"), project("bravo")];
+  const thread = (index: number, overrides: Partial<ReturnType<typeof threadShell>> = {}) => ({
+    ...threadShell(projects[index % 2]!.id, index),
+    ...overrides,
+  });
+  using _projects = vi
+    .spyOn(await import("../state/entities"), "useProjects")
+    .mockReturnValue(projects);
+  using _threads = vi
+    .spyOn(await import("../state/entities"), "useQuietThreadShells")
+    .mockReturnValue([thread(0, { hasPendingApprovals: true }), thread(1), thread(2)]);
+  using _route = vi
+    .spyOn(await import("../hooks/useThreadRouteTarget"), "useThreadRouteTarget")
+    .mockReturnValue(null);
+  using _clock = vi
+    .spyOn(await import("../hooks/useNowMinute"), "useNowMinute")
+    .mockReturnValue("2036-01-01T00:00");
+  await using screen = await render(
+    <div className="w-64">
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    </div>,
+  );
+  const folders = () => screen.getByTestId("sidebar-project-folder").elements().length;
+  const row = (index: number) =>
+    screen.container.querySelector(`[data-sidebar-row="local:thread-${index}"]`);
+
+  // An update hides nothing: the time filter starts on all time.
+  await expect.element(screen.getByRole("button", { name: /^All\s*3$/ })).toBeVisible();
+  expect(folders()).toBe(2);
+  expect([row(0), row(1), row(2)].every(Boolean)).toBe(true);
+  expect(row(0)!.querySelector('[role="img"][aria-label="Needs you"]')).not.toBeNull();
+  // The tabs fit the sidebar's default width.
+  const tabs = screen.getByRole("group", { name: "Thread list tabs" }).element().parentElement!;
+  expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth);
+
+  // A hidden thread must not stay selected: bulk actions would reach it.
+  useThreadSelectionStore.getState().toggleThread("local:thread-1");
+  expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(1);
+  await userEvent.click(screen.getByRole("button", { name: /^Needs you\s*1$/ }));
+  await vi.waitFor(() => {
+    expect(folders()).toBe(0);
+    expect([row(0), row(1), row(2)].map(Boolean)).toEqual([true, false, false]);
+  });
+  expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(0);
+  await userEvent.click(screen.getByRole("button", { name: "Running", exact: true }));
+  await expect.element(screen.getByText("No running threads")).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: /^All\s*3$/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Time range for read threads/ }));
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Last 3 days" }));
+  await vi.waitFor(() =>
+    expect([row(0), row(1), row(2)].map(Boolean)).toEqual([true, false, false]),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Show 2 older threads" }));
+  await vi.waitFor(() => expect([row(1), row(2)].every(Boolean)).toBe(true));
+
+  await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
+  await userEvent.click(page.getByRole("option", { name: /bravo/ }));
+  await expect.element(screen.getByRole("combobox", { name: "Projects: bravo" })).toBeVisible();
+  await vi.waitFor(() =>
+    expect([row(0), row(1), row(2)].map(Boolean)).toEqual([false, true, false]),
+  );
+});
+
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {

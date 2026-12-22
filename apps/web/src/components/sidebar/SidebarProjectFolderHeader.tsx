@@ -23,7 +23,7 @@ const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 const FOLDER_DOT_CLASS_NAME = {
   attention: "bg-warning",
   failed: "bg-error",
-  unread: "bg-success",
+  unread: "bg-primary",
   working: "bg-info",
 } as const;
 

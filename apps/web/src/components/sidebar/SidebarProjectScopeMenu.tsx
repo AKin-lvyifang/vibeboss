@@ -6,7 +6,15 @@ import type {
   ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { part, plural, T, useGT } from "gt-react";
-import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronsUpDownIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  LayersIcon,
+  ListFilterIcon,
+  SettingsIcon,
+} from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -66,6 +74,8 @@ function ProjectScopeRowIcon(props: {
 }
 
 export interface SidebarProjectScopeMenuProps {
+  /** VibeBoss: the single column shows the chosen projects as its title. */
+  readonly trigger: "icon" | "title";
   readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
@@ -87,6 +97,7 @@ export interface SidebarProjectScopeMenuProps {
  * list work out of `Sidebar` so opening or filtering never re-renders thread rows.
  */
 export function SidebarProjectScopeMenu({
+  trigger,
   environments,
   excludedEnvironmentIds,
   onChangeEnvironmentFilter,
@@ -126,6 +137,9 @@ export function SidebarProjectScopeMenu({
     scopedProjectGroups.length > 0
       ? gt`Projects: ${{ projects: scopedProjectGroups.map((project) => project.displayName).join(", ") }}`
       : gt`Projects`;
+  const triggerLabel = filtered
+    ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
+    : projectLabel;
   const [menuState, dispatchMenu] = useReducer(reduceSidebarProjectScopeMenuState, {
     open: false,
     query: "",
@@ -270,13 +284,15 @@ export function SidebarProjectScopeMenu({
     >
       <ComboboxTrigger
         render={
-          <SidebarHeaderIconButton
-            label={
-              filtered
-                ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
-                : projectLabel
-            }
-          />
+          trigger === "title" ? (
+            <button
+              type="button"
+              aria-label={triggerLabel}
+              className="relative flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) font-medium text-sidebar-foreground text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-sidebar-row-hover"
+            />
+          ) : (
+            <SidebarHeaderIconButton label={triggerLabel} />
+          )
         }
       >
         {scopedProjectGroups.length > 1 ? (
@@ -307,9 +323,25 @@ export function SidebarProjectScopeMenu({
               className="size-4"
             />
           </span>
+        ) : trigger === "title" ? (
+          <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         ) : (
           <ListFilterIcon className="size-4" />
         )}
+        {trigger === "title" ? (
+          <>
+            <span className="min-w-0 truncate">
+              {scopedProjectGroups.length === 0 ? (
+                <T>All projects</T>
+              ) : scopedProjectGroups.length === 1 ? (
+                scopedProjectGroups[0]!.displayName
+              ) : (
+                gt`${{ count: scopedProjectGroups.length }} projects`
+              )}
+            </span>
+            <ChevronsUpDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          </>
+        ) : null}
         {filtered ? (
           <span
             aria-hidden
