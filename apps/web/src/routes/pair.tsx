@@ -5,6 +5,7 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
+import { takePairReturnPath } from "../vibebossWebPush.logic";
 
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {
@@ -47,7 +48,8 @@ function PairRouteView() {
       auth={authGateState.auth}
       onAuthenticated={() => {
         // Recreate the connection so WebSocket and cached scopes use the new pairing cookie.
-        router.history.replace("/");
+        // VibeBoss: return to the thread link that sent the user here, once.
+        router.history.replace(takePairReturnPath() ?? "/");
         router.history.flush();
         window.location.reload();
       }}
