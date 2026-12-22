@@ -1,3 +1,4 @@
+import "../i18n/messages.ts";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

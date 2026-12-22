@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -236,6 +237,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
   const secrets = options.fallbackStore;
   const requestRecovery = options.requestRecovery ?? (() => Effect.void);
   const relayClientLog = options.logger;
+  const tunnelWanted = yield* SubscriptionRef.make(false);
   const activeRef = yield* Ref.make<ActiveConnector | null>(null);
   const desiredConfigRef = yield* Ref.make<RelayManagedEndpointRuntimeConfig | null>(null);
   const tunnelConnections = yield* Queue.sliding<void>(1);
@@ -1127,6 +1129,7 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
             yield* Ref.set(restartDelayRef, 0);
           }
           yield* Ref.set(desiredConfigRef, config);
+          yield* SubscriptionRef.set(tunnelWanted, config !== null);
           return yield* reconcileConfig(config, edges);
         }),
       ),
@@ -1211,5 +1214,6 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
     readinessChanged: Stream.fromQueue(readinessChanges),
     restartConnector,
     tunnelConnected: Stream.fromQueue(tunnelConnections),
+    tunnelWanted: SubscriptionRef.changes(tunnelWanted),
   };
 });

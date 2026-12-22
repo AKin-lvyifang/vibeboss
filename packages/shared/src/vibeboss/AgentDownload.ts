@@ -1,6 +1,6 @@
 import { sha256, sha512 } from "@noble/hashes/sha2";
 import * as Clock from "effect/Clock";
-import type * as Duration from "effect/Duration";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Fiber from "effect/Fiber";
@@ -15,6 +15,7 @@ interface Archive {
   readonly path: string;
   readonly checksum: string | undefined;
   readonly maxBytes: number;
+  readonly resumeInterrupted?: boolean;
   readonly exactBytes?: number | null;
   readonly timeout: Duration.Input;
   readonly progress?: (bytes: number, total: number | null) => Effect.Effect<void>;
@@ -22,6 +23,7 @@ interface Archive {
 
 class DownloadError extends Schema.TaggedError<DownloadError>()("AgentDownloadError", {
   reason: Schema.Literals(["network", "size", "checksum"]),
+  interruptedBody: Schema.optional(Schema.Boolean),
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
@@ -81,26 +83,39 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
     url: string,
     checksum: string | undefined,
     canSwitch: Effect.Effect<boolean> | undefined,
+    resumeFrom: number,
   ) {
-    const response = yield* http.get(url).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.timeout("12 seconds"),
-      Effect.mapError((cause) => new DownloadError({ reason: "network", cause })),
-    );
+    const response = yield* http
+      .get(url, resumeFrom > 0 ? { headers: { range: `bytes=${resumeFrom}-` } } : undefined)
+      .pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.timeout("12 seconds"),
+        Effect.mapError((cause) => new DownloadError({ reason: "network", cause })),
+      );
     if (response.headers["content-type"]?.toLowerCase().includes("text/html")) {
       return yield* new DownloadError({ reason: "network" });
     }
-    const length = Number(response.headers["content-length"]);
+    const resumed = response.status === 206;
+    if (
+      resumed &&
+      (!resumeFrom || !response.headers["content-range"]?.startsWith(`bytes ${resumeFrom}-`))
+    ) {
+      return yield* new DownloadError({ reason: "network" });
+    }
+    const offset = resumed ? resumeFrom : 0;
+    const length = Number(response.headers["content-length"]) + offset;
     const total =
       archive.exactBytes ??
       (Number.isSafeInteger(length) && length > 0 && length <= archive.maxBytes ? length : null);
     const hash = checksum?.length === 128 ? sha512.create() : sha256.create();
-    let bytes = 0;
+    let bytes = offset;
     const start = yield* Clock.currentTimeMillis;
     let last = start;
-    if (archive.progress) yield* archive.progress(0, total);
+    if (archive.progress) yield* archive.progress(offset, total);
     yield* response.stream.pipe(
-      Stream.mapError((cause) => new DownloadError({ reason: "network", cause })),
+      Stream.mapError(
+        (cause) => new DownloadError({ reason: "network", cause, interruptedBody: true }),
+      ),
       Stream.timeoutOrElse({
         duration: "20 seconds",
         orElse: () => Stream.fail(new DownloadError({ reason: "network" })),
@@ -109,7 +124,7 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
         Effect.gen(function* () {
           bytes += chunk.byteLength;
           if (bytes > archive.maxBytes) return yield* new DownloadError({ reason: "size" });
-          hash.update(chunk);
+          if (!resumed) hash.update(chunk);
           const now = yield* Clock.currentTimeMillis;
           // Switch only during a slow start. Do not discard a nearly completed download.
           if (
@@ -127,8 +142,13 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
           }
         }),
       ),
-      Stream.run(fs.sink(archive.path, { flag: "w", mode: 0o600 })),
+      Stream.run(fs.sink(archive.path, { flag: resumed ? "a" : "w", mode: 0o600 })),
     );
+    if (resumed && checksum) {
+      yield* fs
+        .stream(archive.path)
+        .pipe(Stream.runForEach((chunk) => Effect.sync(() => hash.update(chunk))));
+    }
     if (
       bytes === 0 ||
       (archive.exactBytes != null && bytes !== archive.exactBytes) ||
@@ -159,15 +179,26 @@ export const makeAgentDownload = Effect.fn("AgentDownload.make")(function* () {
           checksum ??= yield* officialDigest(archive.url);
           if (!checksum) break;
         }
-        const result = yield* attempt(
-          archive,
-          url,
-          checksum,
-          index < backups.length ? canSwitch : undefined,
-        ).pipe(Effect.result);
-        if (result._tag === "Success") return;
-        if (result.failure._tag !== "AgentDownloadError") return yield* result.failure;
-        previous = result.failure;
+        let offset = 0;
+        let stalls = 0;
+        while (true) {
+          const result = yield* attempt(
+            archive,
+            url,
+            checksum,
+            index < backups.length ? canSwitch : undefined,
+            offset,
+          ).pipe(Effect.result);
+          if (result._tag === "Success") return;
+          if (result.failure._tag !== "AgentDownloadError") return yield* result.failure;
+          previous = result.failure;
+          if (!archive.resumeInterrupted || !checksum || !previous.interruptedBody) break;
+          const size = Number((yield* fs.stat(archive.path)).size);
+          stalls = size > offset ? 0 : stalls + 1;
+          if (stalls > 3) break;
+          offset = size;
+          if (stalls) yield* Effect.sleep(Duration.seconds(2 ** stalls - 1));
+        }
       }
       return yield* previous ?? new DownloadError({ reason: "network" });
     },
