@@ -198,7 +198,7 @@ describe("disableWebPush", () => {
     const subscription = fakeSubscription(KEY);
     const { browser } = fakeBrowser({ permission: "granted", existing: subscription });
     const api = fakeApi();
-    await disableWebPush(browser, api);
+    await expect(disableWebPush(browser, api)).resolves.toBe("off");
     expect(api.unsubscribe).toHaveBeenCalledWith("https://web.push.apple.com/abc");
     expect(subscription.unsubscribe).toHaveBeenCalled();
   });
@@ -206,8 +206,25 @@ describe("disableWebPush", () => {
     const subscription = fakeSubscription(KEY);
     const { browser } = fakeBrowser({ permission: "granted", existing: subscription });
     const api = fakeApi({ unsubscribe: vi.fn(async () => Promise.reject(new Error("offline"))) });
-    await expect(disableWebPush(browser, api)).rejects.toThrow();
+    await expect(disableWebPush(browser, api)).resolves.toBe("off-on-phone");
     expect(subscription.unsubscribe).toHaveBeenCalled();
+  });
+  it("stays on when the browser cannot read its subscription", async () => {
+    const { browser, pushManager } = fakeBrowser({ permission: "granted" });
+    pushManager.getSubscription.mockRejectedValueOnce(new Error("temporary"));
+    const api = fakeApi();
+    await expect(disableWebPush(browser, api)).resolves.toBe("still-on");
+    expect(api.unsubscribe).not.toHaveBeenCalled();
+  });
+  it("stays on when neither side drops the subscription, and is off once the server did", async () => {
+    const subscription = fakeSubscription(KEY);
+    subscription.unsubscribe.mockResolvedValue(false);
+    const { browser } = fakeBrowser({ permission: "granted", existing: subscription });
+    const offline = fakeApi({
+      unsubscribe: vi.fn(async () => Promise.reject(new Error("offline"))),
+    });
+    await expect(disableWebPush(browser, offline)).resolves.toBe("still-on");
+    await expect(disableWebPush(browser, fakeApi())).resolves.toBe("off");
   });
 });
 

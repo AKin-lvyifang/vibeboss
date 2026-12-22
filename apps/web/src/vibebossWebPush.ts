@@ -14,6 +14,7 @@ import {
   webPushLocale,
   type WebPushApi,
   type WebPushBrowser,
+  type WebPushDisableResult,
   type WebPushPlatform,
   type WebPushState,
   type WebPushStatus,
@@ -56,6 +57,10 @@ const liveBrowser: WebPushBrowser = {
     registrationPromise ??= navigator.serviceWorker
       .register(WEB_PUSH_SERVICE_WORKER_URL, { scope: "/" })
       .then(() => navigator.serviceWorker.ready);
+    // A failed registration is retried on the next click.
+    registrationPromise.catch(() => {
+      registrationPromise = null;
+    });
     return registrationPromise;
   },
 };
@@ -167,18 +172,12 @@ export function turnOnWebPush(locale: string): Promise<WebPushStatus> {
   });
 }
 
-export function turnOffWebPush(): Promise<boolean> {
+export function turnOffWebPush(): Promise<WebPushDisableResult> {
   setState({ busy: true });
-  return disableWebPush(liveBrowser, liveApi).then(
-    () => {
-      setState({ status: "off", busy: false });
-      return true;
-    },
-    () => {
-      setState({ status: "off", busy: false });
-      return false;
-    },
-  );
+  return disableWebPush(liveBrowser, liveApi).then((result) => {
+    setState(result === "still-on" ? { busy: false } : { status: "off", busy: false });
+    return result;
+  });
 }
 
 export function sendTestNotification(): Promise<boolean> {

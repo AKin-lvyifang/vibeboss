@@ -56,14 +56,16 @@ export function VibeBossWebPushSettings() {
       });
       return;
     }
-    void turnOffWebPush().then((removed) => {
+    void turnOffWebPush().then((result) => {
       toastManager.add(
-        removed
+        result === "off"
           ? { type: "success", title: gt`Turned off` }
-          : {
-              type: "warning",
-              title: gt`Turned off on this phone. Your computer will stop sending after its next attempt.`,
-            },
+          : result === "off-on-phone"
+            ? {
+                type: "warning",
+                title: gt`Turned off on this phone. Your computer will stop sending after its next attempt.`,
+              }
+            : { type: "error", title: gt`Couldn't turn off phone notifications. Try again.` },
       );
     });
   };

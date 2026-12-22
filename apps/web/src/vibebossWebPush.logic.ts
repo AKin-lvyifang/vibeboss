@@ -142,16 +142,31 @@ export async function enableWebPush(
   return subscribeAndRegister(registration, publicKey, api, locale);
 }
 
-export async function disableWebPush(browser: WebPushBrowser, api: WebPushApi) {
-  const registration = await browser.registration();
-  const subscription = await registration.pushManager.getSubscription();
-  if (!subscription) return;
+/**
+ * `off`: nothing more is sent. `off-on-phone`: only the browser dropped it, so the server cleans up
+ * after its next attempt. `still-on`: neither side dropped it, so notifications keep coming.
+ */
+export type WebPushDisableResult = "off" | "off-on-phone" | "still-on";
+
+export async function disableWebPush(
+  browser: WebPushBrowser,
+  api: WebPushApi,
+): Promise<WebPushDisableResult> {
+  let subscription: PushSubscription | null;
+  try {
+    const registration = await browser.registration();
+    subscription = await registration.pushManager.getSubscription();
+  } catch {
+    return "still-on";
+  }
+  if (!subscription) return "off";
   const removed = await api.unsubscribe(subscription.endpoint).then(
     () => true,
     () => false,
   );
-  await subscription.unsubscribe();
-  if (!removed) throw new Error("web push registration was not removed");
+  const dropped = await subscription.unsubscribe().catch(() => false);
+  if (removed) return "off";
+  return dropped ? "off-on-phone" : "still-on";
 }
 
 export async function sendTestWebPush(browser: WebPushBrowser, api: WebPushApi) {
