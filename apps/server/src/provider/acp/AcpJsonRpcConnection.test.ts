@@ -469,7 +469,7 @@ describe("AcpSessionRuntime", () => {
     );
   });
 
-  it.effect("retries session creation without servers when MCP startup fails", () =>
+  it.effect("retries MCP failures on startup and on a running connection", () =>
     Effect.gen(function* () {
       const attempts: Array<unknown> = [];
       const server = { name: "t3-code", command: mockAgentCommand, args: [], env: [] };
@@ -486,7 +486,14 @@ describe("AcpSessionRuntime", () => {
       });
 
       expect((yield* runtime.start()).sessionId).toBe("mock-session-1");
-      expect(attempts).toMatchObject([{ mcpServers: [server] }, { mcpServers: [] }]);
+      const nextServer = { ...server, name: "next-session-tool" };
+      yield* runtime.newSession({ mcpServers: [nextServer] });
+      expect(attempts).toMatchObject([
+        { mcpServers: [server] },
+        { mcpServers: [] },
+        { mcpServers: [nextServer] },
+        { mcpServers: [] },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
