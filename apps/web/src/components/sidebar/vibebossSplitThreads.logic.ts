@@ -153,6 +153,35 @@ export interface ArrangedSplitThreads {
   readonly tabCounts: Record<SplitThreadTab, number>;
 }
 
+/**
+ * Single column: drops read threads older than the time filter and keeps the rest in their order.
+ * Threads grouped with another listed one stay, so a group never loses rows.
+ */
+export function cutOlderThreads(
+  threads: readonly EnvironmentThreadShell[],
+  input: {
+    readonly cutoffMs: number | null;
+    readonly routeThreadKey: string | null;
+    readonly placeOf: (key: string) => SplitCategory | null;
+  },
+): readonly EnvironmentThreadShell[] {
+  const { cutoffMs } = input;
+  if (cutoffMs === null) return threads;
+  const groupSizes = new Map<string, number>();
+  for (const { group } of threads) {
+    if (group) groupSizes.set(group.id, (groupSizes.get(group.id) ?? 0) + 1);
+  }
+  return threads.filter((thread) => {
+    const key = splitThreadKey(thread);
+    return (
+      splitThreadActivity(thread).ms >= cutoffMs ||
+      key === input.routeThreadKey ||
+      input.placeOf(key) !== null ||
+      (thread.group != null && groupSizes.get(thread.group.id)! > 1)
+    );
+  });
+}
+
 type SidebarDropPlan = ReturnType<typeof planSidebarThreadDrop>;
 
 /**

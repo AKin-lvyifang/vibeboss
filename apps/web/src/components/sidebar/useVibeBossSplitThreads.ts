@@ -14,14 +14,14 @@ import {
   registerAttentionNavigator,
   type AttentionThread,
 } from "../../vibebossAttention";
-import { useSplitTimeRange } from "../../vibebossSplitView";
+import { useListTimeRange, useSplitTimeRange } from "../../vibebossSplitView";
 import {
   arrangeSplitThreads,
   classifySplitThread,
+  cutOlderThreads,
   splitRangeCutoffMs,
   splitThreadActivity,
   splitThreadKey,
-  NO_SPLIT_COUNTS,
   type ArrangedSplitThreads,
   type SplitCategory,
   type SplitThreadTab,
@@ -29,14 +29,22 @@ import {
 
 const NO_HOLDS: ReadonlyMap<string, SplitCategory> = new Map();
 
-interface SplitThreadsInput {
-  readonly enabled: boolean;
+interface ThreadClassesInput {
+  /** The split view is open. Otherwise the single column lists the threads. */
+  readonly split: boolean;
   readonly tab: SplitThreadTab;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
   /** Physical project key to logical project key in the split view. */
   readonly projectKeys: ReadonlyMap<string, string>;
   readonly scopeKey: string | null;
+  readonly routeThreadKey: string | null;
+}
+
+interface ArrangeThreadsInput {
+  readonly split: boolean;
+  readonly tab: SplitThreadTab;
+  readonly classes: ReturnType<typeof useVibeBossThreadClasses>;
   readonly routeThreadKey: string | null;
   readonly pinned: readonly EnvironmentThreadShell[];
   readonly active: readonly EnvironmentThreadShell[];
@@ -55,22 +63,13 @@ function liveCategory(
   ).category;
 }
 
-const EMPTY_OVERVIEW = {
-  categoryByKey: new Map<string, SplitCategory | null>(),
-  countsByProject: new Map<string, Record<SplitCategory, number>>(),
-  totalCounts: NO_SPLIT_COUNTS,
-  queue: [] as AttentionThread[],
-};
-
 function splitOverview(
-  enabled: boolean,
   threads: readonly EnvironmentThreadShell[],
   delegatedUnderParent: ReadonlySet<string>,
   projectKeys: ReadonlyMap<string, string>,
   nowIso: string,
   localVisits: Readonly<Record<string, string>>,
 ) {
-  if (!enabled) return EMPTY_OVERVIEW;
   const allThreads = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
   const categoryByKey = new Map<string, SplitCategory | null>();
   const totalCounts = { attention: 0, unread: 0, running: 0 };
@@ -121,31 +120,29 @@ function extraSplitCategories(
 }
 
 /**
- * VibeBoss split view: sorts and filters the second column by what each thread asks of the
- * user, counts the same classes per project, and publishes the waiting threads for the jump.
+ * VibeBoss: what each thread asks of the user, counted per project, with the time filter of the
+ * open layout. In the split view it also publishes the waiting threads for the jump.
  */
-export function useVibeBossSplitThreads(input: SplitThreadsInput) {
-  const [range, setRange] = useSplitTimeRange();
+export function useVibeBossThreadClasses(input: ThreadClassesInput) {
+  const splitRange = useSplitTimeRange();
+  const listRange = useListTimeRange();
+  const { split, tab } = input;
+  const [range, setRange] = split ? splitRange : listRange;
   const nowMinute = useNowMinute();
   const localVisits = useUiStateStore((store) => store.threadLastVisitedAtById);
-  const { enabled, tab } = input;
 
   const nowIso = `${nowMinute}:00.000Z`;
   const { categoryByKey, countsByProject, totalCounts, queue } = splitOverview(
-    enabled,
     input.threads,
     input.delegatedUnderParent,
     input.projectKeys,
     nowIso,
     localVisits,
   );
-  const extraCategories = enabled
-    ? extraSplitCategories(categoryByKey, [input.pinned, input.active, input.working], localVisits)
-    : null;
-  const categoryOf = (key: string) => categoryByKey.get(key) ?? extraCategories?.get(key) ?? null;
+  const categoryOf = (key: string) => categoryByKey.get(key) ?? null;
 
   // An opened unread or attention row keeps its place until the user changes the view.
-  const epoch = `${input.scopeKey ?? "*"}\n${tab}\n${range}`;
+  const epoch = `${split}\n${input.scopeKey ?? "*"}\n${tab}\n${range}`;
   const [holds, setHolds] = useState<{
     epoch: string;
     map: ReadonlyMap<string, SplitCategory>;
@@ -153,13 +150,12 @@ export function useVibeBossSplitThreads(input: SplitThreadsInput) {
   const heldMap = holds?.epoch === epoch ? holds.map : NO_HOLDS;
   const routeCategory = input.routeThreadKey === null ? null : categoryOf(input.routeThreadKey);
   if (
-    enabled &&
     input.routeThreadKey !== null &&
     (routeCategory === "attention" || routeCategory === "unread") &&
     heldMap.get(input.routeThreadKey) !== routeCategory
   ) {
     setHolds({ epoch, map: new Map(heldMap).set(input.routeThreadKey, routeCategory) });
-  } else if (holds !== null && (!enabled || holds.epoch !== epoch)) {
+  } else if (holds !== null && holds.epoch !== epoch) {
     setHolds(null);
   }
   const placeOf = (key: string): SplitCategory | null => {
@@ -168,38 +164,56 @@ export function useVibeBossSplitThreads(input: SplitThreadsInput) {
     return heldMap.get(key) ?? live;
   };
 
-  const arranged: ArrangedSplitThreads | null = enabled
-    ? arrangeSplitThreads({
-        tab,
-        cutoffMs: splitRangeCutoffMs(range, Date.parse(nowIso)),
-        routeThreadKey: input.routeThreadKey,
-        pinned: input.pinned,
-        active: input.active,
-        working: input.working,
-        visibleWorking: input.visibleWorking,
-        placeOf,
-        categoryOf,
-      })
-    : null;
+  const cutoffMs = splitRangeCutoffMs(range, Date.parse(nowIso));
 
   const router = useRouter();
   const openThread = (ref: ScopedThreadRef) =>
     void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the waiting threads to the chat header, which lives outside the sidebar
   useEffect(() => {
-    publishAttentionQueue(enabled, queue);
-  }, [enabled, queue]);
+    publishAttentionQueue(split, queue);
+  }, [split, queue]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the chat header navigate through the sidebar's router
   useEffect(() => registerAttentionNavigator(openThread), [openThread]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the published queue when the sidebar unmounts
   useEffect(() => () => publishAttentionQueue(false, []), []);
 
   return {
-    tab: enabled ? tab : "all",
     range,
     setRange,
-    arranged,
+    cutoffMs,
+    placeOf,
+    categoryByKey,
+    localVisits,
     countsByProject,
     totalCounts,
+    /** Null in the split view, whose arranged list applies the time filter itself. */
+    cutOlder: split
+      ? null
+      : (threads: readonly EnvironmentThreadShell[]) =>
+          cutOlderThreads(threads, { cutoffMs, routeThreadKey: input.routeThreadKey, placeOf }),
   };
+}
+
+/** Sorts and filters the listed threads by class, and counts them for the tabs. */
+export function arrangeListedThreads(input: ArrangeThreadsInput): ArrangedSplitThreads {
+  const { categoryByKey, localVisits, placeOf, cutoffMs } = input.classes;
+  // A row moved ahead of the server can be listed before the overview counts it.
+  const extraCategories = extraSplitCategories(
+    categoryByKey,
+    [input.pinned, input.active, input.working],
+    localVisits,
+  );
+  return arrangeSplitThreads({
+    tab: input.tab,
+    // The single column's lists arrive cut.
+    cutoffMs: input.split ? cutoffMs : null,
+    routeThreadKey: input.routeThreadKey,
+    pinned: input.pinned,
+    active: input.active,
+    working: input.working,
+    visibleWorking: input.visibleWorking,
+    placeOf: (key) => placeOf(key) ?? extraCategories.get(key) ?? null,
+    categoryOf: (key) => categoryByKey.get(key) ?? extraCategories.get(key) ?? null,
+  });
 }

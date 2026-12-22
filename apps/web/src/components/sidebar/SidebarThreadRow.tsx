@@ -960,7 +960,7 @@ type SidebarThreadRowProps = {
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
-  /** VibeBoss split view: a thread waiting on the user, or unread, shows a dot instead of its status. */
+  /** VibeBoss thread list: a thread waiting on the user, or unread, shows a dot instead of its status. */
   splitDots?: boolean | undefined;
 };
 
@@ -2063,6 +2063,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
+                  ) : inFolder && !outline && splitDot !== null ? (
+                    <span className="text-xs">{statusNode}</span>
                   ) : (inFolder || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
