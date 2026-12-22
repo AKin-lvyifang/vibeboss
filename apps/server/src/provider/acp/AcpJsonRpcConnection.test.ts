@@ -469,6 +469,27 @@ describe("AcpSessionRuntime", () => {
     );
   });
 
+  it.effect("retries session creation without servers when MCP startup fails", () =>
+    Effect.gen(function* () {
+      const attempts: Array<unknown> = [];
+      const server = { name: "t3-code", command: mockAgentCommand, args: [], env: [] };
+      const runtime = yield* AcpSessionRuntime.make({
+        ...mockRuntimeOptions,
+        spawn: { ...mockRuntimeOptions.spawn, env: { T3_ACP_FAIL_MCP_STARTUP: "1" } },
+        mcpServers: [server],
+        requestLogger: (event) =>
+          Effect.sync(() => {
+            if (event.method === "session/new" && event.status === "started") {
+              attempts.push(event.payload);
+            }
+          }),
+      });
+
+      expect((yield* runtime.start()).sessionId).toBe("mock-session-1");
+      expect(attempts).toMatchObject([{ mcpServers: [server] }, { mcpServers: [] }]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   // agy 1.5.22 advertises no mcpCapabilities, yet Antigravity threads must still reach the
   // user's HTTP MCP servers. Agents that did not opt in keep the strict ACP filter.
   it.effect.each([

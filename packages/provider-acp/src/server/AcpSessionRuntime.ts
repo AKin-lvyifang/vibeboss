@@ -39,6 +39,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import {
   AcpProcessGroupTerminationError,
@@ -2440,7 +2441,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       },
     );
 
-    const setupSession = Effect.gen(function* () {
+    const requestSession = Effect.fn("AcpSessionRuntime.requestSession")(function* (
+      mcpServers: ReadonlyArray<EffectAcpSchema.McpServer>,
+    ) {
       let sessionId: string;
       let sessionSetupResult:
         | EffectAcpSchema.LoadSessionResponse
@@ -2457,7 +2460,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
             sessionId,
             cwd: options.cwd,
             ...additionalDirectories,
-            mcpServers: sessionMcpServers(initializeResult),
+            mcpServers,
           } satisfies EffectAcpSchema.LoadSessionRequest;
           sessionSetupResult = yield* runLoadSessionWithReplayIdle(loadPayload, initializeResult);
         } else if (initializeResult.agentCapabilities?.sessionCapabilities?.resume != null) {
@@ -2465,7 +2468,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
             sessionId,
             cwd: options.cwd,
             ...additionalDirectories,
-            mcpServers: sessionMcpServers(initializeResult),
+            mcpServers,
           } satisfies EffectAcpSchema.ResumeSessionRequest;
           sessionSetupResult = yield* runLoggedRequest(
             "session/resume",
@@ -2482,7 +2485,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       } else {
         const createPayload = {
           cwd: options.cwd,
-          mcpServers: sessionMcpServers(initializeResult),
+          mcpServers,
           ...additionalDirectories,
         } satisfies EffectAcpSchema.NewSessionRequest;
         const created = yield* runLoggedRequest(
@@ -2496,6 +2499,23 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
 
       return { sessionId, sessionSetupResult };
     });
+
+    const servers = sessionMcpServers(initializeResult);
+    const setupSession = requestSession(servers).pipe(
+      Effect.catchIf(
+        (error) => servers.length > 0 && /mcp/i.test(error.message),
+        (error) =>
+          Effect.logWarning("Retrying ACP session setup without MCP servers", {
+            agent: initializeResult.agentInfo?.name ?? "unknown",
+            error: makeProviderFailure({
+              message: sanitizeAcpStderrExcerpt(error.message, homeDirectory),
+            }).message,
+          }).pipe(
+            Effect.andThen(requestSession([])),
+            Effect.mapError(() => error),
+          ),
+      ),
+    );
 
     if (options.authenticateEagerly === true) {
       // The configured method is authoritative here: Antigravity accepts
