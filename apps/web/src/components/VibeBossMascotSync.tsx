@@ -64,13 +64,14 @@ function useSyncedMascotField<T extends string | number>(input: {
     void (input.prepare ? input.prepare(value) : Promise.resolve(value)).then((prepared) => {
       if (isCancelled()) return;
       if (prepared !== value) input.take(prepared);
-      sent.current.add(fingerprint(prepared));
+      const print = fingerprint(prepared);
+      sent.current.add(print);
       // A failed save is not retried until the value changes again, so it reports once.
-      updateSettings({ [key]: prepared });
+      updateSettings({ [key]: prepared }, { onFailed: () => sent.current.delete(print) });
     });
   });
-  const agree = useEffectEvent((value: T, settled: boolean) => {
-    if (settled) sent.current.clear();
+  const agree = useEffectEvent((value: T) => {
+    sent.current.delete(fingerprint(value));
     markSynced(value);
   });
   const isOwnEcho = useEffectEvent((print: string) => sent.current.delete(print));
@@ -81,18 +82,19 @@ function useSyncedMascotField<T extends string | number>(input: {
     const localPrint = fingerprint(local);
     const serverPrint = server === null ? null : fingerprint(server);
     if (server !== null && serverPrint === localPrint) {
-      agree(server, true);
+      agree(server);
       return;
     }
     const synced = readLocalStorageValue(syncedKey, null, SyncedFingerprint);
     if (server !== null && serverPrint !== synced) {
-      // Another device's value, or this device's earlier save while nothing newer was edited here.
-      if (!isOwnEcho(serverPrint ?? "") || localPrint === synced) {
+      if (!isOwnEcho(serverPrint ?? "")) {
         take(server);
         return;
       }
-      // This device's earlier save landed while a newer edit waits here: keep it and send it.
-      agree(server, false);
+      // This device's earlier save landed after a newer edit here (or a return to the old value):
+      // keep the edit and send it. Taking another device's value clears `sent`, so a save of this
+      // device that echoes after that is still taken from the server.
+      agree(server);
     }
     // A device that never changed this field has nothing to share.
     if (server === null && isDefault) return;
