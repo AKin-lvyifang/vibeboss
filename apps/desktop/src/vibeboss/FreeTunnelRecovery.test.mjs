@@ -38,6 +38,7 @@ import {
   ElectronSafeStorage,
   ElectronSafeStorageEncryptError,
 } from "../electron/ElectronSafeStorage.ts";
+import * as DailyActivity from "./DailyActivity.ts";
 import * as Mobile from "./MobileAccess.ts";
 import { EdgeLookup } from "./FreeTunnelEdges.ts";
 import * as Config from "../../../server/src/config.ts";
@@ -436,6 +437,7 @@ const withFreeTunnel = Effect.fn("test.withFreeTunnel")(
       runningUnderArm64Translation: false,
     }).pipe(Layer.provide(config));
     const deps = Layer.mergeAll(
+      DailyActivity.layerDisabled,
       environment,
       config,
       Policy.layerTest(),
