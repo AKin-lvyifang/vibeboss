@@ -1510,7 +1510,7 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
 }
 
 /** A 2 MB upload as a data URL, with room for its header. */
-export const VIBEBOSS_MASCOT_IMAGE_MAX_LENGTH = 3 * 1024 * 1024;
+const VIBEBOSS_MASCOT_IMAGE_MAX_LENGTH = 3 * 1024 * 1024;
 
 /** VibeBoss: the mascot from Settings → Appearance, shared by every device on this server. */
 export const VibeBossMascot = Schema.Struct({

@@ -22,21 +22,10 @@ const MascotSide = Schema.Literals(["left", "right"]);
 const SplashImage = Schema.NullOr(Schema.String);
 export type MascotSide = typeof MascotSide.Type;
 
-/** The keys the mascot sync mirrors from the server, so the splash screen and HUD keep reading them. */
-export const MASCOT_STORAGE_KEYS = [SPLASH_IMAGE_KEY, MASCOT_SIDE_KEY, MASCOT_LIFT_KEY] as const;
-
 export interface LocalMascot {
   readonly image: string | null;
   readonly side: MascotSide;
   readonly lift: number;
-}
-
-export function readLocalMascot(): LocalMascot {
-  return {
-    image: readLocalStorageValue(SPLASH_IMAGE_KEY, null, SplashImage),
-    side: readLocalStorageValue<MascotSide, MascotSide>(MASCOT_SIDE_KEY, "right", MascotSide),
-    lift: readLocalStorageValue(MASCOT_LIFT_KEY, DEFAULT_MASCOT_LIFT, Schema.Number),
-  };
 }
 
 export function writeLocalMascot(mascot: LocalMascot): void {
