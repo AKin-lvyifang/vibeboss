@@ -792,16 +792,28 @@ export default function ChatView(props: ChatViewProps) {
       loading: serverThreadHistory.loading,
       error: serverThreadHistory.error,
       gaps: historyGaps,
-      onLoadEarlier: (throughEntryId, runId) => {
-        void loadEarlierThreadHistory({
+      jumpCursor: () =>
+        JSON.stringify([
+          historyGaps.at(-1)?.cursor ?? serverThreadHistory.historyCursor,
+          ...serverVisibleTurnItems.flatMap(({ item }) =>
+            item.deferredWork?.deferredTurn ? [item.deferredWork.cursor] : [],
+          ),
+        ]),
+      onLoadEarlier: (throughEntryId, runId, transient) => {
+        const request = loadEarlierThreadHistory({
           environmentId: routeThreadDetailRef.environmentId,
           input: {
             threadId: routeThreadDetailRef.threadId,
             // This timeline draws gaps, so a target far back loads as the page around it.
             ...(throughEntryId === undefined ? {} : { throughEntryId, detach: true }),
+            ...(transient ? { transient } : {}),
             ...(runId === undefined ? {} : { runId }),
           },
         });
+        if (transient)
+          return request.then((result) =>
+            result._tag === "Success" ? result.value._tag : "error",
+          );
       },
       onLoadGap: (gapSeamItemId) =>
         loadEarlierThreadHistory({

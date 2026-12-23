@@ -3378,11 +3378,12 @@ it.effect(
           }),
         );
         const a = yield* Proposals.create(origin, [{ kind: "personal", text: "A fact" }]);
-        yield* Proposals.create(origin, [{ kind: "personal", text: "Another fact" }]);
+        const b = yield* Proposals.create(origin, [{ kind: "personal", text: "Another fact" }]);
         yield* Proposals.recover();
         yield* message("memory-next");
         const shell = yield* engine.getThreadShell(threadId);
         assert.equal(shell?.pendingMemoryItemCount, 2);
+        assert.equal(shell?.pendingMemoryProposalId, b.proposalId);
         assert.isNull(shell?.pendingRuntimeRequest);
         assert.equal(
           (yield* store.getThreadRecords(threadId, ["turnItems"], {
@@ -3404,6 +3405,31 @@ it.effect(
         if (card?.type === "memory_proposal")
           assert.equal(card.proposal.items[0]?.state, "declined");
         assert.equal((yield* engine.getThreadShell(threadId))?.pendingMemoryItemCount, 1);
+        const draft = {
+          kind: "rule_draft" as const,
+          revision: (yield* Rules.readDraftRevisions).rules,
+          members: [],
+          leadRules: "First draft",
+        };
+        const first = yield* Proposals.create(origin, [draft]);
+        yield* Proposals.recover();
+        assert.equal(
+          (yield* engine.getThreadShell(threadId))?.pendingMemoryProposalId,
+          first.proposalId,
+        );
+        const latest = yield* Proposals.create(origin, [{ ...draft, leadRules: "Second draft" }]);
+        yield* Proposals.recover();
+        const updated = yield* engine.getThreadShell(threadId);
+        assert.equal(updated?.pendingMemoryItemCount, 2);
+        assert.equal(updated?.pendingMemoryProposalId, latest.proposalId);
+        const retired = yield* store.getTurnItem({
+          threadId,
+          itemId: TurnItemId.make(first.proposalId),
+        });
+        assert.equal(
+          retired?.type === "memory_proposal" && retired.proposal.items[0]?.allowedActions.length,
+          0,
+        );
         const msgs = (yield* store.getThreadRecords(threadId, ["messages"])).messages;
         assert.ok(msgs.some((m) => m.text.includes("1 条未记录")));
       }).pipe(

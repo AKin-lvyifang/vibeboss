@@ -97,6 +97,77 @@ const enqueue = Effect.fn("MemoryProposal.enqueue")(function* (record: Record, r
   };
   yield* db`INSERT INTO vibeboss_memory_outbox(id,body) VALUES(${record.card.proposalId + "-" + record.card.revision},${json(body)})`;
 });
+// Only rules_propose makes a single full draft without a restoreId. UPSERT keeps
+// insertion order, whereas accepting or retrying an older card changes updatedAt.
+const retireOlderRuleDrafts = Effect.fn("MemoryProposal.retireOlderRuleDrafts")(function* (
+  threadId?: ThreadId,
+) {
+  const db = yield* SqlClient.SqlClient;
+  const drafts = yield* db<{ body: string; pending: number; unfinished: number }>`
+    WITH pending AS (
+      SELECT thread_id, MIN(rowid) AS first FROM vibeboss_memory_proposals
+      WHERE pending > 0 ${threadId === undefined ? db`` : db`AND thread_id = ${threadId}`}
+        AND json_extract(body, '$.targets[0].op.kind') = 'rule_draft'
+      GROUP BY thread_id
+    )
+    SELECT draft.body, draft.pending, EXISTS (
+      SELECT 1 FROM vibeboss_memory_actions WHERE proposal_id = draft.id AND done = 0
+    ) AS unfinished FROM pending
+    JOIN vibeboss_memory_proposals draft USING (thread_id)
+    WHERE draft.rowid >= pending.first
+      AND json_extract(body, '$.targets[0].op.kind') = 'rule_draft'
+      AND json_extract(body, '$.targets[0].op.restoreId') IS NULL
+      AND json_array_length(body, '$.targets') = 1
+      AND json_extract(body, '$.card.origin') = 'manual'
+    ORDER BY draft.rowid DESC`;
+  const newer = new Map<ThreadId, Set<NonNullable<Targets.Target["ruleChanges"]>>>();
+  // Older cards carry both fields even for a one-field edit. Recover their exact
+  // base from a later write's undo data or the still-current revision, never a guess.
+  const bases = new Map<string, ReturnType<typeof Versions.fields>>();
+  let checkedCurrent = false;
+  for (const draft of drafts) {
+    const record = (yield* decodeJson(draft.body)) as Record;
+    const target = record.targets[0]!;
+    const { op, delta } = target;
+    if (op.kind !== "rule_draft") continue;
+    if (delta?.epoch && delta.team)
+      bases.set(delta.epoch, { leadRules: delta.before, members: delta.team.before });
+    if (!target.ruleChanges && !bases.has(op.revision) && !checkedCurrent) {
+      checkedCurrent = true;
+      const current = yield* Effect.gen(function* () {
+        return {
+          revision: (yield* Rules.readDraftRevisions).rules,
+          fields: Versions.fields(yield* Rules.readConfig()),
+        };
+      }).pipe(
+        Versions.serialized,
+        Effect.orElseSucceed(() => null),
+      );
+      if (current) bases.set(current.revision, current.fields);
+    }
+    const base = bases.get(op.revision);
+    const changes = target.ruleChanges ?? (base && Targets.changedRuleFields(op, base));
+    if (!changes) continue;
+    const id = record.card.threadId;
+    const covered = newer.get(id) ?? new Set<NonNullable<Targets.Target["ruleChanges"]>>();
+    // Two independent later drafts do not replace a single combined proposal.
+    const replaced = covered.has("both") || covered.has(changes);
+    covered.add(changes);
+    newer.set(id, covered);
+    // Rules may already be saved. Recovery needs the original card revision to record undo.
+    if (!draft.pending || !replaced || draft.unfinished) continue;
+    const { error: _error, ...item } = target.display;
+    target.display = {
+      ...item,
+      revision: item.revision + 1,
+      state: "declined",
+      allowedActions: [],
+    };
+    record.card = { ...record.card, revision: record.card.revision + 1, items: [target.display] };
+    yield* saveRecord(record);
+    yield* enqueue(record);
+  }
+});
 const retrySync = Effect.fn("MemoryProposal.retrySync")(function* (record: Record) {
   const providers = yield* (yield* Providers.ProviderRegistry).getProviders;
   if ((yield* Rules.syncRuleFiles(providers, true)).pendingFiles.length) return false;
@@ -152,7 +223,14 @@ export const create = Effect.fn("MemoryProposal.create")(function* (
     ...(options.note ? { note: options.note } : {}),
   };
   const record = { origin, targets, card, fingerprint, completedOnce: false };
-  yield* db.withTransaction(saveRecord(record).pipe(Effect.andThen(enqueue(record))));
+  yield* db.withTransaction(
+    Effect.gen(function* () {
+      yield* saveRecord(record);
+      if (ops.length === 1 && ops[0]?.kind === "rule_draft" && !ops[0].restoreId)
+        yield* retireOlderRuleDrafts(origin.threadId);
+      yield* enqueue(record);
+    }),
+  );
   return card;
 }, serial);
 export const listForThread = Effect.fn("MemoryProposal.list")(function* (threadId: ThreadId) {
@@ -160,7 +238,16 @@ export const listForThread = Effect.fn("MemoryProposal.list")(function* (threadI
   const db = yield* SqlClient.SqlClient;
   const rows = yield* db<{
     card: string;
-  }>`SELECT json_extract(body,'$.card') card FROM vibeboss_memory_proposals WHERE thread_id=${threadId} AND pending>0 UNION ALL SELECT card FROM (SELECT json_extract(body,'$.card') card FROM vibeboss_memory_proposals WHERE thread_id=${threadId} AND pending=0 AND NOT (json_extract(body,'$.card.origin')='auto' AND json_extract(body,'$.card.items[0].state')='pending') ORDER BY json_extract(body,'$.updatedAt') DESC,rowid DESC LIMIT 20)`;
+  }>`
+    SELECT json_extract(body,'$.card') card FROM vibeboss_memory_proposals
+    WHERE thread_id=${threadId} AND pending>0
+    UNION ALL SELECT card FROM (
+      SELECT json_extract(body,'$.card') card FROM vibeboss_memory_proposals
+      WHERE thread_id=${threadId} AND pending=0
+        AND NOT (json_extract(body,'$.card.origin')='auto' AND json_extract(body,'$.card.items[0].state')='pending')
+        AND json_array_length(body,'$.card.items[0].allowedActions') IS NOT 0
+      ORDER BY json_extract(body,'$.updatedAt') DESC,rowid DESC LIMIT 20
+    )`;
   return yield* Effect.forEach(rows, (row) =>
     decodeJson(row.card).pipe(Effect.map((value) => value as MemoryProposal)),
   );
@@ -626,8 +713,10 @@ export const recover = Effect.fn("MemoryProposal.recover")(function* () {
   }
 }, serial);
 
-export const start = () =>
-  recoverLegacyDrafts().pipe(
+export const start = Effect.fn("MemoryProposal.start")(function* () {
+  const db = yield* SqlClient.SqlClient;
+  yield* serial(db.withTransaction(retireOlderRuleDrafts()));
+  yield* recoverLegacyDrafts().pipe(
     Effect.catchCause(Effect.logWarning),
     Effect.andThen(
       recover().pipe(
@@ -637,3 +726,4 @@ export const start = () =>
     ),
     Effect.forkScoped,
   );
+});

@@ -108,6 +108,147 @@ const fixture = <A, E, R>(test: (fixture: Fixture) => Effect.Effect<A, E, R>) =>
       ),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+it.effect("only the latest whole rules draft can be accepted, even from an old open card", () =>
+  fixture(() =>
+    Effect.gen(function* () {
+      const revision = (yield* Rules.readDraftRevisions).rules;
+      const draft = { kind: "rule_draft" as const, revision, members: [], leadRules: "First" };
+      const old = yield* Proposals.create(origin, [draft]);
+      const other = yield* Proposals.create({ ...origin, threadId: ThreadId.make("other") }, [
+        draft,
+      ]);
+      const restore = yield* Proposals.create(origin, [{ ...draft, restoreId: "snapshot" }]);
+      const unrelated = yield* Proposals.create(origin, [
+        { kind: "personal", text: "Answer in Chinese" },
+        { kind: "lead_rules", mode: "append", text: "Ask before publishing" },
+      ]);
+      const latest = yield* Proposals.create(origin, [{ ...draft, leadRules: "Second" }]);
+      const stale = yield* Proposals.mutate(
+        {
+          threadId: origin.threadId,
+          proposalId: old.proposalId,
+          itemId: old.items[0]!.itemId,
+          expectedItemRevision: 0,
+          clientRequestId: "old-open-card",
+        },
+        "accept",
+        [],
+      );
+      expect(stale.results[0]?.ok).toBe(false);
+      expect(stale.proposal.items[0]?.allowedActions).toEqual([]);
+      expect((yield* Rules.readConfig()).leadRules).toBe("");
+      const cards = yield* Proposals.listForThread(origin.threadId);
+      expect(cards).toEqual(expect.arrayContaining([restore, unrelated, latest]));
+      expect(cards).toHaveLength(3);
+      expect(
+        cards.flatMap((card) => card.items.filter((item) => item.state === "pending")),
+      ).toHaveLength(4);
+      expect(yield* Proposals.listForThread(other.threadId)).toEqual([other]);
+    }),
+  ),
+);
+const editor = {
+  id: "editor",
+  name: "Editor",
+  providerInstanceId: "codex",
+  model: "m",
+  effort: "high",
+  note: "Review",
+};
+const team = { members: [editor], leadRules: "" };
+const text = { members: [], leadRules: "Revised" };
+const both = { ...text, members: [editor] };
+it.effect.each([
+  { name: "members then text", first: team, second: text, remaining: 2 },
+  { name: "text then members", first: text, second: team, remaining: 2 },
+  { name: "both then text", first: both, second: text, remaining: 2 },
+  { name: "both then members", first: both, second: team, remaining: 2 },
+  { name: "members then both", first: team, second: both, remaining: 1 },
+  { name: "both then both", first: both, second: { ...both, leadRules: "New" }, remaining: 1 },
+] as const)(
+  "matches changed rule fields on creation and upgrade: $name",
+  ({ first, second, remaining }) =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const base = {
+          kind: "rule_draft" as const,
+          revision: (yield* Rules.readDraftRevisions).rules,
+        };
+        const old = yield* Proposals.create(origin, [{ ...base, ...first }]);
+        const [original] = yield* db<{
+          body: string;
+        }>`SELECT body FROM vibeboss_memory_proposals WHERE id=${old.proposalId}`;
+        const latest = yield* Proposals.create(origin, [{ ...base, ...second }]);
+        const count = () =>
+          db<{ n: number }>`SELECT SUM(pending) n FROM vibeboss_memory_proposals`.pipe(
+            Effect.map((rows) => rows[0]!.n),
+          );
+        const immediate = yield* count();
+        yield* Proposals.recover();
+        yield* db`UPDATE vibeboss_memory_proposals SET body=${original!.body}, pending=1, revision=0 WHERE id=${old.proposalId}`;
+        yield* db`UPDATE vibeboss_memory_proposals SET body=json_remove(body, '$.targets[0].ruleChanges')`;
+        yield* Effect.scoped(Proposals.start());
+        expect({ immediate, startup: yield* count() }).toEqual({
+          immediate: remaining,
+          startup: remaining,
+        });
+        const pending = (yield* Proposals.listForThread(origin.threadId)).map(
+          (card) => card.proposalId,
+        );
+        expect(pending).toContain(latest.proposalId);
+        expect(pending.includes(old.proposalId)).toBe(remaining === 2);
+      }),
+    ),
+);
+it.effect(
+  "on upgrade an already saved later draft retires the old pending one and keeps undo",
+  () =>
+    fixture(({ receipts }) =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const revision = (yield* Rules.readDraftRevisions).rules;
+        const draft = { kind: "rule_draft" as const, revision, members: [], leadRules: "First" };
+        const first = yield* Proposals.create(origin, [draft]);
+        const [legacy] = yield* db<{
+          body: string;
+        }>`SELECT body FROM vibeboss_memory_proposals WHERE id=${first.proposalId}`;
+        const second = yield* Proposals.create(origin, [{ ...draft, leadRules: "Second" }]);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: second.proposalId,
+          itemId: second.items[0]!.itemId,
+        };
+        yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 0, clientRequestId: "save" },
+          "accept",
+          [],
+        );
+        yield* Proposals.recover();
+        // Recreate the old on-disk state, including a later edit time on the older draft.
+        yield* db`UPDATE vibeboss_memory_proposals SET body=json_set(${legacy!.body}, '$.updatedAt', 99999999), pending=1, revision=0 WHERE id=${first.proposalId}`;
+        yield* db`UPDATE vibeboss_memory_proposals SET body=json_remove(body, '$.targets[0].ruleChanges')`;
+        yield* Effect.scoped(Proposals.start());
+        yield* Effect.scoped(Proposals.start());
+        yield* Proposals.recover();
+        expect(yield* db`SELECT SUM(pending) AS count FROM vibeboss_memory_proposals`).toEqual([
+          { count: 0 },
+        ]);
+        expect((yield* Rules.readConfig()).leadRules).toBe("Second");
+        expect(receipts).toHaveLength(1);
+        expect(
+          (yield* Proposals.listForThread(origin.threadId)).map((card) => card.proposalId),
+        ).toEqual([second.proposalId]);
+        const undo = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "undo" },
+          "undo",
+          [],
+        );
+        expect(undo.results[0]?.ok).toBe(true);
+        expect((yield* Rules.readConfig()).leadRules).toBe("");
+      }),
+    ),
+);
 it.effect("serializes two clients and undoes stacked file writes in order", () =>
   fixture(({ root, file, original, receipts }) =>
     Effect.gen(function* () {
@@ -268,6 +409,51 @@ it.effect("restores initial empty personal memory, rules, pitfall IDs and projec
       expect(yield* fs.exists(note)).toBe(false);
     }),
   ),
+);
+it.effect(
+  "recovers an applied rule and its undo when a newer draft arrives before acknowledgement",
+  () =>
+    fixture(({ receipts }) =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const propose = (leadRules: string) =>
+          Rules.readDraftRevisions.pipe(
+            Effect.flatMap(({ rules }) =>
+              Proposals.create(origin, [
+                { kind: "rule_draft", revision: rules, members: [], leadRules },
+              ]),
+            ),
+          );
+        const first = yield* propose("First");
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: first.proposalId,
+          itemId: first.items[0]!.itemId,
+        };
+        const accept = { ...ref, expectedItemRevision: 0, clientRequestId: "accept" };
+        yield* db`CREATE TRIGGER lose_ack BEFORE UPDATE ON vibeboss_memory_proposals BEGIN SELECT RAISE(FAIL,'simulated shutdown'); END`;
+        expect((yield* Effect.result(Proposals.mutate(accept, "accept", [])))._tag).toBe("Failure");
+        yield* db`DROP TRIGGER lose_ack`;
+        expect((yield* Rules.readConfig()).leadRules).toBe("First");
+        const second = yield* propose("Second");
+        yield* Effect.scoped(Proposals.start());
+        yield* Proposals.recover();
+        const cards = yield* Proposals.listForThread(origin.threadId);
+        expect(cards.find((card) => card.proposalId === first.proposalId)?.items[0]).toMatchObject({
+          state: "saved",
+          allowedActions: ["undo"],
+        });
+        expect(receipts).toHaveLength(1);
+        expect(cards).toContainEqual(second);
+        const undo = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "undo" },
+          "undo",
+          [],
+        );
+        expect(undo.results[0]?.ok).toBe(true);
+        expect((yield* Rules.readConfig()).leadRules).toBe("");
+      }),
+    ),
 );
 it.effect(
   "recovers a committed file after losing the SQLite acknowledgement and sends three distinct receipts",
