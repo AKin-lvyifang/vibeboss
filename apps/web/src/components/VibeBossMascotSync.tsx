@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ServerSettings } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useUpdatePrimarySettings } from "../hooks/useSettings";
 import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
@@ -36,7 +36,8 @@ function fingerprint(value: string | number): string {
 
 /**
  * Keeps one mascot field in this browser in step with the server's. The fingerprint of the value
- * both last agreed on tells a change made here (push it) from one made elsewhere (take it).
+ * both last agreed on tells a change made here (push it) from one made elsewhere (take it); the
+ * values this device sent and has not seen come back tell its own late echoes from other devices.
  */
 function useSyncedMascotField<T extends string | number>(input: {
   readonly key: MascotSettingKey;
@@ -50,10 +51,12 @@ function useSyncedMascotField<T extends string | number>(input: {
   const { key, ready, local, server, isDefault } = input;
   const syncedKey = `vibeboss:mascot-synced:${key}`;
   const updateSettings = useUpdatePrimarySettings();
+  const sent = useRef(new Set<string>());
   const markSynced = (value: T) =>
     writeLocalStorageValue(syncedKey, fingerprint(value), null, SyncedFingerprint);
 
   const take = useEffectEvent((value: T) => {
+    sent.current.clear();
     input.take(value);
     markSynced(value);
   });
@@ -61,25 +64,35 @@ function useSyncedMascotField<T extends string | number>(input: {
     void (input.prepare ? input.prepare(value) : Promise.resolve(value)).then((prepared) => {
       if (isCancelled()) return;
       if (prepared !== value) input.take(prepared);
-      // The fingerprint moves only when the server echoes a value back: a save confirmed after
-      // another device's newer one must not mark this device's stale value as agreed. A failed save
-      // is not retried until the value changes again, so it reports once.
+      sent.current.add(fingerprint(prepared));
+      // A failed save is not retried until the value changes again, so it reports once.
       updateSettings({ [key]: prepared });
     });
   });
-  const agree = useEffectEvent((value: T) => markSynced(value));
+  const agree = useEffectEvent((value: T, settled: boolean) => {
+    if (settled) sent.current.clear();
+    markSynced(value);
+  });
+  const isOwnEcho = useEffectEvent((print: string) => sent.current.delete(print));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mirrors the server's mascot into localStorage, which the splash screen and HUD read outside React, and pushes local edits back.
   useEffect(() => {
     if (!ready) return;
-    if (server !== null && fingerprint(server) === fingerprint(local)) {
-      agree(server);
+    const localPrint = fingerprint(local);
+    const serverPrint = server === null ? null : fingerprint(server);
+    if (server !== null && serverPrint === localPrint) {
+      agree(server, true);
       return;
     }
     const synced = readLocalStorageValue(syncedKey, null, SyncedFingerprint);
-    if (server !== null && fingerprint(server) !== synced) {
-      take(server);
-      return;
+    if (server !== null && serverPrint !== synced) {
+      // Another device's value, or this device's earlier save while nothing newer was edited here.
+      if (!isOwnEcho(serverPrint ?? "") || localPrint === synced) {
+        take(server);
+        return;
+      }
+      // This device's earlier save landed while a newer edit waits here: keep it and send it.
+      agree(server, false);
     }
     // A device that never changed this field has nothing to share.
     if (server === null && isDefault) return;
