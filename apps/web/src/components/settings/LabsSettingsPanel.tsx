@@ -461,7 +461,7 @@ function McpGatewayRow() {
       serverScoped
       {...searchableSetting("mcp-gateway-beta")}
       settingKeys={["mcpGatewayEnabled"]}
-      description={gt`Agents reach HTTP MCP servers through VibeBoss, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.`}
+      description={gt`VibeBoss handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once VibeBoss knows the tools, Claude starts command servers on first use. Changes apply when the agent restarts.`}
       control={
         <ScopedSwitch
           settingKeys={["mcpGatewayEnabled"]}

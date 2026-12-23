@@ -2,20 +2,10 @@
 // upstream merges touch as few files as possible.
 
 export {
+  VIBEBOSS_HIDDEN_SETTINGS,
   VIBEBOSS_HIDDEN_SETTING_ROWS,
   VIBEBOSS_MOBILE_DOWNLOAD_URL,
 } from "@t3tools/shared/VibeBossSettingsVisibility";
-
-/** Settings pages aimed at developers; VibeBoss hides them from navigation and search. */
-export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
-  "/settings/keybindings",
-  "/settings/snap-shot",
-  "/settings/devices",
-  "/settings/secrets",
-  "/settings/maintenance",
-  // MCP servers every agent gets live in Skills, MCP & plugins instead.
-  "/settings/tools",
-]);
 
 export { VIBEBOSS_THREAD_HANDOFF } from "@t3tools/shared/VibeBossThreadHandoff";
 

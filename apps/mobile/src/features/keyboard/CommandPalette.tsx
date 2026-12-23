@@ -1,3 +1,4 @@
+import { VIBEBOSS_HIDDEN_SETTINGS } from "@t3tools/shared/VibeBossSettingsVisibility";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -52,6 +53,7 @@ import {
   useProjects,
   useQuietThreadShell,
 } from "../../state/entities";
+import { readNewThreadProject } from "../../state/new-thread-project";
 import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
@@ -392,6 +394,17 @@ export function CommandPalette(props: {
         searchTerms: ["schedule", "automations", "recurring"],
         run: () => openSettings(navigation, "SettingsScheduledTasks"),
       },
+      ...(!VIBEBOSS_HIDDEN_SETTINGS.has("/settings/tools")
+        ? [
+            {
+              key: "tools",
+              kind: "action" as const,
+              title: gt`MCP servers`,
+              searchTerms: ["tools", "mcp", "sign in", "oauth"],
+              run: () => openSettings(navigation, "SettingsTools"),
+            },
+          ]
+        : []),
       {
         key: "usage",
         kind: "action",
@@ -448,18 +461,20 @@ export function CommandPalette(props: {
         kind: "action",
         title: gt`New thread in ${{ project: activeProject.title }}`,
         searchTerms: ["new task", "chat", "create"],
-        run: () =>
+        run: () => {
+          const project = readNewThreadProject(activeProject);
           selectDetail({
             name: "Thread",
             params: {
               draft: {
                 requestId: uuidv4(),
-                environmentId: activeProject.environmentId,
-                projectId: activeProject.id,
-                title: activeProject.title,
+                environmentId: project.environmentId,
+                projectId: project.id,
+                title: project.title,
               },
             },
-          }),
+          });
+        },
       });
     }
     if (activeThreadRef) {

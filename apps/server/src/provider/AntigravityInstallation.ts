@@ -1366,6 +1366,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         url: asset.url,
         path: archivePath,
         checksum: asset.sha512,
+        resumeInterrupted: true,
         maxBytes: MAX_DOWNLOAD_BYTES,
         timeout: DOWNLOAD_TIMEOUT,
         progress: (downloadedBytes, totalBytes) =>

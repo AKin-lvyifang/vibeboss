@@ -141,7 +141,7 @@ const needsRestart = (before: Routes, after: Routes) =>
 
 const CHOICES = {
   connect: { title: "Remote Access", description: "Creates a tunnel to control your PC." },
-  lan: { title: "Local network", description: "LAN and tailnet. Pairing code required." },
+  lan: { title: "Local network", description: "Any device on your LAN or tailnet, with a code." },
 } satisfies Record<Route, { readonly title: string; readonly description: string }>;
 
 /** The commands hints name, run with the caller's --base-dir and launcher. */

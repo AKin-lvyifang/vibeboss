@@ -5,6 +5,7 @@ export const VIBEBOSS_MOBILE_DOWNLOAD_URL: string = "";
 /** Setting rows VibeBoss has no use for (switches all off by default); hidden from the page and search. */
 export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "guest-links",
+  "host-request-notifications",
   "privacy-policy",
   "telemetry-export",
   "simlock-hosts",
@@ -15,4 +16,15 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "workflow-skipped-runs",
   // Rows keep VibeBoss's own layout; the upstream row editor stays out of the way.
   ...(VIBEBOSS_SIDEBAR_ROW_LAYOUT ? [] : ["sidebar-row-layout"]),
+]);
+
+/** Settings pages aimed at developers; VibeBoss hides them from navigation and search. */
+export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
+  "/settings/keybindings",
+  "/settings/snap-shot",
+  "/settings/devices",
+  "/settings/secrets",
+  "/settings/maintenance",
+  // MCP servers every agent gets live in Skills, MCP & plugins instead.
+  "/settings/tools",
 ]);

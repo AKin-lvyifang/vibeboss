@@ -388,9 +388,11 @@ function AgentRow({
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3">
           {icon}
-          <h4 className="min-w-0 truncate text-sm font-medium text-foreground">{name}</h4>
+          <h4 dir="auto" className="min-w-0 truncate text-sm font-medium text-foreground">
+            {name}
+          </h4>
           {description ? (
-            <p className="col-start-2 mt-0.5 truncate text-xs text-muted-foreground">
+            <p dir="auto" className="col-start-2 mt-0.5 truncate text-xs text-muted-foreground">
               {description}
             </p>
           ) : null}

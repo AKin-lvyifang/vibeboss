@@ -10,19 +10,14 @@ import { extractedTextPath, hasVersionedText } from "../attachmentPaths.ts";
 import { attachmentFileExtension, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import {
-  isOfficeDocument,
   makeDocumentParser,
   MAX_DOCUMENT_BYTES,
   withParserSlot,
 } from "../vibeboss/DocumentParser.ts";
 
-const supportsAttachment = (extension: string) =>
-  extension === "ipynb" || isOfficeDocument(extension);
-
 export const resolveExtractedTextPath = Effect.fn("DocumentText.resolveExtractedTextPath")(
   function* (path: string) {
-    const extension = path.split(".").at(-1)?.toLowerCase();
-    if (!extension || !supportsAttachment(extension)) return;
+    if (!hasVersionedText(attachmentFileExtension(path))) return;
     const fs = yield* FileSystem.FileSystem;
     const sidecar = extractedTextPath(path);
     return yield* fs.exists(sidecar).pipe(
@@ -105,8 +100,7 @@ const make = Effect.gen(function* () {
   const extracting = yield* Cache.make({ capacity: Infinity, timeToLive: 0, lookup: extract });
   const ensure = Effect.fn("DocumentText.ensure")(
     function* (path: string) {
-      const extension = path.split(".").at(-1)?.toLowerCase();
-      if (!extension || !supportsAttachment(extension)) return;
+      if (!hasVersionedText(attachmentFileExtension(path))) return;
       const sidecar = extractedTextPath(path);
       if (yield* fs.exists(sidecar)) return sidecar;
       return yield* Cache.get(extracting, path);

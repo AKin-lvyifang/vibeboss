@@ -39,6 +39,10 @@ const nitroCopyFiles = [
   "apps/mobile-nitro/src/ui/uikit.ts",
 ];
 const webCopyFiles = [
+  "apps/desktop/src/permissions/macPermissionHelper.html",
+  "apps/server/src/speech/signIn.raw.html",
+  "apps/server/src/startup.raw.html",
+  "apps/server/src/provider/codexAuthCallback.raw.html",
   "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
   "apps/web/src/components/settings/SettingsPanels.tsx",
   "apps/web/index.html",
@@ -226,6 +230,12 @@ apply("apps/mobile/package.json", (source) =>
 // German compounds join the product name to nouns such as "Tools" with hyphens.
 apply("apps/web/src/i18n/translations/de.json", (text) =>
   text.replace(/\bT3-(?=Tools|Feedback)/g, "VibeBoss-"),
+);
+apply("apps/server/src/provider/codexAuthCallback.raw.html", (source) =>
+  source.replaceAll("<strong>T3</strong> Code", "<strong>VibeBoss</strong>"),
+);
+apply("apps/server/src/cloud/cliAuth.raw.html", (source) =>
+  source.replaceAll("T3 Connect", "Remote Access"),
 );
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));
