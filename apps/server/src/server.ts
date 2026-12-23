@@ -152,6 +152,9 @@ import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
+import * as WebPush from "./vibeboss/webPush/WebPush.ts";
+import * as WebPushWorker from "./vibeboss/webPush/WebPushWorker.ts";
+import * as WebPushHttp from "./vibeboss/webPush/http.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -831,6 +834,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
+  Layer.effectDiscard(WebPushWorker.start()),
   Layer.effectDiscard(DemoWorker.start()),
   Layer.effectDiscard(RuleWorkflow.start()),
   Layer.effectDiscard(MemoryProposals.start()),
@@ -987,6 +991,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(CodexManagedTokenBroker.layer),
   Layer.provideMerge(layerServerEnvironment),
+  Layer.provideMerge(WebPush.layer),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(
     Layer.mergeAll(AssetSigner.layer, EnvironmentKeys.layer, WorkspacePreviewRevisions.layer),
@@ -1048,6 +1053,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(PreviewHttp.layer.pipe(Layer.provide(ThreadBrowser.layer))),
       Layer.provide(ProjectHttp.layer),
+      Layer.provide(WebPushHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),

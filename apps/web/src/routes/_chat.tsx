@@ -8,6 +8,8 @@ import { resolveThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { VibeBossWebPushNavigator } from "../components/vibeboss/VibeBossWebPushPrompt";
+import { rememberPairReturnPath } from "../vibebossWebPush.logic";
 
 function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
@@ -26,6 +28,7 @@ function ChatRouteLayout() {
       )}
       {modalOpen ? <Outlet /> : null}
       <GlobalVoiceInputIndicator hidden={modalOpen} />
+      <VibeBossWebPushNavigator />
     </>
   );
 }
@@ -36,6 +39,8 @@ export const Route = createFileRoute("/_chat")({
       context.authGateState.status !== "authenticated" &&
       context.authGateState.status !== "hosted-static"
     ) {
+      // VibeBoss: a notification link survives re-pairing.
+      rememberPairReturnPath(location.pathname);
       throw redirect({ to: "/pair", replace: true });
     }
     return { appModalPage: isAppModalPage(location.pathname) };

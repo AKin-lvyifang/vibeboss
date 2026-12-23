@@ -4,6 +4,7 @@ import { ThreadId } from "@t3tools/contracts";
 import { makeThreadFixture } from "../../test-fixtures";
 import {
   arrangeSplitThreads,
+  cutOlderThreads,
   splitStateOnlyDrop,
   splitThreadKey,
   type SplitCategory,
@@ -198,5 +199,35 @@ describe("split view tabs", () => {
     const unread = arrangeSplitThreads({ ...input, tab: "unread" });
     expect(unread.active).toEqual([groupedUnread, held]);
     expect(unread.tabCounts).toEqual(all.tabCounts);
+  });
+});
+
+describe("single column time filter", () => {
+  it("hides only older read threads and keeps the user's order", () => {
+    const old = "2026-01-01T00:00:00.000Z";
+    const recent = "2026-01-03T00:00:00.000Z";
+    const thread = (id: string, updatedAt: string, groupId?: string) =>
+      makeThreadFixture({
+        id: ThreadId.make(id),
+        updatedAt,
+        ...(groupId ? { group: { id: groupId, name: groupId } } : {}),
+      });
+    const threads = [
+      thread("old-unread", old),
+      thread("old-read", old),
+      thread("recent-read", recent),
+      thread("old-open", old),
+      thread("old-grouped", old, "pair"),
+      thread("recent-grouped", recent, "pair"),
+      thread("old-alone-in-group", old, "alone"),
+    ];
+    const input = {
+      routeThreadKey: splitThreadKey(threads[3]!),
+      placeOf: (key: string) => (key === splitThreadKey(threads[0]!) ? ("unread" as const) : null),
+    };
+    expect(
+      cutOlderThreads(threads, { ...input, cutoffMs: Date.parse(recent) }).map(({ id }) => id),
+    ).toEqual(["old-unread", "recent-read", "old-open", "old-grouped", "recent-grouped"]);
+    expect(cutOlderThreads(threads, { ...input, cutoffMs: null })).toBe(threads);
   });
 });

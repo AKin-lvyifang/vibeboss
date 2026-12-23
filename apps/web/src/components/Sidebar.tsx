@@ -277,14 +277,16 @@ import {
 } from "./sidebar/SidebarChrome";
 import {
   CustomSectionHeader,
-  SidebarSessionsHeading,
+  SingleColumnHeading,
   SplitColumnHeader,
   SplitOlderThreadsRow,
   SplitProjectList,
+  SplitProjectsHeading,
   SplitTabEmpty,
 } from "./sidebar/VibeBossSplitView";
-import { useVibeBossSplitThreads } from "./sidebar/useVibeBossSplitThreads";
+import { arrangeListedThreads, useVibeBossThreadClasses } from "./sidebar/useVibeBossSplitThreads";
 import { VibeBossSampleProjectSidebar } from "./vibeboss/sampleProject/VibeBossSampleProjectSidebar";
+import { VibeBossWebPushPrompt } from "./vibeboss/VibeBossWebPushPrompt";
 import {
   SPLIT_WINDOW_MINIMUM_ROWS,
   VibeBossSplitThreadViewport,
@@ -584,6 +586,10 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  // VibeBoss single column: drops Active threads the time filter hides.
+  readonly cutOlder:
+    | ((threads: readonly EnvironmentThreadShell[]) => readonly EnvironmentThreadShell[])
+    | null;
 }) {
   const {
     projectScopeKey,
@@ -597,6 +603,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    cutOlder,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -651,8 +658,8 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
+  const activeThreads = cutOlder ? cutOlder(partition.activeThreads) : partition.activeThreads;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -734,6 +741,8 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    activeThreads,
+    olderActiveCount: partition.activeThreads.length - activeThreads.length,
     workingShelfEnabled,
     threads,
     searchableThreads:
@@ -741,7 +750,7 @@ function useSidebarThreads(input: {
         ? partition.searchableThreads
         : [
             ...pinnedThreads,
-            ...activeThreads,
+            ...partition.activeThreads,
             ...workingThreads,
             ...snoozedThreads,
             ...settledThreads,
@@ -1405,6 +1414,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const splitProject =
     splitActive && scopedProjectGroups.length === 1 ? (scopedProjectGroups[0] ?? null) : null;
   const [splitThreadTab, setSplitThreadTab] = useSplitThreadTab();
+  // A selection must not outlive the view it was made in: its bulk actions would reach hidden threads.
+  const changeThreadTab = (tab: typeof splitThreadTab) => {
+    clearSelection();
+    setSplitThreadTab(tab);
+    if (!splitActive) scrollSidebarToTop(sidebarContentRef.current);
+  };
   // Custom sections belong to the All tab; another tab lists its threads flat.
   const splitSections =
     splitProject && splitThreadTab === "all"
@@ -1537,6 +1552,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const logicalProjectKeys = new Map(
+    projectGroups.flatMap((project) =>
+      project.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, project.projectKey] as const,
+      ),
+    ),
+  );
+  // VibeBoss: the split view's second column and the single column sort, filter and count by what
+  // each thread asks of the user.
+  const threadClasses = useVibeBossThreadClasses({
+    split: splitActive,
+    tab: splitThreadTab,
+    threads,
+    delegatedUnderParent,
+    projectKeys: logicalProjectKeys,
+    scopeKey: projectScopeKey,
+    routeThreadKey: routeRowThreadKey,
+  });
   const {
     pinnedThreads: listedPinnedThreads,
     draggableThreadKeys: listedDraggableThreadKeys,
@@ -1561,7 +1594,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
-    projectFolders,
+    projectFolders: listedProjectFolders,
+    olderActiveCount,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
@@ -1593,30 +1627,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    cutOlder: threadClasses.cutOlder,
   });
-  const logicalProjectKeys = new Map(
-    projectGroups.flatMap((project) =>
-      project.memberProjectRefs.map(
-        (ref) => [`${ref.environmentId}:${ref.projectId}`, project.projectKey] as const,
-      ),
-    ),
-  );
-  // VibeBoss split view: the second column sorts, filters and counts by what each thread asks of the user.
-  const splitThreads = useVibeBossSplitThreads({
-    enabled: splitActive,
+  const arrangedThreads = arrangeListedThreads({
+    split: splitActive,
     tab: splitThreadTab,
-    threads,
-    delegatedUnderParent,
-    projectKeys: logicalProjectKeys,
-    scopeKey: projectScopeKey,
+    classes: threadClasses,
     routeThreadKey: routeRowThreadKey,
     pinned: listedPinnedThreads,
     active: listedActiveThreads,
     working: listedWorkingThreads,
     visibleWorking: listedVisibleWorkingThreads,
   });
-  const splitArranged = splitThreads.arranged;
-  const splitTabFiltering = splitArranged !== null && splitThreads.tab !== "all";
+  const changeThreadRange = (range: typeof threadClasses.range) => {
+    clearSelection();
+    threadClasses.setRange(range);
+  };
+  const splitTabFiltering = splitThreadTab !== "all";
+  // The single column's All tab keeps the user's own order and project folders.
+  const splitArranged = splitActive || splitTabFiltering ? arrangedThreads : null;
+  const projectFolders = splitTabFiltering ? null : listedProjectFolders;
+  const olderThreadCount = splitActive ? arrangedThreads.olderCount : olderActiveCount;
   const pinnedThreads = splitArranged?.pinned ?? listedPinnedThreads;
   const activeThreads = splitArranged?.active ?? listedActiveThreads;
   const workingThreads = splitArranged?.working ?? listedWorkingThreads;
@@ -1641,7 +1672,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ...activeThreads,
         ...visibleWorkingThreads,
         ...visibleSnoozedThreads,
-        ...renderedSettledThreads,
+        ...(splitTabFiltering ? EMPTY_THREADS : renderedSettledThreads),
       ].map(threadShellKey)
     : listedOrderedThreadKeys;
 
@@ -2642,6 +2673,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
+    olderThreadCount === 0 &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
@@ -3214,8 +3246,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const selectedThreadKeys = [...useThreadSelectionStore.getState().selectedThreadKeys];
-      const threadKeys = selectedThreadKeys.filter((threadKey) =>
-        threadByKeyRef.current.has(threadKey),
+      // A selected thread can leave a filtered tab when its state changes.
+      const shownKeys = splitTabFiltering ? new Set(allOrderedThreadKeys) : null;
+      const threadKeys = selectedThreadKeys.filter(
+        (threadKey) =>
+          threadByKeyRef.current.has(threadKey) && (shownKeys === null || shownKeys.has(threadKey)),
       );
       if (threadKeys.length === 0) return;
       const count = threadKeys.length;
@@ -4371,7 +4406,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       onUnpin={attemptUnpin}
                       onAcknowledgeWoke={acknowledgeWoke}
                       onFileDropThreads={handleFileDrop}
-                      splitDots={splitArranged !== null}
+                      splitDots
                     />
                   );
                 };
@@ -4454,18 +4489,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     addWindowRow(
                       "split-tab-empty",
                       6,
-                      () => <SplitTabEmpty tab={splitThreads.tab} />,
+                      () => <SplitTabEmpty tab={splitThreadTab} />,
                       true,
                     );
                   }
-                  if (splitArranged !== null && splitArranged.olderCount > 0) {
+                  if (!splitTabFiltering && olderThreadCount > 0) {
                     addWindowRow(
                       "split:older",
                       2,
                       () => (
                         <SplitOlderThreadsRow
-                          count={splitArranged.olderCount}
-                          onShow={() => splitThreads.setRange("all")}
+                          count={olderThreadCount}
+                          onShow={() => threadClasses.setRange("all")}
                         />
                       ),
                       true,
@@ -4921,9 +4956,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // VibeBoss: the split view opens on All projects.
     setProjectScopeKeys([]);
   };
+  const projectScopeMenu = (trigger: "icon" | "title") => (
+    <SidebarProjectScopeMenu
+      trigger={trigger}
+      environments={environments}
+      excludedEnvironmentIds={excludedEnvironmentIds}
+      onChangeEnvironmentFilter={changeEnvironmentFilter}
+      scopeGroups={scopeGroups}
+      scopedProjectGroups={scopedProjectGroups}
+      projectScopeKeys={projectScopeKeys}
+      showProjectEnvironments={showProjectEnvironments}
+      primaryEnvironmentId={primaryEnvironmentId}
+      environmentMachineById={environmentMachineById}
+      keybindings={keybindings}
+      onSetProjectScopeKeys={setProjectScopeKeys}
+      onToggleProjectScopeKey={toggleProjectScopeKey}
+      onOpenProjectSettings={openProjectSettings}
+      onOpenAddProject={openAddProjectCommandPalette}
+    />
+  );
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      <VibeBossWebPushPrompt />
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
@@ -4954,24 +5009,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           >
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0 || excludedIds.length > 0}
-              projectScope={
-                <SidebarProjectScopeMenu
-                  environments={environments}
-                  excludedEnvironmentIds={excludedEnvironmentIds}
-                  onChangeEnvironmentFilter={changeEnvironmentFilter}
-                  scopeGroups={scopeGroups}
-                  scopedProjectGroups={scopedProjectGroups}
-                  projectScopeKeys={projectScopeKeys}
-                  showProjectEnvironments={showProjectEnvironments}
-                  primaryEnvironmentId={primaryEnvironmentId}
-                  environmentMachineById={environmentMachineById}
-                  keybindings={keybindings}
-                  onSetProjectScopeKeys={setProjectScopeKeys}
-                  onToggleProjectScopeKey={toggleProjectScopeKey}
-                  onOpenProjectSettings={openProjectSettings}
-                  onOpenAddProject={openAddProjectCommandPalette}
-                />
-              }
+              projectScope={splitActive ? projectScopeMenu("icon") : null}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
@@ -4988,7 +5026,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SidebarVibeBossNav />
-            <SidebarSessionsHeading split={splitByProject} onToggleSplit={toggleSplitByProject} />
+            {splitActive ? (
+              <SplitProjectsHeading onToggleSplit={toggleSplitByProject} />
+            ) : (
+              <SingleColumnHeading
+                projectScope={projectScopeMenu("title")}
+                onToggleSplit={toggleSplitByProject}
+                tab={splitThreadTab}
+                onTabChange={changeThreadTab}
+                tabCounts={arrangedThreads.tabCounts}
+                range={threadClasses.range}
+                onRangeChange={changeThreadRange}
+              />
+            )}
           </SidebarGroup>
         }
       >
@@ -4996,8 +5046,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SplitProjectList
             groups={scopeGroups}
             selectedKey={splitProject?.projectKey ?? null}
-            countsByProject={splitThreads.countsByProject}
-            totalCounts={splitThreads.totalCounts}
+            countsByProject={threadClasses.countsByProject}
+            totalCounts={threadClasses.totalCounts}
             onSelectAll={() => setProjectScopeKeys([])}
             onSelect={(group) => setProjectScopeKeys([group.projectKey])}
             onOpenMemory={(group) =>
@@ -5028,11 +5078,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <div className="flex min-h-0 flex-1 flex-col">
               <SplitColumnHeader
                 project={splitProject}
-                tab={splitThreads.tab}
-                onTabChange={setSplitThreadTab}
-                tabCounts={splitArranged?.tabCounts ?? null}
-                range={splitThreads.range}
-                onRangeChange={splitThreads.setRange}
+                tab={splitThreadTab}
+                onTabChange={changeThreadTab}
+                tabCounts={arrangedThreads.tabCounts}
+                range={threadClasses.range}
+                onRangeChange={changeThreadRange}
                 newThreadShortcutLabel={newThreadShortcutLabel}
                 onNewThread={() => {
                   if (splitProject) startThreadInProjectFolder(splitProject);
@@ -5048,8 +5098,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               <VibeBossSplitThreadViewport
                 viewKey={JSON.stringify([
                   projectScopeKey,
-                  splitThreads.tab,
-                  splitThreads.range,
+                  splitThreadTab,
+                  threadClasses.range,
                   isSearchingThreads,
                 ])}
               >

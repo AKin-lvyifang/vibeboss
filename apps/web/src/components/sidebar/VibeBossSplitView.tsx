@@ -70,17 +70,57 @@ function IconAction({
   );
 }
 
-/** Separates the nav rows above from the thread list, and switches the split view. */
-export function SidebarSessionsHeading(props: { split: boolean; onToggleSplit: () => void }) {
+function SplitToggle(props: { split: boolean; onToggleSplit: () => void }) {
   const gt = useGT();
+  return (
+    <IconAction label={gt`Split by project`} active={props.split} onClick={props.onToggleSplit}>
+      <Columns2Icon aria-hidden />
+    </IconAction>
+  );
+}
+
+/** Split view: separates the nav rows above from the project list, and closes the split view. */
+export function SplitProjectsHeading(props: { onToggleSplit: () => void }) {
   return (
     <div className="mt-3 flex h-8 items-center gap-2 border-t border-sidebar-border px-2 pt-3">
       <span className="flex-1 font-medium text-sm text-sidebar-foreground">
-        {props.split ? <T>Projects</T> : <T>Threads</T>}
+        <T>Projects</T>
       </span>
-      <IconAction label={gt`Split by project`} active={props.split} onClick={props.onToggleSplit}>
-        <Columns2Icon aria-hidden />
-      </IconAction>
+      <SplitToggle split onToggleSplit={props.onToggleSplit} />
+    </div>
+  );
+}
+
+/** Single column: the project picker, the time filter and the split switch, with the tabs under them. */
+export function SingleColumnHeading(props: {
+  projectScope: ReactNode;
+  onToggleSplit: () => void;
+  tab: SplitThreadTab;
+  onTabChange: (tab: SplitThreadTab) => void;
+  tabCounts: Record<SplitThreadTab, number>;
+  range: SplitTimeRange;
+  onRangeChange: (range: SplitTimeRange) => void;
+}) {
+  return (
+    <div className="mt-3 border-t border-sidebar-border pt-2">
+      <div className="flex h-8 items-center gap-1 pr-1">
+        <div className="flex min-w-0 flex-1">{props.projectScope}</div>
+        <ThreadRangeMenu
+          iconOnly
+          tab={props.tab}
+          range={props.range}
+          onRangeChange={props.onRangeChange}
+        />
+        <SplitToggle split={false} onToggleSplit={props.onToggleSplit} />
+      </div>
+      <div className="scrollbar-none flex items-center overflow-x-auto border-b border-sidebar-border py-1.5">
+        <ThreadTabs
+          size="tab-compact"
+          tab={props.tab}
+          onTabChange={props.onTabChange}
+          tabCounts={props.tabCounts}
+        />
+      </div>
     </div>
   );
 }
@@ -241,21 +281,68 @@ function useSplitRangeLabels(): Record<SplitTimeRange, string> {
 const SPLIT_RANGES: ReadonlyArray<SplitTimeRange> = ["today", "3d", "7d", "all"];
 const SPLIT_TABS: ReadonlyArray<SplitThreadTab> = ["all", "attention", "unread", "running"];
 
-/** Top of the second column, level with the main header, with the tab row under it. */
-export function SplitColumnHeader(props: {
-  project: SidebarProjectSnapshot | null;
+/** How far back the All tab lists read threads. */
+function ThreadRangeMenu(props: {
+  iconOnly?: boolean;
   tab: SplitThreadTab;
-  onTabChange: (tab: SplitThreadTab) => void;
-  /** Null while the counts are not ready. */
-  tabCounts: Record<SplitThreadTab, number> | null;
   range: SplitTimeRange;
   onRangeChange: (range: SplitTimeRange) => void;
-  newThreadShortcutLabel?: string | null | undefined;
-  onNewThread: () => void;
-  onAddSection: () => void;
 }) {
   const gt = useGT();
   const rangeLabels = useSplitRangeLabels();
+  const narrowed = props.range !== "all";
+  return (
+    // Hidden, not removed, off the All tab: the title keeps its width.
+    <span className={cn("flex shrink-0", props.tab !== "all" && "invisible")}>
+      <Menu>
+        <MenuTrigger
+          render={
+            props.iconOnly ? (
+              <Button size="icon-xs" variant={narrowed ? "secondary" : "ghost-muted"} />
+            ) : (
+              <Button size="xs" variant="ghost-muted" />
+            )
+          }
+          aria-label={gt`Time range for read threads: ${{ range: rangeLabels[props.range] }}`}
+        >
+          <ListFilterIcon
+            aria-hidden
+            className={props.iconOnly && narrowed ? "text-primary" : undefined}
+          />
+          {props.iconOnly ? null : rangeLabels[props.range]}
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuGroup>
+            <MenuGroupLabel>
+              <T>Time range for read threads</T>
+            </MenuGroupLabel>
+            <MenuRadioGroup
+              value={props.range}
+              onValueChange={(value) => props.onRangeChange(value as SplitTimeRange)}
+            >
+              {SPLIT_RANGES.map((range) => (
+                <MenuRadioItem key={range} value={range} closeOnClick>
+                  <span className="flex items-center justify-between gap-3">
+                    {rangeLabels[range]}
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuGroup>
+        </MenuPopup>
+      </Menu>
+    </span>
+  );
+}
+
+function ThreadTabs(props: {
+  size: "tab" | "tab-compact";
+  tab: SplitThreadTab;
+  onTabChange: (tab: SplitThreadTab) => void;
+  tabCounts: Record<SplitThreadTab, number>;
+}) {
+  const gt = useGT();
   const { resolvedTheme } = useTheme();
   const tabLabels: Record<SplitThreadTab, string> = {
     all: gt({ context: "thread list tab" })`All`,
@@ -263,6 +350,45 @@ export function SplitColumnHeader(props: {
     unread: gt({ context: "thread list tab" })`Unread`,
     running: gt({ context: "thread list tab" })`Running`,
   };
+  return (
+    <ToggleGroup
+      // The sliding highlight copies the chosen tab's color once; a theme change repaints it.
+      key={resolvedTheme}
+      aria-label={gt`Thread list tabs`}
+      variant="tab"
+      size={props.size}
+      value={[props.tab]}
+      onValueChange={(value) => {
+        const next = value[0] as SplitThreadTab | undefined;
+        if (next) props.onTabChange(next);
+      }}
+    >
+      {SPLIT_TABS.map((tab) => {
+        const count = props.tabCounts[tab];
+        return (
+          <Toggle key={tab} value={tab}>
+            {tabLabels[tab]}
+            {count > 0 ? <span className="tabular-nums">{count}</span> : null}
+          </Toggle>
+        );
+      })}
+    </ToggleGroup>
+  );
+}
+
+/** Top of the second column, level with the main header, with the tab row under it. */
+export function SplitColumnHeader(props: {
+  project: SidebarProjectSnapshot | null;
+  tab: SplitThreadTab;
+  onTabChange: (tab: SplitThreadTab) => void;
+  tabCounts: Record<SplitThreadTab, number>;
+  range: SplitTimeRange;
+  onRangeChange: (range: SplitTimeRange) => void;
+  newThreadShortcutLabel?: string | null | undefined;
+  onNewThread: () => void;
+  onAddSection: () => void;
+}) {
+  const gt = useGT();
   return (
     <>
       <div className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
@@ -274,38 +400,7 @@ export function SplitColumnHeader(props: {
         <span className="min-w-0 flex-1 truncate font-medium text-sm">
           {props.project ? props.project.displayName : <T>All projects</T>}
         </span>
-        {/* Hidden, not removed, off the All tab: the title keeps its width. */}
-        <span className={cn("flex shrink-0", props.tab !== "all" && "invisible")}>
-          <Menu>
-            <MenuTrigger
-              render={<Button size="xs" variant="ghost-muted" />}
-              aria-label={gt`Time range for read threads: ${{ range: rangeLabels[props.range] }}`}
-            >
-              <ListFilterIcon aria-hidden />
-              {rangeLabels[props.range]}
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuGroup>
-                <MenuGroupLabel>
-                  <T>Time range for read threads</T>
-                </MenuGroupLabel>
-                <MenuRadioGroup
-                  value={props.range}
-                  onValueChange={(value) => props.onRangeChange(value as SplitTimeRange)}
-                >
-                  {SPLIT_RANGES.map((range) => (
-                    <MenuRadioItem key={range} value={range} closeOnClick>
-                      <span className="flex items-center justify-between gap-3">
-                        {rangeLabels[range]}
-                        <MenuRadioItemIndicator />
-                      </span>
-                    </MenuRadioItem>
-                  ))}
-                </MenuRadioGroup>
-              </MenuGroup>
-            </MenuPopup>
-          </Menu>
-        </span>
+        <ThreadRangeMenu tab={props.tab} range={props.range} onRangeChange={props.onRangeChange} />
         {props.project && props.tab === "all" ? (
           <IconAction label={gt`New section`} onClick={props.onAddSection}>
             <ListPlusIcon aria-hidden />
@@ -323,28 +418,12 @@ export function SplitColumnHeader(props: {
         </IconAction>
       </div>
       <div className="scrollbar-none flex shrink-0 items-center overflow-x-auto border-b border-sidebar-border px-2 py-1.5">
-        <ToggleGroup
-          // The sliding highlight copies the chosen tab's color once; a theme change repaints it.
-          key={resolvedTheme}
-          aria-label={gt`Thread list tabs`}
-          variant="tab"
+        <ThreadTabs
           size="tab"
-          value={[props.tab]}
-          onValueChange={(value) => {
-            const next = value[0] as SplitThreadTab | undefined;
-            if (next) props.onTabChange(next);
-          }}
-        >
-          {SPLIT_TABS.map((tab) => {
-            const count = props.tabCounts?.[tab] ?? 0;
-            return (
-              <Toggle key={tab} value={tab}>
-                {tabLabels[tab]}
-                {count > 0 ? <span className="tabular-nums">{count}</span> : null}
-              </Toggle>
-            );
-          })}
-        </ToggleGroup>
+          tab={props.tab}
+          onTabChange={props.onTabChange}
+          tabCounts={props.tabCounts}
+        />
       </div>
     </>
   );
