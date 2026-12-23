@@ -87,35 +87,59 @@ describe("DocumentText", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "decodes directly inserted Word Symbol characters when refreshing attachment text",
-    () =>
-      Effect.gen(function* () {
-        const config = yield* ServerConfig.ServerConfig;
-        const documents = yield* DocumentText.DocumentText;
-        const path = NodePath.join(config.attachmentsDir, "symbols.docx");
-        NodeFS.writeFileSync(
-          path,
-          docxFixture(
-            '<w:p><w:r><w:t>Angle </w:t><w:sym w:font="Symbol" w:char="F061"/>' +
-              '<w:t> = 5</w:t><w:sym w:font="Symbol" w:char="00B1"/><w:t>2</w:t></w:r></w:p>',
-          ),
-        );
-        NodeFS.writeFileSync(path + "-v37.txt", "Angle \uf061 = 5±2");
-        const sidecar = yield* documents.ensure(path);
-        expect(sidecar).toBe(path + "-v38.txt");
-        expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe("Angle α = 5±2");
-      }).pipe(Effect.provide(layer)),
+  it.effect.each([
+    {
+      font: "Symbol",
+      content:
+        '<w:t>Angle </w:t><w:sym w:font="Symbol" w:char="F061"/>' +
+        '<w:t> = 5</w:t><w:sym w:font="Symbol" w:char="00B1"/><w:t>2</w:t>',
+      expected: "Angle α = 5±2",
+    },
+    {
+      font: "Wingdings",
+      content: ["F0FE", "F0A8", "F0FC", "F0DF", "F0E0"]
+        .map((char) => `<w:sym w:font="Wingdings" w:char="${char}"/>`)
+        .join('<w:t xml:space="preserve"> </w:t>'),
+      expected: "☑ ☐ ✓ ← →",
+    },
+    {
+      font: "Arial",
+      content:
+        '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>Private \uf061 position</w:t>',
+      expected: "Private \uf061 position",
+    },
+  ])("reads Word's $font characters using the original font", ({ font, content, expected }) =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const documents = yield* DocumentText.DocumentText;
+      const path = NodePath.join(config.attachmentsDir, `symbols-${font}.docx`);
+      NodeFS.writeFileSync(path, docxFixture(`<w:p><w:r>${content}</w:r></w:p>`));
+      NodeFS.writeFileSync(path + "-v38.txt", "Stale extract");
+      const sidecar = yield* documents.ensure(path);
+      expect(sidecar).toBe(path + "-v39.txt");
+      expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe(expected);
+    }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each(["direct", "inherited"] as const)(
-    "decodes PowerPoint Symbol characters with %s font selection",
-    (source) =>
+  it.effect.each([
+    { font: "Symbol", source: "direct", raw: "\uf061\uf0b1", expected: "## Slide 1\nα±" },
+    { font: "Symbol", source: "inherited", raw: "\uf061\uf0b1", expected: "## Slide 1\nα±" },
+    {
+      font: "Wingdings",
+      source: "direct",
+      raw: "\uf0fc\uf0e0",
+      expected: "## Slide 1\n\uf0fc\uf0e0",
+    },
+    { font: "Arial", source: "direct", raw: "\uf061!", expected: "## Slide 1\n\uf061!" },
+    { font: "Arial", source: "direct", raw: "α±", expected: "## Slide 1\n\nα±" },
+  ])(
+    "reads PowerPoint $font text $raw with $source font selection",
+    ({ font, source, raw, expected }) =>
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
         const documents = yield* DocumentText.DocumentText;
-        const path = NodePath.join(config.attachmentsDir, `symbols-${source}.pptx`);
-        const properties = '<a:latin typeface="Symbol"/>';
+        const path = NodePath.join(config.attachmentsDir, `${font}-${source}.pptx`);
+        const properties = `<a:latin typeface="${font}"/>`;
         const listStyle =
           source === "inherited"
             ? `<a:lstStyle><a:lvl1pPr><a:defRPr>${properties}</a:defRPr></a:lvl1pPr></a:lstStyle>`
@@ -135,15 +159,15 @@ describe("DocumentText", () => {
             '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Symbols"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/>' +
             listStyle +
             "<a:p>" +
-            run(properties, "\uf061") +
-            run('<a:sym typeface="Symbol"/>', "\uf0b1") +
+            run(properties, raw[0]!) +
+            run(`<a:sym typeface="${font}"/>`, raw[1]!) +
             "</a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
         });
         NodeFS.writeFileSync(path, Buffer.concat([...local, ...central, end]));
-        NodeFS.writeFileSync(path + "-v30.txt", "\uf061\uf0b1");
+        NodeFS.writeFileSync(path + "-v31.txt", "Stale extract");
         const sidecar = yield* documents.ensure(path);
-        expect(sidecar).toBe(path + "-v31.txt");
-        expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe("## Slide 1\n\nα±");
+        expect(sidecar).toBe(path + "-v32.txt");
+        expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe(expected);
       }).pipe(Effect.provide(layer)),
   );
 

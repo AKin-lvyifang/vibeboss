@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs in the isolated parser process.
 import * as NodeFSP from "node:fs/promises";
 
-import { symbolText } from "@t3tools/shared/rtf";
 import * as Yauzl from "yauzl";
 
 // The engines unpack whole parts into memory, so a small archive must not expand without bound.
@@ -56,20 +55,22 @@ export async function extractOfficeText(path: string, extension: string) {
   const { markdown, truncated, diagnostics } = await engines[extension](
     await NodeFSP.readFile(path),
   );
+  // Markdown has no typeface. Read the original runs and style inheritance before decoding font bytes.
+  if ((extension === ".docx" || extension === ".pptx") && /[\uf000-\uf0ff]/u.test(markdown)) {
+    const { extractDocumentText } = await import("./documentTextWorker.ts");
+    return extractDocumentText(path, extension);
+  }
   // These markers address blocks for BetterOffice's editing API. The other stories keep theirs,
   // which tells a reviewer's comment or a footnote from the document's own text.
   const text = markdown.replaceAll(
     /<!-- (?:(?:docx|xlsx|pptx)-export|docx-story: body)[^>]*-->\n*/gu,
     "",
   );
-  // BetterOffice merges runs and drops the symbol typeface, even in its structured export.
-  // Decode mapped Word/PowerPoint private-use bytes with the same Symbol table as RTF.
-  const body = extension === ".xlsx" ? text : symbolText(text);
-  if (!body.trim()) throw new Error("No text extracted");
+  if (!text.trim()) throw new Error("No text extracted");
   const notes = [
     diagnostics.some(({ code }) => code === "formula-result-missing") &&
       "[Some formulas have no saved result and appear as empty cells.]",
     truncated && "[Extracted text truncated.]",
   ].filter(Boolean);
-  return [body.trimEnd(), ...notes].join("\n\n");
+  return [text.trimEnd(), ...notes].join("\n\n");
 }

@@ -75,7 +75,7 @@ function indexDocument(file: ScannedFile, summary: string): IndexDocument {
   const extension = extensionOf(file.path);
   const stamp = [file.stamp, summary];
   if (extension === "pdf") stamp.push("pdf-1");
-  if (extension === "docx" || extension === "pptx") stamp.push("office-symbols-1");
+  if (extension === "docx" || extension === "pptx") stamp.push("office-symbols-2");
   return {
     ...file,
     fileStamp: file.stamp,

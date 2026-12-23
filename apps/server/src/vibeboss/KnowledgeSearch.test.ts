@@ -260,7 +260,7 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("refreshes cached Office passages that still contain private-use Symbol characters", () =>
+it.live("refreshes cached Office passages previously decoded without their font", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -273,22 +273,24 @@ it.live("refreshes cached Office passages that still contain private-use Symbol 
     yield* Knowledge.saveConfig({ version: 1, folder }).pipe(run);
     yield* fs.writeFile(
       path.join(folder, file),
-      docxFixture('<w:p><w:r><w:t>Angle </w:t><w:sym w:font="Symbol" w:char="F061"/></w:r></w:p>'),
+      docxFixture(
+        '<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>Private \uf061 position</w:t></w:r></w:p>',
+      ),
     );
     const verified = yield* verifyDocument(folder, file);
     if (verified.status !== "found") return assert.fail("fixture missing");
     const index = openKnowledgeIndex(path.join(folder, ".vibeboss", "index.sqlite"));
     try {
       index.put(
-        { path: file, stamp: JSON.stringify([verified.file.stamp, ""]) },
+        { path: file, stamp: JSON.stringify([verified.file.stamp, "", "office-symbols-1"]) },
         "",
-        "Angle \uf061",
+        "Private α position",
       );
     } finally {
       index.close();
     }
     const result = yield* readDocument(file, null).pipe(run);
-    assert.include(result.text, "Angle α");
-    assert.notInclude(result.text, "\uf061");
+    assert.include(result.text, "Private \uf061 position");
+    assert.notInclude(result.text, "Private α position");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
