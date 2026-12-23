@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { readLocalStorageValue, useLocalStorage } from "./hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "./hooks/useLocalStorage";
 
 // index.html reads this key before the app loads, so keep the name and JSON encoding in sync.
 const SPLASH_IMAGE_KEY = "vibeboss:splash-image";
@@ -55,6 +59,23 @@ export async function shrinkMascotImage(dataUrl: string): Promise<string> {
 
 export function useSplashImage() {
   return useLocalStorage(SPLASH_IMAGE_KEY, null, SplashImage);
+}
+
+/** Saves another device's image. One this browser has no room for still shows until it closes. */
+export function saveSharedSplashImage(value: string | null) {
+  writeLocalStorageValue(SPLASH_IMAGE_KEY, value, null, SplashImage, { keepRejected: true });
+}
+
+/** Whether the next launch will find this image, rather than one kept for this session only. */
+export function isSplashImageStored(value: string | null): boolean {
+  try {
+    return (
+      window.localStorage.getItem(SPLASH_IMAGE_KEY) ===
+      (value === null ? null : JSON.stringify(value))
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function useMascotSide() {

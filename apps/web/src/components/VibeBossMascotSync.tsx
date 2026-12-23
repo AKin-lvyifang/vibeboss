@@ -9,7 +9,9 @@ import { usePrimaryEnvironment } from "../state/environments";
 import { primaryServerConfigAtom } from "../state/server";
 import {
   DEFAULT_MASCOT_LIFT,
+  isSplashImageStored,
   type MascotSide,
+  saveSharedSplashImage,
   shrinkMascotImage,
   useMascotLift,
   useMascotSide,
@@ -46,14 +48,25 @@ function useSyncedMascotField<T extends string | number>(input: {
   readonly server: T | null;
   readonly isDefault: boolean;
   readonly take: (value: T) => void;
+  /** False when the browser had no room for the value and only this session has it. */
+  readonly isStored?: (value: T) => boolean;
   readonly prepare?: (value: T) => Promise<T>;
 }) {
   const { key, ready, local, server, isDefault } = input;
   const syncedKey = `vibeboss:mascot-synced:${key}`;
   const updateSettings = useUpdatePrimarySettings();
   const sent = useRef(new Set<string>());
-  const markSynced = (value: T) =>
-    writeLocalStorageValue(syncedKey, fingerprint(value), null, SyncedFingerprint);
+  const sessionSynced = useRef<string | null>(null);
+  const readSynced = () => readLocalStorageValue(syncedKey, null, SyncedFingerprint);
+  const markSynced = (value: T) => {
+    const print = fingerprint(value);
+    // A saved fingerprint without its value would make the next launch read the missing value as an
+    // edit made here and push it over the server's.
+    if (input.isStored?.(value) ?? true) {
+      writeLocalStorageValue(syncedKey, print, null, SyncedFingerprint);
+    }
+    sessionSynced.current = readSynced() === print ? null : print;
+  };
 
   const take = useEffectEvent((value: T) => {
     sent.current.clear();
@@ -74,6 +87,7 @@ function useSyncedMascotField<T extends string | number>(input: {
     sent.current.delete(fingerprint(value));
     markSynced(value);
   });
+  const lastSynced = useEffectEvent(() => sessionSynced.current ?? readSynced());
   const isOwnEcho = useEffectEvent((print: string) => sent.current.delete(print));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mirrors the server's mascot into localStorage, which the splash screen and HUD read outside React, and pushes local edits back.
@@ -85,7 +99,7 @@ function useSyncedMascotField<T extends string | number>(input: {
       agree(server);
       return;
     }
-    const synced = readLocalStorageValue(syncedKey, null, SyncedFingerprint);
+    const synced = lastSynced();
     if (server !== null && serverPrint !== synced) {
       if (!isOwnEcho(serverPrint ?? "")) {
         take(server);
@@ -104,7 +118,7 @@ function useSyncedMascotField<T extends string | number>(input: {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [ready, local, server, isDefault, syncedKey]);
+  }, [ready, local, server, isDefault]);
 }
 
 function serverField<K extends MascotSettingKey>(
@@ -122,7 +136,7 @@ export function VibeBossMascotSync() {
   const settings = useAtomValue(primaryServerConfigAtom)?.settings;
   const hasPrimary = usePrimaryEnvironment() !== null;
   const ready = settings !== undefined && hasPrimary;
-  const [image, setImage] = useSplashImage();
+  const [image] = useSplashImage();
   const [side, setSide] = useMascotSide();
   const [lift, setLift] = useMascotLift();
 
@@ -133,7 +147,8 @@ export function VibeBossMascotSync() {
     local: image ?? "",
     server: serverField(settings, "vibebossMascotImage"),
     isDefault: image === null,
-    take: (value: string) => setImage(value === "" ? null : value),
+    take: (value: string) => saveSharedSplashImage(value === "" ? null : value),
+    isStored: (value: string) => isSplashImageStored(value === "" ? null : value),
     prepare: (value: string) => (value === "" ? Promise.resolve(value) : shrinkMascotImage(value)),
   });
   useSyncedMascotField<MascotSide>({
