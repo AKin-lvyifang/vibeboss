@@ -2,7 +2,8 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { type ComponentProps, useState } from "react";
 import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
 import { endpointDefaultPreferenceKey } from "./ConnectionsSettings.logic";
-import { useMobileAccess, VibeBossMobileAccess } from "./VibeBossMobileAccess";
+import { useMobileAccess } from "./VibeBossMobileAccessProvider";
+import { VibeBossMobileAccess } from "./VibeBossMobileAccess";
 
 type PairingOptions = Pick<
   ComponentProps<typeof AuthorizedClientsHeaderAction>,
@@ -24,7 +25,7 @@ export function useVibeBossMobilePairing({
 }: PairingOptions) {
   const access = useMobileAccess(visible);
   const [mobilePairingId, setMobilePairingId] = useState<string | null>(null);
-  const { endpoint } = access;
+  const endpoint = visible ? access.endpoint : null;
   const clients = endpoint
     ? {
         ...list,
@@ -33,7 +34,7 @@ export function useVibeBossMobilePairing({
       }
     : list;
   const latest = list.pairingLinks.find((link) => link.id === list.sharedPairingLinkId);
-  const showMobile = access.available && environmentId !== null;
+  const showMobile = visible && access.available && environmentId !== null;
   const mobileClients =
     showMobile && canRead
       ? list.clientSessions.filter(

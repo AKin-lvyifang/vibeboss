@@ -1280,6 +1280,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+@utility half-width-punctuation {
+  font-feature-settings: "halt";
+}
+
 @utility surface-grain {
   background-image: var(--surface-grain);
   background-repeat: repeat;
@@ -1343,6 +1347,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* VibeBoss sidebar header band behind the mascot. */
   --brand-band: var(--color-sky-200);
   --brand-band-soft: var(--color-indigo-100);
+  --shimmering-color: #ee422e;
+  --shimmering-glow: 0 0 3px rgb(255 61 44 / 34%);
   /* Read aloud: a soft wash on the block being read and a strong one on the spoken word. */
   --read-aloud-block: color-mix(in srgb, var(--info) 9%, transparent);
   --read-aloud-word: color-mix(in srgb, var(--info) 32%, transparent);
@@ -1408,6 +1414,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --guest-foreground: var(--color-fuchsia-300);
     --brand-band: var(--color-sky-950);
     --brand-band-soft: var(--color-indigo-950);
+    --shimmering-color: #ffd4c5;
+    --shimmering-glow: 0 0 3px rgb(255 79 87 / 55%);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
