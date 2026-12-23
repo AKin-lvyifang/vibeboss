@@ -144,10 +144,13 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
             Effect.andThen(Effect.sync(() => claimedPaths.push(claim.finalPath))),
             Effect.uninterruptible,
           );
-          const sidecar = extractedTextPath(claim.currentPath);
-          if (yield* fileSystem.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
-            const finalSidecar = extractedTextPath(claim.finalPath);
-            yield* fileSystem.copyFile(sidecar, finalSidecar).pipe(
+          const sidecar = yield* DocumentText.findAttachmentText(
+            fileSystem,
+            claim.currentPath,
+          ).pipe(Effect.orElseSucceed(() => undefined));
+          if (sidecar) {
+            const finalSidecar = extractedTextPath(claim.finalPath, sidecar.version);
+            yield* fileSystem.copyFile(sidecar.path, finalSidecar).pipe(
               Effect.andThen(Effect.sync(() => claimedPaths.push(finalSidecar))),
               Effect.onError(() =>
                 fileSystem.remove(finalSidecar, { force: true }).pipe(Effect.ignore),

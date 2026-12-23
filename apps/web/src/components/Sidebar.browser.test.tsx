@@ -385,28 +385,22 @@ describe("split sidebar", () => {
     const gap = viewport.querySelector<HTMLElement>("[data-split-row-gap]")!;
     const nextKey = gap.dataset.splitRowGap;
     const preceding = gap.previousElementSibling!;
-    const stops = Array.from(
-      preceding.querySelectorAll<HTMLElement>("button, a[href], [tabindex]"),
-    ).filter(
-      (element) =>
-        element.tabIndex >= 0 &&
-        !element.matches(":disabled") &&
-        element.checkVisibility({ visibilityProperty: true }),
-    );
-    const last = stops.at(-1)!;
+    const lastTabStop = (row: Element) =>
+      Array.from(row.querySelectorAll<HTMLElement>("button, a[href], [tabindex]"))
+        .filter(
+          (element) =>
+            element.tabIndex >= 0 &&
+            !element.matches(":disabled") &&
+            element.checkVisibility({ visibilityProperty: true }),
+        )
+        .at(-1)!;
+    const last = lastTabStop(preceding);
     await act(() => last.focus({ preventScroll: true }));
     await userEvent.keyboard("{Tab}");
     expect(document.activeElement?.getAttribute("data-sidebar-row")).toBe(nextKey);
     expect(mountedRows().length).toBeLessThanOrEqual(40);
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     expect(document.activeElement).toBe(last);
-    const lastHeader = viewport.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]')!;
-    await act(() => lastHeader.focus({ preventScroll: true }));
-    await userEvent.keyboard("{Tab}");
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "After thread list" }).element(),
-    );
-
     shown.mockReturnValue({
       kind: "server",
       threadRef: scopeThreadRef(threads[771]!.environmentId, threads[771]!.id),
@@ -454,6 +448,16 @@ describe("split sidebar", () => {
       expect(rowBounds.bottom).toBeLessThanOrEqual(dock.getBoundingClientRect().top + 1);
     };
     await vi.waitFor(expectLastRowAboveDock);
+    // Empty shelves have no focusable header. Tab leaves from the final thread's last control.
+    const lastItem = viewport.querySelector<HTMLElement>('[data-thread-item="local:thread-999"]')!;
+    const lastStop = lastTabStop(lastItem);
+    await act(() => lastStop.focus({ preventScroll: true }));
+    expect(document.activeElement).toBe(lastStop);
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "After thread list" }).element(),
+    );
+
     await userEvent.click(screen.getByRole("button", { name: /^Needs you/ }));
     await userEvent.click(screen.getByRole("button", { name: /^All\s*1000$/ }));
     await vi.waitFor(expectLastRowAboveDock);

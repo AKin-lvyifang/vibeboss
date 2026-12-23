@@ -15,16 +15,25 @@ import {
   withParserSlot,
 } from "../vibeboss/DocumentParser.ts";
 
+// VibeBoss 0.1.99 wrote RTF v20. New extracts use v21 for Word's inserted symbols.
+export const findAttachmentText = Effect.fn("DocumentText.findAttachmentText")(function* (
+  fs: FileSystem.FileSystem,
+  path: string,
+) {
+  const current = extractedTextPath(path);
+  if (yield* fs.exists(current)) return { path: current, version: undefined };
+  if (attachmentFileExtension(path) === ".rtf") {
+    const previous = extractedTextPath(path, 20);
+    if (yield* fs.exists(previous)) return { path: previous, version: 20 };
+  }
+});
+
 export const resolveExtractedTextPath = Effect.fn("DocumentText.resolveExtractedTextPath")(
   function* (path: string) {
     if (!hasVersionedText(attachmentFileExtension(path))) return;
-    const fs = yield* FileSystem.FileSystem;
-    const sidecar = extractedTextPath(path);
-    return yield* fs.exists(sidecar).pipe(
-      Effect.map((exists) => (exists ? sidecar : undefined)),
-      Effect.orElseSucceed(() => undefined),
-    );
+    return (yield* findAttachmentText(yield* FileSystem.FileSystem, path))?.path;
   },
+  Effect.orElseSucceed(() => undefined),
 );
 
 export class DocumentText extends Context.Service<
@@ -71,7 +80,8 @@ const make = Effect.gen(function* () {
   const extract = Effect.fn("DocumentText.extract")(function* (path: string) {
     const extension = path.split(".").at(-1)!.toLowerCase();
     const sidecar = extractedTextPath(path);
-    if (yield* fs.exists(sidecar)) return sidecar;
+    const existing = yield* findAttachmentText(fs, path);
+    if (existing) return existing.path;
     if ((failed.get(path) ?? 0) > clock.currentTimeMillisUnsafe()) return;
     const info = yield* fs.stat(path);
     if (Number(info.size) > MAX_DOCUMENT_BYTES) return;
@@ -101,8 +111,8 @@ const make = Effect.gen(function* () {
   const ensure = Effect.fn("DocumentText.ensure")(
     function* (path: string) {
       if (!hasVersionedText(attachmentFileExtension(path))) return;
-      const sidecar = extractedTextPath(path);
-      if (yield* fs.exists(sidecar)) return sidecar;
+      const existing = yield* findAttachmentText(fs, path);
+      if (existing) return existing.path;
       return yield* Cache.get(extracting, path);
     },
     Effect.orElseSucceed(() => undefined),
