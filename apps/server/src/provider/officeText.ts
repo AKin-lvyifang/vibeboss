@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs in the isolated parser process.
 import * as NodeFSP from "node:fs/promises";
 
+import { symbolText } from "@t3tools/shared/rtf";
 import * as Yauzl from "yauzl";
 
 // The engines unpack whole parts into memory, so a small archive must not expand without bound.
@@ -61,11 +62,14 @@ export async function extractOfficeText(path: string, extension: string) {
     /<!-- (?:(?:docx|xlsx|pptx)-export|docx-story: body)[^>]*-->\n*/gu,
     "",
   );
-  if (!text.trim()) throw new Error("No text extracted");
+  // BetterOffice merges runs and drops the symbol typeface, even in its structured export.
+  // Decode mapped Word/PowerPoint private-use bytes with the same Symbol table as RTF.
+  const body = extension === ".xlsx" ? text : symbolText(text);
+  if (!body.trim()) throw new Error("No text extracted");
   const notes = [
     diagnostics.some(({ code }) => code === "formula-result-missing") &&
       "[Some formulas have no saved result and appear as empty cells.]",
     truncated && "[Extracted text truncated.]",
   ].filter(Boolean);
-  return [text.trimEnd(), ...notes].join("\n\n");
+  return [body.trimEnd(), ...notes].join("\n\n");
 }

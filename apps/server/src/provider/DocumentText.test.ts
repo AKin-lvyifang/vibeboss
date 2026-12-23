@@ -87,6 +87,66 @@ describe("DocumentText", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "decodes directly inserted Word Symbol characters when refreshing attachment text",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const documents = yield* DocumentText.DocumentText;
+        const path = NodePath.join(config.attachmentsDir, "symbols.docx");
+        NodeFS.writeFileSync(
+          path,
+          docxFixture(
+            '<w:p><w:r><w:t>Angle </w:t><w:sym w:font="Symbol" w:char="F061"/>' +
+              '<w:t> = 5</w:t><w:sym w:font="Symbol" w:char="00B1"/><w:t>2</w:t></w:r></w:p>',
+          ),
+        );
+        NodeFS.writeFileSync(path + "-v37.txt", "Angle \uf061 = 5±2");
+        const sidecar = yield* documents.ensure(path);
+        expect(sidecar).toBe(path + "-v38.txt");
+        expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe("Angle α = 5±2");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["direct", "inherited"] as const)(
+    "decodes PowerPoint Symbol characters with %s font selection",
+    (source) =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const documents = yield* DocumentText.DocumentText;
+        const path = NodePath.join(config.attachmentsDir, `symbols-${source}.pptx`);
+        const properties = '<a:latin typeface="Symbol"/>';
+        const listStyle =
+          source === "inherited"
+            ? `<a:lstStyle><a:lvl1pPr><a:defRPr>${properties}</a:defRPr></a:lvl1pPr></a:lstStyle>`
+            : "";
+        const run = (font: string, value: string) =>
+          `<a:r>${source === "direct" ? `<a:rPr>${font}</a:rPr>` : ""}<a:t>${value}</a:t></a:r>`;
+        const { local, central, end } = buildZip({
+          "[Content_Types].xml":
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>',
+          "_rels/.rels":
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="main" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>',
+          "ppt/presentation.xml":
+            '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="slide"/></p:sldIdLst></p:presentation>',
+          "ppt/_rels/presentation.xml.rels":
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="slide" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>',
+          "ppt/slides/slide1.xml":
+            '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Symbols"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/>' +
+            listStyle +
+            "<a:p>" +
+            run(properties, "\uf061") +
+            run('<a:sym typeface="Symbol"/>', "\uf0b1") +
+            "</a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+        });
+        NodeFS.writeFileSync(path, Buffer.concat([...local, ...central, end]));
+        NodeFS.writeFileSync(path + "-v30.txt", "\uf061\uf0b1");
+        const sidecar = yield* documents.ensure(path);
+        expect(sidecar).toBe(path + "-v31.txt");
+        expect(NodeFS.readFileSync(sidecar!, "utf8")).toBe("## Slide 1\n\nα±");
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps physical page boundaries in PDF text and the original PDF for chat", () =>
     Effect.gen(function* () {
       const { attachmentsDir } = yield* ServerConfig.ServerConfig;

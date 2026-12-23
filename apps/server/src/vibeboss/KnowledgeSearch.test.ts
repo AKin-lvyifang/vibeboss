@@ -7,6 +7,7 @@ import * as PlatformError from "effect/PlatformError";
 
 import * as ServerConfig from "../config.ts";
 import { textPdf } from "../../testkit/KnowledgePdf.ts";
+import { docxFixture } from "../../testkit/docxFixture.ts";
 import * as Knowledge from "./Knowledge.ts";
 import { verifyDocument } from "./knowledge/Inventory.ts";
 import { openKnowledgeIndex } from "./KnowledgeIndex.ts";
@@ -257,4 +258,37 @@ it.effect(
       }
       assert.notInclude(yield* fs.readFileString(path.join(folder, "索引.md")), "生成文档/");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("refreshes cached Office passages that still contain private-use Symbol characters", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "knowledge-symbol-" });
+    const folder = path.join(stateDir, "kb");
+    const file = "angles.docx";
+    const run = Effect.provideService(ServerConfig.ServerConfig, {
+      stateDir,
+    } as ServerConfig.ServerConfig["Service"]);
+    yield* Knowledge.saveConfig({ version: 1, folder }).pipe(run);
+    yield* fs.writeFile(
+      path.join(folder, file),
+      docxFixture('<w:p><w:r><w:t>Angle </w:t><w:sym w:font="Symbol" w:char="F061"/></w:r></w:p>'),
+    );
+    const verified = yield* verifyDocument(folder, file);
+    if (verified.status !== "found") return assert.fail("fixture missing");
+    const index = openKnowledgeIndex(path.join(folder, ".vibeboss", "index.sqlite"));
+    try {
+      index.put(
+        { path: file, stamp: JSON.stringify([verified.file.stamp, ""]) },
+        "",
+        "Angle \uf061",
+      );
+    } finally {
+      index.close();
+    }
+    const result = yield* readDocument(file, null).pipe(run);
+    assert.include(result.text, "Angle α");
+    assert.notInclude(result.text, "\uf061");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

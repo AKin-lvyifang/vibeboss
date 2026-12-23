@@ -73,12 +73,13 @@ const cite = (name: string, location: string) =>
 
 function indexDocument(file: ScannedFile, summary: string): IndexDocument {
   const extension = extensionOf(file.path);
+  const stamp = [file.stamp, summary];
+  if (extension === "pdf") stamp.push("pdf-1");
+  if (extension === "docx" || extension === "pptx") stamp.push("office-symbols-1");
   return {
     ...file,
     fileStamp: file.stamp,
-    stamp: JSON.stringify(
-      extension === "pdf" ? [file.stamp, summary, "pdf-1"] : [file.stamp, summary],
-    ),
+    stamp: JSON.stringify(stamp),
     summary,
     extension,
   };
