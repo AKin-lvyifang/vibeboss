@@ -119,6 +119,7 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
+import { useMemoryProposalJump } from "../vibeboss/useMemoryProposalJump";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
@@ -1052,6 +1053,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onManualNavigation: navigateTimeline,
   });
   const [findListReady, setFindListReady] = useState(false);
+  const proposalRow = useMemoryProposalJump({
+    thread: citationThreadRef,
+    ready: findListReady && !restoringThreadPosition && !syncing,
+    rows,
+    listRef,
+    viewport: attachedViewport,
+    history: historyControls,
+  });
+  // Crossing a gap on a jump must not trigger scroll-driven paging under the target.
+  const positioningTarget = citationPositioning || proposalRow !== undefined;
   const handleListLoad = () => {
     onCitationListLoad();
     setFindListReady(true);
@@ -1075,6 +1086,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ...(firstMessageRow ? [firstMessageRow.id] : []),
     ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
     ...(citationAlwaysRender?.keys ?? []),
+    ...(proposalRow ? [proposalRow] : []),
     ...(fullscreenAppRowId === null ? [] : [fullscreenAppRowId]),
     ...new Set(
       [...playingAudioRows].filter(([audio]) => audio.isConnected).map(([, rowId]) => rowId),
@@ -1251,7 +1263,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     restoringThreadPosition ||
     settlingListIdentity !== null ||
     findActive ||
-    citationPositioning ||
+    positioningTarget ||
     anchoredEndSpace !== undefined;
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
@@ -1330,7 +1342,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const handleScroll = () => {
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
     const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
-    if (isAtEnd !== undefined && !citationPositioning) {
+    if (isAtEnd !== undefined && !positioningTarget) {
       onIsAtEndChange(isAtEnd);
     }
     scheduleMinimapRefresh();
@@ -1406,17 +1418,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
       syncHistoryAutoLoadStable,
     ],
   );
-  const citationPositioningIdentityRef = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- citation positioning suppresses onIsAtEndChange during scroll, and settling emits no further scroll event
+  const positioningTargetIdentityRef = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- target positioning suppresses onIsAtEndChange during scroll, and settling emits no further scroll event
   useLayoutEffect(() => {
-    if (citationPositioning) {
-      citationPositioningIdentityRef.current = listIdentityKey;
+    if (positioningTarget) {
+      positioningTargetIdentityRef.current = listIdentityKey;
       return;
     }
-    const settledSameThread = citationPositioningIdentityRef.current === listIdentityKey;
-    citationPositioningIdentityRef.current = null;
+    const settledSameThread = positioningTargetIdentityRef.current === listIdentityKey;
+    positioningTargetIdentityRef.current = null;
     if (settledSameThread) handleScrollStable();
-  }, [citationPositioning, handleScrollStable, listIdentityKey]);
+  }, [positioningTarget, handleScrollStable, listIdentityKey]);
 
   const measureTimelineGutter = (viewportElement: HTMLElement) => {
     const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
@@ -1450,7 +1462,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     handleScroll();
   });
   const maintainScrollAtEnd =
-    citationPositioning ||
+    positioningTarget ||
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
     !liveFollowEnabled ||
@@ -1705,7 +1717,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !liveFollowEnabled &&
       !anchoredEndSpace &&
       !findActive &&
-      !citationPositioning &&
+      !positioningTarget &&
       !restoringThreadPosition,
   );
   // Stable so the list attaches once per mount, not on every render.
@@ -2012,7 +2024,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               // A restore owns the scroll position until it lands. Anchoring would
               // move it for the previous thread's header as the list swaps threads.
               maintainVisibleContentPosition={
-                findActive || citationPositioning || restoringThreadPosition
+                findActive || positioningTarget || restoringThreadPosition
                   ? false
                   : maintainVisibleContentPosition
               }

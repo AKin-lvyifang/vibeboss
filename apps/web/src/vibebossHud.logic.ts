@@ -34,7 +34,14 @@ const clip = (text: string) =>
 export interface HudThread {
   readonly thread: Pick<
     EnvironmentThreadShell,
-    "environmentId" | "id" | "title" | "lineage" | "delegatedFrom" | "runtime" | "latestRun"
+    | "environmentId"
+    | "id"
+    | "title"
+    | "lineage"
+    | "delegatedFrom"
+    | "runtime"
+    | "latestRun"
+    | "pendingMemoryProposalId"
   > & { readonly providerInstanceId: string };
   readonly status: ThreadListStatus;
   readonly unseenCompletion: boolean;
@@ -114,30 +121,31 @@ export const hudMemoryItemKey = (
   revision: number,
 ) => `${environmentId}:${proposal.threadId}:${proposal.proposalId}:${itemId}:${revision}`;
 
-/**
- * What to do with a thread's cached memory cards on each snapshot. The thread list's pending
- * count is the signal: any change of it, down to 0 when another client answered, reads the cards
- * again so the server's state replaces the cache. A thread the user opens with nothing left lets
- * its answered cards go.
- */
+// Replacing a draft changes the latest pending card without changing the count.
+export const hudMemoryMark = (pending: number, proposalId?: string) =>
+  proposalId ? `${pending}:${proposalId}` : String(pending);
+
 export function hudMemoryRefresh(input: {
   readonly pending: number;
+  readonly proposalId?: string | undefined;
   readonly cached: boolean;
   readonly watched: boolean;
   readonly readAt: string | undefined;
 }): "drop" | "read" | "none" {
   if (input.watched && input.pending === 0) return input.cached ? "drop" : "none";
   if (input.pending === 0 && !input.cached) return "none";
-  return input.readAt === String(input.pending) ? "none" : "read";
+  return input.readAt === hudMemoryMark(input.pending, input.proposalId) ? "none" : "read";
 }
 
 const MAX_MEMORY_TEXT = 600;
 const clipMemory = (text: string) =>
   text.length > MAX_MEMORY_TEXT ? `${text.slice(0, MAX_MEMORY_TEXT - 1).trimEnd()}…` : text;
 
-/** Manual cards only: an automatic write is a trace in the thread, not something to answer. */
+/** A retired draft stays in history but has no action, including undo. */
 const askingCards = (cards: ReadonlyArray<MemoryProposal> | undefined) =>
-  (cards ?? []).filter((card) => card.origin === "manual");
+  (cards ?? []).filter(
+    (card) => card.origin === "manual" && card.items.some((item) => item.allowedActions.length > 0),
+  );
 
 const hudPendingMemory = (cards: ReadonlyArray<MemoryProposal> | undefined) =>
   askingCards(cards).reduce(

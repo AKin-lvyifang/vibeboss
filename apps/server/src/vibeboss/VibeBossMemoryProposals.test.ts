@@ -108,6 +108,92 @@ const fixture = <A, E, R>(test: (fixture: Fixture) => Effect.Effect<A, E, R>) =>
       ),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+it.effect("only the latest whole rules draft can be accepted, even from an old open card", () =>
+  fixture(() =>
+    Effect.gen(function* () {
+      const revision = (yield* Rules.readDraftRevisions).rules;
+      const draft = { kind: "rule_draft" as const, revision, members: [], leadRules: "First" };
+      const old = yield* Proposals.create(origin, [draft]);
+      const other = yield* Proposals.create({ ...origin, threadId: ThreadId.make("other") }, [
+        draft,
+      ]);
+      const restore = yield* Proposals.create(origin, [{ ...draft, restoreId: "snapshot" }]);
+      const unrelated = yield* Proposals.create(origin, [
+        { kind: "personal", text: "Answer in Chinese" },
+        { kind: "lead_rules", mode: "append", text: "Ask before publishing" },
+      ]);
+      const latest = yield* Proposals.create(origin, [{ ...draft, leadRules: "Second" }]);
+      const stale = yield* Proposals.mutate(
+        {
+          threadId: origin.threadId,
+          proposalId: old.proposalId,
+          itemId: old.items[0]!.itemId,
+          expectedItemRevision: 0,
+          clientRequestId: "old-open-card",
+        },
+        "accept",
+        [],
+      );
+      expect(stale.results[0]?.ok).toBe(false);
+      expect(stale.proposal.items[0]?.allowedActions).toEqual([]);
+      expect((yield* Rules.readConfig()).leadRules).toBe("");
+      const cards = yield* Proposals.listForThread(origin.threadId);
+      expect(cards).toEqual(expect.arrayContaining([restore, unrelated, latest]));
+      expect(cards).toHaveLength(3);
+      expect(
+        cards.flatMap((card) => card.items.filter((item) => item.state === "pending")),
+      ).toHaveLength(4);
+      expect(yield* Proposals.listForThread(other.threadId)).toEqual([other]);
+    }),
+  ),
+);
+it.effect(
+  "on upgrade an already saved later draft retires the old pending one and keeps undo",
+  () =>
+    fixture(({ receipts }) =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const revision = (yield* Rules.readDraftRevisions).rules;
+        const draft = { kind: "rule_draft" as const, revision, members: [], leadRules: "First" };
+        const first = yield* Proposals.create(origin, [draft]);
+        const [legacy] = yield* db<{
+          body: string;
+        }>`SELECT body FROM vibeboss_memory_proposals WHERE id=${first.proposalId}`;
+        const second = yield* Proposals.create(origin, [{ ...draft, leadRules: "Second" }]);
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: second.proposalId,
+          itemId: second.items[0]!.itemId,
+        };
+        yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 0, clientRequestId: "save" },
+          "accept",
+          [],
+        );
+        yield* Proposals.recover();
+        // Recreate the old on-disk state, including a later edit time on the older draft.
+        yield* db`UPDATE vibeboss_memory_proposals SET body=json_set(${legacy!.body}, '$.updatedAt', 99999999), pending=1, revision=0 WHERE id=${first.proposalId}`;
+        yield* Effect.scoped(Proposals.start());
+        yield* Effect.scoped(Proposals.start());
+        yield* Proposals.recover();
+        expect(yield* db`SELECT SUM(pending) AS count FROM vibeboss_memory_proposals`).toEqual([
+          { count: 0 },
+        ]);
+        expect((yield* Rules.readConfig()).leadRules).toBe("Second");
+        expect(receipts).toHaveLength(1);
+        expect(
+          (yield* Proposals.listForThread(origin.threadId)).map((card) => card.proposalId),
+        ).toEqual([second.proposalId]);
+        const undo = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "undo" },
+          "undo",
+          [],
+        );
+        expect(undo.results[0]?.ok).toBe(true);
+        expect((yield* Rules.readConfig()).leadRules).toBe("");
+      }),
+    ),
+);
 it.effect("serializes two clients and undoes stacked file writes in order", () =>
   fixture(({ root, file, original, receipts }) =>
     Effect.gen(function* () {

@@ -59,7 +59,7 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5
 .memcard { display: flex; justify-content: flex-end; margin: 2px 8px 4px 34px; }
 .mem { margin: 0 8px 6px 34px; padding: 8px 10px; border-radius: 10px; background: rgb(255 255 255 / 6%); }
 .mem .tx { line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; white-space: pre-wrap; }
-.mem .tx.all { -webkit-line-clamp: unset; }
+.mem:not(.done) { cursor: pointer; }
 .mem .ft { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .mem .dst { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; min-width: 0; flex: 1; }
 .mem .dst span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

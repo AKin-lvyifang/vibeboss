@@ -1865,6 +1865,7 @@ type ShellThreadRow = {
   readonly pending_request_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_memory_count: number;
+  readonly pending_memory_id: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
@@ -2604,6 +2605,16 @@ export function threadShellFromProjection(
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     runs,
   });
+  let pendingMemoryItemCount = 0;
+  let pendingMemoryProposalId: string | undefined;
+  for (const item of projection.turnItems) {
+    if (item.type !== "memory_proposal") continue;
+    for (const row of item.proposal.items) {
+      if (row.state !== "pending") continue;
+      pendingMemoryItemCount++;
+      pendingMemoryProposalId = item.proposal.proposalId;
+    }
+  }
   return {
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
@@ -2682,14 +2693,8 @@ export function threadShellFromProjection(
       providerSession?.lastError ?? null,
     ),
     pendingRuntimeRequest,
-    pendingMemoryItemCount: projection.turnItems.reduce(
-      (sum, item) =>
-        sum +
-        (item.type === "memory_proposal"
-          ? item.proposal.items.filter((row) => row.state === "pending").length
-          : 0),
-      0,
-    ),
+    pendingMemoryItemCount,
+    ...(pendingMemoryProposalId ? { pendingMemoryProposalId } : {}),
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2869,6 +2874,7 @@ function isActivityRunForShell(
 
 type ShellThreadState = {
   readonly pendingMemoryItemCount: number;
+  readonly pendingMemoryProposalId: string | null;
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
@@ -2984,6 +2990,9 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingMemoryItemCount: input.state.pendingMemoryItemCount,
+    ...(input.state.pendingMemoryProposalId
+      ? { pendingMemoryProposalId: input.state.pendingMemoryProposalId }
+      : {}),
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
@@ -13029,6 +13038,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 LIMIT 1
               ) AS pending_link_request_payload_json,
               (SELECT COALESCE(SUM(pending),0) FROM vibeboss_memory_proposals WHERE thread_id=t.thread_id) AS pending_memory_count,
+              (SELECT id FROM vibeboss_memory_proposals WHERE thread_id=t.thread_id AND pending>0 ORDER BY rowid DESC LIMIT 1) AS pending_memory_id,
               ${awarenessOnly ? sql`NULL` : latestUserMessageAt} AS latest_user_message_at,
               ${awarenessOnly ? linkReplyAt : latestUserAuthoredMessageAt} AS latest_user_authored_message_at,
               EXISTS (
@@ -13838,6 +13848,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ),
           pendingRuntimeRequest,
           pendingMemoryItemCount: row.pending_memory_count ?? 0,
+          pendingMemoryProposalId: row.pending_memory_id,
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

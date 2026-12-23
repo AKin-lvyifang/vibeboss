@@ -47,6 +47,7 @@ import {
   hudDoneKey,
   hudLowUsage,
   hudMemoryItemKey,
+  hudMemoryMark,
   hudMemoryRefresh,
   hudThreadKey,
   hudUsageKey,
@@ -189,7 +190,6 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
 
   // Cards read per thread, so a thread never opened since launch can be answered here too.
   const memoryCards = new Map<string, ReadonlyArray<MemoryProposal>>();
-  // The thread list's pending count each thread's cards were last read at.
   const memoryRead = new Map<string, string>();
 
   const readMemoryCards = (environmentId: EnvironmentId, threadId: ThreadId, mark: string) => {
@@ -200,6 +200,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       vibeBossEnvironment.memoryProposalList({ environmentId, input: { threadId } }),
       { refresh: true, reportFailure: false },
     ).then((result) => {
+      if (memoryRead.get(key) !== mark) return;
       if (result._tag !== "Success") {
         memoryRead.delete(key);
         return;
@@ -221,6 +222,7 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
       const pending = entry.pendingMemory ?? 0;
       const plan = hudMemoryRefresh({
         pending,
+        proposalId: entry.thread.pendingMemoryProposalId,
         cached: memoryCards.has(key),
         watched: key === watched,
         readAt: memoryRead.get(key),
@@ -229,7 +231,11 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
         memoryCards.delete(key);
         memoryRead.delete(key);
       } else if (plan === "read") {
-        readMemoryCards(environmentId, id, String(pending));
+        readMemoryCards(
+          environmentId,
+          id,
+          hudMemoryMark(pending, entry.thread.pendingMemoryProposalId),
+        );
       }
       const read = memoryCards.get(key);
       if (read === undefined) continue;
@@ -554,7 +560,12 @@ export function startVibeBossHud(registry: AtomRegistry.AtomRegistry, router: An
     const entry = findThread(action);
     if (!entry) return;
     const { environmentId, id: threadId } = entry.thread;
-    if (action.type === "open") {
+    if (action.type === "open" || action.type === "memory-open") {
+      if (action.type === "memory-open") {
+        const proposalId = action.proposalId ?? entry.thread.pendingMemoryProposalId;
+        if (proposalId)
+          useMemoryProposalStore.getState().reveal({ environmentId, threadId, proposalId });
+      }
       void bridge.revealWindow().catch(() => undefined);
       void router.navigate({
         to: "/$environmentId/$threadId",

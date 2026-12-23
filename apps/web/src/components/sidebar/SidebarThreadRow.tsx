@@ -5,6 +5,7 @@ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { showsMemoryToConfirm } from "../vibeboss/threadMemoryStatus";
+import { useMemoryProposalStore } from "../../vibebossMemoryProposalStore";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
@@ -1191,6 +1192,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const intentPrefetch = props.preview ? NO_INTENT_PREFETCH : threadPrefetch;
   const handleClick = (event: ReactMouseEvent) => {
     onThreadClick(event, threadRef);
+    if (!event.defaultPrevented && topStatus?.icon === "memory" && thread.pendingMemoryProposalId) {
+      useMemoryProposalStore
+        .getState()
+        .reveal({ ...threadRef, proposalId: thread.pendingMemoryProposalId });
+    }
   };
   const wokeAt = isWoke ? props.wokeAt : null;
   const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);

@@ -227,6 +227,7 @@ export interface EnvironmentThreadShell {
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
   readonly pendingMemoryItemCount?: number;
+  readonly pendingMemoryProposalId?: string;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -416,6 +417,9 @@ export function presentThreadShell(
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     pendingMemoryItemCount: thread.pendingMemoryItemCount ?? 0,
+    ...(thread.pendingMemoryProposalId
+      ? { pendingMemoryProposalId: thread.pendingMemoryProposalId }
+      : {}),
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     runningSubagentCount:

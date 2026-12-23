@@ -160,6 +160,12 @@ export const VibeBossHudAction = Schema.Union([
     type: Schema.Literals(["approve", "decline", "answer", "open", "clear-done", "refresh-usage"]),
   }),
   Schema.Struct({
+    type: Schema.Literal("memory-open"),
+    environmentId: HudText,
+    threadId: HudText,
+    proposalId: Schema.optional(HudText),
+  }),
+  Schema.Struct({
     ...threadActionFields,
     environmentId: HudText,
     threadId: HudText,
