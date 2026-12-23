@@ -1509,6 +1509,18 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+/** A 2 MB upload as a data URL, with room for its header. */
+export const VIBEBOSS_MASCOT_IMAGE_MAX_LENGTH = 3 * 1024 * 1024;
+
+/** VibeBoss: the mascot from Settings → Appearance, shared by every device on this server. */
+export const VibeBossMascot = Schema.Struct({
+  // A data URL; null keeps the built-in figure.
+  image: Schema.NullOr(Schema.String.check(Schema.isMaxLength(VIBEBOSS_MASCOT_IMAGE_MAX_LENGTH))),
+  side: Schema.Literals(["left", "right"]),
+  lift: Schema.Number,
+});
+export type VibeBossMascot = typeof VibeBossMascot.Type;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1726,6 +1738,10 @@ export const ServerSettings = Schema.Struct({
   ),
   tasteJudgeDualOrder: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   judgeModel: Schema.NullOr(VibeBossJudgeModel).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  // Null until a device saves one; each device then mirrors it into its own splash screen.
+  vibebossMascot: Schema.NullOr(VibeBossMascot).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   // Null follows textGenerationModelSelection; a selection pins project memory tidying, taste
@@ -2499,6 +2515,7 @@ export const ServerSettingsPatch = Schema.Struct({
   tasteRelationRecallEnabled: Schema.optionalKey(Schema.Boolean),
   tasteJudgeDualOrder: Schema.optionalKey(Schema.Boolean),
   judgeModel: Schema.optionalKey(Schema.NullOr(VibeBossJudgeModel)),
+  vibebossMascot: Schema.optionalKey(Schema.NullOr(VibeBossMascot)),
   memoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   networkEgressMode: Schema.optionalKey(NetworkEgressMode),
   networkEgressProxyUrl: Schema.optionalKey(TrimmedString),
