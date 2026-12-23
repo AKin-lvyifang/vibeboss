@@ -7,6 +7,7 @@ import {
   hudDoneKey,
   hudUsageKey,
   hudMemoryItemKey,
+  hudMemoryMark,
   hudMemoryRefresh,
   type HudSnapshotInput,
   type HudThread,
@@ -339,6 +340,17 @@ describe("memory cards in the HUD", () => {
     expect(result.attentionCount).toBe(0);
   });
 
+  it("never offers undo for a draft replaced by a newer one", () => {
+    const retired: MemoryProposal = {
+      ...card,
+      items: card.items.map((item) => ({ ...item, state: "declined", allowedActions: [] })),
+    };
+    const result = withCards(card, {
+      memoryCards: new Map([["env:example-main", [retired, card]]]),
+    });
+    expect(rows(result, "attention")[1]?.memoryItems).toHaveLength(card.items.length);
+  });
+
   it("marks the changed words of a rule change and words its button", () => {
     const rule = memoryProposalExamples.rules;
     const item = rule.items[0]!;
@@ -370,6 +382,16 @@ describe("memory cards in the HUD", () => {
 });
 
 describe("hudMemoryRefresh", () => {
+  it("refreshes a replacement even though one item is still pending", () => {
+    const input = {
+      pending: 1,
+      cached: true,
+      watched: false,
+      readAt: hudMemoryMark(1, "original"),
+    };
+    expect(hudMemoryRefresh({ ...input, proposalId: "original" })).toBe("none");
+    expect(hudMemoryRefresh({ ...input, proposalId: "replacement" })).toBe("read");
+  });
   it("reads the cards again whenever the thread list's count changes, down to 0", () => {
     expect(hudMemoryRefresh({ pending: 1, cached: false, watched: false, readAt: undefined })).toBe(
       "read",

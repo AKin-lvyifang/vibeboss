@@ -12,6 +12,8 @@ export interface MemoryProposalTarget {
 }
 
 interface MemoryProposalStore {
+  readonly jump: Omit<MemoryProposalTarget, "itemId"> | null;
+  readonly reveal: (target: Omit<MemoryProposalTarget, "itemId">) => void;
   /** Keyed by the thread whose panel shows it. */
   readonly previews: Readonly<Record<string, MemoryProposalTarget>>;
   /** Keyed by environment, thread and proposal. */
@@ -27,6 +29,8 @@ export const memoryProposalKey = (
 ): string => `${environmentId}\u0000${threadId}\u0000${proposalId}`;
 
 export const useMemoryProposalStore = create<MemoryProposalStore>((set) => ({
+  jump: null,
+  reveal: (jump) => set({ jump }),
   previews: {},
   answered: {},
   setPreview: (panelKey, target) =>

@@ -1332,7 +1332,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                   ...latest,
                   history:
                     workAnchorId === undefined
-                      ? { ...latest.history, loading: false, error: message }
+                      ? {
+                          ...latest.history,
+                          loading: false,
+                          error: jumping && range?.transient ? null : message,
+                        }
                       : latest.history,
                 },
               ]
@@ -1980,6 +1984,7 @@ export class EnvironmentThreads extends Context.Service<
       ref: ScopedThreadRef,
       options?: {
         readonly throughEntryId?: string | undefined;
+        readonly transient?: boolean | undefined;
         readonly workAnchorId?: string | undefined;
         readonly detach?: boolean | undefined;
         readonly gapSeamItemId?: string | undefined;
@@ -2098,12 +2103,14 @@ const make = Effect.gen(function* () {
         options?.throughEntryId,
         options?.workAnchorId,
         options?.detach === undefined &&
+          options?.transient === undefined &&
           options?.gapSeamItemId === undefined &&
           options?.runId === undefined &&
           options?.throughStart === undefined
           ? undefined
           : {
               ...(options.detach === undefined ? {} : { detach: options.detach }),
+              ...(options.transient === undefined ? {} : { transient: options.transient }),
               ...(options.gapSeamItemId === undefined
                 ? {}
                 : { gapSeamItemId: options.gapSeamItemId }),

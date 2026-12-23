@@ -3,9 +3,6 @@ import type { VibeBossHudRow, VibeBossHudSnapshot } from "@t3tools/contracts";
 
 type MemoryItem = NonNullable<VibeBossHudRow["memoryItems"]>[number];
 
-export const hudMemoryItemId = (row: Pick<VibeBossHudRow, "key">, item: MemoryItem) =>
-  `${row.key}:${item.proposalId}:${item.itemId}`;
-
 export const hudMemoryPending = (row: Pick<VibeBossHudRow, "memoryItems">) =>
   (row.memoryItems ?? []).filter((item) => item.state === "pending").length;
 

@@ -81,6 +81,7 @@ import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;
+  readonly transient?: boolean;
   readonly throughEntryId?: string;
   readonly workAnchorId?: string;
   readonly detach?: boolean;
@@ -156,6 +157,7 @@ export function createThreadEnvironmentAtoms<R, E>(
       { environmentId: supervisor.target.environmentId, threadId: input.threadId },
       {
         throughEntryId: input.throughEntryId,
+        transient: input.transient,
         workAnchorId: input.workAnchorId,
         detach: input.detach,
         gapSeamItemId: input.gapSeamItemId,

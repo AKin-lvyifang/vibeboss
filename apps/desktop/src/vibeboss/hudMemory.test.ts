@@ -1,13 +1,7 @@
 import type { VibeBossHudRow, VibeBossHudSnapshot } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  hudClientRequestId,
-  hudEarCounts,
-  hudMemoryCards,
-  hudMemoryItemId,
-  hudMemoryPending,
-} from "./hudMemory.ts";
+import { hudClientRequestId, hudEarCounts, hudMemoryCards, hudMemoryPending } from "./hudMemory.ts";
 
 type Item = NonNullable<VibeBossHudRow["memoryItems"]>[number];
 const item = (
@@ -93,12 +87,6 @@ describe("HUD memory rows", () => {
       ],
     });
     expect(card?.canSaveAll).toBe(false);
-  });
-
-  it("keeps items of different cards apart when expanding their text", () => {
-    expect(hudMemoryItemId(row, item("a", "1", "pending"))).not.toBe(
-      hudMemoryItemId(row, item("b", "1", "pending")),
-    );
   });
 });
 

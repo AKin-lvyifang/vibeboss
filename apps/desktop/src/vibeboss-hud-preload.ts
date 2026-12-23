@@ -10,7 +10,6 @@ import {
   hudEarCounts,
   type HudMemoryCard,
   hudMemoryCards,
-  hudMemoryItemId,
   hudMemoryPending,
 } from "./vibeboss/hudMemory.ts";
 import { type HudTab, hudTodoKey, pendingTodoPeek, tabOnOpen } from "./vibeboss/hudTodos.ts";
@@ -42,8 +41,6 @@ let peekTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 let knownDone: ReadonlySet<string> | null = null;
 let mouseInside = false;
-// Memory items whose full text the user opened; a click on the text toggles it.
-const fullMemory = new Set<string>();
 
 const send = (message: unknown) => ipcRenderer.send(VIBEBOSS_HUD_WINDOW_CHANNEL, message);
 const act = (action: VibeBossHudAction) => send({ kind: "action", action });
@@ -78,8 +75,14 @@ function avatar(snapshot: VibeBossHudSnapshot, nod: boolean) {
   return image;
 }
 
-function openThread(row: VibeBossHudRow) {
-  act({ type: "open", environmentId: row.environmentId, threadId: row.threadId });
+function openThread(row: VibeBossHudRow, proposalId?: string) {
+  const { environmentId, threadId } = row;
+  act(
+    row.memoryItems
+      ? { type: "memory-open", environmentId, threadId, proposalId }
+      : { type: "open", environmentId, threadId },
+  );
+
   open = false;
   if (peekKey === row.key) peekKey = null;
   render();
@@ -197,20 +200,10 @@ function memoryItemElement(
       ),
     );
   }
-  const id = hudMemoryItemId(row, item);
-  let body: HTMLElement;
-  if (item.diff) {
-    body = h("div", "df", diffLine("m", item.diff.before), diffLine("p", item.diff.after));
-  } else {
-    body = h("div", fullMemory.has(id) ? "tx all" : "tx", item.text);
-    body.addEventListener("click", (event) => {
-      event.stopPropagation();
-      if (fullMemory.has(id)) fullMemory.delete(id);
-      else fullMemory.add(id);
-      render();
-    });
-  }
-  return h(
+  const body = item.diff
+    ? h("div", "df", diffLine("m", item.diff.before), diffLine("p", item.diff.after))
+    : h("div", "tx", item.text);
+  const element = h(
     "div",
     "mem",
     body,
@@ -234,6 +227,8 @@ function memoryItemElement(
           ),
     ),
   );
+  element.addEventListener("click", () => openThread(row, item.proposalId));
+  return element;
 }
 
 function saveAllButton(row: VibeBossHudRow, card: HudMemoryCard, label: string) {
