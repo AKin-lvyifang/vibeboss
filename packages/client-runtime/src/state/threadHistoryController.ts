@@ -14,6 +14,8 @@ export type ThreadHistoryLoadEarlierResult =
 
 /** How a load may leave or fill a gap in the timeline. Only a client that draws gaps asks. */
 export type ThreadHistoryRangeRequest = {
+  /** A one-shot jump handles its own error without pausing later scroll-driven requests. */
+  readonly transient?: boolean;
   /** Load back to the first page of the thread. */
   readonly throughStart?: boolean;
   /** With a target: take the page around it when it is far back, leaving a gap. */

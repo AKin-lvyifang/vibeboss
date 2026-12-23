@@ -103,23 +103,56 @@ const retireOlderRuleDrafts = Effect.fn("MemoryProposal.retireOlderRuleDrafts")(
   threadId?: ThreadId,
 ) {
   const db = yield* SqlClient.SqlClient;
-  const drafts = yield* db<{ body: string }>`
-    WITH drafts AS NOT MATERIALIZED (
-      SELECT rowid AS created, thread_id, pending, body FROM vibeboss_memory_proposals
-      WHERE json_extract(body, '$.targets[0].op.kind') = 'rule_draft'
-        AND json_extract(body, '$.targets[0].op.restoreId') IS NULL
-        AND json_array_length(body, '$.targets') = 1
-        AND json_extract(body, '$.card.origin') = 'manual'
+  const drafts = yield* db<{ body: string; pending: number }>`
+    WITH pending AS (
+      SELECT thread_id, MIN(rowid) AS first FROM vibeboss_memory_proposals
+      WHERE pending > 0 ${threadId === undefined ? db`` : db`AND thread_id = ${threadId}`}
+        AND json_extract(body, '$.targets[0].op.kind') = 'rule_draft'
+      GROUP BY thread_id
     )
-    SELECT old.body FROM drafts old
-    WHERE old.pending > 0 ${threadId === undefined ? db`` : db`AND old.thread_id = ${threadId}`}
-      AND EXISTS (
-        SELECT 1 FROM drafts newer
-        WHERE newer.thread_id = old.thread_id AND newer.created > old.created
-      )`;
+    SELECT draft.body, draft.pending FROM pending
+    JOIN vibeboss_memory_proposals draft USING (thread_id)
+    WHERE draft.rowid >= pending.first
+      AND json_extract(body, '$.targets[0].op.kind') = 'rule_draft'
+      AND json_extract(body, '$.targets[0].op.restoreId') IS NULL
+      AND json_array_length(body, '$.targets') = 1
+      AND json_extract(body, '$.card.origin') = 'manual'
+    ORDER BY draft.rowid DESC`;
+  const newer = new Map<ThreadId, Set<NonNullable<Targets.Target["ruleChanges"]>>>();
+  // Older cards carry both fields even for a one-field edit. Recover their exact
+  // base from a later write's undo data or the still-current revision, never a guess.
+  const bases = new Map<string, ReturnType<typeof Versions.fields>>();
+  let checkedCurrent = false;
   for (const draft of drafts) {
     const record = (yield* decodeJson(draft.body)) as Record;
     const target = record.targets[0]!;
+    const { op, delta } = target;
+    if (op.kind !== "rule_draft") continue;
+    if (delta?.epoch && delta.team)
+      bases.set(delta.epoch, { leadRules: delta.before, members: delta.team.before });
+    if (!target.ruleChanges && !bases.has(op.revision) && !checkedCurrent) {
+      checkedCurrent = true;
+      const current = yield* Effect.gen(function* () {
+        return {
+          revision: (yield* Rules.readDraftRevisions).rules,
+          fields: Versions.fields(yield* Rules.readConfig()),
+        };
+      }).pipe(
+        Versions.serialized,
+        Effect.orElseSucceed(() => null),
+      );
+      if (current) bases.set(current.revision, current.fields);
+    }
+    const base = bases.get(op.revision);
+    const changes = target.ruleChanges ?? (base && Targets.changedRuleFields(op, base));
+    if (!changes) continue;
+    const id = record.card.threadId;
+    const covered = newer.get(id) ?? new Set<NonNullable<Targets.Target["ruleChanges"]>>();
+    // Two independent later drafts do not replace a single combined proposal.
+    const replaced = covered.has("both") || covered.has(changes);
+    covered.add(changes);
+    newer.set(id, covered);
+    if (!draft.pending || !replaced) continue;
     const { error: _error, ...item } = target.display;
     target.display = {
       ...item,

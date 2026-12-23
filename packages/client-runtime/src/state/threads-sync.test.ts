@@ -966,12 +966,39 @@ describe("EnvironmentThreads", () => {
         });
         const result = yield* harness.loadEarlier();
         const shown = (yield* SubscriptionRef.get(harness.threadState)).history.error ?? "";
+        expect(shown).not.toBe("");
         expect(result._tag).toBe("error");
         for (const text of [shown, result._tag === "error" ? result.message : ""]) {
           expect(text).not.toContain("/api/orchestration/threads/");
           expect(text).not.toContain(cursor);
           expect(text).not.toMatch(/^Remote environment endpoint/);
         }
+      }),
+    );
+    it.effect("a failed proposal jump leaves automatic history paging available", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          cached: cachedItem(command("tail", "completed", 0, 1)),
+          cachedHistory: { historyCursor: "earlier", hasMoreHistory: true },
+          historyHttpClient: HttpClient.make((request, url) =>
+            Effect.succeed(
+              url.searchParams.has("throughEntryId")
+                ? HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }))
+                : historyPage(request, [], null),
+            ),
+          ),
+        });
+        const result = yield* harness.loadEarlier("memory-target", {
+          detach: true,
+          transient: true,
+        });
+        expect(result._tag).toBe("error");
+        expect((yield* SubscriptionRef.get(harness.threadState)).history).toMatchObject({
+          loading: false,
+          error: null,
+          hasMoreHistory: true,
+        });
+        expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
       }),
     );
     const boundary = (fields: object, id = "boundary", ordinal = 2) => ({

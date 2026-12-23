@@ -147,6 +147,60 @@ it.effect("only the latest whole rules draft can be accepted, even from an old o
     }),
   ),
 );
+const editor = {
+  id: "editor",
+  name: "Editor",
+  providerInstanceId: "codex",
+  model: "m",
+  effort: "high",
+  note: "Review",
+};
+const team = { members: [editor], leadRules: "" };
+const text = { members: [], leadRules: "Revised" };
+const both = { ...text, members: [editor] };
+it.effect.each([
+  { name: "members then text", first: team, second: text, remaining: 2 },
+  { name: "text then members", first: text, second: team, remaining: 2 },
+  { name: "both then text", first: both, second: text, remaining: 2 },
+  { name: "both then members", first: both, second: team, remaining: 2 },
+  { name: "members then both", first: team, second: both, remaining: 1 },
+  { name: "both then both", first: both, second: { ...both, leadRules: "New" }, remaining: 1 },
+] as const)(
+  "matches changed rule fields on creation and upgrade: $name",
+  ({ first, second, remaining }) =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const base = {
+          kind: "rule_draft" as const,
+          revision: (yield* Rules.readDraftRevisions).rules,
+        };
+        const old = yield* Proposals.create(origin, [{ ...base, ...first }]);
+        const [original] = yield* db<{
+          body: string;
+        }>`SELECT body FROM vibeboss_memory_proposals WHERE id=${old.proposalId}`;
+        const latest = yield* Proposals.create(origin, [{ ...base, ...second }]);
+        const count = () =>
+          db<{ n: number }>`SELECT SUM(pending) n FROM vibeboss_memory_proposals`.pipe(
+            Effect.map((rows) => rows[0]!.n),
+          );
+        const immediate = yield* count();
+        yield* Proposals.recover();
+        yield* db`UPDATE vibeboss_memory_proposals SET body=${original!.body}, pending=1, revision=0 WHERE id=${old.proposalId}`;
+        yield* db`UPDATE vibeboss_memory_proposals SET body=json_remove(body, '$.targets[0].ruleChanges')`;
+        yield* Effect.scoped(Proposals.start());
+        expect({ immediate, startup: yield* count() }).toEqual({
+          immediate: remaining,
+          startup: remaining,
+        });
+        const pending = (yield* Proposals.listForThread(origin.threadId)).map(
+          (card) => card.proposalId,
+        );
+        expect(pending).toContain(latest.proposalId);
+        expect(pending.includes(old.proposalId)).toBe(remaining === 2);
+      }),
+    ),
+);
 it.effect(
   "on upgrade an already saved later draft retires the old pending one and keeps undo",
   () =>
@@ -173,6 +227,7 @@ it.effect(
         yield* Proposals.recover();
         // Recreate the old on-disk state, including a later edit time on the older draft.
         yield* db`UPDATE vibeboss_memory_proposals SET body=json_set(${legacy!.body}, '$.updatedAt', 99999999), pending=1, revision=0 WHERE id=${first.proposalId}`;
+        yield* db`UPDATE vibeboss_memory_proposals SET body=json_remove(body, '$.targets[0].ruleChanges')`;
         yield* Effect.scoped(Proposals.start());
         yield* Effect.scoped(Proposals.start());
         yield* Proposals.recover();

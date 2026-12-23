@@ -271,7 +271,12 @@ export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly onLoadEarlier: (throughEntryId?: string, runId?: RunId | null) => void;
+  readonly onLoadEarlier: (
+    throughEntryId?: string,
+    runId?: RunId | null,
+    transient?: boolean,
+  ) => void | Promise<"loaded" | "noop" | "busy" | "error">;
+  readonly jumpCursor?: () => string;
   readonly gaps?: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly onLoadGap?: (seamItemId: string) => Promise<unknown>;
 }

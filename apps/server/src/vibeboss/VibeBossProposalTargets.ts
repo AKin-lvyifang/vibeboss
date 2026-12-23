@@ -57,6 +57,16 @@ export interface Target {
   display: MemoryProposalItem;
   guard?: string;
   delta?: Delta;
+  ruleChanges?: "leadRules" | "members" | "both";
+}
+
+export function changedRuleFields(
+  op: Extract<Operation, { kind: "rule_draft" }>,
+  before: { leadRules: string; members: readonly VibeBossMember[] },
+): Target["ruleChanges"] {
+  const members = roster(before.members) !== roster(op.members);
+  if (before.leadRules !== op.leadRules) return members ? "both" : "leadRules";
+  return members ? "members" : undefined;
 }
 export const fail = (detail: string) => new VibeBossError({ detail });
 const safely = <A>(f: () => A) =>
@@ -195,6 +205,10 @@ export const prepare = Effect.fn("MemoryProposal.prepare")(function* (
   };
   const d = yield* plan(origin, target);
   if (d.epoch) target.guard = d.epoch;
+  if (op.kind === "rule_draft" && d.team) {
+    const changes = changedRuleFields(op, { leadRules: d.before, members: d.team.before });
+    if (changes) target.ruleChanges = changes;
+  }
   const { text, changeKind } = describeChange(op, d);
   if (!text.trim()) return yield* fail("没有需要保存的变更。");
   target.display = { ...target.display, ...summarizeText(text.trim()), changeKind };
