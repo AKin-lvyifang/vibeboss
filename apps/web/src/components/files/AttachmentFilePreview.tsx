@@ -48,6 +48,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useFileContextMenu } from "~/fileContextMenu";
 import { cn } from "~/lib/utils";
 
+import { AttachmentMarkdownOutline } from "~/components/vibeboss/MarkdownOutline";
 import type { SpreadsheetAnnotationConfig } from "~/components/vibeboss/SpreadsheetAnnotationLayer";
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { localFileUrl } from "./archiveImageUrl";
@@ -429,19 +430,22 @@ export function AttachmentFilePreview(props: {
       </Suspense>
     ) : kind === "markdown" && rendered ? (
       <RenderedMarkdownFind fileKey={url} content={content.text} rowCount={1}>
-        <ScrollArea
-          className="min-h-0 flex-1"
-          aria-keyshortcuts="Space Shift+Space"
-          onKeyDown={selectRenderedContentOnSelectAll}
-        >
-          <div data-markdown-find-row={0}>
-            <ChatMarkdown
-              text={maskMarkdownFrontmatter(content.text)}
-              cwd={undefined}
-              className="mx-auto max-w-4xl px-6 py-5"
-            />
-          </div>
-        </ScrollArea>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <ScrollArea
+            className="min-h-0 flex-1"
+            aria-keyshortcuts="Space Shift+Space"
+            onKeyDown={selectRenderedContentOnSelectAll}
+          >
+            <div data-markdown-find-row={0}>
+              <ChatMarkdown
+                text={maskMarkdownFrontmatter(content.text)}
+                cwd={undefined}
+                className="mx-auto max-w-4xl px-6 py-5"
+              />
+            </div>
+          </ScrollArea>
+          <AttachmentMarkdownOutline key={url} text={maskMarkdownFrontmatter(content.text)} />
+        </div>
       </RenderedMarkdownFind>
     ) : (
       <ReadOnlySourcePreview name={props.name} text={content.text} wordWrap={wordWrap} />

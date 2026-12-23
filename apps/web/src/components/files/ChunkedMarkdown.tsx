@@ -13,6 +13,12 @@ import {
   SANITIZED_FRAGMENT_PREFIX,
 } from "~/components/chat/markdownFragments";
 import { Spinner } from "~/components/ui/spinner";
+import { MarkdownOutline } from "~/components/vibeboss/MarkdownOutline";
+import {
+  collectPieceHeadings,
+  mayHaveHeadings,
+  type PieceHeading,
+} from "~/components/vibeboss/markdownOutline.logic";
 import { useClientSettings } from "~/hooks/useSettings";
 import { serverEnvironment } from "~/state/server";
 import { type MarkdownExtensions, wordsHast } from "~/markdown/wordsHast";
@@ -203,6 +209,7 @@ export function renderedMarkdownText(
 // new chunk and footnote objects, so entries for old text are dropped with them.
 const findTextByPiece = new WeakMap<object, string>();
 const fragmentsByPiece = new WeakMap<object, readonly PieceFragment[]>();
+const headingsByPiece = new WeakMap<object, readonly PieceHeading[]>();
 
 /** An id a piece renders; `slug` is set when a heading's id was derived from its text. */
 interface PieceFragment {
@@ -531,26 +538,39 @@ export function ChunkedMarkdown(props: {
     return text;
   };
 
-  const pieceFragments = (item: Extract<ChunkItem, { kind: "chunk" }>) => {
-    let fragments = fragmentsByPiece.get(item.chunk);
-    if (fragments) return fragments;
+  const chunkHast = (chunk: MarkdownChunk, index: number) => {
     const { text, footnotesMode } = prepareMarkdownChunk(
-      item.chunk.text,
-      item.index,
+      chunk.text,
+      index,
       props.definitions,
       props.footnotes,
     );
-    fragments = collectChunkFragments(
-      wordsHast(maskMarkdownFrontmatter(text), {
-        math,
-        breaks: false,
-        escapeHtml: false,
-        insights: false,
-        extensions: chunkExtensions(footnotesMode) ?? NO_EXTENSIONS,
-      }),
-    );
+    return wordsHast(maskMarkdownFrontmatter(text), {
+      math,
+      breaks: false,
+      escapeHtml: false,
+      insights: false,
+      extensions: chunkExtensions(footnotesMode) ?? NO_EXTENSIONS,
+    });
+  };
+
+  const pieceFragments = (item: Extract<ChunkItem, { kind: "chunk" }>) => {
+    let fragments = fragmentsByPiece.get(item.chunk);
+    if (fragments) return fragments;
+    fragments = collectChunkFragments(chunkHast(item.chunk, item.index));
     fragmentsByPiece.set(item.chunk, fragments);
     return fragments;
+  };
+
+  const chunkHeadings = (chunk: MarkdownChunk, index: number): readonly PieceHeading[] => {
+    let headings = headingsByPiece.get(chunk);
+    if (headings) return headings;
+    headings =
+      chunk.text.length <= LARGE_MARKDOWN_CHUNK_MAX_CHARS && mayHaveHeadings(chunk.text)
+        ? collectPieceHeadings(chunkHast(chunk, index))
+        : [];
+    headingsByPiece.set(chunk, headings);
+    return headings;
   };
 
   const handleFragmentClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -760,7 +780,23 @@ export function ChunkedMarkdown(props: {
         listRef.current?.scrollToIndex({ index: row, viewPosition: 0, animated: false })
       }
     >
-      {list}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {list}
+        <MarkdownOutline
+          key={positionKey}
+          pieces={chunks}
+          loading={props.loading === true}
+          readHeadings={chunkHeadings}
+          getScroller={() => listRef.current?.getScrollableNode() ?? null}
+          pieceOffset={(piece) => {
+            const state = listRef.current?.getState();
+            return state ? state.positionAtIndex(piece) - state.scroll : 0;
+          }}
+          showPiece={(piece) =>
+            listRef.current?.scrollToIndex({ index: piece, viewPosition: 0, animated: false })
+          }
+        />
+      </div>
     </RenderedMarkdownFind>
   );
 }
