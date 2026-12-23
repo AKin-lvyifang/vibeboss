@@ -10,6 +10,8 @@ import {
   tunnelProofPath,
   mobileIngressMac,
   mobileIngressPath,
+  dailyActivityMac,
+  dailyActivityPath,
 } from "@t3tools/shared/VibeBossTunnelProof";
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
@@ -19,6 +21,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpServer } from "effect/http";
+import { isLocalDesktopRequest } from "../auth/utils.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import { ServerConfig } from "../config.ts";
@@ -197,4 +200,35 @@ export const ingressGuard = HttpRouter.middleware(
       return yield* app;
     }),
   { global: true },
+);
+
+export const dailyActivity = HttpRouter.add(
+  "POST",
+  dailyActivityPath,
+  Effect.gen(function* () {
+    const req = yield* HttpServerRequest.HttpServerRequest;
+    const { desktopBootstrapSecret, desktopReadinessSecret, mode } = yield* ServerConfig;
+    const refused = HttpServerResponse.empty({ status: 403 });
+    const mac = req.headers["x-vibeboss-local"];
+    const timestamp = req.headers["x-vibeboss-time"];
+    if (
+      mode !== "desktop" ||
+      !desktopBootstrapSecret ||
+      !isLocalDesktopRequest(req, !!desktopReadinessSecret) ||
+      !mac ||
+      mac.length !== 43 ||
+      !timestamp ||
+      !/^\d{1,16}$/.test(timestamp) ||
+      Math.abs((yield* Clock.currentTimeMillis) - Number(timestamp)) > 30_000
+    )
+      return refused;
+    const expected = yield* dailyActivityMac(desktopBootstrapSecret, timestamp);
+    const encoder = new TextEncoder();
+    if (!Mac.timingSafeEqual(encoder.encode(expected), encoder.encode(mac))) return refused;
+    const activity = (yield* SessionStore).dailyActivity;
+    if (!activity) return refused;
+    return HttpServerResponse.jsonUnsafe(yield* activity.snapshot, {
+      headers: { "cache-control": "no-store" },
+    });
+  }).pipe(Effect.withTracerEnabled(false)),
 );

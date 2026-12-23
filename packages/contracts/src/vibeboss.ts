@@ -1,8 +1,18 @@
 import { HistoryChanges, HistoryId } from "./vibebossHistory.ts";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import type { ProviderOptionDescriptor, ProviderOptionSelection } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+
+export const VibeBossDailyActivity = Schema.Struct({
+  day: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
+  used: Schema.Boolean,
+  phone: Schema.Boolean,
+});
+
+export const beijingActivityDay = (millis: number) =>
+  DateTime.formatIsoDateUtc(DateTime.makeUnsafe(millis + 8 * 3_600_000));
 
 /** Agents whose skills, MCP servers and plugins the capabilities page compares. */
 export const VibeBossAgentKind = Schema.Literals(["claude", "codex", "agy"]);

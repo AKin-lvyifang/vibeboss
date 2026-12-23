@@ -1075,6 +1075,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     TunnelProof.layer,
     TunnelProof.ingressControl,
+    TunnelProof.dailyActivity,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,

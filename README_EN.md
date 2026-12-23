@@ -156,7 +156,7 @@ The page also estimates how much context everything currently enabled takes, and
 
 - **Your accounts, your quota**: everyone signs in with their own accounts and uses their own quota. VibeBoss bundles no accounts, tokens or relay gateways.
 - **Data stays on your machine**: chats, to-dos, reports, the knowledge base and memory are all stored locally, with no VibeBoss cloud service. Chat content goes only to the model provider you signed in to; Lark messages are read and organized by your own Doubao.
-- **No telemetry**: usage statistics are off by default.
+- **No AI data reporting**: we never report, inspect or store anything you send to AI.
 - **Local files it changes**: Sync writes each agent's global rules file, and the toggles on the Skills page write that agent's config. Everything is backed up first.
 
 <details>

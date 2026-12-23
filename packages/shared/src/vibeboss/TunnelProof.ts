@@ -13,3 +13,7 @@ export const localTunnelMac = Effect.fnUntraced(function* (secret: string, body:
 export const mobileIngressPath = "/api/vibeboss/desktop/mobile-ingress";
 export const mobileIngressMac = (secret: string, body: string) =>
   localTunnelMac(secret, "ingress\n" + body);
+
+export const dailyActivityPath = "/api/vibeboss/desktop/daily-activity";
+export const dailyActivityMac = (secret: string, timestamp: string) =>
+  localTunnelMac(secret, "daily-activity\n" + timestamp);

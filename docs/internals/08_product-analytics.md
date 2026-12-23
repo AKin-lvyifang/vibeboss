@@ -1,5 +1,15 @@
 # Product analytics
 
+## VibeBoss daily activity
+
+The desktop main process is the only sender. The upstream event pipeline described below stays disabled in VibeBoss. Its telemetry tiers, owner links, install hashes and delivery queues do not control daily activity. See [the user guide](../user/telemetry.md) for what is sent and how to turn it off.
+
+Packaged macOS and Windows builds read the local client preference and managed policy before sending. A failed read, a managed denial, development or CI prevents reporting. Focus on the main window or a thread pop-out counts as an open. Desktop backends expose only the Beijing day and two flags over a local request authenticated with their bootstrap secret, including WSL. Record successful, non-replayed client messages without reading their text. Count phones only after WebSocket upgrade on a managed route, including connections still open at midnight.
+
+The desktop posts only a dedicated random installation UUID, version, platform, `used` and `phone` to `https://vibeboss.io/api/vb/active`. A restored or new desktop session goes in the optional Bearer header for account deduplication. This endpoint has no device proof. Acknowledged state is saved locally. Failures must never change account or tunnel state, log credentials or cause automatic upload retries.
+
+## Upstream analytics (disabled in VibeBoss)
+
 The server owns delivery and tier enforcement for usage events. The web and desktop clients also enforce their own tier before sending analytics fields to a host. The mobile apps have no tier on purpose: a phone can connect to several computers and each computer sends the events, so each computer's level decides. Clients never load an analytics browser SDK, and visiting hosted web without an authenticated connection does not count as product use.
 
 ## Identity
@@ -21,7 +31,7 @@ The server owns delivery and tier enforcement for usage events. The web and desk
 
 ## Tiers, precedence, and fleet sync
 
-- The tier (`off` | `minimal` | `full`) and its lock come from `resolveTelemetryStatus` in [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). Policy and environment controls take precedence over saved choices. The precedence is in the [user doc](../user/telemetry.md#environment-variables-and-managed-policies).
+- The tier (`off` | `minimal` | `full`) and its lock come from `resolveTelemetryStatus` in [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). Policy and environment controls take precedence over saved choices.
 - **A host saves its tier in its settings, and only `server.setTelemetryTier` changes it.** That RPC checks locks and drops queued data the new tier disallows. `server.updateSettings` ignores the two tier keys.
 - **Desktop waits for the user's shell.** Shell profiles can hold an opt-out, so a desktop host reports `paused` and sends nothing, client error reports included, until the user's preferred shell answers (`profileKnown` on the shell snapshot): `SHELL`, or the account shell when `SHELL` is unset. This is separate from the PATH fallback: an account shell or a fallback shell can supply PATH while telemetry stays paused, and a shell that never answers keeps the pause. Clients show a paused host with its saved tier and never select it by default for a raise.
 - **Status changes ride on settings pushes.** `settingsUpdated` and the sparse `settingsPatched` carry optional `telemetry` and `relayTracingAllowed`, sent when the status changes. Every client version decodes them, and the sparse settings protocol is unchanged. The status stream starts with the current value and is compared with the snapshot, so a change between the two is not lost. Clients never derive relay tracing from the tier, because the OTel kill switches also stop it.

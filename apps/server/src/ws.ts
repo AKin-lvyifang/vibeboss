@@ -3303,6 +3303,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
+      const { dailyActivity } = yield* SessionStore.SessionStore;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         if (analytics.enabled === false) return Effect.void;
         const usage = commandFeatureUsage(command);
@@ -3366,6 +3367,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                   ),
                 )
                 .pipe(
+                  Effect.tap(
+                    (result) => dailyActivity?.dispatch(command, result.replayed) ?? Effect.void,
+                  ),
                   Effect.tap((result) =>
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
@@ -3514,6 +3518,7 @@ const layerWsRpc = (
         const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
+        const { dailyActivity } = yield* SessionStore.SessionStore;
         const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -4514,6 +4519,14 @@ const layerWsRpc = (
                     }).pipe(Effect.provide(intakeContext)),
                   )
                   .pipe(
+                    Effect.tap(
+                      (result) =>
+                        dailyActivity?.launch(
+                          input.initialMessage !== undefined,
+                          result.resumed,
+                          input.creationSource,
+                        ) ?? Effect.void,
+                    ),
                     // A resumed launch is a retry of one already counted.
                     Effect.tap((result) =>
                       result.resumed || analytics.enabled === false
@@ -5860,8 +5873,14 @@ export const makeWsRoute = <E, R>(
           // wrapped through the request it reads.
           Object.create(request, {
             upgrade: {
-              value: Effect.map(request.upgrade, (socket) =>
-                withSocketHeartbeat(splitFrames ? splitLargeSocketFrames(socket) : socket),
+              value: request.upgrade.pipe(
+                Effect.tap(
+                  () =>
+                    sessions.dailyActivity?.connect(request, sessions.mobileAccess) ?? Effect.void,
+                ),
+                Effect.map((socket) =>
+                  withSocketHeartbeat(splitFrames ? splitLargeSocketFrames(socket) : socket),
+                ),
               ),
             },
           }),
