@@ -73,9 +73,12 @@ function shownHeadings(row: Element): Map<string, HTMLElement> {
 }
 
 /** Opens the closed folds around a heading, outermost first, as each mounts the next. */
-async function openFolds(row: HTMLElement, folds: readonly number[]): Promise<boolean> {
+async function openFolds(
+  row: HTMLElement,
+  folds: readonly number[],
+  signal: AbortSignal,
+): Promise<void> {
   let scope: Element = row;
-  let opened = false;
   for (const index of folds) {
     // The first click swaps the closed fold for a new element, so look it up again each time.
     const findFold = () => queryOutsideFolds(scope, FOLD)[index];
@@ -86,16 +89,14 @@ async function openFolds(row: HTMLElement, folds: readonly number[]): Promise<bo
     const closed = findFold();
     if (closed && closed.dataset.markdownDetailsOpen !== "true") {
       closed.querySelector<HTMLElement>("[data-markdown-details-summary]")?.click();
-      opened = true;
     }
     for (let frame = 0; frame < SETTLE_FRAMES && !readContent(); frame += 1) {
       await nextFrame(row);
     }
     const content = readContent();
-    if (!content) break;
+    if (!content || signal.aborted) return;
     scope = content;
   }
-  return opened;
 }
 
 function nextFrame(node: HTMLElement): Promise<void> {
@@ -133,7 +134,7 @@ export function MarkdownOutline<Piece>({
   const [railHeight, setRailHeight] = useState(0);
   const [passThrough, setPassThrough] = useState(false);
   const pressedRef = useRef(false);
-  const jumpRef = useRef(0);
+  const jumpRef = useRef<AbortController | null>(null);
 
   const readPiece = useEffectEvent(readHeadings);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- parses the file's pieces in timed slices, so a long file does not block the page
@@ -220,25 +221,38 @@ export function MarkdownOutline<Piece>({
   const jumpTo = async ({ piece, folds, nth }: OutlineHeading) => {
     const scroller = root && getScroller(root);
     if (!scroller) return;
-    const jump = (jumpRef.current += 1);
+    jumpRef.current?.abort();
+    const jump = new AbortController();
+    jumpRef.current = jump;
+    // Scrolling or pressing anywhere in the preview takes over from a jump still settling.
+    const preview = root.parentElement ?? scroller;
+    for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      preview.addEventListener(
+        type,
+        (event) => {
+          // Keys on the outline only pick a heading.
+          if (type !== "keydown" || !root.contains(event.target as Node)) jump.abort();
+        },
+        { capture: true, passive: true, signal: jump.signal },
+      );
+    }
     const findRow = () =>
       scroller.querySelector<HTMLElement>(`[data-markdown-find-row="${piece}"]`);
     if (!findRow()) await showPiece?.(piece);
-    if (jumpRef.current !== jump) return;
+    if (jump.signal.aborted) return;
     const row = findRow();
-    const opened = row ? await openFolds(row, folds) : false;
+    if (row) await openFolds(row, folds, jump.signal);
     for (let frame = 0; frame < MAX_SETTLE_FRAMES; frame += 1) {
-      if (jumpRef.current !== jump) return;
+      if (jump.signal.aborted) return;
       const mounted = findRow();
-      const growing =
-        opened &&
-        mounted
-          ?.getAnimations({ subtree: true })
-          .some(
-            ({ effect }) =>
-              (effect as KeyframeEffect | null)?.target?.getAttribute("data-slot") ===
-              "collapsible-panel",
-          );
+      // Any fold still moving can shift the target, such as one an earlier jump opened above it.
+      const moving = scroller
+        .getAnimations({ subtree: true })
+        .some(
+          ({ effect }) =>
+            (effect as KeyframeEffect | null)?.target?.getAttribute("data-slot") ===
+            "collapsible-panel",
+        );
       const heading = mounted && shownHeadings(mounted).get(headingPlace(folds, nth));
       if (heading) {
         const distance =
@@ -247,9 +261,10 @@ export function MarkdownOutline<Piece>({
           OUTLINE_TARGET_OFFSET;
         if (Math.abs(distance) >= 1) scroller.scrollBy(0, distance);
       }
-      if (frame >= SETTLE_FRAMES && !growing) return;
+      if (frame >= SETTLE_FRAMES && !moving) break;
       await nextFrame(scroller);
     }
+    jump.abort();
   };
 
   const railRef = (node: HTMLDivElement | null) => {
