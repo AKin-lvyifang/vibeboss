@@ -8,6 +8,7 @@ import {
   MASCOT_LIFT_MIN,
   type MascotSide,
   SPLASH_IMAGE_MAX_BYTES,
+  shrinkMascotImage,
   useMascotLift,
   useMascotSide,
   useSplashImage,
@@ -51,7 +52,7 @@ export function VibeBossAppearanceSection() {
       );
       return;
     }
-    setSplashImage(await readAsDataUrl(file));
+    setSplashImage(await shrinkMascotImage(await readAsDataUrl(file)));
   };
 
   return (

@@ -70,6 +70,7 @@ import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
+import { VibeBossMascotSync } from "../components/VibeBossMascotSync";
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
@@ -228,6 +229,7 @@ function RootRouteBranch() {
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
       {primaryEnvironmentAuthenticated ? <VibeBossOnboardingHost /> : null}
+      {primaryEnvironmentAuthenticated ? <VibeBossMascotSync /> : null}
     </>
   );
   const appShell = (
