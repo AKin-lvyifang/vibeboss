@@ -224,6 +224,7 @@ export function SettingsSection({
   icon,
   titleAction,
   headerAction,
+  inlineHeaderAction = false,
   description,
   variant = "grouped",
   children,
@@ -235,6 +236,7 @@ export function SettingsSection({
   icon?: ReactNode;
   titleAction?: ReactNode;
   headerAction?: ReactNode;
+  inlineHeaderAction?: boolean;
   /** A line under the title on what the section is for, when its rows don't say. */
   description?: ReactNode;
   variant?: "grouped" | "plain";
@@ -254,10 +256,18 @@ export function SettingsSection({
       ) : (
         <div
           data-settings-scroll-target
-          className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 sm:px-4"
+          className={cn(
+            "flex min-h-7 items-start justify-between gap-y-1 px-3 sm:px-4",
+            inlineHeaderAction ? "gap-x-1" : "flex-wrap gap-x-4",
+          )}
         >
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
+            <h2
+              className={cn(
+                "flex min-h-7 items-center gap-2 text-base font-semibold text-foreground",
+                inlineHeaderAction && "min-w-0",
+              )}
+            >
               {icon}
               <span dir={typeof title === "string" ? textDirection(title) : undefined}>
                 {title}

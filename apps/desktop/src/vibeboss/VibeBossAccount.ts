@@ -10,6 +10,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import * as DailyActivity from "./DailyActivity.ts";
 import { canEncrypt, type makeLease } from "./FreeTunnelLease.ts";
 import { makeClient, type AccountStatus } from "./VibeBossAccountClient.ts";
 
@@ -24,6 +25,7 @@ export const makeAccount = Effect.fnUntraced(function* (
   changes: Queue.Queue<void>,
   allowed: Effect.Effect<boolean>,
 ) {
+  const activity = yield* DailyActivity.DailyActivity;
   const safe = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
   const fs = yield* FileSystem.FileSystem;
@@ -86,6 +88,7 @@ export const makeAccount = Effect.fnUntraced(function* (
   };
   const reset = () => {
     session = undefined;
+    activity.sessionChanged(undefined);
     current = undefined;
     pending = undefined;
     problem = undefined;
@@ -271,6 +274,7 @@ export const makeAccount = Effect.fnUntraced(function* (
       if (!(yield* canEncrypt(safe))) return yield* Effect.fail("locked");
       const encrypted = yield* Effect.fromResult(Base64.decode(yield* fs.readFileString(filePath)));
       session = yield* safe.decryptString(encrypted);
+      activity.sessionChanged(session);
     });
     yield* FiberHandle.run(
       work,
@@ -310,6 +314,7 @@ export const makeAccount = Effect.fnUntraced(function* (
             Effect.provideService(Path.Path, path),
           );
           session = value;
+          activity.sessionChanged(session);
           pending = undefined;
         }),
       );

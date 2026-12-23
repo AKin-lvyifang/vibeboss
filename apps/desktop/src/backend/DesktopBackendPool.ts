@@ -36,6 +36,7 @@ import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublish
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
+import * as DailyActivity from "../vibeboss/DailyActivity.ts";
 import * as MobileAccess from "../vibeboss/MobileAccess.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -251,7 +252,20 @@ export const layer = Layer.effect(
       },
     );
 
-    const primary = yield* DesktopBackendManager.makeBackendInstance({
+    const dailyActivity = yield* DailyActivity.DailyActivity;
+    const makeInstance = (spec: BackendInstanceSpec) =>
+      DesktopBackendManager.makeBackendInstance({
+        ...spec,
+        onReady: (url, pid, secret) =>
+          Effect.sync(() => dailyActivity.backendChanged(spec.id, url, secret)).pipe(
+            Effect.andThen(() => spec.onReady?.(url, pid, secret) ?? Effect.void),
+          ),
+        onShutdown: () =>
+          Effect.sync(() => dailyActivity.backendChanged(spec.id, null)).pipe(
+            Effect.andThen(() => spec.onShutdown?.() ?? Effect.void),
+          ),
+      });
+    const primary = yield* makeInstance({
       id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
       // Resolve lazily: startup loads persisted settings after pool initialization.
       label: configuration.resolvePrimaryLabel,
@@ -341,7 +355,7 @@ export const layer = Layer.effect(
             return Effect.gen(function* () {
               // Provide the child Scope last so the captured pool Scope cannot shadow it and orphan stop/restart finalizers.
               const instanceScope = yield* Scope.fork(layerScope, "sequential");
-              const instance = yield* DesktopBackendManager.makeBackendInstance(spec).pipe(
+              const instance = yield* makeInstance(spec).pipe(
                 Scope.provide(instanceScope),
                 Effect.provide(factoryContext),
               );

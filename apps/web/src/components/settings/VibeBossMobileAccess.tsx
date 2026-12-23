@@ -1,11 +1,9 @@
-import type { VibeBossMobileAccessCommand, VibeBossMobileAccessState } from "@t3tools/contracts";
-import { deadlineStore } from "@t3tools/client-runtime/clock";
-import { createAdvertisedEndpoint } from "@t3tools/shared/advertisedEndpoint";
 import { T, useGT } from "gt-react";
 import { SmartphoneIcon } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import { ensureLocalApi } from "../../localApi";
+import type { MobileAccess } from "./VibeBossMobileAccessProvider";
+import { VibeBossPhoneBadge } from "./VibeBossPhoneGuide";
 import { VibeBossAccountSettings } from "./VibeBossAccountSettings";
 import { Button } from "../ui/button";
 import {
@@ -23,124 +21,19 @@ import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-export function useMobileAccess(visible: boolean) {
-  const gt = useGT();
-  const execute = visible ? window.desktopBridge?.mobileAccess : undefined;
-  const [state, setState] = useState<VibeBossMobileAccessState | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const polling =
-    state?.enabled ||
-    state?.phase === "pending-release" ||
-    failed ||
-    state?.account?.refreshing ||
-    state?.account?.state === "pending" ||
-    state?.account?.state === "trial";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reconcile purchases and device changes made in the system browser.
-  useEffect(() => {
-    if (!execute) return;
-    let active = true;
-    const check = () => {
-      void execute({ action: "refresh" })
-        .then((next) => {
-          if (active) setState(next);
-        })
-        .catch(() => {
-          if (active) setFailed(true);
-        });
-    };
-    check();
-    window.addEventListener("focus", check);
-    window.addEventListener("online", check);
-    return () => {
-      active = false;
-      window.removeEventListener("focus", check);
-      window.removeEventListener("online", check);
-      void execute({ action: "cancel-login" }).catch(() => undefined);
-    };
-  }, [execute]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop supervises the connector even with settings closed.
-  useEffect(() => {
-    if (!execute || busy) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      try {
-        const next = await execute({ action: "status" });
-        if (stopped) return;
-        setState(next);
-        setFailed(false);
-      } catch {
-        if (!stopped) setFailed(true);
-      }
-      if (!stopped && polling) timer = setTimeout(refresh, 3000);
-    };
-    void refresh();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [execute, busy, polling]);
-
-  const send = async (command: VibeBossMobileAccessCommand) => {
-    if (!execute || busy) return false;
-    setBusy(true);
-    let result: VibeBossMobileAccessState;
-    try {
-      result = await execute(command);
-      if (command.action === "login" && result.account?.authorizationUrl) {
-        await ensureLocalApi().shell.openExternal(result.account.authorizationUrl);
-      }
-    } catch {
-      setBusy(false);
-      setFailed(true);
-      return false;
-    }
-    setBusy(false);
-    setState(result);
-    setFailed(false);
-    return (
-      result.phase !== "invalid" && result.phase !== "storage-error" && result.phase !== "blocked"
-    );
-  };
-  const endsAt =
-    !state?.enabled && (state?.account?.state === "active" || state?.account?.state === "expiring")
-      ? state.account.endsAt
-      : undefined;
-  const refreshOnExpiry = useEffectEvent(() => void send({ action: "refresh" }));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- With phone access off, no connector updates wake the page at subscription expiry.
-  useEffect(() => {
-    if (!execute || endsAt === undefined) return;
-    return deadlineStore(endsAt).subscribe(refreshOnExpiry);
-  }, [execute, endsAt]);
-  const endpoint =
-    execute && !failed && !busy && state?.phase === "online"
-      ? createAdvertisedEndpoint({
-          id: "vibeboss-mobile",
-          label: gt`Phone access (Cloudflare)`,
-          provider: { id: "vibeboss-mobile", kind: "tunnel", isAddon: true, label: gt`Cloudflare` },
-          source: "desktop-addon",
-          httpBaseUrl: "https://" + state.domain,
-          reachability: "public",
-          status: "available",
-          isDefault: true,
-        })
-      : null;
-  return { available: !!execute, state, failed, busy, send, endpoint };
-}
-
 export function VibeBossMobileAccess({
   access,
   pairing,
   children,
 }: {
-  access: ReturnType<typeof useMobileAccess>;
+  access: MobileAccess;
   pairing: ReactNode;
   children: ReactNode;
 }) {
   const { state, busy, failed, send, endpoint } = access;
   const gt = useGT();
   const searchable = useSearchableSetting();
+  const phone = searchable("mobile-access");
   const customDomain =
     state?.customDomain ?? (state?.route === "free" ? "" : (state?.domain ?? ""));
   const custom = state?.route === "custom" || (!state?.route && !!customDomain);
@@ -205,8 +98,23 @@ export function VibeBossMobileAccess({
     <>
       {state?.account ? <VibeBossAccountSettings account={state.account} access={access} /> : null}
       <SettingsSection
-        {...searchable("mobile-access")}
-        icon={<SmartphoneIcon className="size-4" />}
+        {...phone}
+        inlineHeaderAction={access.showGuide}
+        title={
+          access.showGuide ? (
+            <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 sm:gap-x-2">
+              {phone.title}
+              <VibeBossPhoneBadge placement="title" />
+            </span>
+          ) : (
+            phone.title
+          )
+        }
+        icon={
+          <SmartphoneIcon
+            className={access.showGuide ? "mt-1.5 size-4 shrink-0 self-start" : "size-4"}
+          />
+        }
         headerAction={
           <Switch
             aria-label={gt`Phone access`}

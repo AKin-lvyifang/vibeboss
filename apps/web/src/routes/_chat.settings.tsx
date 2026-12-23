@@ -9,6 +9,7 @@ import { useSettingsRestore } from "../components/settings/SettingsPanels";
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { VibeBossOnboardingReturnButton } from "../components/vibeboss/VibeBossOnboardingReturnButton";
+import { VibeBossMobileAccessProvider } from "../components/settings/VibeBossMobileAccessProvider";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
   SettingsScopeProvider,
@@ -229,7 +230,9 @@ function SettingsRouteLayout() {
         });
       }}
     >
-      <SettingsContentLayout />
+      <VibeBossMobileAccessProvider>
+        <SettingsContentLayout />
+      </VibeBossMobileAccessProvider>
     </SettingsScopeProvider>
   );
 }

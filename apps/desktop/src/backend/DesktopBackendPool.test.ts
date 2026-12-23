@@ -17,6 +17,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
+import * as DailyActivity from "../vibeboss/DailyActivity.ts";
 import * as MobileAccess from "../vibeboss/MobileAccess.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -136,6 +137,7 @@ function layerPool(
   } = {},
 ): Layer.Layer<DesktopBackendPool.DesktopBackendPool> {
   return DesktopBackendPool.layer.pipe(
+    Layer.provide(DailyActivity.layerDisabled),
     Layer.provide(
       Layer.succeed(MobileAccess.MobileAccess, {
         backendChanged: () => Effect.void,

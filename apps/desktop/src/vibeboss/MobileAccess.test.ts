@@ -22,6 +22,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import * as DailyActivity from "./DailyActivity.ts";
 import * as MobileAccess from "./MobileAccess.ts";
 
 const local = new URL("http://127.0.0.1:3773");
@@ -123,6 +124,7 @@ it.effect(
       );
       const token = "synthetic-token";
       const deps = Layer.mergeAll(
+        DailyActivity.layerDisabled,
         environment,
         config,
         DesktopManagedPolicy.layerTest(),

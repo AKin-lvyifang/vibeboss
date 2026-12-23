@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -59,6 +60,8 @@ import {
   SidebarMenuItem,
   SidebarInput,
 } from "../ui/sidebar";
+import { VibeBossPhoneGuideContext } from "./VibeBossMobileAccessProvider";
+import { VibeBossPhoneBadge } from "./VibeBossPhoneGuide";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
@@ -161,6 +164,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
+  const showPhoneGuide = useContext(VibeBossPhoneGuideContext);
   const isNarrow = useMediaQuery("(width < 48rem)");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
@@ -536,9 +540,12 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                           {group.paths.map((to) => {
                             const Icon = SETTINGS_SECTION_ICONS[to];
                             const isActive = activePath === to || activePath.startsWith(`${to}/`);
+                            const guide = to === "/settings/access" && showPhoneGuide;
+                            const stacked = guide && isNarrow && !compactSearchOpen;
                             return (
-                              <SidebarMenuItem key={to}>
+                              <SidebarMenuItem key={to} className={stacked ? "-mx-1.5" : undefined}>
                                 <SidebarMenuButton
+                                  size={stacked ? "stacked" : "default"}
                                   data-settings-section={to}
                                   aria-current={isActive ? "page" : undefined}
                                   isActive={isActive}
@@ -555,6 +562,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                   >
                                     {m(SETTINGS_NAV_LABELS[to])}
                                   </span>
+                                  {guide ? <VibeBossPhoneBadge placement="nav" /> : null}
                                 </SidebarMenuButton>
                               </SidebarMenuItem>
                             );

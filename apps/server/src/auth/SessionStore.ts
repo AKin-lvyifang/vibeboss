@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
 import type { HttpServerRequest } from "effect/http";
+import { makeDailyActivity } from "../vibeboss/DailyActivity.ts";
 import { makeMobileIngress } from "../vibeboss/MobileIngress.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -405,6 +406,7 @@ export class SessionStore extends Context.Service<
   {
     readonly cookieName: string;
     readonly publicCookieName?: string;
+    readonly dailyActivity?: ReturnType<typeof makeDailyActivity>;
     readonly mobileAccess?: ReturnType<typeof makeMobileIngress>;
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
@@ -1407,6 +1409,7 @@ const make = Effect.gen(function* () {
 
   return SessionStore.of({
     cookieName,
+    ...(serverConfig.mode === "desktop" ? { dailyActivity: makeDailyActivity() } : {}),
     ...(secureName !== cookieName
       ? { publicCookieName: secureName, mobileAccess: makeMobileIngress() }
       : {}),

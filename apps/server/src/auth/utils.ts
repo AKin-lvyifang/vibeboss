@@ -120,7 +120,7 @@ function normalizeIpAddress(value: string | null | undefined): string | undefine
   return normalized.startsWith("::ffff:") ? normalized.slice("::ffff:".length) : normalized;
 }
 
-function inferDeviceType(userAgent: string | undefined): AuthClientMetadataDeviceType {
+export function inferDeviceType(userAgent: string | undefined): AuthClientMetadataDeviceType {
   if (!userAgent) {
     return "unknown";
   }
@@ -196,6 +196,18 @@ function resolveClientIpAddress(request: HttpServerRequest.HttpServerRequest): s
 function isForwarded(request: HttpServerRequest.HttpServerRequest): boolean {
   return (
     request.headers["x-forwarded-for"] !== undefined || request.headers["forwarded"] !== undefined
+  );
+}
+
+export function isLocalDesktopRequest(request: HttpServerRequest.HttpServerRequest, wsl: boolean) {
+  const peer = readRemoteAddressFromSource(request.source);
+  return (
+    !!peer &&
+    !isForwarded(request) &&
+    !request.headers["x-forwarded-proto"] &&
+    !request.headers["cf-ray"] &&
+    !request.headers.origin &&
+    (isLoopbackIpAddress(peer) || (wsl && isPrivateNetworkHost(peer)))
   );
 }
 
