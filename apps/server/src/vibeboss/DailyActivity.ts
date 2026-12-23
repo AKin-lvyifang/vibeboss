@@ -25,7 +25,14 @@ export function makeDailyActivity() {
   });
 
   return {
-    snapshot: today.pipe(Effect.map(() => ({ day, used, phone }))),
+    take: today.pipe(
+      Effect.map(() => {
+        const pending = { day, used, phone };
+        used = false;
+        phone = false;
+        return pending;
+      }),
+    ),
     dispatch(command: OrchestrationV2Command, replayed: boolean | undefined) {
       return !replayed &&
         command.type === "message.dispatch" &&

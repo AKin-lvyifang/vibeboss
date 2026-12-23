@@ -227,7 +227,7 @@ export const dailyActivity = HttpRouter.add(
     if (!Mac.timingSafeEqual(encoder.encode(expected), encoder.encode(mac))) return refused;
     const activity = (yield* SessionStore).dailyActivity;
     if (!activity) return refused;
-    return HttpServerResponse.jsonUnsafe(yield* activity.snapshot, {
+    return HttpServerResponse.jsonUnsafe(yield* activity.take, {
       headers: { "cache-control": "no-store" },
     });
   }).pipe(Effect.withTracerEnabled(false)),

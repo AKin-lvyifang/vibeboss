@@ -234,3 +234,110 @@ it.effect("waits for a new signal after failure and stops sending after an anony
     }).pipe(Effect.provide(desktop(dir, http)));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+const primary = new URL("http://127.0.0.1:3773");
+const wsl = new URL("http://172.27.224.12:3774");
+const backendFixture = Effect.gen(function* () {
+  const reports = yield* Queue.unbounded<{ used: boolean; phone: boolean }>();
+  const pending = new Map<string, { used: boolean; phone: boolean }>();
+  const reads = new Map<string, number>();
+  const failures = new Set<string>();
+  let status = 200;
+  const http = HttpClient.make((request) =>
+    Effect.gen(function* () {
+      const url = new URL(request.url);
+      const day = beijingActivityDay(yield* Clock.currentTimeMillis);
+      if (url.pathname === dailyActivityPath) {
+        reads.set(url.origin, (reads.get(url.origin) ?? 0) + 1);
+        if (failures.delete(url.origin))
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }));
+        const flags = pending.get(url.origin) ?? { used: false, phone: false };
+        pending.delete(url.origin);
+        return HttpClientResponse.fromWeb(request, Response.json({ day, ...flags }));
+      }
+      if (request.body._tag !== "Uint8Array") return yield* Effect.die("expected JSON");
+      const { used, phone } = JSON.parse(new TextDecoder().decode(request.body.body));
+      yield* Queue.offer(reports, { used, phone });
+      return HttpClientResponse.fromWeb(
+        request,
+        Response.json({ day, authenticated: false }, { status }),
+      );
+    }),
+  );
+  return {
+    http,
+    reports,
+    reads,
+    pending,
+    failures,
+    respondWith: (code: number) => {
+      status = code;
+    },
+  };
+});
+
+it.effect("retries a failed mobile report on another send or connection, never on idle reads", () =>
+  Effect.gen(function* () {
+    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const fixture = yield* backendFixture;
+    const { reports, reads, pending } = fixture;
+    yield* Effect.gen(function* () {
+      const activity = yield* DailyActivity.DailyActivity;
+      fixture.respondWith(500);
+      pending.set(primary.origin, { used: true, phone: true });
+      activity.backendChanged("primary", primary, "secret");
+      activity.backendChanged("wsl", wsl, "secret");
+      assert.deepEqual(yield* Queue.take(reports), { used: true, phone: true });
+      yield* TestClock.adjust("1 minute");
+      for (const url of [primary, wsl]) assert.isAtLeast(reads.get(url.origin) ?? 0, 4);
+      assert.equal(yield* Queue.size(reports), 0);
+      pending.set(wsl.origin, { used: true, phone: false });
+      yield* TestClock.adjust("15 seconds");
+      assert.deepEqual(yield* Queue.take(reports), { used: true, phone: true });
+      fixture.respondWith(200);
+      pending.set(primary.origin, { used: false, phone: true });
+      yield* TestClock.adjust("15 seconds");
+      assert.deepEqual(yield* Queue.take(reports), { used: true, phone: true });
+      pending.set(wsl.origin, { used: true, phone: true });
+      activity.focus();
+      yield* TestClock.adjust("1 minute");
+      assert.equal(yield* Queue.size(reports), 0);
+    }).pipe(Effect.provide(desktop(dir, fixture.http)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("clears opted-out activity independently for each backend even after a failed read", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const { http, reports, reads, pending, failures } = yield* backendFixture;
+    yield* Effect.gen(function* () {
+      const activity = yield* DailyActivity.DailyActivity;
+      activity.backendChanged("primary", primary, "secret");
+      yield* activity.configure(false);
+      activity.backendChanged("wsl", wsl, "secret");
+      reads.clear();
+      for (const url of [primary, wsl]) pending.set(url.origin, { used: true, phone: true });
+      failures.add(wsl.origin);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(reads.size, 0);
+      yield* activity.configure(true);
+      yield* TestClock.adjust("30 seconds");
+      assert.equal(pending.size, 0);
+      assert.equal(yield* Queue.size(reports), 0);
+      activity.focus();
+      assert.deepEqual(yield* Queue.take(reports), { used: false, phone: false });
+      pending.set(wsl.origin, { used: true, phone: false });
+      yield* TestClock.adjust("15 seconds");
+      assert.deepEqual(yield* Queue.take(reports), { used: true, phone: false });
+      yield* activity.configure(false);
+      pending.set(primary.origin, { used: false, phone: true });
+      yield* activity.configure(true);
+      yield* TestClock.adjust("15 seconds");
+      assert.equal(yield* Queue.size(reports), 0);
+      pending.set(primary.origin, { used: false, phone: true });
+      yield* TestClock.adjust("15 seconds");
+      assert.deepEqual(yield* Queue.take(reports), { used: true, phone: true });
+    }).pipe(Effect.provide(desktop(dir, http)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

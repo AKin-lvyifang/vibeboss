@@ -87,7 +87,8 @@ const make = Effect.gen(function* () {
   const changes = yield* Queue.sliding<void>(1);
   const sources = new Map<string, { origin: string; secret: string }>();
   const refresh = yield* Queue.sliding<void>(1);
-  let enabled = false;
+  let enabled: boolean | undefined;
+  let clearedAfterOptIn: Set<string> | undefined;
   let session: string | undefined;
   let active: typeof VibeBossDailyActivity.Type | undefined;
   let state: typeof stored.Type | undefined;
@@ -104,20 +105,15 @@ const make = Effect.gen(function* () {
     yield* save(initial);
     return initial;
   });
-  const signal = (flags?: typeof VibeBossDailyActivity.Type) => {
+  const signal = (used = false, phone = false) => {
     if (!enabled) return;
     const day = today();
-    if (flags && (flags.day !== day || (!flags.used && !flags.phone))) return;
     const prior = active?.day === day ? active : undefined;
-    const used = !!(prior?.used || flags?.used);
-    const phone = !!(prior?.phone || flags?.phone);
-    // A periodic local read is not a reason to retry a failed upload.
-    if (flags && prior?.used === used && prior.phone === phone) return;
-    active = { day, used, phone };
+    active = { day, used: used || !!prior?.used, phone: phone || !!prior?.phone };
     Queue.offerUnsafe(changes, undefined);
   };
   const readSource = Effect.fnUntraced(
-    function* (source: { origin: string; secret: string }) {
+    function* ([id, source]: [string, { origin: string; secret: string }]) {
       const timestamp = String(yield* Clock.currentTimeMillis);
       const signature = yield* dailyActivityMac(source.secret, timestamp).pipe(
         Effect.provideService(Mac.Mac, mac),
@@ -128,12 +124,19 @@ const make = Effect.gen(function* () {
           HttpClientRequest.setHeader("x-vibeboss-local", signature),
         ),
       );
-      if (response.status === 200)
-        signal(yield* HttpClientResponse.schemaBodyJson(VibeBossDailyActivity)(response));
+      if (response.status !== 200) return;
+      const flags = yield* HttpClientResponse.schemaBodyJson(VibeBossDailyActivity)(response);
+      if (!enabled || sources.get(id) !== source) return;
+      // The first successful read after opting back in discards each backend's backlog.
+      if (clearedAfterOptIn && !clearedAfterOptIn.has(id)) {
+        clearedAfterOptIn.add(id);
+        return;
+      }
+      return flags;
     },
     Effect.scoped,
     Effect.timeout("3 seconds"),
-    Effect.ignore(),
+    Effect.orElseSucceed(() => undefined),
   );
 
   const send = Effect.gen(function* () {
@@ -185,7 +188,11 @@ const make = Effect.gen(function* () {
 
   const watch = Effect.gen(function* () {
     while (true) {
-      yield* Effect.forEach([...sources.values()], readSource, { discard: true });
+      const pending = yield* Effect.forEach([...sources], readSource);
+      const day = today();
+      const used = pending.some((flags) => flags?.day === day && flags.used);
+      const phone = pending.some((flags) => flags?.day === day && flags.phone);
+      if (used || phone) signal(used, phone);
       yield* Queue.take(refresh).pipe(Effect.timeoutOption("15 seconds"));
     }
   });
@@ -194,9 +201,11 @@ const make = Effect.gen(function* () {
     if (enabled === next) return;
     enabled = next;
     if (!next) {
+      clearedAfterOptIn = new Set();
       active = undefined;
       yield* FiberHandle.clear(work);
       yield* Queue.clear(changes);
+      yield* Queue.clear(refresh);
       return;
     }
     yield* FiberHandle.run(

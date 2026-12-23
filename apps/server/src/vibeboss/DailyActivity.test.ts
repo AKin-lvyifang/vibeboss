@@ -41,7 +41,7 @@ it.effect("counts client sends and initial messages, excluding automatic work an
     ] as const) {
       yield* activity.dispatch({ ...message, ...marker }, false);
     }
-    assert.isFalse((yield* activity.snapshot).used);
+    assert.isFalse((yield* activity.take).used);
     yield* activity.dispatch(
       {
         ...message,
@@ -51,11 +51,14 @@ it.effect("counts client sends and initial messages, excluding automatic work an
       },
       false,
     );
-    assert.isTrue((yield* activity.snapshot).used);
+    assert.isTrue((yield* activity.take).used);
+    assert.isFalse((yield* activity.take).used);
+    yield* activity.dispatch(message, false);
+    assert.isTrue((yield* activity.take).used);
     yield* TestClock.adjust("1 day");
-    assert.isFalse((yield* activity.snapshot).used);
+    assert.isFalse((yield* activity.take).used);
     yield* activity.launch(true, false, "mobile");
-    assert.isTrue((yield* activity.snapshot).used);
+    assert.isTrue((yield* activity.take).used);
   }),
 );
 
@@ -80,17 +83,24 @@ it.effect("carries only live managed phone connections across Beijing midnight",
     yield* connect("192.168.1.2");
     yield* connect("100.100.1.2");
     yield* connect(domain, "Mozilla/5.0 (Macintosh)");
-    assert.isFalse((yield* activity.snapshot).phone);
+    assert.isFalse((yield* activity.take).phone);
     yield* Effect.scoped(
       Effect.gen(function* () {
         yield* connect(domain);
         yield* activity.launch(true, false, "web");
-        assert.deepEqual(yield* activity.snapshot, { day: "2026-12-23", used: true, phone: true });
+        assert.deepEqual(yield* activity.take, { day: "2026-12-23", used: true, phone: true });
+        assert.deepEqual(yield* activity.take, {
+          day: "2026-12-23",
+          used: false,
+          phone: false,
+        });
+        yield* connect(domain);
+        assert.isTrue((yield* activity.take).phone);
         yield* TestClock.adjust("1 second");
-        assert.deepEqual(yield* activity.snapshot, { day: "2026-12-24", used: false, phone: true });
+        assert.deepEqual(yield* activity.take, { day: "2026-12-24", used: false, phone: true });
       }),
     );
     yield* TestClock.adjust("1 day");
-    assert.deepEqual(yield* activity.snapshot, { day: "2026-12-25", used: false, phone: false });
+    assert.deepEqual(yield* activity.take, { day: "2026-12-25", used: false, phone: false });
   }).pipe(Effect.scoped),
 );
