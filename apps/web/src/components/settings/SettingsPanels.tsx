@@ -132,7 +132,6 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { VibeBossPrivacySettings } from "./VibeBossPrivacySettings";
 import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
@@ -1333,7 +1332,6 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      {isElectron && <VibeBossPrivacySettings />}
       {!VIBEBOSS_HIDDEN_SETTING_ROWS.has("telemetry") && (
         <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
           <TelemetrySettings />

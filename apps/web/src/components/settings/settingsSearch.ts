@@ -1044,13 +1044,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
-    id: "daily-activity",
-    title: msg("Send daily activity statistics"),
-    to: "/settings/general",
-    desktopOnly: true,
-    searchTerms: [msg("Privacy")],
-  },
-  {
     id: "telemetry",
     title: msg("Telemetry"),
     to: "/settings/general",

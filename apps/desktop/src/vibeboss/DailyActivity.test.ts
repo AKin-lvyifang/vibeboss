@@ -4,7 +4,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { beijingActivityDay, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import { beijingActivityDay } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { dailyActivityPath } from "@t3tools/shared/VibeBossTunnelProof";
 import * as Clock from "effect/Clock";
@@ -17,7 +17,6 @@ import { HttpClient, HttpClientRequest, HttpClientError, HttpClientResponse } fr
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
-import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DailyActivity from "./DailyActivity.ts";
 
 function desktop(baseDir: string, http: HttpClient.HttpClient, mode = "installed") {
@@ -33,7 +32,6 @@ function desktop(baseDir: string, http: HttpClient.HttpClient, mode = "installed
     runningUnderArm64Translation: false,
   }).pipe(Layer.provide(DesktopConfig.layerTest({ T3CODE_HOME: baseDir })));
   return DailyActivity.layer.pipe(
-    Layer.provideMerge(DesktopClientSettings.layer),
     Layer.provideMerge(environment),
     Layer.provide(
       DesktopManagedPolicy.layerTest(
@@ -146,9 +144,6 @@ it.live(
           auth,
           proof: undefined,
         });
-        yield* activity.configure(false);
-        activity.focus();
-        assert.equal(yield* Queue.size(reports), 0);
       }).pipe(Effect.provide(desktop(dir, client)));
     }).pipe(
       Effect.provide(Layer.mergeAll(NodeHttpClient.layerUndici, NodeServices.layer)),
@@ -157,7 +152,7 @@ it.live(
 );
 
 it.effect(
-  "never contacts the backend or service if opted out, unreadable, managed, dev or CI",
+  "never contacts the backend or service under a managed denial, in development or on CI",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -167,17 +162,8 @@ it.effect(
           requests++;
         }).pipe(Effect.andThen(Effect.never)),
       );
-      for (const mode of ["disabled", "unreadable", "managed", "development", "ci"]) {
+      for (const mode of ["managed", "development", "ci"]) {
         const dir = yield* fs.makeTempDirectoryScoped();
-        if (mode === "disabled" || mode === "unreadable") {
-          yield* fs.makeDirectory(dir + "/userdata", { recursive: true });
-          yield* fs.writeFileString(
-            dir + "/userdata/client-settings.json",
-            mode === "disabled"
-              ? JSON.stringify({ ...DEFAULT_CLIENT_SETTINGS, dailyActivityEnabled: false })
-              : "{",
-          );
-        }
         yield* Effect.gen(function* () {
           const activity = yield* DailyActivity.DailyActivity;
           activity.backendChanged("primary", new URL("http://127.0.0.1:3773"), "test-secret");
@@ -241,7 +227,6 @@ const backendFixture = Effect.gen(function* () {
   const reports = yield* Queue.unbounded<{ used: boolean; phone: boolean }>();
   const pending = new Map<string, { used: boolean; phone: boolean }>();
   const reads = new Map<string, number>();
-  const failures = new Set<string>();
   let status = 200;
   const http = HttpClient.make((request) =>
     Effect.gen(function* () {
@@ -249,8 +234,6 @@ const backendFixture = Effect.gen(function* () {
       const day = beijingActivityDay(yield* Clock.currentTimeMillis);
       if (url.pathname === dailyActivityPath) {
         reads.set(url.origin, (reads.get(url.origin) ?? 0) + 1);
-        if (failures.delete(url.origin))
-          return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }));
         const flags = pending.get(url.origin) ?? { used: false, phone: false };
         pending.delete(url.origin);
         return HttpClientResponse.fromWeb(request, Response.json({ day, ...flags }));
@@ -269,7 +252,6 @@ const backendFixture = Effect.gen(function* () {
     reports,
     reads,
     pending,
-    failures,
     respondWith: (code: number) => {
       status = code;
     },
@@ -303,41 +285,5 @@ it.effect("retries a failed mobile report on another send or connection, never o
       yield* TestClock.adjust("1 minute");
       assert.equal(yield* Queue.size(reports), 0);
     }).pipe(Effect.provide(desktop(dir, fixture.http)));
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect("clears opted-out activity independently for each backend even after a failed read", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const dir = yield* fs.makeTempDirectoryScoped();
-    const { http, reports, reads, pending, failures } = yield* backendFixture;
-    yield* Effect.gen(function* () {
-      const activity = yield* DailyActivity.DailyActivity;
-      activity.backendChanged("primary", primary, "secret");
-      yield* activity.configure(false);
-      activity.backendChanged("wsl", wsl, "secret");
-      reads.clear();
-      for (const url of [primary, wsl]) pending.set(url.origin, { used: true, phone: true });
-      failures.add(wsl.origin);
-      yield* TestClock.adjust("1 minute");
-      assert.equal(reads.size, 0);
-      yield* activity.configure(true);
-      yield* TestClock.adjust("30 seconds");
-      assert.equal(pending.size, 0);
-      assert.equal(yield* Queue.size(reports), 0);
-      activity.focus();
-      assert.deepEqual(yield* Queue.take(reports), { used: false, phone: false });
-      pending.set(wsl.origin, { used: true, phone: false });
-      yield* TestClock.adjust("15 seconds");
-      assert.deepEqual(yield* Queue.take(reports), { used: true, phone: false });
-      yield* activity.configure(false);
-      pending.set(primary.origin, { used: false, phone: true });
-      yield* activity.configure(true);
-      yield* TestClock.adjust("15 seconds");
-      assert.equal(yield* Queue.size(reports), 0);
-      pending.set(primary.origin, { used: false, phone: true });
-      yield* TestClock.adjust("15 seconds");
-      assert.deepEqual(yield* Queue.take(reports), { used: true, phone: true });
-    }).pipe(Effect.provide(desktop(dir, http)));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

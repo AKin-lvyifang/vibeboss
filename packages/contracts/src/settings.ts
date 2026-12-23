@@ -471,7 +471,6 @@ const SavedTelemetryTier = Schema.Unknown.pipe(
 );
 
 export const ClientSettingsSchema = Schema.Struct({
-  dailyActivityEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),

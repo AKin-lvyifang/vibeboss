@@ -9,17 +9,14 @@ import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
-import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 
 const receipt = Schema.Struct({
   ...VibeBossDailyActivity.fields,
@@ -43,7 +40,6 @@ export class DailyActivity extends Context.Service<
     readonly focus: () => void;
     readonly sessionChanged: (session: string | undefined) => void;
     readonly backendChanged: (id: string, url: URL | null, secret?: string) => void;
-    readonly configure: (enabled: boolean) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/vibeboss/DailyActivity") {}
 
@@ -51,7 +47,6 @@ const disabled = DailyActivity.of({
   focus: () => {},
   sessionChanged: () => {},
   backendChanged: () => {},
-  configure: Effect.fn("DailyActivity.disabled")(() => Effect.void),
 });
 export const layerDisabled = Layer.succeed(DailyActivity, disabled);
 
@@ -73,7 +68,6 @@ const make = Effect.gen(function* () {
   );
   if (!permitted) return disabled;
 
-  const settings = yield* DesktopClientSettings.DesktopClientSettings;
   const http = yield* HttpClient.HttpClient;
   const mac = yield* Mac.Mac;
   const digest = yield* Digest.Digest;
@@ -83,12 +77,9 @@ const make = Effect.gen(function* () {
   const filePath = path.join(env.stateDir, "vibeboss-daily-activity.json");
   const clock = yield* Clock.Clock;
   const today = () => beijingActivityDay(clock.currentTimeMillisUnsafe());
-  const work = yield* FiberHandle.make<void>();
   const changes = yield* Queue.sliding<void>(1);
   const sources = new Map<string, { origin: string; secret: string }>();
   const refresh = yield* Queue.sliding<void>(1);
-  let enabled: boolean | undefined;
-  let clearedAfterOptIn: Set<string> | undefined;
   let session: string | undefined;
   let active: typeof VibeBossDailyActivity.Type | undefined;
   let state: typeof stored.Type | undefined;
@@ -106,7 +97,6 @@ const make = Effect.gen(function* () {
     return initial;
   });
   const signal = (used = false, phone = false) => {
-    if (!enabled) return;
     const day = today();
     const prior = active?.day === day ? active : undefined;
     active = { day, used: used || !!prior?.used, phone: phone || !!prior?.phone };
@@ -126,13 +116,7 @@ const make = Effect.gen(function* () {
       );
       if (response.status !== 200) return;
       const flags = yield* HttpClientResponse.schemaBodyJson(VibeBossDailyActivity)(response);
-      if (!enabled || sources.get(id) !== source) return;
-      // The first successful read after opting back in discards each backend's backlog.
-      if (clearedAfterOptIn && !clearedAfterOptIn.has(id)) {
-        clearedAfterOptIn.add(id);
-        return;
-      }
-      return flags;
+      return sources.get(id) === source ? flags : undefined;
     },
     Effect.scoped,
     Effect.timeout("3 seconds"),
@@ -143,7 +127,6 @@ const make = Effect.gen(function* () {
     const day = today();
     if (active?.day !== day) return;
     state ??= yield* load;
-    if (!enabled || active?.day !== day) return;
     const { installId } = state;
     const previous = state.sent?.day === day ? state.sent : undefined;
     const token = session;
@@ -162,7 +145,7 @@ const make = Effect.gen(function* () {
       (!sessionTag || previous.sessionTag === sessionTag)
     )
       return;
-    if (!enabled || today() !== day || token !== session) return;
+    if (today() !== day || token !== session) return;
     const request = HttpClientRequest.post("https://vibeboss.io/api/vb/active").pipe(
       HttpClientRequest.bodyJsonUnsafe({
         installId,
@@ -197,42 +180,21 @@ const make = Effect.gen(function* () {
     }
   });
   const deliver = Effect.forever(Queue.take(changes).pipe(Effect.andThen(send)));
-  const configure = Effect.fn("DailyActivity.configure")(function* (next: boolean) {
-    if (enabled === next) return;
-    enabled = next;
-    if (!next) {
-      clearedAfterOptIn = new Set();
-      active = undefined;
-      yield* FiberHandle.clear(work);
-      yield* Queue.clear(changes);
-      yield* Queue.clear(refresh);
-      return;
-    }
-    yield* FiberHandle.run(
-      work,
-      Effect.all([watch, deliver], { concurrency: 2, discard: true }).pipe(
-        Effect.withTracerEnabled(false),
-      ),
-    );
-  });
-  yield* configure(
-    yield* settings.get.pipe(
-      Effect.map((saved) => Option.getOrUndefined(saved)?.dailyActivityEnabled ?? true),
-      Effect.orElseSucceed(() => false),
-    ),
+  yield* Effect.all([watch, deliver], { concurrency: 2, discard: true }).pipe(
+    Effect.withTracerEnabled(false),
+    Effect.forkScoped,
   );
   return DailyActivity.of({
-    configure,
     focus: () => signal(),
     sessionChanged: (value) => {
       if (session === value) return;
       session = value;
-      if (enabled && value && active?.day === today()) Queue.offerUnsafe(changes, undefined);
+      if (value && active?.day === today()) Queue.offerUnsafe(changes, undefined);
     },
     backendChanged: (id, url, secret) => {
       if (!url || !secret) sources.delete(id);
       else sources.set(id, { origin: url.origin, secret });
-      if (enabled) Queue.offerUnsafe(refresh, undefined);
+      Queue.offerUnsafe(refresh, undefined);
     },
   });
 });
