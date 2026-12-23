@@ -1,10 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import {
-  readLocalStorageValue,
-  useLocalStorage,
-  writeLocalStorageValue,
-} from "./hooks/useLocalStorage";
+import { readLocalStorageValue, useLocalStorage } from "./hooks/useLocalStorage";
 
 // index.html reads this key before the app loads, so keep the name and JSON encoding in sync.
 const SPLASH_IMAGE_KEY = "vibeboss:splash-image";
@@ -21,22 +17,6 @@ export const DEFAULT_MASCOT_LIFT = 32;
 const MascotSide = Schema.Literals(["left", "right"]);
 const SplashImage = Schema.NullOr(Schema.String);
 export type MascotSide = typeof MascotSide.Type;
-
-export interface LocalMascot {
-  readonly image: string | null;
-  readonly side: MascotSide;
-  readonly lift: number;
-}
-
-export function writeLocalMascot(mascot: LocalMascot): void {
-  writeLocalStorageValue(SPLASH_IMAGE_KEY, mascot.image, null, SplashImage);
-  writeLocalStorageValue<MascotSide, MascotSide>(MASCOT_SIDE_KEY, mascot.side, "right", MascotSide);
-  writeLocalStorageValue(MASCOT_LIFT_KEY, mascot.lift, DEFAULT_MASCOT_LIFT, Schema.Number);
-}
-
-export function isDefaultMascot(mascot: LocalMascot): boolean {
-  return mascot.image === null && mascot.side === "right" && mascot.lift === DEFAULT_MASCOT_LIFT;
-}
 
 // The splash shows the image at most 240 px wide and the sidebar 96 px.
 const MASCOT_IMAGE_MAX_EDGE = 480;

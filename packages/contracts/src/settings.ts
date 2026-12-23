@@ -1511,15 +1511,10 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
 
 /** A 2 MB upload as a data URL, with room for its header. */
 const VIBEBOSS_MASCOT_IMAGE_MAX_LENGTH = 3 * 1024 * 1024;
-
-/** VibeBoss: the mascot from Settings → Appearance, shared by every device on this server. */
-export const VibeBossMascot = Schema.Struct({
-  // A data URL; null keeps the built-in figure.
-  image: Schema.NullOr(Schema.String.check(Schema.isMaxLength(VIBEBOSS_MASCOT_IMAGE_MAX_LENGTH))),
-  side: Schema.Literals(["left", "right"]),
-  lift: Schema.Number,
-});
-export type VibeBossMascot = typeof VibeBossMascot.Type;
+const VibeBossMascotImage = Schema.String.check(
+  Schema.isMaxLength(VIBEBOSS_MASCOT_IMAGE_MAX_LENGTH),
+);
+const VibeBossMascotSide = Schema.Literals(["left", "right"]);
 
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
@@ -1740,8 +1735,16 @@ export const ServerSettings = Schema.Struct({
   judgeModel: Schema.NullOr(VibeBossJudgeModel).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  // Null until a device saves one; each device then mirrors it into its own splash screen.
-  vibebossMascot: Schema.NullOr(VibeBossMascot).pipe(
+  // VibeBoss: the mascot from Settings → Appearance, shared by every device. Each field is saved on
+  // its own so edits from two devices do not overwrite each other. Null: no device has shared it.
+  // An empty image is the built-in figure.
+  vibebossMascotImage: Schema.NullOr(VibeBossMascotImage).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  vibebossMascotSide: Schema.NullOr(VibeBossMascotSide).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  vibebossMascotLift: Schema.NullOr(Schema.Number).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   // Null follows textGenerationModelSelection; a selection pins project memory tidying, taste
@@ -2515,7 +2518,9 @@ export const ServerSettingsPatch = Schema.Struct({
   tasteRelationRecallEnabled: Schema.optionalKey(Schema.Boolean),
   tasteJudgeDualOrder: Schema.optionalKey(Schema.Boolean),
   judgeModel: Schema.optionalKey(Schema.NullOr(VibeBossJudgeModel)),
-  vibebossMascot: Schema.optionalKey(Schema.NullOr(VibeBossMascot)),
+  vibebossMascotImage: Schema.optionalKey(Schema.NullOr(VibeBossMascotImage)),
+  vibebossMascotSide: Schema.optionalKey(Schema.NullOr(VibeBossMascotSide)),
+  vibebossMascotLift: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   memoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   networkEgressMode: Schema.optionalKey(NetworkEgressMode),
   networkEgressProxyUrl: Schema.optionalKey(TrimmedString),
