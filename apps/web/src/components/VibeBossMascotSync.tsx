@@ -61,8 +61,10 @@ function useSyncedMascotField<T extends string | number>(input: {
     void (input.prepare ? input.prepare(value) : Promise.resolve(value)).then((prepared) => {
       if (isCancelled()) return;
       if (prepared !== value) input.take(prepared);
-      // A failed save is not retried until the value changes again, so it reports once.
-      updateSettings({ [key]: prepared }, { onSaved: () => markSynced(prepared) });
+      // The fingerprint moves only when the server echoes a value back: a save confirmed after
+      // another device's newer one must not mark this device's stale value as agreed. A failed save
+      // is not retried until the value changes again, so it reports once.
+      updateSettings({ [key]: prepared });
     });
   });
   const agree = useEffectEvent((value: T) => markSynced(value));
