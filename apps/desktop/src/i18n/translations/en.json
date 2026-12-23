@@ -1,19 +1,10 @@
 {
   "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Switching will close ",
-    ["runningApp"],
-    ". Commands in local terminals will stop, and running agents may be interrupted."
-  ],
+  "0ce4afa127b42905": ["Switching will close ", ["runningApp"], ". Commands in local terminals will stop, and running agents may be interrupted."],
   "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
   "a1f25b9eb19f653d": ["Can't switch to ", ["requestedApp"]],
   "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
-  "bc6141a0927f0417": [
-    ["runningApp"],
-    " will close after this message. Open ",
-    ["requestedApp"],
-    " yourself to continue."
-  ],
+  "bc6141a0927f0417": [["runningApp"], " will close after this message. Open ", ["requestedApp"], " yourself to continue."],
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
   "e65bbe9fcd576a10": "OK",
@@ -30,31 +21,6 @@
   "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
-  "7dee2ea817ffd57e": [
-    "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `",
-    ["flag"],
-    "` to each command. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "2fe1c02ff94d0443": [
-    "The VibeBoss background service is using this VibeBoss home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "2cc4384c026f0668": [
-    "The VibeBoss background service is using this VibeBoss home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
   "8d0e24a49eef1cd1": "Check the dev server, then try again.",
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
   "248cca9d2ff58753": "Custom frontend unavailable",
@@ -106,17 +72,7 @@
   "2a756fa33474e953": "Restart",
   "ff98238d55935e08": "Update check failed",
   "fd5639b545281ae6": "Could not check for updates.",
-  "e370358afa225f8f": [
-    "This ",
-    ["build"],
-    " build can't update from the ",
-    ["saved"],
-    " track on its own. Switch the update track back to ",
-    ["build"],
-    ", or use Review beside Update track to retry the switch to ",
-    ["saved"],
-    "."
-  ],
+  "e370358afa225f8f": ["This ", ["build"], " build can't update from the ", ["saved"], " track on its own. Switch the update track back to ", ["build"], ", or use Review beside Update track to retry the switch to ", ["saved"], "."],
   "1f5f812f6dfbddce": "An unknown error occurred. Please try again later.",
   "21f3082feec7a4a3": "Updates unavailable",
   "f50c240922fc42a6": "Automatic updates are not available right now.",
@@ -183,6 +139,13 @@
   "c38ec1ad5100c82e": "Manual update required",
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "9836bb67559ddebc": "Open downloads",
+  "7dee2ea817ffd57e": [
+    "Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `",
+    ["flag"],
+    "` to each command. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "2fe1c02ff94d0443": ["The VibeBoss background service is using this VibeBoss home (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "2cc4384c026f0668": ["The VibeBoss background service is using this VibeBoss home (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server."],
   "5090bb6f64bd88c0": "Updates are turned off on this machine.",
   "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
   "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
@@ -193,12 +156,7 @@
   "66c339d831c44a4f": "Enter the root URL of a running VibeBoss development server on this device, your LAN or your tailnet.",
   "da837126044eaf15": "Your organization's managed policy stopped VibeBoss from starting. Send the details below to your IT administrator.",
   "f53a019dd2864793": "VibeBoss could not start",
-  "56a550e8c0460f97": [
-    "Version ",
-    ["version"],
-    ". VibeBoss tries again in the background. Logs: ",
-    ["logDir"]
-  ],
+  "56a550e8c0460f97": ["Version ", ["version"], ". VibeBoss tries again in the background. Logs: ", ["logDir"]],
   "e2e30d2b13c7c6c6": "VibeBoss will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "8601dc6e87145473": "Falling back to the Windows backend so VibeBoss can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "9d70e2de0af0a11c": [

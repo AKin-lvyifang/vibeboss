@@ -7,6 +7,7 @@ export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
   "guest-links",
   "host-request-notifications",
   "privacy-policy",
+  "telemetry",
   "telemetry-export",
   "simlock-hosts",
   "agent-feedback",

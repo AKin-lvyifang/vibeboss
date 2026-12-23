@@ -1,20 +1,10 @@
 {
   "a296e790f9a214aa": ["切换到 ", ["requestedApp"], "？"],
-  "0ce4afa127b42905": [
-    "切换将关闭 ",
-    ["runningApp"],
-    "。本地终端中的命令将停止，正在运行的智能体可能会被中断。"
-  ],
+  "0ce4afa127b42905": ["切换将关闭 ", ["runningApp"], "。本地终端中的命令将停止，正在运行的智能体可能会被中断。"],
   "ca6445ddae9080f7": ["切换到 ", ["requestedApp"]],
   "a1f25b9eb19f653d": ["无法切换到 ", ["requestedApp"]],
   "e596d72661bcd5cc": "请确认该应用仍已安装，并且你有权限打开它。",
-  "bc6141a0927f0417": [
-    "此消息之后，",
-    ["runningApp"],
-    " 将关闭。请手动打开 ",
-    ["requestedApp"],
-    " 以继续。"
-  ],
+  "bc6141a0927f0417": ["此消息之后，", ["runningApp"], " 将关闭。请手动打开 ", ["requestedApp"], " 以继续。"],
   "be9c862bf6362cf6": "请输入包含 index.html 的构建目录的完整路径。",
   "2fcf62b16083c240": "无法保存前端偏好设置",
   "e65bbe9fcd576a10": "确定",
@@ -31,31 +21,6 @@
   "4b99117c06a10209": ["版本 ", ["version"], "。日志：", ["logDir"]],
   "4f12f349194f1c68": "WSL 后端仍不可用",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
-  "7dee2ea817ffd57e": [
-    "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中传入 `",
-    ["flag"],
-    "`。然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
-  ],
-  "2fe1c02ff94d0443": [
-    "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
-    ["pid"],
-    "，端口 ",
-    ["port"],
-    "，版本 ",
-    ["version"],
-    "）。请使用 `",
-    ["command"],
-    "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
-  ],
-  "2cc4384c026f0668": [
-    "VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ",
-    ["pid"],
-    "，端口 ",
-    ["port"],
-    "）。请使用 `",
-    ["command"],
-    "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
-  ],
   "8d0e24a49eef1cd1": "请检查开发服务器，然后重试。",
   "84da4a267b180590": "将 Web 应用构建到此文件夹。出现 index.html 后窗口会重新加载。",
   "248cca9d2ff58753": "自定义前端不可用",
@@ -107,17 +72,7 @@
   "2a756fa33474e953": "重启",
   "ff98238d55935e08": "检查更新失败",
   "fd5639b545281ae6": "无法检查更新。",
-  "e370358afa225f8f": [
-    "此 ",
-    ["build"],
-    " 构建无法自行从 ",
-    ["saved"],
-    " 通道更新。请将更新通道切回 ",
-    ["build"],
-    "，或使用“更新通道”旁的“查看”重新尝试切换到 ",
-    ["saved"],
-    "。"
-  ],
+  "e370358afa225f8f": ["此 ", ["build"], " 构建无法自行从 ", ["saved"], " 通道更新。请将更新通道切回 ", ["build"], "，或使用“更新通道”旁的“查看”重新尝试切换到 ", ["saved"], "。"],
   "1f5f812f6dfbddce": "发生未知错误，请稍后重试。",
   "21f3082feec7a4a3": "更新不可用",
   "f50c240922fc42a6": "目前无法自动更新。",
@@ -184,6 +139,13 @@
   "c38ec1ad5100c82e": "需要手动更新",
   "50423d47fe8e463f": "此副本无法安装更新。请直接运行 AppImage，或在 Ubuntu 或 Debian 上安装 .deb 软件包。",
   "9836bb67559ddebc": "打开下载页面",
+  "7dee2ea817ffd57e": [
+    "另一个 VibeBoss 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中传入 `",
+    ["flag"],
+    "`。然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
+  ],
+  "2fe1c02ff94d0443": ["VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ", ["pid"], "，端口 ", ["port"], "，版本 ", ["version"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
+  "2cc4384c026f0668": ["VibeBoss 后台服务正在使用此 VibeBoss 主目录（PID ", ["pid"], "，端口 ", ["port"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 VibeBoss。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
   "5090bb6f64bd88c0": "这台设备已关闭更新。",
   "ea082490e2d242a2": "尚未配置更新来源，暂时无法自动更新。",
   "8f162d317d1c7dd9": "只有安装正式发布的版本后才能使用自动更新。",
@@ -224,11 +186,11 @@
   ],
   "fd61d527932103ca": "↑ 将 VibeBoss 拖入上方列表",
   "74df6aa646f15e85": "将 VibeBoss 拖入系统设置，或点击在 Finder 中显示",
-  "d846fa8ec02592a6": "macOS blocked VibeBoss from using your camera and microphone",
-  "2754bd1442c976f8": "macOS blocked VibeBoss from using your microphone",
-  "6f37544c494fc5a1": "macOS blocked VibeBoss from using your camera",
+  "d846fa8ec02592a6": "macOS 已阻止 VibeBoss 使用你的摄像头和麦克风",
+  "2754bd1442c976f8": "macOS 已阻止 VibeBoss 使用你的麦克风",
+  "6f37544c494fc5a1": "macOS 已阻止 VibeBoss 使用你的摄像头",
   "e139c79a3f6b9daf": "VibeBoss 无法保存此次批准，因此页面仍被阻止。请检查磁盘空间和数据目录的写入权限后重试。",
-  "c00fb1dac51e36ee": "Allow VibeBoss in System Settings › Privacy & Security, then restart VibeBoss.",
+  "c00fb1dac51e36ee": "请在“系统设置 › 隐私与安全性”中允许 VibeBoss，然后重新启动 VibeBoss。",
   "afe858e6fb2ede17": ["VibeBoss ", ["version"], " 已是最新版本。"],
   "4f2f91c3095acc7c": "VibeBoss 有新版本可用。",
   "be7cb341d160f18a": ["VibeBoss ", ["version"], " 可用。"],

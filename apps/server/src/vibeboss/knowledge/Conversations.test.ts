@@ -25,7 +25,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
 
 import {
-  makePersistenceLayers,
   makeThread,
   makeMessage,
   makeRun,
@@ -35,6 +34,7 @@ import {
   threadCreatedEvent,
   messageUpdatedEvent,
 } from "../../../testkit/PersistenceFixtures.ts";
+import { makePersistenceLayers } from "../../../testkit/PersistenceLayers.ts";
 import * as ServerConfig from "../../config.ts";
 import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import * as Knowledge from "../Knowledge.ts";

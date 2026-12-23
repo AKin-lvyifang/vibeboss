@@ -10,7 +10,7 @@ const office = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epu
 export const isOfficeDocument = (extension: string) => office.has(extension);
 export const MAX_DOCUMENT_BYTES = 16 * 1024 * 1024;
 
-// A large DOCX worker peaks near 270 MiB RSS. All callers share the same two slots.
+// A large Word document can take 800 MiB while parsing. All callers share these slots.
 export const withParserSlot = Semaphore.makeUnsafe(2).withPermits(1);
 
 class DocumentTextError extends Schema.TaggedError<DocumentTextError>()("DocumentTextError", {

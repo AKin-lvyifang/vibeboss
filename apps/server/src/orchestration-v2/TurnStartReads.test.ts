@@ -513,13 +513,59 @@ it.effect.each(["sqlite"] as const)(
           results: [{ url: "https://example.com/docs", snippet: "page body" }],
         },
       });
+      const generatedId = "thread-completion-reads-1b9f6c1e-3c1d-4f7a-9d2e-5a6b7c8d9e0f";
+      yield* store.apply({
+        id: EventId.make("attachment:generated-event"),
+        type: "turn-item.updated",
+        threadId,
+        runId: oldRunId,
+        occurredAt: now,
+        payload: {
+          ...item,
+          id: TurnItemId.make("attachment:generated"),
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__generate_image",
+          input: { prompt: "x".repeat(70_000) },
+          output: {
+            imageGeneration: {
+              status: "succeeded",
+              attachment: {
+                type: "image",
+                id: generatedId,
+                name: "fixture.jpg",
+                mimeType: "image/jpeg",
+                sizeBytes: 16,
+              },
+              width: 2,
+              height: 2,
+              model: "fixture",
+              elapsedMs: 1,
+              prompt: "A fixture",
+              generatorLabel: "Fixture",
+              savedPath: "/fixture/image.jpg",
+            },
+          },
+        },
+      });
+      const largeInputId = TurnItemId.make("large-command-input");
+      yield* store.apply({
+        id: EventId.make("large-command-input-event"),
+        type: "turn-item.updated",
+        threadId,
+        runId: oldRunId,
+        occurredAt: now,
+        payload: { ...item, id: largeInputId, input: "x".repeat(100_000), output: "ok" },
+      });
       const switchItems = yield* store.getProviderSwitchHistory(threadId, [oldRunId]);
+      const largeInput = switchItems.find((entry) => entry.id === largeInputId);
+      assert.ok(largeInput && "type" in largeInput && largeInput.type === "command_execution");
+      assert.isBelow(largeInput.input.length, 10_000);
       const tool = switchItems.find((entry) => entry.id === "attachment:recording");
-      assert.ok(tool && !("skipped" in tool) && tool.type === "dynamic_tool");
+      assert.ok(tool && "type" in tool && tool.type === "dynamic_tool");
       assert.equal(tool.toolName, "mcp__t3-code__preview_recording_stop");
       assert.isUndefined(tool.output);
       const fetch = switchItems.find((entry) => entry.id === "attachment:fetch");
-      assert.ok(fetch && !("skipped" in fetch) && fetch.type === "web_search");
+      assert.ok(fetch && "type" in fetch && fetch.type === "web_search");
       assert.deepEqual(fetch.results, [{ url: "https://example.com/docs" }]);
       assert.deepEqual((yield* store.getThreadAttachmentIds(threadId)).toSorted(), [
         "answer-document",
@@ -527,6 +573,7 @@ it.effect.each(["sqlite"] as const)(
         "attachment:old",
         "message-file",
         recordingId,
+        generatedId,
       ]);
     }).pipe(Effect.provide(layerDatabase)),
 );
