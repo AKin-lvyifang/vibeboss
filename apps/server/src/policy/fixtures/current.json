@@ -17,6 +17,8 @@
     "branchNameInstructions": { "value": "", "locked": true },
     "branchNamePrefix": { "value": "corp", "locked": false },
     "branchNamingMode": { "value": "static", "locked": true },
+    "claudeEgressAllowedRegions": { "value": "", "locked": true },
+    "claudeEgressGuardEnabled": { "value": true, "locked": true },
     "cloudSpeechCredentials": {
       "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
       "locked": true
@@ -26,6 +28,7 @@
     "defaultAppearance": { "value": "", "locked": true },
     "defaultAppearanceSetAt": { "value": "", "locked": true },
     "defaultAutoPull": { "value": false, "locked": true },
+    "defaultImageGenerator": { "value": null, "locked": true },
     "defaultModelSelection": { "value": null, "locked": true },
     "defaultProjectScripts": { "value": [], "locked": true },
     "defaultRuntimeMode": { "value": "approval-required", "locked": true },
@@ -52,6 +55,7 @@
     "environmentIcon": { "value": null, "locked": true },
     "environmentName": { "value": "", "locked": true },
     "fallbackModelSelection": { "value": null, "locked": true },
+    "deleteOldToolCalls": { "value": false, "locked": true },
     "fastWorktreeCheckout": { "value": false, "locked": true },
     "favorites": { "value": null, "locked": true },
     "ghqCloneLayout": { "value": false, "locked": true },
@@ -60,12 +64,18 @@
     "hiddenThreadTags": { "value": [], "locked": true },
     "hideTaggedThreads": { "value": false, "locked": true },
     "idleCompaction": { "value": "off", "locked": true },
+    "imageGenerators": { "value": {}, "locked": true },
+    "judgeModel": { "value": null, "locked": true },
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
     "mcpGatewayEnabled": { "value": false, "locked": true },
     "mcpServers": { "value": {}, "locked": true },
+    "memoryModelSelection": { "value": null, "locked": true },
+    "networkEgressMode": { "value": "system", "locked": true },
+    "networkEgressProxyUrl": { "value": "", "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
     "offeredSourceControlProviders": { "value": {}, "locked": true },
     "previousWorktreesDirectories": { "value": [], "locked": true },
+    "proactiveVisualsEnabled": { "value": true, "locked": true },
     "projectSettingsFolded": { "value": false, "locked": true },
     "promptSuggestionsEnabled": { "value": true, "locked": true },
     "providerDisplayNamesMigrated": { "value": false, "locked": true },
@@ -124,6 +134,9 @@
       },
       "locked": true
     },
+    "tasteJudgeDualOrder": { "value": false, "locked": true },
+    "tasteMemoryEnabled": { "value": false, "locked": true },
+    "tasteRelationRecallEnabled": { "value": false, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",

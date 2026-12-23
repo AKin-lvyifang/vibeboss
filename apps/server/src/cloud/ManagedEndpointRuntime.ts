@@ -2,6 +2,7 @@ import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay
 import * as CloudflaredRuntime from "@t3tools/shared/VibeBossCloudflaredRuntime";
 import { RotatingFileSink, RotatingFileSinkError } from "@t3tools/shared/logging";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -22,6 +23,14 @@ export type ConnectorFacts = CloudflaredRuntime.ConnectorFacts;
 export const isRejectedRelayClientTunnelOutput =
   CloudflaredRuntime.isRejectedRelayClientTunnelOutput;
 
+export interface CloudManagedEndpointRecoveryRequest {
+  readonly config: RelayManagedEndpointRuntimeConfig;
+  /** The edge rejected the tunnel itself, so recovery can replace it instead of retrying a local failure. */
+  readonly tunnelRejected: boolean;
+  /** Wakes a long cooldown if the edge rejects the tunnel while this request is waiting. */
+  readonly nextRejection: Effect.Effect<void>;
+}
+
 export class CloudManagedEndpointRuntime extends Context.Service<
   CloudManagedEndpointRuntime,
   {
@@ -32,7 +41,7 @@ export class CloudManagedEndpointRuntime extends Context.Service<
     readonly inspectConnector: Effect.Effect<ConnectorFacts | null>;
     /** Emits when a connector registers a connection or its readiness changes. */
     readonly readinessChanged: Stream.Stream<void>;
-    readonly recoveryRequests: Stream.Stream<RelayManagedEndpointRuntimeConfig>;
+    readonly recoveryRequests: Stream.Stream<CloudManagedEndpointRecoveryRequest>;
     readonly requestRecovery: (config: RelayManagedEndpointRuntimeConfig) => Effect.Effect<void>;
     /**
      * Restarts the connector if it still runs as `pid` and `stillDead` holds once it has
@@ -67,7 +76,27 @@ export const make = Effect.gen(function* () {
   const relayClientLedger = yield* RelayClientLedger.RelayClientLedger;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const connectAllowed = ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy);
-  const recoveryRequests = yield* Queue.sliding<RelayManagedEndpointRuntimeConfig>(1);
+  const recoveryRequests = yield* Queue.sliding<CloudManagedEndpointRecoveryRequest>(1);
+  let nextRejection = yield* Deferred.make<void>();
+  let pending: CloudManagedEndpointRecoveryRequest | undefined;
+  const offerRecovery = (config: RelayManagedEndpointRuntimeConfig, rejected = false) =>
+    Effect.sync(() => {
+      if (rejected) {
+        Deferred.doneUnsafe(nextRejection, Effect.void);
+        nextRejection = Deferred.makeUnsafe<void>();
+      }
+      // An exit or watchdog can replace the queued rejection before the consumer catches up.
+      pending = {
+        config,
+        tunnelRejected:
+          rejected ||
+          (pending?.tunnelRejected === true &&
+            CloudflaredRuntime.runtimeConfigKey(pending.config) ===
+              CloudflaredRuntime.runtimeConfigKey(config)),
+        nextRejection: Deferred.await(nextRejection),
+      };
+      Queue.offerUnsafe(recoveryRequests, pending);
+    });
   const linkStateSemaphore = yield* Semaphore.make(1);
   // The relay client shares the server's process group, so it exits on these signals before the finalizer runs.
   let shutdownSignalReceived = false;
@@ -143,16 +172,11 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.as(undefined)),
     ),
   );
-  const requestRecovery = Effect.fn("CloudManagedEndpointRuntime.requestRecovery")(function (
-    config: RelayManagedEndpointRuntimeConfig,
-  ) {
-    return Queue.offer(recoveryRequests, config).pipe(Effect.asVoid);
-  });
   const runtime = yield* CloudflaredRuntime.make({
     track: relayClientLedger.track,
     fallbackStore: secrets,
     shuttingDown: () => shutdownSignalReceived,
-    requestRecovery,
+    requestRecovery: offerRecovery,
     logger: relayClientLog,
   });
   return CloudManagedEndpointRuntime.of({
@@ -161,8 +185,16 @@ export const make = Effect.gen(function* () {
       (config: RelayManagedEndpointRuntimeConfig | null) =>
         runtime.applyConfig(connectAllowed ? config : null),
     ),
-    recoveryRequests: Stream.fromQueue(recoveryRequests),
-    requestRecovery,
+    recoveryRequests: Stream.fromQueue(recoveryRequests).pipe(
+      Stream.tap((request) =>
+        Effect.sync(() => {
+          if (pending === request) pending = undefined;
+        }),
+      ),
+    ),
+    requestRecovery: Effect.fn("CloudManagedEndpointRuntime.requestRecovery")(function (config) {
+      return offerRecovery(config);
+    }),
     withLinkStateLock: linkStateSemaphore.withPermits(1),
   });
 });

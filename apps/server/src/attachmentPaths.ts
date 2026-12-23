@@ -3,15 +3,15 @@ import * as NodePath from "node:path";
 
 // Bump only the formats whose extracted text changed. The original .txt sidecar has no version suffix.
 const TEXT_VERSIONS = new Map([
-  [".docx", 36],
+  [".docx", 39],
   [".epub", 27],
   [".ipynb", 12],
   [".odp", 13],
   [".ods", 8],
   [".odt", 25],
-  [".pptx", 29],
-  [".rtf", 20],
-  [".xlsx", 8],
+  [".pptx", 32],
+  [".rtf", 21],
+  [".xlsx", 9],
 ]);
 
 export function hasVersionedText(extension: string) {
@@ -26,9 +26,9 @@ function textCache(path: string) {
     : { base: path.slice(0, -extension.length) + extension, version };
 }
 
-export function extractedTextPath(path: string) {
+export function extractedTextPath(path: string, version?: number) {
   const cache = textCache(path);
-  return cache ? `${cache.base}-v${cache.version}.txt` : `${path}.txt`;
+  return cache ? `${cache.base}-v${version ?? cache.version}.txt` : `${path}.txt`;
 }
 
 export function attachmentStoragePaths(path: string) {

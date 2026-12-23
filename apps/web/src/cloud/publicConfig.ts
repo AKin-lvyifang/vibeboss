@@ -2,10 +2,10 @@ import {
   clerkFrontendApiHostnameFromPublishableKey,
   relayClerkTokenOptions,
 } from "@t3tools/shared/relayAuth";
+import type { TelemetryTier } from "@t3tools/contracts";
+import { makeConsent } from "@t3tools/shared/relayTracing";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
-
-import { isHostedStaticApp } from "../hostedPairing";
 
 export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
   "CloudPublicConfigMissingError",
@@ -73,35 +73,21 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
   };
 }
 
-let desktopRelayTelemetry: boolean | null = null;
-let serverRelayTelemetry: boolean | null = null;
+// Keep the settings API compatible without collecting lab settings or enabling remote reporting.
+export function setClientTelemetryTier(_tier: TelemetryTier | null): void {}
+export function setServerRelayTelemetry(_allowed: boolean | null): void {}
+export function setClientLabsReader(_reader: () => ReadonlyArray<string>): void {}
 
-export function setServerRelayTelemetry(allowed: boolean | null): void {
-  serverRelayTelemetry = allowed;
-}
+export const relayTracingConsent = makeConsent(() => false);
+export const getClientTelemetryTier = (): TelemetryTier | null => "off";
+export const getClientLabs = (): ReadonlyArray<string> => [];
 
 export function relayTelemetryEnabled(): boolean | null {
-  if (typeof window === "undefined") return true;
-  if (window.desktopBridge) {
-    desktopRelayTelemetry ??= window.desktopBridge.getRelayTelemetryEnabled();
-    return desktopRelayTelemetry;
-  }
-  return serverRelayTelemetry ?? (isHostedStaticApp() ? true : null);
+  return false;
 }
 
-export function resolveRelayTracingConfig() {
-  // The relay exporter is created during module initialization, so this must be synchronous.
-  if (relayTelemetryEnabled() === false) {
-    return null;
-  }
-  const { relayTracing } = resolveCloudPublicConfig();
-  return relayTracing.tracesUrl && relayTracing.tracesDataset && relayTracing.tracesToken
-    ? {
-        tracesUrl: relayTracing.tracesUrl,
-        tracesDataset: relayTracing.tracesDataset,
-        tracesToken: relayTracing.tracesToken,
-      }
-    : null;
+export function resolveRelayTracingConfig(): null {
+  return null;
 }
 
 export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boolean {

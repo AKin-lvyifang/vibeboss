@@ -10,7 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { extractedTextPath } from "../attachmentPaths.ts";
+import { attachmentStoragePaths } from "../attachmentPaths.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
@@ -61,7 +61,7 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
         attachmentsDir: config.attachmentsDir,
         attachment,
       });
-      return path ? [path, extractedTextPath(path)] : [];
+      return path ? attachmentStoragePaths(path) : [];
     }),
   );
   yield* AttachmentClaims.releaseClaimedAttachments(
@@ -319,7 +319,13 @@ const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(function* (
   input: ThreadManagement.ThreadManagementSendInput,
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const claimed = yield* AttachmentClaims.claimPendingAttachments(input);
+  const claim = yield* AttachmentClaims.claimPendingAttachments(input).pipe(Effect.result);
+  if (claim._tag === "Failure") {
+    // A rejected send's retry replays its rejection even after the upload is gone.
+    if (yield* threads.hasReceipt(input.commandId)) return yield* threads.sendToThread(input);
+    return yield* claim.failure;
+  }
+  const claimed = claim.success;
   return yield* threads.sendToThread({ ...input, attachments: claimed.attachments }).pipe(
     Effect.tap((result) => releaseUnusedClaims(claimed.claimedPaths, result.message.attachments)),
     Effect.tapError((error) =>

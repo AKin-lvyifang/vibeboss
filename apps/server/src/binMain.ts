@@ -21,9 +21,14 @@ export async function runCliCommand() {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
     removeWorktreeContents(process.argv[3]!);
   } else if (command === "__document-text") {
-    const { extractDocumentText } = await import("./provider/documentTextWorker.ts");
+    const { extractOfficeText, isOfficeExtension } = await import("./provider/officeText.ts");
+    const path = process.argv[3]!;
+    const extension = process.argv[4]!;
     try {
-      process.stdout.write(await extractDocumentText(process.argv[3]!, process.argv[4]!));
+      const extract = isOfficeExtension(extension)
+        ? extractOfficeText
+        : (await import("./provider/documentTextWorker.ts")).extractDocumentText;
+      process.stdout.write(await extract(path, extension));
     } catch (error) {
       if (error instanceof Error && "code" in error && /^E[A-Z0-9]+$/.test(String(error.code))) {
         throw error;

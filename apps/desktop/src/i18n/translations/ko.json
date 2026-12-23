@@ -1,29 +1,15 @@
 {
   "a296e790f9a214aa": [["requestedApp"], "(으)로 전환하시겠습니까?"],
-  "0ce4afa127b42905": [
-    "전환하면 ",
-    ["runningApp"],
-    "이(가) 종료됩니다. 로컬 터미널의 명령이 중지되고 실행 중인 에이전트가 중단될 수 있습니다."
-  ],
+  "0ce4afa127b42905": ["전환하면 ", ["runningApp"], "이(가) 종료됩니다. 로컬 터미널의 명령이 중지되고 실행 중인 에이전트가 중단될 수 있습니다."],
   "ca6445ddae9080f7": [["requestedApp"], "(으)로 전환"],
   "a1f25b9eb19f653d": [["requestedApp"], "(으)로 전환할 수 없습니다"],
   "e596d72661bcd5cc": "앱이 여전히 설치되어 있고 앱을 열 권한이 있는지 확인하세요.",
-  "bc6141a0927f0417": [
-    "이 메시지 후 ",
-    ["runningApp"],
-    "이(가) 종료됩니다. 계속하려면 ",
-    ["requestedApp"],
-    "을(를) 직접 여세요."
-  ],
+  "bc6141a0927f0417": ["이 메시지 후 ", ["runningApp"], "이(가) 종료됩니다. 계속하려면 ", ["requestedApp"], "을(를) 직접 여세요."],
   "be9c862bf6362cf6": "index.html이 있는 빌드 폴더의 전체 경로를 입력하세요.",
   "2fcf62b16083c240": "프런트엔드 설정을 저장하지 못했습니다",
   "e65bbe9fcd576a10": "확인",
   "0d4569fb5cff90e0": "새 버전을 확인하는 중…",
-  "be924a534cb8ecc5": [
-    "버전 ",
-    ["version"],
-    "을(를) 사용할 수 있습니다. 문제가 수정되었을 수 있습니다."
-  ],
+  "be924a534cb8ecc5": ["버전 ", ["version"], "을(를) 사용할 수 있습니다. 문제가 수정되었을 수 있습니다."],
   "72dea87608e4858d": [["version"], "(으)로 업데이트"],
   "6c20f0e321c37953": [["version"], "을(를) 다운로드하는 중입니다."],
   "c94fd55a1205c79a": [["version"], "을(를) 다운로드하는 중입니다(", ["percent"], "%)."],
@@ -35,31 +21,6 @@
   "4b99117c06a10209": ["버전 ", ["version"], ". 로그: ", ["logDir"]],
   "4f12f349194f1c68": "WSL 백엔드를 여전히 사용할 수 없습니다",
   "1d2cdba7f33a334f": "WSL 백엔드를 시작할 수 없습니다",
-  "7dee2ea817ffd57e": [
-    "백그라운드 서비스 같은 다른 VibeBoss 서버가 이 데이터 디렉터리를 사용 중이거나, 이 디렉터리에 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `t3 update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `t3 service uninstall`을 실행하고, 필요하면 최신 CLI에서 `t3 service install`로 다시 설치하세요. `t3`이 없거나 오래되었으면 `npx t3@latest`를 사용하고, 각 명령에 `",
-    ["flag"],
-    "`을 전달하세요. 그런 다음 VibeBoss를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
-  ],
-  "2fe1c02ff94d0443": [
-    "VibeBoss 백그라운드 서비스가 이 VibeBoss 홈을 사용 중입니다(PID ",
-    ["pid"],
-    ", 포트 ",
-    ["port"],
-    ", 버전 ",
-    ["version"],
-    "). `",
-    ["command"],
-    "`로 중지한 후 VibeBoss를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
-  ],
-  "2cc4384c026f0668": [
-    "VibeBoss 백그라운드 서비스가 이 VibeBoss 홈을 사용 중입니다(PID ",
-    ["pid"],
-    ", 포트 ",
-    ["port"],
-    "). `",
-    ["command"],
-    "`로 중지한 후 VibeBoss를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
-  ],
   "8d0e24a49eef1cd1": "개발 서버를 확인한 후 다시 시도하세요.",
   "84da4a267b180590": "이 폴더에 웹 앱을 빌드하세요. index.html이 생기면 창이 다시 로드됩니다.",
   "248cca9d2ff58753": "사용자 지정 프런트엔드를 사용할 수 없음",
@@ -111,17 +72,7 @@
   "2a756fa33474e953": "다시 시작",
   "ff98238d55935e08": "업데이트 확인 실패",
   "fd5639b545281ae6": "업데이트를 확인할 수 없습니다.",
-  "e370358afa225f8f": [
-    "이 ",
-    ["build"],
-    " 빌드는 ",
-    ["saved"],
-    " 트랙에서 스스로 업데이트할 수 없습니다. 업데이트 트랙을 다시 ",
-    ["build"],
-    "(으)로 바꾸거나, 업데이트 트랙 옆의 검토를 사용해 ",
-    ["saved"],
-    "(으)로 전환을 다시 시도하세요."
-  ],
+  "e370358afa225f8f": ["이 ", ["build"], " 빌드는 ", ["saved"], " 트랙에서 스스로 업데이트할 수 없습니다. 업데이트 트랙을 다시 ", ["build"], "(으)로 바꾸거나, 업데이트 트랙 옆의 검토를 사용해 ", ["saved"], "(으)로 전환을 다시 시도하세요."],
   "1f5f812f6dfbddce": "알 수 없는 오류가 발생했습니다. 나중에 다시 시도하세요.",
   "21f3082feec7a4a3": "업데이트를 사용할 수 없음",
   "f50c240922fc42a6": "지금은 자동 업데이트를 사용할 수 없습니다.",
@@ -188,6 +139,13 @@
   "c38ec1ad5100c82e": "수동 업데이트 필요",
   "50423d47fe8e463f": "이 복사본은 업데이트를 설치할 수 없습니다. AppImage를 직접 실행하거나 Ubuntu 또는 Debian에서 .deb 패키지를 설치하세요.",
   "9836bb67559ddebc": "다운로드 페이지 열기",
+  "7dee2ea817ffd57e": [
+    "백그라운드 서비스 같은 다른 VibeBoss 서버가 이 데이터 디렉터리를 사용 중이거나, 이 디렉터리에 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `t3 update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `t3 service uninstall`을 실행하고, 필요하면 최신 CLI에서 `t3 service install`로 다시 설치하세요. `t3`이 없거나 오래되었으면 `npx t3@latest`를 사용하고, 각 명령에 `",
+    ["flag"],
+    "`을 전달하세요. 그런 다음 VibeBoss를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
+  ],
+  "2fe1c02ff94d0443": ["VibeBoss 백그라운드 서비스가 이 VibeBoss 홈을 사용 중입니다(PID ", ["pid"], ", 포트 ", ["port"], ", 버전 ", ["version"], "). `", ["command"], "`로 중지한 후 VibeBoss를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."],
+  "2cc4384c026f0668": ["VibeBoss 백그라운드 서비스가 이 VibeBoss 홈을 사용 중입니다(PID ", ["pid"], ", 포트 ", ["port"], "). `", ["command"], "`로 중지한 후 VibeBoss를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."],
   "5090bb6f64bd88c0": "Updates are turned off on this machine.",
   "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
   "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
@@ -198,12 +156,7 @@
   "66c339d831c44a4f": "이 기기, LAN 또는 테일넷에서 실행 중인 VibeBoss 개발 서버의 루트 URL을 입력하세요.",
   "da837126044eaf15": "조직의 관리 정책 때문에 VibeBoss를 시작하지 못했습니다. 아래 세부 정보를 IT 관리자에게 보내세요.",
   "f53a019dd2864793": "VibeBoss를 시작할 수 없습니다",
-  "56a550e8c0460f97": [
-    "버전 ",
-    ["version"],
-    ". VibeBoss가 백그라운드에서 다시 시도합니다. 로그: ",
-    ["logDir"]
-  ],
+  "56a550e8c0460f97": ["버전 ", ["version"], ". VibeBoss가 백그라운드에서 다시 시도합니다. 로그: ", ["logDir"]],
   "e2e30d2b13c7c6c6": "이번 실행에서는 VibeBoss가 Windows 백엔드를 사용하고, 다음에 앱을 시작할 때 WSL을 다시 시도합니다.",
   "8601dc6e87145473": "VibeBoss를 열 수 있도록 Windows 백엔드로 전환합니다. WSL 배포판을 고친 후 설정 > 공유 및 액세스에서 WSL 백엔드를 다시 켜세요.",
   "9d70e2de0af0a11c": [
@@ -233,11 +186,11 @@
   ],
   "fd61d527932103ca": "↑ VibeBoss를 위 목록으로 끌어 놓으세요",
   "74df6aa646f15e85": "VibeBoss를 시스템 설정으로 끌어 놓거나, 클릭하여 Finder에서 보기",
-  "d846fa8ec02592a6": "macOS blocked VibeBoss from using your camera and microphone",
-  "2754bd1442c976f8": "macOS blocked VibeBoss from using your microphone",
-  "6f37544c494fc5a1": "macOS blocked VibeBoss from using your camera",
+  "d846fa8ec02592a6": "macOS가 VibeBoss의 카메라 및 마이크 사용을 차단했습니다",
+  "2754bd1442c976f8": "macOS가 VibeBoss의 마이크 사용을 차단했습니다",
+  "6f37544c494fc5a1": "macOS가 VibeBoss의 카메라 사용을 차단했습니다",
   "e139c79a3f6b9daf": "VibeBoss가 이 승인을 저장하지 못해 페이지가 계속 차단됩니다. 디스크가 가득 차지 않았는지, 데이터 폴더에 쓸 수 있는지 확인한 후 다시 시도하세요.",
-  "c00fb1dac51e36ee": "Allow VibeBoss in System Settings › Privacy & Security, then restart VibeBoss.",
+  "c00fb1dac51e36ee": "시스템 설정 › 개인정보 보호 및 보안에서 VibeBoss를 허용한 다음 VibeBoss를 다시 시작하세요.",
   "afe858e6fb2ede17": ["VibeBoss ", ["version"], "이(가) 현재 사용 가능한 최신 버전입니다."],
   "4f2f91c3095acc7c": "새 버전의 VibeBoss를 사용할 수 있습니다.",
   "be7cb341d160f18a": ["VibeBoss ", ["version"], "을(를) 사용할 수 있습니다."],

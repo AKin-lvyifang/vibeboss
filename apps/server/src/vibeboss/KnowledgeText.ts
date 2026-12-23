@@ -41,6 +41,9 @@ export const extractBody = Effect.fn("VibeBossKnowledge.extractBody")(function* 
     withParserSlot,
     Effect.mapError(({ cause }) => new VibeBossError({ detail: "读取文档正文失败", cause })),
   );
+  // Keep the index's slide and worksheet locations with BetterOffice's Markdown headings.
+  if (extension === "xlsx") return text.replace(/^## (.+)$/gm, "## Sheet: $1").slice(0, limit);
+  if (extension === "pptx") return text.replace(/^#{3,6} /gm, "").slice(0, limit);
   return text.slice(0, limit);
 });
 

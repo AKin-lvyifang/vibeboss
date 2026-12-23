@@ -4,14 +4,14 @@ import { GaugeIcon, LockIcon, LockOpenIcon, PlusIcon, XIcon } from "lucide-react
 import { useState } from "react";
 
 import {
-  configOf,
+  draftConfig,
   draftOf,
   draftProblem,
   keepsSavedValue,
   newVariableDraft,
   type McpServerDraft,
   type McpVariableDraft,
-} from "../settings/mcpServerForm.logic";
+} from "@t3tools/client-runtime/mcp-server-form";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
@@ -138,7 +138,7 @@ export function UnifiedMcpPanel(props: {
   const previous = mode.kind === "edit" ? mode.config : undefined;
   // The same rule the page applies before any write: an empty value counts as missing unless the
   // saved server still keeps it, whether or not the row is marked sensitive.
-  const missingList = missingValues(configOf(effective, previous), previous);
+  const missingList = missingValues(draftConfig(effective, previous), previous);
   const missing = missingList.join(", ");
   const problem =
     draftIssue ??
@@ -171,7 +171,7 @@ export function UnifiedMcpPanel(props: {
     }
   })();
 
-  const transport = configOf(effective).transport;
+  const transport = draftConfig(effective).transport;
   const reach = agents.filter((agent) => receivesUnified(agent, transport));
   const split = promote ? promotionSplit(promote.item, agents, transport) : null;
   const tokens = promote
@@ -192,7 +192,7 @@ export function UnifiedMcpPanel(props: {
     setFailure(null);
     const error = await props.onSubmit({
       name,
-      config: configOf(effective, previous),
+      config: draftConfig(effective, previous),
       close: closeOwn ? (split?.close ?? []) : [],
     });
     setSaving(false);

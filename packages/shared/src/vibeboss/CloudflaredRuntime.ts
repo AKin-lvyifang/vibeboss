@@ -62,7 +62,10 @@ export type ConnectorProcessState = "running" | "stopped" | "srv-failed";
 interface RuntimeOptions<StorageError> {
   readonly track?: (pid: number) => Effect.Effect<Effect.Effect<void>>;
   readonly shuttingDown?: () => boolean;
-  readonly requestRecovery?: (config: RelayManagedEndpointRuntimeConfig) => Effect.Effect<void>;
+  readonly requestRecovery?: (
+    config: RelayManagedEndpointRuntimeConfig,
+    rejected?: boolean,
+  ) => Effect.Effect<void>;
   readonly beforeSpawn?: Effect.Effect<boolean>;
   /** A lease owner drives every spawn through applyConfig, including transport changes. */
   readonly restartMode?: "runtime" | "owner";
@@ -201,7 +204,7 @@ function isQuicRegistrationTimeoutOutput(line: string): boolean {
   );
 }
 
-function runtimeConfigKey(config: RelayManagedEndpointRuntimeConfig): string {
+export function runtimeConfigKey(config: RelayManagedEndpointRuntimeConfig): string {
   return JSON.stringify({
     providerKind: config.providerKind,
     connectorToken: config.connectorToken,
@@ -897,14 +900,20 @@ export const make = Effect.fnUntraced(function* <StorageError = never>(
               );
             }
             if (isRejectedRelayClientTunnelOutput(line)) {
-              rejectedRegistrations += 1;
-              if (rejectedRegistrations >= TUNNEL_AUTHORIZATION_FAILURES_BEFORE_RECOVERY) {
+              return Effect.gen(function* () {
+                // The previous connector can still emit lines during a binary upgrade.
+                if ((yield* Ref.get(activeRef)) === connector) rejectedRegistrations += 1;
+                if (rejectedRegistrations < TUNNEL_AUTHORIZATION_FAILURES_BEFORE_RECOVERY) {
+                  yield* Effect.logWarning("Relay client reported a transport warning", attributes);
+                  return;
+                }
                 rejectedRegistrations = 0;
-                return Effect.logWarning(
+                yield* requestRecovery(connector.config, true);
+                yield* Effect.logWarning(
                   "Relay client tunnel was rejected; requesting recovery",
                   attributes,
-                ).pipe(Effect.andThen(requestRecovery(connector.config)), Effect.asVoid);
-              }
+                );
+              });
             }
             return Effect.logWarning("Relay client reported a transport warning", attributes);
           case "debug": {

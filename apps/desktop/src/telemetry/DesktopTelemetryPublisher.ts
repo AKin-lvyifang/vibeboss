@@ -473,7 +473,12 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
         electronPid: process.pid,
       } as const),
       Stream.merge(
-        Stream.merge(snapshots, updateReports),
+        Stream.merge(
+          Stream.merge(snapshots, updateReports),
+          rendererHistory.mainRendererGone.pipe(
+            Stream.map((reason) => ({ version: 1, type: "desktopRendererGone", reason }) as const),
+          ),
+        ),
         primary
           ? Stream.merge(shellEnvironment.updates, Stream.fromPubSub(replies))
           : shellEnvironment.updates,

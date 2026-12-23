@@ -13,6 +13,7 @@ export function OfficeFilePreview(props: {
   readonly sizeBytes?: number;
   readonly isLocalFile?: boolean;
   readonly spreadsheetAnnotation?: SpreadsheetAnnotationConfig | undefined;
+  readonly onLoad?: () => void;
 }) {
   const [loadAnyway, setLoadAnyway] = useState(false);
   const allowLargeFile = props.isLocalFile === true || loadAnyway;

@@ -1,29 +1,15 @@
 {
   "a296e790f9a214aa": ["Zu ", ["requestedApp"], " wechseln?"],
-  "0ce4afa127b42905": [
-    "Beim Wechsel wird ",
-    ["runningApp"],
-    " geschlossen. Befehle in lokalen Terminals werden beendet, und laufende Agenten können unterbrochen werden."
-  ],
+  "0ce4afa127b42905": ["Beim Wechsel wird ", ["runningApp"], " geschlossen. Befehle in lokalen Terminals werden beendet, und laufende Agenten können unterbrochen werden."],
   "ca6445ddae9080f7": ["Zu ", ["requestedApp"], " wechseln"],
   "a1f25b9eb19f653d": ["Wechsel zu ", ["requestedApp"], " nicht möglich"],
   "e596d72661bcd5cc": "Prüfe, ob die App noch installiert ist und du sie öffnen darfst.",
-  "bc6141a0927f0417": [
-    "Nach dieser Meldung wird ",
-    ["runningApp"],
-    " geschlossen. Öffne ",
-    ["requestedApp"],
-    " selbst, um fortzufahren."
-  ],
+  "bc6141a0927f0417": ["Nach dieser Meldung wird ", ["runningApp"], " geschlossen. Öffne ", ["requestedApp"], " selbst, um fortzufahren."],
   "be9c862bf6362cf6": "Gib den vollständigen Pfad zu einem Build-Ordner mit index.html ein.",
   "2fcf62b16083c240": "Die Frontend-Einstellung konnte nicht gespeichert werden",
   "e65bbe9fcd576a10": "OK",
   "0d4569fb5cff90e0": "Nach einer neueren Version wird gesucht…",
-  "be924a534cb8ecc5": [
-    "Version ",
-    ["version"],
-    " ist verfügbar. Sie enthält möglicherweise eine Korrektur."
-  ],
+  "be924a534cb8ecc5": ["Version ", ["version"], " ist verfügbar. Sie enthält möglicherweise eine Korrektur."],
   "72dea87608e4858d": ["Auf ", ["version"], " aktualisieren"],
   "6c20f0e321c37953": [["version"], " wird heruntergeladen."],
   "c94fd55a1205c79a": [["version"], " wird heruntergeladen (", ["percent"], " %)."],
@@ -35,31 +21,6 @@
   "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
   "4f12f349194f1c68": "Das WSL-Backend ist weiterhin nicht verfügbar",
   "1d2cdba7f33a334f": "Das WSL-Backend konnte nicht starten",
-  "7dee2ea817ffd57e": [
-    "Ein anderer VibeBoss-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `t3 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `t3 service uninstall` aus und installiere ihn optional mit `t3 service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `",
-    ["flag"],
-    "`. Öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
-  ],
-  "2fe1c02ff94d0443": [
-    "Der VibeBoss-Hintergrunddienst verwendet dieses VibeBoss-Home (PID ",
-    ["pid"],
-    ", Port ",
-    ["port"],
-    ", Version ",
-    ["version"],
-    "). Stoppe ihn mit `",
-    ["command"],
-    "` und öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
-  ],
-  "2cc4384c026f0668": [
-    "Der VibeBoss-Hintergrunddienst verwendet dieses VibeBoss-Home (PID ",
-    ["pid"],
-    ", Port ",
-    ["port"],
-    "). Stoppe ihn mit `",
-    ["command"],
-    "` und öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
-  ],
   "8d0e24a49eef1cd1": "Prüfe den Entwicklungsserver und versuche es erneut.",
   "84da4a267b180590": "Baue die Web-App in diesen Ordner. Das Fenster lädt neu, sobald index.html erscheint.",
   "248cca9d2ff58753": "Eigenes Frontend nicht verfügbar",
@@ -111,17 +72,7 @@
   "2a756fa33474e953": "Neu starten",
   "ff98238d55935e08": "Suche nach Updates fehlgeschlagen",
   "fd5639b545281ae6": "Es konnte nicht nach Updates gesucht werden.",
-  "e370358afa225f8f": [
-    "Dieser ",
-    ["build"],
-    "-Build kann sich über den Kanal ",
-    ["saved"],
-    " nicht selbst aktualisieren. Stelle den Update-Kanal wieder auf ",
-    ["build"],
-    " um oder nutze Review neben Update-Kanal, um den Wechsel zu ",
-    ["saved"],
-    " erneut zu versuchen."
-  ],
+  "e370358afa225f8f": ["Dieser ", ["build"], "-Build kann sich über den Kanal ", ["saved"], " nicht selbst aktualisieren. Stelle den Update-Kanal wieder auf ", ["build"], " um oder nutze Review neben Update-Kanal, um den Wechsel zu ", ["saved"], " erneut zu versuchen."],
   "1f5f812f6dfbddce": "Ein unbekannter Fehler ist aufgetreten. Bitte versuche es später erneut.",
   "21f3082feec7a4a3": "Updates nicht verfügbar",
   "f50c240922fc42a6": "Automatische Updates sind derzeit nicht verfügbar.",
@@ -188,6 +139,13 @@
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
   "9836bb67559ddebc": "Downloads öffnen",
+  "7dee2ea817ffd57e": [
+    "Ein anderer VibeBoss-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `t3 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `t3 service uninstall` aus und installiere ihn optional mit `t3 service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `",
+    ["flag"],
+    "`. Öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+  ],
+  "2fe1c02ff94d0443": ["Der VibeBoss-Hintergrunddienst verwendet dieses VibeBoss-Home (PID ", ["pid"], ", Port ", ["port"], ", Version ", ["version"], "). Stoppe ihn mit `", ["command"], "` und öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."],
+  "2cc4384c026f0668": ["Der VibeBoss-Hintergrunddienst verwendet dieses VibeBoss-Home (PID ", ["pid"], ", Port ", ["port"], "). Stoppe ihn mit `", ["command"], "` und öffne VibeBoss dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."],
   "5090bb6f64bd88c0": "Updates are turned off on this machine.",
   "ea082490e2d242a2": "Automatic updates are not available because no update feed is configured.",
   "8f162d317d1c7dd9": "Automatic updates are only available in packaged production builds.",
@@ -198,12 +156,7 @@
   "66c339d831c44a4f": "Gib die Basis-URL eines laufenden VibeBoss-Entwicklungsservers auf diesem Gerät, im LAN oder im Tailnet ein.",
   "da837126044eaf15": "Die verwaltete Richtlinie deiner Organisation hat den Start von VibeBoss verhindert. Sende die folgenden Details an deinen IT-Administrator.",
   "f53a019dd2864793": "VibeBoss konnte nicht starten",
-  "56a550e8c0460f97": [
-    "Version ",
-    ["version"],
-    ". VibeBoss versucht es im Hintergrund erneut. Logs: ",
-    ["logDir"]
-  ],
+  "56a550e8c0460f97": ["Version ", ["version"], ". VibeBoss versucht es im Hintergrund erneut. Logs: ", ["logDir"]],
   "e2e30d2b13c7c6c6": "VibeBoss verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
   "8601dc6e87145473": "Es wird auf das Windows-Backend ausgewichen, damit VibeBoss sich öffnen kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff wieder, sobald die WSL-Distribution repariert ist.",
   "9d70e2de0af0a11c": [
@@ -233,11 +186,11 @@
   ],
   "fd61d527932103ca": "↑ Ziehe VibeBoss in die Liste oben",
   "74df6aa646f15e85": "Ziehe VibeBoss in die Systemeinstellungen oder klicke, um es im Finder anzuzeigen",
-  "d846fa8ec02592a6": "macOS blocked VibeBoss from using your camera and microphone",
-  "2754bd1442c976f8": "macOS blocked VibeBoss from using your microphone",
-  "6f37544c494fc5a1": "macOS blocked VibeBoss from using your camera",
+  "d846fa8ec02592a6": "macOS hat VibeBoss den Zugriff auf deine Kamera und dein Mikrofon verweigert",
+  "2754bd1442c976f8": "macOS hat VibeBoss den Zugriff auf dein Mikrofon verweigert",
+  "6f37544c494fc5a1": "macOS hat VibeBoss den Zugriff auf deine Kamera verweigert",
   "e139c79a3f6b9daf": "VibeBoss konnte diese Genehmigung nicht speichern, daher bleibt die Seite blockiert. Prüfe, ob die Festplatte voll ist und ob ihr Datenordner beschreibbar ist, und versuche es dann erneut.",
-  "c00fb1dac51e36ee": "Allow VibeBoss in System Settings › Privacy & Security, then restart VibeBoss.",
+  "c00fb1dac51e36ee": "Erlaube VibeBoss unter Systemeinstellungen › Datenschutz & Sicherheit und starte VibeBoss dann neu.",
   "afe858e6fb2ede17": ["VibeBoss ", ["version"], " ist derzeit die neueste verfügbare Version."],
   "4f2f91c3095acc7c": "Eine neue Version von VibeBoss ist verfügbar.",
   "be7cb341d160f18a": ["VibeBoss ", ["version"], " ist verfügbar."],

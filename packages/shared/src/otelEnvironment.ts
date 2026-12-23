@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import type { OtlpEndpointSource } from "@t3tools/contracts";
+import { type OtlpEndpointSource, type TelemetryTier } from "@t3tools/contracts";
 
 import { OtlpHeadersFromString, OtlpProtocol, type SignalExport } from "./observability.ts";
 
@@ -319,8 +319,14 @@ export const load: Effect.Effect<OtelEnvironment> = Config.all({
   Effect.orDie,
 );
 
-/** VibeBoss: relay tracing is removed, so nothing is ever sent to the relay's trace backend. */
-export const isRelayTracingEnabled = (_env: Readonly<Record<string, string | undefined>>) => false;
+/** VibeBoss never creates a relay trace exporter, including with an explicit opt-in. */
+export const isRelayTracingEnabled = (
+  _env: Readonly<Record<string, string | undefined>>,
+  _telemetry?: {
+    readonly configuredTier?: TelemetryTier | undefined;
+    readonly deniedByPolicy?: string | undefined;
+  },
+) => false;
 
 export type SignalName = "traces" | "metrics" | "logs";
 
