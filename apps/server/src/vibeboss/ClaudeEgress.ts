@@ -218,10 +218,16 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     target: string,
     route: EgressRoute | undefined,
     measuredProxy: string | undefined,
+    unknownTarget: string | undefined,
   ): Effect.fn.Return<TraceProbe> {
     const origin = URL.parse(target);
     if (!origin || !["http:", "https:"].includes(origin.protocol))
-      return { ok: false, error: "无法确认服务地址 / Unknown service address" };
+      return {
+        ok: false,
+        error: ["无法确认服务地址 / Unknown service address", unknownTarget]
+          .filter(Boolean)
+          .join(": "),
+      };
     const echo =
       service === "antigravity"
         ? "https://www.cloudflare.com/cdn-cgi/trace"
@@ -256,6 +262,8 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
     service: EgressService,
     target: string,
     route?: EgressRoute,
+    /** Why `target` could not be read, when it is empty. */
+    unknownTarget?: string,
   ) {
     if (!config?.enabled) return;
     const state = states[service];
@@ -278,7 +286,7 @@ export function makeClaudeEgressGuard(fetcher: Fetcher) {
           if (readProxy && proxy === undefined) {
             probe = { ok: false, error: "无法确认同一出口 / Route unknown" };
           } else if (!cached) {
-            probe = yield* probeService(service, target, route, proxy);
+            probe = yield* probeService(service, target, route, proxy, unknownTarget);
             if (readProxy) {
               const confirmed = yield* Effect.promise(() => readProxy(target));
               if (confirmed !== proxy) {
