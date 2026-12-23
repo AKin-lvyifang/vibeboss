@@ -2,9 +2,9 @@
 
 ## VibeBoss daily activity
 
-The desktop main process is the only sender. The upstream event pipeline described below stays disabled in VibeBoss. Its telemetry tiers, owner links, install hashes and delivery queues do not control daily activity. See [the user guide](../user/telemetry.md) for what is sent and how to turn it off.
+The desktop main process is the only sender. The upstream event pipeline described below stays disabled in VibeBoss. Its telemetry tiers, owner links, install hashes and delivery queues do not control daily activity. See [the user guide](../user/telemetry.md) for what is sent and when.
 
-Packaged macOS and Windows builds read the local client preference and managed policy before sending. A failed read, a managed denial, development or CI prevents reporting. Focus on the main window or a thread pop-out counts as an open. Desktop backends expose only the Beijing day and two flags over a local request authenticated with their bootstrap secret, including WSL. Record successful, non-replayed client messages without reading their text. Count phones only after WebSocket upgrade on a managed route, including connections still open at midnight.
+Packaged macOS and Windows builds report daily activity automatically. Development builds, CI and machines whose managed policy forbids telemetry or cannot be read never report. Focus on the main window or a thread pop-out counts as an open. Desktop backends expose only the Beijing day and two flags over a local request authenticated with their bootstrap secret, including WSL. Record successful, non-replayed client messages without reading their text. Count phones only after WebSocket upgrade on a managed route, including connections still open at midnight.
 
 The desktop posts only a dedicated random installation UUID, version, platform, `used` and `phone` to `https://vibeboss.io/api/vb/active`. A restored or new desktop session goes in the optional Bearer header for account deduplication. This endpoint has no device proof. Acknowledged state is saved locally. Failures must never change account or tunnel state, log credentials or cause automatic upload retries.
 
