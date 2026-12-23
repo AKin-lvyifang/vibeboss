@@ -1013,6 +1013,33 @@ it("finds text in a rendered Markdown attachment while focus is on the panel hea
   await expect.element(screen.getByRole("button", { name: "Show markdown source" })).toHaveFocus();
 });
 
+it("opens the closed folds around a heading picked in a Markdown attachment's outline", async () => {
+  const file = new Blob(
+    [
+      "# Start\n\n<details>\n<summary>Outer</summary>\n\n## Hidden\n\n<details>\n<summary>Inner</summary>\n\n### Deep\n\n</details>\n\n</details>\n\n## After\n",
+    ],
+    { type: "text/markdown" },
+  );
+  await using screen = await render(
+    <AttachmentFilePreview
+      name="folds.md"
+      mimeType={file.type}
+      sizeBytes={file.size}
+      file={file}
+    />,
+  );
+  const outline = screen.getByRole("button", { name: /^Jump to heading/ });
+  await expect.element(outline).toBeInTheDocument();
+  (outline.element() as HTMLElement).focus();
+  await userEvent.keyboard("{End}{Enter}");
+  await expect.element(screen.getByRole("heading", { name: "After" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Hidden" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{ArrowUp}");
+  await expect.element(screen.getByRole("button", { name: "Jump to heading: Deep" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("heading", { name: "Deep" })).toBeVisible();
+});
+
 it("pages a rendered Markdown attachment with Space and Shift+Space instead of typing into the composer", async () => {
   const file = new Blob(
     [Array.from({ length: 40 }, (_, i) => `## Section ${i + 1}\n\nText.\n`).join("\n")],

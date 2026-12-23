@@ -1,7 +1,6 @@
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type MouseEvent } from "react";
 
-import { revealFolded } from "~/components/chat/threadFindHighlights";
 import {
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapMarkCount,
@@ -15,29 +14,88 @@ import { cn } from "~/lib/utils";
 import { wordsHast } from "~/markdown/wordsHast";
 import {
   collectPieceHeadings,
+  headingPlace,
   mayHaveHeadings,
   OUTLINE_TARGET_OFFSET,
   type OutlineHeading,
-  type OutlineRange,
+  type OutlineView,
   type PieceHeading,
-  resolveOutlineRange,
+  resolveOutlineView,
 } from "./markdownOutline.logic";
 
 const MIN_HEADINGS = 2;
 const MARK_SPACING_PX = 8;
-const WIDE_GUTTER_PX = 46;
+// The wide layout's lines start at 32px, and their hit area must end before the text does.
+const WIDE_GUTTER_PX = 64;
+const WIDE_LEFT_PX = 32;
+const WIDE_HIT_WIDTH_PX = 40;
 // Long files are parsed in slices this long, so opening one stays responsive.
 const SLICE_MS = 8;
-// Rows mounted by a jump are measured over the next frames, which can move the target.
+// Rows mounted by a jump are measured over the next frames, which can move the target. A fold it
+// opens grows for longer, and until then the end of a file may not scroll far enough.
 const SETTLE_FRAMES = 4;
+const MAX_SETTLE_FRAMES = 60;
 
 const WIDE_LENGTHS = ["w-6", "w-4", "w-2.5", "w-1.5"];
 const NARROW_LENGTHS = ["w-3.5", "w-2.5", "w-1.5", "w-1"];
 
-function renderedHeadings(row: Element): HTMLElement[] {
-  return [...row.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")].filter(
-    (heading) => !heading.classList.contains("sr-only"),
+const FOLD = "[data-markdown-details]";
+const FOLD_CONTENT = "[data-markdown-details-content]";
+
+/** The matches in a piece or in a fold's content, without those in the folds inside it. */
+function queryOutsideFolds(scope: Element, selector: string): HTMLElement[] {
+  const content = scope.matches(FOLD_CONTENT) ? scope : null;
+  return [...scope.querySelectorAll<HTMLElement>(selector)].filter(
+    (element) => element.closest(FOLD_CONTENT) === content,
   );
+}
+
+function openFoldContent(fold: HTMLElement): Element | null {
+  return fold.dataset.markdownDetailsOpen === "true" ? fold.querySelector(FOLD_CONTENT) : null;
+}
+
+/** A mounted piece's headings by place, without those in closed folds. */
+function shownHeadings(row: Element): Map<string, HTMLElement> {
+  const shown = new Map<string, HTMLElement>();
+  const visit = (scope: Element, folds: readonly number[]) => {
+    for (const [nth, heading] of queryOutsideFolds(scope, "h1,h2,h3,h4,h5,h6")
+      .filter((element) => !element.classList.contains("sr-only"))
+      .entries()) {
+      shown.set(headingPlace(folds, nth), heading);
+    }
+    for (const [index, fold] of queryOutsideFolds(scope, FOLD).entries()) {
+      const content = openFoldContent(fold);
+      if (content) visit(content, [...folds, index]);
+    }
+  };
+  visit(row, []);
+  return shown;
+}
+
+/** Opens the closed folds around a heading, outermost first, as each mounts the next. */
+async function openFolds(row: HTMLElement, folds: readonly number[]): Promise<boolean> {
+  let scope: Element = row;
+  let opened = false;
+  for (const index of folds) {
+    // The first click swaps the closed fold for a new element, so look it up again each time.
+    const findFold = () => queryOutsideFolds(scope, FOLD)[index];
+    const readContent = () => {
+      const fold = findFold();
+      return fold ? openFoldContent(fold) : null;
+    };
+    const closed = findFold();
+    if (closed && closed.dataset.markdownDetailsOpen !== "true") {
+      closed.querySelector<HTMLElement>("[data-markdown-details-summary]")?.click();
+      opened = true;
+    }
+    for (let frame = 0; frame < SETTLE_FRAMES && !readContent(); frame += 1) {
+      await nextFrame(row);
+    }
+    const content = readContent();
+    if (!content) break;
+    scope = content;
+  }
+  return opened;
 }
 
 function nextFrame(node: HTMLElement): Promise<void> {
@@ -69,8 +127,8 @@ export function MarkdownOutline<Piece>({
   const gt = useGT();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [headings, setHeadings] = useState<readonly OutlineHeading[]>([]);
-  const [range, setRange] = useState<OutlineRange>({ first: 0, last: -1 });
-  const [wide, setWide] = useState(false);
+  const [shown, setShown] = useState<OutlineView>({ current: 0, inView: [] });
+  const [gutter, setGutter] = useState(0);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [railHeight, setRailHeight] = useState(0);
   const [passThrough, setPassThrough] = useState(false);
@@ -102,30 +160,29 @@ export function MarkdownOutline<Piece>({
   const refresh = useEffectEvent((scroller: HTMLElement) => {
     if (!root) return;
     const view = scroller.getBoundingClientRect();
-    const mounted = new Map<number, HTMLElement[]>();
+    const mounted = new Map<number, Map<string, HTMLElement>>();
     for (const row of scroller.querySelectorAll<HTMLElement>("[data-markdown-find-row]")) {
-      mounted.set(Number(row.dataset.markdownFindRow), renderedHeadings(row));
+      mounted.set(Number(row.dataset.markdownFindRow), shownHeadings(row));
     }
-    let previous = view.top;
-    const tops = headings.map(({ piece, nth }) => {
-      const heading = mounted.get(piece)?.[nth];
-      // A heading inside a closed fold has no box; it sits where the one before it does.
-      if (heading) {
-        if (heading.getClientRects().length > 0) previous = heading.getBoundingClientRect().top;
-      } else if (pieceOffset) previous = view.top + pieceOffset(piece);
-      return previous;
+    const tops = headings.map(({ piece, folds, nth, startsHidden }) => {
+      const row = mounted.get(piece);
+      if (row) return row.get(headingPlace(folds, nth))?.getBoundingClientRect().top ?? null;
+      // A piece mounts with its folds as they start.
+      return startsHidden || !pieceOffset ? null : view.top + pieceOffset(piece);
     });
-    const next = resolveOutlineRange(tops, view.top, view.bottom);
-    setRange((current) =>
-      current.first === next.first && current.last === next.last ? current : next,
+    const next = resolveOutlineView(tops, view.top, view.bottom);
+    setShown((last) =>
+      last.current === next.current && last.inView.join() === next.inView.join() ? last : next,
     );
     const text = scroller.querySelector(".chat-markdown");
     if (text) {
-      const gutter =
-        text.getBoundingClientRect().left +
-        Number.parseFloat(getComputedStyle(text).paddingLeft) -
-        root.getBoundingClientRect().left;
-      setWide(gutter >= WIDE_GUTTER_PX);
+      setGutter(
+        Math.floor(
+          text.getBoundingClientRect().left +
+            Number.parseFloat(getComputedStyle(text).paddingLeft) -
+            root.getBoundingClientRect().left,
+        ),
+      );
     }
   });
   const findScroller = useEffectEvent(getScroller);
@@ -145,9 +202,13 @@ export function MarkdownOutline<Piece>({
     };
     schedule();
     scroller.addEventListener("scroll", schedule, { passive: true });
-    const stopResize = observeResize(scroller, schedule);
+    const stopResize = observeResize([scroller, ...scroller.children], schedule);
     const mutations = new MutationObserver(schedule);
-    mutations.observe(scroller, { childList: true, subtree: true });
+    mutations.observe(scroller, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["data-markdown-details-open"],
+    });
     return () => {
       if (frame !== null) view.cancelAnimationFrame(frame);
       scroller.removeEventListener("scroll", schedule);
@@ -156,24 +217,29 @@ export function MarkdownOutline<Piece>({
     };
   }, [root, headings]);
 
-  const jumpTo = async ({ piece, nth }: OutlineHeading) => {
+  const jumpTo = async ({ piece, folds, nth }: OutlineHeading) => {
     const scroller = root && getScroller(root);
     if (!scroller) return;
     const jump = (jumpRef.current += 1);
-    const find = () => {
-      const row = scroller.querySelector(`[data-markdown-find-row="${piece}"]`);
-      return row ? renderedHeadings(row)[nth] : undefined;
-    };
-    if (!find()) await showPiece?.(piece);
-    const folded = find();
-    if (folded) {
-      const contents = folded.ownerDocument.createRange();
-      contents.selectNodeContents(folded);
-      if (revealFolded(contents, scroller)) await nextFrame(scroller);
-    }
-    for (let frame = 0; frame < SETTLE_FRAMES; frame += 1) {
+    const findRow = () =>
+      scroller.querySelector<HTMLElement>(`[data-markdown-find-row="${piece}"]`);
+    if (!findRow()) await showPiece?.(piece);
+    if (jumpRef.current !== jump) return;
+    const row = findRow();
+    const opened = row ? await openFolds(row, folds) : false;
+    for (let frame = 0; frame < MAX_SETTLE_FRAMES; frame += 1) {
       if (jumpRef.current !== jump) return;
-      const heading = find();
+      const mounted = findRow();
+      const growing =
+        opened &&
+        mounted
+          ?.getAnimations({ subtree: true })
+          .some(
+            ({ effect }) =>
+              (effect as KeyframeEffect | null)?.target?.getAttribute("data-slot") ===
+              "collapsible-panel",
+          );
+      const heading = mounted && shownHeadings(mounted).get(headingPlace(folds, nth));
       if (heading) {
         const distance =
           heading.getBoundingClientRect().top -
@@ -181,6 +247,7 @@ export function MarkdownOutline<Piece>({
           OUTLINE_TARGET_OFFSET;
         if (Math.abs(distance) >= 1) scroller.scrollBy(0, distance);
       }
+      if (frame >= SETTLE_FRAMES && !growing) return;
       await nextFrame(scroller);
     }
   };
@@ -197,14 +264,16 @@ export function MarkdownOutline<Piece>({
 
   const count = headings.length;
   const hovered = activeIndex !== null && activeIndex < count ? activeIndex : null;
-  const current = Math.min(range.first, count - 1);
+  const wide = gutter >= WIDE_GUTTER_PX;
+  const current = Math.min(shown.current, count - 1);
+  const inView = new Set(shown.inView);
   const markCount = resolveTimelineMinimapMarkCount(count, railHeight);
   const marks = Array.from({ length: markCount }, () => ({ level: 6, inView: false }));
   for (const [index, heading] of headings.entries()) {
     const mark = marks[resolveTimelineMinimapMarkIndex(index, count, markCount)];
     if (!mark) continue;
     mark.level = Math.min(mark.level, heading.level);
-    if (index >= range.first && index <= range.last) mark.inView = true;
+    if (inView.has(index)) mark.inView = true;
   }
   const hoveredMark =
     hovered === null ? null : resolveTimelineMinimapMarkIndex(hovered, count, markCount);
@@ -233,10 +302,13 @@ export function MarkdownOutline<Piece>({
         ref={railRef}
         className={cn(
           "absolute top-1/2 -translate-y-1/2",
-          wide ? "left-8 w-10" : "left-0 w-5.5",
+          wide ? "left-8" : "left-0 w-5.5",
           !passThrough && "pointer-events-auto",
         )}
-        style={{ height }}
+        style={{
+          height,
+          ...(wide && { width: Math.min(WIDE_HIT_WIDTH_PX, gutter - WIDE_LEFT_PX) }),
+        }}
         onWheel={(event) => {
           if (event.ctrlKey || !root) return;
           getScroller(root)?.scrollBy(event.deltaX, event.deltaY);
