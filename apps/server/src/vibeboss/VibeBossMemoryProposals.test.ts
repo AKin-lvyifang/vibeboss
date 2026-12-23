@@ -411,6 +411,51 @@ it.effect("restores initial empty personal memory, rules, pitfall IDs and projec
   ),
 );
 it.effect(
+  "recovers an applied rule and its undo when a newer draft arrives before acknowledgement",
+  () =>
+    fixture(({ receipts }) =>
+      Effect.gen(function* () {
+        const db = yield* SqlClient.SqlClient;
+        const propose = (leadRules: string) =>
+          Rules.readDraftRevisions.pipe(
+            Effect.flatMap(({ rules }) =>
+              Proposals.create(origin, [
+                { kind: "rule_draft", revision: rules, members: [], leadRules },
+              ]),
+            ),
+          );
+        const first = yield* propose("First");
+        const ref = {
+          threadId: origin.threadId,
+          proposalId: first.proposalId,
+          itemId: first.items[0]!.itemId,
+        };
+        const accept = { ...ref, expectedItemRevision: 0, clientRequestId: "accept" };
+        yield* db`CREATE TRIGGER lose_ack BEFORE UPDATE ON vibeboss_memory_proposals BEGIN SELECT RAISE(FAIL,'simulated shutdown'); END`;
+        expect((yield* Effect.result(Proposals.mutate(accept, "accept", [])))._tag).toBe("Failure");
+        yield* db`DROP TRIGGER lose_ack`;
+        expect((yield* Rules.readConfig()).leadRules).toBe("First");
+        const second = yield* propose("Second");
+        yield* Effect.scoped(Proposals.start());
+        yield* Proposals.recover();
+        const cards = yield* Proposals.listForThread(origin.threadId);
+        expect(cards.find((card) => card.proposalId === first.proposalId)?.items[0]).toMatchObject({
+          state: "saved",
+          allowedActions: ["undo"],
+        });
+        expect(receipts).toHaveLength(1);
+        expect(cards).toContainEqual(second);
+        const undo = yield* Proposals.mutate(
+          { ...ref, expectedItemRevision: 1, clientRequestId: "undo" },
+          "undo",
+          [],
+        );
+        expect(undo.results[0]?.ok).toBe(true);
+        expect((yield* Rules.readConfig()).leadRules).toBe("");
+      }),
+    ),
+);
+it.effect(
   "recovers a committed file after losing the SQLite acknowledgement and sends three distinct receipts",
   () =>
     fixture(({ file, original, receipts }) =>

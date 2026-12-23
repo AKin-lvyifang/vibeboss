@@ -103,14 +103,16 @@ const retireOlderRuleDrafts = Effect.fn("MemoryProposal.retireOlderRuleDrafts")(
   threadId?: ThreadId,
 ) {
   const db = yield* SqlClient.SqlClient;
-  const drafts = yield* db<{ body: string; pending: number }>`
+  const drafts = yield* db<{ body: string; pending: number; unfinished: number }>`
     WITH pending AS (
       SELECT thread_id, MIN(rowid) AS first FROM vibeboss_memory_proposals
       WHERE pending > 0 ${threadId === undefined ? db`` : db`AND thread_id = ${threadId}`}
         AND json_extract(body, '$.targets[0].op.kind') = 'rule_draft'
       GROUP BY thread_id
     )
-    SELECT draft.body, draft.pending FROM pending
+    SELECT draft.body, draft.pending, EXISTS (
+      SELECT 1 FROM vibeboss_memory_actions WHERE proposal_id = draft.id AND done = 0
+    ) AS unfinished FROM pending
     JOIN vibeboss_memory_proposals draft USING (thread_id)
     WHERE draft.rowid >= pending.first
       AND json_extract(body, '$.targets[0].op.kind') = 'rule_draft'
@@ -152,7 +154,8 @@ const retireOlderRuleDrafts = Effect.fn("MemoryProposal.retireOlderRuleDrafts")(
     const replaced = covered.has("both") || covered.has(changes);
     covered.add(changes);
     newer.set(id, covered);
-    if (!draft.pending || !replaced) continue;
+    // Rules may already be saved. Recovery needs the original card revision to record undo.
+    if (!draft.pending || !replaced || draft.unfinished) continue;
     const { error: _error, ...item } = target.display;
     target.display = {
       ...item,
