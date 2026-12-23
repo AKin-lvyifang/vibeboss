@@ -27,7 +27,7 @@ import { observeResize } from "~/lib/observeResize";
 
 // A release outside the window can skip `mouseup`, so the next button-free
 // `mousemove` also counts.
-function onMouseButtonsReleased(target: HTMLElement, onRelease: () => void): () => void {
+export function onMouseButtonsReleased(target: HTMLElement, onRelease: () => void): () => void {
   const view = target.ownerDocument.defaultView ?? window;
   const check = (event: globalThis.MouseEvent) => {
     if (event.buttons !== 0) return;
