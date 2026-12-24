@@ -61,6 +61,16 @@ it.effect("tidies once, archives finished work, and can be undone", () =>
     yield* run(ProjectMemory.ensure(root, "", "user"));
     yield* run(ProjectMemory.writeFile(root, { path: "current.md", content: before }, by));
     yield* run(ProjectMemory.writeFile(root, { path: "tasks/知识库.md", content: "已完成" }, by));
+    // Edited by hand past the limit agents keep to, these states still protect the task.
+    const kept = ["等你定", "等实测", "暂停"];
+    for (const state of kept)
+      yield* run(
+        ProjectMemory.writeFile(
+          root,
+          { path: `tasks/${state}.md`, content: `# ${state}\n进度：${state}｜${"长".repeat(81)}` },
+          by,
+        ),
+      );
     yield* run(
       ProjectMemory.writeFile(root, { path: "decisions.md", content: "# 决策\n- a\n" }, by),
     );
@@ -70,7 +80,7 @@ it.effect("tidies once, archives finished work, and can be undone", () =>
         JSON.stringify({
           current: "# 现状\n\n## 正在做\n- HUD 设计已定稿\n\n## 下一步\n- 等其他改动一起发版\n",
           expired: "- 知识库已合入发版分支",
-          done: ["知识库"],
+          done: ["知识库", ...kept],
         }),
       );
     const summary = yield* run(ProjectMemoryTidy.tidy(root, ask, "手动整理"));
@@ -81,6 +91,8 @@ it.effect("tidies once, archives finished work, and can be undone", () =>
       "知识库已合入发版分支",
     );
     assert.isTrue(yield* fs.exists(path.join(folder, "archive", "知识库.md")));
+    for (const state of kept)
+      assert.isTrue(yield* fs.exists(path.join(folder, "tasks", `${state}.md`)));
     assert.strictEqual(
       yield* fs.readFileString(path.join(folder, "decisions.md")),
       "# 决策\n- a\n",

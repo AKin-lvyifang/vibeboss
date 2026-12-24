@@ -64,7 +64,13 @@ export function taskBody(file: VibeBossMemoryFile, text: string): string {
   const body = text.replace(/^\s*#[ \t]+([^\r\n]*)/u, (line, heading: string) =>
     plain(heading).startsWith(plain(file.title)) ? "" : line,
   );
-  return file.progress?.state ? body.replace(/^(?:>\s*)?进度：[^｜\r\n]+｜.*$/mu, "") : body;
+  const { state, summary = "" } = file.progress ?? {};
+  // A progress line too long for the card above stays here in full.
+  return state
+    ? body.replace(/^(?:>\s*)?进度[：:](.*)$/mu, (line, rest: string) =>
+        rest.trim().endsWith(summary) ? "" : line,
+      )
+    : body;
 }
 
 /** `current.md` under the page's own heading: its first title would say the same again. */

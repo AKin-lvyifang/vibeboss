@@ -11,6 +11,14 @@ export const taskStates = VibeBossTaskState.literals;
 export const MAX_SUMMARY = 80;
 export const MAX_INTRO = 60;
 export const chars = (text: string) => Array.from(text).length;
+const clip = (text: string, max: number) =>
+  chars(text) > max
+    ? Array.from(text)
+        .slice(0, Math.max(0, max - 1))
+        .join("") + "…"
+    : text;
+// People also edit this line by hand, so its length or punctuation never hides the state.
+const PROGRESS = new RegExp(`^进度[：:]\\s*(${taskStates.join("|")})\\s*(?:[｜|](.*))?$`, "u");
 
 export function currentError(content: string) {
   const size = chars(content);
@@ -44,7 +52,8 @@ function header(content: string) {
 
 export function withHeader(content: string, title: string, kind: "task" | "spec", value: string) {
   const h = header(content);
-  const marker = kind === "task" ? /^进度[：:]/u : /^介绍[：:]/u;
+  // An older "进度：" line without a state is the user's text and stays.
+  const marker = kind === "task" ? PROGRESS : /^介绍[：:]/u;
   if (h.title < 0) {
     if (marker.test(h.lines[0]?.trim() ?? "")) h.lines.shift();
     h.lines.unshift("# " + title);
@@ -55,10 +64,9 @@ export function withHeader(content: string, title: string, kind: "task" | "spec"
 
 export function taskProgress(content: string) {
   const h = header(content);
-  const match = /^进度：([^｜]+)｜(.+)$/u.exec(h.line);
+  const match = PROGRESS.exec(h.line);
   const state = taskStates.find((s) => s === match?.[1]);
-  const summary = match?.[2]?.trim();
-  if (state && summary && chars(summary) <= MAX_SUMMARY) return { state, summary };
+  if (state) return { state, summary: clip(match?.[2]?.trim() ?? "", MAX_SUMMARY) };
   const opening = h.lines.slice(h.title + 1);
   const section = opening.findIndex((line) => /^#{1,6}\s/u.test(line));
   const topic = proseLines(opening.slice(0, section < 0 ? undefined : section));
@@ -66,7 +74,7 @@ export function taskProgress(content: string) {
   const fallback = (status ?? topic[0] ?? proseLines(opening)[0] ?? "")
     .replace(/^状态[：:]\s*/u, "")
     .split(/(?<=[。！？!?]|\.\s)/u, 1)[0]!;
-  return { state: null, summary: Array.from(fallback).slice(0, MAX_SUMMARY).join("") };
+  return { state: null, summary: clip(fallback, MAX_SUMMARY) };
 }
 
 function proseLines(lines: readonly string[]) {
@@ -101,7 +109,7 @@ export function specList(specs: readonly { path: string; description: string }[]
   const total = specs.reduce((n, s) => n + s.description.length, 0);
   const ratio = total > 4000 ? 4000 / total : 1;
   return specs.map(({ path, description }) => {
-    const intro = description.slice(0, Math.floor(description.length * ratio)).toWellFormed();
+    const intro = clip(description, Math.floor(description.length * ratio)).toWellFormed();
     return intro ? `${path}：${intro}` : path;
   });
 }

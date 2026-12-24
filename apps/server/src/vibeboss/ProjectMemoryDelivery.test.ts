@@ -9,7 +9,7 @@ import * as ServerConfig from "../config.ts";
 import { read } from "./ProjectMemoryRead.ts";
 import type { AgentWrite } from "./ProjectMemoryWrite.ts";
 import * as Memory from "./ProjectMemory.ts";
-import { specIntro, specList, taskList } from "./ProjectMemoryText.ts";
+import { specIntro, specList, taskList, taskProgress, withHeader } from "./ProjectMemoryText.ts";
 import { tidy, parseTidyAnswer } from "./ProjectMemoryTidy.ts";
 
 const fixture = Effect.gen(function* () {
@@ -143,6 +143,26 @@ it.effect("reports only changed specs from scan start, even across a refused del
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it("reads hand-written progress and replaces only a line that names a state", () => {
+  const progress = (line: string) => taskProgress(`# 甲\n${line}\n正文`);
+  const long = progress("进度：暂停｜" + "长".repeat(81));
+  assert.strictEqual(long.state, "暂停");
+  assert.strictEqual(long.summary, "长".repeat(79) + "…");
+  assert.deepStrictEqual(progress("进度: 等你定 | 选一版"), { state: "等你定", summary: "选一版" });
+  assert.deepStrictEqual(progress("进度：等实测"), { state: "等实测", summary: "" });
+  assert.isNull(progress("进度：暂停中｜等回复").state);
+
+  const next = "进度：进行中｜整理反馈";
+  const old = "进度：已收齐三份反馈，附件编号 12345。";
+  const first = withHeader(`# 甲\n\n${old}\n正文`, "甲", "task", next);
+  assert.strictEqual(first, `# 甲\n${next}\n\n${old}\n正文`);
+  assert.strictEqual(
+    withHeader(first, "甲", "task", "进度：暂停｜等回复"),
+    first.replace(next, "进度：暂停｜等回复"),
+  );
+  assert.strictEqual(withHeader(`${old}\n正文`, "甲", "task", next), `# 甲\n${next}\n${old}\n正文`);
+});
+
 it("keeps all spec paths under the shared description limit and validates only the introduction line", () => {
   for (const content of [
     "# 标题\n介绍：  ",
@@ -164,6 +184,7 @@ it("keeps all spec paths under the shared description limit and validates only t
     lines.reduce((sum, line) => sum + (line.split("：")[1]?.length ?? 0), 0),
     4000,
   );
+  assert.isTrue(lines.every((line) => line.endsWith("…")));
 });
 
 it.effect(

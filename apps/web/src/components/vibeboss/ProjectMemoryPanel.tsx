@@ -158,7 +158,7 @@ function MemoryTools(props: MemoryTarget & { folder: string; onTidied: () => voi
 function Header(props: { back?: () => void; title: string; children?: ReactNode }) {
   const gt = useGT();
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 ps-4 pe-2">
+    <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-1 ps-4 pe-2">
       {props.back ? (
         <Button
           size="icon-xs"
@@ -170,8 +170,16 @@ function Header(props: { back?: () => void; title: string; children?: ReactNode 
           <ArrowLeftIcon aria-hidden />
         </Button>
       ) : null}
-      <h2 className="min-w-0 flex-1 truncate font-semibold text-sm">{props.title}</h2>
-      <div className="flex shrink-0 items-center gap-0.5">{props.children}</div>
+      {/* On a narrow page the buttons move below a file's name instead of squeezing it out. */}
+      <h2
+        className={cn(
+          "min-w-0 flex-1 truncate font-semibold text-sm",
+          props.back && "basis-20 leading-11",
+        )}
+      >
+        {props.title}
+      </h2>
+      <div className="ms-auto flex shrink-0 items-center gap-0.5">{props.children}</div>
     </div>
   );
 }
@@ -199,9 +207,11 @@ function useMemoryEditor(props: {
   path: string;
   /** False for a file that is not there yet: it reads as empty and a save creates it. */
   exists: boolean;
+  draft: string | null;
+  setDraft: (draft: string | null) => void;
   onSaved: () => void;
 }) {
-  const { target, path } = props;
+  const { target, path, draft, setDraft } = props;
   const content = useEnvironmentQuery(
     props.exists
       ? vibeBossEnvironment.readMemory({
@@ -211,7 +221,6 @@ function useMemoryEditor(props: {
       : null,
   );
   const write = useWriteMemory();
-  const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const text = props.exists ? (content.data?.content ?? null) : "";
   const save = async () => {
@@ -227,7 +236,7 @@ function useMemoryEditor(props: {
     content.refresh();
     props.onSaved();
   };
-  return { text, draft, setDraft, saving, save };
+  return { text, saving, save };
 }
 
 /** One file: read as Markdown, edited in place. */
@@ -246,16 +255,19 @@ export function MemoryDocument(props: {
   const gt = useGT();
   const time = useTimestamp();
   const { file, target } = props;
+  const [draft, setDraft] = useState<string | null>(null);
   const editor = useMemoryEditor({
     target,
     path: file.path,
     exists: true,
+    draft,
+    setDraft,
     onSaved: () => {
       props.onEditing?.(null);
       props.onChanged();
     },
   });
-  const { draft, setDraft, saving, save } = editor;
+  const { saving, save } = editor;
   const edit = (next: string | null) => {
     setDraft(next);
     props.onEditing?.(next === null ? null : file);
@@ -449,13 +461,18 @@ function TaskGroups(props: {
 function OtherNotes(props: {
   target: MemoryTarget;
   memory: VibeBossMemoryState;
+  draft: string | null;
+  setDraft: (draft: string | null) => void;
   onChanged: () => void;
 }) {
   const gt = useGT();
-  const { text, draft, setDraft, saving, save } = useMemoryEditor({
+  const { draft, setDraft } = props;
+  const { text, saving, save } = useMemoryEditor({
     target: props.target,
     path: "current.md",
     exists: props.memory.files.some((file) => file.kind === "current"),
+    draft,
+    setDraft,
     onSaved: props.onChanged,
   });
   const body = text === null ? null : currentBody(text);
@@ -784,6 +801,8 @@ export function ProjectMemoryPanel(
   const [adding, setAdding] = useState<"task" | "spec" | null>(null);
   // Kept so a file archived elsewhere while it is edited does not take the draft with it.
   const [editing, setEditing] = useState<VibeBossMemoryFile | null>(null);
+  // Kept here so opening a task beside the notes and coming back does not drop the draft.
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
   const write = useWriteMemory();
   const registry = useContext(RegistryContext);
   const ownerWindow = useOwnerWindow();
@@ -837,6 +856,9 @@ export function ProjectMemoryPanel(
   const openFile = (file: VibeBossMemoryFile) =>
     show(LIST_KINDS.has(file.kind) ? `file:${file.path}` : file.kind);
   const createFile = async (filePath: string, content: string) => {
+    // An older server ignores `createOnly` and would replace the file.
+    const existing = findMemoryFile(memory.files, filePath);
+    if (existing) return openFile(existing);
     const saved = await write({
       environmentId: props.environmentId,
       input: {
@@ -936,7 +958,13 @@ export function ProjectMemoryPanel(
             onToggle={(key) => setClosedGroups((current) => toggled(current, key))}
             onOpen={openFile}
           />
-          <OtherNotes target={props} memory={memory} onChanged={refresh} />
+          <OtherNotes
+            target={props}
+            memory={memory}
+            draft={notesDraft}
+            setDraft={setNotesDraft}
+            onChanged={refresh}
+          />
         </div>
       </>
     );

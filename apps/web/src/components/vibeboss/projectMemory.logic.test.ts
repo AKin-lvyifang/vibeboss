@@ -61,6 +61,10 @@ describe("project memory page", () => {
     expect(taskBody(task("a", { state: "进行中", summary: "x" }), text)).toBe(
       "\n\n\n\n正文\n\n进度：进行中｜例子\n",
     );
+    const long = `进度：暂停｜${"长".repeat(81)}`;
+    expect(
+      taskBody(task("a", { state: "暂停", summary: `${"长".repeat(79)}…` }), `# a\n${long}`),
+    ).toBe(`\n${long}`);
     expect(taskBody(task("a", { state: null, summary: "" }), "# a（12-20 开始）\n\n正文")).toBe(
       "\n\n正文",
     );
