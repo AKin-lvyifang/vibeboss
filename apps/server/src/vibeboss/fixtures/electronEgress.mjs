@@ -45,13 +45,15 @@ const pac = `function FindProxyForURL(url) {
 }`;
 const prepared = await prepareRoute({ source: "pac", http: null, https: null, pac }, "electron");
 const client = (prefix) => ({
-  request: () =>
-    Effect.succeed({
-      config: {
-        model_provider: "fixture",
-        model_providers: { fixture: { base_url: target + prefix } },
-      },
-    }),
+  raw: {
+    request: () =>
+      Effect.succeed({
+        config: {
+          model_provider: "fixture",
+          model_providers: { fixture: { base_url: target + prefix } },
+        },
+      }),
+  },
 });
 try {
   await Effect.runPromise(
