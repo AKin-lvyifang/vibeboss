@@ -15,7 +15,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { withAcpMaintenance } from "./VibeBossAcpMaintenance.ts";
+import { resolveLegacyTraeConfig, withAcpMaintenance } from "./VibeBossAcpMaintenance.ts";
 
 // Discovery, installation and the actual ACP process need the same fallback PATH, even on a GUI launch.
 export const presetHostEnvironment = Effect.fn("VibeBossAcpRegistryDriver.hostEnvironment")(
@@ -85,8 +85,12 @@ export const VibeBossAcpRegistryDriver: ProviderDriver<
       return yield* AcpRegistryDriver.create(input);
     const env = preset ? yield* presetHostEnvironment() : yield* HostProcess.Environment;
 
-    const instance = yield* AcpRegistryDriver.create(input).pipe(
-      Effect.flatMap((created) => withAcpMaintenance(created, input.config, input.environment)),
+    const config =
+      preset === "trae" && platform === "win32"
+        ? yield* resolveLegacyTraeConfig(input.config, input.environment, env)
+        : input.config;
+    const instance = yield* AcpRegistryDriver.create({ ...input, config }).pipe(
+      Effect.flatMap((created) => withAcpMaintenance(created, config, input.environment)),
       Effect.provideService(HostProcess.Environment, env),
     );
     if (!preset) return instance;

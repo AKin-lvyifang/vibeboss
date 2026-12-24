@@ -10,6 +10,11 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   invalidateLatestProviderVersion,
+  makePackageManagedProviderMaintenanceResolver,
+  makeProviderMaintenanceCapabilities,
+  npmGlobalPrefixFromCommandPath,
+  type ProviderMaintenanceResolutionContext,
+  type ProviderMaintenanceResolverServices,
   type ProviderMaintenanceCapabilities,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -21,6 +26,8 @@ import {
   DOUBAO_WINDOWS_COMMAND,
   isDoubaoAcpCommand,
 } from "@t3tools/shared/VibeBossDoubao";
+import { npmNodeShimScript } from "@t3tools/shared/VibeBossNpmNodeShim";
+import { acpCliPresetConfig, LEGACY_TRAE_WINDOWS_COMMAND } from "@t3tools/shared/vendorCliInstall";
 import * as Clock from "effect/Clock";
 import * as PubSub from "effect/PubSub";
 import * as Digest from "effect/crypto/Digest";
@@ -28,6 +35,7 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Schema from "effect/Schema";
@@ -61,16 +69,112 @@ const decodeManifest = Schema.decodeUnknownEffect(
   ),
 );
 
+const packages = {
+  workbuddy: { name: "@tencent-ai/codebuddy-code", bin: "codebuddy" },
+  deepseek: { name: "@deepseek-ai/dsh", bin: "dsh" },
+};
+const nativeSources = {
+  workbuddy:
+    "https://acc-1258344699.cos.accelerate.myqcloud.com/@tencent-ai/codebuddy-code/releases/latest",
+  trae: "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/public/stable/latest.json",
+};
+
+const decodePackage = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      name: Schema.String,
+      version,
+      bin: Schema.Record(Schema.String, Schema.String),
+    }),
+  ),
+);
+const publicStable = Schema.Struct({
+  channel: Schema.Literal("public"),
+  release_channel: Schema.Literal("stable"),
+});
+const decodePolicy = Schema.decodeUnknownEffect(Schema.fromJsonString(publicStable));
+const traeRelease = Schema.Struct({
+  ...publicStable.fields,
+  product: Schema.Literal("traecli"),
+  version: Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+$/u)),
+});
+
+// Older presets pointed at an .exe that the installer only supplies as a .cmd alias.
+// Preserve a working custom file and leave the user's saved configuration untouched.
+export const resolveLegacyTraeConfig = Effect.fn("VibeBossAcpMaintenance.legacyTrae")(function* (
+  config: AcpRegistrySettings,
+  environment: ResolvedProviderInstanceEnvironment,
+  hostEnv: NodeJS.ProcessEnv,
+) {
+  if (config.commandPath.trim() !== LEGACY_TRAE_WINDOWS_COMMAND) return config;
+  const env = yield* mergeProviderInstanceEnvironment(environment, hostEnv);
+  const old = expandLocalCommandPath(
+    LEGACY_TRAE_WINDOWS_COMMAND,
+    env,
+    "win32",
+    yield* HostProcess.HomeDirectory,
+    yield* Path.Path,
+  );
+  const fs = yield* FileSystem.FileSystem;
+  if (yield* fs.exists(old).pipe(Effect.orElseSucceed(() => false))) return config;
+  return { ...config, commandPath: acpCliPresetConfig("trae", "win32").commandPath };
+});
+
+const npmTarget = Effect.fn("VibeBossAcpMaintenance.npm")(function* (
+  key: keyof typeof packages,
+  context: ProviderMaintenanceResolutionContext,
+) {
+  const pkg = packages[key];
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const windows = context.platform === "win32";
+  const prefix = windows
+    ? path.dirname(context.resolvedCommandPath)
+    : npmGlobalPrefixFromCommandPath(context.realCommandPath, pkg.name);
+  if (!prefix) return null;
+  const root = path.join(prefix, windows ? "" : "lib", "node_modules", pkg.name);
+  const manifest = yield* fs.readFileString(path.join(root, "package.json")).pipe(
+    Effect.flatMap(decodePackage),
+    Effect.orElseSucceed(() => null),
+  );
+  const entry = manifest?.bin[pkg.bin];
+  if (!entry || manifest?.name !== pkg.name) return null;
+  const expected = path.join(root, entry);
+  if (!expected.startsWith(root + path.sep)) return null;
+  if (windows) {
+    if (!context.resolvedCommandPath.toLowerCase().endsWith(".cmd")) return null;
+    const shim = yield* fs
+      .readFileString(context.resolvedCommandPath)
+      .pipe(Effect.orElseSucceed(() => ""));
+    const script = npmNodeShimScript(shim);
+    if (
+      !script ||
+      path.join(prefix, script).toLowerCase() !== expected.toLowerCase() ||
+      !(yield* fs.exists(expected).pipe(Effect.orElseSucceed(() => false)))
+    )
+      return null;
+  } else if (context.realCommandPath !== expected) return null;
+  // Other package managers have different ownership and update semantics.
+  const resolver = makePackageManagedProviderMaintenanceResolver({
+    provider: manual.provider,
+    npmPackageName: pkg.name,
+    nativeUpdate: null,
+  });
+  const capabilities = yield* resolver.resolve(context);
+  if (!capabilities.update?.lockKey.startsWith("npm-global:")) return null;
+  return { capabilities, prefix, current: Effect.succeed(manifest.version) };
+});
+
 class MaintenanceError extends Schema.TaggedError<MaintenanceError>()("AcpMaintenanceError", {
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
-const runAdapter = Effect.fn("VibeBossAcpMaintenance.runAdapter")(function* (
+const runCommand = Effect.fn("VibeBossAcpMaintenance.runCommand")(function* (
   executable: string,
   args: ReadonlyArray<string>,
   env: NodeJS.ProcessEnv,
-  action: "check" | "update",
+  action: "check" | "update" | "--version",
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(
@@ -97,7 +201,7 @@ const runAdapter = Effect.fn("VibeBossAcpMaintenance.runAdapter")(function* (
       ?.slice(0, 512);
     return yield* new MaintenanceError({ message: reason || "智能体维护命令执行失败" });
   }
-  if (action === "check" && (stdout.truncated || stdout.invalidUtf8 || stderr.truncated)) {
+  if (action !== "update" && (stdout.truncated || stdout.invalidUtf8 || stderr.truncated)) {
     return yield* new MaintenanceError({ message: "智能体版本检查输出无效" });
   }
   return stdout.text;
@@ -108,17 +212,45 @@ interface Target {
   readonly current: Effect.Effect<string | null>;
 }
 
+// Allow an absolute path to the same executable, but only after verifying ownership below.
+// The installer still requires an exact preset match.
+function maintenancePreset(config: AcpRegistrySettings, platform: NodeJS.Platform) {
+  const name = config.commandPath
+    .trim()
+    .split(/[\\/]/u)
+    .pop()
+    ?.replace(/\.(?:exe|cmd)$/iu, "")
+    .toLowerCase();
+  const preset =
+    name === "dsh"
+      ? "deepseek"
+      : name === "codebuddy"
+        ? "workbuddy"
+        : name === "traecli" || name === "traex"
+          ? "trae"
+          : undefined;
+  if (!preset) return undefined;
+  const args = acpCliPresetConfig(preset, platform).commandArgs;
+  return args.length === config.commandArgs.length &&
+    args.every((arg, index) => config.commandArgs[index] === arg)
+    ? preset
+    : undefined;
+}
+
 export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(function* (
   instance: ProviderInstance,
   config: AcpRegistrySettings,
   environment: ResolvedProviderInstanceEnvironment,
 ) {
+  const platform = yield* HostProcess.Platform;
+  const preset = maintenancePreset(config, platform);
   const doubao = isDoubaoAcpCommand(config);
   const command = config.maintenanceCommand;
-  if (!instance.enabled || config.source !== "local" || (!doubao && !command)) return instance;
+  if (!instance.enabled || config.source !== "local" || (!doubao && !command && !preset))
+    return instance;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const platform = yield* HostProcess.Platform;
+  const services = yield* Effect.context<ProviderMaintenanceResolverServices>();
   const arch = yield* HostProcess.Architecture;
   const hostEnv = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
@@ -137,17 +269,132 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
     const expanded = expandLocalCommandPath(value, env, platform, home, path);
     const found = yield* Effect.promise(async () => resolve(expanded, platform, env));
     if (!found) return null;
-    return yield* fs.realPath(found).pipe(Effect.orElseSucceed(() => null));
+    const real = yield* fs.realPath(found).pipe(Effect.orElseSucceed(() => null));
+    return real ? { found, real } : null;
   });
   const normalize = (value: string) => (platform === "win32" ? value.toLowerCase() : value);
   const identify = Effect.fn("VibeBossAcpMaintenance.identify")(function* (parts: string[]) {
     const bytes = new TextEncoder().encode(parts.join("\0"));
     return Hex.encode(yield* digest.digest(Digest.sha256, bytes).pipe(Effect.orDie));
   });
+  const nativeTarget = Effect.fn("VibeBossAcpMaintenance.native")(function* (
+    key: keyof typeof nativeSources,
+    found: string,
+    binary: string,
+  ): Effect.fn.Return<Target | null> {
+    const windows = platform === "win32";
+    const expand = (value: string) => expandLocalCommandPath(value, env, platform, home, path);
+    const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => null));
+    const dataHome = env.XDG_DATA_HOME || expand("~/.local/share");
+    const directory = path.dirname(binary);
+    let current: Effect.Effect<string | null>;
+    let root: string;
+    if (key === "trae") {
+      if (
+        (env.TRAECLI_CHANNEL && env.TRAECLI_CHANNEL !== "public") ||
+        (env.TRAECLI_RELEASE_CHANNEL && env.TRAECLI_RELEASE_CHANNEL !== "stable")
+      )
+        return null;
+      const state =
+        env.TRAECLI_STATE_DIR ||
+        (windows ? expand("%LOCALAPPDATA%/TraeCLI") : path.join(dataHome, "traecli"));
+      const active = yield* real(path.join(state, "current", windows ? "traex.exe" : "traex"));
+      const releases = yield* real(path.join(state, "releases"));
+      if (
+        !active ||
+        !releases ||
+        normalize(active) !== normalize(binary) ||
+        normalize(path.dirname(directory)) !== normalize(releases)
+      )
+        return null;
+      const policy = yield* fs.readFileString(path.join(directory, "trae-installation.json")).pipe(
+        Effect.flatMap(decodePolicy),
+        Effect.orElseSucceed(() => null),
+      );
+      if (!policy) return null;
+      const selected = yield* fs.readFileString(path.join(state, "current_version")).pipe(
+        Effect.map((value) => value.trim()),
+        Effect.orElseSucceed(() => ""),
+      );
+      if (
+        !/^\d+\.\d+\.\d+$/u.test(selected) ||
+        !path.basename(directory).startsWith(selected + "-")
+      )
+        return null;
+      current = Effect.succeed(selected);
+      root = releases;
+    } else {
+      const expected = windows
+        ? expand("~/AppData/Local/codebuddy/bin/codebuddy.exe")
+        : expand("~/.local/bin/codebuddy");
+      const parent = yield* real(path.dirname(expected));
+      if (!parent || normalize(found) !== normalize(expected)) return null;
+      const versions = yield* real(
+        windows ? path.join(parent, "../Data/versions") : path.join(dataHome, "codebuddy/versions"),
+      );
+      // The official installer links into versions/<version>, falling back to a hard link or copy.
+      if (!versions) return null;
+      if (
+        normalize(binary) !== normalize(path.join(parent, path.basename(expected))) &&
+        (normalize(path.dirname(directory)) !== normalize(versions) ||
+          normalize(path.basename(binary)) !== normalize(path.basename(expected)) ||
+          !Schema.is(version)(path.basename(directory)))
+      )
+        return null;
+      root = parent;
+      current = runCommand(found, [], env, "--version").pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.timeout("10 seconds"),
+        Effect.map(
+          (text) => text.trim().match(/^(?:codebuddy\s+)?(v?\d+\.\d+\.\d+)(?:\s|$)/iu)?.[1] ?? null,
+        ),
+        Effect.orElseSucceed(() => null),
+      );
+    }
+    const installationId = yield* identify([key, normalize(root)]);
+    const url = nativeSources[key];
+    const lookupLatestVersion = http.get(url).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((response) =>
+        key === "trae"
+          ? HttpClientResponse.schemaBodyJson(traeRelease)(response).pipe(
+              Effect.map((release) => release.version),
+            )
+          : response.text.pipe(
+              Effect.map((text) => text.trim()),
+              Effect.flatMap(Schema.decodeUnknownEffect(version)),
+            ),
+      ),
+      Effect.timeout("4 seconds"),
+      Effect.orElseSucceed(() => null),
+    );
+    return {
+      current,
+      capabilities: {
+        ...makeProviderMaintenanceCapabilities({
+          provider: manual.provider,
+          packageName: null,
+          updateExecutable: found,
+          updateArgs: ["update"],
+          updateLockKey: installationId,
+          updateCommand: path.basename(found) + " update",
+          env,
+          platform,
+          latestVersion: null,
+          lookupLatestVersion,
+        }),
+        commandPath: installationId,
+        installationId,
+        requireVerifiedLatestVersion: true,
+        latestVersionCacheKey: url,
+      },
+    };
+  });
   const resolveTarget = Effect.fn("VibeBossAcpMaintenance.resolveTarget")(
     function* (): Effect.fn.Return<Target | null> {
-      const binary = yield* executable(config.commandPath);
-      if (!binary) return null;
+      const located = yield* executable(config.commandPath.trim());
+      if (!located) return null;
+      const { found, real: binary } = located;
       if (doubao) {
         // The public installer writes to the host account, even for an instance with a custom HOME.
         const official =
@@ -208,8 +455,37 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
           },
         };
       }
+      if (preset && !command) {
+        if (preset !== "trae") {
+          const npm = yield* npmTarget(preset, {
+            binaryPath: config.commandPath,
+            resolvedCommandPath: found,
+            realCommandPath: binary,
+            platform,
+            env,
+          }).pipe(Effect.provideContext(services));
+          if (npm) {
+            const installationId = yield* identify([
+              "npm",
+              normalize(npm.prefix),
+              packages[preset].name,
+            ]);
+            return {
+              current: npm.current,
+              capabilities: {
+                ...npm.capabilities,
+                commandPath: installationId,
+                installationId,
+                requireVerifiedLatestVersion: true,
+              },
+            };
+          }
+          if (preset === "deepseek") return null;
+        }
+        return yield* nativeTarget(preset, found, binary);
+      }
       if (!command) return null;
-      const adapter = yield* executable(command[0]);
+      const adapter = (yield* executable(command[0]))?.real;
       if (!adapter || (platform === "win32" && /\.(cmd|bat)$/iu.test(adapter))) return null;
       const args = command.slice(1);
       const installationId = yield* identify([
@@ -219,7 +495,7 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
         ...args,
       ]);
       const run = (action: "check" | "update") =>
-        runAdapter(adapter, args, env, action).pipe(
+        runCommand(adapter, args, env, action).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
       // The session gate resolves paths on every launch. Only a version request may start the adapter.
@@ -267,13 +543,14 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
       yield* invalidateLatestProviderVersion(resolved.capabilities).pipe(
         Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latest),
       );
-    const installedVersion = checks || doubao ? yield* resolved.current : null;
+    const adapter = command !== undefined && !doubao;
+    const installedVersion = checks || !adapter ? yield* resolved.current : null;
     const { lookupLatestVersion, ...capabilities } = resolved.capabilities;
     // The adapter returns both versions together. Don't combine the current one with an older cache entry.
     const probe =
-      lookupLatestVersion && installedVersion
+      adapter && lookupLatestVersion && installedVersion
         ? { ...capabilities, latestVersion: yield* lookupLatestVersion }
-        : capabilities;
+        : resolved.capabilities;
     return yield* enrichProviderSnapshotWithVersionAdvisory(
       { ...provider, version: installedVersion ?? provider.version, installedVersion },
       probe,
