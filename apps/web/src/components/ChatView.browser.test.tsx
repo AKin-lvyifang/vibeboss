@@ -1282,6 +1282,135 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
   await expect.element(draft).toHaveValue("- saved");
 });
 
+it("project memory deletes a spec only while no save or delete of it is on its way", async () => {
+  const thread = threadWithHistory("memory-thread", 1);
+  using _environment = installFakeEnvironment([thread]);
+  const spec = {
+    path: "spec/records.md",
+    kind: "spec" as const,
+    title: "records",
+    modifiedAt: "2026-03-17T19:12:28.000Z",
+    size: 1,
+  };
+  const other = { ...spec, path: "spec/other.md", title: "other" };
+  let files = [spec, other];
+  const state = () => ({
+    available: true,
+    exists: true,
+    folder: "/workspace/render/.vibeboss-memory",
+    legacy: false,
+    files,
+    recent: [],
+  });
+  const requests: string[] = [];
+  let answered: Promise<void> = Promise.resolve();
+  using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () => Effect.succeed(state()));
+  using _log = answerRpc(WS_METHODS.vibebossMemoryGetLog, () => Effect.succeed({ entries: [] }));
+  using _read = answerRpc(WS_METHODS.vibebossMemoryRead, (input: { readonly path: string }) =>
+    Effect.succeed({ path: input.path, content: "as saved" }),
+  );
+  using _write = answerRpc(WS_METHODS.vibebossMemoryWrite, () =>
+    Effect.promise(async () => {
+      requests.push("save");
+      await answered;
+      return state();
+    }),
+  );
+  let refused = false;
+  using _delete = answerRpc(
+    WS_METHODS.vibebossMemoryDeleteSpec,
+    (input: { readonly path: string }) =>
+      Effect.promise(async () => {
+        requests.push(`delete ${input.path}`);
+        await answered;
+      }).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            if (refused) return Effect.fail(new VibeBossError({ detail: "The disk is full." }));
+            files = files.filter((file) => file.path !== input.path);
+            return Effect.succeed(state());
+          }),
+        ),
+      ),
+  );
+  const hold = () => {
+    const answer = Promise.withResolvers<void>();
+    answered = answer.promise;
+    return answer;
+  };
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  act(() =>
+    useRightPanelStore.getState().openMemory(scopeThreadRef(ENVIRONMENT_ID, thread.id), {
+      environmentId: ENVIRONMENT_ID,
+      projectId: PROJECT_ID,
+    }),
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const specs = page.getByRole("button", { name: /^Project specs/ });
+  const row = page.getByRole("button", { name: /^records/ });
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+  const leaveAndReturn = async () => {
+    await button("Back").click();
+    await row.click();
+  };
+
+  // Leaving the page while it saves must not offer Cancel, and then Delete, before the save lands.
+  await specs.click();
+  await row.click();
+  await button("Edit").click();
+  await userEvent.fill(page.getByRole("textbox", { name: "records" }), "newer");
+  const saving = hold();
+  await button("Save").click();
+  await leaveAndReturn();
+  await expect.element(button("Cancel")).toBeDisabled();
+  await expect.element(button("Delete")).not.toBeInTheDocument();
+  saving.resolve();
+  await expect.element(button("Delete")).toBeEnabled();
+
+  // A refused delete leaves the page as it was.
+  refused = true;
+  const refusing = hold();
+  await button("Delete").click();
+  await expect.element(button("Delete")).toBeDisabled();
+  await expect.element(button("Edit")).toBeDisabled();
+  await leaveAndReturn();
+  await expect.element(button("Delete")).toBeDisabled();
+  await expect.element(button("Edit")).toBeDisabled();
+  refusing.resolve();
+  await expect.element(page.getByText("The disk is full.")).toBeVisible();
+  await expect.element(button("Delete")).toBeEnabled();
+  await expect.element(heading("records")).toBeVisible();
+
+  // Someone who moved on to another file stays there when the delete lands.
+  refused = false;
+  const deleting = hold();
+  await button("Delete").click();
+  await button("Back").click();
+  await page.getByRole("button", { name: /^other/ }).click();
+  deleting.resolve();
+  await vi.waitFor(() => expect(files).toEqual([other]));
+  await expect.element(specs).toHaveTextContent("Project specs1");
+  await expect.element(heading("other")).toBeVisible();
+
+  await button("Delete").click();
+  await expect.element(heading("Project specs")).toBeVisible();
+  await expect.element(page.getByText("Nothing here yet")).toBeVisible();
+
+  // Put back, it opens with its saved text and no draft over it.
+  files = [spec];
+  await specs.click();
+  await row.click();
+  await expect.element(page.getByText("as saved")).toBeVisible();
+  await expect.element(button("Edit")).toBeEnabled();
+  expect(requests).toEqual([
+    "save",
+    "delete spec/records.md",
+    "delete spec/records.md",
+    "delete spec/other.md",
+  ]);
+});
+
 it("leaves a deleted thread's link when the environment has no other threads", async () => {
   const deleted = { ...threadWithHistory("thread-deleted", 1), deleted: true as const };
   using _environment = installFakeEnvironment([deleted]);

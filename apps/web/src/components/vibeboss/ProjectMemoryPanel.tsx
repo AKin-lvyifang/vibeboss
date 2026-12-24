@@ -26,10 +26,11 @@ import {
   PencilIcon,
   PlusIcon,
   RulerIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
@@ -58,7 +59,13 @@ import {
   taskBody,
   type TaskGroupKey,
 } from "./projectMemory.logic";
-import { memoryDraftKey, setMemoryDraft, useMemoryDrafts } from "./projectMemoryDrafts";
+import {
+  memoryDraftKey,
+  requestOnMemoryFile,
+  setMemoryDraft,
+  useMemoryDrafts,
+  useMemoryRequests,
+} from "./projectMemoryDrafts";
 import { refreshProjectMemory } from "./refreshProjectMemory";
 
 const LIST_KINDS = new Set<VibeBossMemoryKind>(["spec", "task", "archive"]);
@@ -189,15 +196,15 @@ function Header(props: { back?: () => void; title: string; children?: ReactNode 
   );
 }
 
-/** Passes on what a request brought back, or says that saving failed and gives null. */
-function useSaved() {
+/** Passes on what a request brought back, or says that it failed and gives null. */
+function useSaved(failureTitle?: string) {
   const gt = useGT();
   const messages = useMessages();
   return <A, E>(result: AtomCommandResult<A, E>): A | null => {
     if (result._tag === "Success") return result.value;
     toastManager.add({
       type: "error",
-      title: gt`Could not save`,
+      title: failureTitle ?? gt`Could not save`,
       description: errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
     });
     return null;
@@ -245,7 +252,7 @@ function useMemoryEditor(props: {
   const draft = useMemoryDrafts((drafts) => drafts[key]?.text ?? null);
   const setDraft = (next: string | null) =>
     setMemoryDraft(key, next === null ? null : { text: next, file });
-  const [saving, setSaving] = useState(false);
+  const busy = useMemoryRequests((requests) => requests[key] ?? false);
   // A draft that was already open when the page came back must not take the focus.
   const [started, setStarted] = useState(false);
   const text = file ? (content.data?.content ?? null) : "";
@@ -258,19 +265,19 @@ function useMemoryEditor(props: {
   };
   const save = async () => {
     if (draft === null) return;
-    setSaving(true);
-    const result = await write({
-      environmentId: target.environmentId,
-      input: { projectId: target.projectId, path, content: draft },
+    await requestOnMemoryFile(key, async () => {
+      const result = await write({
+        environmentId: target.environmentId,
+        input: { projectId: target.projectId, path, content: draft },
+      });
+      if (saved(result) === null) return;
+      // Words typed while this was saving are still unsaved, so only the saved text goes.
+      if (useMemoryDrafts.getState()[key]?.text === draft) setDraft(null);
+      content.refresh();
+      props.onSaved();
     });
-    setSaving(false);
-    if (saved(result) === null) return;
-    // Words typed while this was saving are still unsaved, so only the saved text goes.
-    if (useMemoryDrafts.getState()[key]?.text === draft) setDraft(null);
-    content.refresh();
-    props.onSaved();
   };
-  return { text, ready, readError, draft, setDraft, start, started, saving, save };
+  return { key, text, ready, readError, draft, setDraft, start, started, busy, save };
 }
 
 /** One file: read as Markdown, edited in place. */
@@ -283,13 +290,37 @@ export function MemoryDocument(props: {
   back: (() => void) | undefined;
   onChanged: () => void;
   onArchived: () => void;
+  onDeleted: () => void;
 }) {
   const gt = useGT();
   const time = useTimestamp();
   const { file, target } = props;
   const editor = useMemoryEditor({ target, path: file.path, file, onSaved: props.onChanged });
-  const { draft, setDraft, saving, save } = editor;
+  const { draft, setDraft, busy, save } = editor;
   const archive = useAtomCommand(vibeBossEnvironment.archiveMemory);
+  const deleteSpec = useAtomCommand(vibeBossEnvironment.deleteMemorySpec);
+  const deleted = useSaved(gt`Could not delete`);
+  const readList = useAtomQueryRunner(vibeBossEnvironment.memory);
+  const registry = useContext(RegistryContext);
+  const shownPath = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a delete that returns after the user moved on must not take them back
+  useEffect(() => {
+    shownPath.current = file.path;
+    return () => {
+      shownPath.current = null;
+    };
+  }, [file.path]);
+  const remove = () =>
+    requestOnMemoryFile(editor.key, async () => {
+      const { environmentId, projectId } = target;
+      const input = { projectId, path: file.path };
+      if (deleted(await deleteSpec({ environmentId, input })) === null) return;
+      setDraft(null);
+      if (shownPath.current === file.path) props.onDeleted();
+      refreshProjectMemory(registry, target);
+      // Until the list is read again it still offers this file.
+      await readList({ environmentId, input: { projectId } });
+    });
   const text = editor.text ?? "";
   const state = file.progress?.state ?? null;
   const taskGroupLabel = useTaskGroupLabel();
@@ -299,10 +330,10 @@ export function MemoryDocument(props: {
       <Header title={props.title} {...(props.back ? { back: props.back } : {})}>
         {draft !== null ? (
           <>
-            <Button size="xs" variant="ghost" disabled={saving} onClick={() => setDraft(null)}>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
               {gt`Cancel`}
             </Button>
-            <Button size="xs" disabled={saving} onClick={() => void save()}>
+            <Button size="xs" disabled={busy} onClick={() => void save()}>
               <T>Save</T>
             </Button>
           </>
@@ -322,7 +353,16 @@ export function MemoryDocument(props: {
                 <ArchiveIcon aria-hidden />
               </IconAction>
             ) : null}
-            <IconAction label={gt`Edit`} disabled={!editor.ready} onClick={editor.start}>
+            {file.kind === "spec" ? (
+              <IconAction
+                label={gt({ context: "verb, deletes a project spec" })`Delete`}
+                disabled={busy}
+                onClick={() => void remove()}
+              >
+                <Trash2Icon aria-hidden />
+              </IconAction>
+            ) : null}
+            <IconAction label={gt`Edit`} disabled={busy || !editor.ready} onClick={editor.start}>
               <PencilIcon aria-hidden />
             </IconAction>
             {props.tools}
@@ -491,8 +531,8 @@ function OtherNotes(props: {
     file,
     onSaved: props.onChanged,
   });
-  const { text, draft, setDraft, start, started, saving, save } = editor;
-  const ready = editor.ready && (file !== null || props.listed);
+  const { text, draft, setDraft, start, started, busy, save } = editor;
+  const ready = !busy && editor.ready && (file !== null || props.listed);
   const body = text === null ? null : currentBody(text);
   return (
     <section className="mt-4 border-t pt-3">
@@ -521,10 +561,10 @@ function OtherNotes(props: {
               onChange={(event) => setDraft(event.target.value)}
             />
             <div className="mt-2 flex justify-end gap-2">
-              <Button size="xs" variant="ghost" disabled={saving} onClick={() => setDraft(null)}>
+              <Button size="xs" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
                 {gt`Cancel`}
               </Button>
-              <Button size="xs" disabled={saving} onClick={() => void save()}>
+              <Button size="xs" disabled={busy} onClick={() => void save()}>
                 <T>Save</T>
               </Button>
             </div>
@@ -962,6 +1002,10 @@ export function ProjectMemoryPanel(
         back={path !== null ? () => show(category) : undefined}
         onChanged={refresh}
         onArchived={() => show("current")}
+        onDeleted={() => {
+          setAdding(null);
+          props.onViewChange("spec");
+        }}
       />
     );
   } else if (category === "current") {
