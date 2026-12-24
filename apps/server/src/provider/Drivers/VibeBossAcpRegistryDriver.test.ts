@@ -312,13 +312,13 @@ it.effect("keeps naming the installation while its files are being replaced", ()
     const agent = (yield* fs.makeTempDirectoryScoped()) + "/agent";
     yield* fs.writeFileString(agent, "", { mode: 0o755 });
     const { snapshot } = yield* local({ ...config, commandPath: agent });
-    const { commandPath, installationId } = yield* snapshot.resolveMaintenance();
-    assert.isDefined(commandPath);
-    assert.equal(commandPath, installationId);
+    // Only the version check has run; no session has resolved the installation yet.
+    const installationId = (yield* snapshot.refresh).versionAdvisory?.installationId;
+    assert.isDefined(installationId);
     yield* fs.remove(agent);
     const replaced = yield* snapshot.resolveMaintenance({ fresh: true });
     assert.isUndefined(replaced.managedUpdate);
-    assert.equal(replaced.commandPath, commandPath);
+    assert.equal(replaced.commandPath, installationId);
   }).pipe(Effect.provide(driverLayer)),
 );
 
