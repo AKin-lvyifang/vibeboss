@@ -1,11 +1,13 @@
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
+  HTML_RENDER_SELECTION_SCRIPT,
   injectHtmlRenderBootstrap,
   readFilePreviewScroll,
 } from "@t3tools/shared/htmlRender";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type AssistantCitation, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -14,6 +16,7 @@ import "~/index.css";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { render } from "../../../test/render";
 
+import { AssistantSelectionToolbar } from "../chat/AssistantSelectionToolbar";
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 import { PreviewPositionKey } from "./previewPosition";
@@ -84,6 +87,67 @@ describe("HtmlRenderDocument", () => {
 
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("offers to cite the visible text selected in a page", async () => {
+    const html =
+      injectHtmlRenderBootstrap(`<!doctype html><html><head><style>
+      span { display: block } .hidden { display: none }
+    </style></head><body>
+      <section><span>Now</span><span>Old plan</span></section>
+      <section id="target"><span>Now</span><script>var code = 1;</script><i class="hidden">secret</i>
+        <span>New <b>plan</b></span>
+        <svg width="200" height="60"><text y="20">Box A</text><text y="50">Box B</text></svg></section>
+      <p>Next</p>
+      <script>
+        addEventListener("message", ({ data }) => {
+          if (data === "select") getSelection().selectAllChildren(document.getElementById("target"));
+        });
+        addEventListener("load", () => parent.postMessage("ready", "*"));
+      </script></body></html>`) + HTML_RENDER_SELECTION_SCRIPT;
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const ready = new Promise<void>((resolve) => {
+      const listener = (event: MessageEvent) => {
+        if (event.data !== "ready") return;
+        window.removeEventListener("message", listener);
+        resolve();
+      };
+      window.addEventListener("message", listener);
+    });
+    const onCite = vi.fn((_citation: AssistantCitation) => true);
+    const threadRef = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("thread"));
+    function Timeline() {
+      const [viewport, setViewport] = useState<HTMLElement | null>(null);
+      return (
+        <div ref={setViewport}>
+          <AssistantSelectionToolbar
+            viewport={viewport}
+            isWorking={false}
+            threadRef={threadRef}
+            onCite={onCite}
+          />
+          <div data-assistant-citation-source="render-1">
+            <HtmlRenderDocument src={src} title="Report" />
+          </div>
+        </div>
+      );
+    }
+    await using screen = await render(<Timeline />);
+    await ready;
+    const frame = screen.getByTitle("Report").element() as HTMLIFrameElement;
+    frame.focus();
+    frame.contentWindow!.postMessage("select", "*");
+
+    await screen.getByRole("button", { name: "Cite selection in composer" }).click();
+    const citation = onCite.mock.calls[0]![0];
+    expect(citation).toMatchObject({ messageId: "render-1", threadId: "thread" });
+    expect(citation.text.split(/\s*\n\s*/)).toEqual(["Now", "New plan", "Box A", "Box B"]);
+    expect(citation.prefix.trim()).toBe("Now Old plan");
+    expect(citation.suffix.trim()).toBe("Next");
+    await expect
+      .element(screen.getByRole("toolbar", { name: "Selection actions" }))
+      .not.toBeInTheDocument();
   });
 
   it("reports the rounded-up height at each frame width and ignores other windows", async () => {

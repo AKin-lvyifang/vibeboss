@@ -9,6 +9,7 @@ import { useGT } from "gt-react";
 import { QuoteIcon, Volume2Icon } from "lucide-react";
 import {
   type MouseEvent,
+  type RefObject,
   use,
   useEffect,
   useEffectEvent,
@@ -36,7 +37,18 @@ import { Button } from "../ui/button";
 import { Group } from "../ui/group";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+import {
+  captureHtmlRenderSelection,
+  clearHtmlRenderSelection,
+  type HeldHtmlRenderSelection,
+  listenForHtmlRenderSelection,
+} from "../vibeboss/htmlRenderSelection";
 import { VibeBossSelectionSideChatButton } from "./VibeBossSelectionSideChatButton";
+
+function releaseFrameSelection(held: RefObject<HeldHtmlRenderSelection | null>) {
+  if (held.current) clearHtmlRenderSelection(held.current);
+  held.current = null;
+}
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -71,6 +83,7 @@ export function AssistantSelectionToolbar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
+  const frameSelectionRef = useRef<HeldHtmlRenderSelection | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -143,7 +156,35 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
+    const updateFromFrame = (held: HeldHtmlRenderSelection, release: SelectionPoint | null) => {
+      const captured = captureHtmlRenderSelection(held);
+      const viewportRect = viewport.getBoundingClientRect();
+      if (!captured || !isSelectionRectVisible(captured.rect, [viewportRect])) {
+        clear();
+        return;
+      }
+      const { source, range } = captured;
+      setSelection({
+        sourceAnchor: { source, range, viewport, clickedAt: captured.anchorPoint },
+        citation: {
+          version: 1,
+          ...threadRef,
+          messageId: captured.messageId,
+          ...captured.selector,
+        },
+        placement: {
+          bounds: viewportRect,
+          selection: captured.rect,
+          anchorLeft: source.getBoundingClientRect().left,
+          release,
+        },
+      });
+    };
     const update = (release: SelectionPoint | null) => {
+      if (frameSelectionRef.current) {
+        updateFromFrame(frameSelectionRef.current, release);
+        return;
+      }
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -229,12 +270,31 @@ export function AssistantSelectionToolbar({
       onDismiss: clear,
     });
     actionsRef.current = actions;
+    const stopListeningToFrames = listenForHtmlRenderSelection(viewport, (held, release) => {
+      const previous = frameSelectionRef.current;
+      if (previous && previous.frame !== held?.frame) {
+        // A page reports its own cleared selection after another page took over.
+        if (!held) return;
+        clearHtmlRenderSelection(previous);
+      }
+      frameSelectionRef.current = held;
+      if (held) actions.selectedInFrame(release);
+      else clear();
+    });
+    const onPointerDown = (event: PointerEvent) => {
+      if (!toolbarRef.current?.contains(event.target as Node))
+        releaseFrameSelection(frameSelectionRef);
+    };
+    view.document.addEventListener("pointerdown", onPointerDown, true);
     // Cite belongs to whichever visible timeline owns the selection; Tab stays foreground-only.
     if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
     return () => {
       view.document.removeEventListener("keydown", handleKeyDown, true);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
+      view.document.removeEventListener("pointerdown", onPointerDown, true);
+      stopListeningToFrames();
+      frameSelectionRef.current = null;
       actions.dispose();
       actionsRef.current = null;
     };
@@ -243,6 +303,7 @@ export function AssistantSelectionToolbar({
   if (!selection) return null;
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
+    releaseFrameSelection(frameSelectionRef);
     actionsRef.current?.cancel();
     setSelection(null);
   };
