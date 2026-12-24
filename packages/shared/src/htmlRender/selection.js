@@ -10,8 +10,32 @@ function rendered(node) {
   return (
     !!element &&
     !element.closest("script,style,noscript,template") &&
-    element.checkVisibility?.() !== false
+    element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
   );
+}
+
+// Selection.toString leaves out hidden text but keeps transparent text, so hide that while reading.
+function visibleText(selection, range) {
+  const root = range.commonAncestorContainer;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const transparent = new Set();
+  for (let node = walker.currentNode; node; node = walker.nextNode()) {
+    const element = node.parentElement;
+    if (node.nodeType !== Node.TEXT_NODE || !element || !range.intersectsNode(node)) continue;
+    if (element.checkVisibility?.() && !rendered(node)) transparent.add(element);
+  }
+  const restore = [...transparent].map((element) => {
+    const style = element.getAttribute("style");
+    element.style.setProperty("transition", "none", "important");
+    element.style.setProperty("visibility", "hidden", "important");
+    return () =>
+      style === null ? element.removeAttribute("style") : element.setAttribute("style", style);
+  });
+  try {
+    return selection.toString();
+  } finally {
+    for (const undo of restore) undo();
+  }
 }
 
 // Text beside the selection tells apart quotes the page repeats, such as column labels.
@@ -39,10 +63,10 @@ function surroundings(range) {
 function readSelection() {
   const selection = getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-  // Selection.toString follows the layout: rendered text only, with a line break between blocks.
-  const text = selection.toString().trim().slice(0, MAX_TEXT);
-  if (!text) return null;
   const range = selection.getRangeAt(0);
+  // Follows the layout, with a line break between blocks.
+  const text = visibleText(selection, range).trim().slice(0, MAX_TEXT);
+  if (!text) return null;
   const { left, top, right, bottom } = range.getBoundingClientRect();
   return { text, ...surroundings(range), rect: { left, top, right, bottom } };
 }

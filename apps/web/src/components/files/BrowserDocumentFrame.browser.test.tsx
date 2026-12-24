@@ -93,12 +93,13 @@ describe("HtmlRenderDocument", () => {
     const html =
       injectHtmlRenderBootstrap(`<!doctype html><html><head><style>
       span { display: block } .hidden { display: none }
+      .unseen { visibility: hidden } .faded { opacity: 0; transition: all 1s }
     </style></head><body>
-      <section><span>Now</span><span>Old plan</span></section>
+      <section><span>Now</span><i class="unseen">secret</i><span>Old plan</span></section>
       <section id="target"><span>Now</span><script>var code = 1;</script><i class="hidden">secret</i>
-        <span>New <b>plan</b></span>
+        <span>New <i class="faded">secret <u>text</u></i><i class="unseen">secret</i><b>plan</b></span>
         <svg width="200" height="60"><text y="20">Box A</text><text y="50">Box B</text></svg></section>
-      <p>Next</p>
+      <i class="faded">secret</i><p>Next</p>
       <script>
         addEventListener("message", ({ data }) => {
           if (data === "select") getSelection().selectAllChildren(document.getElementById("target"));
