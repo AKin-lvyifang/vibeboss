@@ -204,6 +204,19 @@ function useSaved() {
   };
 }
 
+/** Says why a file could not be read. Any text below it is from the last time it could be. */
+function ReadError(props: { error: string | null; onRetry: () => void }) {
+  if (props.error === null) return null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-destructive text-sm">
+      <span className="min-w-0 wrap-anywhere">{props.error}</span>
+      <Button size="xs" variant="outline" onClick={props.onRetry}>
+        <T>Retry</T>
+      </Button>
+    </div>
+  );
+}
+
 /** One file's text and the draft over it. Reading the file again leaves the draft alone. */
 function useMemoryEditor(props: {
   target: MemoryTarget;
@@ -231,8 +244,9 @@ function useMemoryEditor(props: {
   // A draft that was already open when the page came back must not take the focus.
   const [started, setStarted] = useState(false);
   const text = file ? (content.data?.content ?? null) : "";
-  // While the file is read again, an edit would start from its earlier text.
-  const ready = text !== null && !content.isPending;
+  // Until the file is read again, an edit would start from its earlier text.
+  const ready = text !== null && !content.isPending && content.error === null;
+  const readError = <ReadError error={content.error} onRetry={content.refresh} />;
   const start = () => {
     setStarted(true);
     setDraft(text);
@@ -251,7 +265,7 @@ function useMemoryEditor(props: {
     content.refresh();
     props.onSaved();
   };
-  return { text, ready, draft, setDraft, start, started, saving, save };
+  return { text, ready, readError, draft, setDraft, start, started, saving, save };
 }
 
 /** One file: read as Markdown, edited in place. */
@@ -329,6 +343,7 @@ export function MemoryDocument(props: {
           </div>
         ) : (
           <>
+            {editor.readError}
             {state === null ? (
               <p className="mb-3 text-muted-foreground text-xs tabular-nums">
                 {time(file.modifiedAt)}
@@ -459,15 +474,20 @@ function TaskGroups(props: {
 function OtherNotes(props: {
   target: MemoryTarget;
   memory: VibeBossMemoryState;
+  /** False while the file list is read again, when a file just created is still missing from it. */
+  listed: boolean;
   onChanged: () => void;
 }) {
   const gt = useGT();
-  const { text, ready, draft, setDraft, start, started, saving, save } = useMemoryEditor({
+  const file = props.memory.files.find((candidate) => candidate.kind === "current") ?? null;
+  const editor = useMemoryEditor({
     target: props.target,
     path: "current.md",
-    file: props.memory.files.find((file) => file.kind === "current") ?? null,
+    file,
     onSaved: props.onChanged,
   });
+  const { text, draft, setDraft, start, started, saving, save } = editor;
+  const ready = editor.ready && (file !== null || props.listed);
   const body = text === null ? null : currentBody(text);
   return (
     <section className="mt-4 border-t pt-3">
@@ -482,6 +502,7 @@ function OtherNotes(props: {
         ) : null}
       </div>
       <div className="px-2 py-1">
+        {draft === null ? editor.readError : null}
         {draft !== null ? (
           <>
             <Textarea
@@ -617,13 +638,18 @@ function SpecRows(props: {
 
 function NewFileInput(props: {
   placeholder: string;
-  onCreate: (name: string) => void;
+  onCreate: (name: string) => Promise<void>;
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const submit = () => {
+  // The file opens in place of this input, so anything typed after Enter would be lost.
+  const [creating, setCreating] = useState(false);
+  const submit = async () => {
     const trimmed = name.trim().replace(/^\/+|\/+$/g, "");
-    if (trimmed !== "") props.onCreate(trimmed);
+    if (trimmed === "") return;
+    setCreating(true);
+    await props.onCreate(trimmed);
+    setCreating(false);
   };
   return (
     <div className="mb-2 flex items-center gap-2">
@@ -632,12 +658,13 @@ function NewFileInput(props: {
         autoFocus
         aria-label={props.placeholder}
         placeholder={props.placeholder}
+        readOnly={creating}
         value={name}
         onChange={(event) => setName(event.target.value)}
         onBlur={() => (name.trim() === "" ? props.onCancel() : undefined)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Enter") submit();
+          if (creating || event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") void submit();
           if (event.key === "Escape") props.onCancel();
         }}
       />
@@ -782,9 +809,10 @@ export function ProjectMemoryPanel(
   const gt = useGT();
   const kindLabel = useKindLabel();
   const { environmentId, projectId } = props;
-  const { data: memory } = useEnvironmentQuery(
+  const list = useEnvironmentQuery(
     vibeBossEnvironment.memory({ environmentId, input: { projectId } }),
   );
+  const memory = list.data;
   const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(new Set());
   const [closedGroups, setClosedGroups] = useState(CLOSED_TASK_GROUPS);
   const [adding, setAdding] = useState<"task" | "spec" | null>(null);
@@ -886,9 +914,9 @@ export function ProjectMemoryPanel(
       placeholder={adding === "spec" ? gt`Spec name, or folder/name` : gt`Task name`}
       onCancel={() => setAdding(null)}
       onCreate={(name) => {
-        if (adding === "spec") return void createFile(`spec/${name}.md`, "");
+        if (adding === "spec") return createFile(`spec/${name}.md`, "");
         const title = name.replaceAll("/", " ");
-        void createFile(`tasks/${title}.md`, newTaskContent(title));
+        return createFile(`tasks/${title}.md`, newTaskContent(title));
       }}
     />
   );
@@ -947,7 +975,12 @@ export function ProjectMemoryPanel(
             onToggle={(key) => setClosedGroups((current) => toggled(current, key))}
             onOpen={openFile}
           />
-          <OtherNotes target={props} memory={memory} onChanged={refresh} />
+          <OtherNotes
+            target={props}
+            memory={memory}
+            listed={!list.isPending && list.error === null}
+            onChanged={refresh}
+          />
         </div>
       </>
     );

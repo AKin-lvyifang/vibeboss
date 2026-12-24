@@ -15,6 +15,7 @@ import {
   RunId,
   ThreadId,
   WS_METHODS,
+  VibeBossError,
   type VibeBossKnowledgeSelection,
   type VibeBossMemoryFile,
 } from "@t3tools/contracts";
@@ -1159,13 +1160,19 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
   });
   const writes: Array<{ readonly projectId: string; readonly path: string }> = [];
   let written: Promise<void> = Promise.resolve();
-  using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () => Effect.sync(state));
+  let listed: Promise<void> = Promise.resolve();
+  using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () =>
+    Effect.promise(() => listed.then(state)),
+  );
   using _log = answerRpc(WS_METHODS.vibebossMemoryGetLog, () => Effect.succeed({ entries: [] }));
   let reads = 0;
+  let readable = true;
   using _read = answerRpc(WS_METHODS.vibebossMemoryRead, (input: { readonly path: string }) =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       reads += 1;
-      return { path: input.path, content: "- saved" };
+      return readable
+        ? Effect.succeed({ path: input.path, content: "- saved" })
+        : Effect.fail(new VibeBossError({ detail: "Cannot read this file." }));
     }),
   );
   using _write = answerRpc(WS_METHODS.vibebossMemoryWrite, (input: (typeof writes)[number]) =>
@@ -1218,11 +1225,47 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
 
   // Someone else adds the file while its name is being typed here.
   await page.getByRole("button", { name: "New task" }).click();
-  await userEvent.fill(page.getByRole("textbox", { name: "Task name" }), "demo");
+  const name = page.getByRole("textbox", { name: "Task name" });
+  await userEvent.fill(name, "demo");
   files = [...files, file("tasks/Demo.md", "task", "Demo")];
+  const adding = Promise.withResolvers<void>();
+  listed = adding.promise;
+  // The file is about to replace the name's input, so nothing more can be typed into it.
   await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard(" more");
+  await expect.element(name).toHaveValue("demo");
+  adding.resolve();
   await expect.element(page.getByRole("heading", { name: "Demo" })).toBeVisible();
   expect(writes).toHaveLength(2);
+
+  // A file that cannot be read again after a save says so instead of offering its earlier text.
+  const editFile = page.getByRole("button", { name: "Edit", exact: true });
+  await editFile.click();
+  await userEvent.fill(page.getByRole("textbox", { name: "Demo" }), "newer");
+  readable = false;
+  await save.click();
+  await expect.element(page.getByText("Cannot read this file.")).toBeVisible();
+  await expect.element(editFile).toBeDisabled();
+  readable = true;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect.element(editFile).toBeEnabled();
+  await expect.element(page.getByText("Cannot read this file.")).not.toBeInTheDocument();
+
+  // The first save of the notes creates their file; editing waits until it is listed and read.
+  files = [];
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(page.getByText("No tasks yet")).toBeVisible();
+  await edit.click();
+  await userEvent.fill(draft, "first note");
+  const creating = Promise.withResolvers<void>();
+  listed = creating.promise;
+  await save.click();
+  await expect.element(draft).not.toBeInTheDocument();
+  await expect.element(edit).toBeDisabled();
+  files = [file("current.md", "current", "current")];
+  creating.resolve();
+  await edit.click();
+  await expect.element(draft).toHaveValue("- saved");
 });
 
 it("leaves a deleted thread's link when the environment has no other threads", async () => {
