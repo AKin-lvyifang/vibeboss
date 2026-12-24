@@ -3492,12 +3492,19 @@ export const layer: Layer.Layer<
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
           const prompt = !compact && !slashCommand && !turnInput.resume;
+          const guideNote =
+            prompt && isGuide(projection.thread.id) && run.ordinal === 1 ? GUIDE_INSTRUCTIONS : "";
           const projectMemory =
             prompt && projectRoot !== undefined
               ? yield* withMemoryServices(
                   VibeBossProjectMemory.promptNote({
                     root: projectRoot,
                     role: memoryRole,
+                    maxBytes: TurnMemory.availableBytes(
+                      yield* targetBudget.pipe(Effect.orElseSucceed(() => 0)),
+                      delivery.injectedBytes ?? 0,
+                      [delivery.context, sideChatContext, knowledgeNote, guideNote],
+                    ),
                     recovered: resumeFellBack,
                     first: (providerThread.firstRunOrdinal ?? run.ordinal) === run.ordinal,
                     source: `会话“${projection.thread.title}”`,
@@ -3514,8 +3521,6 @@ export const layer: Layer.Layer<
                 )
               : undefined;
           const projectNote = projectMemory?.note ?? "";
-          const guideNote =
-            prompt && isGuide(projection.thread.id) && run.ordinal === 1 ? GUIDE_INSTRUCTIONS : "";
           const activeMemory =
             prompt &&
             !TurnMemory.skip(memoryInput) &&

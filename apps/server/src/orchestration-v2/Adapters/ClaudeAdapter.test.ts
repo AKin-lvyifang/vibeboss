@@ -87,6 +87,7 @@ import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
+import { ProjectMemoryToolkit } from "../../mcp/toolkits/memory/tools.ts";
 import { KnowledgeToolkit } from "../../mcp/toolkits/knowledge/tools.ts";
 import { VIBEBOSS_CLAUDE_IN_CHROME_AUTO } from "../../vibeboss/ClaudeInChrome.ts";
 import { ClaudeEgressBlockedError } from "../../vibeboss/ClaudeEgress.ts";
@@ -974,6 +975,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ...Object.values(HtmlToolkit.tools),
       ...Object.values(MessageToolkit.tools),
       ...Object.values(KnowledgeToolkit.tools),
+      ...Object.values(ProjectMemoryToolkit.tools),
     ]
       .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
       .map((tool) => `mcp__t3-code__${tool.name}`)

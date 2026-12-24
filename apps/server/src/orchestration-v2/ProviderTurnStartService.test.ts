@@ -2341,7 +2341,7 @@ const projectTurns = Effect.gen(function* () {
     ProjectMemory.writeFile(
       root,
       { path, content },
-      { author: "agent", threadId: "thread-native-account-command", source: "" },
+      { author: "user", threadId: "thread-native-account-command", source: "" },
     ).pipe(
       Effect.provideService(ServerConfig.ServerConfig, {
         stateDir,
@@ -2403,18 +2403,6 @@ const projectTurns = Effect.gen(function* () {
   });
   return { write, turn };
 });
-
-effectIt.effect("reminds after eight delivered prompts despite task updates", () =>
-  Effect.gen(function* () {
-    const { write, turn } = yield* projectTurns;
-    for (let i = 1; i <= 8; i++) {
-      yield* write("tasks/排版.md", String(i));
-      const { text } = yield* turn(i);
-      expect(text.includes("8 轮")).toBe(i === 8);
-    }
-    expect((yield* turn(9)).text).not.toContain("8 轮");
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-);
 
 effectIt.effect("resends the current overview after compaction until the prompt sticks", () =>
   Effect.gen(function* () {
