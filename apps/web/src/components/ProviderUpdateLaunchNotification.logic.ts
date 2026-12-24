@@ -1,11 +1,8 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { formatConjunctionList } from "@t3tools/client-runtime/list-format";
 import {
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
   type EnvironmentId,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
@@ -17,6 +14,10 @@ import { getLocale, mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
 import { reuseProvidersIgnoringCheckedAt } from "../state/serverProviders.logic";
+import {
+  providerUpdateErrorMessage,
+  providerUpdateMessage,
+} from "./vibeboss/providerUpdateMessages";
 
 export type ProviderUpdateCandidate = ServerProvider & {
   readonly versionAdvisory: NonNullable<ServerProvider["versionAdvisory"]> & {
@@ -54,12 +55,44 @@ function formatVersion(value: string): string {
   return value.startsWith("v") ? value : `v${value}`;
 }
 
+/** Instances on one reported installation update together; drivers that report none merge by driver. */
+function providerUpdateGroupKey(provider: Pick<ServerProvider, "driver" | "versionAdvisory">) {
+  const installationId = provider.versionAdvisory?.installationId;
+  return installationId ? `${provider.driver}:${installationId}` : provider.driver;
+}
+
+/** Installation ids hash local paths, so two machines can report the same one. */
+export function providerUpdateCountKey(
+  environmentId: EnvironmentId,
+  provider: Pick<ServerProvider, "driver" | "versionAdvisory">,
+): string {
+  const key = providerUpdateGroupKey(provider);
+  return provider.versionAdvisory?.installationId ? `${environmentId}:${key}` : key;
+}
+
+export function providerUpdateName(
+  provider: Pick<ServerProvider, "driver" | "displayName" | "versionAdvisory">,
+): string {
+  // An external agent whose update broke its installation stops reporting an installation id.
+  const namesInstance =
+    provider.versionAdvisory?.installationId !== undefined || provider.driver === "acpRegistry";
+  return (
+    (namesInstance ? provider.displayName : undefined) ??
+    PROVIDER_DISPLAY_NAMES[provider.driver] ??
+    provider.driver
+  );
+}
+
 function chooseRepresentativeProvider(
   current: ServerProvider | undefined,
   candidate: ServerProvider,
 ): ServerProvider {
   if (!current) {
     return candidate;
+  }
+  // Either instance updates a shared installation; the first keeps the shown name stable.
+  if (candidate.versionAdvisory?.installationId) {
+    return current;
   }
   const defaultInstanceId = defaultInstanceIdForDriver(candidate.driver);
   if (candidate.instanceId === defaultInstanceId) {
@@ -71,24 +104,25 @@ function chooseRepresentativeProvider(
   return candidate.checkedAt.localeCompare(current.checkedAt) >= 0 ? candidate : current;
 }
 
-function dedupeProvidersByDriver<T extends ServerProvider>(providers: ReadonlyArray<T>): T[] {
-  const latestProviderByDriver = new Map<ProviderDriverKind, T>();
+function dedupeProvidersByUpdateGroup<T extends ServerProvider>(providers: ReadonlyArray<T>): T[] {
+  const representatives = new Map<string, T>();
 
   for (const provider of providers) {
-    latestProviderByDriver.set(
-      provider.driver,
-      chooseRepresentativeProvider(latestProviderByDriver.get(provider.driver), provider) as T,
-    );
+    const key = providerUpdateGroupKey(provider);
+    representatives.set(key, chooseRepresentativeProvider(representatives.get(key), provider) as T);
   }
 
-  return [...latestProviderByDriver.values()];
+  return [...representatives.values()];
 }
 
 function getProviderUpdatedTitle(
-  provider: Pick<ServerProvider, "driver" | "version" | "installedVersion">,
+  provider: Pick<
+    ServerProvider,
+    "driver" | "displayName" | "versionAdvisory" | "version" | "installedVersion"
+  >,
   resolve: MessageResolver,
 ): string {
-  const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  const providerName = providerUpdateName(provider);
   const version = provider.installedVersion ?? provider.version;
   return version
     ? resolve(msg`${{ provider: providerName }} updated: ${{ version: formatVersion(version) }}`)
@@ -98,12 +132,14 @@ function getProviderUpdatedTitle(
 // Only OpenCode reports an installed CLI apart from a running external server.
 export function getProviderRestartNotice(
   provider: Pick<ServerProvider, "version" | "installedVersion" | "updateState">,
+  resolve: MessageResolver = mSource,
 ): string | null {
   return provider.updateState?.status === "succeeded" &&
     provider.installedVersion != null &&
     provider.version != null &&
-    provider.installedVersion !== provider.version
-    ? provider.updateState.message
+    provider.installedVersion !== provider.version &&
+    provider.updateState.message
+    ? providerUpdateMessage(provider.updateState.message, resolve)
     : null;
 }
 
@@ -114,10 +150,10 @@ function getProviderUpdatedDescription(providerCount: number, resolve: MessageRe
 }
 
 function getProviderFailedUpdateTitle(
-  provider: Pick<ServerProvider, "driver" | "versionAdvisory">,
+  provider: Pick<ServerProvider, "driver" | "displayName" | "versionAdvisory">,
   resolve: MessageResolver,
 ): string {
-  const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  const providerName = providerUpdateName(provider);
   const attemptedVersion = provider.versionAdvisory?.latestVersion;
   return attemptedVersion
     ? resolve(
@@ -145,7 +181,7 @@ export function isProviderUpdateActive(provider: Pick<ServerProvider, "updateSta
 function collectProviderUpdateCandidates(
   providers: ReadonlyArray<ServerProvider>,
 ): ProviderUpdateCandidate[] {
-  return dedupeProvidersByDriver(providers.filter(isProviderUpdateCandidate));
+  return dedupeProvidersByUpdateGroup(providers.filter(isProviderUpdateCandidate));
 }
 
 export function isProviderSettingsUpdateCandidate(
@@ -168,14 +204,20 @@ function hasOneClickUpdateProviderCandidate(
     return false;
   }
 
-  const driverProviders = providers.filter((provider) => provider.driver === candidate.driver);
-  if (driverProviders.length === 0) {
+  const groupKey = providerUpdateGroupKey(candidate);
+  const groupProviders = providers.filter(
+    (provider) => providerUpdateGroupKey(provider) === groupKey,
+  );
+  if (groupProviders.length === 0) {
+    return false;
+  }
+  if (candidate.versionAdvisory.installationId && groupProviders.some(isProviderUpdateActive)) {
     return false;
   }
 
   // A null command is an installer T3 Code runs itself, such as a managed runtime.
   const updateCommands = new Set<string | null>();
-  for (const provider of driverProviders) {
+  for (const provider of groupProviders) {
     if (!isProviderUpdateCandidate(provider)) {
       continue;
     }
@@ -210,20 +252,19 @@ export function reuseProviderUpdateCandidates(
 }
 
 function formatProviderList(
-  providers: ReadonlyArray<Pick<ServerProvider, "driver">>,
+  providers: ReadonlyArray<Pick<ServerProvider, "driver" | "displayName" | "versionAdvisory">>,
   resolve: MessageResolver,
 ) {
-  const names = providers.map(
-    (provider) => PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver,
-  );
-  return formatConjunctionList(names, getLocale(), resolve);
+  return formatConjunctionList(providers.map(providerUpdateName), getLocale(), resolve);
 }
 
 export interface ProviderUpdateRun {
   readonly environmentId: EnvironmentId;
   readonly machineLabel: string;
-  readonly driver: ProviderDriverKind;
-  readonly instanceId: ProviderInstanceId;
+  readonly provider: Pick<
+    ServerProvider,
+    "driver" | "instanceId" | "displayName" | "versionAdvisory"
+  >;
   readonly result: AtomCommandResult<
     { readonly providers: ReadonlyArray<ServerProvider> },
     unknown
@@ -234,7 +275,7 @@ export type ProviderUpdateRunOutcome =
   | { readonly status: "interrupted" }
   | {
       readonly status: "updated";
-      readonly driver: ProviderDriverKind;
+      readonly countKey: string;
       readonly message: string | null;
     }
   | { readonly status: "failed"; readonly line: string };
@@ -244,34 +285,34 @@ export function getProviderUpdateRunOutcome(
   resolve: MessageResolver = mSource,
 ): ProviderUpdateRunOutcome {
   if (isAtomCommandInterrupted(run.result)) return { status: "interrupted" };
-  const label = `${run.machineLabel} · ${PROVIDER_DISPLAY_NAMES[run.driver] ?? run.driver}`;
+  const label = `${run.machineLabel} · ${providerUpdateName(run.provider)}`;
   if (run.result._tag === "Failure") {
     const error = squashAtomCommandFailure(run.result);
     return {
       status: "failed",
-      line: `${label}: ${thrownErrorMessage(error, resolve) ?? resolve(msg("Provider update failed."))}`,
+      line: `${label}: ${providerUpdateErrorMessage(error, resolve) ?? resolve(msg("Provider update failed."))}`,
     };
   }
   const provider = run.result.value.providers.find(
-    (candidate) => candidate.instanceId === run.instanceId,
+    (candidate) => candidate.instanceId === run.provider.instanceId,
   );
   const updateState = provider?.updateState;
-  const restartNotice = provider ? getProviderRestartNotice(provider) : null;
+  const restartNotice = provider ? getProviderRestartNotice(provider, resolve) : null;
   return updateState?.status === "succeeded"
     ? {
         status: "updated",
-        driver: run.driver,
+        countKey: providerUpdateCountKey(run.environmentId, run.provider),
         message: restartNotice ? `${label}: ${restartNotice}` : null,
       }
     : {
         status: "failed",
-        line: `${label}: ${updateState?.message ?? resolve(msg("Provider update did not finish."))}`,
+        line: `${label}: ${updateState?.message ? providerUpdateMessage(updateState.message, resolve) : resolve(msg("Provider update did not finish."))}`,
       };
 }
 
 export function countUpdatedProviders(outcomes: ReadonlyArray<ProviderUpdateRunOutcome>) {
   return new Set(
-    outcomes.flatMap((outcome) => (outcome.status === "updated" ? [outcome.driver] : [])),
+    outcomes.flatMap((outcome) => (outcome.status === "updated" ? [outcome.countKey] : [])),
   ).size;
 }
 
@@ -368,7 +409,7 @@ function latestFinishedAtForProviders(providers: ReadonlyArray<ServerProvider>):
 }
 
 function terminalUpdateKey(provider: ServerProvider): string {
-  return `${provider.updateState?.status}:${provider.driver}:${provider.updateState?.finishedAt ?? "pending"}:${provider.updateState?.message ?? ""}`;
+  return `${provider.updateState?.status}:${providerUpdateGroupKey(provider)}:${provider.updateState?.finishedAt ?? "pending"}:${provider.updateState?.message ?? ""}`;
 }
 
 function terminalPillIdentity(providers: ReadonlyArray<ServerProvider>) {
@@ -376,18 +417,26 @@ function terminalPillIdentity(providers: ReadonlyArray<ServerProvider>) {
   return { key: dismissKeys.join("|"), dismissKeys };
 }
 
-/** Use each driver's latest finished instance so an older default-instance result cannot hide it. */
-function latestTerminalProvidersByDriver(providers: ReadonlyArray<ServerProvider>) {
-  const latestProviderByDriver = new Map<ProviderDriverKind, ServerProvider>();
+/** Use each group's latest finished instance so an older default-instance result cannot hide it. */
+function latestTerminalProvidersByUpdateGroup(providers: ReadonlyArray<ServerProvider>) {
+  const latestProviders = new Map<string, ServerProvider>();
 
   for (const provider of providers) {
-    const current = latestProviderByDriver.get(provider.driver);
-    if (!current || (getUpdateFinishedAt(provider) ?? "") >= (getUpdateFinishedAt(current) ?? "")) {
-      latestProviderByDriver.set(provider.driver, provider);
+    const key = providerUpdateGroupKey(provider);
+    const current = latestProviders.get(key);
+    const finishedAt = getUpdateFinishedAt(provider) ?? "";
+    const currentFinishedAt = current ? (getUpdateFinishedAt(current) ?? "") : "";
+    // The server mirrors one result to every instance of an installation, so a tie keeps the first.
+    if (
+      !current ||
+      finishedAt > currentFinishedAt ||
+      (finishedAt === currentFinishedAt && !provider.versionAdvisory?.installationId)
+    ) {
+      latestProviders.set(key, provider);
     }
   }
 
-  return [...latestProviderByDriver.values()];
+  return [...latestProviders.values()];
 }
 
 export function getProviderUpdateSidebarPillView(
@@ -395,15 +444,17 @@ export function getProviderUpdateSidebarPillView(
   options?: ProviderUpdateSidebarPillOptions,
   resolve: MessageResolver = mSource,
 ): ProviderUpdateSidebarPillView | null {
-  // Filter active instances before deduplicating drivers because update state is per instance.
-  const activeProviders = dedupeProvidersByDriver(providers.filter(isProviderUpdateActive));
+  // Filter active instances before grouping them because update state is per instance.
+  const activeProviders = dedupeProvidersByUpdateGroup(providers.filter(isProviderUpdateActive));
   if (activeProviders.length > 0) {
     const activeProvider = activeProviders[0]!;
-    const activeProviderName =
-      PROVIDER_DISPLAY_NAMES[activeProvider.driver] ?? activeProvider.driver;
+    const activeProviderName = providerUpdateName(activeProvider);
     return {
       key: `loading:${activeProviders
-        .map((provider) => `${provider.driver}:${provider.updateState?.status ?? "idle"}`)
+        .map(
+          (provider) =>
+            `${providerUpdateGroupKey(provider)}:${provider.updateState?.status ?? "idle"}`,
+        )
         .toSorted()
         .join("|")}`,
       tone: "loading",
@@ -430,7 +481,7 @@ export function getProviderUpdateSidebarPillView(
     };
   }
 
-  const recentTerminalProviders = latestTerminalProvidersByDriver(
+  const recentTerminalProviders = latestTerminalProvidersByUpdateGroup(
     providers.filter((provider) => isRecentTerminalProvider(provider, options?.visibleAfterIso)),
   ).filter((provider) => !options?.dismissedKeys?.has(terminalUpdateKey(provider)));
   const terminalCandidates: ProviderUpdateSidebarPillView[] = [];
@@ -465,8 +516,7 @@ export function getProviderUpdateSidebarPillView(
   );
   if (unchangedProviders.length > 0) {
     const unchangedProvider = unchangedProviders[0]!;
-    const unchangedProviderName =
-      PROVIDER_DISPLAY_NAMES[unchangedProvider.driver] ?? unchangedProvider.driver;
+    const unchangedProviderName = providerUpdateName(unchangedProvider);
     terminalCandidates.push({
       ...terminalPillIdentity(unchangedProviders),
       tone: "warning",
@@ -515,8 +565,13 @@ export function getProviderUpdateSidebarPillView(
               )}`,
             ),
       description:
-        [...new Set(succeededProviders.map(getProviderRestartNotice).filter(Boolean))].join("\n") ||
-        getProviderUpdatedDescription(succeededProviders.length, resolve),
+        [
+          ...new Set(
+            succeededProviders
+              .map((provider) => getProviderRestartNotice(provider, resolve))
+              .filter(Boolean),
+          ),
+        ].join("\n") || getProviderUpdatedDescription(succeededProviders.length, resolve),
       dismissAfterVisibleMs: PROVIDER_UPDATE_SUCCESS_VISIBLE_MS,
     });
   }
@@ -551,7 +606,7 @@ function getFailedProviderUpdateDescription(
   if (providers.length === 1) {
     const provider = providers[0]!;
     if (provider.updateState?.message) {
-      return provider.updateState.message;
+      return providerUpdateMessage(provider.updateState.message, resolve);
     }
   }
   return resolve(

@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 
 import {
   canOneClickUpdateProviderCandidate,
+  countUpdatedProviders,
+  getProviderUpdateRunOutcome,
+  getProviderUpdateRunToastView,
   getProviderUpdateSidebarPillView,
   isProviderUpdateCandidate,
   isProviderSettingsUpdateCandidate,
@@ -20,6 +29,8 @@ const instanceId = (value: string) => ProviderInstanceId.make(value);
 function provider(input: {
   readonly driver: ReturnType<typeof ProviderDriverKind.make>;
   readonly instanceId?: ReturnType<typeof ProviderInstanceId.make>;
+  readonly displayName?: string;
+  readonly installationId?: string;
   readonly enabled?: boolean;
   readonly version?: string | null;
   readonly latestVersion?: string | null;
@@ -31,6 +42,7 @@ function provider(input: {
   const result: ServerProvider = {
     instanceId: input.instanceId ?? instanceId(String(input.driver)),
     driver: input.driver,
+    ...(input.displayName ? { displayName: input.displayName } : {}),
     enabled: input.enabled ?? true,
     installed: true,
     version: input.version ?? "1.0.0",
@@ -41,6 +53,7 @@ function provider(input: {
     slashCommands: [],
     skills: [],
     versionAdvisory: {
+      ...(input.installationId ? { installationId: input.installationId } : {}),
       status: input.advisoryStatus ?? "behind_latest",
       currentVersion: input.version ?? "1.0.0",
       latestVersion: "latestVersion" in input ? input.latestVersion : "1.1.0",
@@ -106,6 +119,79 @@ describe("provider update launch notification logic", () => {
     expect(canOneClickUpdateProviderCandidate(manual, [manual])).toBe(false);
     expect(isProviderSettingsUpdateCandidate(candidate)).toBe(true);
     expect(isProviderSettingsUpdateCandidate(manual)).toBe(false);
+  });
+
+  it("updates each external agent installation once and reports it by its own name", () => {
+    const agent = (
+      name: string,
+      installationId: string,
+      extra: Partial<Parameters<typeof provider>[0]> = {},
+    ) =>
+      provider({
+        driver: driver("acpRegistry"),
+        instanceId: instanceId(name.replaceAll(" ", "-")),
+        displayName: name,
+        installationId,
+        updateCommand: null,
+        ...extra,
+      });
+    const names = (providers: ReadonlyArray<ServerProvider>) =>
+      reuseProviderUpdateCandidates(null, providers).map((candidate) => candidate.displayName);
+    const state = (
+      status: NonNullable<ServerProvider["updateState"]>["status"],
+      message: string,
+    ): NonNullable<ServerProvider["updateState"]> => ({
+      status,
+      startedAt: checkedAt,
+      finishedAt: status === "running" ? null : laterCheckedAt,
+      message,
+      output: null,
+    });
+
+    const one = agent("Agent One", "a");
+    const two = agent("Agent Two", "b");
+    expect(names([one, two])).toEqual(["Agent One", "Agent Two"]);
+    expect(names([one, agent("Agent One Work", "a"), two])).toEqual(["Agent One", "Agent Two"]);
+    expect(names([agent("Manual", "m", { canUpdate: false }), one, two])).toEqual([
+      "Agent One",
+      "Agent Two",
+    ]);
+    expect(
+      names([
+        one,
+        agent("Agent One Work", "a", { updateState: state("running", "Installing") }),
+        two,
+      ]),
+    ).toEqual(["Agent Two"]);
+
+    const runs = [
+      agent("Agent One", "a", { updateState: state("succeeded", "Provider updated.") }),
+      agent("Agent Two", "b", { updateState: state("succeeded", "Provider updated.") }),
+    ].map((updated) => ({
+      environmentId: EnvironmentId.make("local"),
+      machineLabel: "Mac",
+      provider: updated,
+      result: AsyncResult.success({ providers: [updated] }),
+    }));
+    expect(countUpdatedProviders(runs.map((run) => getProviderUpdateRunOutcome(run)))).toBe(2);
+    expect(getProviderUpdateRunToastView(runs)?.title).toBe("2 providers updated");
+
+    const failed = [
+      agent("Agent One", "a", { updateState: state("failed", "offline") }),
+      agent("Agent One Work", "a", { updateState: state("failed", "offline") }),
+      agent("Agent Two", "b", { updateState: state("failed", "offline") }),
+    ];
+    const both = getProviderUpdateSidebarPillView(failed, { visibleAfterIso: sessionStartedAt });
+    expect(both).toMatchObject({
+      title: "2 provider updates failed",
+      description: "Agent One and Agent Two failed to update. Check provider settings for details.",
+    });
+    expect(
+      getProviderUpdateSidebarPillView(failed, {
+        visibleAfterIso: sessionStartedAt,
+        dismissedKeys: new Set(both?.dismissKeys?.slice(0, 1)),
+      }),
+    ).toMatchObject({ title: "Agent Two v1.1.0 update failed", description: "offline" });
   });
 
   it("shows a newer success before falling back to an older failure", () => {
