@@ -591,6 +591,8 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
   let checking = false;
   let refreshing = 0;
   let lastEnabled: boolean | undefined;
+  // Another server can be replacing the files, so an unresolved command keeps its last name.
+  let installation: string | undefined;
   const apply = (provider: ServerProvider): ServerProvider =>
     provider.installed && provider.enabled
       ? { ...provider, ...fields, version: fields.installedVersion ?? provider.version }
@@ -649,7 +651,13 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
       resolveMaintenance: (options) =>
         (options?.fresh ? invalidate : Effect.void).pipe(
           Effect.andThen(target),
-          Effect.map((resolved) => resolved?.capabilities ?? manual),
+          Effect.map((resolved) => {
+            installation = resolved?.capabilities.installationId ?? installation;
+            return {
+              ...(resolved?.capabilities ?? manual),
+              ...(installation && { commandPath: installation }),
+            };
+          }),
         ),
       getSnapshot,
       refresh: Effect.acquireUseRelease(

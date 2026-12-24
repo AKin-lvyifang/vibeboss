@@ -305,6 +305,23 @@ it.effect("never checks disabled, unrecognized or capabilities-only installation
   }).pipe(Effect.provide(driverLayer)),
 );
 
+it.effect("keeps naming the installation while its files are being replaced", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { config } = yield* makeAdapter("success");
+    const agent = (yield* fs.makeTempDirectoryScoped()) + "/agent";
+    yield* fs.writeFileString(agent, "", { mode: 0o755 });
+    const { snapshot } = yield* local({ ...config, commandPath: agent });
+    const { commandPath, installationId } = yield* snapshot.resolveMaintenance();
+    assert.isDefined(commandPath);
+    assert.equal(commandPath, installationId);
+    yield* fs.remove(agent);
+    const replaced = yield* snapshot.resolveMaintenance({ fresh: true });
+    assert.isUndefined(replaced.managedUpdate);
+    assert.equal(replaced.commandPath, commandPath);
+  }).pipe(Effect.provide(driverLayer)),
+);
+
 it.effect("bounds stalled adapter checks", () =>
   Effect.gen(function* () {
     let started = false;
