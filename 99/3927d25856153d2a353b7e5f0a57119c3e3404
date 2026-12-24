@@ -1,0 +1,19 @@
+apps/server/src/provider/agentContextBudget.json
+  s_1534df78c3e69c::t_330c78db275989 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "993927d25856153d2a353b7e5f0a57119c3e3404",
+  "prompts": {},
+  "sessions": {
+    "s_1534df78c3e69c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29733-84b8-7be2-a8ac-f50da8b6a94f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "jiangjiachidd-code <jiangjiachidd@gmail.com>"
+    }
+  }
+}
