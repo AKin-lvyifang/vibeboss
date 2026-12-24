@@ -11,6 +11,7 @@ VibeBoss 是基于 T3 Code 的分支，对外只叫 VibeBoss（界面里不出�
 - 每个功能写一篇 PRD：动手的人边做边写到主工作目录（`git worktree list` 的第一行）的 `docs/更新/`，格式见那里的 README；主控的方案放 `docs/claude建议/`。这两个文件夹只留本机，已在 .gitignore 里忽略，不提交，功能分支的工作副本里没有。英文部分 Documentation、Plans 两节管的是公开文档，不管这两个文件夹。
 - 没有手机 App，只做桌面和网页。英文部分要求检查 mobile 的地方不适用，`apps/mobile` 不用跟着改。
 - 网页版会在手机浏览器里用：写或改任何页面、弹窗、面板时，同时做好手机宽度的布局，交付前在 390px 和 360px 宽度实际操作一遍，不能有滑不到、点不到的内容。动手前先读项目记忆的 `spec/手机宽度布局.md`。
+- PR 说明按 `.github/pull_request_template.md` 写全五节：问题、改动、影响范围、验证、合并上游注意。用大白话，没测的要写明，不附截图。缺标题或留空过不了「PR 说明检查」。英文部分的 Surfaces 一节不用写。发版和合并上游的 PR 用自己的格式。
 - 不跑 evals：改默认规则、提示词、工具描述这类给模型看的文字，不需要跑 `evals/`，英文部分 Evals 一节不适用。
 
 # Working in this codebase
