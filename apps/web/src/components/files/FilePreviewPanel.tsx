@@ -1,5 +1,6 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
+  DEFAULT_VIRTUAL_FILE_METRICS,
   type FileContents,
   type File as FileInstance,
   type PostRenderPhase,
@@ -68,6 +69,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { codeLineHeight } from "~/appearanceFonts";
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
@@ -1097,6 +1099,7 @@ function EditableFileSurface({
   onEditorChange,
 }: EditableFileSurfaceProps) {
   const diffThemeName = useDiffThemeName(resolvedTheme);
+  const codeRowHeight = useClientSettings((settings) => codeLineHeight(settings.fontSizeCode));
   const gt = useGT();
   const messages = useMessages();
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
@@ -1428,6 +1431,7 @@ function EditableFileSurface({
         >
           <File<FileCommentAnnotationGroup>
             file={externalFile}
+            metrics={{ ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: codeRowHeight }}
             edit={editable}
             editorOptions={editorOptions}
             onEditChange={handleEditChange}

@@ -10,6 +10,8 @@ import {
 import { useGT } from "gt-react";
 import type { Ref } from "react";
 
+import { codeLineHeight } from "~/appearanceFonts";
+import { useClientSettings } from "~/hooks/useSettings";
 import diffThemeCss from "~/lib/diffTheme.css?inline";
 import diffLineLabelsCss from "./diffLineLabels.css?inline";
 import styledDiffCodeViewCss from "./styledDiffCodeView.css?inline";
@@ -71,6 +73,7 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
   const gt = useGT();
+  const lineHeight = useClientSettings((settings) => codeLineHeight(settings.fontSizeCode));
   const removed = gt({ context: "diff line, read by screen readers" })`Removed`;
   const added = gt({ context: "diff line, read by screen readers" })`Added`;
   const noteLongLines = useLongLineNotes({ "change-deletion": removed, "change-addition": added });
@@ -99,6 +102,7 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
           },
           unsafeCSS: unsafeCSSExtra ? codeViewCss + "\n" + unsafeCSSExtra : codeViewCss,
           itemMetrics: {
+            lineHeight,
             diffHeaderHeight: 32,
             hunkSeparatorHeight: 24,
             // Zero both spacing and paddingTop; Pierre's expanded-file fallback otherwise adds an 8px header

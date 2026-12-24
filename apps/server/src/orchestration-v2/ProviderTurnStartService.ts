@@ -79,6 +79,7 @@ import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts"
 import * as KnowledgeTurn from "../vibeboss/knowledge/TurnRecall.ts";
 import * as VibeBossKnowledgeSelection from "../vibeboss/KnowledgeSelection.ts";
 import * as VibeBossProjectMemory from "../vibeboss/ProjectMemory.ts";
+import { latestCompactionId } from "../vibeboss/TasteContext.ts";
 import * as TasteParallel from "../vibeboss/TasteParallel.ts";
 import { GUIDE_INSTRUCTIONS, isGuide } from "../vibeboss/TastePrompts.ts";
 import * as TasteRecall from "../vibeboss/TasteRecall.ts";
@@ -1642,6 +1643,24 @@ export const layer: Layer.Layer<
           ? projectionStore.getThreadRecords(threadId, ["runs", "attempts", "providerTurns"])
           : Effect.succeed(projection),
       );
+      const readCompaction = yield* Effect.cached(
+        latestCompactionId(projectionStore, threadId, providerThread.id),
+      );
+      const memoryRole = isDelegatedAppThread(projection.thread) ? "member" : "main";
+      const memoryRoot = yield* Effect.cached(
+        projects.get(projection.thread.projectId).pipe(
+          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+          Effect.orElseSucceed(() => undefined),
+        ),
+      );
+      const withMemoryServices = <A, E>(
+        effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig>,
+      ) =>
+        effect.pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(ServerConfig.ServerConfig, vibeBossServerConfig),
+        );
       const memoryInput: TurnMemory.Input = {
         root: vibeBossServerConfig.stateDir,
         readContext: TurnMemory.makeContextReader(
@@ -1650,6 +1669,7 @@ export const layer: Layer.Layer<
           fullTurnRecords,
           providerMessage,
           contextBoundary,
+          readCompaction,
         ),
         projection,
         run,
@@ -1870,6 +1890,16 @@ export const layer: Layer.Layer<
           ],
         });
         if (!settled.committed) return;
+        const root = yield* memoryRoot;
+        if (root)
+          yield* withMemoryServices(
+            VibeBossProjectMemory.dropNote(
+              root,
+              threadId,
+              memoryRole,
+              droppedCutTurns.flatMap(({ turn }) => turn.runAttemptId ?? []),
+            ),
+          );
         // The restarted start captures the same baseline; never let the two write at once.
         yield* tasteAttempt.close;
         yield* baseline;
@@ -3063,32 +3093,19 @@ export const layer: Layer.Layer<
       const { sameNativeThread, handoffUsage, deliveredItemIds, acceptedAttempts, budget } =
         handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
-      // VibeBoss: the project memory note, and the knowledge note when the conversation loads the
-      // knowledge base. Computed here so a turn with nothing else pending still carries them.
-      const [projectNote, knowledgeNote] = slashCommand
-        ? (["", ""] as const)
-        : yield* Effect.all([
-            projects.get(projection.thread.projectId).pipe(
-              Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-              Effect.orElseSucceed(() => undefined),
-              Effect.flatMap((root) =>
-                VibeBossProjectMemory.promptNote({
-                  root,
-                  role: isDelegatedAppThread(projection.thread) ? "member" : "main",
-                  full: (providerThread.firstRunOrdinal ?? run.ordinal) === run.ordinal,
-                  source: `会话“${projection.thread.title}”`,
-                  threadId: projection.thread.id,
-                }),
-              ),
-            ),
+      // Project memory alone needs the delivery wrapper. Build the note inside it,
+      // once the actual destination is known, including native session recovery.
+      const projectRoot =
+        slashCommand || (manualResume && unsentResumeMessage === undefined)
+          ? undefined
+          : yield* memoryRoot;
+      const knowledgeNote = slashCommand
+        ? ""
+        : yield* withMemoryServices(
             VibeBossKnowledgeSelection.promptNote({
               threadId: projection.thread.id,
               projectId: projection.thread.projectId,
             }),
-          ]).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, path),
-            Effect.provideService(ServerConfig.ServerConfig, vibeBossServerConfig),
           );
       // A provider switch hands history over as text only, so files from a request another
       // provider thread never answered (e.g. a voice note that hit a usage limit) ride on this
@@ -3166,7 +3183,7 @@ export const layer: Layer.Layer<
         );
       };
       const carriesPendingContext =
-        projectNote !== "" ||
+        projectRoot !== undefined ||
         knowledgeNote !== "" ||
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
@@ -3486,6 +3503,28 @@ export const layer: Layer.Layer<
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
           const prompt = !compact && !slashCommand && !turnInput.resume;
+          const projectMemory =
+            prompt && projectRoot !== undefined
+              ? yield* withMemoryServices(
+                  VibeBossProjectMemory.promptNote({
+                    root: projectRoot,
+                    role: memoryRole,
+                    recovered: resumeFellBack,
+                    first: (providerThread.firstRunOrdinal ?? run.ordinal) === run.ordinal,
+                    source: `会话“${projection.thread.title}”`,
+                    threadId,
+                    target: {
+                      providerThreadId: targetThread.id,
+                      nativeThreadId: targetThread.nativeThreadRef?.nativeId ?? null,
+                      compactionId: yield* readCompaction.pipe(Effect.orElseSucceed(() => null)),
+                      resetRunId: targetThread.nativeMetadata?.claudeConversationResetRunId ?? null,
+                      attemptId: attempt.id,
+                      runId: run.id,
+                    },
+                  }),
+                )
+              : undefined;
+          const projectNote = projectMemory?.note ?? "";
           const guideNote =
             prompt && isGuide(projection.thread.id) && run.ordinal === 1 ? GUIDE_INSTRUCTIONS : "";
           const activeMemory =
@@ -3651,13 +3690,19 @@ export const layer: Layer.Layer<
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
+              if (projectMemory?.note) {
+                yield* projectMemory.accepted;
+                droppedMemory = projectMemory.dropped;
+              }
               if (memory) {
                 yield* recordReceipts(
                   attempt.id,
                   Effect.suspend(() => projectionStore.getRun(run.threadId, run.id)),
                   memory.pending,
                 );
-                droppedMemory = memory.dropped;
+                droppedMemory = droppedMemory
+                  ? Effect.andThen(droppedMemory, memory.dropped)
+                  : memory.dropped;
               }
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;

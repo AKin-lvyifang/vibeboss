@@ -99,8 +99,25 @@ it.effect("reminds a quiet main conversation once, and counts new conversations"
     const fs = yield* FileSystem.FileSystem;
     const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "vibeboss-remind-state-" });
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "vibeboss-remind-project-" });
-    const note = (full: boolean) =>
-      ProjectMemory.promptNote({ root, role: "main", full, source: "", threadId: "t1" }).pipe(
+    let run = 0;
+    const note = (first: boolean) =>
+      ProjectMemory.promptNote({
+        root,
+        role: "main",
+        first,
+        source: "",
+        threadId: "t1",
+        target: {
+          providerThreadId: "p",
+          nativeThreadId: null,
+          compactionId: null,
+          resetRunId: null,
+          runId: String(++run),
+          attemptId: String(run),
+        },
+      }).pipe(
+        Effect.tap((result) => result.accepted),
+        Effect.map((result) => result.note),
         Effect.provideService(ServerConfig.ServerConfig, {
           stateDir,
         } as unknown as ServerConfig.ServerConfig["Service"]),
@@ -118,3 +135,13 @@ it.effect("reminds a quiet main conversation once, and counts new conversations"
     assert.strictEqual(meta.sessions, 1);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it("keeps a task active when the revised overview still references it", () => {
+  const current = "- 复查 tasks/排版.md";
+  const answer = ProjectMemoryTidy.parseTidyAnswer(
+    JSON.stringify({ current, expired: "", done: ["排版"] }),
+    current,
+    ["排版"],
+  );
+  assert.deepStrictEqual(answer, { current, expired: "", done: [] });
+});

@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { taskReferences } from "./ProjectMemoryText.ts";
 import * as ProjectMemory from "./ProjectMemory.ts";
 
 const SESSIONS_BETWEEN = 5;
@@ -41,7 +42,7 @@ function tidyPrompt(input: TidyInput): string {
     "- 完全重复的条目只留一条。",
     "- “今天”“昨天”“下周”这类相对日期，按今天的日期改成具体日期。",
     "- 不新增事实，不改写意思，不删掉仍有效的内容；拿不准就保留。",
-    "- 任务文件里写明已完成、或 current.md 说已完成的任务，把它的名字放进 done；没把握就不放。",
+    "- 任务文件里写明已完成、或 current.md 说已完成的任务，把它的名字放进 done；没把握就不放。放进 done 的任务条目必须从 current.md 移到 expired，保留同一行的其他在做任务。",
     '只输出一个 JSON：{"current": "整理后的 current.md 全文", "expired": "从 current.md 移出的原文，没有就是空字符串", "done": ["已完成的任务名"]}',
     "--- current.md ---",
     input.current,
@@ -122,7 +123,12 @@ export function parseTidyAnswer(
       )
     : [];
   if (before.trim() !== "" && current.trim() === "") return "整理后的现状是空的";
-  const answer = { current, expired, done: [...new Set(done)] };
+  const remaining = taskReferences(current, taskNames).mentioned;
+  const completed = new Set(done);
+  for (const name of taskReferences(before, taskNames).explicit) {
+    if (!completed.has(name) && !remaining.has(name)) return `整理结果丢了进行中的任务：${name}`;
+  }
+  const answer = { current, expired, done: [...completed].filter((name) => !remaining.has(name)) };
   const lost = lostLines(before, answer);
   if (lost.length > 0) return `整理结果丢了内容：${lost.slice(0, 3).join(" / ")}`;
   return answer;
@@ -138,12 +144,8 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
     const path = yield* Path.Path;
     const folder = yield* ProjectMemory.folderOf(root);
     const restartClock = Effect.gen(function* () {
-      const meta = yield* ProjectMemory.readMeta(root);
-      yield* ProjectMemory.writeMeta({
-        ...meta,
-        lastTidyAt: DateTime.formatIso(yield* DateTime.now),
-        sessions: 0,
-      });
+      const lastTidyAt = DateTime.formatIso(yield* DateTime.now);
+      yield* ProjectMemory.updateMeta(root, (meta) => ({ ...meta, lastTidyAt, sessions: 0 }));
     });
     const current = (yield* ProjectMemory.readOptional(path.join(folder, "current.md"))) ?? "";
     const taskFiles = (yield* ProjectMemory.listFiles(folder)).filter(
@@ -173,37 +175,50 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
       return yield* new VibeBossError({ detail: answer });
     }
 
-    const files: Array<{ path: string; content: string | null }> = [];
-    const parts: Array<string> = [];
-    if (answer.current.trim() !== current.trim()) {
-      files.push({ path: "current.md", content: answer.current });
-      parts.push("现状");
-    }
-    if (answer.expired !== "") {
-      const archived = (yield* ProjectMemory.readOptional(path.join(folder, EXPIRED_FILE))) ?? "";
-      files.push({
-        path: EXPIRED_FILE,
-        content: `${archived === "" ? "# 过期进度\n" : archived.trimEnd() + "\n"}\n## ${today}\n\n${answer.expired}\n`,
-      });
-    }
-    for (const name of answer.done) {
-      const task = tasks.find((candidate) => candidate.name === name)!;
-      let target = `archive/${name}.md`;
-      for (
-        let n = 2;
-        (yield* ProjectMemory.readOptional(path.join(folder, target))) !== null;
-        n += 1
-      ) {
-        target = `archive/${name}-${n}.md`;
-      }
-      files.push({ path: target, content: task.content }, { path: task.path, content: null });
-      parts.push(`归档任务“${name}”`);
-    }
     yield* restartClock;
-    if (files.length === 0) return null;
-    const summary = `整理：${parts.length > 0 ? parts.join("、") : "移出过期进度"}`;
-    yield* ProjectMemory.applyChange(root, { author: "system", summary, source, files });
-    return summary;
+    // Read again under the same lock as the write, never across the model call.
+    return yield* ProjectMemory.serialized(
+      Effect.gen(function* () {
+        if (
+          ((yield* ProjectMemory.readOptional(path.join(folder, "current.md"))) ?? "") !== current
+        )
+          return null;
+        const files: Array<{ path: string; content: string | null }> = [];
+        const parts: Array<string> = [];
+        if (answer.current.trim() !== current.trim()) {
+          files.push({ path: "current.md", content: answer.current });
+          parts.push("现状");
+        }
+        if (answer.expired !== "") {
+          const archived =
+            (yield* ProjectMemory.readOptional(path.join(folder, EXPIRED_FILE))) ?? "";
+          files.push({
+            path: EXPIRED_FILE,
+            content: `${archived === "" ? "# 过期进度\n" : archived.trimEnd() + "\n"}\n## ${today}\n\n${answer.expired}\n`,
+          });
+        }
+        for (const name of answer.done) {
+          const task = tasks.find((candidate) => candidate.name === name)!;
+          if ((yield* ProjectMemory.readOptional(path.join(folder, task.path))) !== task.content)
+            return null;
+          let target = `archive/${name}.md`;
+          for (
+            let n = 2;
+            files.some((file) => file.path === target) ||
+            (yield* ProjectMemory.readOptional(path.join(folder, target))) !== null;
+            n += 1
+          ) {
+            target = `archive/${name}-${n}.md`;
+          }
+          files.push({ path: target, content: task.content }, { path: task.path, content: null });
+          parts.push(`归档任务“${name}”`);
+        }
+        if (files.length === 0) return null;
+        const summary = `整理：${parts.length > 0 ? parts.join("、") : "移出过期进度"}`;
+        yield* ProjectMemory.applyChangeLocked(root, { author: "system", summary, source, files });
+        return summary;
+      }),
+    );
   },
   (effect) =>
     Effect.mapError(effect, (cause) =>
