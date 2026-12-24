@@ -56,9 +56,15 @@ export function staleTaskDays(file: VibeBossMemoryFile, now: Date = new Date()):
   return days > STALE_AFTER_DAYS ? days : null;
 }
 
-/** The task's text without its progress line, which the page shows above it. */
+/** The task's text without what the page shows above it: its name and its progress line. */
 export function taskBody(file: VibeBossMemoryFile, text: string): string {
-  return file.progress?.state ? text.replace(/^(?:>\s*)?进度：[^｜\r\n]+｜.*$/mu, "") : text;
+  if (file.kind !== "task") return text;
+  const plain = (value: string) => value.replace(/\s+/gu, "");
+  // A heading that says more than the file name stays.
+  const body = text.replace(/^\s*#[ \t]+([^\r\n]*)/u, (line, heading: string) =>
+    plain(heading).startsWith(plain(file.title)) ? "" : line,
+  );
+  return file.progress?.state ? body.replace(/^(?:>\s*)?进度：[^｜\r\n]+｜.*$/mu, "") : body;
 }
 
 /** `current.md` under the page's own heading: its first title would say the same again. */

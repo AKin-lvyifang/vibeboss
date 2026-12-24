@@ -56,12 +56,16 @@ describe("project memory page", () => {
     ).toBeNull();
   });
 
-  it("hides only the managed lines from the text", () => {
+  it("hides only what the page already shows from the text", () => {
     const text = "# a\n\n进度：进行中｜x\n\n正文\n\n进度：进行中｜例子\n";
     expect(taskBody(task("a", { state: "进行中", summary: "x" }), text)).toBe(
-      "# a\n\n\n\n正文\n\n进度：进行中｜例子\n",
+      "\n\n\n\n正文\n\n进度：进行中｜例子\n",
     );
-    expect(taskBody(task("a", { state: null, summary: "" }), text)).toBe(text);
+    expect(taskBody(task("a", { state: null, summary: "" }), "# a（12-20 开始）\n\n正文")).toBe(
+      "\n\n正文",
+    );
+    expect(taskBody(task("a"), "# 另一个标题\n\n正文")).toBe("# 另一个标题\n\n正文");
+    expect(taskBody({ ...task("a"), kind: "spec" }, "# a\n\n正文")).toBe("# a\n\n正文");
     expect(currentBody("# 现状\n\n- 一\n# 二\n")).toBe("- 一\n# 二");
     expect(currentBody("## 下一步\n- 一")).toBe("## 下一步\n- 一");
   });
