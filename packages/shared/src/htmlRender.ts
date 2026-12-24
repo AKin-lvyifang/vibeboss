@@ -12,6 +12,8 @@ import {
   SHORTCUTS_METHOD,
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
+  SELECTION_METHOD,
+  CLEAR_SELECTION_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   FILE_PREVIEW_SCROLL_METHOD,
@@ -24,6 +26,7 @@ import {
   escape,
   nativeOpenImage,
   filePreviewScroll,
+  selection as selectionScript,
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
 
@@ -304,6 +307,59 @@ export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
 
 // Served with the fullscreen document so previously published pages get the bridge too.
 export const HTML_RENDER_ESCAPE_SCRIPT = `<script>${escape}</script>`;
+
+/** VibeBoss: asks for the selection script, served with the page so earlier pages get it too. */
+export const HTML_RENDER_SELECTION_PARAM = "vibeboss-selection";
+export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selectionScript}</script>`;
+
+export const HTML_RENDER_CLEAR_SELECTION_MESSAGE = {
+  jsonrpc: "2.0",
+  method: CLEAR_SELECTION_METHOD,
+} as const;
+
+/** Text selected in a page, with what stands beside it. Positions are relative to its frame. */
+export interface HtmlRenderSelection {
+  readonly text: string;
+  readonly before: string;
+  readonly after: string;
+  readonly rect: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+}
+
+export interface HtmlRenderSelectionReport {
+  /** Null once the selection is gone. */
+  readonly selection: HtmlRenderSelection | null;
+  /** Where a mouse drag let go; null for every other selection. */
+  readonly release: { readonly x: number; readonly y: number } | null;
+}
+
+export function readHtmlRenderSelection(data: unknown): HtmlRenderSelectionReport | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== SELECTION_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { selection, release } = params as Record<string, unknown>;
+  if (selection === null) return { selection: null, release: null };
+  if (typeof selection !== "object" || selection === undefined) return undefined;
+  const { text, before, after, rect } = selection as Record<string, unknown>;
+  if (typeof text !== "string" || typeof before !== "string" || typeof after !== "string") {
+    return undefined;
+  }
+  if (typeof rect !== "object" || rect === null) return undefined;
+  const { left, top, right, bottom } = rect as Record<string, unknown>;
+  if (!isFinite(left) || !isFinite(top) || !isFinite(right) || !isFinite(bottom)) return undefined;
+  const { x, y } = (release ?? {}) as Record<string, unknown>;
+  return {
+    selection: { text, before, after, rect: { left, top, right, bottom } },
+    release: isFinite(x) && isFinite(y) ? { x, y } : null,
+  };
+}
+
+const isFinite = (value: unknown): value is number => Number.isFinite(value);
 
 export function readHtmlRenderContentSize(data: unknown) {
   if (typeof data !== "object" || data === null) return undefined;

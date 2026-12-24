@@ -227,6 +227,11 @@ export function observeSelectionActions({
       return timer !== null || frame !== null;
     },
     cancel,
+    /** A selection inside an embedded page, whose pointer events never reach this document. */
+    selectedInFrame(release: SelectionPoint | null) {
+      pointerDown = gestureActive = dismissed = false;
+      schedule(0, release);
+    },
     selectionChanged() {
       if (isActionTarget(document.activeElement)) return;
       if (pointerDown || gestureActive) {

@@ -8,6 +8,7 @@ import {
 } from "~/lib/assistantTextSelection";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
+import { embeddedPageRange, isEmbeddedPageRange } from "../vibeboss/htmlRenderSelection";
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -79,7 +80,7 @@ export function observeAssistantCitationCommentSource({
   };
 
   if (!validate(false)) return dispose;
-  if (view?.Highlight && registry) {
+  if (view?.Highlight && registry && !isEmbeddedPageRange(range)) {
     const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
     highlight = existing ?? new view.Highlight();
     highlight.add(range);
@@ -178,7 +179,7 @@ function observeAssistantCitationSource(
     const state = list.getState();
     const index = state.indexByKey(itemKey);
     if (index === undefined || !(state.sizeAtIndex(index) > 0)) return;
-    const range = resolveAssistantCitationRange(root, request.citation);
+    const range = resolveAssistantCitationRange(root, request.citation) ?? embeddedPageRange(root);
     const rect = (range ?? root).getBoundingClientRect();
     if (rect.height <= 0 || scrollNode.clientHeight <= 0) {
       clear();
@@ -240,7 +241,7 @@ function observeAssistantCitationSource(
       return;
     }
     if (view?.Highlight && registry) {
-      highlighted = new view.Highlight(range);
+      highlighted = new view.Highlight(...(isEmbeddedPageRange(range) ? [] : [range]));
       registry.set("t3-assistant-citation", highlighted);
       ownedRange = range;
       root.dataset.citationHighlighted = "true";
