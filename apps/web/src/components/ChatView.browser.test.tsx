@@ -1158,14 +1158,20 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
     recent: [],
   });
   const writes: Array<{ readonly projectId: string; readonly path: string }> = [];
+  let written: Promise<void> = Promise.resolve();
   using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () => Effect.sync(state));
   using _log = answerRpc(WS_METHODS.vibebossMemoryGetLog, () => Effect.succeed({ entries: [] }));
+  let reads = 0;
   using _read = answerRpc(WS_METHODS.vibebossMemoryRead, (input: { readonly path: string }) =>
-    Effect.succeed({ path: input.path, content: "- saved" }),
+    Effect.sync(() => {
+      reads += 1;
+      return { path: input.path, content: "- saved" };
+    }),
   );
   using _write = answerRpc(WS_METHODS.vibebossMemoryWrite, (input: (typeof writes)[number]) =>
-    Effect.sync(() => {
+    Effect.promise(async () => {
       writes.push(input);
+      await written;
       return state();
     }),
   );
@@ -1189,9 +1195,26 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
   await show(PROJECT_ID);
   await expect.element(draft).toHaveValue("not saved yet");
   await expect.element(draft).not.toHaveFocus();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  // Words typed after Save is pressed stay until they are saved too.
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const slow = Promise.withResolvers<void>();
+  written = slow.promise;
+  await save.click();
+  await show(other);
+  await show(PROJECT_ID);
+  await userEvent.fill(draft, "typed while saving");
+  const refreshed = reads;
+  slow.resolve();
+  await vi.waitFor(() => expect(reads).toBeGreaterThan(refreshed));
+  await expect.element(draft).toHaveValue("typed while saving");
+  await save.click();
   await expect.element(draft).not.toBeInTheDocument();
-  expect(writes).toEqual([{ projectId: PROJECT_ID, path: "current.md", content: "not saved yet" }]);
+  const note = { projectId: PROJECT_ID, path: "current.md" };
+  expect(writes).toEqual([
+    { ...note, content: "not saved yet" },
+    { ...note, content: "typed while saving" },
+  ]);
 
   // Someone else adds the file while its name is being typed here.
   await page.getByRole("button", { name: "New task" }).click();
@@ -1199,7 +1222,7 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
   files = [...files, file("tasks/Demo.md", "task", "Demo")];
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("heading", { name: "Demo" })).toBeVisible();
-  expect(writes).toHaveLength(1);
+  expect(writes).toHaveLength(2);
 });
 
 it("leaves a deleted thread's link when the environment has no other threads", async () => {

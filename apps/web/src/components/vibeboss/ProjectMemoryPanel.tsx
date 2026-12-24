@@ -231,6 +231,8 @@ function useMemoryEditor(props: {
   // A draft that was already open when the page came back must not take the focus.
   const [started, setStarted] = useState(false);
   const text = file ? (content.data?.content ?? null) : "";
+  // While the file is read again, an edit would start from its earlier text.
+  const ready = text !== null && !content.isPending;
   const start = () => {
     setStarted(true);
     setDraft(text);
@@ -244,11 +246,12 @@ function useMemoryEditor(props: {
     });
     setSaving(false);
     if (saved(result) === null) return;
-    setDraft(null);
+    // Words typed while this was saving are still unsaved, so only the saved text goes.
+    if (useMemoryDrafts.getState()[key]?.text === draft) setDraft(null);
     content.refresh();
     props.onSaved();
   };
-  return { text, draft, setDraft, start, started, saving, save };
+  return { text, ready, draft, setDraft, start, started, saving, save };
 }
 
 /** One file: read as Markdown, edited in place. */
@@ -300,7 +303,7 @@ export function MemoryDocument(props: {
                 <ArchiveIcon aria-hidden />
               </IconAction>
             ) : null}
-            <IconAction label={gt`Edit`} disabled={editor.text === null} onClick={editor.start}>
+            <IconAction label={gt`Edit`} disabled={!editor.ready} onClick={editor.start}>
               <PencilIcon aria-hidden />
             </IconAction>
             {props.tools}
@@ -459,7 +462,7 @@ function OtherNotes(props: {
   onChanged: () => void;
 }) {
   const gt = useGT();
-  const { text, draft, setDraft, start, started, saving, save } = useMemoryEditor({
+  const { text, ready, draft, setDraft, start, started, saving, save } = useMemoryEditor({
     target: props.target,
     path: "current.md",
     file: props.memory.files.find((file) => file.kind === "current") ?? null,
@@ -473,7 +476,7 @@ function OtherNotes(props: {
           <T context="project notes that belong to no single task">Other notes</T>
         </h3>
         {draft === null ? (
-          <IconAction label={gt`Edit other notes`} disabled={text === null} onClick={start}>
+          <IconAction label={gt`Edit other notes`} disabled={!ready} onClick={start}>
             <PencilIcon aria-hidden />
           </IconAction>
         ) : null}
