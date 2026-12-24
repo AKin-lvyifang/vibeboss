@@ -27,9 +27,9 @@ const shared = {
 const ProjectMemoryWriteTool = Tool.make("project_memory_write", {
   ...shared,
   description:
-    "Write one file of this project's memory (the `.vibeboss-memory` folder) with its full new content. `path` is relative to that folder: `current.md`, `decisions.md`, `tasks/<name>.md`, or a `.md` under `spec/` (subfolders allowed). decisions.md only grows: keep all of its text and add new decisions at the end. Only the main agent may write; a delegated task hands its findings back instead.",
+    "Write one file of this project's memory (the `.vibeboss-memory` folder) with its full new content. `path` is relative to that folder: `current.md`, `decisions.md`, `tasks/<name>.md`, or a `.md` under `spec/` (subfolders allowed). decisions.md only grows: keep all of its text and add new decisions at the end. Only the main agent may write; a delegated task hands its findings back instead. 仅 spec/ 在一级标题下写一行用途和阅读时机。例「介绍：订单列表卡片的版式规则。改这些卡片前要读。」反例「介绍：一些规则」。",
   parameters: Schema.Struct({ path: Schema.String, content: Schema.String }),
-  success: Schema.Struct({ path: Schema.String }),
+  success: Schema.Struct({ path: Schema.String, hint: Schema.optional(Schema.String) }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
@@ -40,7 +40,7 @@ const ProjectMemoryArchiveTool = Tool.make("project_memory_archive", {
   description:
     "Move a finished task file (`tasks/<name>.md`) of this project's memory into `archive/`.",
   parameters: Schema.Struct({ path: Schema.String }),
-  success: Schema.Struct({ path: Schema.String }),
+  success: Schema.Struct({ path: Schema.String, hint: Schema.optional(Schema.String) }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)

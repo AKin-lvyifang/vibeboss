@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { overview, specIntro, specList } from "./ProjectMemoryText.ts";
 import * as ServerConfig from "../config.ts";
 
 export const MEMORY_FOLDER = ".vibeboss-memory";
@@ -31,8 +32,6 @@ export const serialized = Semaphore.makeUnsafe(1).withPermits(1);
 const MAX_FILE_BYTES = 64 * 1024;
 const KEEP_DAYS = 90;
 const RECENT = 5;
-/** How much of current.md the first prompt of a conversation carries. */
-const CURRENT_IN_PROMPT = 4000;
 /** Prompts a main conversation may send without writing memory before it is reminded. */
 const REMIND_AFTER = 8;
 
@@ -176,7 +175,21 @@ const publicEntry = (entry: LogEntry): VibeBossMemoryLogEntry => ({
  * Bookkeeping beside the log: when the memory was last tidied, how many main conversations have
  * started since, and how many prompts each conversation has sent since it last wrote memory.
  */
+const Receipt = Schema.Struct({
+  providerThreadId: Schema.String,
+  nativeThreadId: Schema.NullOr(Schema.String),
+  compactionId: Schema.NullOr(Schema.String),
+  resetRunId: Schema.NullOr(Schema.String),
+  scannedAt: Schema.Number,
+  attemptId: Schema.String,
+  runId: Schema.String,
+  previousCount: Schema.optional(Schema.Number),
+});
+type Receipt = typeof Receipt.Type;
 const Meta = Schema.Struct({
+  overviewTurns: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  delivered: Schema.optional(Schema.Record(Schema.String, Receipt)),
+  members: Schema.optional(Schema.Record(Schema.String, Receipt)),
   root: Schema.String,
   lastTidyAt: Schema.String,
   sessions: Schema.Number,
@@ -191,7 +204,13 @@ const metaFile = Effect.fn("VibeBossMemory.metaFile")(function* (root: string) {
   return (yield* logFile(root)).replace(/\.jsonl$/, ".meta.json");
 });
 
-export const readMeta = Effect.fn("VibeBossMemory.readMeta")(function* (root: string) {
+export const readMeta = Effect.fn("VibeBossMemory.readMeta")(function* (
+  root: string,
+): Effect.fn.Return<
+  MemoryMeta,
+  never,
+  FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+> {
   const fs = yield* FileSystem.FileSystem;
   const raw = yield* fs.readFileString(yield* metaFile(root)).pipe(Effect.option);
   const meta = Option.isNone(raw) ? Option.none() : decodeMeta(raw.value);
@@ -204,14 +223,28 @@ export const readMeta = Effect.fn("VibeBossMemory.readMeta")(function* (root: st
   } satisfies MemoryMeta;
 });
 
-export const writeMeta = Effect.fn("VibeBossMemory.writeMeta")(function* (meta: MemoryMeta) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const file = yield* metaFile(meta.root);
-  const quiet = Object.fromEntries(Object.entries(meta.quiet).slice(-KEEP_QUIET_THREADS));
-  yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-  yield* fs.writeFileString(file, encodeMeta({ ...meta, quiet }));
-});
+// Proposals can already hold the file lock when they update bookkeeping.
+const metaLock = Semaphore.makeUnsafe(1).withPermits(1);
+function recent<T>(
+  record: Readonly<Record<string, T>> | undefined,
+  id: string,
+  value: T | undefined,
+) {
+  const next = { ...record };
+  delete next[id];
+  if (value !== undefined) next[id] = value;
+  return Object.fromEntries(Object.entries(next).slice(-KEEP_QUIET_THREADS));
+}
+
+export const updateMeta = Effect.fn("VibeBossMemory.updateMeta")(function* (
+  root: string,
+  change: (meta: MemoryMeta) => MemoryMeta,
+) {
+  const original = yield* readMeta(root);
+  const next = change(original);
+  if (next !== original) yield* atomic(yield* metaFile(root), encodeMeta(next));
+  return next;
+}, metaLock);
 
 /** Every project whose memory has bookkeeping, for the tidy worker to check. */
 export const listMetas = Effect.fn("VibeBossMemory.listMetas")(function* () {
@@ -231,10 +264,21 @@ export const listMetas = Effect.fn("VibeBossMemory.listMetas")(function* () {
 export const markWritten = Effect.fn("VibeBossMemory.markWritten")(function* (
   root: string,
   threadId: string | undefined,
+  kind?: VibeBossMemoryKind,
 ) {
   if (threadId === undefined) return;
-  const meta = yield* readMeta(root);
-  yield* writeMeta({ ...meta, quiet: { ...meta.quiet, [threadId]: 0 } });
+  yield* updateMeta(root, (meta) => {
+    const count = meta.overviewTurns?.[threadId];
+    return {
+      ...meta,
+      quiet: recent(meta.quiet, threadId, 0),
+      overviewTurns: recent(
+        meta.overviewTurns,
+        threadId,
+        kind === "current" ? undefined : kind === "task" ? (count ?? 0) : count,
+      ),
+    };
+  });
 });
 
 export const folderOf = Effect.fn("VibeBossMemory.folderOf")(function* (root: string) {
@@ -287,8 +331,8 @@ export const listFiles = Effect.fn("VibeBossMemory.listFiles")(function* (folder
   return files;
 });
 
-/** Writes or deletes files and logs the change with what each held before. */
-export const applyChange = Effect.fn("VibeBossMemory.applyChange")(function* (
+/** Caller holds serialized across validation and these logged file changes. */
+export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(function* (
   root: string,
   change: {
     readonly author: VibeBossMemoryAuthor;
@@ -329,7 +373,9 @@ export const applyChange = Effect.fn("VibeBossMemory.applyChange")(function* (
   };
   yield* writeLog(root, [...(yield* readLog(root)), entry]);
   return entry;
-}, serialized);
+});
+const applyChange = (...args: Parameters<typeof applyChangeLocked>) =>
+  serialized(applyChangeLocked(...args));
 
 /**
  * Copies a `.codex-memory/` folder's Markdown into the new layout and leaves the old folder as it
@@ -414,12 +460,7 @@ export const ensure = Effect.fn("VibeBossMemory.ensure")(function* (
   const files = new Map<string, string>(SKELETON);
   for (const file of legacy) files.set(file.path, file.content);
   yield* (yield* FileSystem.FileSystem).makeDirectory(folder, { recursive: true });
-  yield* writeMeta({
-    root,
-    lastTidyAt: DateTime.formatIso(yield* DateTime.now),
-    sessions: 0,
-    quiet: {},
-  });
+  yield* updateMeta(root, (meta) => ({ ...meta }));
   yield* applyChange(root, {
     author,
     summary: legacy.length > 0 ? "建立项目记忆，照搬 Codex 旧记忆" : "建立项目记忆",
@@ -468,7 +509,7 @@ export const writeFile = Effect.fn("VibeBossMemory.writeFile")(function* (
     summary: `${created ? "新建" : ""}${describePath(known.path, known.kind)}`,
     files: [{ path: known.path, content: input.content }],
   });
-  yield* markWritten(root, by.threadId);
+  yield* markWritten(root, by.threadId, known.kind);
   return { path: known.path, logId: entry?.id ?? null };
 }, failsAs("保存项目记忆失败"));
 
@@ -477,6 +518,7 @@ export const archiveTask = Effect.fn("VibeBossMemory.archiveTask")(function* (
   root: string,
   input: string,
   by: MemoryWriter,
+  stillListed = false,
 ) {
   const known = classifyPath(input);
   if (typeof known === "string") return yield* fail(known);
@@ -499,7 +541,7 @@ export const archiveTask = Effect.fn("VibeBossMemory.archiveTask")(function* (
       { path: known.path, content: null },
     ],
   });
-  yield* markWritten(root, by.threadId);
+  yield* markWritten(root, by.threadId, stillListed ? "task" : undefined);
   return { path: target };
 }, failsAs("归档任务失败"));
 
@@ -546,118 +588,200 @@ export const getLog = Effect.fn("VibeBossMemory.getLog")(function* (root: string
 
 export type MemoryRole = "main" | "member";
 
-/** The note a conversation's prompt carries; pure so the wording can be tested. */
+export const taskNames = Effect.fn("ProjectMemory.taskNames")(function* (root: string) {
+  const path = yield* Path.Path;
+  return (yield* listMarkdown(path.join(yield* folderOf(root), "tasks"))).map((file) =>
+    titleOf(file.path),
+  );
+});
+
 export function memoryNote(input: {
   readonly folder: string;
   readonly role: MemoryRole;
-  /** The first prompt of a conversation carries the file list and the current state. */
   readonly full: boolean;
   readonly files: ReadonlyArray<string>;
+  readonly specs?: ReadonlyArray<string>;
   readonly current: string | null;
   readonly justCreated: boolean;
-  /** The main agent has gone a while without writing memory in this conversation. */
   readonly remind?: boolean;
+  readonly remindOverview?: boolean;
 }): string {
-  const layout =
-    "current.md（现状）、decisions.md（决策）、spec/（项目规范，可分文件夹）、tasks/（进行中的任务）、archive/（归档）";
-  const lines = [
-    "<project_memory>",
-    `这个项目的记忆在 ${input.folder}，所有智能体共用：${layout}。`,
-  ];
+  const lines = ["<project_memory>", `项目记忆在 ${input.folder}，所有智能体共用。`];
   if (input.full) {
-    if (input.files.length > 0) lines.push(`现有文件：${input.files.join("、")}`);
-    const current = input.current?.trim() ?? "";
-    if (current !== "") {
+    if (input.files.length) lines.push(`现有文件：${input.files.join("、")}`);
+    const current = overview(input.current);
+    if (current.text)
       lines.push(
-        "现状（current.md）：",
-        current.length > CURRENT_IN_PROMPT
-          ? `${current.slice(0, CURRENT_IN_PROMPT)}\n……（太长，余下的直接读文件）`
-          : current,
+        "总览（current.md）：",
+        current.visible + (current.truncated ? "\n……（太长，余下的直接读文件）" : ""),
       );
-    }
-    lines.push("动手前按需读和任务相关的项目规范、任务文件；上面已给出的不用再读。");
+    lines.push(
+      "先看 current.md，再读相关任务 tasks/<名称>.md，接着对照规范清单。动手前必须读完相关规范全文，不相关的不用读。需要时再查 decisions.md 和 archive/。",
+    );
   }
+  if (input.specs?.length)
+    lines.push(input.full ? "规范清单：" : "规范有新增或改动，相关的重新读。", ...input.specs);
   if (input.role === "member") {
     lines.push(
-      "你是被派活的成员：项目记忆只读，不要修改。值得记下的结论写进交回结果，由主控决定是否并入。",
+      input.full
+        ? "成员只读，不修改项目记忆，值得记的结论交回主控。"
+        : "成员只读，先看 current.md，没读过的相关规范先读全文再动手。",
     );
   } else {
-    if (input.justCreated) {
+    if (input.justCreated) lines.push("项目记忆刚建好，先写 current.md。");
+    if (input.full)
       lines.push(
-        "项目记忆刚建好，现状还是空的：弄清这次要做什么后，先用 project_memory_write 写好 current.md。",
+        "主控只用 project_memory_write 写记忆，便于查看和撤销。成员交回的结论由你判断后并入。",
+        "- 跨会话任务的进度和范围写进任务文件。current.md 只记当下，每项简写目标、进度、下一步，指向任务文件和相关规范。结束就移除并用 project_memory_archive 归档。",
+        "- 用户确认的决定带日期追加到 decisions.md，保留旧文。",
+        "- 长期规则和值得记的坑写到 spec/，可分目录。任务结束不删规范，失效或被取代时改原文件。",
+        "不记闲聊、未确认的想法、密钥或代码和 git 已说明的内容。",
       );
-    }
-    lines.push(
-      input.full
-        ? [
-            "你是主控，负责维护项目记忆，只用 project_memory_write 写（不要直接改文件，用户要能看到记录并撤销），任务做完用 project_memory_archive 归档。这些时候要写：",
-            "- 进度或下一步变了：改 current.md，只留当前有效的，过期进度删掉或移到归档。",
-            "- 用户确认了以后要照做的决定：追加进 decisions.md，带日期，不删旧的。",
-            "- 定下了项目长期要守的规则，或踩到值得记的坑：写进 spec/ 下合适的文件。",
-            "- 开始、完成或改了范围的跨会话任务：tasks/<名称>.md。",
-            "- 成员交回的结论：你判断后再并入。",
-            "不记：闲聊、没确认的想法、能从代码或 git 直接看出来的内容、密钥。",
-          ].join("\n")
-        : "你是主控：进度、用户确认的决定、长期规则或任务有变化时，用 project_memory_write 更新项目记忆。",
-    );
+    else
+      lines.push(
+        "先看 current.md，没读过的相关规范先读全文再动手。主控用 project_memory_write 更新进度、任务、决定和规则，任务结束就从总览移除。",
+      );
+    if (input.remindOverview)
+      lines.push(
+        `任务更新后已 ${REMIND_AFTER} 轮没动 current.md，请补上在做但未列出的任务，移除已结束的任务，无变化就不写。`,
+      );
+    else if (input.remind)
+      lines.push(
+        `这个会话已经 ${REMIND_AFTER} 轮没更新项目记忆了，有新决定、进度或教训就补记，没有就不用写。`,
+      );
   }
-  if (input.remind === true && input.role === "main") {
-    lines.push(
-      `这个会话已经 ${REMIND_AFTER} 轮没更新项目记忆了：这期间如果定了事、进度变了或踩了坑，先补记再继续；没有就不用写。`,
-    );
-  }
-  lines.push("</project_memory>");
-  return lines.join("\n");
+  return [...lines, "</project_memory>"].join("\n");
 }
 
-/**
- * The note for one prompt, creating the memory on a project's first main conversation. Empty when
- * the project folder is unreachable, or for a member when the project has no memory yet.
- */
+export type NoteTarget = Omit<Receipt, "scannedAt" | "previousCount">;
+
+export const dropNote = Effect.fn("ProjectMemory.dropNote")(
+  function* (root: string, threadId: string, role: MemoryRole, attempts: readonly string[]) {
+    const key = role === "member" ? "members" : "delivered";
+    yield* updateMeta(root, (meta) => {
+      const last = meta[key]?.[threadId];
+      if (!last || !attempts.includes(last.attemptId)) return meta;
+      const before = last.previousCount;
+      const restore =
+        before !== undefined &&
+        meta.overviewTurns?.[threadId] === (before + 1 >= REMIND_AFTER ? undefined : before + 1);
+      return {
+        ...meta,
+        [key]: recent<Receipt>(meta[key], threadId, undefined),
+        ...(restore ? { overviewTurns: recent(meta.overviewTurns, threadId, before) } : {}),
+      };
+    });
+  },
+  (effect) => Effect.ignore(effect),
+);
+
+const emptyNote = { note: "", accepted: Effect.void, dropped: Effect.void };
 export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
   function* (input: {
     readonly root: string | undefined;
     readonly role: MemoryRole;
-    readonly full: boolean;
+    readonly first: boolean;
     readonly source: string;
     readonly threadId: string;
+    readonly target: NoteTarget;
+    readonly recovered?: boolean;
   }) {
-    // Without an absolute state folder (some tests) the update log would land in the cwd.
+    const { root, threadId, role, target } = input;
     const { stateDir } = yield* ServerConfig.ServerConfig;
-    if (!(yield* Path.Path).isAbsolute(stateDir)) return "";
-    if (input.root === undefined || !(yield* isDirectory(input.root))) return "";
-    const folder = yield* folderOf(input.root);
+    const path = yield* Path.Path;
+    if (!path.isAbsolute(stateDir) || root === undefined || !(yield* isDirectory(root)))
+      return emptyNote;
+    const folder = yield* folderOf(root);
     let justCreated = false;
     if (!(yield* isDirectory(folder))) {
-      if (input.role === "member") return "";
-      justCreated = yield* ensure(input.root, input.source, "system");
+      if (role === "member") return emptyNote;
+      justCreated = yield* ensure(root, input.source, "system");
     }
-    const full = input.full || justCreated;
+    const key = role === "member" ? "members" : "delivered";
     let remind = false;
-    if (input.role === "main") {
-      const meta = yield* readMeta(input.root);
-      const quiet = (meta.quiet[input.threadId] ?? 0) + 1;
-      remind = quiet >= REMIND_AFTER;
-      yield* writeMeta({
-        ...meta,
-        sessions: meta.sessions + (input.full ? 1 : 0),
-        quiet: { ...meta.quiet, [input.threadId]: remind ? 0 : quiet },
-      });
-    }
-    const files = full ? (yield* listFiles(folder)).map((file) => file.path) : [];
-    const current = full
-      ? yield* readOptional((yield* Path.Path).join(folder, "current.md"))
-      : null;
-    const emptyCurrent = (current ?? "").replace(/^#.*$/gm, "").trim() === "";
-    return memoryNote({
+    const meta =
+      role === "member"
+        ? yield* readMeta(root)
+        : yield* updateMeta(root, (meta) => {
+            const quiet = (meta.quiet[threadId] ?? 0) + 1;
+            remind = quiet >= REMIND_AFTER;
+            return { ...meta, quiet: recent(meta.quiet, threadId, remind ? 0 : quiet) };
+          });
+    const previous = meta[key]?.[threadId];
+    // Some adapters assign the native id only after the first prompt. Bind it
+    // on the next delivery, without treating that first assignment as a switch.
+    const full =
+      justCreated ||
+      input.recovered ||
+      !previous ||
+      previous.providerThreadId !== target.providerThreadId ||
+      (previous.nativeThreadId !== null && previous.nativeThreadId !== target.nativeThreadId) ||
+      previous.compactionId !== target.compactionId ||
+      previous.resetRunId !== target.resetRunId;
+    const count =
+      role === "main" && previous?.runId !== target.runId
+        ? meta.overviewTurns?.[threadId]
+        : undefined;
+    const remindOverview = count !== undefined && count + 1 >= REMIND_AFTER;
+    const scannedAt = yield* Clock.currentTimeMillis;
+    const files = full ? yield* listFiles(folder) : [];
+    const specs = full
+      ? files.filter((f) => f.kind === "spec")
+      : (yield* listMarkdown(path.join(folder, "spec")))
+          .filter((f) => Date.parse(f.modifiedAt) >= previous.scannedAt)
+          .map((f) => ({ path: "spec/" + f.path }));
+    const descriptions = yield* Effect.forEach(specs, (f) =>
+      Effect.gen(function* () {
+        const content = yield* readOptional(path.join(folder, f.path));
+        return { path: f.path, description: specIntro(content ?? "").description };
+      }),
+    );
+    const current = full ? yield* readOptional(path.join(folder, "current.md")) : null;
+    const emptyCurrent = !current?.trim() || current.trim() === SKELETON[0]![1].trim();
+    const note = memoryNote({
       folder,
-      role: input.role,
+      role,
       full,
-      files,
+      files: files.filter((f) => f.kind !== "spec").map((f) => f.path),
+      specs: specList(descriptions),
       current: emptyCurrent ? null : current,
       justCreated: justCreated && emptyCurrent,
       remind,
+      remindOverview,
     });
+    const env = yield* Effect.context<
+      FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+    >();
+    const accepted = updateMeta(root, (latest) => {
+      const last = latest[key]?.[threadId];
+      const advance =
+        count !== undefined &&
+        last?.runId !== target.runId &&
+        latest.overviewTurns?.[threadId] === count;
+      const receipt: Receipt = {
+        ...target,
+        scannedAt,
+        ...(advance ? { previousCount: count } : {}),
+      };
+      return {
+        ...latest,
+        [key]: recent(latest[key], threadId, receipt),
+        sessions:
+          latest.sessions +
+          (role === "main" && input.first && last?.runId !== target.runId ? 1 : 0),
+        ...(advance
+          ? {
+              overviewTurns: recent(
+                latest.overviewTurns,
+                threadId,
+                remindOverview ? undefined : count + 1,
+              ),
+            }
+          : {}),
+      };
+    }).pipe(Effect.provide(env), Effect.ignore);
+    const dropped = dropNote(root, threadId, role, [target.attemptId]).pipe(Effect.provide(env));
+    return { note, accepted, dropped };
   },
-  Effect.orElseSucceed(() => ""),
+  Effect.orElseSucceed(() => emptyNote),
 );

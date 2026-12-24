@@ -38,6 +38,7 @@ export function makeContextReader(
   >,
   message: ContextArgs[3],
   boundary: number,
+  readCompaction?: ContextArgs[7],
 ) {
   return Effect.fn("TurnMemory.readContext")(function* (
     run: OrchestrationV2Run,
@@ -67,6 +68,7 @@ export function makeContextReader(
       target,
       nativeInputs,
       boundary,
+      readCompaction,
     );
   });
 }

@@ -1,0 +1,111 @@
+const CURRENT_IN_PROMPT = 4000;
+
+export function overview(content: string | null) {
+  const text = content?.trim() ?? "";
+  const visible = text.slice(0, CURRENT_IN_PROMPT);
+  return { text, visible, truncated: visible.length < text.length };
+}
+
+// Keep offsets in the original text so a name cut in half is never a visible reference.
+export function taskReferences(content: string, names: readonly string[]) {
+  const { text, visible } = overview(content);
+  const masked = text.replace(/\[[^\]\n]*\]\(\s*<?(?:[^)\n]*\/)?archive\/[^)\n]*\)/gu, (link) =>
+    " ".repeat(link.length),
+  );
+  const explicit = new Set<string>();
+  const mentioned = new Set<string>();
+  const shown = new Set<string>();
+  const record = (name: string, end: number) => {
+    mentioned.add(name);
+    if (end <= visible.length) shown.add(name);
+  };
+  const ordered = [...new Set(names)].sort((a, b) => b.length - a.length);
+  for (const match of masked.matchAll(/(?<![a-zA-Z0-9_-])tasks\//gu)) {
+    const start = match.index + match[0].length;
+    const name = ordered.find((n) => masked.startsWith(n + ".md", start));
+    if (name !== undefined) {
+      explicit.add(name);
+      record(name, start + name.length + 3);
+    }
+  }
+  // Old overviews also have list labels, headings and quoted titles without a path.
+  const labels = ordered
+    .map((name) => ({ name, key: name.replace(/\s/gu, "") }))
+    .sort((a, b) => b.key.length - a.key.length);
+  for (const m of masked.matchAll(
+    /^[ \t]*(?:#{1,6}|[-*+]|\d+[.)、])[ \t]+|\*\*|__|[“「『"'‘`]/gmu,
+  )) {
+    const start = m.index + m[0].length;
+    const line = masked.slice(start).split("\n", 1)[0]!;
+    const compact = line.replace(/\s/gu, "");
+    const label = labels.find(({ key }) => compact.startsWith(key));
+    if (!label) continue;
+    let end = start;
+    let remaining = label.key.length;
+    while (remaining > 0 && end < masked.length) {
+      if (!/\s/u.test(masked[end]!)) remaining--;
+      end++;
+    }
+    if (end === masked.length || /[\s\p{P}`]/u.test(masked[end]!)) record(label.name, end);
+  }
+  return { explicit, mentioned, shown };
+}
+
+export function specIntro(content: string) {
+  const lines: string[] = [];
+  let fence = "";
+  for (const raw of content.split(/\r?\n/u)) {
+    const line = raw.trim();
+    const marker = /^(`{3,}|~{3,})/u.exec(line)?.[0];
+    if (fence) {
+      if (marker?.startsWith(fence)) fence = "";
+    } else if (marker) {
+      fence = marker;
+    } else if (line) lines.push(line);
+  }
+  const heading = lines.findIndex((line) => /^#\s/u.test(line));
+  const title = heading < 0 ? "" : lines[heading]!.slice(1).trim();
+  const body = lines.slice(heading + 1);
+  const first = body[0]?.replace(/^>\s*/u, "");
+  const intro = title ? /^介绍[：:]\s*(.+)$/u.exec(first ?? "")?.[1]?.trim() : undefined;
+  const prose = body
+    .find((line) => line && !/^(?:#{1,6}(?:\s|$)|(?:>\s*)?介绍[：:]\s*$)/u.test(line))
+    ?.replace(/^(?:[-*+>]|\d+[.)])\s*/u, "")
+    .split(/(?<=[。！？!?]|\.\s)/u, 1)[0];
+  return {
+    hasIntro: !!intro,
+    description: (intro || [title, prose].filter(Boolean).join(" · ")).slice(0, 120),
+  };
+}
+
+export function specList(specs: readonly { path: string; description: string }[]) {
+  const total = specs.reduce((n, s) => n + s.description.length, 0);
+  const ratio = total > 4000 ? 4000 / total : 1;
+  return specs.map(({ path, description }) => {
+    const intro = description.slice(0, Math.floor(description.length * ratio)).toWellFormed();
+    return intro ? `${path}：${intro}` : path;
+  });
+}
+
+export function overviewHint(content: string) {
+  const { text, truncated } = overview(content);
+  return truncated
+    ? `current.md 共 ${text.length} 字，新会话只看到前 ${CURRENT_IN_PROMPT} 字。把在做的事放最前，移除已结束的任务，长期规则移到 spec/。`
+    : undefined;
+}
+
+export function taskHint(
+  content: string,
+  names: readonly string[],
+  name: string,
+  archive: boolean,
+) {
+  const { mentioned, shown } = taskReferences(content, [...names, name]);
+  if (archive)
+    return mentioned.has(name) ? `请从 current.md 移除已归档的任务“${name}”。` : undefined;
+  if (shown.has(name)) return undefined;
+  const action = mentioned.has(name)
+    ? `新会话只看到 current.md 前 ${CURRENT_IN_PROMPT} 字，请把“${name}”挪到最前面`
+    : `请在 current.md 补上目标、进度、下一步，指向 tasks/${name}.md`;
+  return `还在做的话，${action}。已结束就不要补，用 project_memory_archive 归档并从总览移除。`;
+}
