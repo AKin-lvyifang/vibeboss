@@ -43,10 +43,18 @@ export function taskReferences(content: string, names: readonly string[]) {
   });
   for (const match of masked.matchAll(/(?<![a-zA-Z0-9_-])tasks\//gu)) {
     const start = match.index + match[0].length;
-    const name = ordered.find((n) => masked.startsWith(n + ".md", start));
-    if (name !== undefined) {
-      explicit.add(name);
-      record(name, start + name.length + 3);
+    const raw = ordered.find((n) => masked.startsWith(n + ".md", start));
+    const token = /^\S*/u.exec(masked.slice(start))![0];
+    const encoded = [...token.matchAll(/\.md/gu)]
+      .map(({ index }) => ({ name: decoded(token.slice(0, index)), end: start + index + 3 }))
+      .findLast(({ name }) => ordered.includes(name));
+    const found =
+      raw !== undefined && raw.length >= (encoded?.name.length ?? 0)
+        ? { name: raw, end: start + raw.length + 3 }
+        : encoded;
+    if (found !== undefined) {
+      explicit.add(found.name);
+      record(found.name, found.end);
     }
   }
   // Old overviews also have list labels, headings and quoted titles without a path.

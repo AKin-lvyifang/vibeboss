@@ -151,6 +151,8 @@ it("reads encoded task links and ignores their hover titles", () => {
     ['[详情](tasks/订单 (新版).md "登录")', "订单 (新版)"],
     ["[详情](tasks/短.md%20修订.md#进度)", "短.md 修订"],
     ["[**登录**](tasks/短.md)，另见 [登录](archive/登录.md)", "短"],
+    ["仍在进行，见 tasks/订单%20导出.md。", "订单 导出"],
+    ["见 `tasks/短.md%20修订.md`", "短.md 修订"],
   ] as const) {
     const refs = taskReferences(`- ${link}`, names);
     assert.deepStrictEqual([...refs.explicit], [name], link);
