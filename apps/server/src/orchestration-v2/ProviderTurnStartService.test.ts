@@ -2380,7 +2380,7 @@ const projectTurns = Effect.gen(function* () {
   const turn = Effect.fnUntraced(function* (
     turnNumber: number,
     compacted: boolean | "failed" | "interrupted" = false,
-    mode: "prompt" | "refused" | "slash" | "resume" | "member" = "prompt",
+    mode: "prompt" | "refused" | "slash" | "resume" | "member" | "provider" = "prompt",
   ) {
     const h = makeLocalCommandHarness({
       text: mode === "slash" ? "/preview 继续" : "继续",
@@ -2404,6 +2404,17 @@ const projectTurns = Effect.gen(function* () {
             relationshipToParent: "subagent",
           },
         },
+      });
+    }
+    if (mode === "provider") {
+      const projection = h.projection();
+      h.setProjection({
+        ...projection,
+        messages: projection.messages.map((m) =>
+          m.id === projection.runs.at(-1)?.userMessageId
+            ? { ...m, createdBy: "agent", creationSource: "provider" }
+            : m,
+        ),
       });
     }
     if (compacted) {
@@ -2541,5 +2552,20 @@ effectIt.effect(
       yield* write("current.md", "核对现状" + fill + "字");
       expect(yield* active.compact("side-chat-native")).toBeNull();
       expect((yield* turn(3, true)).text).toContain("核对现状");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+effectIt.effect(
+  "a Claude provider wake without a prompt does not consume the post-compaction overview",
+  () =>
+    Effect.gen(function* () {
+      const { write, turn } = yield* projectTurns;
+      yield* write("current.md", "首次说明");
+      yield* turn(1);
+      yield* write("current.md", "压缩后待送的现状");
+      const wake = yield* turn(2, true, "provider");
+      expect((yield* turn(3, true)).text).toContain("压缩后待送的现状");
+      expect(wake.text).not.toContain("<project_memory>");
+      expect((yield* turn(4, true)).text).not.toContain("压缩后待送的现状");
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

@@ -61,6 +61,7 @@ import * as VibeBossProjectMemory from "../vibeboss/ProjectMemory.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
+  isClaudeProviderContinuationTurn,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLeases, withTurnStartReservation } from "../workspace/workspaceLease.ts";
 import { projectFolders } from "../workspace/WorkspaceFolders.ts";
@@ -3507,8 +3508,11 @@ export const layer: Layer.Layer<
             attemptId: attempt.id,
             runId: run.id,
           };
+          // A Claude background notification continues inside the SDK without sending message.text.
           const projectMemory =
-            prompt && projectRoot !== undefined
+            prompt &&
+            projectRoot !== undefined &&
+            !(session.driver === CLAUDE_PROVIDER && isClaudeProviderContinuationTurn(turnInput))
               ? yield* withMemoryServices(
                   VibeBossProjectMemory.promptNote({
                     root: projectRoot,

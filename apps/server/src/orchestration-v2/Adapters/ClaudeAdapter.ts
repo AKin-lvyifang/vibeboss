@@ -316,6 +316,7 @@ import {
   ClaudeAgentSdkQueryRunnerError,
   ClaudeProviderCapabilities,
   ClaudeSettingsLaunchArgError,
+  isClaudeProviderContinuationTurn,
   layerQueryRunner,
   readClaudeLaunchArgSettings,
   type ClaudeAdapterDriverEnv,
@@ -5731,12 +5732,6 @@ function isClaudeActiveSteeringAbortResult(message: SDKResultMessage): boolean {
   return (
     message.terminal_reason === "aborted_streaming" || message.terminal_reason === "aborted_tools"
   );
-}
-
-function isClaudeProviderContinuationTurn(
-  input: ProviderAdapter.ProviderAdapterTurnInput,
-): boolean {
-  return input.message.createdBy === "agent" && input.message.creationSource === "provider";
 }
 
 function isClaudePromptEchoGatedFrame(message: SDKMessage): boolean {
