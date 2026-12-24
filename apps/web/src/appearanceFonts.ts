@@ -106,6 +106,7 @@ export function applyAppearanceFontVariables(
   const code = clampCodeFontSize(preferences.sizeCode);
   root.style.setProperty("--font-size-code", `${code}px`);
   root.style.setProperty("--diffs-font-size", `${code}px`);
+  root.style.setProperty("--diffs-line-height", `${codeLineHeight(code)}px`);
 
   if (preferences.smoothing) {
     root.style.setProperty("-webkit-font-smoothing", "antialiased");
@@ -134,6 +135,11 @@ function clampPromptFontSize(value: number): number {
 
 function clampCodeFontSize(value: number): number {
   return clampFontSize(value, MIN_CODE_FONT_SIZE, MAX_CODE_FONT_SIZE, DEFAULT_CODE_FONT_SIZE);
+}
+
+/** Row height of diffs and file previews. Virtualized viewers need the same number in their metrics. */
+export function codeLineHeight(sizeCode: number): number {
+  return Math.max(20, Math.round(clampCodeFontSize(sizeCode) * 1.4));
 }
 
 const FONT_PROBE_TEXT = "mmmmmmmmMMWli1O0@# fjord";
