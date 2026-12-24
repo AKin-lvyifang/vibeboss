@@ -1,5 +1,5 @@
-// VibeBoss: the main agent writes project memory through these tools, so each change is checked,
-// logged and can be undone. Members get a refusal: the main agent merges what they hand back.
+import { ReadInput, ReadPage } from "../../../vibeboss/ProjectMemoryRead.ts";
+import { AgentWrite } from "../../../vibeboss/ProjectMemoryWrite.ts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -24,12 +24,23 @@ const shared = {
   ],
 };
 
+const ProjectMemoryReadTool = Tool.make("project_memory_read", {
+  ...shared,
+  description:
+    "主控和成员可读。无参数看现状、任务和规范清单。传相对路径 path 读全文和 version，或传 query 搜决策、归档、规范和任务。有 nextCursor 时保留原参数并传 cursor 续读。",
+  parameters: ReadInput,
+  success: ReadPage,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const ProjectMemoryWriteTool = Tool.make("project_memory_write", {
   ...shared,
   description:
-    "Write one file of this project's memory (the `.vibeboss-memory` folder) with its full new content. `path` is relative to that folder: `current.md`, `decisions.md`, `tasks/<name>.md`, or a `.md` under `spec/` (subfolders allowed). decisions.md only grows: keep all of its text and add new decisions at the end. Only the main agent may write; a delegated task hands its findings back instead. 仅 spec/ 在一级标题下写一行用途和阅读时机。例「介绍：订单列表卡片的版式规则。改这些卡片前要读。」反例「介绍：一些规则」。",
-  parameters: Schema.Struct({ path: Schema.String, content: Schema.String }),
-  success: Schema.Struct({ path: Schema.String, hint: Schema.optional(Schema.String) }),
+    "仅主控。path 为相对路径。新建用 content，局部修改用唯一 oldText 和 newText，覆盖用 content 和 project_memory_read 的 version 作为 expectedVersion。current.md 只记跨任务事项，最多 4000 字。tasks/<名称>.md 每次必传 state（进行中、等你定、等实测、暂停）和 summary（进度和下一步，80 字内）。spec/ 下每次必传 intro（用途和阅读时机，60 字内）。进度或介绍可单独更新，由程序写入标题下。decisions.md 只传 append 追加。其他文件限 64KB。",
+  parameters: AgentWrite,
+  success: Schema.Struct({ path: Schema.String, version: Schema.String }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
@@ -40,10 +51,14 @@ const ProjectMemoryArchiveTool = Tool.make("project_memory_archive", {
   description:
     "Move a finished task file (`tasks/<name>.md`) of this project's memory into `archive/`.",
   parameters: Schema.Struct({ path: Schema.String }),
-  success: Schema.Struct({ path: Schema.String, hint: Schema.optional(Schema.String) }),
+  success: Schema.Struct({ path: Schema.String }),
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const ProjectMemoryToolkit = Toolkit.make(ProjectMemoryWriteTool, ProjectMemoryArchiveTool);
+export const ProjectMemoryToolkit = Toolkit.make(
+  ProjectMemoryReadTool,
+  ProjectMemoryWriteTool,
+  ProjectMemoryArchiveTool,
+);

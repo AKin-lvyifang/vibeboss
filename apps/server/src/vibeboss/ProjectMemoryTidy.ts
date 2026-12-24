@@ -6,10 +6,9 @@ import { VibeBossError } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { taskReferences } from "./ProjectMemoryText.ts";
+import { currentError, taskProgress } from "./ProjectMemoryText.ts";
 import * as ProjectMemory from "./ProjectMemory.ts";
 
 const SESSIONS_BETWEEN = 5;
@@ -38,11 +37,11 @@ function tidyPrompt(input: TidyInput): string {
   return [
     `你在整理一个软件项目的项目记忆。今天是 ${input.today}。`,
     "规则：",
-    "- current.md 只留当前仍有效的内容：正在做什么、下一步、关键位置。已经完成或过期的进度从 current.md 里移出，原文放进 expired。",
+    "- current.md 只留仍有效的跨任务事项，不再抄写任务进度。旧任务还没补进度，现状里原有的进度要保留。已完成或过期的内容移到 expired，保留原文。",
     "- 完全重复的条目只留一条。",
     "- “今天”“昨天”“下周”这类相对日期，按今天的日期改成具体日期。",
     "- 不新增事实，不改写意思，不删掉仍有效的内容；拿不准就保留。",
-    "- 任务文件里写明已完成、或 current.md 说已完成的任务，把它的名字放进 done；没把握就不放。放进 done 的任务条目必须从 current.md 移到 expired，保留同一行的其他在做任务。",
+    "- 只从下方候选任务中选择明确写明整体已完成且没有待办的任务，把它的名字放进 done；没把握就不放。放进 done 的任务条目必须从 current.md 移到 expired，保留同一行的其他在做任务。",
     '只输出一个 JSON：{"current": "整理后的 current.md 全文", "expired": "从 current.md 移出的原文，没有就是空字符串", "done": ["已完成的任务名"]}',
     "--- current.md ---",
     input.current,
@@ -103,6 +102,7 @@ export function parseTidyAnswer(
   text: string,
   before: string,
   taskNames: ReadonlyArray<string>,
+  eligible: ReadonlyArray<string> = taskNames,
 ): TidyAnswer | string {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
@@ -119,16 +119,20 @@ export function parseTidyAnswer(
   const expired = typeof record.expired === "string" ? record.expired.trim() : "";
   const done = Array.isArray(record.done)
     ? record.done.filter(
-        (name): name is string => typeof name === "string" && taskNames.includes(name),
+        (name): name is string => typeof name === "string" && eligible.includes(name),
       )
     : [];
   if (before.trim() !== "" && current.trim() === "") return "整理后的现状是空的";
-  const remaining = taskReferences(current, taskNames).mentioned;
+  const error = current !== before && currentError(current);
+  if (error) return error;
   const completed = new Set(done);
-  for (const name of taskReferences(before, taskNames).explicit) {
-    if (!completed.has(name) && !remaining.has(name)) return `整理结果丢了进行中的任务：${name}`;
+  for (const name of taskNames) {
+    const path = `tasks/${name}.md`;
+    if (current.includes(path)) completed.delete(name);
+    else if (before.includes(path) && !completed.has(name))
+      return `整理结果丢了进行中的任务：${name}`;
   }
-  const answer = { current, expired, done: [...completed].filter((name) => !remaining.has(name)) };
+  const answer = { current, expired, done: [...completed] };
   const lost = lostLines(before, answer);
   if (lost.length > 0) return `整理结果丢了内容：${lost.slice(0, 3).join(" / ")}`;
   return answer;
@@ -141,19 +145,18 @@ export function parseTidyAnswer(
  */
 export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
   function* (root: string, ask: Ask, source: string) {
-    const path = yield* Path.Path;
     const folder = yield* ProjectMemory.folderOf(root);
     const restartClock = Effect.gen(function* () {
       const lastTidyAt = DateTime.formatIso(yield* DateTime.now);
       yield* ProjectMemory.updateMeta(root, (meta) => ({ ...meta, lastTidyAt, sessions: 0 }));
     });
-    const current = (yield* ProjectMemory.readOptional(path.join(folder, "current.md"))) ?? "";
+    const current = (yield* ProjectMemory.readOptional(folder, "current.md")) ?? "";
     const taskFiles = (yield* ProjectMemory.listFiles(folder)).filter(
       (file) => file.kind === "task",
     );
     const tasks: Array<{ name: string; content: string; path: string }> = [];
     for (const file of taskFiles) {
-      const content = yield* ProjectMemory.readOptional(path.join(folder, file.path));
+      const content = yield* ProjectMemory.readOptional(folder, file.path);
       if (content !== null) tasks.push({ name: file.title, content, path: file.path });
     }
     if (current.replace(/^#.*$/gm, "").trim() === "" && tasks.length === 0) {
@@ -162,13 +165,25 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
     }
     // The user's calendar day, not UTC's: the archive heading and relative dates read locally.
     const today = LOCAL_DAY.format(DateTime.toEpochMillis(yield* DateTime.now));
-    const answerText = yield* ask(tidyPrompt({ today, current, tasks })).pipe(
+    const candidates = tasks.filter((task) => {
+      const { state } = taskProgress(task.content);
+      if (state !== null && state !== "进行中") return false;
+      // Don't let a hallucinated done list archive work with no completion statement.
+      const completed =
+        /(?:已(?:经)?(?:完成|结束|交付|收尾)|^(?:状态[：:]\s*)?完成[。.!！]?$|\b(?:done|completed|finished)\b)/imu;
+      return (
+        completed.test(task.content) ||
+        current.split("\n").some((line) => line.includes(task.path) && completed.test(line))
+      );
+    });
+    const answerText = yield* ask(tidyPrompt({ today, current, tasks: candidates })).pipe(
       Effect.tapError(() => restartClock),
     );
     const answer = parseTidyAnswer(
       answerText,
       current,
       tasks.map((task) => task.name),
+      candidates.map((task) => task.name),
     );
     if (typeof answer === "string") {
       yield* restartClock;
@@ -179,9 +194,7 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
     // Read again under the same lock as the write, never across the model call.
     return yield* ProjectMemory.serialized(
       Effect.gen(function* () {
-        if (
-          ((yield* ProjectMemory.readOptional(path.join(folder, "current.md"))) ?? "") !== current
-        )
+        if (((yield* ProjectMemory.readOptional(folder, "current.md")) ?? "") !== current)
           return null;
         const files: Array<{ path: string; content: string | null }> = [];
         const parts: Array<string> = [];
@@ -190,8 +203,7 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
           parts.push("现状");
         }
         if (answer.expired !== "") {
-          const archived =
-            (yield* ProjectMemory.readOptional(path.join(folder, EXPIRED_FILE))) ?? "";
+          const archived = (yield* ProjectMemory.readOptional(folder, EXPIRED_FILE)) ?? "";
           files.push({
             path: EXPIRED_FILE,
             content: `${archived === "" ? "# 过期进度\n" : archived.trimEnd() + "\n"}\n## ${today}\n\n${answer.expired}\n`,
@@ -199,13 +211,12 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
         }
         for (const name of answer.done) {
           const task = tasks.find((candidate) => candidate.name === name)!;
-          if ((yield* ProjectMemory.readOptional(path.join(folder, task.path))) !== task.content)
-            return null;
+          if ((yield* ProjectMemory.readOptional(folder, task.path)) !== task.content) return null;
           let target = `archive/${name}.md`;
           for (
             let n = 2;
             files.some((file) => file.path === target) ||
-            (yield* ProjectMemory.readOptional(path.join(folder, target))) !== null;
+            (yield* ProjectMemory.readOptional(folder, target)) !== null;
             n += 1
           ) {
             target = `archive/${name}-${n}.md`;

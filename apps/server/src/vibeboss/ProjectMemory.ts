@@ -26,11 +26,12 @@ import * as Schema from "effect/Schema";
 import {
   memoryGaps,
   overview,
-  overviewHint,
   specIntro,
   specList,
-  taskHint,
+  taskProgress,
+  taskList,
 } from "./ProjectMemoryText.ts";
+import { agentContent, type AgentWrite } from "./ProjectMemoryWrite.ts";
 import * as ServerConfig from "../config.ts";
 
 export const MEMORY_FOLDER = ".vibeboss-memory";
@@ -46,7 +47,7 @@ const fail = (detail: string, cause?: unknown) =>
   new VibeBossError({ detail, ...(cause === undefined ? {} : { cause }) });
 /** Keeps a VibeBossError's own wording; anything else becomes `detail`. */
 const isVibeBossError = Schema.is(VibeBossError);
-const failsAs =
+export const failsAs =
   (detail: string) =>
   <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, VibeBossError, R> =>
     Effect.mapError(self, (cause) => (isVibeBossError(cause) ? cause : fail(detail, cause)));
@@ -64,6 +65,7 @@ const KIND_TITLES: Record<VibeBossMemoryKind, string> = {
  * `current.md`, `decisions.md`, `tasks/<name>.md` and Markdown under `spec/` and `archive/` exist.
  */
 export function classifyPath(input: string): { path: string; kind: VibeBossMemoryKind } | string {
+  if (/^[/\\]|[:\0\r\n]/u.test(input)) return "请使用项目记忆文件夹内的相对路径。";
   const parts = input
     .replaceAll("\\", "/")
     .split("/")
@@ -74,7 +76,7 @@ export function classifyPath(input: string): { path: string; kind: VibeBossMemor
     return `路径 ${input} 不能含 .. 或以点开头的部分`;
   }
   const path = parts.join("/");
-  if (!path.endsWith(".md")) return `只能写 Markdown 文件（.md）：${input}`;
+  if (!path.endsWith(".md")) return `只支持 Markdown 文件（.md）：${input}`;
   if (path === "current.md") return { path, kind: "current" };
   if (path === "decisions.md") return { path, kind: "decisions" };
   if (parts[0] === "spec" && parts.length >= 2) return { path, kind: "spec" };
@@ -92,11 +94,6 @@ function describePath(path: string, kind: VibeBossMemoryKind): string {
   return `${KIND_TITLES[kind]}“${name}”`;
 }
 
-/** Decisions are only added to: an agent's new text must keep every earlier line in order. */
-export function keepsEarlierText(before: string, after: string): boolean {
-  return after.trimEnd().startsWith(before.trimEnd());
-}
-
 export interface MemoryWriter {
   readonly author: VibeBossMemoryAuthor;
   readonly source: string;
@@ -104,8 +101,9 @@ export interface MemoryWriter {
   readonly threadId?: string;
 }
 
+const OLD_CURRENT = "# 现状\n\n## 正在做\n\n## 下一步\n";
 const SKELETON: ReadonlyArray<readonly [string, string]> = [
-  ["current.md", "# 现状\n\n## 正在做\n\n## 下一步\n"],
+  ["current.md", "# 现状\n"],
   ["decisions.md", "# 决策\n\n"],
 ];
 
@@ -190,11 +188,9 @@ const Receipt = Schema.Struct({
   scannedAt: Schema.Number,
   attemptId: Schema.String,
   runId: Schema.String,
-  previousCount: Schema.optional(Schema.Number),
 });
 type Receipt = typeof Receipt.Type;
 const Meta = Schema.Struct({
-  overviewTurns: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   delivered: Schema.optional(Schema.Record(Schema.String, Receipt)),
   members: Schema.optional(Schema.Record(Schema.String, Receipt)),
   root: Schema.String,
@@ -271,30 +267,36 @@ export const listMetas = Effect.fn("VibeBossMemory.listMetas")(function* () {
 export const markWritten = Effect.fn("VibeBossMemory.markWritten")(function* (
   root: string,
   threadId: string | undefined,
-  kind?: VibeBossMemoryKind,
 ) {
   if (threadId === undefined) return;
-  yield* updateMeta(root, (meta) => {
-    const count = meta.overviewTurns?.[threadId];
-    return {
-      ...meta,
-      quiet: recent(meta.quiet, threadId, 0),
-      overviewTurns: recent(
-        meta.overviewTurns,
-        threadId,
-        kind === "current" ? undefined : kind === "task" ? (count ?? 0) : count,
-      ),
-    };
-  });
+  yield* updateMeta(root, (meta) => ({ ...meta, quiet: recent(meta.quiet, threadId, 0) }));
 });
 
 export const folderOf = Effect.fn("VibeBossMemory.folderOf")(function* (root: string) {
   return (yield* Path.Path).join(root, MEMORY_FOLDER);
 });
 
-export const readOptional = Effect.fn("VibeBossMemory.readOptional")(function* (file: string) {
+// Check every component, including the memory folder and a missing file's parents.
+export const readOptional = Effect.fn("VibeBossMemory.readOptional")(function* (
+  folder: string,
+  relative: string,
+) {
   const fs = yield* FileSystem.FileSystem;
-  return Option.getOrNull(yield* fs.readFileString(file).pipe(Effect.option));
+  const path = yield* Path.Path;
+  let file = folder;
+  for (const part of ["", ...relative.split("/")]) {
+    if (part) file = path.join(file, part);
+    const info = yield* fs.lstat(file).pipe(
+      Effect.catchIf(
+        (e) => e.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+    );
+    if (!info) return null;
+    if (info.type !== "Directory" && info.type !== "File")
+      return yield* fail("项目记忆只支持普通文件，请移除路径中的链接。");
+  }
+  return yield* fs.readFileString(file);
 });
 
 const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (base: string) {
@@ -302,6 +304,7 @@ const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (base: s
   const path = yield* Path.Path;
   const found: Array<{ path: string; size: number; modifiedAt: string }> = [];
   const pending = [""];
+  if (!(yield* isDirectory(base))) return found;
   while (pending.length > 0) {
     const dir = pending.shift()!;
     const names = yield* fs
@@ -310,10 +313,10 @@ const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (base: s
     for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
       if (name.startsWith(".")) continue;
       const rel = dir === "" ? name : `${dir}/${name}`;
-      const info = yield* fs.stat(path.join(base, rel)).pipe(Effect.option);
+      const info = yield* fs.lstat(path.join(base, rel)).pipe(Effect.option);
       if (Option.isNone(info)) continue;
       if (info.value.type === "Directory") pending.push(rel);
-      else if (name.endsWith(".md")) {
+      else if (info.value.type === "File" && name.endsWith(".md")) {
         found.push({
           path: rel,
           size: Number(info.value.size),
@@ -332,7 +335,7 @@ export const listFiles = Effect.fn("VibeBossMemory.listFiles")(function* (folder
   const files: Array<VibeBossMemoryFile> = [];
   for (const entry of yield* listMarkdown(folder)) {
     const known = classifyPath(entry.path);
-    if (typeof known === "string") continue;
+    if (typeof known === "string" || known.path !== entry.path) continue;
     files.push({ ...entry, kind: known.kind, title: titleOf(entry.path) });
   }
   return files;
@@ -354,10 +357,10 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
   const changes: Array<LogEntry["changes"][number]> = [];
   for (const file of change.files) {
     const absolute = path.join(folder, file.path);
-    const before = yield* readOptional(absolute);
+    const before = yield* readOptional(folder, file.path);
     if (before === file.content) continue;
     if (file.content === null) {
-      yield* fs.remove(absolute).pipe(Effect.ignore);
+      yield* fs.remove(absolute);
     } else {
       yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
       yield* fs.writeFileString(absolute, file.content);
@@ -381,9 +384,6 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
   yield* writeLog(root, [...(yield* readLog(root)), entry]);
   return entry;
 });
-const applyChange = (...args: Parameters<typeof applyChangeLocked>) =>
-  serialized(applyChangeLocked(...args));
-
 /**
  * Copies a `.codex-memory/` folder's Markdown into the new layout and leaves the old folder as it
  * is: current.md stays current.md, spec/ stays spec/, each task folder becomes one task file.
@@ -414,7 +414,7 @@ const readLegacy = Effect.fn("VibeBossMemory.readLegacy")(function* (root: strin
   const base = path.join(root, LEGACY_FOLDER);
   const files: Array<{ path: string; content: string }> = [];
   for (const entry of yield* listMarkdown(base)) {
-    const content = yield* readOptional(path.join(base, entry.path));
+    const content = yield* readOptional(base, entry.path);
     if (content !== null) files.push({ path: entry.path, content });
   }
   return files;
@@ -422,8 +422,19 @@ const readLegacy = Effect.fn("VibeBossMemory.readLegacy")(function* (root: strin
 
 const isDirectory = Effect.fn("VibeBossMemory.isDirectory")(function* (dir: string) {
   const fs = yield* FileSystem.FileSystem;
-  const info = yield* fs.stat(dir).pipe(Effect.option);
+  const info = yield* fs.lstat(dir).pipe(Effect.option);
   return Option.isSome(info) && info.value.type === "Directory";
+});
+
+const filesWithProgress = Effect.fn("ProjectMemory.filesWithProgress")(function* (folder: string) {
+  const files = yield* listFiles(folder);
+  return yield* Effect.forEach(files, (file) =>
+    Effect.gen(function* () {
+      if (file.kind !== "task") return file;
+      const content = yield* readOptional(folder, file.path);
+      return { ...file, progress: taskProgress(content ?? "") };
+    }),
+  );
 });
 
 export const getState = Effect.fn("VibeBossMemory.getState")(function* (root: string | undefined) {
@@ -446,7 +457,7 @@ export const getState = Effect.fn("VibeBossMemory.getState")(function* (root: st
     exists,
     folder,
     legacy: yield* isDirectory(path.join(root, LEGACY_FOLDER)),
-    files: exists ? yield* listFiles(folder) : [],
+    files: exists ? yield* filesWithProgress(folder) : [],
     recent: log.slice(0, RECENT).map(publicEntry),
     logCount: log.length,
   } satisfies VibeBossMemoryState;
@@ -456,19 +467,20 @@ export const getState = Effect.fn("VibeBossMemory.getState")(function* (root: st
  * Creates the folder with an empty current.md and decisions.md, copying in a `.codex-memory/`
  * folder when the project has one. Does nothing when the folder is already there.
  */
-export const ensure = Effect.fn("VibeBossMemory.ensure")(function* (
+const ensureLocked = Effect.fn("VibeBossMemory.ensure")(function* (
   root: string,
   source: string,
   author: VibeBossMemoryAuthor,
+  imported?: ReturnType<typeof planLegacyImport>,
 ) {
   const folder = yield* folderOf(root);
   if (yield* isDirectory(folder)) return false;
-  const legacy = planLegacyImport(yield* readLegacy(root));
+  const legacy = imported ?? planLegacyImport(yield* readLegacy(root));
   const files = new Map<string, string>(SKELETON);
   for (const file of legacy) files.set(file.path, file.content);
-  yield* (yield* FileSystem.FileSystem).makeDirectory(folder, { recursive: true });
+
   yield* updateMeta(root, (meta) => ({ ...meta }));
-  yield* applyChange(root, {
+  yield* applyChangeLocked(root, {
     author,
     summary: legacy.length > 0 ? "建立项目记忆，照搬 Codex 旧记忆" : "建立项目记忆",
     source,
@@ -477,80 +489,109 @@ export const ensure = Effect.fn("VibeBossMemory.ensure")(function* (
   return true;
 }, failsAs("建立项目记忆失败"));
 
+export const ensure = (...args: Parameters<typeof ensureLocked>) =>
+  serialized(ensureLocked(...args));
+
 export const readFile = Effect.fn("VibeBossMemory.readFile")(function* (
   root: string,
   input: string,
 ) {
   const known = classifyPath(input);
   if (typeof known === "string") return yield* fail(known);
-  const content = yield* readOptional((yield* Path.Path).join(yield* folderOf(root), known.path));
+  const content = yield* readOptional(yield* folderOf(root), known.path);
   if (content === null) return yield* fail(`没有这份文件：${known.path}`);
-  return { path: known.path, content };
+  return { path: known.path, content, version: hashOf(content) };
 }, failsAs("读取项目记忆失败"));
 
-export const writeFile = Effect.fn("VibeBossMemory.writeFile")(function* (
-  root: string,
-  input: { readonly path: string; readonly content: string },
-  by: MemoryWriter,
-) {
-  const known = classifyPath(input.path);
-  if (typeof known === "string") return yield* fail(known);
-  if (Buffer.byteLength(input.content) > MAX_FILE_BYTES) {
-    return yield* fail(`${known.path} 超过 64KB，请拆成几份或把过期内容移到归档`);
-  }
-  if (!(yield* isDirectory(yield* folderOf(root)))) yield* ensure(root, by.source, "system");
-  const absolute = (yield* Path.Path).join(yield* folderOf(root), known.path);
-  const before = yield* readOptional(absolute);
-  if (
-    by.author === "agent" &&
-    known.kind === "decisions" &&
-    before !== null &&
-    !keepsEarlierText(before, input.content)
+export const writeFile = Effect.fn("VibeBossMemory.writeFile")(
+  function* (
+    root: string,
+    input: AgentWrite & { readonly createOnly?: boolean },
+    by: MemoryWriter,
   ) {
-    return yield* fail("决策只能往后追加：保留原有全文，把新决策加在末尾");
-  }
-  const created = before === null && known.kind !== "current" && known.kind !== "decisions";
-  const entry = yield* applyChange(root, {
-    author: by.author,
-    source: by.source,
-    summary: `${created ? "新建" : ""}${describePath(known.path, known.kind)}`,
-    files: [{ path: known.path, content: input.content }],
-  });
-  yield* markWritten(root, by.threadId, known.kind);
-  return { path: known.path, logId: entry?.id ?? null };
-}, failsAs("保存项目记忆失败"));
+    const known = classifyPath(input.path);
+    if (typeof known === "string") return yield* fail(known);
+    const folder = yield* folderOf(root);
+    const exists = yield* isDirectory(folder);
+    const imported = exists ? [] : planLegacyImport(yield* readLegacy(root));
+    const before = exists
+      ? yield* readOptional(folder, known.path)
+      : (imported.find((f) => f.path === known.path)?.content ?? null);
+    if (input.createOnly && before !== null) {
+      if (!exists) yield* ensureLocked(root, by.source, "system", imported);
+      return { path: known.path, logId: null, version: hashOf(before) };
+    }
+    const result =
+      by.author === "agent"
+        ? agentContent(
+            known.kind,
+            titleOf(known.path),
+            before,
+            before === null ? null : hashOf(before),
+            input,
+          )
+        : {
+            content:
+              input.createOnly && known.kind === "task" && !/^#\s+\S/mu.test(input.content ?? "")
+                ? `# ${titleOf(known.path)}\n\n${input.content ?? ""}`
+                : input.content,
+          };
+    if (typeof result === "string") return yield* fail(known.path + " 未保存。" + result);
+    const content = result.content;
+    if (content === undefined) return yield* fail("请填写文件内容。");
+    if (
+      by.author === "agent" &&
+      known.kind !== "decisions" &&
+      Buffer.byteLength(content) > MAX_FILE_BYTES
+    ) {
+      return yield* fail(
+        `${known.path} 共 ${Buffer.byteLength(content)} 字节，上限 ${MAX_FILE_BYTES} 字节。请拆分文件或归档旧内容。`,
+      );
+    }
+    if (!exists) yield* ensureLocked(root, by.source, "system", imported);
+    const created = before === null && known.kind !== "current" && known.kind !== "decisions";
+    const entry = yield* applyChangeLocked(root, {
+      author: by.author,
+      source: by.source,
+      summary: `${created ? "新建" : ""}${describePath(known.path, known.kind)}`,
+      files: [{ path: known.path, content }],
+    });
+    yield* markWritten(root, by.threadId);
+    return { path: known.path, logId: entry?.id ?? null, version: hashOf(content) };
+  },
+  serialized,
+  failsAs("保存项目记忆失败"),
+);
 
 /** Moves a finished task to the archive, numbering the name when it is taken. */
-export const archiveTask = Effect.fn("VibeBossMemory.archiveTask")(function* (
-  root: string,
-  input: string,
-  by: MemoryWriter,
-  stillListed = false,
-) {
-  const known = classifyPath(input);
-  if (typeof known === "string") return yield* fail(known);
-  if (known.kind !== "task") return yield* fail("只有任务能归档");
-  const path = yield* Path.Path;
-  const folder = yield* folderOf(root);
-  const content = yield* readOptional(path.join(folder, known.path));
-  if (content === null) return yield* fail(`没有这份文件：${known.path}`);
-  const name = titleOf(known.path);
-  let target = `archive/${name}.md`;
-  for (let n = 2; (yield* readOptional(path.join(folder, target))) !== null; n += 1) {
-    target = `archive/${name}-${n}.md`;
-  }
-  yield* applyChange(root, {
-    author: by.author,
-    source: by.source,
-    summary: `归档任务“${name}”`,
-    files: [
-      { path: target, content },
-      { path: known.path, content: null },
-    ],
-  });
-  yield* markWritten(root, by.threadId, stillListed ? "task" : undefined);
-  return { path: target };
-}, failsAs("归档任务失败"));
+export const archiveTask = Effect.fn("VibeBossMemory.archiveTask")(
+  function* (root: string, input: string, by: MemoryWriter) {
+    const known = classifyPath(input);
+    if (typeof known === "string") return yield* fail(known);
+    if (known.kind !== "task") return yield* fail("只有任务能归档");
+    const folder = yield* folderOf(root);
+    const content = yield* readOptional(folder, known.path);
+    if (content === null) return yield* fail(`没有这份文件：${known.path}`);
+    const name = titleOf(known.path);
+    let target = `archive/${name}.md`;
+    for (let n = 2; (yield* readOptional(folder, target)) !== null; n += 1) {
+      target = `archive/${name}-${n}.md`;
+    }
+    yield* applyChangeLocked(root, {
+      author: by.author,
+      source: by.source,
+      summary: `归档任务“${name}”`,
+      files: [
+        { path: target, content },
+        { path: known.path, content: null },
+      ],
+    });
+    yield* markWritten(root, by.threadId);
+    return { path: target };
+  },
+  serialized,
+  failsAs("归档任务失败"),
+);
 
 /**
  * Puts back what one change replaced. Refused when a file changed again afterwards, so an undo
@@ -565,7 +606,7 @@ export const undo = Effect.fn("VibeBossMemory.undo")(
     if (entry === undefined) return yield* fail("找不到这条更新记录");
     if (entry.undone) return yield* fail("这条更新已经撤销过了");
     for (const change of entry.changes) {
-      const now = yield* readOptional(path.join(folder, change.path));
+      const now = yield* readOptional(folder, change.path);
       if ((now === null ? null : hashOf(now)) !== change.afterHash) {
         return yield* fail(`${change.path} 之后又改过，不能单独撤销这一条`);
       }
@@ -573,7 +614,7 @@ export const undo = Effect.fn("VibeBossMemory.undo")(
     const fs = yield* FileSystem.FileSystem;
     for (const change of entry.changes) {
       const absolute = path.join(folder, change.path);
-      if (change.before === null) yield* fs.remove(absolute).pipe(Effect.ignore);
+      if (change.before === null) yield* fs.remove(absolute);
       else {
         yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
         yield* fs.writeFileString(absolute, change.before);
@@ -595,66 +636,85 @@ export const getLog = Effect.fn("VibeBossMemory.getLog")(function* (root: string
 
 export type MemoryRole = "main" | "member";
 
-export const taskNames = Effect.fn("ProjectMemory.taskNames")(function* (root: string) {
+// No receipts or initialization here. Explicit reads are safe for members too.
+export const overviewData = Effect.fn("ProjectMemory.overviewData")(function* (
+  folder: string,
+  since?: number,
+) {
   const path = yield* Path.Path;
-  return (yield* listMarkdown(path.join(yield* folderOf(root), "tasks"))).map((file) =>
-    titleOf(file.path),
+  const files = since === undefined ? yield* filesWithProgress(folder) : [];
+  const specs =
+    since === undefined
+      ? files.filter((f) => f.kind === "spec")
+      : (yield* listMarkdown(path.join(folder, "spec")))
+          .filter((f) => Date.parse(f.modifiedAt) >= since)
+          .map((f) => ({ path: "spec/" + f.path }));
+  const descriptions = yield* Effect.forEach(specs, (f) =>
+    Effect.gen(function* () {
+      const content = yield* readOptional(folder, f.path);
+      return { path: f.path, ...specIntro(content ?? "") };
+    }),
   );
+  const current = files.some((f) => f.kind === "current")
+    ? yield* readOptional(folder, "current.md")
+    : null;
+  return {
+    files,
+    descriptions,
+    current: current?.trim() === SKELETON[0]![1].trim() || current === OLD_CURRENT ? null : current,
+  };
 });
 
+export function sections(
+  current: string | null,
+  tasks: string,
+  specs: readonly string[],
+  full = true,
+) {
+  return [
+    ...(current?.trim() ? ["现状（current.md）：", current] : []),
+    ...(tasks ? ["任务清单：", tasks] : []),
+    ...(specs.length ? [full ? "规范清单：" : "规范有新增或改动，相关的重新读。", ...specs] : []),
+  ];
+}
+
+const readHint = "压缩后先调一次 project_memory_read()。";
 export function memoryNote(input: {
   readonly folder: string;
   readonly role: MemoryRole;
   readonly full: boolean;
-  readonly files: ReadonlyArray<string>;
+  readonly tasks?: string;
   readonly specs?: ReadonlyArray<string>;
   readonly gaps?: ReadonlyArray<string>;
   readonly current: string | null;
   readonly justCreated: boolean;
   readonly remind?: boolean;
-  readonly remindOverview?: boolean;
 }): string {
-  const lines = ["<project_memory>", `项目记忆在 ${input.folder}，所有智能体共用。`];
-  if (input.full) {
-    if (input.files.length) lines.push(`现有文件：${input.files.join("、")}`);
-    const current = overview(input.current);
-    if (current.text)
-      lines.push(
-        "总览（current.md）：",
-        current.visible + (current.truncated ? "\n……（太长，余下的直接读文件）" : ""),
-      );
-    lines.push(
-      "先看 current.md，再读相关任务 tasks/<名称>.md，接着对照规范清单。动手前必须读完相关规范全文，不相关的不用读。需要时再查 decisions.md 和 archive/。",
-    );
-  }
-  if (input.specs?.length)
-    lines.push(input.full ? "规范清单：" : "规范有新增或改动，相关的重新读。", ...input.specs);
-  if (input.role === "member") {
-    lines.push(
-      input.full
-        ? "成员只读，不修改项目记忆，值得记的结论交回主控。"
-        : "成员只读，先看 current.md，没读过的相关规范先读全文再动手。",
-    );
-  } else {
-    if (input.justCreated) lines.push("项目记忆刚建好，先写 current.md。");
+  const current = overview(input.current);
+  const member = input.role === "member";
+  const lines = [
+    "<project_memory>",
+    `项目记忆在 ${input.folder}，所有智能体共用。`,
+    ...sections(
+      current.visible + (current.truncated ? "\n现状未送全，请用 project_memory_read 读完。" : ""),
+      input.tasks ?? "",
+      input.specs ?? [],
+      input.full,
+    ),
+    readHint + "先看 current.md 和相关任务，动手前必须读完相关规范全文，不相关的不用读。",
+  ];
+  if (member) lines.push("成员只读，不修改项目记忆，值得记的结论交回主控。");
+  else {
+    lines.push("主控只用 project_memory_write 写记忆，任务结束用 project_memory_archive 归档。");
+    if (input.justCreated) lines.push("项目记忆刚建好，先读 current.md 再更新。");
     if (input.full)
       lines.push(
-        "主控只用 project_memory_write 写记忆，便于查看和撤销。成员交回的结论由你判断后并入。",
-        "- 跨会话任务的进度和范围写进任务文件。current.md 只记当下，每项简写目标、进度、下一步，指向任务文件和相关规范。结束就移除并用 project_memory_archive 归档。",
-        "- 用户确认的决定带日期追加到 decisions.md，保留旧文。",
-        "- 长期规则和值得记的坑写到 spec/，可分目录。任务结束不删规范，失效或被取代时改原文件。",
+        "进度只写 tasks/<名称>.md 的 state 和 summary。现状 current.md 只记跨任务事项，不重复列任务。成员结论由你判断后并入。",
+        "用户确认的决定带日期追加到 decisions.md。长期规则和教训写入 spec/，失效时改原文件。需要时用 project_memory_read 搜决策和归档。",
         "不记闲聊、未确认的想法、密钥或代码和 git 已说明的内容。",
         ...(input.gaps ?? []),
       );
-    else
-      lines.push(
-        "先看 current.md，没读过的相关规范先读全文再动手。主控用 project_memory_write 更新进度、任务、决定和规则，任务结束就从总览移除。",
-      );
-    if (input.remindOverview)
-      lines.push(
-        `任务更新后已 ${REMIND_AFTER} 轮没动 current.md，请补上在做但未列出的任务，移除已结束的任务，无变化就不写。`,
-      );
-    else if (input.remind)
+    if (input.remind)
       lines.push(
         `这个会话已经 ${REMIND_AFTER} 轮没更新项目记忆了，有新决定、进度或教训就补记，没有就不用写。`,
       );
@@ -662,7 +722,7 @@ export function memoryNote(input: {
   return [...lines, "</project_memory>"].join("\n");
 }
 
-export type NoteTarget = Omit<Receipt, "scannedAt" | "previousCount">;
+export type NoteTarget = Omit<Receipt, "scannedAt">;
 
 export const dropNote = Effect.fn("ProjectMemory.dropNote")(
   function* (root: string, threadId: string, role: MemoryRole, attempts: readonly string[]) {
@@ -670,14 +730,9 @@ export const dropNote = Effect.fn("ProjectMemory.dropNote")(
     yield* updateMeta(root, (meta) => {
       const last = meta[key]?.[threadId];
       if (!last || !attempts.includes(last.attemptId)) return meta;
-      const before = last.previousCount;
-      const restore =
-        before !== undefined &&
-        meta.overviewTurns?.[threadId] === (before + 1 >= REMIND_AFTER ? undefined : before + 1);
       return {
         ...meta,
         [key]: recent<Receipt>(meta[key], threadId, undefined),
-        ...(restore ? { overviewTurns: recent(meta.overviewTurns, threadId, before) } : {}),
       };
     });
   },
@@ -694,6 +749,7 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
     readonly threadId: string;
     readonly target: NoteTarget;
     readonly recovered?: boolean;
+    readonly maxBytes?: number;
   }) {
     const { root, threadId, role, target } = input;
     const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -727,58 +783,52 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
       (previous.nativeThreadId !== null && previous.nativeThreadId !== target.nativeThreadId) ||
       previous.compactionId !== target.compactionId ||
       previous.resetRunId !== target.resetRunId;
-    const count =
-      role === "main" && previous?.runId !== target.runId
-        ? meta.overviewTurns?.[threadId]
-        : undefined;
-    const remindOverview = count !== undefined && count + 1 >= REMIND_AFTER;
     const scannedAt = yield* Clock.currentTimeMillis;
-    const files = full ? yield* listFiles(folder) : [];
-    const specs = full
-      ? files.filter((f) => f.kind === "spec")
-      : (yield* listMarkdown(path.join(folder, "spec")))
-          .filter((f) => Date.parse(f.modifiedAt) >= previous.scannedAt)
-          .map((f) => ({ path: "spec/" + f.path }));
-    const descriptions = yield* Effect.forEach(specs, (f) =>
-      Effect.gen(function* () {
-        const content = yield* readOptional(path.join(folder, f.path));
-        return { path: f.path, ...specIntro(content ?? "") };
-      }),
+    const { files, descriptions, current } = yield* overviewData(
+      folder,
+      full ? undefined : previous.scannedAt,
     );
-    const current = full ? yield* readOptional(path.join(folder, "current.md")) : null;
-    const emptyCurrent = !current?.trim() || current.trim() === SKELETON[0]![1].trim();
     const note = memoryNote({
       folder,
       role,
       full,
-      files: files.filter((f) => f.kind !== "spec").map((f) => f.path),
+      current,
+      remind,
+      tasks: taskList(files),
       specs: specList(descriptions),
+      justCreated: justCreated && !current,
       gaps:
         full && role === "main"
           ? memoryGaps(
-              current ?? "",
-              files.filter((f) => f.kind === "task").map((f) => titleOf(f.path)),
+              files.filter((f) => f.progress?.state === null).map((f) => f.path),
               descriptions.filter((d) => !d.hasIntro).map((d) => d.path),
+              overview(current).truncated,
             )
           : [],
-      current: emptyCurrent ? null : current,
-      justCreated: justCreated && emptyCurrent,
-      remind,
-      remindOverview,
     });
+    if (input.maxBytes !== undefined && Buffer.byteLength(note) > input.maxBytes) {
+      // No receipt: retry the missing context on the next prompt with room.
+      const hint =
+        "项目记忆未送全。" +
+        (role === "member" ? "成员只读。" : "") +
+        readHint +
+        "请现在调用并读完相关规范后再动手。";
+      const short = [
+        `<project_memory>\n${hint}\n</project_memory>`,
+        hint,
+        "未送全，请调 project_memory_read()。",
+        "未送全",
+      ].find((s) => Buffer.byteLength(s) <= input.maxBytes!);
+      return { ...emptyNote, note: short ?? "" };
+    }
     const env = yield* Effect.context<
       FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
     >();
     const accepted = updateMeta(root, (latest) => {
       const last = latest[key]?.[threadId];
-      const advance =
-        count !== undefined &&
-        last?.runId !== target.runId &&
-        latest.overviewTurns?.[threadId] === count;
       const receipt: Receipt = {
         ...target,
         scannedAt,
-        ...(advance ? { previousCount: count } : {}),
       };
       return {
         ...latest,
@@ -786,15 +836,6 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
         sessions:
           latest.sessions +
           (role === "main" && input.first && last?.runId !== target.runId ? 1 : 0),
-        ...(advance
-          ? {
-              overviewTurns: recent(
-                latest.overviewTurns,
-                threadId,
-                remindOverview ? undefined : count + 1,
-              ),
-            }
-          : {}),
       };
     }).pipe(Effect.provide(env), Effect.ignore);
     const dropped = dropNote(root, threadId, role, [target.attemptId]).pipe(Effect.provide(env));
@@ -802,42 +843,3 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
   },
   Effect.orElseSucceed(() => emptyNote),
 );
-
-const hintFor = Effect.fn("VibeBossMemory.hint")(
-  function* (root: string, input: string, content?: string) {
-    const known = classifyPath(input);
-    if (typeof known === "string") return;
-    if (content !== undefined) {
-      if (known.kind === "current") return overviewHint(content);
-      if (known.kind === "spec" && !specIntro(content).hasIntro)
-        return "请在一级标题下补一行「介绍：管什么，什么时候要读」。";
-    }
-    if (known.kind !== "task") return;
-    const current = yield* readFile(root, "current.md");
-    const names = yield* taskNames(root);
-    return taskHint(
-      current.content,
-      names,
-      known.path.slice("tasks/".length, -3),
-      content === undefined,
-    );
-  },
-  Effect.orElseSucceed(() => undefined),
-);
-
-/** An agent's write, or archive when `content` is absent, with what the overview still needs. */
-export const changeByAgent = Effect.fn("VibeBossMemory.changeByAgent")(function* (
-  caller: { readonly root: string; readonly source: string; readonly threadId: string },
-  path: string,
-  content?: string,
-) {
-  const by = { author: "agent" as const, source: caller.source, threadId: caller.threadId };
-  if (content === undefined) {
-    const hint = yield* hintFor(caller.root, path);
-    const result = yield* archiveTask(caller.root, path, by, !!hint);
-    return { path: result.path, ...(hint ? { hint } : {}) };
-  }
-  const result = yield* writeFile(caller.root, { path, content }, by);
-  const hint = yield* hintFor(caller.root, result.path, content);
-  return { path: result.path, ...(hint ? { hint } : {}) };
-});
