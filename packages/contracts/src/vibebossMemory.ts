@@ -15,6 +15,9 @@ export const VibeBossMemoryKind = Schema.Literals([
 ]);
 export type VibeBossMemoryKind = typeof VibeBossMemoryKind.Type;
 
+export const VibeBossTaskState = Schema.Literals(["等你定", "进行中", "等实测", "暂停"]);
+export type VibeBossTaskState = typeof VibeBossTaskState.Type;
+
 export const VibeBossMemoryFile = Schema.Struct({
   path: Schema.String,
   kind: VibeBossMemoryKind,
@@ -22,6 +25,13 @@ export const VibeBossMemoryFile = Schema.Struct({
   title: Schema.String,
   modifiedAt: Schema.String,
   size: Schema.Number,
+  /** Only tasks. A null state marks an excerpt from an unstructured task. */
+  progress: Schema.optionalKey(
+    Schema.Struct({
+      state: Schema.NullOr(VibeBossTaskState),
+      summary: Schema.String,
+    }),
+  ),
 });
 export type VibeBossMemoryFile = typeof VibeBossMemoryFile.Type;
 
@@ -69,6 +79,7 @@ export const VibeBossMemoryFileContent = Schema.Struct({
 export type VibeBossMemoryFileContent = typeof VibeBossMemoryFileContent.Type;
 
 export const VibeBossMemoryWriteInput = Schema.Struct({
+  createOnly: Schema.optionalKey(Schema.Boolean),
   projectId: ProjectId,
   path: Schema.String,
   content: Schema.String,
