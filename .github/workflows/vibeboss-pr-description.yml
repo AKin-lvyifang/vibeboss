@@ -1,5 +1,5 @@
 # VibeBoss: PR 说明要按模板写全五节，缺标题或留空就不通过。标题清单和 .github/pull_request_template.md 保持一致。
-# 只查有没有写，不判断写得好不好。发版和合并上游的 PR 有自己的格式，不查。
+# 判断写在 .github/scripts/vibeboss-pr-description.py，只查有没有写，不判断写得好不好。发版和合并上游的 PR 有自己的格式，不查。
 name: VibeBoss PR 说明检查
 
 on:
@@ -20,55 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       - name: 检查 PR 说明
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        run: |
-          # 读最新的标题和正文，这样点「重新运行」也能查到刚改的内容。
-          gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
-          python3 - "$RUNNER_TEMP/pr.json" <<'PY'
-          import json, os, re, sys
-
-          SECTIONS = ["问题", "改动", "影响范围", "验证", "合并上游注意"]
-          pr = json.load(open(sys.argv[1], encoding="utf-8"))
-          if re.match(r"chore\((release|upstream)\):", pr["title"]):
-              print("发版或合并上游的 PR，不查说明格式。")
-              sys.exit(0)
-
-          body = re.sub(r"<!--.*?(-->|\Z)", "", pr["body"] or "", flags=re.S)
-          found, current, fenced = {}, None, False
-          for line in body.splitlines():
-              if re.match(r"\s*(```|~~~)", line):
-                  fenced = not fenced
-              heading = None if fenced else re.match(r"##\s+(.+?)[\s#]*$", line)
-              if heading:
-                  current = heading[1]
-                  found.setdefault(current, "")
-              elif current and "Generated with" not in line:
-                  found[current] += line + "\n"
-
-          problems = []
-          for name in SECTIONS:
-              text = re.sub(r"[\W_]+", "", found.get(name, ""))
-              if name not in found:
-                  problems.append(f"缺少「## {name}」这一节")
-              elif not text:
-                  problems.append(f"「## {name}」是空的")
-              elif name != "合并上游注意" and text.lower() in ("无", "na", "none", "todo"):
-                  problems.append(f"「## {name}」要写具体内容")
-          if not problems:
-              print("PR 说明五节都写了。")
-              sys.exit(0)
-
-          for p in problems:
-              print(f"::error::{p}")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-              out.write("## PR 说明没写全\n\n")
-              out.write("".join(f"- {p}\n" for p in problems))
-              out.write("\n直接在 PR 页面编辑说明，保存后会自动重新检查，不用再推送。")
-              out.write("写法和例子见 `.github/pull_request_template.md`。\n\n")
-              out.write("Edit the PR description to fill in the sections above. The check reruns when you save.\n")
-          sys.exit(1)
-          PY
+        run: python3 .github/scripts/vibeboss-pr-description.py check
