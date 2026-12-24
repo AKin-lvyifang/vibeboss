@@ -1,7 +1,7 @@
 import { useAtomSet } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthProvidersManageScope, PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -16,6 +16,7 @@ import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   getProviderUpdateRunToastView,
+  providerUpdateName,
   type ProviderUpdateRun,
 } from "./ProviderUpdateLaunchNotification.logic";
 import { Button } from "./ui/button";
@@ -118,8 +119,7 @@ export function useProviderUpdates() {
           candidates.map(async (candidate): Promise<ProviderUpdateRun> => ({
             environmentId,
             machineLabel: label,
-            driver: candidate.driver,
-            instanceId: candidate.instanceId,
+            provider: candidate,
             result: await updateProvider({
               environmentId,
               input: { provider: candidate.driver, instanceId: candidate.instanceId },
@@ -177,10 +177,7 @@ export function ProviderUpdatesAction() {
       }
       label={machines.map((machine) => (
         <div key={machine.environmentId}>
-          {machine.label}:{" "}
-          {machine.candidates
-            .map((candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver)
-            .join(", ")}
+          {machine.label}: {machine.candidates.map(providerUpdateName).join(", ")}
         </div>
       ))}
     />

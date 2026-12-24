@@ -74,7 +74,7 @@ export class ProviderInstallationGate extends Context.Service<
 
 type MaintenanceIdentity = Pick<
   ProviderMaintenanceCapabilities,
-  "provider" | "update" | "commandPath"
+  "provider" | "update" | "commandPath" | "managedUpdate"
 >;
 
 // Keyed by driver, not package: a driver whose version probe fails cannot name its package.
@@ -83,19 +83,23 @@ const installation = <Location extends string | null>(
   location: Location,
 ) => ({ provider: capabilities.provider, location });
 
-/** The installation a command update replaces, named as the resolver names its command. */
-export const installingIdentity = (capabilities: MaintenanceIdentity): LocatedInstallation | null =>
-  capabilities.update
-    ? installation(capabilities, capabilities.commandPath ?? capabilities.update.lockKey)
-    : null;
+/** The installation an in-place update replaces, named as the resolver names its command. */
+export const installingIdentity = (
+  capabilities: MaintenanceIdentity,
+): LocatedInstallation | null => {
+  const action =
+    capabilities.update ??
+    (capabilities.managedUpdate?.waitForSessions ? capabilities.managedUpdate : null);
+  return action ? installation(capabilities, capabilities.commandPath ?? action.lockKey) : null;
+};
 
 /**
  * The installation an instance launches. A CLI not found now may be one an update is replacing, so
- * it waits on that package at any location: its launch would fail anyway.
+ * it waits on that package at any location: its launch would fail anyway. ACP agents share one
+ * driver, so an unnamed one is unrelated to whichever agent is updating.
  */
 export const launchedInstallation = (
-  capabilities: MaintenanceIdentity &
-    Pick<ProviderMaintenanceCapabilities, "managedUpdate" | "installPath">,
+  capabilities: MaintenanceIdentity & Pick<ProviderMaintenanceCapabilities, "installPath">,
 ): Installation | null => {
   if (capabilities.commandPath !== undefined) {
     return installation(capabilities, capabilities.commandPath);
@@ -104,7 +108,9 @@ export const launchedInstallation = (
     capabilities.update !== null ||
     capabilities.managedUpdate !== undefined ||
     capabilities.installPath !== undefined;
-  return found ? installingIdentity(capabilities) : installation(capabilities, null);
+  return found || capabilities.provider === "acpRegistry"
+    ? installingIdentity(capabilities)
+    : installation(capabilities, null);
 };
 
 export const make = (marker: InstallingMarker) => {

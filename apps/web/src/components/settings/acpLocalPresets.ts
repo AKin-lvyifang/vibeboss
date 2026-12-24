@@ -4,7 +4,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { DOUBAO_MAC_COMMAND, DOUBAO_WINDOWS_COMMAND } from "@t3tools/shared/VibeBossDoubao";
-import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
+import { acpCliPresetConfig, vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
@@ -44,7 +44,7 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
   {
     id: "trae",
     name: "TRAE CLI",
-    aliases: ["Trae", "traecli"],
+    aliases: ["Trae", "traecli", "traex"],
     description: () => m(msg`TRAE's terminal coding agent`),
     website: "https://docs.trae.cn/cli_acp",
     // Where the official install script puts it.
@@ -56,7 +56,7 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
       signInUrl: "https://docs.trae.cn/cli_get-started-with-trae-cli-2",
       posixInstall: 'sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)"',
       windowsInstall: "irm https://trae.cn/trae-cli/install_v2.ps1 | iex",
-      windowsInstallPath: "%LOCALAPPDATA%/Programs/TraeCLI/bin/traecli.exe",
+      windowsInstallPath: acpCliPresetConfig("trae", "win32").commandPath,
     },
     get Icon() {
       return TraeIcon;
@@ -149,7 +149,9 @@ export function acpLocalPresetForCommand(commandPath: string | null | undefined)
   const executable = (commandPath ?? "").trim().split(/[\\/]/).pop() ?? "";
   const name = executable.replace(/\.(?:exe|cmd)$/i, "").toLowerCase();
   return ACP_LOCAL_PRESETS.find(
-    (preset) => preset.commandPath.split("/").pop()?.toLowerCase() === name,
+    (preset) =>
+      preset.commandPath.split("/").pop()?.toLowerCase() === name ||
+      (preset.id === "trae" && name === "traex"),
   );
 }
 

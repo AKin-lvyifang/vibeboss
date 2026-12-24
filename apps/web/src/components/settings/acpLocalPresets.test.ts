@@ -20,7 +20,10 @@ describe("acpLocalPresets", () => {
       "~/Library/Application Support/doubao_cli/app/current/doubao",
     );
     const trae = acpLocalPresetForCommand("traecli")!;
-    expect(acpLocalPresetCommand(trae, "windows")).toBe(trae.setup?.windowsInstallPath);
+    const windowsTrae = acpLocalPresetCommand(trae, "windows");
+    expect(windowsTrae).toBe("%LOCALAPPDATA%/Programs/TraeCLI/bin/traex.exe");
+    expect(acpLocalPresetForCommand(windowsTrae)).toBe(trae);
+    expect(acpLocalPresetForCommand("traecli.exe")).toBe(trae);
   });
 
   it("recognizes Doubao by executable name, wherever it is installed", () => {

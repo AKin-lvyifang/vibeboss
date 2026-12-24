@@ -17,10 +17,12 @@ const NATIVE_INSTALL_COMMANDS = {
   antigravity: { binary: "agy", ...nativeInstaller("https://antigravity.google/cli/install") },
 } as const;
 
+export const LEGACY_TRAE_WINDOWS_COMMAND = "%LOCALAPPDATA%/Programs/TraeCLI/bin/traecli.exe";
+
 const ACP_CLI_PRESETS = {
   trae: {
     binary: "~/.local/bin/traecli",
-    windowsBinary: "%LOCALAPPDATA%/Programs/TraeCLI/bin/traecli.exe",
+    windowsBinary: "%LOCALAPPDATA%/Programs/TraeCLI/bin/traex.exe",
     args: ["acp", "serve"],
     posix: 'sh -c "$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)"',
     windows: "irm https://trae.cn/trae-cli/install_v2.ps1 | iex",
@@ -73,7 +75,10 @@ export function matchAcpCliPreset(config: unknown, platform: NodeJS.Platform) {
   return acpCliPresetIds.find((id) => {
     const expected = acpCliPresetConfig(id, platform);
     return (
-      commandPath.trim() === expected.commandPath &&
+      (commandPath.trim() === expected.commandPath ||
+        (id === "trae" &&
+          platform === "win32" &&
+          commandPath.trim() === LEGACY_TRAE_WINDOWS_COMMAND)) &&
       commandArgs.length === expected.commandArgs.length &&
       expected.commandArgs.every((arg, index) => arg === commandArgs[index])
     );

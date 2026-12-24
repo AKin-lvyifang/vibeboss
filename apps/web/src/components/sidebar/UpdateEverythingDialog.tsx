@@ -237,7 +237,8 @@ function UpdateEverythingDialogContent({
                     </span>
                     <span role="cell">
                       {row.providers.map((provider, index) => (
-                        <Fragment key={provider}>
+                        // oxlint-disable-next-line react/no-array-index-key -- two installations can share a name
+                        <Fragment key={index}>
                           <span className="whitespace-nowrap">{provider}</span>
                           {index < row.providers.length - 1 ? ", " : null}
                         </Fragment>
