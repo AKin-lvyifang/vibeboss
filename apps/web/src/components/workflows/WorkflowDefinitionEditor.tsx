@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { normalizeLineBreaks, type FileContents } from "@pierre/diffs";
+import {
+  DEFAULT_VIRTUAL_FILE_METRICS,
+  normalizeLineBreaks,
+  type FileContents,
+} from "@pierre/diffs";
 import { Editor, type EditorFactory, type EditorOptions, type Marker } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
 import { type EnvironmentId, type WorkflowDefinitionProblem } from "@t3tools/contracts";
@@ -13,7 +17,9 @@ import { FileCode2Icon, PlusIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
+import { codeLineHeight } from "../../appearanceFonts";
 import { requestConfirmDialog } from "../../confirmDialog";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useDiffThemeName } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
@@ -121,6 +127,7 @@ function Surface({
 }) {
   const { resolvedTheme } = useTheme();
   const diffThemeName = useDiffThemeName(resolvedTheme);
+  const codeRowHeight = useClientSettings((settings) => codeLineHeight(settings.fontSizeCode));
   const gt = useGT();
   const canSave = useAtomValue(
     serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
@@ -328,6 +335,7 @@ function Surface({
         >
           <File
             file={shown}
+            metrics={{ ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: codeRowHeight }}
             // A draft stays editable while the permission is briefly unknown, so it is not lost.
             edit={editable && (canSave || dirty)}
             editorOptions={editorOptions}

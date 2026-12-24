@@ -87,7 +87,7 @@
   border-bottom-color: transparent !important;
   align-items: center !important;
   font-family: var(--font-sans) !important;
-  font-size: 12px !important;
+  font-size: 0.75rem !important;
   line-height: 1 !important;
   /* Collapsed items are never remeasured: the painted header must match diffHeaderHeight.
      Center controls in that height instead of adding padding to their intrinsic height. */
@@ -117,7 +117,7 @@
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content] {
   color: color-mix(in srgb, var(--code-foreground) 50%, var(--code-background)) !important;
   font-family: var(--font-sans) !important;
-  font-size: 11px !important;
+  font-size: 0.6875rem !important;
   text-decoration: none !important;
 }
 
@@ -143,7 +143,7 @@
 /* Pierre clips file names with overflow: hidden for its start ellipsis. A 1em line box cuts off
    descenders; give the clipped names room inside the fixed-height header. */
 [data-diffs-header] :is([data-title], [data-prev-name]) {
-  line-height: 16px !important;
+  line-height: 1rem !important;
 }
 
 [data-diffs-header] [data-metadata] {
@@ -155,7 +155,7 @@
 [data-diffs-header] [data-additions-count],
 [data-diffs-header] [data-deletions-count] {
   font-family: var(--font-mono) !important;
-  font-size: 11px !important;
+  font-size: 0.6875rem !important;
   font-variant-numeric: tabular-nums;
   line-height: 1 !important;
 }
