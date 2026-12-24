@@ -102,6 +102,7 @@ const layerWorktreeLocation = (
 
 function makeLocalCommandHarness(input: {
   readonly turnNumber?: number;
+  readonly claude?: boolean;
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -197,7 +198,11 @@ function makeLocalCommandHarness(input: {
   const providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] = {
     id: providerThreadId,
     driver: ProviderDriverKind.make(
-      input.nativeGoals === undefined ? "codex" : (input.goalDriver ?? "opencode"),
+      input.claude
+        ? "claudeAgent"
+        : input.nativeGoals === undefined
+          ? "codex"
+          : (input.goalDriver ?? "opencode"),
     ),
     providerInstanceId: newInstanceId,
     providerSessionId: input.missingProviderSession === true ? null : providerSessionId,
@@ -2374,11 +2379,12 @@ const projectTurns = Effect.gen(function* () {
     );
   const turn = Effect.fnUntraced(function* (
     turnNumber: number,
-    compacted = false,
-    mode: "prompt" | "refused" | "slash" | "resume" = "prompt",
+    compacted: boolean | "failed" | "interrupted" = false,
+    mode: "prompt" | "refused" | "slash" | "resume" | "member" = "prompt",
   ) {
     const h = makeLocalCommandHarness({
       text: mode === "slash" ? "/preview 继续" : "继续",
+      claude: true,
       manualContinuation: mode === "resume",
       turnNumber,
       fileSystem,
@@ -2386,6 +2392,20 @@ const projectTurns = Effect.gen(function* () {
       stateDir,
       sideChat: { contextRun: "delivered" },
     });
+    if (mode === "member") {
+      const p = h.projection();
+      h.setProjection({
+        ...p,
+        thread: {
+          ...p.thread,
+          lineage: {
+            ...p.thread.lineage,
+            parentThreadId: ThreadId.make("parent"),
+            relationshipToParent: "subagent",
+          },
+        },
+      });
+    }
     if (compacted) {
       const read = h.getThreadRecords.getMockImplementation()!;
       h.getThreadRecords.mockImplementation((id, fields, filter) => {
@@ -2397,8 +2417,8 @@ const projectTurns = Effect.gen(function* () {
           turnItems: [
             {
               type: "compaction",
-              id: TurnItemId.make("compacted"),
-              status: "completed",
+              id: TurnItemId.make(compacted === true ? "compacted" : compacted),
+              status: compacted === true ? "completed" : compacted,
               title: "Context compacted",
               threadId: p.thread.id,
               runId: null,
@@ -2422,10 +2442,12 @@ const projectTurns = Effect.gen(function* () {
     yield* h.start;
     return {
       text: h.startTurn.mock.calls[0]![0].message.text,
+      compact: h.startTurn.mock.calls[0]![0].prepareCompactionContext!,
+      harness: h,
       drop: h.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!,
     };
   });
-  return { write, turn };
+  return { write, turn, root, fileSystem };
 });
 
 effectIt.effect("resends the current overview after compaction until the prompt sticks", () =>
@@ -2443,5 +2465,81 @@ effectIt.effect("resends the current overview after compaction until the prompt 
     yield* retry.drop();
     expect((yield* turn(7, true)).text).toContain("最新内容");
     expect((yield* turn(8, true)).text).not.toContain("最新内容");
+    expect((yield* turn(9, "failed")).text).toContain("最新内容");
+    expect((yield* turn(10, "failed")).text).not.toContain("最新内容");
+    expect((yield* turn(11, "interrupted")).text).toContain("最新内容");
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+effectIt.effect(
+  "confirms only the active Claude compaction and reads the overview again at each hook",
+  () =>
+    Effect.gen(function* () {
+      const { write, turn } = yield* projectTurns;
+      yield* write("current.md", "首次说明");
+      const { compact, harness } = yield* turn(1);
+      expect(yield* compact("another-native")).toBeNull();
+      yield* write("current.md", "第一次更新");
+      const first = (yield* compact("side-chat-native"))!;
+      expect(first.text).toContain("第一次更新");
+      yield* first.accepted("first", () => true);
+      yield* write("current.md", "第二次更新");
+      const second = (yield* compact("side-chat-native"))!;
+      expect(second.text).toContain("第二次更新");
+      yield* second.accepted("compacted", () => true);
+      const before = harness.projection();
+      harness.setProjection({
+        ...before,
+        providerThreads: before.providerThreads.map((p) => ({
+          ...p,
+          providerSessionId: ProviderSessionId.make("replacement"),
+        })),
+      });
+      expect(yield* compact("side-chat-native")).toBeNull();
+      yield* second.accepted("wrong-session", () => true);
+      harness.setProjection({
+        ...before,
+        runs: before.runs.map((r) => ({ ...r, activeAttemptId: RunAttemptId.make("replacement") })),
+      });
+      expect(yield* compact("side-chat-native")).toBeNull();
+      yield* second.accepted("replaced", () => true);
+      harness.setProjection(before);
+      harness.interruptRun();
+      yield* second.accepted("stopped", () => true);
+      expect(yield* compact("side-chat-native")).toBeNull();
+      expect((yield* turn(2, true)).text).not.toContain("第二次更新");
+      const member = yield* turn(3, false, "member");
+      const readOnly = (yield* member.compact("side-chat-native"))!;
+      expect(readOnly.text).toContain("成员只读");
+      expect(readOnly.text).not.toContain("project_memory_write");
+      yield* readOnly.accepted("compacted", () => true);
+      expect((yield* turn(4, true, "member")).text).not.toContain("第二次更新");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+effectIt.effect(
+  "leaves an oversized Claude hook for the next prompt and never initializes a missing folder",
+  () =>
+    Effect.gen(function* () {
+      const { write, turn, root, fileSystem } = yield* projectTurns;
+      const { compact } = yield* turn(1, false, "slash");
+      const folder = root + "/" + ProjectMemory.MEMORY_FOLDER;
+      expect(yield* compact("side-chat-native")).toBeNull();
+      expect(yield* fileSystem.exists(folder)).toBe(false);
+      yield* write("current.md", "核对现状");
+      const active = yield* turn(2);
+      for (let i = 0; i < 35; ++i) {
+        yield* fileSystem.writeFileString(
+          folder + "/spec/" + i + "a".repeat(145) + ".md",
+          "# 示例\n介绍：" + "字".repeat(50),
+        );
+      }
+      const initial = (yield* active.compact("side-chat-native"))!;
+      const fill = "a".repeat(10_000 - initial.text.length);
+      yield* write("current.md", "核对现状" + fill);
+      expect((yield* active.compact("side-chat-native"))?.text.length).toBe(10_000);
+      yield* write("current.md", "核对现状" + fill + "字");
+      expect(yield* active.compact("side-chat-native")).toBeNull();
+      expect((yield* turn(3, true)).text).toContain("核对现状");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

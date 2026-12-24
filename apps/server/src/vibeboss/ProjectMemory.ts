@@ -314,7 +314,10 @@ export const readOptional = Effect.fn("VibeBossMemory.readOptional")(function* (
   return yield* fs.readFileString(file);
 });
 
-const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (base: string) {
+const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (
+  base: string,
+  strict = false,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const found: Array<{ path: string; size: number; modifiedAt: string }> = [];
@@ -322,20 +325,20 @@ const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (base: s
   if (!(yield* isDirectory(base))) return found;
   while (pending.length > 0) {
     const dir = pending.shift()!;
-    const names = yield* fs
-      .readDirectory(path.join(base, dir))
-      .pipe(Effect.orElseSucceed(() => []));
+    const listing = fs.readDirectory(path.join(base, dir));
+    const names = yield* strict ? listing : listing.pipe(Effect.orElseSucceed(() => []));
     for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
       if (name.startsWith(".")) continue;
       const rel = dir === "" ? name : `${dir}/${name}`;
-      const info = yield* fs.lstat(path.join(base, rel)).pipe(Effect.option);
-      if (Option.isNone(info)) continue;
-      if (info.value.type === "Directory") pending.push(rel);
-      else if (info.value.type === "File" && name.endsWith(".md")) {
+      const stat = fs.lstat(path.join(base, rel));
+      const info = yield* strict ? stat : stat.pipe(Effect.orElseSucceed(() => null));
+      if (!info) continue;
+      if (info.type === "Directory") pending.push(rel);
+      else if (info.type === "File" && name.endsWith(".md")) {
         found.push({
           path: rel,
-          size: Number(info.value.size),
-          modifiedAt: Option.match(info.value.mtime, {
+          size: Number(info.size),
+          modifiedAt: Option.match(info.mtime, {
             onNone: () => "1970-01-01T00:00:00.000Z",
             onSome: (time) => time.toISOString(),
           }),
@@ -346,9 +349,12 @@ const listMarkdown = Effect.fn("VibeBossMemory.listMarkdown")(function* (base: s
   return found.toSorted((a, b) => a.path.localeCompare(b.path));
 });
 
-export const listFiles = Effect.fn("VibeBossMemory.listFiles")(function* (folder: string) {
+export const listFiles = Effect.fn("VibeBossMemory.listFiles")(function* (
+  folder: string,
+  strict = false,
+) {
   const files: Array<VibeBossMemoryFile> = [];
-  for (const entry of yield* listMarkdown(folder)) {
+  for (const entry of yield* listMarkdown(folder, strict)) {
     const known = classifyPath(entry.path);
     if (typeof known === "string" || known.path !== entry.path) continue;
     files.push({ ...entry, kind: known.kind, title: titleOf(entry.path) });
@@ -441,8 +447,11 @@ const isDirectory = Effect.fn("VibeBossMemory.isDirectory")(function* (dir: stri
   return Option.isSome(info) && info.value.type === "Directory";
 });
 
-const filesWithProgress = Effect.fn("ProjectMemory.filesWithProgress")(function* (folder: string) {
-  const files = yield* listFiles(folder);
+const filesWithProgress = Effect.fn("ProjectMemory.filesWithProgress")(function* (
+  folder: string,
+  strict = false,
+) {
+  const files = yield* listFiles(folder, strict);
   return yield* Effect.forEach(files, (file) =>
     Effect.gen(function* () {
       if (file.kind !== "task") return file;
@@ -675,9 +684,10 @@ export type MemoryRole = "main" | "member";
 export const overviewData = Effect.fn("ProjectMemory.overviewData")(function* (
   folder: string,
   since?: number,
+  strict = false,
 ) {
   const path = yield* Path.Path;
-  const files = since === undefined ? yield* filesWithProgress(folder) : [];
+  const files = since === undefined ? yield* filesWithProgress(folder, strict) : [];
   const specs =
     since === undefined
       ? files.filter((f) => f.kind === "spec")
@@ -713,7 +723,6 @@ export function sections(
   ];
 }
 
-const readHint = "压缩后先调一次 project_memory_read()。";
 export function memoryNote(input: {
   readonly folder: string;
   readonly role: MemoryRole;
@@ -736,7 +745,7 @@ export function memoryNote(input: {
       input.specs ?? [],
       input.full,
     ),
-    readHint + "先看 current.md 和相关任务，动手前必须读完相关规范全文，不相关的不用读。",
+    "先看 current.md 和相关任务，动手前必须读完相关规范全文，不相关的不用读。",
   ];
   if (member) lines.push("成员只读，不修改项目记忆，值得记的结论交回主控。");
   else {
@@ -774,7 +783,12 @@ export const dropNote = Effect.fn("ProjectMemory.dropNote")(
   (effect) => Effect.ignore(effect),
 );
 
-const emptyNote = { note: "", accepted: Effect.void, dropped: Effect.void };
+const emptyNote = {
+  note: "",
+  accepted: Effect.void,
+  dropped: Effect.void,
+  compacted: () => Effect.void,
+};
 export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
   function* (input: {
     readonly root: string | undefined;
@@ -784,6 +798,7 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
     readonly threadId: string;
     readonly target: NoteTarget;
     readonly recovered?: boolean;
+    readonly afterCompaction?: boolean;
     readonly maxBytes?: number;
   }) {
     const { root, threadId, role, target } = input;
@@ -794,13 +809,13 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
     const folder = yield* folderOf(root);
     let justCreated = false;
     if (!(yield* isDirectory(folder))) {
-      if (role === "member") return emptyNote;
+      if (role === "member" || input.afterCompaction) return emptyNote;
       justCreated = yield* ensure(root, input.source, "system");
     }
     const key = role === "member" ? "members" : "delivered";
     let remind = false;
     const meta =
-      role === "member"
+      role === "member" || input.afterCompaction
         ? yield* readMeta(root)
         : yield* updateMeta(root, (meta) => {
             const quiet = (meta.quiet[threadId] ?? 0) + 1;
@@ -812,6 +827,7 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
     // on the next delivery, without treating that first assignment as a switch.
     const full =
       justCreated ||
+      input.afterCompaction ||
       input.recovered ||
       !previous ||
       previous.providerThreadId !== target.providerThreadId ||
@@ -822,6 +838,7 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
     const { files, descriptions, current } = yield* overviewData(
       folder,
       full ? undefined : previous.scannedAt,
+      input.afterCompaction,
     );
     const note = memoryNote({
       folder,
@@ -846,8 +863,7 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
       const hint =
         "项目记忆未送全。" +
         (role === "member" ? "成员只读。" : "") +
-        readHint +
-        "请现在调用并读完相关规范后再动手。";
+        "请用 project_memory_read() 读完项目记忆和相关规范后再动手。";
       const short = [
         `<project_memory>\n${hint}\n</project_memory>`,
         hint,
@@ -859,22 +875,35 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
     const env = yield* Effect.context<
       FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
     >();
-    const accepted = updateMeta(root, (latest) => {
-      const last = latest[key]?.[threadId];
-      const receipt: Receipt = {
-        ...target,
-        scannedAt,
-      };
-      return {
-        ...latest,
-        [key]: recent(latest[key], threadId, receipt),
-        sessions:
-          latest.sessions +
-          (role === "main" && input.first && last?.runId !== target.runId ? 1 : 0),
-      };
-    }).pipe(Effect.provide(env), Effect.ignore);
+    const record = (compactionId: string | null, current?: () => boolean) =>
+      updateMeta(root, (latest) => {
+        if (current && !current()) return latest;
+        const last = latest[key]?.[threadId];
+        // The SDK can compact before startTurn returns. Its newer receipt wins.
+        if (
+          !input.afterCompaction &&
+          last?.attemptId === target.attemptId &&
+          last.nativeThreadId === target.nativeThreadId &&
+          last.providerThreadId === target.providerThreadId &&
+          last.compactionId !== compactionId &&
+          last.scannedAt >= scannedAt
+        )
+          return latest;
+        const receipt: Receipt = {
+          ...target,
+          compactionId,
+          scannedAt,
+        };
+        return {
+          ...latest,
+          [key]: recent(latest[key], threadId, receipt),
+          sessions:
+            latest.sessions +
+            (role === "main" && input.first && last?.runId !== target.runId ? 1 : 0),
+        };
+      }).pipe(Effect.provide(env), Effect.ignore);
     const dropped = dropNote(root, threadId, role, [target.attemptId]).pipe(Effect.provide(env));
-    return { note, accepted, dropped };
+    return { note, accepted: record(target.compactionId), dropped, compacted: record };
   },
   Effect.orElseSucceed(() => emptyNote),
 );

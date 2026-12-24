@@ -348,12 +348,13 @@ it.effect("uses managed headers, preserves manual edits and retries partial deli
     assert.isBelow(hits.indexOf("spec/甲.md:3"), hits.indexOf("archive/旧.md:1"));
     const short = yield* send({}, "main", "main", 200);
     assert.include(short, "未送全");
+    assert.include(short, "project_memory_read()");
     assert.isAtMost(Buffer.byteLength(short), 200);
     const full = yield* send();
     assert.include(full, "稍后再做");
     assert.notInclude(full, "开始");
-    assert.include(full, "压缩后先调一次 project_memory_read");
-    assert.include(yield* send(), "压缩后先调一次 project_memory_read");
+    assert.notInclude(full, "压缩后");
+    assert.notInclude(yield* send(), "压缩后");
     yield* change("current.md", "字".repeat(4001));
     yield* change(path, "# 甲\n状态：已删除。下一句。");
     const state = yield* Memory.getState(root).pipe(config);
