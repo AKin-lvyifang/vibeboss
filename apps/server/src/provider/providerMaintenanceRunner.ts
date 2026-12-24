@@ -8,6 +8,7 @@ import {
   type ServerProviderUpdateState,
 } from "@t3tools/contracts";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Cause from "effect/Cause";
@@ -277,6 +278,8 @@ export function installationTargetKey(
   if (lockKey === null) {
     return null;
   }
+  if (capabilities.installationId)
+    return ["installation", provider, capabilities.installationId].join("\0");
   const update = capabilities.update;
   return update !== null
     ? ["installation", provider, lockKey, update.executable, ...update.args].join("\0")
@@ -432,14 +435,13 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
     instanceId: ProviderInstanceId,
     provider: ProviderDriverKind,
     lockKey: string,
-    installPath: string | undefined,
+    target: ProviderMaintenanceCapabilities,
   ) =>
-    siblingInstances(
-      instanceId,
-      provider,
-      (capabilities) =>
-        capabilities.update?.lockKey === lockKey ||
-        (installPath !== undefined && capabilities.installPath === installPath),
+    siblingInstances(instanceId, provider, (capabilities) =>
+      target.installationId !== undefined
+        ? capabilities.installationId === target.installationId
+        : capabilities.update?.lockKey === lockKey ||
+          (target.installPath !== undefined && capabilities.installPath === target.installPath),
     );
   const commandCoordinator = yield* makeProviderMaintenanceCommandCoordinator({
     makeAlreadyRunningError: () =>
@@ -623,12 +625,13 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
               yield* setRunningMessage("Checking for the latest version");
             }
 
+            let latestSource = fresh;
             const resolveCandidate = Effect.gen(function* () {
               // Check compatibility against what an unpinned command would install now.
               const candidateVersion =
                 targetVersion ??
-                (yield* invalidateLatestProviderVersion(fresh).pipe(
-                  Effect.andThen(resolveLatestProviderVersion(fresh)),
+                (yield* invalidateLatestProviderVersion(latestSource).pipe(
+                  Effect.andThen(resolveLatestProviderVersion(latestSource)),
                   Effect.provideService(HttpClient.HttpClient, httpClient),
                   Effect.provideService(
                     ProviderLatestVersions.ProviderLatestVersions,
@@ -722,10 +725,17 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
             let postDrainFailure: string | null = null;
             // The drain can also outlast the reason an automatic update was started.
             let drainedOut = false;
-            const result = yield* command
+            let expectedVersion = candidateVersion;
+            const installManaged = Effect.suspend(() =>
+              setRunningMessage("Installing the latest version").pipe(
+                Effect.andThen(managedUpdate!.run(setRunningMessage)),
+                Effect.as(MANAGED_UPDATE_SUCCEEDED),
+              ),
+            );
+            const result = yield* command || managedUpdate?.waitForSessions
               ? setRunningMessage("Waiting for running provider work to finish.").pipe(
                   Effect.andThen(
-                    instancesSharingInstallation(instanceId, provider, lockKey, fresh.installPath),
+                    instancesSharingInstallation(instanceId, provider, lockKey, fresh),
                   ),
                   Effect.flatMap((sharingInstances) =>
                     installationGate.update(
@@ -752,7 +762,10 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                           fresh.requireVerifiedLatestVersion === true
                         ) {
                           yield* setRunningMessage("Checking for the latest version");
+                          // An ACP check reports both versions. The old lookup still holds its pre-drain pair.
+                          if (fresh.installationId) latestSource = current;
                           const rechecked = yield* resolveCandidate;
+                          expectedVersion = rechecked.candidateVersion;
                           if (rechecked.unverifiedLatest) {
                             postDrainFailure =
                               "Could not verify the latest provider version. Check the network connection and try again.";
@@ -776,6 +789,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                           return MANAGED_UPDATE_SUCCEEDED;
                         }
                         yield* providerRegistry.prepareUpdate(sharingInstances);
+                        if (!command) return yield* installManaged;
                         yield* setRunningMessage(`Running ${describeCommand(command)}`);
                         return yield* runMaintenanceCommand(command, setRunningMessage);
                       }),
@@ -791,11 +805,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                     ),
                   ),
                 )
-              : // A managed install lands beside the runtime that open sessions hold, so nothing drains.
-                setRunningMessage("Installing the latest version").pipe(
-                  Effect.andThen(managedUpdate!.run(setRunningMessage)),
-                  Effect.as(MANAGED_UPDATE_SUCCEEDED),
-                );
+              : installManaged;
             if (drainedOut) return yield* finish(previousUpdateState);
             const finishedAt = yield* nowIso;
             if (postDrainFailure !== null) {
@@ -842,6 +852,24 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
               instanceId,
               "post-update",
             );
+            const installed = verifiedProviders[0]?.installedVersion;
+            if (
+              fresh.installationId &&
+              expectedVersion &&
+              (fresh.installationId !== verified.installationId ||
+                !installed ||
+                (fresh.compareVersions ?? compareSemverVersions)(installed, expectedVersion) < 0)
+            ) {
+              return yield* finish(
+                makeUpdateState({
+                  status: "failed",
+                  startedAt,
+                  finishedAt,
+                  message:
+                    "Update completed, but the expected provider version could not be verified.",
+                }),
+              );
+            }
             // Cursor about probes can fail transiently; missing versions alone do not imply failure.
             const couldNotVerify =
               verifiedProviders.length === 0 ||

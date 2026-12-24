@@ -57,7 +57,8 @@ export const resolveBinary = Effect.fn("LarkAgent.resolveBinary")(function* (com
 const STATUS_TTL_MS = 60_000;
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 // Doubao Work ships as an npm package whose install script downloads the runtime (about 50 MB).
-const PACKAGE_URL = "https://registry.npmjs.org/@bytedance/doubao-cli/latest";
+export const DOUBAO_PACKAGE = "@bytedance/doubao-cli";
+const PACKAGE_URL = `https://registry.npmjs.org/${DOUBAO_PACKAGE}/latest`;
 const DOWNLOAD_TIMEOUT_MS = 2 * 60_000;
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
 
@@ -221,7 +222,7 @@ function exec(
  * the registry's SHA-512, and runs its own install script, which downloads and verifies the
  * runtime. curl does the downloads so they follow the same proxy settings as agents.
  */
-async function install(binary: string): Promise<void> {
+export async function installDoubao(binary: string): Promise<void> {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vibeboss-doubao-"));
   try {
     const curl = ["--fail", "--silent", "--show-error", "--location", "--proto", "=https"];
@@ -282,7 +283,7 @@ export function startLogin(
     }
     login = { phase: "installing", qr: null, message: null };
     const pending = login;
-    void install(binary).then(
+    void installDoubao(binary).then(
       () => {
         if (login !== pending) return;
         login = { phase: "idle", qr: null, message: null };

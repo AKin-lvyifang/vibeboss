@@ -1599,6 +1599,7 @@ export function createProviderVersionAdvisory(input: {
   });
 
   return {
+    ...(capabilities.installationId && { installationId: capabilities.installationId }),
     status: advisory.status,
     currentVersion: input.currentVersion,
     latestVersion,

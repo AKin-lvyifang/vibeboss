@@ -245,6 +245,7 @@ export const ServerProviderVersionAdvisoryStatus = Schema.Literals([
 export type ServerProviderVersionAdvisoryStatus = typeof ServerProviderVersionAdvisoryStatus.Type;
 
 export const ServerProviderVersionAdvisory = Schema.Struct({
+  installationId: Schema.optionalKey(TrimmedNonEmptyString),
   status: ServerProviderVersionAdvisoryStatus,
   currentVersion: Schema.NullOr(TrimmedNonEmptyString),
   latestVersion: Schema.NullOr(TrimmedNonEmptyString),
