@@ -936,7 +936,11 @@ export function ProviderInstanceCard({
     liveProvider?.versionAdvisory?.status !== "current";
   // The version takes the account label's place, so the short list line fits both.
   const availableHeadline =
-    statusKey === "ready" && isAuthenticated ? gt`Authenticated` : summary.headline;
+    statusKey === "ready" && isAuthenticated
+      ? gt`Authenticated`
+      : liveProvider?.installed && liveProvider.auth.status === "unauthenticated"
+        ? gt`Not authenticated`
+        : summary.headline;
   const onRunVersionAction = readOnly
     ? undefined
     : versionAdvisory?.targetVersion

@@ -13,6 +13,7 @@ import {
   makePackageManagedProviderMaintenanceResolver,
   makeProviderMaintenanceCapabilities,
   npmGlobalPrefixFromCommandPath,
+  resolveNpmLatestForUnsupportedNode,
   type ProviderMaintenanceResolutionContext,
   type ProviderMaintenanceResolverServices,
   type ProviderMaintenanceCapabilities,
@@ -85,6 +86,7 @@ const decodePackage = Schema.decodeUnknownEffect(
       name: Schema.String,
       version,
       bin: Schema.Record(Schema.String, Schema.String),
+      engines: Schema.optionalKey(Schema.Struct({ node: Schema.optionalKey(Schema.String) })),
     }),
   ),
 );
@@ -162,7 +164,26 @@ const npmTarget = Effect.fn("VibeBossAcpMaintenance.npm")(function* (
   });
   const capabilities = yield* resolver.resolve(context);
   if (!capabilities.update?.lockKey.startsWith("npm-global:")) return null;
-  return { capabilities, prefix, current: Effect.succeed(manifest.version) };
+  const current = Effect.succeed(manifest.version);
+  const nodeRange = manifest.engines?.node;
+  const lookup = capabilities.lookupLatestVersion;
+  if (!nodeRange || !lookup) return { capabilities, prefix, current };
+  const services = yield* Effect.context<ProviderMaintenanceResolverServices>();
+  const lookupLatestVersion = lookup.pipe(
+    Effect.filterOrElse(
+      (latest) => latest !== manifest.version,
+      () =>
+        resolveNpmLatestForUnsupportedNode({
+          packageName: pkg.name,
+          npmPrefix: prefix,
+          installedVersion: manifest.version,
+          nodeRange,
+          env: context.env,
+        }),
+    ),
+    Effect.provideContext(services),
+  );
+  return { capabilities: { ...capabilities, lookupLatestVersion }, prefix, current };
 });
 
 class MaintenanceError extends Schema.TaggedError<MaintenanceError>()("AcpMaintenanceError", {

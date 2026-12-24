@@ -505,6 +505,7 @@ const npmPackages = { workbuddy: "@tencent-ai/codebuddy-code", deepseek: "@deeps
 const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
   latest: string | null,
   global = true,
+  nodeRange?: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -517,10 +518,18 @@ const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
     `#!${process.execPath}
     const fs=require("node:fs");
     const [action,flag,option,prefix,...args]=process.argv.slice(2);
-    if (flag!=="-g" || option!=="--prefix" || prefix!==process.env.HOME) process.exit(2);
     const latest=${JSON.stringify(latest)};
+    // Real npm omits packages whose releases all reject the running Node.
+    const unsupported=${JSON.stringify(nodeRange === ">=999.0.0")};
+    if (action==="pack" && unsupported && process.argv.includes(process.env.HOME)) {
+      console.log(process.argv.at(-1).replace(/^@/,"").replace("/","-").replace("@latest","-"+latest+".tgz"));
+      process.exit(0);
+    }
+    if (flag!=="-g" || option!=="--prefix" || prefix!==process.env.HOME) process.exit(2);
     if (!latest) process.exit(2);
-    if (action==="outdated") console.log(JSON.stringify(Object.fromEntries(args.slice(1).map(key=>[key,{latest}]))));
+    if (action==="outdated" && unsupported) console.log("{}");
+    else if (action==="ls") console.log(JSON.stringify({dependencies:Object.fromEntries(args.slice(3).map(key=>[key,{version:"1.0.0"}]))}));
+    else if (action==="outdated") console.log(JSON.stringify(Object.fromEntries(args.slice(1).map(key=>[key,{latest}]))));
     else if(action==="install"){
       const name=args.at(-1).replace(/@latest$/,"");
       const file=prefix+"/lib/node_modules/"+name+"/package.json";
@@ -529,6 +538,7 @@ const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
   `,
     { mode: 0o755 },
   );
+  yield* fs.symlink(process.execPath, path.join(bin, "node"));
   const create = Effect.fn("test.createNpm")(function* (key: keyof typeof npmPackages) {
     const name = npmPackages[key];
     const config = acpCliPresetConfig(key, "darwin");
@@ -536,7 +546,12 @@ const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
     yield* fs.makeDirectory(dir, { recursive: true });
     yield* fs.writeFileString(
       path.join(dir, "package.json"),
-      JSON.stringify({ name, version: "1.0.0", bin: { [config.commandPath]: "cli.js" } }),
+      JSON.stringify({
+        name,
+        version: "1.0.0",
+        bin: { [config.commandPath]: "cli.js" },
+        ...(nodeRange ? { engines: { node: nodeRange } } : {}),
+      }),
     );
     yield* fs.writeFileString(path.join(dir, "cli.js"), "", { mode: 0o755 });
     yield* fs.symlink(path.join(dir, "cli.js"), path.join(bin, config.commandPath));
@@ -579,6 +594,22 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
             assert.equal(caps.update?.executable, "npm");
             assert.equal(caps.update?.args.at(-1), npmPackages[key] + "@latest");
           }
+        }).pipe(Effect.provide(driverLayer)),
+    );
+
+    it.live.each([
+      { latest: "1.1.0", nodeRange: ">=999.0.0", status: "behind_latest" },
+      { latest: "1.0.0", nodeRange: ">=999.0.0", status: "current" },
+      { latest: "1.0.0", nodeRange: ">=1.0.0", status: "current" },
+    ] as const)(
+      "reports releases npm outdated omits for the running Node ($latest, $nodeRange)",
+      ({ latest, nodeRange, status }) =>
+        Effect.gen(function* () {
+          const { deepseek } = yield* makeNpmAgents(latest, true, nodeRange);
+          const row = yield* deepseek.snapshot.refresh;
+          assert.equal(row.installedVersion, "1.0.0");
+          assert.equal(row.versionAdvisory?.status, status);
+          assert.equal(row.versionAdvisory?.latestVersion, latest);
         }).pipe(Effect.provide(driverLayer)),
     );
 

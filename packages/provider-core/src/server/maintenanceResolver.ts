@@ -663,13 +663,43 @@ const resolveVitePlusInstallableLatestVersion = Effect.fn(
     return null;
   }
   const npmPath = path.join(path.dirname(node.bin_path), platform === "win32" ? "npm.cmd" : "npm");
+  return yield* resolveNpmPackLatestVersion(npmPath, packageName, env);
+});
+
+const resolveNpmPackLatestVersion = Effect.fn("resolveNpmPackLatestVersion")(function* (
+  npmPath: string,
+  packageName: string,
+  env: NodeJS.ProcessEnv,
+  options: ReadonlyArray<string> = [],
+) {
   const packed = yield* runProbe(
     npmPath,
-    ["pack", "--dry-run", "--json=false", "--global", `${packageName}@latest`],
+    ["pack", "--dry-run", "--json=false", "--global", ...options, `${packageName}@latest`],
     env,
   );
   return packed ? parseNpmPackVersion(packed, packageName) : null;
 });
+
+// `npm outdated` silently omits a package when no release supports the running Node, which looks
+// the same as being up to date. Install only warns, so ask pack, which resolves `@latest` like it.
+export const resolveNpmLatestForUnsupportedNode = Effect.fn("resolveNpmLatestForUnsupportedNode")(
+  function* (input: {
+    readonly packageName: string;
+    readonly npmPrefix: string;
+    readonly installedVersion: string;
+    readonly nodeRange: string;
+    readonly env: NodeJS.ProcessEnv;
+  }) {
+    const node = yield* runProbe("node", ["--version"], input.env);
+    if (!node || satisfiesSemverRange(node, input.nodeRange)) return input.installedVersion;
+    const npmPath = yield* resolveCommandPath("npm", { env: input.env });
+    if (!npmPath) return null;
+    return yield* resolveNpmPackLatestVersion(npmPath, input.packageName, input.env, [
+      "--prefix",
+      input.npmPrefix,
+    ]);
+  },
+);
 
 // `bun outdated` has no JSON output; its `Latest` column is what `@latest` installs
 // under minimumReleaseAge (marked `*`). `Update` is only the global package.json range.
