@@ -9,8 +9,13 @@ export function overview(content: string | null) {
 // Keep offsets in the original text so a name cut in half is never a visible reference.
 export function taskReferences(content: string, names: readonly string[]) {
   const { text, visible } = overview(content);
-  const masked = text.replace(/\[[^\]\n]*\]\(\s*<?(?:[^)\n]*\/)?archive\/[^)\n]*\)/gu, (link) =>
-    " ".repeat(link.length),
+  // A task link names only its destination. Archive links never refer to active tasks.
+  const masked = text.replace(
+    /(\[[^\]\n]*\])\(\s*<?(?:[^)\n]*\/)?(archive|tasks)\/[^)\n]*\)/gu,
+    (link, label: string, folder: string) =>
+      folder === "archive"
+        ? " ".repeat(link.length)
+        : " ".repeat(label.length) + link.slice(label.length),
   );
   const explicit = new Set<string>();
   const mentioned = new Set<string>();

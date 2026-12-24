@@ -8,7 +8,7 @@ import * as ServerConfig from "../config.ts";
 import { changeMemory } from "../mcp/toolkits/memory/handlers.ts";
 import { ProjectMemoryToolkit } from "../mcp/toolkits/memory/tools.ts";
 import * as Memory from "./ProjectMemory.ts";
-import { specIntro, specList, taskHint } from "./ProjectMemoryText.ts";
+import { specIntro, specList, taskHint, taskReferences } from "./ProjectMemoryText.ts";
 import { tidy, parseTidyAnswer } from "./ProjectMemoryTidy.ts";
 
 const fixture = Effect.gen(function* () {
@@ -115,6 +115,46 @@ it("recognizes complete task references, never prose, longer names or archived l
     assert.isTrue(mentioned(text), text);
   assert.isTrue(mentioned("- 通用 排版（待确认）", "通用排版"));
   assert.isFalse(mentioned("文".repeat(3994) + "\n- 登录-短信"));
+});
+
+const smsLink = "- [**登录**](tasks/登录-短信.md)";
+const loginTasks = ["登录", "登录-短信"];
+
+it.effect("uses the task link target for write and archive hints", () =>
+  Effect.gen(function* () {
+    const { change } = yield* fixture;
+    yield* change("tasks/登录-短信.md", "进行中");
+    yield* change("current.md", smsLink);
+    const written = yield* change("tasks/登录.md", "待验收");
+    const archived = yield* change("tasks/登录.md");
+    assert.deepStrictEqual(
+      { missing: written.hint?.includes("tasks/登录.md"), removal: archived.hint },
+      { missing: true, removal: undefined },
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it("ignores formatted names and paths in a task link label", () => {
+  for (const label of ["**登录**", "「登录」", '"登录"', "`登录`", "tasks/登录.md"]) {
+    const refs = taskReferences(`- [${label}](tasks/登录-短信.md)`, loginTasks);
+    assert.deepStrictEqual([...refs.mentioned], ["登录-短信"], label);
+  }
+});
+
+it("keeps standalone references alongside a task link and accepts matching labels", () => {
+  const refs = taskReferences(smsLink + "，另查「登录」", loginTasks);
+  assert.sameMembers([...refs.mentioned], loginTasks);
+  assert.isUndefined(taskHint("[**登录**](tasks/登录.md)", loginTasks, "登录", false));
+});
+
+it("rejects tidying away an active task when only another task link label remains", () => {
+  const expired = "密码登录还需验收，见 tasks/登录.md";
+  const result = parseTidyAnswer(
+    JSON.stringify({ current: smsLink, expired, done: [] }),
+    smsLink + "\n" + expired,
+    loginTasks,
+  );
+  assert.strictEqual(result, "整理结果丢了进行中的任务：登录");
 });
 
 it.effect(
