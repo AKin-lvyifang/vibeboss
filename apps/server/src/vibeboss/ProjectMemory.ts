@@ -375,34 +375,49 @@ export const applyChangeLocked = Effect.fn("VibeBossMemory.applyChange")(functio
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = yield* folderOf(root);
-  const changes: Array<LogEntry["changes"][number]> = [];
+  const pending: Array<{ path: string; before: string | null; content: string | null }> = [];
   for (const file of change.files) {
-    const absolute = path.join(folder, file.path);
     const before = yield* readOptional(folder, file.path);
-    if (before === file.content) continue;
-    if (file.content === null) {
-      yield* fs.remove(absolute);
-    } else {
-      yield* fs.makeDirectory(path.dirname(absolute), { recursive: true });
-      yield* fs.writeFileString(absolute, file.content);
-    }
-    changes.push({
-      path: file.path,
-      before,
-      afterHash: file.content === null ? null : hashOf(file.content),
-    });
+    if (before !== file.content) pending.push({ ...file, before });
   }
-  if (changes.length === 0) return null;
+  if (pending.length === 0) return null;
   const entry: LogEntry = {
     id: NodeCrypto.randomUUID(),
     at: DateTime.formatIso(yield* DateTime.now),
     author: change.author,
     summary: change.summary,
     source: change.source,
-    changes,
+    changes: pending.map((file) => ({
+      path: file.path,
+      before: file.before,
+      afterHash: file.content === null ? null : hashOf(file.content),
+    })),
     undone: false,
   };
-  yield* writeLog(root, [...(yield* readLog(root)), entry]);
+  const put = (file: string, content: string | null) => {
+    const absolute = path.join(folder, file);
+    return content === null
+      ? fs.remove(absolute)
+      : fs
+          .makeDirectory(path.dirname(absolute), { recursive: true })
+          .pipe(Effect.andThen(fs.writeFileString(absolute, content)));
+  };
+  // The log holds the only copy of what a change replaces, so it is written first, and a failed
+  // change drops its entry only once every file is back.
+  const log = yield* readLog(root);
+  yield* writeLog(root, [...log, entry]);
+  yield* Effect.forEach(pending, (file) => put(file.path, file.content), { discard: true }).pipe(
+    Effect.onError(() =>
+      Effect.forEach(
+        pending,
+        ({ path: file, before }) =>
+          readOptional(folder, file).pipe(
+            Effect.flatMap((now) => (now === before ? Effect.void : put(file, before))),
+          ),
+        { discard: true },
+      ).pipe(Effect.andThen(writeLog(root, log)), Effect.ignore),
+    ),
+  );
   return entry;
 });
 /**

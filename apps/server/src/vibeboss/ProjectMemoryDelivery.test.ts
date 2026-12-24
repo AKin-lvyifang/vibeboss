@@ -571,3 +571,48 @@ it.effect(
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "changes no file without its log entry, and keeps no entry for a change that failed",
+  () =>
+    Effect.gen(function* () {
+      const { root, folder, stateDir, fs, config, change } = yield* fixture;
+      const spec = "spec/流程.md";
+      const task = "tasks/任务.md";
+      yield* change(spec, "规范原文");
+      yield* change(task, "任务原文");
+      const state = Effect.gen(function* () {
+        return {
+          spec: yield* fs.readFileString(folder + "/" + spec),
+          task: yield* fs.readFileString(folder + "/" + task),
+          archived: yield* fs.exists(folder + "/archive/任务.md"),
+          log: (yield* Memory.getLog(root).pipe(config)).entries,
+        };
+      });
+      const before = yield* state;
+      // The log folder, then the folder of the last file each change touches.
+      for (const [locked, changes] of [
+        [
+          stateDir + "/vibeboss/memory",
+          [Memory.deleteSpec(root, spec).pipe(config), change(task), change(spec, "新内容")],
+        ],
+        [folder + "/spec", [Memory.deleteSpec(root, spec).pipe(config)]],
+        [folder + "/tasks", [change(task)]],
+      ] as const) {
+        yield* fs.chmod(locked, 0o555);
+        for (const attempt of changes) {
+          const failed = yield* attempt.pipe(
+            Effect.as(false),
+            Effect.orElseSucceed(() => true),
+          );
+          assert.isTrue(failed);
+          assert.deepStrictEqual(yield* state, before);
+        }
+        yield* fs.chmod(locked, 0o755);
+      }
+      yield* Memory.deleteSpec(root, spec).pipe(config);
+      const entry = (yield* Memory.getLog(root).pipe(config)).entries[0]!;
+      yield* Memory.undo(root, entry.id).pipe(config);
+      assert.strictEqual((yield* state).spec, "规范原文");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
