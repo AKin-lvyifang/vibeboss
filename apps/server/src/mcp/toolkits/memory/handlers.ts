@@ -1,6 +1,5 @@
 import { isDelegatedAppThread, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { overviewHint, specIntro, taskHint } from "../../../vibeboss/ProjectMemoryText.ts";
 import * as Option from "effect/Option";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -37,52 +36,16 @@ const mainCaller = Effect.gen(function* () {
   };
 });
 
-const asFailure = (error: { readonly detail?: string; readonly message: string }) =>
-  refuse(error.detail ?? error.message);
-
-const hintFor = Effect.fn("ProjectMemory.hint")(
-  function* (root: string, input: string, content?: string) {
-    const known = ProjectMemory.classifyPath(input);
-    if (typeof known === "string") return;
-    if (content !== undefined) {
-      if (known.kind === "current") return overviewHint(content);
-      if (known.kind === "spec" && !specIntro(content).hasIntro)
-        return "请在一级标题下补一行「介绍：管什么，什么时候要读」。";
-    }
-    if (known.kind !== "task") return;
-    const current = yield* ProjectMemory.readFile(root, "current.md");
-    const names = yield* ProjectMemory.taskNames(root);
-    return taskHint(
-      current.content,
-      names,
-      known.path.slice("tasks/".length, -3),
-      content === undefined,
-    );
-  },
-  Effect.orElseSucceed(() => undefined),
-);
-
-export const changeMemory = Effect.fn("ProjectMemory.changeMemory")(function* (
-  caller: Effect.Success<typeof mainCaller>,
-  path: string,
-  content?: string,
-) {
-  const by = { author: "agent" as const, source: caller.source, threadId: caller.threadId };
-  const archiveHint = content === undefined ? yield* hintFor(caller.root, path) : undefined;
-  const result =
-    content === undefined
-      ? yield* ProjectMemory.archiveTask(caller.root, path, by, !!archiveHint)
-      : yield* ProjectMemory.writeFile(caller.root, { path, content }, by);
-  const hint =
-    content === undefined ? archiveHint : yield* hintFor(caller.root, result.path, content);
-  return { path: result.path, ...(hint ? { hint } : {}) };
-}, Effect.mapError(asFailure));
+const changeMemory = Effect.fnUntraced(function* (path: string, content?: string) {
+  const caller = yield* mainCaller;
+  return yield* ProjectMemory.changeByAgent(caller, path, content).pipe(
+    Effect.mapError((error) => refuse(error.detail ?? error.message)),
+  );
+});
 
 export const layer = McpToolAccess.toLayer(ProjectMemoryToolkit, {
   project_memory_write: McpToolAccess.actsAsCaller(({ path, content }) =>
-    Effect.flatMap(mainCaller, (caller) => changeMemory(caller, path, content)),
+    changeMemory(path, content),
   ),
-  project_memory_archive: McpToolAccess.actsAsCaller(({ path }) =>
-    Effect.flatMap(mainCaller, (caller) => changeMemory(caller, path)),
-  ),
+  project_memory_archive: McpToolAccess.actsAsCaller(({ path }) => changeMemory(path)),
 });

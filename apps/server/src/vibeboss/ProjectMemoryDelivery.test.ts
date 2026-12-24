@@ -5,7 +5,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
-import { changeMemory } from "../mcp/toolkits/memory/handlers.ts";
 import { ProjectMemoryToolkit } from "../mcp/toolkits/memory/tools.ts";
 import * as Memory from "./ProjectMemory.ts";
 import { specIntro, specList, taskHint, taskReferences } from "./ProjectMemoryText.ts";
@@ -20,7 +19,7 @@ const fixture = Effect.gen(function* () {
   } as ServerConfig.ServerConfig["Service"]);
   const threadId = ThreadId.make("main");
   const change = (path: string, content?: string) =>
-    changeMemory({ root, threadId, source: "" }, path, content).pipe(config);
+    Memory.changeByAgent({ root, threadId, source: "" }, path, content).pipe(config);
   let seq = 0;
   const prepare = (
     target: Partial<Memory.NoteTarget> = {},

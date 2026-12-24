@@ -23,7 +23,14 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { memoryGaps, overview, specIntro, specList } from "./ProjectMemoryText.ts";
+import {
+  memoryGaps,
+  overview,
+  overviewHint,
+  specIntro,
+  specList,
+  taskHint,
+} from "./ProjectMemoryText.ts";
 import * as ServerConfig from "../config.ts";
 
 export const MEMORY_FOLDER = ".vibeboss-memory";
@@ -795,3 +802,42 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
   },
   Effect.orElseSucceed(() => emptyNote),
 );
+
+const hintFor = Effect.fn("VibeBossMemory.hint")(
+  function* (root: string, input: string, content?: string) {
+    const known = classifyPath(input);
+    if (typeof known === "string") return;
+    if (content !== undefined) {
+      if (known.kind === "current") return overviewHint(content);
+      if (known.kind === "spec" && !specIntro(content).hasIntro)
+        return "请在一级标题下补一行「介绍：管什么，什么时候要读」。";
+    }
+    if (known.kind !== "task") return;
+    const current = yield* readFile(root, "current.md");
+    const names = yield* taskNames(root);
+    return taskHint(
+      current.content,
+      names,
+      known.path.slice("tasks/".length, -3),
+      content === undefined,
+    );
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
+/** An agent's write, or archive when `content` is absent, with what the overview still needs. */
+export const changeByAgent = Effect.fn("VibeBossMemory.changeByAgent")(function* (
+  caller: { readonly root: string; readonly source: string; readonly threadId: string },
+  path: string,
+  content?: string,
+) {
+  const by = { author: "agent" as const, source: caller.source, threadId: caller.threadId };
+  if (content === undefined) {
+    const hint = yield* hintFor(caller.root, path);
+    const result = yield* archiveTask(caller.root, path, by, !!hint);
+    return { path: result.path, ...(hint ? { hint } : {}) };
+  }
+  const result = yield* writeFile(caller.root, { path, content }, by);
+  const hint = yield* hintFor(caller.root, result.path, content);
+  return { path: result.path, ...(hint ? { hint } : {}) };
+});
