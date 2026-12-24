@@ -23,7 +23,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { overview, specIntro, specList } from "./ProjectMemoryText.ts";
+import { memoryGaps, overview, specIntro, specList } from "./ProjectMemoryText.ts";
 import * as ServerConfig from "../config.ts";
 
 export const MEMORY_FOLDER = ".vibeboss-memory";
@@ -601,6 +601,7 @@ export function memoryNote(input: {
   readonly full: boolean;
   readonly files: ReadonlyArray<string>;
   readonly specs?: ReadonlyArray<string>;
+  readonly gaps?: ReadonlyArray<string>;
   readonly current: string | null;
   readonly justCreated: boolean;
   readonly remind?: boolean;
@@ -636,6 +637,7 @@ export function memoryNote(input: {
         "- 用户确认的决定带日期追加到 decisions.md，保留旧文。",
         "- 长期规则和值得记的坑写到 spec/，可分目录。任务结束不删规范，失效或被取代时改原文件。",
         "不记闲聊、未确认的想法、密钥或代码和 git 已说明的内容。",
+        ...(input.gaps ?? []),
       );
     else
       lines.push(
@@ -733,7 +735,7 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
     const descriptions = yield* Effect.forEach(specs, (f) =>
       Effect.gen(function* () {
         const content = yield* readOptional(path.join(folder, f.path));
-        return { path: f.path, description: specIntro(content ?? "").description };
+        return { path: f.path, ...specIntro(content ?? "") };
       }),
     );
     const current = full ? yield* readOptional(path.join(folder, "current.md")) : null;
@@ -744,6 +746,14 @@ export const promptNote = Effect.fn("VibeBossMemory.promptNote")(
       full,
       files: files.filter((f) => f.kind !== "spec").map((f) => f.path),
       specs: specList(descriptions),
+      gaps:
+        full && role === "main"
+          ? memoryGaps(
+              current ?? "",
+              files.filter((f) => f.kind === "task").map((f) => titleOf(f.path)),
+              descriptions.filter((d) => !d.hasIntro).map((d) => d.path),
+            )
+          : [],
       current: emptyCurrent ? null : current,
       justCreated: justCreated && emptyCurrent,
       remind,

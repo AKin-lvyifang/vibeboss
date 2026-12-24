@@ -186,7 +186,7 @@ it.effect(
       const first = yield* send({ nativeThreadId: null });
       assert.include(first, "卡片 · 旧版说明。");
       assert.include(first, "目录 · 旧文件正文。");
-      assert.strictEqual(first.split(path).length, 2);
+      assert.strictEqual(first.split(path + "：").length, 2);
       assert.notInclude(yield* send(), "总览内容");
       assert.strictEqual((yield* meta).delivered?.main?.nativeThreadId, "native");
       assert.include(yield* send({ nativeThreadId: "other" }), "总览内容");
@@ -353,5 +353,29 @@ it.effect("rejects stale tidy plans and preserves active tasks sharing an expire
       assert.strictEqual(yield* fs.readFileString(folder + "/" + path), "更新后的内容");
       assert.isTrue(yield* fs.exists(folder + "/tasks/甲.md"));
     }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("lists what an older memory lacks to the main agent until it is filled in", () =>
+  Effect.gen(function* () {
+    const { change, fs, folder, send } = yield* fixture;
+    yield* change("current.md", "# 现状\n- 配色：待确认，见 tasks/配色.md");
+    for (const name of ["配色", "一", "二", "三", "四", "五", "六"])
+      yield* change(`tasks/${name}.md`, "进行中");
+    yield* change("spec/旧规范.md", "# 旧规范\n正文");
+    const old = yield* send();
+    assert.include(old, "记忆待补齐");
+    assert.include(old, "等 6 份");
+    assert.notInclude(old, "tasks/配色.md、");
+    assert.include(old, "这些规范没有介绍：spec/旧规范.md");
+    assert.notInclude(yield* send(), "记忆待补齐");
+    assert.notInclude(yield* send({}, "member"), "记忆待补齐");
+    // Listing gaps never edits the user's files.
+    assert.strictEqual(yield* fs.readFileString(folder + "/spec/旧规范.md"), "# 旧规范\n正文");
+
+    for (const name of ["一", "二", "三", "四", "五"]) yield* change(`tasks/${name}.md`);
+    yield* change("current.md", "# 现状\n- 配色：见 tasks/配色.md\n- 六：见 tasks/六.md");
+    yield* change("spec/旧规范.md", "# 旧规范\n介绍：按钮的规则。改按钮前要读。\n正文");
+    assert.notInclude(yield* send({ compactionId: "next" }), "记忆待补齐");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

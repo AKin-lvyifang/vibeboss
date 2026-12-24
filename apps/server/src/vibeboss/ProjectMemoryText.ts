@@ -106,6 +106,28 @@ export function specList(specs: readonly { path: string; description: string }[]
   });
 }
 
+/** What an older memory still lacks, a few files at a time so catching up never takes over a turn. */
+export function memoryGaps(
+  current: string,
+  tasks: readonly string[],
+  specsWithoutIntro: readonly string[],
+) {
+  const some = (items: readonly string[]) =>
+    items.slice(0, 5).join("、") + (items.length > 5 ? ` 等 ${items.length} 份` : "");
+  const { shown } = taskReferences(current, tasks);
+  const missing = tasks.filter((name) => !shown.has(name)).map((name) => `tasks/${name}.md`);
+  const gaps = [
+    missing.length > 0 &&
+      `- 新会话在总览里看不到这些任务：${some(missing)}。没做完的（含暂停）补到 current.md 前面，确认已结束的归档。`,
+    specsWithoutIntro.length > 0 &&
+      `- 这些规范没有介绍：${some(specsWithoutIntro)}。读过后在一级标题下补一行「介绍：管什么，什么时候要读」，正文不动。`,
+    overviewHint(current) && `- ${overviewHint(current)}`,
+  ].filter((line) => typeof line === "string");
+  return gaps.length > 0
+    ? ["记忆待补齐。先做用户的事，收尾时补下面列出的，剩下的以后再补：", ...gaps]
+    : [];
+}
+
 export function overviewHint(content: string) {
   const { text, truncated } = overview(content);
   return truncated
