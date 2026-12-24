@@ -16476,6 +16476,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // A query outlives individual turns. Resolve its current owner at hook time.
           const onCompact: HookCallback = async (hook, _, { signal }) => {
             if (hook.hook_event_name !== "SessionStart" || hook.source !== "compact") return {};
+            // A native subagent shares the session id but not the lead's instructions.
+            if (hook.agent_id !== undefined) return {};
             const turn = Ref.getUnsafe(activeTurn);
             const live = Ref.getUnsafe(queryContext);
             if (!turn || !live || live.options !== queryOptions) return {};

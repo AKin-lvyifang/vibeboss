@@ -7471,13 +7471,14 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         const entry = h.claude
           .latestOptions()!
           .hooks!.SessionStart!.find((m) => m.matcher === "compact")!;
-        const invoke = (session = NATIVE_SESSION) =>
+        const invoke = (session = NATIVE_SESSION, agent?: string) =>
           Effect.promise((signal) =>
             entry.hooks[0]!(
               {
                 hook_event_name: "SessionStart",
                 source: "compact",
                 session_id: session,
+                ...(agent === undefined ? {} : { agent_id: agent }),
                 transcript_path: "/tmp/example",
                 cwd: "/tmp",
               },
@@ -7489,6 +7490,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext },
         });
         assert.deepEqual(yield* invoke("wrong"), {});
+        assert.deepEqual(yield* invoke(NATIVE_SESSION, "subagent"), {});
         assert.deepEqual(yield* invoke(), output("manual"));
         assert.isEmpty(confirmed);
         yield* h.claude.emitAndWait(F.compactBoundary({ trigger: "manual", pre_tokens: 1500 }));
