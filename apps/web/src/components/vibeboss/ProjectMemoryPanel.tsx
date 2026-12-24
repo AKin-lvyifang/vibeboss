@@ -28,7 +28,7 @@ import {
   RulerIcon,
   Trash2Icon,
 } from "lucide-react";
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
@@ -299,6 +299,9 @@ export function MemoryDocument(props: {
   const { draft, setDraft, busy, save } = editor;
   const archive = useAtomCommand(vibeBossEnvironment.archiveMemory);
   const deleteSpec = useAtomCommand(vibeBossEnvironment.deleteMemorySpec);
+  const canDelete = useAtomValue(
+    vibeBossEnvironment.deleteMemorySpec.permissionAtom(target.environmentId),
+  );
   const deleted = useSaved(gt`Could not delete`);
   const readList = useAtomQueryRunner(vibeBossEnvironment.memory);
   const registry = useContext(RegistryContext);
@@ -356,7 +359,7 @@ export function MemoryDocument(props: {
             {file.kind === "spec" ? (
               <IconAction
                 label={gt({ context: "verb, deletes a project spec" })`Delete`}
-                disabled={busy}
+                disabled={busy || !canDelete}
                 onClick={() => void remove()}
               >
                 <Trash2Icon aria-hidden />

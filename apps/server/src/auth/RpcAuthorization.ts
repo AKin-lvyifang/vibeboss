@@ -269,7 +269,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vibebossMemoryRead]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossMemoryWrite]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossMemoryArchive]: AuthOrchestrationOperateScope,
-  [WS_METHODS.vibebossMemoryDeleteSpec]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossMemoryUndo]: AuthOrchestrationOperateScope,
   [WS_METHODS.vibebossMemoryGetLog]: AuthOrchestrationReadScope,
   [WS_METHODS.vibebossMemoryTidy]: AuthOrchestrationOperateScope,
