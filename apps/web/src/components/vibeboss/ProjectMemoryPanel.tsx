@@ -204,11 +204,16 @@ function useSaved() {
   };
 }
 
-/** Says why a file could not be read. Any text below it is from the last time it could be. */
-function ReadError(props: { error: string | null; onRetry: () => void }) {
+/** Says why reading failed. Anything shown below it is from the last time it worked. */
+function ReadError(props: { error: string | null; onRetry: () => void; className?: string }) {
   if (props.error === null) return null;
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2 text-destructive text-sm">
+    <div
+      className={cn(
+        "mb-3 flex flex-wrap items-center gap-2 text-destructive text-sm",
+        props.className,
+      )}
+    >
       <span className="min-w-0 wrap-anywhere">{props.error}</span>
       <Button size="xs" variant="outline" onClick={props.onRetry}>
         <T>Retry</T>
@@ -837,7 +842,8 @@ export function ProjectMemoryPanel(
   const refresh = () =>
     refreshProjectMemory(registry, { environmentId, projectId, path: openPath });
 
-  if (memory == null) return null;
+  const listError = <ReadError error={list.error} onRetry={refresh} className="m-0 px-4 pt-3" />;
+  if (memory == null) return listError;
   if (!memory.available) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
@@ -1036,7 +1042,10 @@ export function ProjectMemoryPanel(
         <span className="flex-1" />
         {navItem("log", gt`Update history`, HistoryIcon)}
       </nav>
-      <div className="flex min-w-0 flex-1 flex-col">{body}</div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {listError}
+        {body}
+      </div>
     </div>
   );
 }

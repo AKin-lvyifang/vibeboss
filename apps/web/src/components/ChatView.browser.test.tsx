@@ -1161,8 +1161,17 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
   const writes: Array<{ readonly projectId: string; readonly path: string }> = [];
   let written: Promise<void> = Promise.resolve();
   let listed: Promise<void> = Promise.resolve();
+  let listable = true;
   using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () =>
-    Effect.promise(() => listed.then(state)),
+    Effect.promise(() => listed).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          listable
+            ? Effect.succeed(state())
+            : Effect.fail(new VibeBossError({ detail: "Cannot list the files." })),
+        ),
+      ),
+    ),
   );
   using _log = answerRpc(WS_METHODS.vibebossMemoryGetLog, () => Effect.succeed({ entries: [] }));
   let reads = 0;
@@ -1263,7 +1272,12 @@ it("project memory keeps an unsaved draft per project and never writes over a fi
   await expect.element(draft).not.toBeInTheDocument();
   await expect.element(edit).toBeDisabled();
   files = [file("current.md", "current", "current")];
+  listable = false;
   creating.resolve();
+  await expect.element(page.getByText("Cannot list the files.")).toBeVisible();
+  await expect.element(edit).toBeDisabled();
+  listable = true;
+  await page.getByRole("button", { name: "Retry" }).click();
   await edit.click();
   await expect.element(draft).toHaveValue("- saved");
 });
