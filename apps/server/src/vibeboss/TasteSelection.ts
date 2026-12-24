@@ -3,7 +3,7 @@ import type { TasteEntry } from "@t3tools/contracts";
 import { recallQuestions } from "./TastePrompts.ts";
 import { isActive } from "./TasteEntries.ts";
 
-export const TURN_RECALL_BUDGET_MS = 5_000;
+export const TURN_RECALL_BUDGET_MS = 8_000;
 export const SCENE_THRESHOLD = 0.9;
 const TURN_TASK_LIMIT = 2_000;
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });

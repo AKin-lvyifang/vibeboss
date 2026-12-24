@@ -378,7 +378,7 @@ it.effect("keeps the code-conflict memory out of the Feishu whiteboard redraw ta
   }).pipe(Effect.provide(services)),
 );
 
-it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after %i ms", (wait) =>
+it.effect.each([6_000, 8_000])("records the actual judge wait and delivery after %i ms", (wait) =>
   Effect.gen(function* () {
     const { entry, state, thread, run } = yield* recallFixture;
     yield* backfillQuestions(state.db, () =>
@@ -408,7 +408,7 @@ it.effect.each([2_000, 5_000])("records the actual judge wait and delivery after
     );
     yield* Deferred.await(began);
     yield* TestClock.adjust(wait);
-    const timedOut = wait === 5_000;
+    const timedOut = wait === 8_000;
     if (!timedOut) for (const response of replies) response.resolve();
     const selection = yield* Fiber.join(pending);
     expect(signals.filter((s) => s.aborted)).toHaveLength(timedOut ? 4 : 0);
