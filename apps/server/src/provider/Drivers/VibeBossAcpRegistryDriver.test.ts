@@ -1,3 +1,4 @@
+import { withAcpMaintenance } from "./VibeBossAcpMaintenance.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -259,6 +260,7 @@ it.live.each([
     const { config, calls } = yield* makeAdapter(mode);
     const { snapshot } = yield* local(config);
     const changes = yield* snapshot.streamChanges.pipe(
+      Stream.filter((row) => row.versionAdvisory !== undefined),
       Stream.runHead,
       Effect.forkScoped({ startImmediately: true }),
     );
@@ -398,4 +400,75 @@ it.live.each(["success", "fail", "unchanged", "offline"] as const)(
         Layer.mergeAll(driverLayer, Registry.layerEmpty, Gate.layer, ModelManifest.layerTest),
       ),
     ),
+);
+
+const withReportedVersion = Effect.fn("test.withReportedVersion")(function* (mode: string) {
+  const instance = yield* local({});
+  const { config, calls } = yield* makeAdapter(mode);
+  const reported = (row: ServerProvider) => ({ ...row, installed: true, version: "handshake" });
+  const raw = instance.snapshot.getSnapshot.pipe(Effect.map(reported));
+  const { snapshot } = yield* withAcpMaintenance(
+    { ...instance, snapshot: { ...instance.snapshot, getSnapshot: raw, refresh: raw } },
+    decode({ source: "local", commandPath: process.execPath, ...config }),
+    [],
+  );
+  return { snapshot, calls };
+});
+
+it.live("reads the snapshot immediately while a version check stalls", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const spawner = ChildProcessSpawner.make(() =>
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    const { snapshot } = yield* withReportedVersion("success").pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const read = yield* snapshot.getSnapshot.pipe(Effect.forkScoped);
+    yield* Deferred.await(started);
+    const row = yield* Fiber.join(read).pipe(Effect.timeout("300 millis"));
+    assert.equal(row.version, "handshake");
+  }).pipe(Effect.provide(driverLayer)),
+);
+
+it.live("keeps the displayed version on check failure or when checks are disabled", () =>
+  Effect.gen(function* () {
+    const { snapshot, calls } = yield* withReportedVersion("error");
+    const settings = yield* TestProviderHost.TestProviderHostSettings;
+    for (const enabled of [true, false]) {
+      yield* settings.set({ ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: enabled });
+      const row = yield* snapshot.refresh;
+      assert.equal(row.version, "handshake");
+      assert.isNull(row.installedVersion);
+      assert.equal(row.versionAdvisory?.status, "unknown");
+      assert.equal(yield* calls, "check ");
+    }
+  }).pipe(Effect.provide(driverLayer)),
+);
+
+it.effect("publishes the background check and reuses it for an hour unless refreshed", () =>
+  Effect.gen(function* () {
+    const { snapshot, calls } = yield* withReportedVersion("success");
+    const result = yield* snapshot.streamChanges.pipe(
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const first = yield* snapshot.getSnapshot;
+    assert.equal(first.version, "handshake");
+    const change = yield* Fiber.join(result);
+    assert.equal(change._tag === "Some" && change.value.installedVersion, "1.0.0");
+    yield* TestClock.adjust("59 minutes");
+    assert.equal((yield* snapshot.getSnapshot).versionAdvisory?.latestVersion, "1.1.0");
+    assert.equal(yield* calls, "check ");
+    yield* snapshot.refresh;
+    assert.equal(yield* calls, "check check ");
+    yield* TestClock.adjust("61 minutes");
+    const later = yield* snapshot.streamChanges.pipe(
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* snapshot.getSnapshot;
+    yield* Fiber.join(later);
+    assert.equal(yield* calls, "check check check ");
+  }).pipe(Effect.provide(driverLayer)),
 );

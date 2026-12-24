@@ -9,6 +9,7 @@ import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
+  invalidateLatestProviderVersion,
   type ProviderMaintenanceCapabilities,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -20,6 +21,8 @@ import {
   DOUBAO_WINDOWS_COMMAND,
   isDoubaoAcpCommand,
 } from "@t3tools/shared/VibeBossDoubao";
+import * as Clock from "effect/Clock";
+import * as PubSub from "effect/PubSub";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -252,13 +255,18 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
   );
   const [target, invalidate] = yield* Effect.cachedInvalidateWithTTL(resolveTarget(), "1 minute");
   const { snapshot } = instance;
-  const decorate = Effect.fn("VibeBossAcpMaintenance.snapshot")(function* (
+  const probeVersion = Effect.fn("VibeBossAcpMaintenance.probe")(function* (
     provider: ServerProvider,
+    checks: boolean,
+    fresh: boolean,
   ) {
     if (!provider.enabled || !provider.installed) return provider;
     const resolved = yield* target;
     if (!resolved) return provider;
-    const checks = yield* enabled;
+    if (fresh && checks)
+      yield* invalidateLatestProviderVersion(resolved.capabilities).pipe(
+        Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latest),
+      );
     const installedVersion = checks || doubao ? yield* resolved.current : null;
     const { lookupLatestVersion, ...capabilities } = resolved.capabilities;
     // The adapter returns both versions together. Don't combine the current one with an older cache entry.
@@ -267,7 +275,7 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
         ? { ...capabilities, latestVersion: yield* lookupLatestVersion }
         : capabilities;
     return yield* enrichProviderSnapshotWithVersionAdvisory(
-      { ...provider, version: installedVersion, installedVersion },
+      { ...provider, version: installedVersion ?? provider.version, installedVersion },
       probe,
       { enableProviderUpdateChecks: checks, fallbackToStale: false },
     ).pipe(
@@ -275,6 +283,63 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
       Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latest),
     );
   });
+  const scope = yield* Effect.scope;
+  const changes = yield* Effect.acquireRelease(PubSub.unbounded<void>(), PubSub.shutdown);
+  // Keep the paired adapter answer separate from the short-lived path resolution used by the session gate.
+  type VersionFields = Pick<ServerProvider, "installedVersion" | "versionAdvisory">;
+  let fields: VersionFields = {};
+  let expiresAt = 0;
+  let generation = 0;
+  let checking = false;
+  let refreshing = 0;
+  let lastEnabled: boolean | undefined;
+  const apply = (provider: ServerProvider): ServerProvider =>
+    provider.installed && provider.enabled
+      ? { ...provider, ...fields, version: fields.installedVersion ?? provider.version }
+      : provider;
+  const read = Effect.fn("VibeBossAcpMaintenance.read")(function* (
+    provider: ServerProvider,
+    fresh = false,
+  ) {
+    const checks = yield* enabled;
+    if (checks !== lastEnabled || !provider.enabled || !provider.installed) {
+      lastEnabled = checks;
+      generation++;
+      checking = false;
+      fields = {};
+      expiresAt = 0;
+    }
+    if (!provider.enabled || !provider.installed) return provider;
+    const now = yield* Clock.currentTimeMillis;
+    if (!fresh && (refreshing > 0 || checking || now < expiresAt)) return apply(provider);
+    const token = ++generation;
+    checking = true;
+    const probe = Effect.gen(function* () {
+      yield* invalidate;
+      const result = yield* probeVersion(provider, checks, fresh);
+      const completed = yield* Clock.currentTimeMillis;
+      if (token !== generation) return;
+      fields = result.versionAdvisory
+        ? {
+            installedVersion: result.installedVersion ?? null,
+            versionAdvisory: result.versionAdvisory,
+          }
+        : {};
+      expiresAt = completed + (result.versionAdvisory?.latestVersion ? 3_600_000 : 60_000);
+      yield* PubSub.publish(changes, undefined);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (token === generation) checking = false;
+        }),
+      ),
+    );
+    // Only explicit refresh waits for the bounded probe, including pre/post-install verification.
+    if (fresh) yield* probe;
+    else yield* Effect.forkIn(probe, scope);
+    return apply(provider);
+  });
+  const getSnapshot = snapshot.getSnapshot.pipe(Effect.flatMap((provider) => read(provider)));
   return {
     ...instance,
     orchestrationAdapter: {
@@ -288,9 +353,17 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
           Effect.andThen(target),
           Effect.map((resolved) => resolved?.capabilities ?? manual),
         ),
-      getSnapshot: snapshot.getSnapshot.pipe(Effect.flatMap(decorate)),
-      refresh: invalidate.pipe(Effect.andThen(snapshot.refresh), Effect.flatMap(decorate)),
-      streamChanges: snapshot.streamChanges.pipe(Stream.mapEffect(decorate)),
+      getSnapshot,
+      refresh: Effect.acquireUseRelease(
+        Effect.sync(() => refreshing++),
+        () => snapshot.refresh.pipe(Effect.flatMap((provider) => read(provider, true))),
+        () => Effect.sync(() => refreshing--),
+      ),
+      streamChanges: snapshot.streamChanges.pipe(
+        Stream.map(() => undefined),
+        Stream.merge(Stream.fromPubSub(changes)),
+        Stream.mapEffect(() => getSnapshot),
+      ),
     },
   } satisfies ProviderInstance;
 });
