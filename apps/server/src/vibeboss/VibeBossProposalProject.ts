@@ -59,7 +59,10 @@ export const plan = Effect.fn("MemoryProposal.projectPlan")(function* (
       Files.appendMarkdown(before ?? "", text, relative === "decisions.md" ? undefined : section),
     catch: (e) => Versions.error(String(e)),
   });
-  if (Buffer.byteLength(after) > 65536) return yield* Versions.error("项目记忆文件超过 64KB。");
+  if (relative !== "decisions.md" && Buffer.byteLength(after) > 65536)
+    return yield* Versions.error(
+      `规范共 ${Buffer.byteLength(after)} 字节，上限 65536 字节。请拆分后重试。`,
+    );
   return { before: before ?? "", after, path: file, absent: before === null };
 });
 export const apply = Effect.fn("MemoryProposal.projectApply")(
