@@ -1,6 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { isPersonalMemoryTool, PersonalMemoryEntryLink } from "../vibeboss/PersonalMemoryEntryLink";
-import { isProjectMemoryTool, ProjectMemoryEntryLink } from "../vibeboss/ProjectMemoryEntryLink";
+import { wroteProjectMemory } from "../vibeboss/projectMemory.logic";
+import { ProjectMemoryEntryLink } from "../vibeboss/ProjectMemoryEntryLink";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
@@ -848,7 +849,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             {mcpSignIn}
             {threadRef &&
             workEntry.structuredPayload?.type === "dynamic_tool" &&
-            isProjectMemoryTool(workEntry.structuredPayload.toolName) ? (
+            wroteProjectMemory({
+              toolName: workEntry.structuredPayload.toolName,
+              status: workEntry.toolLifecycleStatus,
+              output: workEntry.structuredPayload.output,
+            }) ? (
               <ProjectMemoryEntryLink
                 threadRef={threadRef}
                 toolName={workEntry.structuredPayload.toolName ?? ""}

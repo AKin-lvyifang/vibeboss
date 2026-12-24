@@ -1,20 +1,12 @@
+import { RegistryContext } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { T } from "gt-react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import { type KeyboardEvent, type MouseEvent, useContext } from "react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useThreadShell } from "../../state/entities";
-
-const MEMORY_TOOLS = new Set(["project_memory_write", "project_memory_archive"]);
-
-function memoryToolName(toolName: string): string {
-  return toolName.split("__").at(-1) ?? toolName;
-}
-
-/** Whether a tool call wrote project memory, under any MCP server prefix the agent adds. */
-export function isProjectMemoryTool(toolName: string | null | undefined): boolean {
-  return toolName != null && MEMORY_TOOLS.has(memoryToolName(toolName));
-}
+import { refreshProjectMemory } from "./refreshProjectMemory";
 
 /** "View" beside a project memory update in the chat: opens the written file in the memory tab. */
 export function ProjectMemoryEntryLink(props: {
@@ -22,6 +14,7 @@ export function ProjectMemoryEntryLink(props: {
   toolName: string;
   input: unknown;
 }) {
+  const registry = useContext(RegistryContext);
   const shell = useThreadShell(props.threadRef);
   const projectId = shell?.projectId;
   if (projectId == null) return null;
@@ -30,7 +23,7 @@ export function ProjectMemoryEntryLink(props: {
       ? props.input.path
       : undefined;
   const view =
-    memoryToolName(props.toolName) === "project_memory_archive"
+    resolveT3McpToolId(props.toolName) === "project_memory_archive"
       ? "archive"
       : typeof path === "string"
         ? `file:${path}`
@@ -41,6 +34,12 @@ export function ProjectMemoryEntryLink(props: {
       environmentId: props.threadRef.environmentId,
       projectId,
       view,
+    });
+    // The tab may already be open on this file, showing it as it was before the write.
+    refreshProjectMemory(registry, {
+      environmentId: props.threadRef.environmentId,
+      projectId,
+      path: typeof path === "string" ? path : undefined,
     });
   };
   return (

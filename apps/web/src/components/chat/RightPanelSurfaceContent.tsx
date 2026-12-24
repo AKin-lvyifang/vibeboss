@@ -439,7 +439,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
     case "memory":
       return (
         <ProjectMemoryPanel
-          key={`${surface.id}:${surface.view ?? ""}`}
+          key={surface.id}
           environmentId={surface.environmentId as EnvironmentId}
           projectId={surface.projectId as ProjectId}
           view={surface.view}
