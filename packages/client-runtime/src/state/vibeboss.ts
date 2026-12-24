@@ -288,6 +288,10 @@ export function createVibeBossEnvironmentAtoms<R, E>(
       label: "environment-command:vibeboss:memory-archive",
       tag: WS_METHODS.vibebossMemoryArchive,
     }),
+    deleteMemorySpec: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:vibeboss:memory-delete-spec",
+      tag: WS_METHODS.vibebossMemoryDeleteSpec,
+    }),
     undoMemory: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:vibeboss:memory-undo",
       tag: WS_METHODS.vibebossMemoryUndo,

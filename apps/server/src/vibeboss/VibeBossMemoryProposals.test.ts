@@ -401,12 +401,23 @@ it.effect("restores initial empty personal memory, rules, pitfall IDs and projec
       const proj = yield* roundTrip({
         kind: "project_memory",
         path: "spec/notes.md",
-        text: "A note",
+        text: "# Notes\n介绍：更新前读\nA note",
       });
       const note = path.join(root, ".vibeboss-memory", "spec", "notes.md");
-      expect(yield* fs.readFileString(note)).toBe("A note\n");
+      expect(yield* fs.readFileString(note)).toBe("# Notes\n介绍：更新前读\nA note\n");
       yield* proj.undo;
       expect(yield* fs.exists(note)).toBe(false);
+      const decisions = path.join(root, ".vibeboss-memory", "decisions.md");
+      const original = "决定".repeat(11000);
+      yield* fs.writeFileString(decisions, original);
+      const decision = yield* roundTrip({
+        kind: "project_memory",
+        path: "decisions.md",
+        text: "新决定",
+      });
+      expect(yield* fs.readFileString(decisions)).toBe(original + "\n新决定\n");
+      yield* decision.undo;
+      expect(yield* fs.readFileString(decisions)).toBe(original);
     }),
   ),
 );
@@ -984,9 +995,18 @@ it.effect(
         yield* fs.makeDirectory(base);
         const shared = path.join(base, "decisions.md");
         yield* fs.writeFileString(shared, "## One\n1. A\n## Two\n2. B\n");
+        expect(
+          yield* Proposals.create(origin, [
+            { kind: "project_memory", path: "spec/new.md", text: "Rule" },
+          ]).pipe(Effect.flip),
+        ).toMatchObject({ detail: expect.stringContaining("介绍") });
         const valid = yield* Proposals.create(origin, [
           { kind: "project_memory", path: "decisions.md", text: "A new decision", section: "One" },
-          { kind: "project_memory", path: "spec/new.md", section: "Section", text: "Rule" },
+          {
+            kind: "project_memory",
+            path: "spec/new.md",
+            text: "# New\n介绍：使用前阅读\n## Section\nRule",
+          },
         ]);
         const ref = { threadId: origin.threadId, proposalId: valid.proposalId };
         expect(

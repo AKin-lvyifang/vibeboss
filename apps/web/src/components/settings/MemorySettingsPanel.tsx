@@ -1187,6 +1187,7 @@ function ProjectFileAside(props: {
           memory.refresh();
           props.onClose();
         }}
+        onDeleted={props.onClose}
       />
     </div>
   );

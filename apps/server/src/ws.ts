@@ -4201,17 +4201,19 @@ const layerWsRpc = (
             withMemoryRoot(input.projectId, (root) => VibeBossMemory.readFile(root, input.path)),
           [WS_METHODS.vibebossMemoryWrite]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
-              VibeBossMemory.writeFile(
-                root,
-                { path: input.path, content: input.content },
-                { author: "user", source: "" },
-              ).pipe(Effect.andThen(memoryState(root))),
+              VibeBossMemory.writeFile(root, input, { author: "user", source: "" }).pipe(
+                Effect.andThen(memoryState(root)),
+              ),
             ),
           [WS_METHODS.vibebossMemoryArchive]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
               VibeBossMemory.archiveTask(root, input.path, { author: "user", source: "" }).pipe(
                 Effect.andThen(memoryState(root)),
               ),
+            ),
+          [WS_METHODS.vibebossMemoryDeleteSpec]: (input) =>
+            withMemoryRoot(input.projectId, (root) =>
+              VibeBossMemory.deleteSpec(root, input.path).pipe(Effect.andThen(memoryState(root))),
             ),
           [WS_METHODS.vibebossMemoryUndo]: (input) =>
             withMemoryRoot(input.projectId, (root) =>

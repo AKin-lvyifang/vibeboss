@@ -102,6 +102,7 @@ const layerWorktreeLocation = (
 
 function makeLocalCommandHarness(input: {
   readonly turnNumber?: number;
+  readonly claude?: boolean;
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -197,7 +198,11 @@ function makeLocalCommandHarness(input: {
   const providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] = {
     id: providerThreadId,
     driver: ProviderDriverKind.make(
-      input.nativeGoals === undefined ? "codex" : (input.goalDriver ?? "opencode"),
+      input.claude
+        ? "claudeAgent"
+        : input.nativeGoals === undefined
+          ? "codex"
+          : (input.goalDriver ?? "opencode"),
     ),
     providerInstanceId: newInstanceId,
     providerSessionId: input.missingProviderSession === true ? null : providerSessionId,
@@ -1560,8 +1565,9 @@ effectIt.effect.each(["current", "delivered"] as const)(
 effectIt.effect.each([
   { driver: "Claude", setup: 300, delay: 1200 },
   { driver: "Codex", setup: 2500, delay: 1200 },
-  { driver: "Claude", setup: 300, delay: 5000 },
-  { driver: "Codex", setup: 2500, delay: 5000 },
+  { driver: "Claude", setup: 300, delay: 6000 },
+  { driver: "Claude", setup: 300, delay: 9000 },
+  { driver: "Codex", setup: 2500, delay: 9000 },
   { driver: "Claude", setup: 300, delay: 150 },
   { driver: "Codex", setup: 2500, delay: 150 },
 ])(
@@ -1569,6 +1575,7 @@ effectIt.effect.each([
   ({ driver, setup, delay }) =>
     Effect.gen(function* () {
       const { root, entry, state, db, answer } = yield* scoringState;
+      const wait = Math.min(delay, 8000);
       const run = Effect.fn(function* (parallel: boolean) {
         const h = makeLocalCommandHarness({
           text: "设计界面",
@@ -1614,21 +1621,25 @@ effectIt.effect.each([
         yield* Deferred.await(opened);
         if (!parallel) yield* TestClock.adjust(setup);
         yield* Deferred.await(asked);
-        yield* TestClock.adjust(delay);
-        if (delay !== 5000) response.resolve();
+        yield* TestClock.adjust(wait);
+        if (delay <= wait) response.resolve();
         if (parallel && setup > delay) yield* TestClock.adjust(setup - delay);
         yield* Fiber.join(pending);
+        if (delay > wait) {
+          yield* TestClock.adjust(delay - wait);
+          response.resolve();
+        }
         expect(requests).toHaveLength(4);
         expect(h.startTurn).toHaveBeenCalledOnce();
         const text = h.startTurn.mock.calls[0]![0].message.text;
-        expect(text.includes(entry.want)).toBe(delay === 1200);
+        expect(text.includes(entry.want)).toBe(delay === 1200 || delay === 6000);
         const [row] = yield* db<{
           matched: string;
           selected: string;
           selection_meta: string;
           latency_ms: number;
         }>`select matched,selected,selection_meta,latency_ms from vibeboss_taste_runs`;
-        expect(row!.latency_ms).toBe(delay);
+        expect(row!.latency_ms).toBe(wait);
         const { sources, overBudget, present, status } = JSON.parse(row!.selection_meta);
         yield* db`delete from vibeboss_taste_runs`;
         return {
@@ -1656,8 +1667,8 @@ effectIt.effect.each([
         saved: serial.sent - parallel.sent,
       });
       expect(parallel.selection).toEqual(serial.selection);
-      expect(serial.sent).toBe(setup + delay);
-      expect(parallel.sent).toBe(Math.max(setup, delay));
+      expect(serial.sent).toBe(setup + wait);
+      expect(parallel.sent).toBe(Math.max(setup, wait));
     }).pipe(Effect.scoped, Effect.provide(tasteTestLayer)),
 );
 
@@ -2042,7 +2053,7 @@ effectIt.effect.each(["stop event", "judge response"] as const)(
       } else {
         response.resolve(Response.json({ answers: { [entry.id]: { type: "noul", noul: 1 } } }));
       }
-      // Joining without advancing the clock again rules out waiting for the 5 s deadline.
+      // Joining without advancing the clock again rules out waiting for the judge deadline.
       const exit = yield* Fiber.join(pending);
       expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
       expect(aborted).toBe(first === "stop event");
@@ -2096,7 +2107,8 @@ effectIt.effect.each([
       mode === "edited after snapshot" ||
       mode === "missing after snapshot" ||
       mode === "stopped on acceptance";
-    if (both) {
+    const judgeBoth = both || mode === "timeout";
+    if (judgeBoth) {
       TasteRecall.activate(
         root,
         mode === "linked with default settings"
@@ -2171,6 +2183,13 @@ effectIt.effect.each([
       const keys = Object.keys(packet.questions);
       if (!keys.includes(point.id)) {
         calls.push("taste");
+        if (mode === "timeout") {
+          return new Promise<Response>((_, reject) => {
+            init!.signal!.addEventListener("abort", () => reject(new Error("cancelled")), {
+              once: true,
+            });
+          });
+        }
         return Response.json({
           answers: Object.fromEntries(
             keys.map((k) => [
@@ -2203,8 +2222,12 @@ effectIt.effect.each([
     yield* Deferred.await(requested);
     yield* TestClock.adjust(20);
     expect(yield* db`SELECT entry_id FROM vibeboss_kb_deliveries`).toEqual([]);
-    if (mode === "timeout") yield* TestClock.adjust(5000);
-    else if (mode === "stopped") {
+    if (mode === "timeout") {
+      expect(calls).toHaveLength(5);
+      yield* TestClock.adjust(8_000 - 20 - 1);
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      yield* TestClock.adjust(1);
+    } else if (mode === "stopped") {
       yield* Deferred.await(active);
       interrupt();
     } else if (mode === "closed") yield* set(false);
@@ -2262,7 +2285,7 @@ effectIt.effect.each([
     }
     const exit = yield* Fiber.join(pending);
     expect(calls.filter((c) => c === "knowledge")).toHaveLength(1);
-    expect(calls.filter((c) => c === "taste")).toHaveLength(both ? 4 : 0);
+    expect(calls.filter((c) => c === "taste")).toHaveLength(judgeBoth ? 4 : 0);
     if (mode === "stopped on acceptance") {
       expect(harness.startTurn).toHaveBeenCalledOnce();
       expect(yield* db`SELECT 1 FROM vibeboss_taste_runs`).toEqual([]);
@@ -2328,7 +2351,13 @@ effectIt.effect.each([
       expect(trace.counts()).toEqual([[4, 0]]);
     }
     expect(yield* db`SELECT method FROM vibeboss_kb_deliveries`).toEqual(
-      sent ? [{ method: mode === "yes" || both || edited ? "judge" : "fallback" }] : [],
+      sent
+        ? [
+            {
+              method: mode === "yes" || both || edited ? "judge" : "fallback",
+            },
+          ]
+        : [],
     );
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
 );
@@ -2341,7 +2370,7 @@ const projectTurns = Effect.gen(function* () {
     ProjectMemory.writeFile(
       root,
       { path, content },
-      { author: "agent", threadId: "thread-native-account-command", source: "" },
+      { author: "user", threadId: "thread-native-account-command", source: "" },
     ).pipe(
       Effect.provideService(ServerConfig.ServerConfig, {
         stateDir,
@@ -2350,11 +2379,12 @@ const projectTurns = Effect.gen(function* () {
     );
   const turn = Effect.fnUntraced(function* (
     turnNumber: number,
-    compacted = false,
-    mode: "prompt" | "refused" | "slash" | "resume" = "prompt",
+    compacted: boolean | "failed" | "interrupted" = false,
+    mode: "prompt" | "refused" | "slash" | "resume" | "member" | "provider" = "prompt",
   ) {
     const h = makeLocalCommandHarness({
       text: mode === "slash" ? "/preview 继续" : "继续",
+      claude: true,
       manualContinuation: mode === "resume",
       turnNumber,
       fileSystem,
@@ -2362,6 +2392,31 @@ const projectTurns = Effect.gen(function* () {
       stateDir,
       sideChat: { contextRun: "delivered" },
     });
+    if (mode === "member") {
+      const p = h.projection();
+      h.setProjection({
+        ...p,
+        thread: {
+          ...p.thread,
+          lineage: {
+            ...p.thread.lineage,
+            parentThreadId: ThreadId.make("parent"),
+            relationshipToParent: "subagent",
+          },
+        },
+      });
+    }
+    if (mode === "provider") {
+      const projection = h.projection();
+      h.setProjection({
+        ...projection,
+        messages: projection.messages.map((m) =>
+          m.id === projection.runs.at(-1)?.userMessageId
+            ? { ...m, createdBy: "agent", creationSource: "provider" }
+            : m,
+        ),
+      });
+    }
     if (compacted) {
       const read = h.getThreadRecords.getMockImplementation()!;
       h.getThreadRecords.mockImplementation((id, fields, filter) => {
@@ -2373,8 +2428,8 @@ const projectTurns = Effect.gen(function* () {
           turnItems: [
             {
               type: "compaction",
-              id: TurnItemId.make("compacted"),
-              status: "completed",
+              id: TurnItemId.make(compacted === true ? "compacted" : compacted),
+              status: compacted === true ? "completed" : compacted,
               title: "Context compacted",
               threadId: p.thread.id,
               runId: null,
@@ -2398,23 +2453,13 @@ const projectTurns = Effect.gen(function* () {
     yield* h.start;
     return {
       text: h.startTurn.mock.calls[0]![0].message.text,
+      compact: h.startTurn.mock.calls[0]![0].prepareCompactionContext!,
+      harness: h,
       drop: h.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!,
     };
   });
-  return { write, turn };
+  return { write, turn, root, fileSystem };
 });
-
-effectIt.effect("reminds after eight delivered prompts despite task updates", () =>
-  Effect.gen(function* () {
-    const { write, turn } = yield* projectTurns;
-    for (let i = 1; i <= 8; i++) {
-      yield* write("tasks/排版.md", String(i));
-      const { text } = yield* turn(i);
-      expect(text.includes("8 轮")).toBe(i === 8);
-    }
-    expect((yield* turn(9)).text).not.toContain("8 轮");
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-);
 
 effectIt.effect("resends the current overview after compaction until the prompt sticks", () =>
   Effect.gen(function* () {
@@ -2431,5 +2476,96 @@ effectIt.effect("resends the current overview after compaction until the prompt 
     yield* retry.drop();
     expect((yield* turn(7, true)).text).toContain("最新内容");
     expect((yield* turn(8, true)).text).not.toContain("最新内容");
+    expect((yield* turn(9, "failed")).text).toContain("最新内容");
+    expect((yield* turn(10, "failed")).text).not.toContain("最新内容");
+    expect((yield* turn(11, "interrupted")).text).toContain("最新内容");
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+effectIt.effect(
+  "confirms only the active Claude compaction and reads the overview again at each hook",
+  () =>
+    Effect.gen(function* () {
+      const { write, turn } = yield* projectTurns;
+      yield* write("current.md", "首次说明");
+      const { compact, harness } = yield* turn(1);
+      expect(yield* compact("another-native")).toBeNull();
+      yield* write("current.md", "第一次更新");
+      const first = (yield* compact("side-chat-native"))!;
+      expect(first.text).toContain("第一次更新");
+      yield* first.accepted("first", () => true);
+      yield* write("current.md", "第二次更新");
+      const second = (yield* compact("side-chat-native"))!;
+      expect(second.text).toContain("第二次更新");
+      yield* second.accepted("compacted", () => true);
+      const before = harness.projection();
+      harness.setProjection({
+        ...before,
+        providerThreads: before.providerThreads.map((p) => ({
+          ...p,
+          providerSessionId: ProviderSessionId.make("replacement"),
+        })),
+      });
+      expect(yield* compact("side-chat-native")).toBeNull();
+      yield* second.accepted("wrong-session", () => true);
+      harness.setProjection({
+        ...before,
+        runs: before.runs.map((r) => ({ ...r, activeAttemptId: RunAttemptId.make("replacement") })),
+      });
+      expect(yield* compact("side-chat-native")).toBeNull();
+      yield* second.accepted("replaced", () => true);
+      harness.setProjection(before);
+      harness.interruptRun();
+      yield* second.accepted("stopped", () => true);
+      expect(yield* compact("side-chat-native")).toBeNull();
+      expect((yield* turn(2, true)).text).not.toContain("第二次更新");
+      const member = yield* turn(3, false, "member");
+      const readOnly = (yield* member.compact("side-chat-native"))!;
+      expect(readOnly.text).toContain("成员只读");
+      expect(readOnly.text).not.toContain("project_memory_write");
+      yield* readOnly.accepted("compacted", () => true);
+      expect((yield* turn(4, true, "member")).text).not.toContain("第二次更新");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+effectIt.effect(
+  "leaves an oversized Claude hook for the next prompt and never initializes a missing folder",
+  () =>
+    Effect.gen(function* () {
+      const { write, turn, root, fileSystem } = yield* projectTurns;
+      const { compact } = yield* turn(1, false, "slash");
+      const folder = root + "/" + ProjectMemory.MEMORY_FOLDER;
+      expect(yield* compact("side-chat-native")).toBeNull();
+      expect(yield* fileSystem.exists(folder)).toBe(false);
+      yield* write("current.md", "核对现状");
+      const active = yield* turn(2);
+      for (let i = 0; i < 35; ++i) {
+        yield* fileSystem.writeFileString(
+          folder + "/spec/" + i + "a".repeat(145) + ".md",
+          "# 示例\n介绍：" + "字".repeat(50),
+        );
+      }
+      const initial = (yield* active.compact("side-chat-native"))!;
+      const fill = "a".repeat(10_000 - initial.text.length);
+      yield* write("current.md", "核对现状" + fill);
+      expect((yield* active.compact("side-chat-native"))?.text.length).toBe(10_000);
+      yield* write("current.md", "核对现状" + fill + "字");
+      expect(yield* active.compact("side-chat-native")).toBeNull();
+      expect((yield* turn(3, true)).text).toContain("核对现状");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+effectIt.effect(
+  "a Claude provider wake without a prompt does not consume the post-compaction overview",
+  () =>
+    Effect.gen(function* () {
+      const { write, turn } = yield* projectTurns;
+      yield* write("current.md", "首次说明");
+      yield* turn(1);
+      yield* write("current.md", "压缩后待送的现状");
+      const wake = yield* turn(2, true, "provider");
+      expect((yield* turn(3, true)).text).toContain("压缩后待送的现状");
+      expect(wake.text).not.toContain("<project_memory>");
+      expect((yield* turn(4, true)).text).not.toContain("压缩后待送的现状");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

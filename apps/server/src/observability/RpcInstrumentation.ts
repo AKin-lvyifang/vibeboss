@@ -303,6 +303,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vibebossMemoryRead]: "server",
   [WS_METHODS.vibebossMemoryWrite]: "server",
   [WS_METHODS.vibebossMemoryArchive]: "server",
+  [WS_METHODS.vibebossMemoryDeleteSpec]: "server",
   [WS_METHODS.vibebossMemoryUndo]: "server",
   [WS_METHODS.vibebossMemoryGetLog]: "server",
   [WS_METHODS.vibebossMemoryTidy]: "server",

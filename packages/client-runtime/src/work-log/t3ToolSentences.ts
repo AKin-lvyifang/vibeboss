@@ -87,6 +87,13 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Read\nReading\nRead\nproject memory",
+    {
+      detail: ({ status }) =>
+        msg`${select({ status }, { inProgress: "Reading project memory", completed: "Read project memory", failed: "Failed to read project memory", declined: "Declined to read project memory", stopped: "Stopped reading project memory", other: "Reading project memory" })}`,
+    },
+  ],
+  [
     "Update\nUpdating\nUpdated\nproject memory",
     {
       detail: ({ status }) =>

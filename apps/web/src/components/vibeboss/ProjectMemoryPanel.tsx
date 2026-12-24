@@ -1,3 +1,8 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  type AtomCommandResult,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   ProjectId,
@@ -21,25 +26,47 @@ import {
   PencilIcon,
   PlusIcon,
   RulerIcon,
+  Trash2Icon,
 } from "lucide-react";
-import { T, useGT } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { T, useGT, useMessages } from "gt-react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../state/query";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { formatDayAwareTimestamp, formatShortTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-
-/** What the memory tab shows: a category, the update log, or one file as `file:<path>`. */
-export type MemoryView = "current" | "decisions" | "spec" | "task" | "archive" | "log";
+import {
+  CLOSED_TASK_GROUPS,
+  currentBody,
+  findMemoryFile,
+  groupTasks,
+  type MemoryView,
+  newTaskContent,
+  parseMemoryView,
+  staleTaskDays,
+  taskBody,
+  type TaskGroupKey,
+} from "./projectMemory.logic";
+import {
+  memoryDraftKey,
+  requestOnMemoryFile,
+  setMemoryDraft,
+  useMemoryDrafts,
+  useMemoryRequests,
+} from "./projectMemoryDrafts";
+import { refreshProjectMemory } from "./refreshProjectMemory";
 
 const LIST_KINDS = new Set<VibeBossMemoryKind>(["spec", "task", "archive"]);
 const INDENT = ["ps-2", "ps-7", "ps-12", "ps-17"] as const;
@@ -57,30 +84,11 @@ interface MemoryTarget {
   readonly projectId: ProjectId;
 }
 
-/** The category a `view` belongs to, and the file it opens if any. */
-function parseView(view: string | undefined): { category: MemoryView; path: string | null } {
-  if (view?.startsWith("file:")) {
-    const path = view.slice(5);
-    const kind: MemoryView = path.startsWith("spec/")
-      ? "spec"
-      : path.startsWith("tasks/")
-        ? "task"
-        : path.startsWith("archive/")
-          ? "archive"
-          : path === "decisions.md"
-            ? "decisions"
-            : "current";
-    return LIST_KINDS.has(kind as VibeBossMemoryKind)
-      ? { category: kind, path }
-      : { category: kind, path: null };
-  }
-  const known = ["current", "decisions", "spec", "task", "archive", "log"] as const;
-  return { category: known.find((entry) => entry === view) ?? "current", path: null };
-}
-
 export function useTimestamp() {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  return (iso: string) => formatDayAwareTimestamp(iso, timestampFormat);
+  const messages = useMessages();
+  return (iso: string) =>
+    formatDayAwareTimestamp(iso, timestampFormat, undefined, undefined, messages);
 }
 
 export function useKindLabel() {
@@ -162,7 +170,7 @@ function MemoryTools(props: MemoryTarget & { folder: string; onTidied: () => voi
 function Header(props: { back?: () => void; title: string; children?: ReactNode }) {
   const gt = useGT();
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 ps-4 pe-2">
+    <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-1 ps-4 pe-2">
       {props.back ? (
         <Button
           size="icon-xs"
@@ -174,10 +182,102 @@ function Header(props: { back?: () => void; title: string; children?: ReactNode 
           <ArrowLeftIcon aria-hidden />
         </Button>
       ) : null}
-      <h2 className="min-w-0 flex-1 truncate font-semibold text-sm">{props.title}</h2>
-      <div className="flex shrink-0 items-center gap-0.5">{props.children}</div>
+      {/* On a narrow page the buttons move below a file's name instead of squeezing it out. */}
+      <h2
+        className={cn(
+          "min-w-0 flex-1 truncate font-semibold text-sm",
+          props.back && "basis-20 leading-11",
+        )}
+      >
+        {props.title}
+      </h2>
+      <div className="ms-auto flex shrink-0 items-center gap-0.5">{props.children}</div>
     </div>
   );
+}
+
+/** Passes on what a request brought back, or says that it failed and gives null. */
+function useSaved(failureTitle?: string) {
+  const gt = useGT();
+  const messages = useMessages();
+  return <A, E>(result: AtomCommandResult<A, E>): A | null => {
+    if (result._tag === "Success") return result.value;
+    toastManager.add({
+      type: "error",
+      title: failureTitle ?? gt`Could not save`,
+      description: errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
+    });
+    return null;
+  };
+}
+
+/** Says why reading failed. Anything shown below it is from the last time it worked. */
+function ReadError(props: { error: string | null; onRetry: () => void; className?: string }) {
+  if (props.error === null) return null;
+  return (
+    <div
+      className={cn(
+        "mb-3 flex flex-wrap items-center gap-2 text-destructive text-sm",
+        props.className,
+      )}
+    >
+      <span className="min-w-0 wrap-anywhere">{props.error}</span>
+      <Button size="xs" variant="outline" onClick={props.onRetry}>
+        <T>Retry</T>
+      </Button>
+    </div>
+  );
+}
+
+/** One file's text and the draft over it. Reading the file again leaves the draft alone. */
+function useMemoryEditor(props: {
+  target: MemoryTarget;
+  path: string;
+  /** Null for a file that is not there yet: it reads as empty and a save creates it. */
+  file: VibeBossMemoryFile | null;
+  onSaved: () => void;
+}) {
+  const { target, path, file } = props;
+  const content = useEnvironmentQuery(
+    file
+      ? vibeBossEnvironment.readMemory({
+          environmentId: target.environmentId,
+          input: { projectId: target.projectId, path },
+        })
+      : null,
+  );
+  const write = useAtomCommand(vibeBossEnvironment.writeMemory);
+  const saved = useSaved();
+  const key = memoryDraftKey(target, path);
+  const draft = useMemoryDrafts((drafts) => drafts[key]?.text ?? null);
+  const setDraft = (next: string | null) =>
+    setMemoryDraft(key, next === null ? null : { text: next, file });
+  const busy = useMemoryRequests((requests) => requests[key] ?? false);
+  // A draft that was already open when the page came back must not take the focus.
+  const [started, setStarted] = useState(false);
+  const text = file ? (content.data?.content ?? null) : "";
+  // Until the file is read again, an edit would start from its earlier text.
+  const ready = text !== null && !content.isPending && content.error === null;
+  const readError = <ReadError error={content.error} onRetry={content.refresh} />;
+  const start = () => {
+    setStarted(true);
+    setDraft(text);
+  };
+  const save = async () => {
+    if (draft === null) return;
+    await requestOnMemoryFile(key, async () => {
+      const result = await write({
+        environmentId: target.environmentId,
+        input: { projectId: target.projectId, path, content: draft },
+      });
+      if (saved(result) === null) return;
+      // Words typed while this was saving are still unsaved, so only the saved text goes.
+      if (useMemoryDrafts.getState()[key]?.text === draft) setDraft(null);
+      content.refresh();
+      props.onSaved();
+    });
+  };
+  return { key, text, ready, readError, draft, setDraft, start, started, busy, save };
 }
 
 /** One file: read as Markdown, edited in place. */
@@ -190,45 +290,53 @@ export function MemoryDocument(props: {
   back: (() => void) | undefined;
   onChanged: () => void;
   onArchived: () => void;
+  onDeleted: () => void;
 }) {
   const gt = useGT();
   const time = useTimestamp();
   const { file, target } = props;
-  const content = useEnvironmentQuery(
-    vibeBossEnvironment.readMemory({
-      environmentId: target.environmentId,
-      input: { projectId: target.projectId, path: file.path },
-    }),
-  );
-  const write = useAtomCommand(vibeBossEnvironment.writeMemory);
+  const editor = useMemoryEditor({ target, path: file.path, file, onSaved: props.onChanged });
+  const { draft, setDraft, busy, save } = editor;
   const archive = useAtomCommand(vibeBossEnvironment.archiveMemory);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const text = content.data?.content ?? "";
-
-  const save = async () => {
-    if (draft === null) return;
-    setSaving(true);
-    const result = await write({
-      environmentId: target.environmentId,
-      input: { projectId: target.projectId, path: file.path, content: draft },
+  const deleteSpec = useAtomCommand(vibeBossEnvironment.deleteMemorySpec);
+  const canDelete = useAtomValue(
+    vibeBossEnvironment.deleteMemorySpec.permissionAtom(target.environmentId),
+  );
+  const deleted = useSaved(gt`Could not delete`);
+  const readList = useAtomQueryRunner(vibeBossEnvironment.memory);
+  const registry = useContext(RegistryContext);
+  const shownPath = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a delete that returns after the user moved on must not take them back
+  useEffect(() => {
+    shownPath.current = file.path;
+    return () => {
+      shownPath.current = null;
+    };
+  }, [file.path]);
+  const remove = () =>
+    requestOnMemoryFile(editor.key, async () => {
+      const { environmentId, projectId } = target;
+      const input = { projectId, path: file.path };
+      if (deleted(await deleteSpec({ environmentId, input })) === null) return;
+      setDraft(null);
+      if (shownPath.current === file.path) props.onDeleted();
+      refreshProjectMemory(registry, target);
+      // Until the list is read again it still offers this file.
+      await readList({ environmentId, input: { projectId } });
     });
-    setSaving(false);
-    if (result._tag !== "Success") return;
-    setDraft(null);
-    content.refresh();
-    props.onChanged();
-  };
+  const text = editor.text ?? "";
+  const state = file.progress?.state ?? null;
+  const taskGroupLabel = useTaskGroupLabel();
 
   return (
     <>
       <Header title={props.title} {...(props.back ? { back: props.back } : {})}>
         {draft !== null ? (
           <>
-            <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
               {gt`Cancel`}
             </Button>
-            <Button size="xs" disabled={saving} onClick={() => void save()}>
+            <Button size="xs" disabled={busy} onClick={() => void save()}>
               <T>Save</T>
             </Button>
           </>
@@ -248,11 +356,16 @@ export function MemoryDocument(props: {
                 <ArchiveIcon aria-hidden />
               </IconAction>
             ) : null}
-            <IconAction
-              label={gt`Edit`}
-              disabled={content.data === undefined}
-              onClick={() => setDraft(text)}
-            >
+            {file.kind === "spec" ? (
+              <IconAction
+                label={gt({ context: "verb, deletes a project spec" })`Delete`}
+                disabled={busy || !canDelete}
+                onClick={() => void remove()}
+              >
+                <Trash2Icon aria-hidden />
+              </IconAction>
+            ) : null}
+            <IconAction label={gt`Edit`} disabled={busy || !editor.ready} onClick={editor.start}>
               <PencilIcon aria-hidden />
             </IconAction>
             {props.tools}
@@ -268,7 +381,7 @@ export function MemoryDocument(props: {
               </p>
             ) : null}
             <Textarea
-              autoFocus
+              autoFocus={editor.started}
               aria-label={props.title}
               fill
               className="min-h-80 flex-1"
@@ -278,16 +391,31 @@ export function MemoryDocument(props: {
           </div>
         ) : (
           <>
-            <p className="mb-3 text-muted-foreground text-xs tabular-nums">
-              {time(file.modifiedAt)}
-            </p>
-            {text.trim() === "" ? (
+            {editor.readError}
+            {state === null ? (
+              <p className="mb-3 text-muted-foreground text-xs tabular-nums">
+                {time(file.modifiedAt)}
+              </p>
+            ) : (
+              <div className="mb-3.5 rounded-lg bg-accent px-3 py-2.5 text-sm">
+                <div className="mb-0.5 flex items-baseline justify-between gap-2 text-xs">
+                  <span className="font-medium">{taskGroupLabel(state)}</span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {time(file.modifiedAt)}
+                  </span>
+                </div>
+                <p dir="auto" className="wrap-anywhere">
+                  {file.progress?.summary}
+                </p>
+              </div>
+            )}
+            {editor.text === null ? null : text.trim() === "" ? (
               <p className="text-muted-foreground text-sm">
                 <T>Nothing here yet</T>
               </p>
             ) : (
               <ChatMarkdown
-                text={text}
+                text={taskBody(file, text)}
                 cwd={props.memory.folder}
                 environmentId={target.environmentId}
               />
@@ -297,6 +425,173 @@ export function MemoryDocument(props: {
       </div>
     </>
   );
+}
+
+function useTaskGroupLabel() {
+  const gt = useGT();
+  return (key: TaskGroupKey) =>
+    ({
+      等你定: gt({ context: "group of project memory tasks" })`Waiting on you`,
+      进行中: gt({ context: "group of project memory tasks" })`In progress`,
+      等实测: gt({ context: "group of project memory tasks" })`Needs a real test`,
+      暂停: gt({ context: "group of project memory tasks" })`Paused`,
+      none: gt({ context: "group of project memory tasks" })`No progress noted`,
+    })[key];
+}
+
+function TaskRow(props: { file: VibeBossMemoryFile; onOpen: () => void }) {
+  const gt = useGT();
+  const time = useTimestamp();
+  const { file } = props;
+  const stale = staleTaskDays(file);
+  const summary = file.progress?.summary ?? "";
+  return (
+    <button
+      type="button"
+      onClick={props.onOpen}
+      className="block w-full rounded-md py-1.5 ps-7.5 pe-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+    >
+      <span className="flex items-baseline gap-x-2 @max-xs/memory:flex-wrap">
+        <span
+          dir="auto"
+          className="min-w-0 flex-1 truncate font-medium @max-xs/memory:flex-auto @max-xs/memory:whitespace-normal @max-xs/memory:wrap-anywhere"
+        >
+          {file.title}
+        </span>
+        <span
+          className={cn(
+            "ms-auto shrink-0 text-xs tabular-nums",
+            stale === null ? "text-muted-foreground" : "text-warning-foreground",
+          )}
+        >
+          {stale === null ? time(file.modifiedAt) : gt`No update in ${{ count: stale }} days`}
+        </span>
+      </span>
+      {summary === "" ? null : (
+        <span dir="auto" className="line-clamp-2 text-muted-foreground wrap-anywhere">
+          {summary}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function TaskGroups(props: {
+  files: ReadonlyArray<VibeBossMemoryFile>;
+  closed: ReadonlySet<TaskGroupKey>;
+  onToggle: (key: TaskGroupKey) => void;
+  onOpen: (file: VibeBossMemoryFile) => void;
+}) {
+  const label = useTaskGroupLabel();
+  const groups = groupTasks(props.files);
+  if (groups.length === 0) {
+    return (
+      <p className="px-2 py-1 text-muted-foreground text-sm">
+        <T>No tasks yet</T>
+      </p>
+    );
+  }
+  return groups.map(({ key, tasks }) => {
+    const isOpen = !props.closed.has(key);
+    const Chevron = isOpen ? ChevronDownIcon : ChevronRightIcon;
+    return (
+      <section key={key} className="not-first:mt-2">
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => props.onToggle(key)}
+          className="flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-left font-medium text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+        >
+          <Chevron aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          {label(key)}
+          <span className="font-normal text-muted-foreground text-xs tabular-nums">
+            {tasks.length}
+          </span>
+        </button>
+        {isOpen
+          ? tasks.map((file) => (
+              <TaskRow key={file.path} file={file} onOpen={() => props.onOpen(file)} />
+            ))
+          : null}
+      </section>
+    );
+  });
+}
+
+/** `current.md` below the tasks: what belongs to no single task, edited in place. */
+function OtherNotes(props: {
+  target: MemoryTarget;
+  memory: VibeBossMemoryState;
+  /** False while the file list is read again, when a file just created is still missing from it. */
+  listed: boolean;
+  onChanged: () => void;
+}) {
+  const gt = useGT();
+  const file = props.memory.files.find((candidate) => candidate.kind === "current") ?? null;
+  const editor = useMemoryEditor({
+    target: props.target,
+    path: "current.md",
+    file,
+    onSaved: props.onChanged,
+  });
+  const { text, draft, setDraft, start, started, busy, save } = editor;
+  const ready = !busy && editor.ready && (file !== null || props.listed);
+  const body = text === null ? null : currentBody(text);
+  return (
+    <section className="mt-4 border-t pt-3">
+      <div className="flex h-8 items-center ps-2">
+        <h3 className="min-w-0 flex-1 font-medium text-sm">
+          <T context="project notes that belong to no single task">Other notes</T>
+        </h3>
+        {draft === null ? (
+          <IconAction label={gt`Edit other notes`} disabled={!ready} onClick={start}>
+            <PencilIcon aria-hidden />
+          </IconAction>
+        ) : null}
+      </div>
+      <div className="px-2 py-1">
+        {draft === null ? editor.readError : null}
+        {draft !== null ? (
+          <>
+            <Textarea
+              autoFocus={started}
+              aria-label={gt({
+                context: "project notes that belong to no single task",
+              })`Other notes`}
+              fill
+              className="min-h-40"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <div className="mt-2 flex justify-end gap-2">
+              <Button size="xs" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
+                {gt`Cancel`}
+              </Button>
+              <Button size="xs" disabled={busy} onClick={() => void save()}>
+                <T>Save</T>
+              </Button>
+            </div>
+          </>
+        ) : body === null ? null : body === "" ? (
+          <p className="text-muted-foreground text-sm">
+            <T>Nothing here yet</T>
+          </p>
+        ) : (
+          <ChatMarkdown
+            text={body}
+            cwd={props.memory.folder}
+            environmentId={props.target.environmentId}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function toggled<A>(set: ReadonlySet<A>, key: A): ReadonlySet<A> {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
 }
 
 /** Spec files nested by folder: `spec/界面/文案.md` sits in the 界面 folder. */
@@ -391,13 +686,18 @@ function SpecRows(props: {
 
 function NewFileInput(props: {
   placeholder: string;
-  onCreate: (name: string) => void;
+  onCreate: (name: string) => Promise<void>;
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const submit = () => {
+  // The file opens in place of this input, so anything typed after Enter would be lost.
+  const [creating, setCreating] = useState(false);
+  const submit = async () => {
     const trimmed = name.trim().replace(/^\/+|\/+$/g, "");
-    if (trimmed !== "") props.onCreate(trimmed);
+    if (trimmed === "") return;
+    setCreating(true);
+    await props.onCreate(trimmed);
+    setCreating(false);
   };
   return (
     <div className="mb-2 flex items-center gap-2">
@@ -406,12 +706,13 @@ function NewFileInput(props: {
         autoFocus
         aria-label={props.placeholder}
         placeholder={props.placeholder}
+        readOnly={creating}
         value={name}
         onChange={(event) => setName(event.target.value)}
         onBlur={() => (name.trim() === "" ? props.onCancel() : undefined)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Enter") submit();
+          if (creating || event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") void submit();
           if (event.key === "Escape") props.onCancel();
         }}
       />
@@ -555,17 +856,37 @@ export function ProjectMemoryPanel(
 ) {
   const gt = useGT();
   const kindLabel = useKindLabel();
-  const { data: memory, refresh } = useEnvironmentQuery(
-    vibeBossEnvironment.memory({
-      environmentId: props.environmentId,
-      input: { projectId: props.projectId },
-    }),
+  const { environmentId, projectId } = props;
+  const list = useEnvironmentQuery(
+    vibeBossEnvironment.memory({ environmentId, input: { projectId } }),
   );
+  const memory = list.data;
   const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(new Set());
-  const [adding, setAdding] = useState(false);
+  const [closedGroups, setClosedGroups] = useState(CLOSED_TASK_GROUPS);
+  const [adding, setAdding] = useState<"task" | "spec" | null>(null);
+  const readLatest = useAtomQueryRunner(vibeBossEnvironment.memory, { refresh: true });
   const write = useAtomCommand(vibeBossEnvironment.writeMemory);
+  const saved = useSaved();
+  const registry = useContext(RegistryContext);
+  const ownerWindow = useOwnerWindow();
+  const { category, path } = parseMemoryView(props.view);
+  const editing = useMemoryDrafts((drafts) =>
+    path === null ? undefined : drafts[memoryDraftKey(props, path)]?.file,
+  );
+  const openPath =
+    path ?? (category === "current" || category === "decisions" ? `${category}.md` : undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- agents and editors change the files while the window is in the background
+  useEffect(() => {
+    const onFocus = () =>
+      refreshProjectMemory(registry, { environmentId, projectId, path: openPath });
+    ownerWindow.addEventListener("focus", onFocus);
+    return () => ownerWindow.removeEventListener("focus", onFocus);
+  }, [registry, ownerWindow, environmentId, projectId, openPath]);
+  const refresh = () =>
+    refreshProjectMemory(registry, { environmentId, projectId, path: openPath });
 
-  if (memory == null) return null;
+  const listError = <ReadError error={list.error} onRetry={refresh} className="m-0 px-4 pt-3" />;
+  if (memory == null) return listError;
   if (!memory.available) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
@@ -584,10 +905,10 @@ export function ProjectMemoryPanel(
     );
   }
 
-  const { category, path } = parseView(props.view);
   const show = (view: string) => {
-    setAdding(false);
+    setAdding(null);
     props.onViewChange(view);
+    refresh();
   };
   const byKind = (kind: VibeBossMemoryKind) => memory.files.filter((file) => file.kind === kind);
   const tools = (
@@ -600,18 +921,22 @@ export function ProjectMemoryPanel(
   );
   const openFile = (file: VibeBossMemoryFile) =>
     show(LIST_KINDS.has(file.kind) ? `file:${file.path}` : file.kind);
-  const createFile = async (filePath: string) => {
+  const createFile = async (filePath: string, content: string) => {
+    // An older server ignores `createOnly` and would replace a file that is there by now.
+    const latest = saved(await readLatest({ environmentId, input: { projectId } }));
+    if (latest === null) return;
+    const existing = findMemoryFile(latest.files, filePath);
+    if (existing) return openFile(existing);
     const result = await write({
       environmentId: props.environmentId,
       input: {
         projectId: props.projectId,
         path: filePath,
-        content: filePath.startsWith("tasks/") ? "## 目标\n\n## 范围\n\n## 待确认\n" : "",
+        content,
+        createOnly: true,
       },
     });
-    if (result._tag !== "Success") return;
-    refresh();
-    show(`file:${filePath}`);
+    if (saved(result) !== null) show(`file:${filePath}`);
   };
 
   const navItem = (view: MemoryView, label: string, Icon: typeof FileTextIcon, count?: number) => (
@@ -633,11 +958,23 @@ export function ProjectMemoryPanel(
     </button>
   );
 
+  const newFileInput = (
+    <NewFileInput
+      placeholder={adding === "spec" ? gt`Spec name, or folder/name` : gt`Task name`}
+      onCancel={() => setAdding(null)}
+      onCreate={(name) => {
+        if (adding === "spec") return createFile(`spec/${name}.md`, "");
+        const title = name.replaceAll("/", " ");
+        return createFile(`tasks/${title}.md`, newTaskContent(title));
+      }}
+    />
+  );
+
   let body: ReactNode;
   const openedFile =
     path !== null
-      ? memory.files.find((file) => file.path === path)
-      : category === "current" || category === "decisions"
+      ? (findMemoryFile(memory.files, path) ?? editing ?? undefined)
+      : category === "decisions"
         ? byKind(category)[0]
         : undefined;
   if (category === "log") {
@@ -667,11 +1004,38 @@ export function ProjectMemoryPanel(
         tools={tools}
         back={path !== null ? () => show(category) : undefined}
         onChanged={refresh}
-        onArchived={() => {
-          refresh();
-          show("archive");
+        onArchived={() => show("current")}
+        onDeleted={() => {
+          setAdding(null);
+          props.onViewChange("spec");
         }}
       />
+    );
+  } else if (category === "current") {
+    body = (
+      <>
+        <Header title={kindLabel("current")}>
+          <IconAction label={gt`New task`} onClick={() => setAdding("task")}>
+            <PlusIcon aria-hidden />
+          </IconAction>
+          {tools}
+        </Header>
+        <div className="@container/memory min-h-0 flex-1 overflow-y-auto px-2 pb-6">
+          {adding === "task" ? newFileInput : null}
+          <TaskGroups
+            files={memory.files}
+            closed={closedGroups}
+            onToggle={(key) => setClosedGroups((current) => toggled(current, key))}
+            onOpen={openFile}
+          />
+          <OtherNotes
+            target={props}
+            memory={memory}
+            listed={!list.isPending && list.error === null}
+            onChanged={refresh}
+          />
+        </div>
+      </>
     );
   } else {
     const kind = category as VibeBossMemoryKind;
@@ -679,29 +1043,16 @@ export function ProjectMemoryPanel(
     body = (
       <>
         <Header title={kindLabel(kind)}>
-          {kind === "spec" || kind === "task" ? (
-            <IconAction
-              label={kind === "spec" ? gt`New spec` : gt`New task`}
-              onClick={() => setAdding(true)}
-            >
+          {kind === "spec" ? (
+            <IconAction label={gt`New spec`} onClick={() => setAdding("spec")}>
               <PlusIcon aria-hidden />
             </IconAction>
           ) : null}
           {tools}
         </Header>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
-          {adding ? (
-            <NewFileInput
-              placeholder={kind === "spec" ? gt`Spec name, or folder/name` : gt`Task name`}
-              onCancel={() => setAdding(false)}
-              onCreate={(name) =>
-                void createFile(
-                  kind === "spec" ? `spec/${name}.md` : `tasks/${name.replaceAll("/", " ")}.md`,
-                )
-              }
-            />
-          ) : null}
-          {files.length === 0 && !adding ? (
+          {adding === kind ? newFileInput : null}
+          {files.length === 0 && adding === null ? (
             <p className="px-2 text-muted-foreground text-sm">
               <T>Nothing here yet</T>
             </p>
@@ -711,14 +1062,7 @@ export function ProjectMemoryPanel(
               depth={0}
               prefix=""
               closed={closedFolders}
-              onToggle={(key) =>
-                setClosedFolders((current) => {
-                  const next = new Set(current);
-                  if (next.has(key)) next.delete(key);
-                  else next.add(key);
-                  return next;
-                })
-              }
+              onToggle={(key) => setClosedFolders((current) => toggled(current, key))}
               onOpen={openFile}
             />
           ) : (
@@ -734,18 +1078,21 @@ export function ProjectMemoryPanel(
   return (
     <div className="flex min-h-0 flex-1">
       <nav className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-e p-2">
-        {(["current", "decisions", "spec", "task", "archive"] as const).map((kind) =>
+        {(["current", "decisions", "spec", "archive"] as const).map((kind) =>
           navItem(
             kind,
             kindLabel(kind),
             KIND_ICON[kind],
-            LIST_KINDS.has(kind) ? byKind(kind).length : undefined,
+            kind === "decisions" ? undefined : byKind(kind === "current" ? "task" : kind).length,
           ),
         )}
         <span className="flex-1" />
         {navItem("log", gt`Update history`, HistoryIcon)}
       </nav>
-      <div className="flex min-w-0 flex-1 flex-col">{body}</div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {listError}
+        {body}
+      </div>
     </div>
   );
 }

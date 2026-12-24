@@ -316,6 +316,7 @@ import {
   ClaudeAgentSdkQueryRunnerError,
   ClaudeProviderCapabilities,
   ClaudeSettingsLaunchArgError,
+  isClaudeProviderContinuationTurn,
   layerQueryRunner,
   readClaudeLaunchArgSettings,
   type ClaudeAdapterDriverEnv,
@@ -2968,6 +2969,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly onCompact?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3171,6 +3173,11 @@ export function makeClaudeQueryOptions(input: {
           }
         : {}),
       ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+      ...(input.onCompact === undefined
+        ? {}
+        : {
+            SessionStart: [{ matcher: "compact", hooks: [input.onCompact] }],
+          }),
     },
     ...(pluginDirectories.length === 0
       ? {}
@@ -3249,6 +3256,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_theme_read",
   "mcp__t3-code__knowledge_search",
   "mcp__t3-code__knowledge_read",
+  "mcp__t3-code__project_memory_read",
   "mcp__t3-code__demo_open",
   "mcp__t3-code__demo_progress",
   "mcp__t3-code__demo_submit",
@@ -5726,12 +5734,6 @@ function isClaudeActiveSteeringAbortResult(message: SDKResultMessage): boolean {
   );
 }
 
-function isClaudeProviderContinuationTurn(
-  input: ProviderAdapter.ProviderAdapterTurnInput,
-): boolean {
-  return input.message.createdBy === "agent" && input.message.creationSource === "provider";
-}
-
 function isClaudePromptEchoGatedFrame(message: SDKMessage): boolean {
   switch (message.type) {
     case "assistant":
@@ -6229,6 +6231,7 @@ interface ActiveClaudeTurnContext {
   >;
   // A successful status can precede the boundary that supplies its token counts.
   compaction: Extract<OrchestrationV2TurnItem, { type: "compaction" }> | null;
+  pendingCompactionContext?: ((id: string) => Effect.Effect<void>) | undefined;
   readonly ignoredTaskIds: Set<string>;
   readonly announcedUsageLimits: Set<string>;
   authenticationFailureMessage: string | undefined;
@@ -13785,6 +13788,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             (message.compact_result !== undefined ||
               (message.status === null && message.permissionMode === undefined))
           ) {
+            if (message.compact_result !== "success") context.pendingCompactionContext = undefined;
             // The CLI reports a compaction it aborted for our interrupt as failed.
             const failed =
               message.compact_result === "failed" &&
@@ -13930,6 +13934,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               },
             });
             context.compaction = null;
+            const confirm = context.pendingCompactionContext;
+            context.pendingCompactionContext = undefined;
+            if (confirm && message.session_id === context.nativeThreadId && !input.replayed) {
+              yield* confirm(compaction.id).pipe(Effect.ignoreCause);
+            }
             return;
           }
 
@@ -16464,6 +16473,38 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          // A query outlives individual turns. Resolve its current owner at hook time.
+          const onCompact: HookCallback = async (hook, _, { signal }) => {
+            if (hook.hook_event_name !== "SessionStart" || hook.source !== "compact") return {};
+            // A native subagent shares the session id but not the lead's instructions.
+            if (hook.agent_id !== undefined) return {};
+            const turn = Ref.getUnsafe(activeTurn);
+            const live = Ref.getUnsafe(queryContext);
+            if (!turn || !live || live.options !== queryOptions) return {};
+            const owner = turn.input;
+            const current = () =>
+              Ref.getUnsafe(activeTurn) === turn &&
+              turn.input === owner &&
+              Ref.getUnsafe(queryContext) === live &&
+              !live.stopping &&
+              live.nativeThreadId === hook.session_id &&
+              turn.nativeThreadId === hook.session_id &&
+              owner.providerThread.providerSessionId === input.providerSessionId &&
+              !Ref.getUnsafe(interruptedTurns).has(turn.providerTurnId);
+            if (!current() || !owner.prepareCompactionContext || signal.aborted) return {};
+            turn.pendingCompactionContext = undefined;
+            const delivery = await runPromise(owner.prepareCompactionContext(hook.session_id), {
+              signal,
+            }).catch(() => null);
+            if (!delivery || !current() || signal.aborted) return {};
+            turn.pendingCompactionContext = (id) => delivery.accepted(id, current);
+            return {
+              hookSpecificOutput: {
+                hookEventName: "SessionStart",
+                additionalContext: delivery.text,
+              },
+            };
+          };
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -16515,6 +16556,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            onCompact,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),

@@ -6,6 +6,7 @@ import {
 import {
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
   ProviderDriverKind,
@@ -14,7 +15,9 @@ import {
   RunId,
   ThreadId,
   WS_METHODS,
+  VibeBossError,
   type VibeBossKnowledgeSelection,
+  type VibeBossMemoryFile,
 } from "@t3tools/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -1131,6 +1134,281 @@ it("opening the right panel keeps the chat on screen", async () => {
     expect(document.querySelector("[data-active-tab='true']")).toHaveTextContent("Diff"),
   );
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+});
+
+it("project memory keeps an unsaved draft per project and never writes over a file added meanwhile", async () => {
+  const thread = threadWithHistory("memory-thread", 1);
+  const other = ProjectId.make("project-other");
+  using _environment = installFakeEnvironment([thread], {
+    extraProjects: [{ id: other, title: "other" }],
+  });
+  const file = (path: string, kind: VibeBossMemoryFile["kind"], title: string) => ({
+    path,
+    kind,
+    title,
+    modifiedAt: "2026-03-17T19:12:28.000Z",
+    size: 1,
+  });
+  let files = [file("current.md", "current", "current")];
+  const state = () => ({
+    available: true,
+    exists: true,
+    folder: "/workspace/render/.vibeboss-memory",
+    legacy: false,
+    files,
+    recent: [],
+  });
+  const writes: Array<{ readonly projectId: string; readonly path: string }> = [];
+  let written: Promise<void> = Promise.resolve();
+  let listed: Promise<void> = Promise.resolve();
+  let listable = true;
+  using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () =>
+    Effect.promise(() => listed).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          listable
+            ? Effect.succeed(state())
+            : Effect.fail(new VibeBossError({ detail: "Cannot list the files." })),
+        ),
+      ),
+    ),
+  );
+  using _log = answerRpc(WS_METHODS.vibebossMemoryGetLog, () => Effect.succeed({ entries: [] }));
+  let reads = 0;
+  let readable = true;
+  using _read = answerRpc(WS_METHODS.vibebossMemoryRead, (input: { readonly path: string }) =>
+    Effect.suspend(() => {
+      reads += 1;
+      return readable
+        ? Effect.succeed({ path: input.path, content: "- saved" })
+        : Effect.fail(new VibeBossError({ detail: "Cannot read this file." }));
+    }),
+  );
+  using _write = answerRpc(WS_METHODS.vibebossMemoryWrite, (input: (typeof writes)[number]) =>
+    Effect.promise(async () => {
+      writes.push(input);
+      await written;
+      return state();
+    }),
+  );
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const show = (projectId: ProjectId) =>
+    act(() =>
+      useRightPanelStore.getState().openMemory(ref, { environmentId: ENVIRONMENT_ID, projectId }),
+    );
+  const edit = page.getByRole("button", { name: "Edit other notes" });
+  const draft = page.getByRole("textbox", { name: "Other notes" });
+
+  await show(PROJECT_ID);
+  await edit.click();
+  await expect.element(draft).toHaveFocus();
+  await userEvent.fill(draft, "not saved yet");
+  await show(other);
+  await expect.element(edit).toBeVisible();
+  await expect.element(draft).not.toBeInTheDocument();
+  await show(PROJECT_ID);
+  await expect.element(draft).toHaveValue("not saved yet");
+  await expect.element(draft).not.toHaveFocus();
+
+  // Words typed after Save is pressed stay until they are saved too.
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const slow = Promise.withResolvers<void>();
+  written = slow.promise;
+  await save.click();
+  await show(other);
+  await show(PROJECT_ID);
+  await userEvent.fill(draft, "typed while saving");
+  const refreshed = reads;
+  slow.resolve();
+  await vi.waitFor(() => expect(reads).toBeGreaterThan(refreshed));
+  await expect.element(draft).toHaveValue("typed while saving");
+  await save.click();
+  await expect.element(draft).not.toBeInTheDocument();
+  const note = { projectId: PROJECT_ID, path: "current.md" };
+  expect(writes).toEqual([
+    { ...note, content: "not saved yet" },
+    { ...note, content: "typed while saving" },
+  ]);
+
+  // Someone else adds the file while its name is being typed here.
+  await page.getByRole("button", { name: "New task" }).click();
+  const name = page.getByRole("textbox", { name: "Task name" });
+  await userEvent.fill(name, "demo");
+  files = [...files, file("tasks/Demo.md", "task", "Demo")];
+  const adding = Promise.withResolvers<void>();
+  listed = adding.promise;
+  // The file is about to replace the name's input, so nothing more can be typed into it.
+  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard(" more");
+  await expect.element(name).toHaveValue("demo");
+  adding.resolve();
+  await expect.element(page.getByRole("heading", { name: "Demo" })).toBeVisible();
+  expect(writes).toHaveLength(2);
+
+  // A file that cannot be read again after a save says so instead of offering its earlier text.
+  const editFile = page.getByRole("button", { name: "Edit", exact: true });
+  await editFile.click();
+  await userEvent.fill(page.getByRole("textbox", { name: "Demo" }), "newer");
+  readable = false;
+  await save.click();
+  await expect.element(page.getByText("Cannot read this file.")).toBeVisible();
+  await expect.element(editFile).toBeDisabled();
+  readable = true;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect.element(editFile).toBeEnabled();
+  await expect.element(page.getByText("Cannot read this file.")).not.toBeInTheDocument();
+
+  // The first save of the notes creates their file; editing waits until it is listed and read.
+  files = [];
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(page.getByText("No tasks yet")).toBeVisible();
+  await edit.click();
+  await userEvent.fill(draft, "first note");
+  const creating = Promise.withResolvers<void>();
+  listed = creating.promise;
+  await save.click();
+  await expect.element(draft).not.toBeInTheDocument();
+  await expect.element(edit).toBeDisabled();
+  files = [file("current.md", "current", "current")];
+  listable = false;
+  creating.resolve();
+  await expect.element(page.getByText("Cannot list the files.")).toBeVisible();
+  await expect.element(edit).toBeDisabled();
+  listable = true;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await edit.click();
+  await expect.element(draft).toHaveValue("- saved");
+});
+
+it("project memory deletes a spec only while no save or delete of it is on its way", async () => {
+  const thread = threadWithHistory("memory-thread", 1);
+  using _environment = installFakeEnvironment([thread]);
+  const spec = {
+    path: "spec/records.md",
+    kind: "spec" as const,
+    title: "records",
+    modifiedAt: "2026-03-17T19:12:28.000Z",
+    size: 1,
+  };
+  const other = { ...spec, path: "spec/other.md", title: "other" };
+  let files = [spec, other];
+  const state = () => ({
+    available: true,
+    exists: true,
+    folder: "/workspace/render/.vibeboss-memory",
+    legacy: false,
+    files,
+    recent: [],
+  });
+  const requests: string[] = [];
+  let answered: Promise<void> = Promise.resolve();
+  using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () => Effect.succeed(state()));
+  using _log = answerRpc(WS_METHODS.vibebossMemoryGetLog, () => Effect.succeed({ entries: [] }));
+  using _read = answerRpc(WS_METHODS.vibebossMemoryRead, (input: { readonly path: string }) =>
+    Effect.succeed({ path: input.path, content: "as saved" }),
+  );
+  using _write = answerRpc(WS_METHODS.vibebossMemoryWrite, () =>
+    Effect.promise(async () => {
+      requests.push("save");
+      await answered;
+      return state();
+    }),
+  );
+  let refused = false;
+  using _delete = answerRpc(
+    WS_METHODS.vibebossMemoryDeleteSpec,
+    (input: { readonly path: string }) =>
+      Effect.promise(async () => {
+        requests.push(`delete ${input.path}`);
+        await answered;
+      }).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            if (refused) return Effect.fail(new VibeBossError({ detail: "The disk is full." }));
+            files = files.filter((file) => file.path !== input.path);
+            return Effect.succeed(state());
+          }),
+        ),
+      ),
+  );
+  const hold = () => {
+    const answer = Promise.withResolvers<void>();
+    answered = answer.promise;
+    return answer;
+  };
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  act(() =>
+    useRightPanelStore.getState().openMemory(scopeThreadRef(ENVIRONMENT_ID, thread.id), {
+      environmentId: ENVIRONMENT_ID,
+      projectId: PROJECT_ID,
+    }),
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const specs = page.getByRole("button", { name: /^Project specs/ });
+  const row = page.getByRole("button", { name: /^records/ });
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+  const leaveAndReturn = async () => {
+    await button("Back").click();
+    await row.click();
+  };
+
+  // Leaving the page while it saves must not offer Cancel, and then Delete, before the save lands.
+  await specs.click();
+  await row.click();
+  await button("Edit").click();
+  await userEvent.fill(page.getByRole("textbox", { name: "records" }), "newer");
+  const saving = hold();
+  await button("Save").click();
+  await leaveAndReturn();
+  await expect.element(button("Cancel")).toBeDisabled();
+  await expect.element(button("Delete")).not.toBeInTheDocument();
+  saving.resolve();
+  await expect.element(button("Delete")).toBeEnabled();
+
+  // A refused delete leaves the page as it was.
+  refused = true;
+  const refusing = hold();
+  await button("Delete").click();
+  await expect.element(button("Delete")).toBeDisabled();
+  await expect.element(button("Edit")).toBeDisabled();
+  await leaveAndReturn();
+  await expect.element(button("Delete")).toBeDisabled();
+  await expect.element(button("Edit")).toBeDisabled();
+  refusing.resolve();
+  await expect.element(page.getByText("The disk is full.")).toBeVisible();
+  await expect.element(button("Delete")).toBeEnabled();
+  await expect.element(heading("records")).toBeVisible();
+
+  // Someone who moved on to another file stays there when the delete lands.
+  refused = false;
+  const deleting = hold();
+  await button("Delete").click();
+  await button("Back").click();
+  await page.getByRole("button", { name: /^other/ }).click();
+  deleting.resolve();
+  await vi.waitFor(() => expect(files).toEqual([other]));
+  await expect.element(specs).toHaveTextContent("Project specs1");
+  await expect.element(heading("other")).toBeVisible();
+
+  await button("Delete").click();
+  await expect.element(heading("Project specs")).toBeVisible();
+  await expect.element(page.getByText("Nothing here yet")).toBeVisible();
+
+  // Put back, it opens with its saved text and no draft over it.
+  files = [spec];
+  await specs.click();
+  await row.click();
+  await expect.element(page.getByText("as saved")).toBeVisible();
+  await expect.element(button("Edit")).toBeEnabled();
+  expect(requests).toEqual([
+    "save",
+    "delete spec/records.md",
+    "delete spec/records.md",
+    "delete spec/other.md",
+  ]);
 });
 
 it("leaves a deleted thread's link when the environment has no other threads", async () => {

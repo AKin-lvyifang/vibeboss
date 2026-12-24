@@ -1,3 +1,4 @@
+import { specIntro, chars, MAX_INTRO } from "./ProjectMemoryText.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- stable revisions and project log IDs.
 import * as NodeCrypto from "node:crypto";
 import {
@@ -204,6 +205,13 @@ export const prepare = Effect.fn("MemoryProposal.prepare")(function* (
     },
   };
   const d = yield* plan(origin, target);
+  if (op.kind === "project_memory" && op.path.startsWith("spec/")) {
+    const intro = specIntro(d.after).intro;
+    if (!intro || chars(intro) > MAX_INTRO)
+      return yield* fail(
+        `规范介绍共 ${chars(intro)} 字，上限 ${MAX_INTRO} 字。新规范请在一级标题下写“介绍：用途和阅读时机”，已有规范请先用 project_memory_write 补 intro。`,
+      );
+  }
   if (d.epoch) target.guard = d.epoch;
   if (op.kind === "rule_draft" && d.team) {
     const changes = changedRuleFields(op, { leadRules: d.before, members: d.team.before });

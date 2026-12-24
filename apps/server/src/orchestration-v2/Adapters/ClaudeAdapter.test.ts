@@ -87,6 +87,7 @@ import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
+import { ProjectMemoryToolkit } from "../../mcp/toolkits/memory/tools.ts";
 import { KnowledgeToolkit } from "../../mcp/toolkits/knowledge/tools.ts";
 import { VIBEBOSS_CLAUDE_IN_CHROME_AUTO } from "../../vibeboss/ClaudeInChrome.ts";
 import { ClaudeEgressBlockedError } from "../../vibeboss/ClaudeEgress.ts";
@@ -974,6 +975,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ...Object.values(HtmlToolkit.tools),
       ...Object.values(MessageToolkit.tools),
       ...Object.values(KnowledgeToolkit.tools),
+      ...Object.values(ProjectMemoryToolkit.tools),
     ]
       .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
       .map((tool) => `mcp__t3-code__${tool.name}`)
@@ -7445,6 +7447,80 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           cacheCreationTokens: 0,
           otherUsage: { inputTokens: 0, outputTokens: 0 },
         });
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "pairs compact hooks on a reused query only with their own live turn and boundary",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const confirmed: string[] = [];
+        const prepare = (text: string) => () =>
+          Effect.succeed({
+            text,
+            accepted: (id: string, current: () => boolean) =>
+              Effect.sync(() => {
+                if (current()) confirmed.push(id);
+              }),
+          });
+        yield* h.runtime.compactThread!({
+          ...(yield* h.buildTurnInput("/compact")),
+          prepareCompactionContext: prepare("manual"),
+        });
+        const entry = h.claude
+          .latestOptions()!
+          .hooks!.SessionStart!.find((m) => m.matcher === "compact")!;
+        const invoke = (session = NATIVE_SESSION, agent?: string) =>
+          Effect.promise((signal) =>
+            entry.hooks[0]!(
+              {
+                hook_event_name: "SessionStart",
+                source: "compact",
+                session_id: session,
+                ...(agent === undefined ? {} : { agent_id: agent }),
+                transcript_path: "/tmp/example",
+                cwd: "/tmp",
+              },
+              undefined,
+              { signal },
+            ),
+          );
+        const output = (additionalContext: string) => ({
+          hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext },
+        });
+        assert.deepEqual(yield* invoke("wrong"), {});
+        assert.deepEqual(yield* invoke(NATIVE_SESSION, "subagent"), {});
+        assert.deepEqual(yield* invoke(), output("manual"));
+        assert.isEmpty(confirmed);
+        yield* h.claude.emitAndWait(F.compactBoundary({ trigger: "manual", pre_tokens: 1500 }));
+        yield* h.finishTurn("Done.");
+        assert.deepEqual(yield* invoke(), {});
+        yield* h.runtime.startTurn({
+          ...(yield* h.buildTurnInput("Continue.")),
+          prepareCompactionContext: prepare("auto"),
+        });
+        yield* h.claude.emitAndWait(F.status("compacting"));
+        assert.deepEqual(yield* invoke(), output("auto"));
+        yield* h.claude.emitAndWait(F.status(null, { compactResult: "failed" }));
+        yield* h.claude.emitAndWait(F.compactBoundary({ trigger: "auto", pre_tokens: 2000 }));
+        for (const pre_tokens of [3000, 4000]) {
+          yield* h.claude.emitAndWait(F.status("compacting"));
+          assert.deepEqual(yield* invoke(), output("auto"));
+          yield* h.claude.emitAndWait(F.status(null, { compactResult: "success" }));
+          yield* h.claude.emitAndWait(F.compactBoundary({ trigger: "auto", pre_tokens }));
+        }
+        yield* h.finishTurn("Done.");
+        const receipts = h.harness
+          .turnItems()
+          .flatMap((i) =>
+            i.type === "compaction" && i.status === "completed" && i.beforeTokenCount !== 2000
+              ? [i.id]
+              : [],
+          );
+        assert.lengthOf(receipts, 3);
+        assert.deepEqual(confirmed, receipts);
+        assert.lengthOf(h.claude.offers(), 2);
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
