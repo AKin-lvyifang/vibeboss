@@ -141,6 +141,20 @@ it("ignores formatted names and paths in a task link label", () => {
   }
 });
 
+it("reads encoded task links and ignores their hover titles", () => {
+  const names = ["订单 导出", "登录", "登录-短信"];
+  for (const [link, name] of [
+    ["[**订单 导出**](tasks/订单%20导出.md)", "订单 导出"],
+    ["[短信](tasks/%E7%99%BB%E5%BD%95-%E7%9F%AD%E4%BF%A1.md)", "登录-短信"],
+    ['[短信](tasks/登录-短信.md "登录")', "登录-短信"],
+  ] as const) {
+    const refs = taskReferences(`- ${link}`, names);
+    assert.deepStrictEqual([...refs.explicit], [name], link);
+    assert.deepStrictEqual([...refs.mentioned], [name], link);
+  }
+  assert.strictEqual(taskReferences("tasks/坏%编码.md", names).mentioned.size, 0);
+});
+
 it("keeps standalone references alongside a task link and accepts matching labels", () => {
   const refs = taskReferences(smsLink + "，另查「登录」", loginTasks);
   assert.sameMembers([...refs.mentioned], loginTasks);

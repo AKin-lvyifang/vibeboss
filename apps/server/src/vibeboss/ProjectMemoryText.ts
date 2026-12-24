@@ -6,6 +6,14 @@ export function overview(content: string | null) {
   return { text, visible, truncated: visible.length < text.length };
 }
 
+const decoded = (path: string) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
 // Keep offsets in the original text so a name cut in half is never a visible reference.
 export function taskReferences(content: string, names: readonly string[]) {
   const { text, visible } = overview(content);
@@ -15,7 +23,10 @@ export function taskReferences(content: string, names: readonly string[]) {
     (link, label: string, folder: string) =>
       folder === "archive"
         ? " ".repeat(link.length)
-        : " ".repeat(label.length) + link.slice(label.length),
+        : " ".repeat(label.length) +
+          link
+            .slice(label.length)
+            .replace(/(?<=\.md\S*)\s+["'].*(?=\)$)/u, (title) => " ".repeat(title.length)),
   );
   const explicit = new Set<string>();
   const mentioned = new Set<string>();
@@ -27,10 +38,13 @@ export function taskReferences(content: string, names: readonly string[]) {
   const ordered = [...new Set(names)].sort((a, b) => b.length - a.length);
   for (const match of masked.matchAll(/(?<![a-zA-Z0-9_-])tasks\//gu)) {
     const start = match.index + match[0].length;
-    const name = ordered.find((n) => masked.startsWith(n + ".md", start));
+    // Markdown links often encode spaces and Chinese characters in the file name.
+    const target = /^[^\s)>]*?\.md/u.exec(masked.slice(start))?.[0] ?? "";
+    const raw = ordered.find((n) => masked.startsWith(n + ".md", start));
+    const name = raw ?? ordered.find((n) => decoded(target) === n + ".md");
     if (name !== undefined) {
       explicit.add(name);
-      record(name, start + name.length + 3);
+      record(name, start + (raw === undefined ? target.length : name.length + 3));
     }
   }
   // Old overviews also have list labels, headings and quoted titles without a path.
