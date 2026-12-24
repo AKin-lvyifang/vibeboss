@@ -1,13 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
-import { ProjectMemoryToolkit } from "../mcp/toolkits/memory/tools.ts";
+import { read } from "./ProjectMemoryRead.ts";
+import type { AgentWrite } from "./ProjectMemoryWrite.ts";
 import * as Memory from "./ProjectMemory.ts";
-import { specIntro, specList, taskHint, taskReferences } from "./ProjectMemoryText.ts";
+import { specIntro, specList, taskList } from "./ProjectMemoryText.ts";
 import { tidy, parseTidyAnswer } from "./ProjectMemoryTidy.ts";
 
 const fixture = Effect.gen(function* () {
@@ -19,12 +21,19 @@ const fixture = Effect.gen(function* () {
   } as ServerConfig.ServerConfig["Service"]);
   const threadId = ThreadId.make("main");
   const change = (path: string, content?: string) =>
-    Memory.changeByAgent({ root, threadId, source: "" }, path, content).pipe(config);
+    content === undefined
+      ? Memory.archiveTask(root, path, { author: "user", source: "", threadId }).pipe(config)
+      : Memory.writeFile(root, { path, content }, { author: "user", source: "", threadId }).pipe(
+          config,
+        );
+  const write = (input: AgentWrite) =>
+    Memory.writeFile(root, input, { author: "agent", threadId, source: "" }).pipe(config);
   let seq = 0;
   const prepare = (
     target: Partial<Memory.NoteTarget> = {},
     role: Memory.MemoryRole = "main",
     id: string = role,
+    maxBytes = Infinity,
   ) => {
     const runId = String(++seq);
     return Memory.promptNote({
@@ -33,6 +42,7 @@ const fixture = Effect.gen(function* () {
       threadId: id,
       source: "",
       first: seq === 1,
+      maxBytes,
       target: {
         runId,
         attemptId: runId,
@@ -57,124 +67,11 @@ const fixture = Effect.gen(function* () {
     fs,
     config,
     change,
+    write,
     prepare,
     send,
     meta: Memory.readMeta(root).pipe(config),
   };
-});
-
-it.effect("hints on missing, hidden and archived tasks without changing the saved overview", () =>
-  Effect.gen(function* () {
-    const { change, fs, folder, meta } = yield* fixture;
-    const task = "tasks/排版.md";
-    const hint = (yield* change(task, "初稿")).hint;
-    assert.include(hint, "current.md");
-    assert.include(hint, "已结束就不要补");
-    assert.include(hint, "project_memory_archive");
-    yield* change("current.md", "文".repeat(4001) + " " + task);
-    assert.include((yield* change(task, "继续")).hint, "4000");
-    const text = "  " + "文".repeat(3995) + " " + task + "  ";
-    assert.include((yield* change("current.md", text)).hint, String(text.trim().length));
-    assert.strictEqual(yield* fs.readFileString(folder + "/current.md"), text);
-    assert.include((yield* change(task, "更新")).hint, "4000");
-    yield* change("current.md", task + "\n" + text);
-    assert.isUndefined((yield* change(task, "再次更新")).hint);
-    yield* change("current.md", text);
-    yield* change("archive/排版.md", "旧档");
-    const archived = yield* change(task);
-    assert.strictEqual(archived.path, "archive/排版-2.md");
-    assert.include(archived.hint, "移除");
-    assert.strictEqual((yield* meta).overviewTurns?.main, 0);
-    yield* change(task, "新任务");
-    yield* change("current.md", "[排版](archive/排版-2.md)");
-    assert.isUndefined((yield* change(task)).hint);
-    assert.isUndefined((yield* meta).overviewTurns?.main);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it("recognizes complete task references, never prose, longer names or archived labels", () => {
-  const names = ["登录", "登录-短信", "通用排版"];
-  const mentioned = (text: string, name = "登录") => !!taskHint(text, names, name, true);
-  for (const text of [
-    "- 登录-短信：确认",
-    "## 登录状态检查",
-    "检查登录状态",
-    "[登录](archive/登录.md)",
-    "**登录-短信**",
-    "tasks/登录-短信.md",
-  ])
-    assert.isFalse(mentioned(text), text);
-  for (const text of [
-    "## 登录",
-    "- 登录（确认）",
-    "已做**登录**",
-    "检查「登录」",
-    "[说明](tasks/登录.md)",
-  ])
-    assert.isTrue(mentioned(text), text);
-  assert.isTrue(mentioned("- 通用 排版（待确认）", "通用排版"));
-  assert.isFalse(mentioned("文".repeat(3994) + "\n- 登录-短信"));
-});
-
-const smsLink = "- [**登录**](tasks/登录-短信.md)";
-const loginTasks = ["登录", "登录-短信"];
-
-it.effect("uses the task link target for write and archive hints", () =>
-  Effect.gen(function* () {
-    const { change } = yield* fixture;
-    yield* change("tasks/登录-短信.md", "进行中");
-    yield* change("current.md", smsLink);
-    const written = yield* change("tasks/登录.md", "待验收");
-    const archived = yield* change("tasks/登录.md");
-    assert.deepStrictEqual(
-      { missing: written.hint?.includes("tasks/登录.md"), removal: archived.hint },
-      { missing: true, removal: undefined },
-    );
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it("ignores formatted names and paths in a task link label", () => {
-  for (const label of ["**登录**", "「登录」", '"登录"', "`登录`", "tasks/登录.md"]) {
-    const refs = taskReferences(`- [${label}](tasks/登录-短信.md)`, loginTasks);
-    assert.deepStrictEqual([...refs.mentioned], ["登录-短信"], label);
-  }
-});
-
-it("reads encoded task links and ignores their hover titles", () => {
-  const names = ["订单 导出", "登录", "登录-短信", "订单 (新版)", "短", "短.md 修订"];
-  for (const [link, name] of [
-    ["[**订单 导出**](tasks/订单%20导出.md)", "订单 导出"],
-    ["[短信](tasks/%E7%99%BB%E5%BD%95-%E7%9F%AD%E4%BF%A1.md)", "登录-短信"],
-    ['[短信](tasks/登录-短信.md "登录")', "登录-短信"],
-    ["[详情](tasks/订单%20(新版).md)", "订单 (新版)"],
-    ['[详情](<./tasks/订单 (新版).md> "登录")', "订单 (新版)"],
-    ['[详情](tasks/订单 (新版).md "登录")', "订单 (新版)"],
-    ["[详情](tasks/短.md%20修订.md#进度)", "短.md 修订"],
-    ["[**登录**](tasks/短.md)，另见 [登录](archive/登录.md)", "短"],
-    ["仍在进行，见 tasks/订单%20导出.md。", "订单 导出"],
-    ["见 `tasks/短.md%20修订.md`", "短.md 修订"],
-  ] as const) {
-    const refs = taskReferences(`- ${link}`, names);
-    assert.deepStrictEqual([...refs.explicit], [name], link);
-    assert.deepStrictEqual([...refs.mentioned], [name], link);
-  }
-  assert.strictEqual(taskReferences("- [**登录**](tasks/坏%编码.md)", names).mentioned.size, 0);
-});
-
-it("keeps standalone references alongside a task link and accepts matching labels", () => {
-  const refs = taskReferences(smsLink + "，另查「登录」", loginTasks);
-  assert.sameMembers([...refs.mentioned], loginTasks);
-  assert.isUndefined(taskHint("[**登录**](tasks/登录.md)", loginTasks, "登录", false));
-});
-
-it("rejects tidying away an active task when only another task link label remains", () => {
-  const expired = "密码登录还需验收，见 tasks/登录.md";
-  const result = parseTidyAnswer(
-    JSON.stringify({ current: smsLink, expired, done: [] }),
-    smsLink + "\n" + expired,
-    loginTasks,
-  );
-  assert.strictEqual(result, "整理结果丢了进行中的任务：登录");
 });
 
 it.effect(
@@ -183,21 +80,18 @@ it.effect(
     Effect.gen(function* () {
       const { change, send, meta } = yield* fixture;
       const path = "spec/布局/卡片.md";
-      const description = ProjectMemoryToolkit.tools.project_memory_write.description;
-      assert.include(description, "介绍：订单列表卡片");
-      assert.include(description, "介绍：一些规则");
-      assert.include((yield* change(path, "# 卡片\n> 旧版说明。下一句。")).hint, "介绍：");
+      yield* change(path, "# 卡片\n> 旧版说明。下一句。");
       yield* change("spec/index.md", "# 目录\n## 子目录\n```\n示例\n```\n- 旧文件正文。");
-      yield* change("current.md", "总览内容");
+      yield* change("current.md", "现状内容");
       const first = yield* send({ nativeThreadId: null });
       assert.include(first, "卡片 · 旧版说明。");
       assert.include(first, "目录 · 旧文件正文。");
       assert.strictEqual(first.split(path + "：").length, 2);
-      assert.notInclude(yield* send(), "总览内容");
+      assert.notInclude(yield* send(), "现状内容");
       assert.strictEqual((yield* meta).delivered?.main?.nativeThreadId, "native");
-      assert.include(yield* send({ nativeThreadId: "other" }), "总览内容");
-      assert.include(yield* send({ nativeThreadId: "other", resetRunId: "reset" }), "总览内容");
-      assert.isUndefined((yield* change(path, "# 卡片\n\n> 介绍: 修改卡片前读")).hint);
+      assert.include(yield* send({ nativeThreadId: "other" }), "现状内容");
+      assert.include(yield* send({ nativeThreadId: "other", resetRunId: "reset" }), "现状内容");
+      yield* change(path, "# 卡片\n\n> 介绍: 修改卡片前读");
       for (const role of ["member", "main"] as const) {
         for (const compactionId of ["one", "two"]) {
           const note = yield* send({ compactionId }, role);
@@ -209,7 +103,7 @@ it.effect(
             assert.notInclude(note, "project_memory_write");
           }
           const short = yield* send({ compactionId }, role);
-          assert.notInclude(short, "总览内容");
+          assert.notInclude(short, "现状内容");
           assert.include(short, "current.md");
         }
       }
@@ -302,36 +196,10 @@ it.effect(
       yield* send({}, "member", "member0");
       yield* send({}, "member", "new");
       const after = yield* meta;
-      assert.strictEqual(after.overviewTurns?.main, 1);
       assert.deepStrictEqual(after.delivered?.main, receipt);
       assert.isDefined(after.members?.member0);
       assert.isUndefined(after.members?.member1);
       assert.strictEqual(Object.keys(after.members!).length, 200);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect(
-  "restores reminder counts on drop, ignores late drops and restarts after an overview write",
-  () =>
-    Effect.gen(function* () {
-      const { prepare, send, change, meta } = yield* fixture;
-      yield* change("tasks/正文.md", "进行中");
-      const old = yield* prepare();
-      yield* old.accepted;
-      yield* send();
-      yield* old.dropped;
-      assert.strictEqual((yield* meta).overviewTurns?.main, 2);
-      yield* change("current.md", "- 正文");
-      assert.isUndefined((yield* meta).overviewTurns?.main);
-      yield* change("tasks/正文.md", "更新");
-      for (let i = 0; i < 7; i++) yield* send();
-      const eighth = yield* prepare();
-      assert.include(eighth.note, "8 轮没动 current.md");
-      assert.notInclude(eighth.note, "没更新项目记忆");
-      yield* eighth.accepted;
-      yield* eighth.dropped;
-      assert.include(yield* send(), "8 轮没动 current.md");
-      assert.isUndefined((yield* meta).overviewTurns?.main);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -371,9 +239,9 @@ it.effect("lists what an older memory lacks to the main agent until it is filled
     yield* change("spec/旧规范.md", "# 旧规范\n正文");
     const old = yield* send();
     assert.include(old, "记忆待补齐");
-    assert.include(old, "等 6 份");
-    assert.notInclude(old, "tasks/配色.md、");
-    assert.include(old, "这些规范没有介绍：spec/旧规范.md");
+    assert.include(old, "共 7 份");
+    assert.include(old, "配色：待确认");
+    assert.include(old, "读后补 intro：spec/旧规范.md");
     assert.notInclude(yield* send(), "记忆待补齐");
     assert.notInclude(yield* send({}, "member"), "记忆待补齐");
     // Listing gaps never edits the user's files.
@@ -382,6 +250,236 @@ it.effect("lists what an older memory lacks to the main agent until it is filled
     for (const name of ["一", "二", "三", "四", "五"]) yield* change(`tasks/${name}.md`);
     yield* change("current.md", "# 现状\n- 配色：见 tasks/配色.md\n- 六：见 tasks/六.md");
     yield* change("spec/旧规范.md", "# 旧规范\n介绍：按钮的规则。改按钮前要读。\n正文");
+    for (const name of ["配色", "六"])
+      yield* change(`tasks/${name}.md`, "# 标题\n进度：等你定｜待确认");
     assert.notInclude(yield* send({ compactionId: "next" }), "记忆待补齐");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("keeps both concurrent edits and decision appends", () =>
+  Effect.gen(function* () {
+    const { root, config } = yield* fixture;
+    yield* Memory.writeFile(
+      root,
+      { path: "current.md", content: "# 现状\n\n## 正在做\n\n## 下一步\n" },
+      { author: "user", source: "" },
+    ).pipe(config);
+    yield* Effect.forEach(
+      ["正在做", "下一步"],
+      (name, i) =>
+        Effect.gen(function* () {
+          const by = { author: "agent" as const, source: name, threadId: String(i) };
+          yield* Memory.writeFile(
+            root,
+            { path: "current.md", oldText: name, newText: "新" + name },
+            by,
+          );
+          yield* Memory.writeFile(root, { path: "decisions.md", append: name }, by);
+        }).pipe(config),
+      { concurrency: 2 },
+    );
+    const result = [
+      (yield* Memory.readFile(root, "current.md")).content,
+      (yield* Memory.readFile(root, "decisions.md")).content,
+    ];
+    for (const name of ["正在做", "下一步"]) {
+      assert.include(result[0]!, "新" + name);
+      assert.include(result[1]!, name);
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("uses managed headers, preserves manual edits and retries partial delivery", () =>
+  Effect.gen(function* () {
+    const { root, send, write, change, config } = yield* fixture;
+    const path = "tasks/甲.md";
+    const user = { author: "user" as const, source: "" };
+    const create = Memory.writeFile(root, { path, content: "", createOnly: true }, user).pipe(
+      config,
+    );
+    yield* create;
+    assert.include((yield* Memory.readFile(root, path)).content, "# 甲");
+    yield* write({ path, state: "进行中", summary: "开始" });
+    yield* write({ path, state: "暂停", summary: "稍后再做" });
+    yield* create;
+    yield* write({
+      path: "tasks/乙.md",
+      content: "进度：进行中｜初稿\n正文",
+      state: "等实测",
+      summary: "待验证",
+    });
+    assert.strictEqual(
+      (yield* read(root, { path: "tasks/乙.md" })).text,
+      "# 乙\n进度：等实测｜待验证\n正文",
+    );
+    const saved = yield* read(root, { path });
+    assert.strictEqual(saved.text, "# 甲\n进度：暂停｜稍后再做\n\n");
+    yield* write({ path: "spec/甲.md", content: "正文", intro: "改前读" });
+    yield* write({ path: "spec/甲.md", intro: "发版前读" });
+    assert.strictEqual(
+      (yield* read(root, { path: "spec/甲.md" })).text,
+      "# 甲\n介绍：发版前读\n正文",
+    );
+    const short = yield* send({}, "main", "main", 200);
+    assert.include(short, "未送全");
+    assert.isAtMost(Buffer.byteLength(short), 200);
+    const full = yield* send();
+    assert.include(full, "稍后再做");
+    assert.notInclude(full, "开始");
+    assert.include(full, "压缩后先调一次 project_memory_read");
+    assert.include(yield* send(), "压缩后先调一次 project_memory_read");
+    yield* change("current.md", "字".repeat(4001));
+    yield* change(path, "# 甲\n状态：已删除。下一句。");
+    const state = yield* Memory.getState(root).pipe(config);
+    assert.deepStrictEqual(state.files.find((f) => f.path === path)?.progress, {
+      state: null,
+      summary: "已删除。",
+    });
+    assert.include(yield* send({ compactionId: "one" }), "没写进度");
+    yield* change(path);
+    const next = yield* send({ compactionId: "two" });
+    assert.notInclude(next, path);
+    assert.notInclude(next, "archive/甲.md");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("rejects invalid writes without mutating files or logs", () =>
+  Effect.gen(function* () {
+    const { root, write, change, config } = yield* fixture;
+    const path = "tasks/甲.md",
+      spec = "spec/甲.md",
+      current = "current.md";
+    for (const file of [path, spec, current]) yield* change(file, "原文\r\n原文");
+    const version = (yield* read(root, { path: current })).version!;
+    yield* write({ path: current, content: "原文\n原文", expectedVersion: version });
+    const old = yield* Memory.getLog(root).pipe(config);
+    const invalid: [AgentWrite, string][] = [
+      [{ path, summary: "开始" }, "state"],
+      [{ path, state: "已完成", summary: "结束" }, "state"],
+      [{ path, state: "进行中" }, "0 字"],
+      [{ path, state: "暂停", summary: "😀".repeat(81) }, "81 字"],
+      [{ path, state: "暂停", summary: "甲\n乙" }, "单行"],
+      [{ path: spec }, "0 字"],
+      [{ path: spec, intro: "字".repeat(61) }, "61 字"],
+      [{ path: spec, intro: "读", oldText: "原文\r\n", newText: "文".repeat(22000) }, "65536"],
+      [{ path: current, oldText: "原文\n", newText: "文".repeat(3999) }, "4001 字"],
+      [{ path: current, content: "覆盖" }, "已存在"],
+      [{ path: current, content: "覆盖", expectedVersion: version }, "版本已变化"],
+      [{ path: current, oldText: "原文", newText: "替换" }, "多次"],
+      [{ path: current, oldText: "缺失", newText: "替换" }, "未找到"],
+      [{ path: current, content: "全文", oldText: "原文", newText: "替换" }, "不能同时"],
+      [{ path: "decisions.md", content: "错误" }, "追加"],
+    ];
+    for (const [input, hint] of invalid) {
+      const before = yield* Memory.readFile(root, input.path);
+      assert.include((yield* write(input).pipe(Effect.flip)).detail, hint);
+      assert.deepStrictEqual(yield* Memory.readFile(root, input.path), before);
+    }
+    assert.deepStrictEqual(yield* Memory.getLog(root).pipe(config), old);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("pages long decisions and search hits, rejects stale cursors and undoes an append", () =>
+  Effect.gen(function* () {
+    const { root, write, change, config } = yield* fixture;
+    const path = "decisions.md";
+    const text = '关键字😀"\\\n'.repeat(6000);
+    yield* change(path, text);
+    const append = yield* write({ path, append: "新增" });
+    const first = yield* read(root, { path }, true);
+    assert.include(first.hint, "还没读完");
+    for (const proxy of [true, false]) {
+      let content = "",
+        cursor: string | undefined;
+      do {
+        const page = yield* read(root, { path, ...(cursor ? { cursor } : {}) }, proxy);
+        assert.isAtMost(Buffer.byteLength(JSON.stringify(page)), proxy ? 8000 : 20000);
+        assert.isTrue(page.text.isWellFormed());
+        cursor = page.nextCursor;
+        content += page.text;
+      } while (cursor);
+      assert.strictEqual(content, text + "新增\n");
+    }
+    const hits = yield* read(root, { query: "关键字" }, true);
+    assert.include(hits.text, "decisions.md:11");
+    assert.isDefined(hits.nextCursor);
+    assert.notStrictEqual(
+      (yield* read(root, { query: "关键字", cursor: hits.nextCursor! }, true)).text,
+      hits.text,
+    );
+    yield* Memory.undo(root, append.logId!).pipe(config);
+    assert.strictEqual((yield* Memory.readFile(root, path)).content, text);
+    assert.include(
+      (yield* read(root, { path, cursor: first.nextCursor! }).pipe(Effect.flip)).detail,
+      "cursor",
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("excludes links from lists, search, direct reads and writes", () =>
+  Effect.gen(function* () {
+    const { root, folder, fs, change, write } = yield* fixture;
+    yield* change("spec/正常.md", "可读取");
+    yield* fs.writeFileString(root + "/外部.md", "不应读取");
+    yield* fs.symlink(root + "/外部.md", folder + "/spec/链接.md");
+    yield* fs.symlink(root, folder + "/archive");
+    for (const path of ["spec/链接.md", "archive/外部.md", "../外部.md"]) {
+      yield* read(root, { path }).pipe(Effect.flip);
+      yield* write({ path, content: "越界", intro: "介绍" }).pipe(Effect.flip);
+    }
+    assert.notInclude((yield* read(root, {})).text, "不应读取");
+    assert.notInclude((yield* read(root, { query: "不应读取" })).text, "不应读取");
+    assert.strictEqual(yield* fs.readFileString(root + "/外部.md"), "不应读取");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("protects pending tasks from tidy even if the answer lists every name", () =>
+  Effect.gen(function* () {
+    const { root, write, change, config, folder, fs } = yield* fixture;
+    const names = ["暂停", "等你定", "等实测", "进行中"];
+    yield* change("current.md", "# 现状\n版本");
+    yield* change("tasks/旧任务.md", "尚未完成");
+    for (const state of names)
+      yield* write({ path: `tasks/${state}.md`, content: "已完成", state, summary: "已完成" });
+    yield* tidy(
+      root,
+      () => Effect.succeed(JSON.stringify({ current: "# 现状\n版本", done: [...names, "旧任务"] })),
+      "整理",
+    ).pipe(config);
+    assert.isTrue(yield* fs.exists(folder + "/tasks/旧任务.md"));
+    yield* change("current.md", "版本\ntasks/旧任务.md 等回复");
+    const refusal = yield* tidy(
+      root,
+      () =>
+        Effect.succeed(
+          JSON.stringify({ current: "版本", expired: "tasks/旧任务.md 等回复", done: ["旧任务"] }),
+        ),
+      "整理",
+    ).pipe(config, Effect.flip);
+    assert.include(refusal.detail, "旧任务");
+    assert.include((yield* Memory.readFile(root, "current.md")).content, "等回复");
+    for (const state of names)
+      assert.strictEqual(yield* fs.exists(`${folder}/tasks/${state}.md`), state !== "进行中");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it("fits 100 task names while dropping oldest paused and testing details first", () => {
+  const files = Array.from({ length: 100 }, (_, i) => ({
+    path: `tasks/任务${i}.md`,
+    kind: "task" as const,
+    title: "任务" + i,
+    size: 0,
+    modifiedAt: DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 0, i + 1))),
+    progress: {
+      state: i < 10 ? ("进行中" as const) : i % 2 ? ("暂停" as const) : ("等实测" as const),
+      summary: `进度${i}：` + "文".repeat(74),
+    },
+  }));
+  const text = taskList(files);
+  for (const f of files) assert.include(text, f.path);
+  assert.isAtMost([...text].length, 4000);
+  assert.include(text, "共 100 个任务，省略");
+  assert.include(text, "进度0：");
+  assert.include(text, "进度99：");
+  assert.notInclude(text, "进度10：");
+});

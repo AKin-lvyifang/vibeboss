@@ -57,7 +57,7 @@ it.effect("tidies once, archives finished work, and can be undone", () =>
         } as unknown as ServerConfig.ServerConfig["Service"]),
       );
     const folder = path.join(root, ProjectMemory.MEMORY_FOLDER);
-    const by = { author: "agent" as const, source: "会话“开工”", threadId: "t1" };
+    const by = { author: "user" as const, source: "会话“开工”", threadId: "t1" };
     yield* run(ProjectMemory.ensure(root, "", "user"));
     yield* run(ProjectMemory.writeFile(root, { path: "current.md", content: before }, by));
     yield* run(ProjectMemory.writeFile(root, { path: "tasks/知识库.md", content: "已完成" }, by));
