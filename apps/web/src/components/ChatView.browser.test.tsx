@@ -6,6 +6,7 @@ import {
 import {
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
   ProviderDriverKind,
@@ -15,6 +16,7 @@ import {
   ThreadId,
   WS_METHODS,
   type VibeBossKnowledgeSelection,
+  type VibeBossMemoryFile,
 } from "@t3tools/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -1131,6 +1133,73 @@ it("opening the right panel keeps the chat on screen", async () => {
     expect(document.querySelector("[data-active-tab='true']")).toHaveTextContent("Diff"),
   );
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+});
+
+it("project memory keeps an unsaved draft per project and never writes over a file added meanwhile", async () => {
+  const thread = threadWithHistory("memory-thread", 1);
+  const other = ProjectId.make("project-other");
+  using _environment = installFakeEnvironment([thread], {
+    extraProjects: [{ id: other, title: "other" }],
+  });
+  const file = (path: string, kind: VibeBossMemoryFile["kind"], title: string) => ({
+    path,
+    kind,
+    title,
+    modifiedAt: "2026-03-17T19:12:28.000Z",
+    size: 1,
+  });
+  let files = [file("current.md", "current", "current")];
+  const state = () => ({
+    available: true,
+    exists: true,
+    folder: "/workspace/render/.vibeboss-memory",
+    legacy: false,
+    files,
+    recent: [],
+  });
+  const writes: Array<{ readonly projectId: string; readonly path: string }> = [];
+  using _state = answerRpc(WS_METHODS.vibebossMemoryGetState, () => Effect.sync(state));
+  using _log = answerRpc(WS_METHODS.vibebossMemoryGetLog, () => Effect.succeed({ entries: [] }));
+  using _read = answerRpc(WS_METHODS.vibebossMemoryRead, (input: { readonly path: string }) =>
+    Effect.succeed({ path: input.path, content: "- saved" }),
+  );
+  using _write = answerRpc(WS_METHODS.vibebossMemoryWrite, (input: (typeof writes)[number]) =>
+    Effect.sync(() => {
+      writes.push(input);
+      return state();
+    }),
+  );
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const show = (projectId: ProjectId) =>
+    act(() =>
+      useRightPanelStore.getState().openMemory(ref, { environmentId: ENVIRONMENT_ID, projectId }),
+    );
+  const edit = page.getByRole("button", { name: "Edit other notes" });
+  const draft = page.getByRole("textbox", { name: "Other notes" });
+
+  await show(PROJECT_ID);
+  await edit.click();
+  await expect.element(draft).toHaveFocus();
+  await userEvent.fill(draft, "not saved yet");
+  await show(other);
+  await expect.element(edit).toBeVisible();
+  await expect.element(draft).not.toBeInTheDocument();
+  await show(PROJECT_ID);
+  await expect.element(draft).toHaveValue("not saved yet");
+  await expect.element(draft).not.toHaveFocus();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(draft).not.toBeInTheDocument();
+  expect(writes).toEqual([{ projectId: PROJECT_ID, path: "current.md", content: "not saved yet" }]);
+
+  // Someone else adds the file while its name is being typed here.
+  await page.getByRole("button", { name: "New task" }).click();
+  await userEvent.fill(page.getByRole("textbox", { name: "Task name" }), "demo");
+  files = [...files, file("tasks/Demo.md", "task", "Demo")];
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("heading", { name: "Demo" })).toBeVisible();
+  expect(writes).toHaveLength(1);
 });
 
 it("leaves a deleted thread's link when the environment has no other threads", async () => {

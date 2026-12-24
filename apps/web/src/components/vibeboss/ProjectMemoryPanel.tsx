@@ -1,5 +1,8 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   ProjectId,
@@ -34,6 +37,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useEnvironmentQuery } from "../../state/query";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { formatDayAwareTimestamp, formatShortTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
@@ -54,6 +58,7 @@ import {
   taskBody,
   type TaskGroupKey,
 } from "./projectMemory.logic";
+import { memoryDraftKey, setMemoryDraft, useMemoryDrafts } from "./projectMemoryDrafts";
 import { refreshProjectMemory } from "./refreshProjectMemory";
 
 const LIST_KINDS = new Set<VibeBossMemoryKind>(["spec", "task", "archive"]);
@@ -184,20 +189,18 @@ function Header(props: { back?: () => void; title: string; children?: ReactNode 
   );
 }
 
-/** Writes a memory file, saying so when it did not go through. */
-function useWriteMemory() {
+/** Passes on what a request brought back, or says that saving failed and gives null. */
+function useSaved() {
   const gt = useGT();
   const messages = useMessages();
-  const write = useAtomCommand(vibeBossEnvironment.writeMemory);
-  return async (input: Parameters<typeof write>[0]) => {
-    const result = await write(input);
-    if (result._tag === "Success") return true;
+  return <A, E>(result: AtomCommandResult<A, E>): A | null => {
+    if (result._tag === "Success") return result.value;
     toastManager.add({
       type: "error",
       title: gt`Could not save`,
       description: errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? undefined,
     });
-    return false;
+    return null;
   };
 }
 
@@ -205,38 +208,47 @@ function useWriteMemory() {
 function useMemoryEditor(props: {
   target: MemoryTarget;
   path: string;
-  /** False for a file that is not there yet: it reads as empty and a save creates it. */
-  exists: boolean;
-  draft: string | null;
-  setDraft: (draft: string | null) => void;
+  /** Null for a file that is not there yet: it reads as empty and a save creates it. */
+  file: VibeBossMemoryFile | null;
   onSaved: () => void;
 }) {
-  const { target, path, draft, setDraft } = props;
+  const { target, path, file } = props;
   const content = useEnvironmentQuery(
-    props.exists
+    file
       ? vibeBossEnvironment.readMemory({
           environmentId: target.environmentId,
           input: { projectId: target.projectId, path },
         })
       : null,
   );
-  const write = useWriteMemory();
+  const write = useAtomCommand(vibeBossEnvironment.writeMemory);
+  const saved = useSaved();
+  const key = memoryDraftKey(target, path);
+  const draft = useMemoryDrafts((drafts) => drafts[key]?.text ?? null);
+  const setDraft = (next: string | null) =>
+    setMemoryDraft(key, next === null ? null : { text: next, file });
   const [saving, setSaving] = useState(false);
-  const text = props.exists ? (content.data?.content ?? null) : "";
+  // A draft that was already open when the page came back must not take the focus.
+  const [started, setStarted] = useState(false);
+  const text = file ? (content.data?.content ?? null) : "";
+  const start = () => {
+    setStarted(true);
+    setDraft(text);
+  };
   const save = async () => {
     if (draft === null) return;
     setSaving(true);
-    const saved = await write({
+    const result = await write({
       environmentId: target.environmentId,
       input: { projectId: target.projectId, path, content: draft },
     });
     setSaving(false);
-    if (!saved) return;
+    if (saved(result) === null) return;
     setDraft(null);
     content.refresh();
     props.onSaved();
   };
-  return { text, saving, save };
+  return { text, draft, setDraft, start, started, saving, save };
 }
 
 /** One file: read as Markdown, edited in place. */
@@ -248,30 +260,13 @@ export function MemoryDocument(props: {
   tools: ReactNode;
   back: (() => void) | undefined;
   onChanged: () => void;
-  /** The file while a draft is open over it, or null once there is none. */
-  onEditing?: (file: VibeBossMemoryFile | null) => void;
   onArchived: () => void;
 }) {
   const gt = useGT();
   const time = useTimestamp();
   const { file, target } = props;
-  const [draft, setDraft] = useState<string | null>(null);
-  const editor = useMemoryEditor({
-    target,
-    path: file.path,
-    exists: true,
-    draft,
-    setDraft,
-    onSaved: () => {
-      props.onEditing?.(null);
-      props.onChanged();
-    },
-  });
-  const { saving, save } = editor;
-  const edit = (next: string | null) => {
-    setDraft(next);
-    props.onEditing?.(next === null ? null : file);
-  };
+  const editor = useMemoryEditor({ target, path: file.path, file, onSaved: props.onChanged });
+  const { draft, setDraft, saving, save } = editor;
   const archive = useAtomCommand(vibeBossEnvironment.archiveMemory);
   const text = editor.text ?? "";
   const state = file.progress?.state ?? null;
@@ -282,7 +277,7 @@ export function MemoryDocument(props: {
       <Header title={props.title} {...(props.back ? { back: props.back } : {})}>
         {draft !== null ? (
           <>
-            <Button size="xs" variant="ghost" disabled={saving} onClick={() => edit(null)}>
+            <Button size="xs" variant="ghost" disabled={saving} onClick={() => setDraft(null)}>
               {gt`Cancel`}
             </Button>
             <Button size="xs" disabled={saving} onClick={() => void save()}>
@@ -305,7 +300,7 @@ export function MemoryDocument(props: {
                 <ArchiveIcon aria-hidden />
               </IconAction>
             ) : null}
-            <IconAction label={gt`Edit`} disabled={editor.text === null} onClick={() => edit(text)}>
+            <IconAction label={gt`Edit`} disabled={editor.text === null} onClick={editor.start}>
               <PencilIcon aria-hidden />
             </IconAction>
             {props.tools}
@@ -321,7 +316,7 @@ export function MemoryDocument(props: {
               </p>
             ) : null}
             <Textarea
-              autoFocus
+              autoFocus={editor.started}
               aria-label={props.title}
               fill
               className="min-h-80 flex-1"
@@ -461,18 +456,13 @@ function TaskGroups(props: {
 function OtherNotes(props: {
   target: MemoryTarget;
   memory: VibeBossMemoryState;
-  draft: string | null;
-  setDraft: (draft: string | null) => void;
   onChanged: () => void;
 }) {
   const gt = useGT();
-  const { draft, setDraft } = props;
-  const { text, saving, save } = useMemoryEditor({
+  const { text, draft, setDraft, start, started, saving, save } = useMemoryEditor({
     target: props.target,
     path: "current.md",
-    exists: props.memory.files.some((file) => file.kind === "current"),
-    draft,
-    setDraft,
+    file: props.memory.files.find((file) => file.kind === "current") ?? null,
     onSaved: props.onChanged,
   });
   const body = text === null ? null : currentBody(text);
@@ -483,11 +473,7 @@ function OtherNotes(props: {
           <T context="project notes that belong to no single task">Other notes</T>
         </h3>
         {draft === null ? (
-          <IconAction
-            label={gt`Edit other notes`}
-            disabled={text === null}
-            onClick={() => setDraft(text)}
-          >
+          <IconAction label={gt`Edit other notes`} disabled={text === null} onClick={start}>
             <PencilIcon aria-hidden />
           </IconAction>
         ) : null}
@@ -496,7 +482,7 @@ function OtherNotes(props: {
         {draft !== null ? (
           <>
             <Textarea
-              autoFocus
+              autoFocus={started}
               aria-label={gt({
                 context: "project notes that belong to no single task",
               })`Other notes`}
@@ -799,14 +785,15 @@ export function ProjectMemoryPanel(
   const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(new Set());
   const [closedGroups, setClosedGroups] = useState(CLOSED_TASK_GROUPS);
   const [adding, setAdding] = useState<"task" | "spec" | null>(null);
-  // Kept so a file archived elsewhere while it is edited does not take the draft with it.
-  const [editing, setEditing] = useState<VibeBossMemoryFile | null>(null);
-  // Kept here so opening a task beside the notes and coming back does not drop the draft.
-  const [notesDraft, setNotesDraft] = useState<string | null>(null);
-  const write = useWriteMemory();
+  const readLatest = useAtomQueryRunner(vibeBossEnvironment.memory, { refresh: true });
+  const write = useAtomCommand(vibeBossEnvironment.writeMemory);
+  const saved = useSaved();
   const registry = useContext(RegistryContext);
   const ownerWindow = useOwnerWindow();
   const { category, path } = parseMemoryView(props.view);
+  const editing = useMemoryDrafts((drafts) =>
+    path === null ? undefined : drafts[memoryDraftKey(props, path)]?.file,
+  );
   const openPath =
     path ?? (category === "current" || category === "decisions" ? `${category}.md` : undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- agents and editors change the files while the window is in the background
@@ -840,7 +827,6 @@ export function ProjectMemoryPanel(
 
   const show = (view: string) => {
     setAdding(null);
-    setEditing(null);
     props.onViewChange(view);
     refresh();
   };
@@ -856,10 +842,12 @@ export function ProjectMemoryPanel(
   const openFile = (file: VibeBossMemoryFile) =>
     show(LIST_KINDS.has(file.kind) ? `file:${file.path}` : file.kind);
   const createFile = async (filePath: string, content: string) => {
-    // An older server ignores `createOnly` and would replace the file.
-    const existing = findMemoryFile(memory.files, filePath);
+    // An older server ignores `createOnly` and would replace a file that is there by now.
+    const latest = saved(await readLatest({ environmentId, input: { projectId } }));
+    if (latest === null) return;
+    const existing = findMemoryFile(latest.files, filePath);
     if (existing) return openFile(existing);
-    const saved = await write({
+    const result = await write({
       environmentId: props.environmentId,
       input: {
         projectId: props.projectId,
@@ -868,8 +856,7 @@ export function ProjectMemoryPanel(
         createOnly: true,
       },
     });
-    if (!saved) return;
-    show(`file:${filePath}`);
+    if (saved(result) !== null) show(`file:${filePath}`);
   };
 
   const navItem = (view: MemoryView, label: string, Icon: typeof FileTextIcon, count?: number) => (
@@ -906,7 +893,7 @@ export function ProjectMemoryPanel(
   let body: ReactNode;
   const openedFile =
     path !== null
-      ? (findMemoryFile(memory.files, path) ?? (editing?.path === path ? editing : undefined))
+      ? (findMemoryFile(memory.files, path) ?? editing ?? undefined)
       : category === "decisions"
         ? byKind(category)[0]
         : undefined;
@@ -937,7 +924,6 @@ export function ProjectMemoryPanel(
         tools={tools}
         back={path !== null ? () => show(category) : undefined}
         onChanged={refresh}
-        onEditing={setEditing}
         onArchived={() => show("current")}
       />
     );
@@ -958,13 +944,7 @@ export function ProjectMemoryPanel(
             onToggle={(key) => setClosedGroups((current) => toggled(current, key))}
             onOpen={openFile}
           />
-          <OtherNotes
-            target={props}
-            memory={memory}
-            draft={notesDraft}
-            setDraft={setNotesDraft}
-            onChanged={refresh}
-          />
+          <OtherNotes target={props} memory={memory} onChanged={refresh} />
         </div>
       </>
     );

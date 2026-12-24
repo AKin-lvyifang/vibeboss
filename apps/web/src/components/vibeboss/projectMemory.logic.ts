@@ -68,7 +68,12 @@ export function taskBody(file: VibeBossMemoryFile, text: string): string {
   // A progress line too long for the card above stays here in full.
   return state
     ? body.replace(/^(?:>\s*)?进度[：:](.*)$/mu, (line, rest: string) =>
-        rest.trim().endsWith(summary) ? "" : line,
+        rest
+          .replace(state, "")
+          .replace(/^\s*[｜|]/u, "")
+          .trim() === summary
+          ? ""
+          : line,
       )
     : body;
 }
