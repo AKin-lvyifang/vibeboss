@@ -167,14 +167,7 @@ export const tidy = Effect.fn("VibeBossMemoryTidy.tidy")(
     const today = LOCAL_DAY.format(DateTime.toEpochMillis(yield* DateTime.now));
     const candidates = tasks.filter((task) => {
       const { state } = taskProgress(task.content);
-      if (state !== null && state !== "进行中") return false;
-      // Don't let a hallucinated done list archive work with no completion statement.
-      const completed =
-        /(?:已(?:经)?(?:完成|结束|交付|收尾)|^(?:状态[：:]\s*)?完成[。.!！]?$|\b(?:done|completed|finished)\b)/imu;
-      return (
-        completed.test(task.content) ||
-        current.split("\n").some((line) => line.includes(task.path) && completed.test(line))
-      );
+      return state === null || state === "进行中";
     });
     const answerText = yield* ask(tidyPrompt({ today, current, tasks: candidates })).pipe(
       Effect.tapError(() => restartClock),

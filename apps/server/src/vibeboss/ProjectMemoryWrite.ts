@@ -5,6 +5,7 @@ import {
   currentError,
   MAX_INTRO,
   MAX_SUMMARY,
+  specIntro,
   taskStates,
   withHeader,
 } from "./ProjectMemoryText.ts";
@@ -40,7 +41,7 @@ export function agentContent(
   const { content, oldText, newText, expectedVersion, append, state } = input;
   const patch = oldText !== undefined || newText !== undefined;
   const summary = input.summary?.trim() ?? "";
-  const intro = input.intro?.trim() ?? "";
+  const intro = input.intro?.trim();
   if (kind !== "task" && (state !== undefined || input.summary !== undefined))
     return "只有任务需要 state 和 summary，请移除这两项。";
   if (kind !== "spec" && input.intro !== undefined) return "只有规范需要 intro，请移除这一项。";
@@ -56,7 +57,7 @@ export function agentContent(
   const error =
     kind === "task"
       ? lineError("任务进度", "summary", summary, MAX_SUMMARY)
-      : kind === "spec"
+      : intro !== undefined
         ? lineError("规范介绍", "intro", intro, MAX_INTRO)
         : undefined;
   if (error) return error;
@@ -81,12 +82,15 @@ export function agentContent(
           "请用 project_memory_read 重读，给 oldText 补充上下文，确保恰好匹配一次。"
         );
       next = before.slice(0, index) + newText + before.slice(index + oldText.length);
-    } else if (kind !== "task" && kind !== "spec")
+    } else if (kind !== "task" && intro === undefined)
       return "请提供 oldText 和 newText，或提供 content 和 expectedVersion。";
   }
   if (next === null) return "请填写文件内容。";
   if (kind === "task")
     return { content: withHeader(next, title, kind, `进度：${state}｜${summary}`) };
-  if (kind === "spec") return { content: withHeader(next, title, kind, "介绍：" + intro) };
+  if (kind === "spec") {
+    if (intro !== undefined) return { content: withHeader(next, title, kind, "介绍：" + intro) };
+    return lineError("规范介绍", "intro", specIntro(next).intro, MAX_INTRO) ?? { content: next };
+  }
   return (kind === "current" && currentError(next)) || { content: next };
 }

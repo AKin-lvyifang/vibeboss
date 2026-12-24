@@ -27,7 +27,7 @@ const shared = {
 const ProjectMemoryReadTool = Tool.make("project_memory_read", {
   ...shared,
   description:
-    "主控和成员可读。无参数看现状、任务和规范清单。传相对路径 path 读全文和 version，或传 query 搜决策、归档、规范和任务。有 nextCursor 时保留原参数并传 cursor 续读。",
+    "主控和成员可读。无参数看现状、任务和规范清单。传相对路径 path 读全文和 version，或传 query 搜决策、归档、规范和任务，多个词用空格隔开，同一行都有才算命中。有 nextCursor 时保留原参数并传 cursor 续读。",
   parameters: ReadInput,
   success: ReadPage,
 })
@@ -38,7 +38,7 @@ const ProjectMemoryReadTool = Tool.make("project_memory_read", {
 const ProjectMemoryWriteTool = Tool.make("project_memory_write", {
   ...shared,
   description:
-    "仅主控。path 为相对路径。新建用 content，局部修改用唯一 oldText 和 newText，覆盖用 content 和 project_memory_read 的 version 作为 expectedVersion。current.md 只记跨任务事项，最多 4000 字。tasks/<名称>.md 每次必传 state（进行中、等你定、等实测、暂停）和 summary（进度和下一步，80 字内）。spec/ 下每次必传 intro（用途和阅读时机，60 字内）。进度或介绍可单独更新，由程序写入标题下。decisions.md 只传 append 追加。其他文件限 64KB。",
+    "仅主控。path 为相对路径。新建用 content，局部修改用唯一 oldText 和 newText，覆盖用 content 和 project_memory_read 的 version 作为 expectedVersion。current.md 只记跨任务事项，最多 4000 字。tasks/<名称>.md 每次必传 state（进行中、等你定、等实测、暂停）和 summary（进度和下一步，80 字内）。spec/ 新建必传 intro（用途和阅读时机，60 字内），之后不改可不传。进度或介绍可单独更新，由程序写入标题下。decisions.md 只传 append 追加。其他文件限 64KB。",
   parameters: AgentWrite,
   success: Schema.Struct({ path: Schema.String, version: Schema.String }),
 })

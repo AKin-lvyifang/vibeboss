@@ -16,19 +16,26 @@ const fail = (detail: string) => new VibeBossError({ detail });
 
 const search = Effect.fn("ProjectMemory.search")(function* (folder: string, query: string) {
   const found: string[] = [];
-  for (const file of yield* Memory.listFiles(folder)) {
+  const terms = query.toLowerCase().split(/\s+/u);
+  const files = yield* Memory.listFiles(folder);
+  // The archive outgrows everything else, so what still applies fills the first page.
+  for (const file of [
+    ...files.filter((f) => f.kind !== "archive"),
+    ...files.filter((f) => f.kind === "archive"),
+  ]) {
     if (file.kind === "current") continue;
     const content = yield* Memory.readOptional(folder, file.path);
     if (!content) continue;
     const lines = content.split(/\r?\n/u);
     for (const [index, line] of lines.entries()) {
-      if (line.includes(query))
+      const text = line.toLowerCase();
+      if (terms.every((term) => text.includes(term)))
         found.push(
           `${file.path}:${index + 1}\n${lines.slice(Math.max(index - 1, 0), index + 2).join("\n")}`,
         );
     }
   }
-  return found.join("\n\n") || "没有找到匹配内容。";
+  return found.join("\n\n") || "没有找到匹配内容，换更短的词再搜。";
 });
 
 // Measure the encoded JSON, including quotes, escaped newlines and continuation metadata.

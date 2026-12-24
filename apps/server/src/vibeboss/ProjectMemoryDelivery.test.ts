@@ -320,6 +320,11 @@ it.effect("uses managed headers, preserves manual edits and retries partial deli
       (yield* read(root, { path: "spec/甲.md" })).text,
       "# 甲\n介绍：发版前读\n正文",
     );
+    yield* write({ path: "spec/甲.md", oldText: "正文", newText: "Release Notes 新正文" });
+    assert.include((yield* read(root, { path: "spec/甲.md" })).text, "介绍：发版前读\nRelease");
+    yield* change("archive/旧.md", "release notes 旧正文");
+    const hits = (yield* read(root, { query: "正文 RELEASE" })).text;
+    assert.isBelow(hits.indexOf("spec/甲.md:3"), hits.indexOf("archive/旧.md:1"));
     const short = yield* send({}, "main", "main", 200);
     assert.include(short, "未送全");
     assert.isAtMost(Buffer.byteLength(short), 200);
@@ -359,7 +364,8 @@ it.effect("rejects invalid writes without mutating files or logs", () =>
       [{ path, state: "进行中" }, "0 字"],
       [{ path, state: "暂停", summary: "😀".repeat(81) }, "81 字"],
       [{ path, state: "暂停", summary: "甲\n乙" }, "单行"],
-      [{ path: spec }, "0 字"],
+      [{ path: spec }, "请提供"],
+      [{ path: spec, oldText: "原文\r\n", newText: "" }, "0 字"],
       [{ path: spec, intro: "字".repeat(61) }, "61 字"],
       [{ path: spec, intro: "读", oldText: "原文\r\n", newText: "文".repeat(22000) }, "65536"],
       [{ path: current, oldText: "原文\n", newText: "文".repeat(3999) }, "4001 字"],
@@ -443,21 +449,34 @@ it.effect("protects pending tasks from tidy even if the answer lists every name"
       yield* write({ path: `tasks/${state}.md`, content: "已完成", state, summary: "已完成" });
     yield* tidy(
       root,
-      () => Effect.succeed(JSON.stringify({ current: "# 现状\n版本", done: [...names, "旧任务"] })),
+      () => Effect.succeed(JSON.stringify({ current: "# 现状\n版本", done: names })),
       "整理",
     ).pipe(config);
-    assert.isTrue(yield* fs.exists(folder + "/tasks/旧任务.md"));
     yield* change("current.md", "版本\ntasks/旧任务.md 等回复");
     const refusal = yield* tidy(
       root,
       () =>
         Effect.succeed(
-          JSON.stringify({ current: "版本", expired: "tasks/旧任务.md 等回复", done: ["旧任务"] }),
+          JSON.stringify({ current: "版本", expired: "tasks/旧任务.md 等回复", done: [] }),
         ),
       "整理",
     ).pipe(config, Effect.flip);
     assert.include(refusal.detail, "旧任务");
     assert.include((yield* Memory.readFile(root, "current.md")).content, "等回复");
+    // Archived tasks rarely say 已完成, so a task without a state is still the model's call.
+    yield* tidy(
+      root,
+      () =>
+        Effect.succeed(
+          JSON.stringify({
+            current: "版本",
+            expired: "tasks/旧任务.md 等回复",
+            done: ["旧任务"],
+          }),
+        ),
+      "整理",
+    ).pipe(config);
+    assert.isFalse(yield* fs.exists(folder + "/tasks/旧任务.md"));
     for (const state of names)
       assert.strictEqual(yield* fs.exists(`${folder}/tasks/${state}.md`), state !== "进行中");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
