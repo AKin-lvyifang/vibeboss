@@ -14,20 +14,13 @@ const decoded = (path: string) => {
   }
 };
 
+// Label, then the target with balanced parentheses, then an optional hover title.
+const LINK =
+  /(\[[^\]\n]*\]\(\s*)(<[^>\n]*>|(?:[^()\n]|\([^()\n]*\))*?)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/gu;
+
 // Keep offsets in the original text so a name cut in half is never a visible reference.
 export function taskReferences(content: string, names: readonly string[]) {
   const { text, visible } = overview(content);
-  // A task link names only its destination. Archive links never refer to active tasks.
-  const masked = text.replace(
-    /(\[[^\]\n]*\])\(\s*<?(?:[^)\n]*\/)?(archive|tasks)\/[^)\n]*\)/gu,
-    (link, label: string, folder: string) =>
-      folder === "archive"
-        ? " ".repeat(link.length)
-        : " ".repeat(label.length) +
-          link
-            .slice(label.length)
-            .replace(/(?<=\.md\S*)\s+["'].*(?=\)$)/u, (title) => " ".repeat(title.length)),
-  );
   const explicit = new Set<string>();
   const mentioned = new Set<string>();
   const shown = new Set<string>();
@@ -36,15 +29,24 @@ export function taskReferences(content: string, names: readonly string[]) {
     if (end <= visible.length) shown.add(name);
   };
   const ordered = [...new Set(names)].sort((a, b) => b.length - a.length);
+  // A memory link names only the file it opens: its label and hover title are never other tasks.
+  const masked = text.replace(LINK, (link: string, label: string, target: string, at: number) => {
+    const file = target.replace(/^<|>$/gu, "").replace(/#[^/]*$/u, "");
+    const [, folder, name] = /(?:^|\/)(archive|tasks)\/(.+)\.md$/u.exec(file) ?? [];
+    if (folder === undefined || name === undefined) return link;
+    const task = ordered.find((n) => n === name || n === decoded(name));
+    if (folder === "tasks" && task !== undefined) {
+      explicit.add(task);
+      record(task, at + label.length + target.length);
+    }
+    return " ".repeat(link.length);
+  });
   for (const match of masked.matchAll(/(?<![a-zA-Z0-9_-])tasks\//gu)) {
     const start = match.index + match[0].length;
-    // Markdown links often encode spaces and Chinese characters in the file name.
-    const target = /^[^\s)>]*?\.md/u.exec(masked.slice(start))?.[0] ?? "";
-    const raw = ordered.find((n) => masked.startsWith(n + ".md", start));
-    const name = raw ?? ordered.find((n) => decoded(target) === n + ".md");
+    const name = ordered.find((n) => masked.startsWith(n + ".md", start));
     if (name !== undefined) {
       explicit.add(name);
-      record(name, start + (raw === undefined ? target.length : name.length + 3));
+      record(name, start + name.length + 3);
     }
   }
   // Old overviews also have list labels, headings and quoted titles without a path.
