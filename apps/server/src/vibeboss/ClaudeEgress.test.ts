@@ -250,6 +250,10 @@ describe("makeClaudeEgressGuard", () => {
           yield* Effect.isFailure(guard.ensureService("openai", "https://custom.invalid", route)),
         ).toBe(true);
       }
+      const unread = yield* Effect.flip(
+        guard.ensureService("openai", "", undefined, "config/read timed out"),
+      );
+      expect(unread.message).toContain("config/read timed out");
       yield* guard.ensureService("openai", "https://permitted.invalid");
       expect(visited).toEqual([
         ...Array(3).fill("https://custom.invalid/cdn-cgi/trace"),
