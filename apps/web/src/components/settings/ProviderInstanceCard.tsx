@@ -80,6 +80,7 @@ import {
   settleCustomModelSave,
 } from "./customModelSaves.logic";
 import { getProviderRestartNotice } from "../ProviderUpdateLaunchNotification.logic";
+import { providerUpdateMessage } from "../vibeboss/providerUpdateMessages";
 import {
   getProviderReinstallCommand,
   getProviderVersionAdvisoryPresentation,
@@ -250,6 +251,7 @@ type ProviderVersionAdvisory = NonNullable<
 // label, busy state and progress line live in one place.
 function ProviderVersionUpdateAction(props: {
   readonly advisory: ProviderVersionAdvisory;
+  readonly availableVersion: string | null;
   readonly isReinstall: boolean;
   readonly isUpdating: boolean;
   readonly progress: string | null;
@@ -257,7 +259,8 @@ function ProviderVersionUpdateAction(props: {
   readonly stretch: boolean;
   readonly onRun: () => void;
 }) {
-  const { advisory, isReinstall, isUpdating, progress, problem, stretch, onRun } = props;
+  const { advisory, availableVersion, isReinstall, isUpdating, progress, problem, stretch, onRun } =
+    props;
   const gt = useGT();
   return (
     <>
@@ -276,7 +279,9 @@ function ProviderVersionUpdateAction(props: {
             ? gt`Install ${{ version: getProviderVersionLabel(advisory.targetVersion) }}`
             : isReinstall
               ? gt`Reinstall`
-              : gt`Update now`}
+              : availableVersion
+                ? gt`Update to ${{ version: availableVersion }}`
+                : gt`Update now`}
       </Button>
       {progress || problem ? (
         <p
@@ -902,23 +907,40 @@ export function ProviderInstanceCard({
       : null);
   const updateCommand = versionAdvisory?.updateCommand ?? null;
   const updateState = liveProvider?.updateState;
+  const updateMessage = updateState?.message ? providerUpdateMessage(updateState.message, m) : null;
   const updateProgress = isUpdating
     ? ((updateState?.status === "queued" || updateState?.status === "running"
-        ? updateState.message
+        ? updateMessage
         : null) ?? gt`Starting update`)
     : null;
   const updateProblem =
     !isUpdating && (updateState?.status === "failed" || updateState?.status === "unchanged")
-      ? updateState.message
+      ? updateMessage
       : null;
   const restartNotice =
-    enabled && !isUpdating && liveProvider ? getProviderRestartNotice(liveProvider) : null;
+    enabled && !isUpdating && liveProvider ? getProviderRestartNotice(liveProvider, m) : null;
   const hasCompatibilityWarning =
     compatibility !== undefined &&
     compatibility.status !== "supported" &&
     compatibility.status !== "unknown";
   const VersionAdvisoryIcon =
     hasCompatibilityWarning || isReinstall ? AlertTriangleIcon : ArrowUpCircleIcon;
+  const availableVersion =
+    enabled && updateAdvisory && !hasCompatibilityWarning
+      ? getProviderVersionLabel(liveProvider?.versionAdvisory?.latestVersion)
+      : null;
+  const updateFailed =
+    enabled &&
+    !isUpdating &&
+    updateState?.status === "failed" &&
+    liveProvider?.versionAdvisory?.status !== "current";
+  // The version takes the account label's place, so the short list line fits both.
+  const availableHeadline =
+    statusKey === "ready" && isAuthenticated
+      ? gt`Authenticated`
+      : liveProvider?.installed && liveProvider.auth.status === "unauthenticated"
+        ? gt`Not authenticated`
+        : summary.headline;
   const onRunVersionAction = readOnly
     ? undefined
     : versionAdvisory?.targetVersion
@@ -1166,6 +1188,7 @@ export function ProviderInstanceCard({
           {onRunVersionAction ? (
             <ProviderVersionUpdateAction
               advisory={versionAdvisory}
+              availableVersion={availableVersion}
               isReinstall={isReinstall}
               isUpdating={isUpdating}
               progress={updateProgress}
@@ -1247,7 +1270,7 @@ export function ProviderInstanceCard({
                   {versionLabel}
                 </code>
               ) : null}
-              {versionAdvisoryNode}
+              {hasCompatibilityWarning || isReinstall ? versionAdvisoryNode : null}
             </span>
             <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-normal text-muted-foreground/80">
               {statusDotNode && !updateProgress ? (
@@ -1261,9 +1284,13 @@ export function ProviderInstanceCard({
                 >
                   {updateProgress ? (
                     gt`Updating · ${{ progress: updateProgress }}`
+                  ) : updateFailed ? (
+                    <span className="text-warning">{gt`Update failed`}</span>
                   ) : (
                     <>
-                      {summary.headline}
+                      {availableVersion
+                        ? gt`${{ status: availableHeadline }} · Update available: ${{ version: availableVersion }}`
+                        : summary.headline}
                       {needsAttention && inlineStatusDetail ? ` · ${inlineStatusDetail}` : null}
                     </>
                   )}
@@ -1357,6 +1384,7 @@ export function ProviderInstanceCard({
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <ProviderVersionUpdateAction
             advisory={versionAdvisory}
+            availableVersion={availableVersion}
             isReinstall={isReinstall}
             isUpdating={isUpdating}
             progress={updateProgress}
@@ -1365,6 +1393,18 @@ export function ProviderInstanceCard({
             onRun={onRunVersionAction}
           />
         </div>
+      ) : updateFailed && updateProblem ? (
+        <p
+          aria-live="polite"
+          className="text-xs leading-snug text-warning [overflow-wrap:anywhere]"
+        >
+          {updateProblem}
+        </p>
+      ) : null}
+      {availableVersion && liveProvider?.versionAdvisory?.canUpdate === false ? (
+        <p className="text-xs leading-snug text-muted-foreground">
+          {gt`Update available: ${{ version: availableVersion }}. Update it manually.`}
+        </p>
       ) : null}
       {urlAuthAction && onAcceptUrlAuth ? (
         <div className="grid max-w-xl gap-1.5 pt-1 text-xs">

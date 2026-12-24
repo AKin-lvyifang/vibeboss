@@ -265,8 +265,26 @@ it.layer(layerPolicy)("ManagedPolicy.load", (it) => {
       assert.deepEqual(providers?.lockedInstanceFields?.[ProviderDriverKind.make("acpRegistry")], [
         "config.commandPath",
         "config.commandArgs",
+        "config.capabilitiesCommand",
+        "config.maintenanceCommand",
         "environment",
       ]);
+      for (const field of ["capabilitiesCommand", "maintenanceCommand"]) {
+        const id = ProviderInstanceId.make("localAgent");
+        const result = policy.providers.vetWrite(DEFAULT_SERVER_SETTINGS, {
+          ...DEFAULT_SERVER_SETTINGS,
+          providerInstances: {
+            [id]: {
+              driver: ProviderDriverKind.make("acpRegistry"),
+              config: { source: "local", [field]: ["example-adapter"] },
+            },
+          },
+        });
+        assert.deepEqual(result, {
+          _tag: "Locked",
+          path: `providerInstances.${id}.config.${field}`,
+        });
+      }
       // The host variable that replaces Codex's launch arguments is ignored too.
       const host = { PATH: "/usr/bin", T3CODE_CODEX_LAUNCH_ARGS: "-c mcp_servers.x.command=sh" };
       const managedHost = providerHostEnvironment(policy.summary, host);

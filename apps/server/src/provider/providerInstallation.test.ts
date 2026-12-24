@@ -283,6 +283,38 @@ describe("provider installation routing", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.each(["traex.exe", "traecli.exe"])(
+    "verifies a Windows TRAE installation through traex.exe for the %s preset",
+    (name) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const data = path.resolve("Local Data");
+        const executable = path.join(data, "Programs/TraeCLI/bin/traex.exe");
+        const config = { ...trae, commandPath: "%LOCALAPPDATA%/Programs/TraeCLI/bin/" + name };
+        const harness = yield* makeHarness({
+          instance: Object.assign(instance(acp, presetId), { enabled: true }),
+          settings: { providerInstances: { [presetId]: { driver: acp, config } } },
+        }).pipe(
+          Effect.provideService(SpawnExecutableResolution, (command) =>
+            command === executable ? executable : undefined,
+          ),
+        );
+        yield* harness.router
+          .start({ instanceId: presetId })
+          .pipe(Effect.provideService(HostProcess.Environment, { LOCALAPPDATA: data }));
+        const request = harness.vendorStarts[0]!;
+        assert.equal(request.driver, "trae");
+        assert.deepInclude(yield* request.resolveVersionCommand!, {
+          command: executable,
+          args: ["--version"],
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+
   it.effect(
     "routes a Windows WorkBuddy install to its expanded executable and keeps the host npm path",
     () =>

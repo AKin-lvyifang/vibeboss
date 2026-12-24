@@ -3,6 +3,8 @@ import type * as Effect from "effect/Effect";
 
 export interface ProviderMaintenanceCapabilities {
   readonly provider: ProviderDriverKind;
+  /** Stable opaque identity for drivers managing several independent installations. */
+  readonly installationId?: string;
   readonly packageName: string | null;
   readonly update: ProviderMaintenanceCommandAction | null;
   /** undefined defers to npm; null means the installer could not determine the latest version. */
@@ -36,6 +38,8 @@ export interface ProviderMaintenanceCapabilities {
 }
 
 export interface ProviderMaintenanceManagedAction {
+  /** An in-place installer must drain sessions just like a command update. */
+  readonly waitForSessions?: boolean;
   readonly lockKey: string;
   /** Completes once the new runtime is installed. `onProgress` takes each step's status line. */
   readonly run: (

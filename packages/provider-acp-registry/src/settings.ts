@@ -54,6 +54,9 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
     capabilitiesCommand: Schema.optionalKey(AcpLocalCapabilitiesCommand).annotateKey({
       providerSettingsForm: { hidden: true },
     }),
+    maintenanceCommand: Schema.optionalKey(AcpLocalCapabilitiesCommand).annotateKey({
+      providerSettingsForm: { hidden: true },
+    }),
     iconUrl: Schema.optionalKey(AcpLocalIconUrl).annotateKey({
       providerSettingsForm: { hidden: true },
     }),

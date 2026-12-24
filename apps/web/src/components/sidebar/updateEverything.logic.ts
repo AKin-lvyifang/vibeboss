@@ -6,9 +6,8 @@ import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
-  PROVIDER_DISPLAY_NAMES,
-  type ProviderDriverKind,
   type ServerConfig,
+  type ServerProvider,
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
@@ -24,6 +23,8 @@ import {
 } from "~/versionSkew";
 import {
   countUpdatedProviders,
+  providerUpdateCountKey,
+  providerUpdateName,
   type ProviderUpdateRunOutcome,
 } from "../ProviderUpdateLaunchNotification.logic";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
@@ -882,7 +883,9 @@ export interface UpdateEverythingPlan {
   readonly providerMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
-    readonly candidates: ReadonlyArray<{ readonly driver: ProviderDriverKind }>;
+    readonly candidates: ReadonlyArray<
+      Pick<ServerProvider, "driver" | "displayName" | "versionAdvisory">
+    >;
   }>;
   readonly skipped: ReadonlyArray<SkippedMachine>;
 }
@@ -1118,11 +1121,11 @@ export function describeUpdateEverything(
       app: server.selfUpdate === "desktop-managed" ? "desktop-app" : "server",
     });
   }
-  const drivers = new Set<ProviderDriverKind>();
+  const countKeys = new Set<string>();
   for (const machine of plan.providerMachines) {
-    const providers = machine.candidates.map(({ driver }) => {
-      drivers.add(driver);
-      return PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+    const providers = machine.candidates.map((candidate) => {
+      countKeys.add(providerUpdateCountKey(machine.environmentId, candidate));
+      return providerUpdateName(candidate);
     });
     update(machine.environmentId, machine.label, { providers });
   }
@@ -1130,7 +1133,7 @@ export function describeUpdateEverything(
     update(machine.environmentId, machine.label, { skipped: machine.reason });
   }
 
-  const providerCount = drivers.size;
+  const providerCount = countKeys.size;
   const summary =
     updateTargetsSentence(
       "update",

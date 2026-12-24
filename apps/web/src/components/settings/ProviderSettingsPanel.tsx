@@ -8,11 +8,7 @@ import {
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { connectionErrorText, connectionStatusTitle } from "@t3tools/client-runtime/connection";
-import {
-  errorDisplayMessage,
-  safeErrorLogAttributes,
-  thrownErrorMessage,
-} from "@t3tools/client-runtime/errors";
+import { safeErrorLogAttributes, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -22,7 +18,6 @@ import {
   defaultInstanceIdForDriver,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
-  PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type ProjectId,
   type ProviderInstanceConfig,
@@ -83,7 +78,7 @@ import {
 import {
   isProviderSettingsUpdateCandidate,
   isProviderUpdateActive,
-  type ProviderSettingsUpdateCandidate,
+  providerUpdateName,
 } from "../ProviderUpdateLaunchNotification.logic";
 import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
 import { Button } from "../ui/button";
@@ -112,6 +107,7 @@ import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { acpLocalPresetForInstance } from "./acpLocalPresets";
 import { VibeBossLocalAgentSetup } from "./VibeBossLocalAgentSetup";
 import { isDoubaoInstance } from "../vibeboss/DoubaoAccountRow";
+import { providerUpdateErrorMessage } from "../vibeboss/providerUpdateMessages";
 import { VibeBossProviderSteps } from "../vibeboss/VibeBossProviderSteps";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
@@ -707,10 +703,7 @@ export function EnvironmentProviderSettings({
   };
 
   const runProviderUpdate = useStableCallback(
-    async (
-      candidate: Pick<ProviderSettingsUpdateCandidate, "driver" | "instanceId">,
-      targetVersion?: string,
-    ) => {
+    async (candidate: ServerProvider, targetVersion?: string) => {
       if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
       // Guard re-entry with a ref; deferred state updates cannot gate dispatch.
       if (updatingInstanceIdsRef.current.has(candidate.instanceId)) {
@@ -732,10 +725,10 @@ export function EnvironmentProviderSettings({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Could not update ${{ provider: PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver }}`,
+            title: gt`Could not update ${{ provider: providerUpdateName(candidate) }}`,
             description:
               error instanceof Error
-                ? (errorDisplayMessage(error, resolveNow) ?? error.message)
+                ? (providerUpdateErrorMessage(error, resolveNow) ?? error.message)
                 : gt`The provider update command could not be started.`,
           }),
         );
@@ -1301,10 +1294,7 @@ interface ProviderInstanceRowActions {
     instanceId: ProviderInstanceId,
     action: AcpRegistryUrlAuthAction,
   ) => void;
-  readonly runProviderUpdate: (
-    candidate: Pick<ProviderSettingsUpdateCandidate, "driver" | "instanceId">,
-    targetVersion?: string,
-  ) => Promise<void>;
+  readonly runProviderUpdate: (candidate: ServerProvider, targetVersion?: string) => Promise<void>;
   readonly updateInstance: (
     instanceId: ProviderInstanceId,
     previous: ProviderInstanceConfig,

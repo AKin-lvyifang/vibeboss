@@ -192,3 +192,34 @@ it.effect("releases the gate on drain timeout and never times out a started inst
     assert.strictEqual(yield* Fiber.join(install), "installed");
   }).pipe(Effect.provide(ProviderInstallationGate.layer)),
 );
+
+it.effect("makes only sessions of the same ACP installation wait for a managed update", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const marker = fileInstallingMarker(yield* fileSystem.makeTempDirectoryScoped());
+    const manual = makeManualOnlyProviderMaintenanceCapabilities({
+      provider: ProviderDriverKind.make("acpRegistry"),
+      packageName: null,
+    });
+    const managed = (id: string, waitForSessions = true) => ({
+      ...manual,
+      commandPath: id,
+      managedUpdate: { lockKey: id, waitForSessions, run: () => Effect.void },
+    });
+    const installing = ProviderInstallationGate.installingIdentity(managed("doubao"));
+    assert.isNotNull(installing);
+    // A managed runtime installed beside the running one never holds sessions back.
+    assert.isNull(ProviderInstallationGate.installingIdentity(managed("doubao", false)));
+    yield* marker.hold(installing!);
+    const waits = (capabilities: typeof manual) => {
+      const launched = ProviderInstallationGate.launchedInstallation(capabilities);
+      return launched ? marker.isInstalling(launched) : Effect.succeed(false);
+    };
+    assert.isTrue(yield* waits(managed("doubao")));
+    // Its files can be missing while another server replaces them.
+    assert.isTrue(yield* waits({ ...manual, commandPath: "doubao" }));
+    assert.isFalse(yield* waits(managed("workbuddy")));
+    // ACP agents share one driver, so an agent updated by hand must not wait for the others.
+    assert.isFalse(yield* waits(manual));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
