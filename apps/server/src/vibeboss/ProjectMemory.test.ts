@@ -97,12 +97,20 @@ it.effect("creates, writes, archives and undoes, keeping later edits safe", () =
       ProjectMemory.promptNote({
         root,
         role: "main",
-        full: true,
+        first: true,
+        target: {
+          providerThreadId: "p",
+          nativeThreadId: null,
+          compactionId: null,
+          resetRunId: null,
+          runId: "r",
+          attemptId: "a",
+        },
         source: "会话“开工”",
         threadId: "t1",
       }),
     );
-    assert.include(note, "旧现状");
+    assert.include(note.note, "旧现状");
     assert.strictEqual(yield* fs.readFileString(path.join(folder, "current.md")), "旧现状");
     assert.isTrue(yield* fs.exists(path.join(root, ".codex-memory", "current.md")));
 
@@ -159,7 +167,15 @@ it.effect("leaves a project without memory alone for a member", () =>
     const note = yield* ProjectMemory.promptNote({
       root,
       role: "member",
-      full: true,
+      first: true,
+      target: {
+        providerThreadId: "p",
+        nativeThreadId: null,
+        compactionId: null,
+        resetRunId: null,
+        runId: "r",
+        attemptId: "a",
+      },
       source: "",
       threadId: "t1",
     }).pipe(
@@ -167,7 +183,7 @@ it.effect("leaves a project without memory alone for a member", () =>
         stateDir,
       } as unknown as ServerConfig.ServerConfig["Service"]),
     );
-    assert.strictEqual(note, "");
+    assert.strictEqual(note.note, "");
     assert.isFalse(yield* fs.exists(path.join(root, ProjectMemory.MEMORY_FOLDER)));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

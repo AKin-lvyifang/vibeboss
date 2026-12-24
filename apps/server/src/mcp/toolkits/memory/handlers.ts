@@ -36,29 +36,16 @@ const mainCaller = Effect.gen(function* () {
   };
 });
 
-const asFailure = (error: { readonly detail?: string; readonly message: string }) =>
-  refuse(error.detail ?? error.message);
+const changeMemory = Effect.fnUntraced(function* (path: string, content?: string) {
+  const caller = yield* mainCaller;
+  return yield* ProjectMemory.changeByAgent(caller, path, content).pipe(
+    Effect.mapError((error) => refuse(error.detail ?? error.message)),
+  );
+});
 
 export const layer = McpToolAccess.toLayer(ProjectMemoryToolkit, {
   project_memory_write: McpToolAccess.actsAsCaller(({ path, content }) =>
-    Effect.gen(function* () {
-      const caller = yield* mainCaller;
-      const result = yield* ProjectMemory.writeFile(
-        caller.root,
-        { path, content },
-        { author: "agent", source: caller.source, threadId: caller.threadId },
-      ).pipe(Effect.mapError(asFailure));
-      return { path: result.path };
-    }),
+    changeMemory(path, content),
   ),
-  project_memory_archive: McpToolAccess.actsAsCaller(({ path }) =>
-    Effect.gen(function* () {
-      const caller = yield* mainCaller;
-      return yield* ProjectMemory.archiveTask(caller.root, path, {
-        author: "agent",
-        source: caller.source,
-        threadId: caller.threadId,
-      }).pipe(Effect.mapError(asFailure));
-    }),
-  ),
+  project_memory_archive: McpToolAccess.actsAsCaller(({ path }) => changeMemory(path)),
 });

@@ -22,6 +22,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
   ProjectId,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
@@ -46,6 +47,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { makeContextReader } from "../vibeboss/TurnMemory.ts";
 import { isReceipt, readTurnContext } from "../vibeboss/TasteContext.ts";
+import * as ProjectMemory from "../vibeboss/ProjectMemory.ts";
 import * as TasteStore from "../vibeboss/TasteStore.ts";
 import * as TasteLinks from "../vibeboss/TasteLinks.ts";
 import { backfillQuestions } from "../vibeboss/TasteQuestions.ts";
@@ -99,6 +101,7 @@ const layerWorktreeLocation = (
   );
 
 function makeLocalCommandHarness(input: {
+  readonly turnNumber?: number;
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -163,9 +166,9 @@ function makeLocalCommandHarness(input: {
   const settledRuns: Array<string> = [];
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
-  const runId = RunId.make("run-native-account-command");
+  const runId = RunId.make("run-native-account-command" + (input.turnNumber ?? ""));
   const rootNodeId = NodeId.make("root-native-account-command");
-  const attemptId = RunAttemptId.make("attempt-native-account-command");
+  const attemptId = RunAttemptId.make("attempt-native-account-command" + (input.turnNumber ?? ""));
   const providerThreadId = ProviderThreadId.make("new-provider-thread");
   const providerSessionId = ProviderSessionId.make("new-provider-session");
   const oldProviderThreadId = ProviderThreadId.make("existing-native-provider-thread");
@@ -177,7 +180,7 @@ function makeLocalCommandHarness(input: {
     ...(input.manualContinuation ? { manualContinuationOfRunId: RunId.make("stopped-run") } : {}),
     id: runId,
     threadId,
-    ordinal: 2,
+    ordinal: input.turnNumber ?? 2,
     providerInstanceId: newInstanceId,
     modelSelection: { instanceId: newInstanceId, model: "gpt-5.4" },
     providerThreadId,
@@ -203,7 +206,7 @@ function makeLocalCommandHarness(input: {
     nativeThreadRef: null,
     nativeConversationHeadRef: null,
     status: "not_loaded",
-    firstRunOrdinal: 2,
+    firstRunOrdinal: input.turnNumber === undefined ? 2 : 1,
     lastRunOrdinal: 2,
     handoffIds: [],
     forkedFrom: null,
@@ -2328,4 +2331,105 @@ effectIt.effect.each([
       sent ? [{ method: mode === "yes" || both || edited ? "judge" : "fallback" }] : [],
     );
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(tasteTestLayer, NodeFileSystem.layer))),
+);
+
+const projectTurns = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-turns-" });
+  const stateDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-state-" });
+  const write = (path: string, content: string) =>
+    ProjectMemory.writeFile(
+      root,
+      { path, content },
+      { author: "agent", threadId: "thread-native-account-command", source: "" },
+    ).pipe(
+      Effect.provideService(ServerConfig.ServerConfig, {
+        stateDir,
+      } as ServerConfig.ServerConfig["Service"]),
+      Effect.provide(Path.layer),
+    );
+  const turn = Effect.fnUntraced(function* (
+    turnNumber: number,
+    compacted = false,
+    mode: "prompt" | "refused" | "slash" | "resume" = "prompt",
+  ) {
+    const h = makeLocalCommandHarness({
+      text: mode === "slash" ? "/preview 继续" : "继续",
+      manualContinuation: mode === "resume",
+      turnNumber,
+      fileSystem,
+      workspaceRoot: root,
+      stateDir,
+      sideChat: { contextRun: "delivered" },
+    });
+    if (compacted) {
+      const read = h.getThreadRecords.getMockImplementation()!;
+      h.getThreadRecords.mockImplementation((id, fields, filter) => {
+        if (!filter?.turnItemTypes?.includes("compaction")) return read(id, fields, filter);
+        const p = h.projection();
+        const provider = p.providerThreads.at(-1)!;
+        return Effect.succeed({
+          ...p,
+          turnItems: [
+            {
+              type: "compaction",
+              id: TurnItemId.make("compacted"),
+              status: "completed",
+              title: "Context compacted",
+              threadId: p.thread.id,
+              runId: null,
+              nodeId: null,
+              providerThreadId: provider.id,
+              driver: provider.driver,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              startedAt: provider.createdAt,
+              updatedAt: provider.updatedAt,
+              completedAt: provider.updatedAt,
+            },
+          ],
+        });
+      });
+    }
+    if (mode === "slash") h.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+    if (mode === "refused") h.startTurn.mockReturnValue(Effect.die("refused"));
+    yield* h.start;
+    return {
+      text: h.startTurn.mock.calls[0]![0].message.text,
+      drop: h.startRootRun.mock.calls[0]![0].loadDroppedInlineHandoffs!,
+    };
+  });
+  return { write, turn };
+});
+
+effectIt.effect("reminds after eight delivered prompts despite task updates", () =>
+  Effect.gen(function* () {
+    const { write, turn } = yield* projectTurns;
+    for (let i = 1; i <= 8; i++) {
+      yield* write("tasks/排版.md", String(i));
+      const { text } = yield* turn(i);
+      expect(text.includes("8 轮")).toBe(i === 8);
+    }
+    expect((yield* turn(9)).text).not.toContain("8 轮");
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+effectIt.effect("resends the current overview after compaction until the prompt sticks", () =>
+  Effect.gen(function* () {
+    const { write, turn } = yield* projectTurns;
+    yield* write("current.md", "初始内容");
+    expect((yield* turn(1)).text).toContain("初始内容");
+    expect((yield* turn(2)).text).not.toContain("初始内容");
+    yield* write("current.md", "最新内容");
+    expect((yield* turn(3, true, "slash")).text).not.toContain("<project_memory>");
+    expect((yield* turn(4, true, "resume")).text).not.toContain("<project_memory>");
+    expect((yield* turn(5, true, "refused")).text).toContain("最新内容");
+    const retry = yield* turn(6, true);
+    expect(retry.text).toContain("最新内容");
+    yield* retry.drop();
+    expect((yield* turn(7, true)).text).toContain("最新内容");
+    expect((yield* turn(8, true)).text).not.toContain("最新内容");
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

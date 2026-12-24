@@ -43,6 +43,28 @@ type Projection = Pick<
   "thread" | "runs" | "turnItems" | "attempts"
 >;
 
+export const latestCompactionId = Effect.fn("TasteContext.latestCompactionId")(function* (
+  store: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
+  thread: OrchestrationV2ThreadProjection["thread"]["id"],
+  providerThreadId: OrchestrationV2ProviderThread["id"],
+) {
+  const compact = (yield* store.getThreadRecords(thread, ["turnItems"], {
+    turnItemTypes: ["compaction"],
+    turnItemStatuses: ["completed"],
+  })).turnItems
+    .filter(
+      (i) =>
+        i.type === "compaction" &&
+        i.status === "completed" &&
+        i.providerThreadId === providerThreadId,
+    )
+    .sort(
+      (a, b) =>
+        b.updatedAt.epochMilliseconds - a.updatedAt.epochMilliseconds || b.id.localeCompare(a.id),
+    )[0];
+  return compact?.id ?? null;
+});
+
 // Only the taste path reads history. The start projection itself contains mostly deferred commands.
 export const readTurnContext = Effect.fn("TasteContext.read")(function* (
   store: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
@@ -52,6 +74,7 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
   target: OrchestrationV2ProviderThread | null,
   nativeInputRunIds: ReadonlySet<RunId>,
   boundary: number,
+  readCompaction?: Effect.Effect<string | null, ProjectionStoreV2Error>,
 ): Effect.fn.Return<TurnContext, ProjectionStoreV2Error> {
   const thread = projection.thread.id;
   const source = message.notification?.source;
@@ -164,21 +187,9 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
         priorAttempts[r.id] = attempt.id;
     }
   }
-  const compact = nativeThreadId
-    ? (yield* store.getThreadRecords(thread, ["turnItems"], {
-        turnItemTypes: ["compaction"],
-        turnItemStatuses: ["completed"],
-      })).turnItems
-        .filter(
-          (i) =>
-            i.type === "compaction" && i.status === "completed" && i.providerThreadId === target.id,
-        )
-        .sort(
-          (a, b) =>
-            b.updatedAt.epochMilliseconds - a.updatedAt.epochMilliseconds ||
-            b.id.localeCompare(a.id),
-        )[0]
-    : undefined;
+  const compactionId = nativeThreadId
+    ? yield* readCompaction ?? latestCompactionId(store, thread, target.id)
+    : null;
   return {
     previousUser,
     previousAssistant,
@@ -200,7 +211,7 @@ export const readTurnContext = Effect.fn("TasteContext.read")(function* (
       providerThreadId: target.id,
       nativeThreadId,
       attemptId: run.activeAttemptId!,
-      compactionId: compact?.id ?? null,
+      compactionId,
       resetRunId: target.nativeMetadata?.claudeConversationResetRunId ?? null,
     },
   } satisfies TurnContext;
