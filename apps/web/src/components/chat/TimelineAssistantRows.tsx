@@ -441,24 +441,32 @@ export function HtmlRenderTimelineRow({
   }
   return (
     <div className="html-preview-lane relative min-w-0 px-1">
-      <HtmlRenderFrame
-        key={row.htmlRender.attachmentId}
-        environmentId={ctx.activeThreadEnvironmentId}
-        htmlRender={row.htmlRender}
-        threadRef={ctx.threadRef ?? undefined}
-        onFullscreenChange={onFullscreenChange}
-      />
-      {/* The highlight observer needs a data-thread-find-text node to notice this row mounting. */}
-      <span
-        aria-hidden
-        data-thread-find-text
-        data-thread-find-visual
-        className={cn(
-          "pointer-events-none absolute inset-0 rounded-md",
-          active &&
-            "outline-2 outline-(color:--app-theme-search-match-active-background,oklch(0.774202_0.151946_74.331))",
-        )}
-      />
+      <AssistantCitationSource
+        messageId={MessageId.make(row.id)}
+        {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+        itemKey={row.id}
+        request={ctx.citationRequest}
+        listRef={ctx.listRef}
+      >
+        <HtmlRenderFrame
+          key={row.htmlRender.attachmentId}
+          environmentId={ctx.activeThreadEnvironmentId}
+          htmlRender={row.htmlRender}
+          threadRef={ctx.threadRef ?? undefined}
+          onFullscreenChange={onFullscreenChange}
+        />
+        {/* The highlight observer needs a data-thread-find-text node to notice this row mounting. */}
+        <span
+          aria-hidden
+          data-thread-find-text
+          data-thread-find-visual
+          className={cn(
+            "pointer-events-none absolute inset-0 rounded-md in-data-[citation-highlighted=true]:outline-2 in-data-[citation-highlighted=true]:outline-ring",
+            active &&
+              "outline-2 outline-(color:--app-theme-search-match-active-background,oklch(0.774202_0.151946_74.331))",
+          )}
+        />
+      </AssistantCitationSource>
     </div>
   );
 }

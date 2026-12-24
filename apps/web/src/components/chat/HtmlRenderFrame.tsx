@@ -2,6 +2,7 @@ import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@t3tools/con
 import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_SELECTION_PARAM,
   htmlRenderFileName,
   htmlRenderFitHeight,
   type HtmlRenderReference,
@@ -24,11 +25,13 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
 
-function fullscreenSrc(url: string) {
+function withParam(url: string, param: string) {
   const src = new URL(url, window.location.href);
-  src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+  src.searchParams.set(param, "");
   return src.href;
 }
+
+const fullscreenSrc = (url: string) => withParam(url, HTML_RENDER_FULLSCREEN_PARAM);
 
 /** The full-screen page. One that a dropped connection left unfinished loads again afterwards. */
 function ExpandedHtmlRender(
@@ -90,7 +93,10 @@ export function HtmlRenderFrame(props: {
   if (loaded === null && props.staticSrc !== undefined) {
     setLoaded({ src: props.staticSrc, expiresAt: Number.POSITIVE_INFINITY });
   } else if (loaded === null && assetUrl._tag === "Success") {
-    setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
+    setLoaded({
+      src: withParam(assetUrl.url, HTML_RENDER_SELECTION_PARAM),
+      expiresAt: assetUrl.expiresAt,
+    });
   }
   const src = loaded?.src ?? null;
   const failed = loaded === null && assetUrl._tag === "Failure";
