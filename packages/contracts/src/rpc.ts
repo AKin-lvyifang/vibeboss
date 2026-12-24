@@ -747,6 +747,7 @@ export const WS_METHODS = {
   vibebossMemoryRead: "vibeboss.memory.read",
   vibebossMemoryWrite: "vibeboss.memory.write",
   vibebossMemoryArchive: "vibeboss.memory.archive",
+  vibebossMemoryDeleteSpec: "vibeboss.memory.deleteSpec",
   vibebossMemoryUndo: "vibeboss.memory.undo",
   vibebossMemoryGetLog: "vibeboss.memory.getLog",
   vibebossMemoryTidy: "vibeboss.memory.tidy",
@@ -2565,6 +2566,11 @@ const WsVibeBossMemoryArchiveRpc = Rpc.make(WS_METHODS.vibebossMemoryArchive, {
   success: VibeBossMemoryState,
   error: vibeBossKnowledgeError,
 });
+const WsVibeBossMemoryDeleteSpecRpc = Rpc.make(WS_METHODS.vibebossMemoryDeleteSpec, {
+  payload: VibeBossMemoryFileInput,
+  success: VibeBossMemoryState,
+  error: vibeBossKnowledgeError,
+});
 const WsVibeBossMemoryUndoRpc = Rpc.make(WS_METHODS.vibebossMemoryUndo, {
   payload: VibeBossMemoryUndoInput,
   success: VibeBossMemoryState,
@@ -3812,6 +3818,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossMemoryReadRpc,
   WsVibeBossMemoryWriteRpc,
   WsVibeBossMemoryArchiveRpc,
+  WsVibeBossMemoryDeleteSpecRpc,
   WsVibeBossMemoryUndoRpc,
   WsVibeBossMemoryGetLogRpc,
   WsVibeBossMemoryTidyRpc,

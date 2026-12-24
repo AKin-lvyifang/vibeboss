@@ -523,3 +523,50 @@ it("fits 100 task names while dropping oldest paused and testing details first",
   assert.include(text, "进度99：");
   assert.notInclude(text, "进度10：");
 });
+
+it.effect("offers the development spec only on creation, logs user deletion and restores it", () =>
+  Effect.gen(function* () {
+    const { root, send, config, fs, folder } = yield* fixture;
+    const path = "spec/研发记录.md";
+    const first = yield* send();
+    const spec = (yield* Memory.readFile(root, path)).content;
+    const { hasIntro, intro } = specIntro(spec);
+    assert.isTrue(hasIntro);
+    assert.include(first, path + "：" + intro);
+    assert.notInclude(first, "docs/建议/");
+    yield* Memory.deleteSpec(root, "decisions.md").pipe(config, Effect.flip);
+    yield* Memory.deleteSpec(root, path).pipe(config);
+    const entry = (yield* Memory.getLog(root).pipe(config)).entries[0]!;
+    assert.strictEqual(entry.author, "user");
+    assert.include(entry.summary, "删除");
+    yield* Memory.ensure(root, "", "user").pipe(config);
+    assert.notInclude(yield* send({ compactionId: "again" }), path);
+    assert.isFalse(yield* fs.exists(folder + "/" + path));
+    yield* Memory.undo(root, entry.id).pipe(config);
+    assert.strictEqual((yield* Memory.readFile(root, path)).content, spec);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+it.effect(
+  "preserves imported specs and refuses a create-only collision during initialization",
+  () =>
+    Effect.gen(function* () {
+      const path = "spec/研发记录.md";
+      for (const legacy of [true, false]) {
+        const { root, fs, config } = yield* fixture;
+        if (legacy) {
+          yield* fs.makeDirectory(root + "/.codex-memory/spec", { recursive: true });
+          yield* fs.writeFileString(root + "/.codex-memory/" + path, "旧版规范");
+        }
+        const saved = yield* Memory.writeFile(
+          root,
+          { path, content: "冲突", createOnly: true },
+          { author: "user", source: "" },
+        ).pipe(config);
+        assert.isNull(saved.logId);
+        assert.include(
+          (yield* Memory.readFile(root, path)).content,
+          legacy ? "旧版规范" : "# 研发记录",
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

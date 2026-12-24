@@ -4211,6 +4211,10 @@ const layerWsRpc = (
                 Effect.andThen(memoryState(root)),
               ),
             ),
+          [WS_METHODS.vibebossMemoryDeleteSpec]: (input) =>
+            withMemoryRoot(input.projectId, (root) =>
+              VibeBossMemory.deleteSpec(root, input.path).pipe(Effect.andThen(memoryState(root))),
+            ),
           [WS_METHODS.vibebossMemoryUndo]: (input) =>
             withMemoryRoot(input.projectId, (root) =>
               VibeBossMemory.undo(root, input.logId).pipe(Effect.andThen(memoryState(root))),

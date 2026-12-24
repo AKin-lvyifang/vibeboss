@@ -102,9 +102,24 @@ export interface MemoryWriter {
 }
 
 const OLD_CURRENT = "# 现状\n\n## 正在做\n\n## 下一步\n";
+const DEVELOPMENT_SPEC = "spec/研发记录.md";
 const SKELETON: ReadonlyArray<readonly [string, string]> = [
   ["current.md", "# 现状\n"],
   ["decisions.md", "# 决策\n\n"],
+  [
+    DEVELOPMENT_SPEC,
+    `# 研发记录
+
+介绍：规定功能的方案和落地记录写在哪、写什么。写功能代码前要读，不写代码的项目用不上。
+
+- 方案：动手前写到 \`docs/建议/<日期>-<主题>.md\`。
+- 落地记录：边做边写到 \`docs/更新/<日期>-<功能名>.md\`，写清为什么改、要解决什么、方案、怎么设计、怎么实施、和建议的偏差、怎么验收、留到后续。
+- 项目里已有同类文件夹时沿用原来的，不另建。
+- 两份都写在仓库的主工作目录，即 \`git worktree list\` 的第一行。
+- 改字、样式微调、修小 bug 不用写。
+- 要不要提交到 Git，按项目说明执行，没有写明就先询问用户。
+`,
+  ],
 ];
 
 const LogEntry = Schema.Struct({
@@ -464,7 +479,7 @@ export const getState = Effect.fn("VibeBossMemory.getState")(function* (root: st
 }, failsAs("读取项目记忆失败"));
 
 /**
- * Creates the folder with an empty current.md and decisions.md, copying in a `.codex-memory/`
+ * Creates the folder with the default files, copying in a `.codex-memory/`
  * folder when the project has one. Does nothing when the folder is already there.
  */
 const ensureLocked = Effect.fn("VibeBossMemory.ensure")(function* (
@@ -514,11 +529,14 @@ export const writeFile = Effect.fn("VibeBossMemory.writeFile")(
     const folder = yield* folderOf(root);
     const exists = yield* isDirectory(folder);
     const imported = exists ? [] : planLegacyImport(yield* readLegacy(root));
-    const before = exists
-      ? yield* readOptional(folder, known.path)
-      : (imported.find((f) => f.path === known.path)?.content ?? null);
+    const initializingSpec = !exists && known.path === DEVELOPMENT_SPEC;
+    if (initializingSpec) yield* ensureLocked(root, by.source, "system", imported);
+    const before =
+      exists || initializingSpec
+        ? yield* readOptional(folder, known.path)
+        : (imported.find((f) => f.path === known.path)?.content ?? null);
     if (input.createOnly && before !== null) {
-      if (!exists) yield* ensureLocked(root, by.source, "system", imported);
+      if (!exists && !initializingSpec) yield* ensureLocked(root, by.source, "system", imported);
       return { path: known.path, logId: null, version: hashOf(before) };
     }
     const result =
@@ -548,7 +566,7 @@ export const writeFile = Effect.fn("VibeBossMemory.writeFile")(
         `${known.path} 共 ${Buffer.byteLength(content)} 字节，上限 ${MAX_FILE_BYTES} 字节。请拆分文件或归档旧内容。`,
       );
     }
-    if (!exists) yield* ensureLocked(root, by.source, "system", imported);
+    if (!exists && !initializingSpec) yield* ensureLocked(root, by.source, "system", imported);
     const created = before === null && known.kind !== "current" && known.kind !== "decisions";
     const entry = yield* applyChangeLocked(root, {
       author: by.author,
@@ -561,6 +579,23 @@ export const writeFile = Effect.fn("VibeBossMemory.writeFile")(
   },
   serialized,
   failsAs("保存项目记忆失败"),
+);
+
+export const deleteSpec = Effect.fn("VibeBossMemory.deleteSpec")(
+  function* (root: string, input: string) {
+    const known = classifyPath(input);
+    if (typeof known === "string") return yield* fail(known);
+    if (known.kind !== "spec") return yield* fail("只能删除规范");
+    const entry = yield* applyChangeLocked(root, {
+      author: "user",
+      source: "",
+      summary: "删除" + describePath(known.path, known.kind),
+      files: [{ path: known.path, content: null }],
+    });
+    if (!entry) return yield* fail("没有这份规范");
+  },
+  serialized,
+  failsAs("删除规范失败"),
 );
 
 /** Moves a finished task to the archive, numbering the name when it is taken. */

@@ -2037,6 +2037,10 @@ it.live("keeps project memory internal and gives members read-only access", () =
       expect(denied.error !== undefined || denied.result?.isError === true).toBe(true);
       const main = yield* connectToolSession(yield* issue(false));
       const member = yield* connectToolSession(yield* issue(true));
+      expect(yield* main.listed).not.toContain("project_memory_delete_spec");
+      expect(
+        (yield* main.call("project_memory_archive", { path: "spec/研发记录.md" })).result?.isError,
+      ).toBe(true);
       const path = "tasks/甲.md";
       const input = { path, state: "进行中", summary: "开始", content: "正文" };
       expect(
