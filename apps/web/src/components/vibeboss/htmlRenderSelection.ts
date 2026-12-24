@@ -25,7 +25,8 @@ export function dispatchHtmlRenderSelection(
 export function listenForHtmlRenderSelection(
   viewport: HTMLElement,
   onSelection: (
-    held: HeldHtmlRenderSelection | null,
+    frame: HTMLIFrameElement,
+    selection: HtmlRenderSelection | null,
     release: { x: number; y: number } | null,
   ) => void,
 ) {
@@ -34,7 +35,8 @@ export function listenForHtmlRenderSelection(
     const frame = event.target as HTMLIFrameElement;
     const bounds = frame.getBoundingClientRect();
     onSelection(
-      selection && { frame, selection },
+      frame,
+      selection,
       release && { x: bounds.left + release.x, y: bounds.top + release.y },
     );
   };

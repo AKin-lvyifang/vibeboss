@@ -270,17 +270,20 @@ export function AssistantSelectionToolbar({
       onDismiss: clear,
     });
     actionsRef.current = actions;
-    const stopListeningToFrames = listenForHtmlRenderSelection(viewport, (held, release) => {
-      const previous = frameSelectionRef.current;
-      if (previous && previous.frame !== held?.frame) {
-        // A page reports its own cleared selection after another page took over.
-        if (!held) return;
-        clearHtmlRenderSelection(previous);
-      }
-      frameSelectionRef.current = held;
-      if (held) actions.selectedInFrame(release);
-      else clear();
-    });
+    const stopListeningToFrames = listenForHtmlRenderSelection(
+      viewport,
+      (frame, selected, release) => {
+        const previous = frameSelectionRef.current;
+        if (previous && previous.frame !== frame) {
+          // A page reports its own cleared selection after another page took over.
+          if (!selected) return;
+          clearHtmlRenderSelection(previous);
+        }
+        frameSelectionRef.current = selected && { frame, selection: selected };
+        if (selected) actions.selectedInFrame(release);
+        else clear();
+      },
+    );
     const onPointerDown = (event: PointerEvent) => {
       if (!toolbarRef.current?.contains(event.target as Node))
         releaseFrameSelection(frameSelectionRef);

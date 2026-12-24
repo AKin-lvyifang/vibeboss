@@ -103,6 +103,7 @@ describe("HtmlRenderDocument", () => {
       <script>
         addEventListener("message", ({ data }) => {
           if (data === "select") getSelection().selectAllChildren(document.getElementById("target"));
+          if (data === "deselect") getSelection().removeAllRanges();
         });
         addEventListener("load", () => parent.postMessage("ready", "*"));
       </script></body></html>`) + HTML_RENDER_SELECTION_SCRIPT;
@@ -138,17 +139,20 @@ describe("HtmlRenderDocument", () => {
     await ready;
     const frame = screen.getByTitle("Report").element() as HTMLIFrameElement;
     frame.focus();
+    const toolbar = page.getByRole("toolbar", { name: "Selection actions" });
+    frame.contentWindow!.postMessage("select", "*");
+    await expect.element(toolbar).toBeVisible();
+    frame.contentWindow!.postMessage("deselect", "*");
+    await expect.element(toolbar).not.toBeInTheDocument();
     frame.contentWindow!.postMessage("select", "*");
 
-    await screen.getByRole("button", { name: "Cite selection in composer" }).click();
+    await page.getByRole("button", { name: "Cite selection in composer" }).click();
     const citation = onCite.mock.calls[0]![0];
     expect(citation).toMatchObject({ messageId: "render-1", threadId: "thread" });
     expect(citation.text.split(/\s*\n\s*/)).toEqual(["Now", "New plan", "Box A", "Box B"]);
     expect(citation.prefix.trim()).toBe("Now Old plan");
     expect(citation.suffix.trim()).toBe("Next");
-    await expect
-      .element(screen.getByRole("toolbar", { name: "Selection actions" }))
-      .not.toBeInTheDocument();
+    await expect.element(toolbar).not.toBeInTheDocument();
   });
 
   it("reports the rounded-up height at each frame width and ignores other windows", async () => {
