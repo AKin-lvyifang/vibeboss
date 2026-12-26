@@ -14,6 +14,11 @@ VibeBoss 是基于 T3 Code 的分支，对外只叫 VibeBoss（界面里不出�
 - PR 说明按 `.github/pull_request_template.md` 写全五节：问题、改动、影响范围、验证、合并上游注意。用大白话，没测的要写明，不附截图。缺标题或留空过不了「PR 说明检查」。英文部分的 Surfaces 一节不用写。发版和合并上游的 PR 用自己的格式。
 - 不跑 evals：改默认规则、提示词、工具描述这类给模型看的文字，不需要跑 `evals/`，英文部分 Evals 一节不适用。
 
+## Review guidelines
+
+评审外部 PR 时，按 [SECURITY.md 的评审规则](SECURITY.md#review-guidelines)重点查恶意代码、模型调用被劫持、登录和远程校验被绕过，有依据的严重问题按 P0/P1 报告。
+合并上游的大 PR 优先看与上游不一致的部分，没看完要写明范围。
+
 # Working in this codebase
 
 VibeBoss is a desktop workbench for coding and office agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Antigravity, and ACP agents such as Doubao Work) and serves web, desktop, and mobile clients. Users bring their own subscriptions.
