@@ -10,6 +10,15 @@ crosses, and what is intended. The reasoning behind each boundary lives in
 [remote environments](docs/internals/05_remote.md); read those before reporting
 in their area.
 
+## Review guidelines
+
+评审外部 PR 时，如与下文的漏洞范围或定级说明冲突，以本节为准。重点检查以下改动，有依据的严重问题按 P0/P1 报告，写清涉及的代码和影响。
+
+- **恶意或可疑代码**。检查混淆代码、下载后执行、向外部发送密钥、对话或本地文件的行为。核对新增的安装脚本和可疑依赖，检查是否削弱检查脚本或放宽工作流权限。
+- **模型调用**。检查是否把 Claude、Codex、Antigravity 等官方调用默认改到第三方地址或反代，截取、共享或转卖用户登录凭证，或绕过网络出口检查。用户在设置里主动填写自定义地址是已有功能，本身不算问题。
+- **登录和远程**。核对登录、签发、验签地址和公钥的变动。检查是否跳过或放宽 VibeBoss 账号、订阅权益、设备绑定或配对校验，或新增未经校验的远程入口。
+- **合并上游的大 PR**。对照本次合入的上游版本，优先审查与上游不一致的改动。没看完要明确列出未审查范围，不能写成整个 PR 没问题。
+
 ## The model in one paragraph
 
 An environment is a VibeBoss server running as an OS user. It is not a sandbox: it
