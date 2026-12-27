@@ -7,9 +7,10 @@ import {
 } from "@t3tools/contracts";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useLocale, useMessages } from "gt-react";
-import { CheckIcon, CircleAlertIcon, CopyIcon, FlameIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, CopyIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import bailianIcon from "~/assets/vibeboss-bailian.png";
+import volcengineIcon from "~/assets/vibeboss-volcengine.svg";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -542,10 +543,8 @@ function PlanTable({ rows, ...props }: TableProps & { readonly rows: readonly Ro
             className="size-5 shrink-0"
             iconClassName="size-5"
           />
-        ) : ark ? (
-          <FlameIcon className="size-5 shrink-0" aria-hidden />
         ) : (
-          <img src={bailianIcon} alt="" className="size-5 shrink-0" />
+          <img src={ark ? volcengineIcon : bailianIcon} alt="" className="size-5 shrink-0" />
         )
       }
       columns={columns}

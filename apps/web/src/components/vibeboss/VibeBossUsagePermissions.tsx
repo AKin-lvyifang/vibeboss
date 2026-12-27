@@ -7,9 +7,10 @@ import {
   planAgentName,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, FlameIcon, GaugeIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, GaugeIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import bailianIcon from "~/assets/vibeboss-bailian.png";
+import volcengineIcon from "~/assets/vibeboss-volcengine.svg";
 import { cn } from "~/lib/utils";
 import { acpInstanceIconSource } from "~/providerInstances";
 import { serverEnvironment } from "~/state/server";
@@ -131,13 +132,7 @@ function CliRow({
   const gt = useGT();
   return (
     <UsageAccessRow
-      icon={
-        ark ? (
-          <FlameIcon className="size-5 shrink-0" aria-hidden />
-        ) : (
-          <img src={bailianIcon} alt="" className="size-5 shrink-0" />
-        )
-      }
+      icon={<img src={ark ? volcengineIcon : bailianIcon} alt="" className="size-5 shrink-0" />}
       label={ark ? gt`Volcengine Ark` : gt`Alibaba Cloud Bailian`}
       description={
         ark
