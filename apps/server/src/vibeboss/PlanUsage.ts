@@ -13,6 +13,7 @@ import * as Settings from "../serverSettings.ts";
 import * as ArkUsage from "./ArkUsage.ts";
 import * as BailianUsage from "./BailianUsage.ts";
 import * as KimiUsage from "./KimiUsage.ts";
+import * as QoderUsage from "./QoderUsage.ts";
 import * as QwenUsage from "./QwenUsage.ts";
 
 export class VibeBossPlanUsage extends Context.Service<
@@ -28,6 +29,7 @@ export class VibeBossPlanUsage extends Context.Service<
 export const make = Effect.gen(function* () {
   const bailian = yield* BailianUsage.make;
   const ark = yield* ArkUsage.make;
+  const qoder = yield* QoderUsage.make;
   const settings = yield* Settings.ServerSettingsService;
   const http = yield* HttpClient.HttpClient;
   const fs = yield* FileSystem.FileSystem;
@@ -44,6 +46,8 @@ export const make = Effect.gen(function* () {
     if (instance?.usageAccess !== "allowed" || planUsageAgent(instance) !== input.source) {
       return { status: "denied", checkedAt, windows: [] };
     }
+    if (input.source === "qoder" || input.source === "qoder-cn")
+      return yield* qoder(input.instanceId, instance, input.source, input.fresh);
     const read = input.source === "kimi-code" ? KimiUsage.read : QwenUsage.read;
     return yield* read(instance).pipe(
       Effect.provideService(HttpClient.HttpClient, http),

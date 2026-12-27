@@ -4,6 +4,7 @@ import {
   AuthProvidersManageScope,
   type EnvironmentId,
   planUsageAgent,
+  planAgentName,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, FlameIcon, GaugeIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
@@ -48,12 +49,13 @@ export function useUsagePermissions(
             environmentId,
             environmentLabel: label,
             plan,
-            supported,
+            supported:
+              plan === "qoder" || plan === "qoder-cn"
+                ? config?.vibebossQoderUsage === true
+                : supported,
+            iconKey: icon?.acpRegistryAgentId,
             iconUrl: icon?.acpRegistryIconUrl,
-            name:
-              instance?.displayName ||
-              displayName ||
-              (plan === "kimi-code" ? "Kimi Code" : "Qwen Code"),
+            name: instance?.displayName || displayName || (plan ? planAgentName(plan) : driver),
             allowed: instance?.usageAccess === "allowed",
             unasked: instance?.usageAccess === undefined,
           },

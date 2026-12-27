@@ -2477,6 +2477,7 @@ export const layerServerConfigWsRpc = (options: {
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
           vibebossPlanUsage: true,
+          vibebossQoderUsage: true,
           vibebossArkInstalled,
           homeDirectory: yield* HostProcess.HomeDirectory,
           keybindingsConfigPath: config.keybindingsConfigPath,

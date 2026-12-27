@@ -1,12 +1,12 @@
 import {
   ProviderDriverKind,
   type EnvironmentId,
-  type ServerProviderUsageWindow,
+  planAgentName,
   type VibeBossPlanAgent,
   type VibeBossPlanUsageSnapshot,
 } from "@t3tools/contracts";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, CircleAlertIcon, CopyIcon, FlameIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import bailianIcon from "~/assets/vibeboss-bailian.png";
@@ -225,9 +225,17 @@ function PlanStatus({
   readonly agent: PlanAgentRow;
 }) {
   const gt = useGT();
-  const name = agent.plan === "kimi-code" ? "Kimi Code" : "Qwen Code";
+  const name = planAgentName(agent.plan);
   if (!agent.supported) return gt`Update VibeBoss on this computer to check subscription limits.`;
   switch (snapshot?.status) {
+    case "not_installed":
+      return gt`Install ${{ name }} in Agent settings, then refresh.`;
+    case "update_cli":
+      return gt`Update ${{ name }} in Agent settings, then refresh.`;
+    case "invalid_token":
+      return gt`Check the personal access token for ${{ name }} in Agent settings, then refresh.`;
+    case "no_data":
+      return gt`No credits found. Check the subscription for this ${{ name }} account, then refresh.`;
     case "denied":
       return gt`Enable access in Usage permissions, then refresh.`;
     case "expired":
@@ -254,7 +262,7 @@ function QuotaCell({
   estimated,
   bailian,
 }: {
-  readonly window: ServerProviderUsageWindow | undefined;
+  readonly window: VibeBossPlanUsageSnapshot["windows"][number] | undefined;
   readonly label: string;
   readonly now: number;
   readonly estimated: boolean;
@@ -262,6 +270,7 @@ function QuotaCell({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   if (!window)
     return (
@@ -281,6 +290,11 @@ function QuotaCell({
             ? gt`${{ used: formatBailianUsedPercent(window.usedPercent) }}% used`
             : gt`${{ remaining: formatBailianRemainingPercent(window.usedPercent) }}% left`}
         </span>
+        {window.credits && (
+          <span className="ms-auto text-end text-muted-foreground">
+            {gt`${{ count: (showUsed ? window.credits.used : window.credits.remaining).toLocaleString(locale) }} credits`}
+          </span>
+        )}
         {reset && (
           <span className="ms-auto text-end text-muted-foreground">
             {estimated ? gt`Estimated · ${{ reset }}` : reset}
@@ -310,9 +324,11 @@ function PlanAccess({ agent }: { readonly agent: PlanAgentRow }) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-3">
       <span>
-        {agent.plan === "kimi-code"
-          ? gt`Read Kimi Code sign-in and subscription limits`
-          : gt`Read Qwen subscription sign-in and weekly credits`}
+        {agent.plan === "qoder" || agent.plan === "qoder-cn"
+          ? gt`Run the installed CLI to check sign-in and credits`
+          : agent.plan === "kimi-code"
+            ? gt`Read Kimi Code sign-in and subscription limits`
+            : gt`Read Qwen subscription sign-in and weekly credits`}
       </span>
       {agent.canManage && (
         <Button
@@ -346,9 +362,11 @@ function QuotaRow({
   readonly report: (key: string, reading?: Snapshot) => void;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const { environmentId, supported } = row;
   const agent = "plan" in row ? row : undefined;
   const ark = "source" in row && row.source === "ark";
+  const qoder = agent?.plan === "qoder" || agent?.plan === "qoder-cn";
   const needsConsent = supported && agent !== undefined && !agent.allowed;
   const machine = showMachine ? ("plan" in row ? row.environmentLabel : row.label) : undefined;
   const request = useAtomCommand(vibeBossEnvironment.planUsageGet, {
@@ -376,7 +394,11 @@ function QuotaRow({
         {
           environmentId,
           input: agent
-            ? { source: agent.plan, instanceId: agent.instanceId }
+            ? {
+                source: agent.plan,
+                instanceId: agent.instanceId,
+                ...(qoder ? { fresh: force } : {}),
+              }
             : { source: ark ? "ark" : "bailian", fresh: force },
         },
         { signal },
@@ -412,6 +434,9 @@ function QuotaRow({
           {agent?.name ?? (ark ? ARK_PLAN : PLAN)}
         </span>
         {machine && <bdi>{machine}</bdi>}
+        {snapshot?.expiresAt && (
+          <span>{gt`Expires ${{ date: new Date(snapshot.expiresAt).toLocaleString(locale, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) }}`}</span>
+        )}
       </div>
       {needsConsent ? (
         <div
@@ -425,7 +450,7 @@ function QuotaRow({
           <QuotaCell
             key={kind}
             label={label}
-            window={snapshot.windows.find((window) => window.kind === kind)}
+            window={snapshot.windows.find((window) => (qoder ? window.id : window.kind) === kind)}
             now={now}
             estimated={snapshot.estimatedReset === true}
             bailian={!agent && !ark}
@@ -475,21 +500,28 @@ function PlanTable({ rows, ...props }: TableProps & { readonly rows: readonly Ro
     ? ark
       ? gt`Volcengine Ark`
       : gt`Alibaba Cloud Bailian`
-    : agent.plan === "kimi-code"
-      ? "Kimi Code"
-      : "Qwen Code";
+    : planAgentName(agent.plan);
+  const qoder = agent?.plan === "qoder" || agent?.plan === "qoder-cn";
   const kinds = new Set<string>(
-    rows.flatMap((row) => reports.get(keyOf(row))?.windows.map((w) => w.kind) ?? []),
+    rows.flatMap(
+      (row) => reports.get(keyOf(row))?.windows.map((w) => (qoder ? w.id : w.kind)) ?? [],
+    ),
   );
-  const columns = [
-    { key: "session", label: gt`5 hours` },
-    { key: "weekly", label: gt`Weekly` },
-    { key: "monthly", label: gt`Monthly` },
-  ].filter(({ key }) =>
-    kinds.size
-      ? kinds.has(key)
-      : ark || agent?.plan === "kimi-code" || key === (agent ? "weekly" : "monthly"),
-  );
+  const columns = qoder
+    ? [
+        { key: "userQuota", label: gt`Plan credits` },
+        { key: "addOnQuota", label: gt`Add-on credits` },
+        { key: "orgResourcePackage", label: gt`Organization credits` },
+      ].filter(({ key }) => (kinds.size ? kinds.has(key) : key === "userQuota"))
+    : [
+        { key: "session", label: gt`5 hours` },
+        { key: "weekly", label: gt`Weekly` },
+        { key: "monthly", label: gt`Monthly` },
+      ].filter(({ key }) =>
+        kinds.size
+          ? kinds.has(key)
+          : ark || agent?.plan === "kimi-code" || key === (agent ? "weekly" : "monthly"),
+      );
   const report = (key: string, reading?: Snapshot) =>
     setReports((previous) => {
       const next = new Map(previous);
@@ -505,7 +537,7 @@ function PlanTable({ rows, ...props }: TableProps & { readonly rows: readonly Ro
           <ProviderInstanceIcon
             driverKind={ProviderDriverKind.make("acpRegistry")}
             displayName={label}
-            acpRegistryAgentId={agent.plan}
+            acpRegistryAgentId={agent.iconKey ?? agent.plan}
             acpRegistryIconUrl={agent.iconUrl}
             className="size-5 shrink-0"
             iconClassName="size-5"
@@ -548,6 +580,8 @@ export function VibeBossPlanQuotaSection({
     <>
       <PlanTable rows={agents.filter((agent) => agent.plan === "kimi-code")} {...props} />
       <PlanTable rows={agents.filter((agent) => agent.plan === "qwen-code")} {...props} />
+      <PlanTable rows={agents.filter((agent) => agent.plan === "qoder")} {...props} />
+      <PlanTable rows={agents.filter((agent) => agent.plan === "qoder-cn")} {...props} />
       <PlanTable rows={environments} {...props} />
       <PlanTable rows={ark} {...props} />
     </>

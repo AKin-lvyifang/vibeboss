@@ -66,6 +66,7 @@ function setup(
     readonly readOnly?: boolean;
     readonly providers?: readonly ServerProvider[];
     readonly instances?: Readonly<Record<string, ProviderInstanceConfig>>;
+    readonly qoderServers?: readonly EnvironmentId[];
     readonly arkServers?: readonly EnvironmentId[];
     readonly planServers?: readonly EnvironmentId[];
     readonly denied?: readonly string[];
@@ -113,6 +114,7 @@ function setup(
           ? {
               ...config,
               vibebossPlanUsage: true,
+              vibebossQoderUsage: options.qoderServers?.includes(id) ?? false,
               vibebossArkInstalled: options.arkServers?.includes(id) ?? false,
             }
           : config,
@@ -529,4 +531,41 @@ it("only offers Ark where installed, waits for consent, keeps the meter while re
   await screen.rerender(tree(false, { sequence: 2, fresh: true }));
   expect(plans).toHaveBeenCalledTimes(2);
   expect(query).not.toHaveBeenCalled();
+});
+
+it("shows both Qoder editions as distinct opt-ins and never probes a previous server", async () => {
+  const driver = ProviderDriverKind.make("acpRegistry");
+  const cn = ProviderInstanceId.make("cn");
+  const global = ProviderInstanceId.make("intl");
+  const { stack, tree, save } = setup([local, remote], {
+    planServers: [local, remote],
+    qoderServers: [local],
+    providers: [
+      { ...provider("acpRegistry"), instanceId: cn, displayName: "China" },
+      { ...provider("acpRegistry"), instanceId: global, displayName: "International" },
+    ],
+    instances: {
+      [global]: { driver, config: { source: "registry", agentId: "qoder" } },
+      [cn]: { driver, config: { source: "local", commandPath: "qodercn", commandArgs: ["--acp"] } },
+    },
+  });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run");
+  await using screen = await render(tree());
+  const china = screen.getByRole("switch", { name: "Local China" });
+  await expect.element(china).toHaveAttribute("aria-checked", "false");
+  await expect
+    .element(screen.getByRole("switch", { name: "Local International" }))
+    .toHaveAttribute("aria-checked", "false");
+  await expect.element(screen.getByRole("switch", { name: "Remote China" })).toBeDisabled();
+  await china.click();
+  await screen.getByRole("button", { name: "Allow", exact: true }).click();
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(
+    save.mock.calls.some(
+      ([, args]) =>
+        args.environmentId === local && args.input.providerInstanceMutation?.instanceId === cn,
+    ),
+  ).toBe(true);
+  expect(plans).not.toHaveBeenCalled();
 });

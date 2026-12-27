@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import {
+  planUsageAgent,
   ProviderInstanceId,
   ProviderDriverKind,
   type ProviderInstanceConfig,
@@ -14,8 +15,11 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as ServerConfig from "../config.ts";
 import * as Settings from "../serverSettings.ts";
 import * as PlanUsage from "./PlanUsage.ts";
+import { qoderReading } from "./QoderUsage.ts";
 
 const kimi = ProviderInstanceId.make("my-kimi");
 const qwen = ProviderInstanceId.make("my-qwen");
@@ -27,6 +31,17 @@ const kimiInput = { source: "kimi-code", instanceId: kimi } as const;
 const qwenInput = { source: "qwen-code", instanceId: qwen } as const;
 const testLayer = Layer.mergeAll(
   NodeServices.layer,
+  ServerConfig.layerTest("/test", { prefix: "plan-usage-" }).pipe(
+    Layer.provide(NodeServices.layer),
+  ),
+  Layer.succeed(
+    SecretResolver.SecretResolver,
+    SecretResolver.SecretResolver.of({
+      label: (provider) => Effect.succeed(provider),
+      read: (references) => Effect.succeed(references.map(() => undefined)),
+      invalidate: () => Effect.void,
+    }),
+  ),
   FetchHttpClient.layer,
   Settings.layerTest({
     providerInstances: {
@@ -59,6 +74,14 @@ it.effect(
       expect((yield* deny(kimiInput)).status).toBe("denied");
       yield* set({ ...agent("kimi-code"), usageAccess: "denied" });
       expect((yield* deny(kimiInput)).status).toBe("denied");
+      yield* set({ ...agent("qoder"), usageAccess: "allowed" });
+      expect((yield* service.getSnapshot({ source: "qoder-cn", instanceId: kimi })).status).toBe(
+        "denied",
+      );
+      yield* set({ ...agent("qoder"), usageAccess: "denied" });
+      expect(
+        (yield* service.getSnapshot({ source: "qoder", instanceId: kimi, fresh: true })).status,
+      ).toBe("denied");
       expect(read).not.toHaveBeenCalled();
       expect(fetchQuota).not.toHaveBeenCalled();
     }).pipe(
@@ -198,3 +221,36 @@ it.effect(
       expect(fetchQuota).toHaveBeenCalledTimes(6);
     }).pipe(Effect.provide(testLayer)),
 );
+
+it("only recognizes the official directory entry and exact China preset", () => {
+  const china = { source: "local", commandPath: "qodercn", commandArgs: ["--acp"] };
+  const local = (config: unknown) => planUsageAgent({ ...agent("qoder"), config });
+  expect(planUsageAgent(agent("qoder"))).toBe("qoder");
+  expect(planUsageAgent(agent("qoder-cn"))).toBeUndefined();
+  expect(local(china)).toBe("qoder-cn");
+  expect(local({ ...china, commandArgs: ["--acp", "--other"] })).toBeUndefined();
+  expect(local({ ...china, commandPath: "/tmp/qodercn" })).toBeUndefined();
+});
+
+it("keeps expiry separate from resets and never returns private SDK data or invented quota", () => {
+  const result = qoderReading({
+    userId: "private-user",
+    expiresAt: Date.parse("2027-03-01T12:00:00.000Z"),
+    userQuota: { percentage: 25 },
+    addOnQuota: { total: 40, used: 10, remaining: 30, detailUrl: "https://example.test/private" },
+    orgResourcePackage: { available: true, used: 150, cap: 200, remaining: 50 },
+  });
+  expect(result.expiresAt).toBe("2027-03-01T12:00:00.000Z");
+  expect(
+    result.windows.map(({ id, usedPercent, credits }) => [id, usedPercent, credits?.remaining]),
+  ).toEqual([
+    ["userQuota", 25, undefined],
+    ["addOnQuota", 25, 30],
+    ["orgResourcePackage", 75, 50],
+  ]);
+  expect(JSON.stringify(result)).not.toMatch(/private|resetsAt/);
+  expect(qoderReading({ session: { total_credits: 10, model_usage: {} } }).status).toBe("no_data");
+  expect(qoderReading({ userQuota: { percentage: 101 } }).status).toBe("invalid_data");
+  expect(qoderReading({ userQuota: { total: 0, remaining: 0, used: 0 } }).status).toBe("no_data");
+  expect(qoderReading({ userQuota: { remaining: 10 } }).status).toBe("invalid_data");
+});
