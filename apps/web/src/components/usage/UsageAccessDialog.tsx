@@ -44,6 +44,7 @@ export interface UsageAccessPrompt {
   readonly driver: ProviderDriverKind;
   readonly plan?: VibeBossPlanAgent | undefined;
   readonly supported?: boolean;
+  readonly iconKey?: string | undefined;
   readonly iconUrl?: string | undefined;
   readonly name?: string;
 }
@@ -51,6 +52,8 @@ export interface UsageAccessPrompt {
 const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
 
 function planAccessDescription(plan: VibeBossPlanAgent, gt: ReturnType<typeof useGT>) {
+  if (plan === "qoder" || plan === "qoder-cn")
+    return gt`Run the installed CLI to check sign-in and credits`;
   return plan === "kimi-code"
     ? gt`Kimi Code sign-in and subscription limits`
     : gt`Qwen subscription sign-in and weekly credits`;
@@ -257,7 +260,7 @@ export function UsageAccessGroup({
             icon={
               <ProviderInstanceIcon
                 driverKind={prompt.driver}
-                acpRegistryAgentId={prompt.plan}
+                acpRegistryAgentId={prompt.iconKey ?? prompt.plan}
                 acpRegistryIconUrl={prompt.iconUrl}
                 displayName={label}
                 accentColor={accentColor}

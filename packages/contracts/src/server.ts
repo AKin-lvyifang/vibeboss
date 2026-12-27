@@ -1206,6 +1206,8 @@ export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 
 export const ServerConfig = Schema.Struct({
   vibebossPlanUsage: Schema.optionalKey(Schema.Boolean),
+  vibebossQoderUsage: Schema.optionalKey(Schema.Boolean),
+  vibebossArkInstalled: Schema.optionalKey(Schema.Boolean),
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
   cwd: TrimmedNonEmptyString,

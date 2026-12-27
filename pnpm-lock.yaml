@@ -1148,6 +1148,12 @@ importers:
       '@muse-code/sdk':
         specifier: 1.4.6
         version: 1.4.6(patch_hash=e77dbb28105a39fad317279d9f89343903dcdd4e7048dfc6733338cdb9c234f9)(@types/node@24.12.4)
+      '@qoder-ai/qoder-agent-sdk':
+        specifier: 1.0.63
+        version: 1.0.63(supports-color@8.1.1)(zod@4.6.7)
+      '@qodercn-ai/qodercn-agent-sdk':
+        specifier: 1.0.63
+        version: 1.0.63(supports-color@8.1.1)(zod@4.6.7)
       '@t3tools/issue-tracker-jira':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-jira
@@ -7418,6 +7424,18 @@ packages:
         optional: true
       yauzl:
         optional: true
+
+  '@qoder-ai/qoder-agent-sdk@1.0.63':
+    resolution: {integrity: sha512-vPjTrxAZLDTuk50hgVfQdFyIdYvNEzz+MlYoWI/xvNjy+i9vTdDaUzVrezvZU7s7Mavn8aHs9vMMbRVROTvnVQ==}
+    engines: {node: '>=18.0.0'}
+    peerDependencies:
+      zod: ^3.25.0 || ^4.0.0
+
+  '@qodercn-ai/qodercn-agent-sdk@1.0.63':
+    resolution: {integrity: sha512-DgSthSQs/mOd2Y7TVInszCrrtReKzegmHSmrB3PLzCjuVLFVWBJWQTnejwQV3PCp16/WXUTLkVzpI2CqiFEWAg==}
+    engines: {node: '>=18.0.0'}
+    peerDependencies:
+      zod: ^3.25.0 || ^4.0.0
 
   '@react-grab/cli@0.1.44':
     resolution: {integrity: sha512-gMDYY2rw6OWajCcDlXSIgs2LC432YJXSb3Lm5yM187uhRgBYddoEVULi36h+IolX3r7jSb3ew7vn9FfI8NSo0A==}
@@ -18755,6 +18773,22 @@ snapshots:
       yargs: 18.1.0
     optionalDependencies:
       yauzl: 3.4.0
+
+  '@qoder-ai/qoder-agent-sdk@1.0.63(supports-color@8.1.1)(zod@4.6.7)':
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.2(supports-color@8.1.1)(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - supports-color
+
+  '@qodercn-ai/qodercn-agent-sdk@1.0.63(supports-color@8.1.1)(zod@4.6.7)':
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.2(supports-color@8.1.1)(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - supports-color
 
   '@react-grab/cli@0.1.44':
     dependencies:

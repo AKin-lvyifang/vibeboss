@@ -4,11 +4,13 @@ import {
   AuthProvidersManageScope,
   type EnvironmentId,
   planUsageAgent,
+  planAgentName,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, GaugeIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import bailianIcon from "~/assets/vibeboss-bailian.png";
+import volcengineIcon from "~/assets/vibeboss-volcengine.svg";
 import { cn } from "~/lib/utils";
 import { acpInstanceIconSource } from "~/providerInstances";
 import { serverEnvironment } from "~/state/server";
@@ -24,7 +26,7 @@ import {
   type UsageAccessPrompt,
 } from "../usage/UsageAccessDialog";
 import { readsUsage, usageDriverOrder } from "../usage/usageProviders";
-import { useBailianQuotaPreferences } from "./bailianQuotaPreferences";
+import { useCliQuotaPreferences } from "./bailianQuotaPreferences";
 
 export function useUsagePermissions(
   presentations: ReadonlyMap<EnvironmentId, EnvironmentPresentationWithProviders>,
@@ -48,12 +50,13 @@ export function useUsagePermissions(
             environmentId,
             environmentLabel: label,
             plan,
-            supported,
+            supported:
+              plan === "qoder" || plan === "qoder-cn"
+                ? config?.vibebossQoderUsage === true
+                : supported,
+            iconKey: icon?.acpRegistryAgentId,
             iconUrl: icon?.acpRegistryIconUrl,
-            name:
-              instance?.displayName ||
-              displayName ||
-              (plan === "kimi-code" ? "Kimi Code" : "Qwen Code"),
+            name: instance?.displayName || displayName || (plan ? planAgentName(plan) : driver),
             allowed: instance?.usageAccess === "allowed",
             unasked: instance?.usageAccess === undefined,
           },
@@ -64,11 +67,28 @@ export function useUsagePermissions(
           Number(Boolean(a.plan)) - Number(Boolean(b.plan)) ||
           usageDriverOrder(a.driver) - usageDriverOrder(b.driver),
       );
-    return [{ environmentId, label, agents, supported }];
+    return [
+      { environmentId, label, agents, supported, arkInstalled: config?.vibebossArkInstalled },
+    ];
   });
   const managers = useEnvironmentsWithScope(connected, AuthProvidersManageScope);
   const readers = useEnvironmentsWithScope(connected, AuthOrchestrationReadScope);
-  const bailian = useBailianQuotaPreferences(readers);
+  const bailian = useCliQuotaPreferences("bailian", readers);
+  const ark = useCliQuotaPreferences("ark", readers);
+  const arkRows = connected.flatMap(({ environmentId, label, arkInstalled }) => {
+    if (arkInstalled === false || !readers.has(environmentId)) return [];
+    const allowed = ark.enabled.includes(environmentId);
+    if (!allowed && (!arkInstalled || ark.answered || !managers.has(environmentId))) return [];
+    return [
+      {
+        environmentId,
+        label,
+        supported: arkInstalled === true,
+        source: "ark" as const,
+        onAllow: allowed ? undefined : () => ark.save(new Map([[environmentId, true]])),
+      },
+    ];
+  });
   const enabled = connected.filter(
     ({ environmentId }) => readers.has(environmentId) && bailian.enabled.includes(environmentId),
   );
@@ -86,6 +106,7 @@ export function useUsagePermissions(
   const allOff =
     connected.length > 0 &&
     enabled.length === 0 &&
+    arkRows.length === 0 &&
     connected.every(({ agents }) => agents.every((agent) => !agent.allowed));
   return {
     connected,
@@ -94,6 +115,8 @@ export function useUsagePermissions(
     enabled,
     allOff,
     bailian,
+    ark,
+    arkRows,
     planRows,
     planPrompts,
     upgradeRows,
@@ -102,12 +125,14 @@ export function useUsagePermissions(
 
 type Permissions = ReturnType<typeof useUsagePermissions>;
 
-function BailianRow({
+function CliRow({
+  ark = false,
   environmentLabel,
   checked,
   disabled,
   onToggle,
 }: {
+  readonly ark?: boolean;
   readonly environmentLabel?: string | undefined;
   readonly checked: boolean;
   readonly disabled: boolean;
@@ -116,9 +141,13 @@ function BailianRow({
   const gt = useGT();
   return (
     <UsageAccessRow
-      icon={<img src={bailianIcon} alt="" className="size-5 shrink-0" />}
-      label={gt`Alibaba Cloud Bailian`}
-      description={gt`bl sign-in status and Token Plan quota`}
+      icon={<img src={ark ? volcengineIcon : bailianIcon} alt="" className="size-5 shrink-0" />}
+      label={ark ? gt`Volcengine Ark` : gt`Alibaba Cloud Bailian`}
+      description={
+        ark
+          ? gt`arkcli sign-in status and Coding Plan quota`
+          : gt`bl sign-in status and Token Plan quota`
+      }
       environmentLabel={environmentLabel}
       checked={checked}
       disabled={disabled}
@@ -135,27 +164,48 @@ export function VibeBossUsageAccessQuestion({
   readonly permissions: Permissions;
 }) {
   const [selected, setSelected] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
+  const [arkSelected, setArkSelected] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
   const ids = [...new Set(prompts.map((prompt) => prompt.environmentId))];
-  const checked = (id: EnvironmentId) => permissions.readers.has(id) && selected.has(id);
+  const arkIds = ids.filter((id) =>
+    permissions.connected.some((env) => env.environmentId === id && env.arkInstalled),
+  );
+  const has = (set: ReadonlySet<EnvironmentId>, id: EnvironmentId) =>
+    permissions.readers.has(id) && set.has(id);
+  const toggle = (set: ReadonlySet<EnvironmentId>, id: EnvironmentId, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  };
   return (
     <UsageAccessQuestion
       prompts={prompts}
       extra={{
-        anySelected: ids.some(checked),
-        onAnswered: (allow) =>
-          permissions.bailian.save(new Map(ids.map((id) => [id, allow && checked(id)]))),
+        anySelected:
+          ids.some((id) => has(selected, id)) || arkIds.some((id) => has(arkSelected, id)),
+        onAnswered: (allow) => {
+          permissions.bailian.save(new Map(ids.map((id) => [id, allow && has(selected, id)])));
+          if (arkIds.length)
+            permissions.ark.save(new Map(arkIds.map((id) => [id, allow && has(arkSelected, id)])));
+        },
         renderRow: (id, saving, label) => (
-          <BailianRow
-            environmentLabel={label}
-            disabled={saving || !permissions.readers.has(id)}
-            checked={checked(id)}
-            onToggle={(on) => {
-              const next = new Set(selected);
-              if (on) next.add(id);
-              else next.delete(id);
-              setSelected(next);
-            }}
-          />
+          <>
+            <CliRow
+              environmentLabel={label}
+              disabled={saving || !permissions.readers.has(id)}
+              checked={has(selected, id)}
+              onToggle={(on) => setSelected(toggle(selected, id, on))}
+            />
+            {arkIds.includes(id) && (
+              <CliRow
+                ark
+                environmentLabel={label}
+                disabled={saving || !permissions.readers.has(id)}
+                checked={has(arkSelected, id)}
+                onToggle={(on) => setArkSelected(toggle(arkSelected, id, on))}
+              />
+            )}
+          </>
         ),
       }}
     />
@@ -232,7 +282,7 @@ function UsagePermissionsPanel({
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex max-w-md flex-col gap-4 px-4 pb-6 @max-[55rem]/usage:pt-5">
           <p className="text-sm text-muted-foreground @min-[55rem]/usage:text-xs">{gt`Changes apply immediately. Turning off access stops reading that information.`}</p>
-          {connected.map(({ environmentId, label, agents }) => {
+          {connected.map(({ environmentId, label, agents, arkInstalled }) => {
             const environmentLabel = connected.length > 1 ? label : undefined;
             const readOnly = !managers.has(environmentId);
             return (
@@ -247,12 +297,23 @@ function UsagePermissionsPanel({
                 disabled={saving || readOnly}
                 onToggle={(prompt, checked) => void update(prompt, checked)}
               >
-                <BailianRow
+                <CliRow
                   environmentLabel={environmentLabel}
                   checked={bailian.enabled.includes(environmentId)}
                   disabled={readOnly || !readers.has(environmentId)}
                   onToggle={(allowed) => bailian.save(new Map([[environmentId, allowed]]))}
                 />
+                {arkInstalled && (
+                  <CliRow
+                    ark
+                    environmentLabel={environmentLabel}
+                    checked={permissions.ark.enabled.includes(environmentId)}
+                    disabled={readOnly || !readers.has(environmentId)}
+                    onToggle={(allowed) =>
+                      permissions.ark.save(new Map([[environmentId, allowed]]))
+                    }
+                  />
+                )}
               </UsageAccessGroup>
             );
           })}

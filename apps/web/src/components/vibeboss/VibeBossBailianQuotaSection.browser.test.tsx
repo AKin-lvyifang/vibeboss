@@ -66,12 +66,15 @@ function setup(
     readonly readOnly?: boolean;
     readonly providers?: readonly ServerProvider[];
     readonly instances?: Readonly<Record<string, ProviderInstanceConfig>>;
+    readonly qoderServers?: readonly EnvironmentId[];
+    readonly arkServers?: readonly EnvironmentId[];
     readonly planServers?: readonly EnvironmentId[];
     readonly denied?: readonly string[];
   } = {},
 ) {
   const stack = new DisposableStack();
   stack.defer(() => localStorage.removeItem(storageKey));
+  stack.defer(() => localStorage.removeItem("vibeboss:ark-quota-environments:v1"));
   stack.defer(() => localStorage.removeItem(legacyStorageKey));
   if (options.enabled) localStorage.setItem(storageKey, JSON.stringify(options.enabled));
   if (options.legacyEnabled !== undefined) {
@@ -108,7 +111,12 @@ function setup(
         connection: { phase: "connected" as const, error: null, traceId: null },
         refusedRouteIds: [],
         serverConfig: options.planServers?.includes(id)
-          ? { ...config, vibebossPlanUsage: true }
+          ? {
+              ...config,
+              vibebossPlanUsage: true,
+              vibebossQoderUsage: options.qoderServers?.includes(id) ?? false,
+              vibebossArkInstalled: options.arkServers?.includes(id) ?? false,
+            }
           : config,
       },
     ]),
@@ -486,3 +494,132 @@ it.each([false, true])(
     expect(plans).not.toHaveBeenCalled();
   },
 );
+
+it("only offers Ark where installed, waits for consent, keeps the meter while refreshing and stops on revocation", async () => {
+  const { stack, tree, query } = setup([local, remote], {
+    planServers: [local, remote],
+    arkServers: [remote],
+  });
+  using _stack = stack;
+  const result = {
+    status: "ok" as const,
+    checkedAt,
+    windows: [{ id: "ark_weekly", label: "weekly", kind: "weekly" as const, usedPercent: 19 }],
+  };
+  using plans = vi
+    .spyOn(vibeBossEnvironment.planUsageGet, "run")
+    .mockReturnValue(Effect.succeed(result));
+  await using screen = await render(tree(true));
+  expect(screen.getByRole("switch", { name: "Local Volcengine Ark" }).elements()).toHaveLength(0);
+  const toggle = screen.getByRole("switch", { name: "Remote Volcengine Ark" });
+  await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  expect(plans).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect.element(screen.getByText("81% left")).toBeVisible();
+  expect(plans.mock.calls.map(([, args]) => args)).toEqual([
+    { environmentId: remote, input: { source: "ark", fresh: false } },
+  ]);
+  const pending = Promise.withResolvers<typeof result>();
+  plans.mockReturnValueOnce(Effect.promise(() => pending.promise));
+  await screen.rerender(tree(false, { sequence: 1, fresh: true }));
+  await vi.waitFor(() => expect(plans).toHaveBeenCalledTimes(2));
+  expect(screen.container.textContent).toContain("81% left");
+  pending.resolve(result);
+  await screen.getByRole("button", { name: "Usage permissions" }).click();
+  await screen.getByRole("switch", { name: "Remote Volcengine Ark" }).click();
+  await screen.rerender(tree(false, { sequence: 2, fresh: true }));
+  expect(plans).toHaveBeenCalledTimes(2);
+  expect(query).not.toHaveBeenCalled();
+});
+
+it("shows both Qoder editions as distinct opt-ins and never probes a previous server", async () => {
+  const driver = ProviderDriverKind.make("acpRegistry");
+  const cn = ProviderInstanceId.make("cn");
+  const global = ProviderInstanceId.make("intl");
+  const { stack, tree, save } = setup([local, remote], {
+    planServers: [local, remote],
+    qoderServers: [local],
+    providers: [
+      { ...provider("acpRegistry"), instanceId: cn, displayName: "China" },
+      { ...provider("acpRegistry"), instanceId: global, displayName: "International" },
+    ],
+    instances: {
+      [global]: { driver, config: { source: "registry", agentId: "qoder" } },
+      [cn]: { driver, config: { source: "local", commandPath: "qodercn", commandArgs: ["--acp"] } },
+    },
+  });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run");
+  await using screen = await render(tree());
+  const china = screen.getByRole("switch", { name: "Local China" });
+  await expect.element(china).toHaveAttribute("aria-checked", "false");
+  await expect
+    .element(screen.getByRole("switch", { name: "Local International" }))
+    .toHaveAttribute("aria-checked", "false");
+  await expect.element(screen.getByRole("switch", { name: "Remote China" })).toBeDisabled();
+  await china.click();
+  await screen.getByRole("button", { name: "Allow", exact: true }).click();
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(
+    save.mock.calls.some(
+      ([, args]) =>
+        args.environmentId === local && args.input.providerInstanceMutation?.instanceId === cn,
+    ),
+  ).toBe(true);
+  expect(plans).not.toHaveBeenCalled();
+});
+
+it("offers Ark inline until the first browser choice, grants only the chosen machine, and remembers off", async () => {
+  const { stack, tree } = setup([local, remote], {
+    planServers: [local, remote],
+    arkServers: [local, remote],
+    legacyEnabled: true,
+  });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run").mockReturnValue(
+    Effect.succeed({
+      status: "ok",
+      checkedAt,
+      windows: [{ id: "test", label: "monthly", kind: "monthly", usedPercent: 28 }],
+    }),
+  );
+  const arkQueries = () =>
+    plans.mock.calls.map(([, args]) => args).filter((args) => args.input.source === "ark");
+  await using screen = await render(tree());
+  const allow = screen.getByRole("button", { name: "Allow", exact: true });
+  expect(allow.elements()).toHaveLength(2);
+  expect(arkQueries()).toEqual([]);
+  await allow.nth(1).click();
+  await vi.waitFor(() =>
+    expect(arkQueries()).toEqual([
+      { environmentId: remote, input: { source: "ark", fresh: false } },
+    ]),
+  );
+  expect(allow.elements()).toHaveLength(0);
+  await screen.getByRole("button", { name: "Usage permissions" }).click();
+  const other = screen.getByRole("switch", { name: "Local Volcengine Ark" });
+  await expect.element(other).toHaveAttribute("aria-checked", "false");
+  await screen.getByRole("switch", { name: "Remote Volcengine Ark" }).click();
+  await screen.unmount();
+  await using reopened = await render(tree());
+  expect(reopened.getByRole("button", { name: "Allow", exact: true }).elements()).toHaveLength(0);
+  expect(reopened.getByRole("table", { name: "Volcengine Ark" }).elements()).toHaveLength(0);
+  expect(arkQueries()).toHaveLength(1);
+});
+
+it("does not offer inline Ark access during the initial question or again after declining it", async () => {
+  const { stack, tree, save } = setup([local], { planServers: [local], arkServers: [local] });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run");
+  await using screen = await render(tree(true));
+  expect(screen.getByRole("table", { name: "Volcengine Ark" }).elements()).toHaveLength(0);
+  await screen.getByRole("button", { name: "Don't allow", exact: true }).click();
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await expect
+    .element(screen.getByRole("button", { name: "Don't allow", exact: true }))
+    .toBeEnabled();
+  await screen.rerender(tree());
+  await expect.element(screen.getByText("Usage access is off")).toBeVisible();
+  expect(plans).not.toHaveBeenCalled();
+});

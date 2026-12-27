@@ -97,18 +97,22 @@ export function UsageLimitsSection({
       source.quotaAccounts?.some((account) => account.windows.length > 0),
     );
   const hasPlans =
-    permissions.enabled.length > 0 || permissions.planRows.some((row) => row.allowed);
+    permissions.enabled.length > 0 ||
+    permissions.arkRows.some((row) => !row.onAllow) ||
+    permissions.planRows.some((row) => row.allowed);
   const asking =
     !hasBalances && !hasPlans && (accessPrompts.length > 0 || permissions.planPrompts.length > 0);
   const prompts = asking
     ? [...accessPrompts, ...permissions.planPrompts, ...permissions.upgradeRows]
     : [];
   const planRows = asking ? [] : permissions.planRows;
+  const arkRows = asking ? [] : permissions.arkRows;
   const notices = collectLimitNotices(presentations, m, false, prompts);
   const empty =
     !hasBalances &&
     !hasPlans &&
     planRows.length === 0 &&
+    arkRows.length === 0 &&
     externalLinks.length === 0 &&
     notices.length === 0;
   return (
@@ -185,6 +189,7 @@ export function UsageLimitsSection({
         agents={planRows}
         now={now}
         environments={permissions.enabled}
+        ark={arkRows}
         showMachine={permissions.connected.length > 1}
         refresh={refresh}
       />
