@@ -72,16 +72,17 @@ export function useUsagePermissions(
   const enabled = connected.filter(
     ({ environmentId }) => readers.has(environmentId) && bailian.enabled.includes(environmentId),
   );
-  const plans = connected.flatMap(({ agents }) =>
+  const planRows = connected.flatMap(({ agents }) =>
     agents.flatMap((agent) =>
-      agent.plan && readers.has(agent.environmentId) ? [{ ...agent, plan: agent.plan }] : [],
+      agent.plan && (agent.allowed || agent.unasked) && readers.has(agent.environmentId)
+        ? [{ ...agent, plan: agent.plan, canManage: managers.has(agent.environmentId) }]
+        : [],
     ),
   );
-  const planPrompts = plans.filter(
-    (agent) => agent.unasked && managers.has(agent.environmentId) && agent.supported,
+  const planPrompts = planRows.filter(
+    (agent) => agent.unasked && agent.canManage && agent.supported,
   );
-  const planRows = plans.filter((agent) => agent.allowed);
-  const upgradeRows = plans.filter((agent) => agent.unasked && !agent.supported);
+  const upgradeRows = planRows.filter((agent) => agent.unasked && !agent.supported);
   const allOff =
     connected.length > 0 &&
     enabled.length === 0 &&

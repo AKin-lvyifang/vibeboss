@@ -1,13 +1,12 @@
 import {
   ProviderDriverKind,
   type EnvironmentId,
-  type ProviderInstanceId,
   type ServerProviderUsageWindow,
   type VibeBossPlanAgent,
   type VibeBossPlanUsageSnapshot,
 } from "@t3tools/contracts";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CircleAlertIcon, CopyIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import bailianIcon from "~/assets/vibeboss-bailian.png";
@@ -20,6 +19,11 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import {
+  planAccessDescription,
+  useSaveUsageAccess,
+  type UsageAccessPrompt,
+} from "../usage/UsageAccessDialog";
 import { UsageLedgerRow, UsageLedgerTable } from "../usage/UsageLimitLedger";
 import {
   bailianDisplayPercent,
@@ -167,14 +171,12 @@ function BailianStatus({
   );
 }
 
-interface PlanAgentRow {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
+interface PlanAgentRow extends UsageAccessPrompt {
   readonly name: string;
   readonly plan: VibeBossPlanAgent;
-  readonly instanceId: ProviderInstanceId;
   readonly supported: boolean;
-  readonly iconUrl?: string | undefined;
+  readonly allowed: boolean;
+  readonly canManage: boolean;
 }
 
 type Row = PlanAgentRow | BailianQuotaEnvironment;
@@ -270,6 +272,26 @@ function QuotaCell({
   );
 }
 
+function PlanAccess({ agent }: { readonly agent: PlanAgentRow }) {
+  const gt = useGT();
+  const { save, saving } = useSaveUsageAccess();
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-3">
+      <span>{planAccessDescription(agent.plan, gt)}</span>
+      {agent.canManage && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={saving}
+          onClick={() => void save([agent], () => true)}
+        >
+          <T>Allow</T>
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function QuotaRow({
   row,
   now,
@@ -290,6 +312,7 @@ function QuotaRow({
   const gt = useGT();
   const { environmentId, supported } = row;
   const agent = "plan" in row ? row : undefined;
+  const needsConsent = supported && agent !== undefined && !agent.allowed;
   const machine = showMachine ? ("plan" in row ? row.environmentLabel : row.label) : undefined;
   const request = useAtomCommand(vibeBossEnvironment.planUsageGet, {
     reportFailure: false,
@@ -328,6 +351,7 @@ function QuotaRow({
   const key = keyOf(row);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each mounted opt-in owns one cancellable request and keeps its last reading during refresh
   useEffect(() => {
+    if (needsConsent) return;
     const controller = new AbortController();
     queueMicrotask(() => {
       if (controller.signal.aborted) return;
@@ -338,7 +362,7 @@ function QuotaRow({
       );
     });
     return () => controller.abort();
-  }, [key, supported, sequence, fresh]);
+  }, [key, supported, needsConsent, sequence, fresh]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard this reading when its permission is revoked
   useEffect(() => () => publish(key), [key]);
   return (
@@ -350,7 +374,14 @@ function QuotaRow({
         <span className="text-sm font-medium text-foreground">{agent?.name ?? PLAN}</span>
         {machine && <bdi>{machine}</bdi>}
       </div>
-      {snapshot?.windows.length ? (
+      {needsConsent ? (
+        <div
+          role="cell"
+          className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] @2xl/ledger:col-[2/-1]"
+        >
+          <PlanAccess agent={agent} />
+        </div>
+      ) : snapshot?.windows.length ? (
         columns.map(({ key: kind, label }) => (
           <QuotaCell
             key={kind}

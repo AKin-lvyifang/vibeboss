@@ -96,13 +96,14 @@ export function UsageLimitsSection({
     quotaSources.some((source) =>
       source.quotaAccounts?.some((account) => account.windows.length > 0),
     );
-  const hasPlans = permissions.enabled.length > 0 || permissions.planRows.length > 0;
+  const hasPlans =
+    permissions.enabled.length > 0 || permissions.planRows.some((row) => row.allowed);
   const asking =
     !hasBalances && !hasPlans && (accessPrompts.length > 0 || permissions.planPrompts.length > 0);
   const prompts = asking
     ? [...accessPrompts, ...permissions.planPrompts, ...permissions.upgradeRows]
     : [];
-  const planRows = asking ? [] : [...permissions.planRows, ...permissions.upgradeRows];
+  const planRows = asking ? [] : permissions.planRows;
   const notices = collectLimitNotices(presentations, m, false, prompts);
   const empty =
     !hasBalances &&

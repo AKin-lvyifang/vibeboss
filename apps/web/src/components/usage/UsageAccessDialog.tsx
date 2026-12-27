@@ -50,6 +50,12 @@ export interface UsageAccessPrompt {
 
 const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
 
+export function planAccessDescription(plan: VibeBossPlanAgent, gt: ReturnType<typeof useGT>) {
+  return plan === "kimi-code"
+    ? gt`Kimi Code sign-in and subscription limits`
+    : gt`Qwen subscription sign-in and weekly credits`;
+}
+
 export function useSaveUsageAccess() {
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -264,9 +270,7 @@ export function UsageAccessGroup({
               prompt.plan
                 ? !prompt.supported
                   ? gt`Update VibeBoss on this computer to check subscription limits.`
-                  : prompt.plan === "kimi-code"
-                    ? gt`Kimi Code sign-in and subscription limits`
-                    : gt`Qwen subscription sign-in and weekly credits`
+                  : planAccessDescription(prompt.plan, gt)
                 : usageAccessReadsLabel(prompt.driver, m)
             }
             checked={checked(prompt)}
