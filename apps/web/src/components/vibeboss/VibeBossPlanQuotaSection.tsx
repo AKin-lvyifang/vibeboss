@@ -1,5 +1,4 @@
 import {
-  AuthTerminalOperateScope,
   ProviderDriverKind,
   type EnvironmentId,
   type ServerProviderUsageWindow,
@@ -14,7 +13,6 @@ import bailianIcon from "~/assets/vibeboss-bailian.png";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -29,7 +27,12 @@ import {
   formatBailianRemainingPercent,
   formatBailianUsedPercent,
 } from "./bailianQuota.logic";
-import { AUTH_LOGIN_COMMAND, INSTALL_COMMAND, VibeBossBailianSetup } from "./VibeBossBailianSetup";
+import {
+  AUTH_LOGIN_COMMAND,
+  INSTALL_COMMAND,
+  useBailianSetup,
+  VibeBossBailianSetup,
+} from "./VibeBossBailianSetup";
 
 const DIAGNOSE_COMMAND = "bl usage token-plan";
 const PLAN = "Token Plan";
@@ -89,16 +92,14 @@ function Command({
 function BailianStatus({
   snapshot,
   machine,
-  environmentId,
-  onRefresh,
+  setup,
 }: {
   readonly snapshot: VibeBossPlanUsageSnapshot | null;
   readonly machine?: string | undefined;
-  readonly environmentId: EnvironmentId;
-  readonly onRefresh: () => void;
+  readonly setup: ReturnType<typeof useBailianSetup>;
 }) {
   const gt = useGT();
-  const canOperate = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const { canOperate } = setup;
   const reason = snapshot?.errorCode;
   const status = snapshot?.status;
   const message = () => {
@@ -165,11 +166,7 @@ function BailianStatus({
   };
   if (canOperate && (status === "not_installed" || status === "not_authenticated")) {
     return (
-      <VibeBossBailianSetup
-        environmentId={environmentId}
-        install={status === "not_installed"}
-        onRefresh={onRefresh}
-      >
+      <VibeBossBailianSetup setup={setup} install={status === "not_installed"}>
         {message()}
       </VibeBossBailianSetup>
     );
@@ -345,6 +342,9 @@ function QuotaRow({
   const initialSequence = useRef(sequence);
   const [setupRefresh, setSetupRefresh] = useState(0);
   const lastSetupRefresh = useRef(0);
+  const setup = useBailianSetup(agent ? null : environmentId, () =>
+    setSetupRefresh((value) => value + 1),
+  );
   const load = useEffectEvent(
     async (signal: AbortSignal, force: boolean, available: boolean): Promise<Snapshot> => {
       if (!available) {
@@ -366,7 +366,10 @@ function QuotaRow({
       return result._tag === "Success" ? result.value : null;
     },
   );
-  const publish = useEffectEvent(report);
+  const publish = useEffectEvent((key: string, next?: Snapshot) => {
+    if (!agent && next?.windows.length) setup.quotaLoaded();
+    report(key, next);
+  });
   const key = keyOf(row);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each mounted opt-in owns one cancellable request and keeps its last reading during refresh
   useEffect(() => {
@@ -428,15 +431,11 @@ function QuotaRow({
               <PlanStatus snapshot={snapshot} agent={agent} />
             </div>
           ) : (
-            <BailianStatus
-              snapshot={snapshot}
-              machine={machine}
-              environmentId={environmentId}
-              onRefresh={() => setSetupRefresh((value) => value + 1)}
-            />
+            <BailianStatus snapshot={snapshot} machine={machine} setup={setup} />
           )}
         </div>
       )}
+      {setup.terminal}
     </UsageLedgerRow>
   );
 }
