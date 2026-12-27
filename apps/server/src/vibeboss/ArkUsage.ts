@@ -15,6 +15,7 @@ export const installed = Effect.map(launch, (result) => result.kind === "ready")
 
 type Status = VibeBossPlanUsageSnapshot["status"];
 function failure(text: string): Status {
+  if (/\bunknown command\s+\\?["']?(?:usage|plan)\b/iu.test(text)) return "update_cli";
   if (/expired|过期/iu.test(text)) return "expired";
   if (
     /not configured|not logged in|auth login|unauthenticated|unauthorized|login required|未登录/iu.test(

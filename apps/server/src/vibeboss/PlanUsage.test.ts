@@ -249,8 +249,24 @@ it("keeps expiry separate from resets and never returns private SDK data or inve
     ["orgResourcePackage", 75, 50],
   ]);
   expect(JSON.stringify(result)).not.toMatch(/private|resetsAt/);
-  expect(qoderReading({ session: { total_credits: 10, model_usage: {} } }).status).toBe("no_data");
+
   expect(qoderReading({ userQuota: { percentage: 101 } }).status).toBe("invalid_data");
-  expect(qoderReading({ userQuota: { total: 0, remaining: 0, used: 0 } }).status).toBe("no_data");
+
   expect(qoderReading({ userQuota: { remaining: 10 } }).status).toBe("invalid_data");
+});
+
+it("does not treat missing account data as a cacheable answer about the subscription", () => {
+  const session = { total_credits: 10, model_usage: {} };
+  for (const info of [
+    null,
+    {},
+    { session },
+    { session, userType: "free" },
+    { session, orgResourcePackage: { available: false } },
+    { userQuota: { total: 0, remaining: 0, used: 0 } },
+  ])
+    expect(qoderReading(info)).toEqual({ status: "invalid_data", windows: [] });
+  expect(
+    qoderReading({ userQuota: { total: 100, used: 100, remaining: 0 } }).windows[0]?.usedPercent,
+  ).toBe(100);
 });

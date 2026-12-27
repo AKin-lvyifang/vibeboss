@@ -75,11 +75,20 @@ export function useUsagePermissions(
   const readers = useEnvironmentsWithScope(connected, AuthOrchestrationReadScope);
   const bailian = useCliQuotaPreferences("bailian", readers);
   const ark = useCliQuotaPreferences("ark", readers);
-  const arkRows = connected.flatMap(({ environmentId, label, arkInstalled }) =>
-    arkInstalled !== false && readers.has(environmentId) && ark.enabled.includes(environmentId)
-      ? [{ environmentId, label, supported: arkInstalled === true, source: "ark" as const }]
-      : [],
-  );
+  const arkRows = connected.flatMap(({ environmentId, label, arkInstalled }) => {
+    if (arkInstalled === false || !readers.has(environmentId)) return [];
+    const allowed = ark.enabled.includes(environmentId);
+    if (!allowed && (!arkInstalled || ark.answered || !managers.has(environmentId))) return [];
+    return [
+      {
+        environmentId,
+        label,
+        supported: arkInstalled === true,
+        source: "ark" as const,
+        onAllow: allowed ? undefined : () => ark.save(new Map([[environmentId, true]])),
+      },
+    ];
+  });
   const enabled = connected.filter(
     ({ environmentId }) => readers.has(environmentId) && bailian.enabled.includes(environmentId),
   );

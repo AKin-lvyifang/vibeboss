@@ -569,3 +569,57 @@ it("shows both Qoder editions as distinct opt-ins and never probes a previous se
   ).toBe(true);
   expect(plans).not.toHaveBeenCalled();
 });
+
+it("offers Ark inline until the first browser choice, grants only the chosen machine, and remembers off", async () => {
+  const { stack, tree } = setup([local, remote], {
+    planServers: [local, remote],
+    arkServers: [local, remote],
+    legacyEnabled: true,
+  });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run").mockReturnValue(
+    Effect.succeed({
+      status: "ok",
+      checkedAt,
+      windows: [{ id: "test", label: "monthly", kind: "monthly", usedPercent: 28 }],
+    }),
+  );
+  const arkQueries = () =>
+    plans.mock.calls.map(([, args]) => args).filter((args) => args.input.source === "ark");
+  await using screen = await render(tree());
+  const allow = screen.getByRole("button", { name: "Allow", exact: true });
+  expect(allow.elements()).toHaveLength(2);
+  expect(arkQueries()).toEqual([]);
+  await allow.nth(1).click();
+  await vi.waitFor(() =>
+    expect(arkQueries()).toEqual([
+      { environmentId: remote, input: { source: "ark", fresh: false } },
+    ]),
+  );
+  expect(allow.elements()).toHaveLength(0);
+  await screen.getByRole("button", { name: "Usage permissions" }).click();
+  const other = screen.getByRole("switch", { name: "Local Volcengine Ark" });
+  await expect.element(other).toHaveAttribute("aria-checked", "false");
+  await screen.getByRole("switch", { name: "Remote Volcengine Ark" }).click();
+  await screen.unmount();
+  await using reopened = await render(tree());
+  expect(reopened.getByRole("button", { name: "Allow", exact: true }).elements()).toHaveLength(0);
+  expect(reopened.getByRole("table", { name: "Volcengine Ark" }).elements()).toHaveLength(0);
+  expect(arkQueries()).toHaveLength(1);
+});
+
+it("does not offer inline Ark access during the initial question or again after declining it", async () => {
+  const { stack, tree, save } = setup([local], { planServers: [local], arkServers: [local] });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run");
+  await using screen = await render(tree(true));
+  expect(screen.getByRole("table", { name: "Volcengine Ark" }).elements()).toHaveLength(0);
+  await screen.getByRole("button", { name: "Don't allow", exact: true }).click();
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await expect
+    .element(screen.getByRole("button", { name: "Don't allow", exact: true }))
+    .toBeEnabled();
+  await screen.rerender(tree());
+  await expect.element(screen.getByText("Usage access is off")).toBeVisible();
+  expect(plans).not.toHaveBeenCalled();
+});

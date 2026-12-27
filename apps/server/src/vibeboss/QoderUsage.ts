@@ -26,13 +26,13 @@ type Status = Result["status"];
 const empty = (status: Status): Result => ({ status, windows: [] });
 const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
 export function qoderReading(info: UsageInfo | null): Result {
-  if (info === null) return empty("no_data");
+  // getUsageInfo() can drop the upstream error and return only session stats.
+  // Neither a missing bucket nor an account type establishes a subscription status.
+  if (info === null) return empty("invalid_data");
   const windows: Result["windows"][number][] = [];
-  let found = false;
   for (const id of ["userQuota", "addOnQuota", "orgResourcePackage"] as const) {
     const bucket = info[id];
     if (bucket === undefined) continue;
-    found = true;
     if (id === "orgResourcePackage" && info.orgResourcePackage?.available === false) continue;
     const cap = id === "orgResourcePackage" ? info.orgResourcePackage?.cap : info[id]?.total;
     const { used, remaining, percentage } = bucket;
@@ -53,8 +53,7 @@ export function qoderReading(info: UsageInfo | null): Result {
       ...(valid(used) && valid(remaining) ? { credits: { used, remaining } } : {}),
     });
   }
-  if (!windows.length)
-    return empty(found || info.userType || info.session ? "no_data" : "invalid_data");
+  if (!windows.length) return empty("invalid_data");
   const expiry = info.expiresAt;
   if (expiry === undefined || expiry === 0) return { status: "ok", windows };
   if (!Number.isSafeInteger(expiry) || expiry < 1_000_000_000_000 || expiry > 8_640_000_000_000_000)
@@ -123,11 +122,15 @@ const executable = Effect.fn("QoderUsage.executable")(function* (
 function classify(cause: unknown, pat: boolean): Status {
   const code = record(cause).code;
   if (code === "ENOENT") return "not_installed";
+  if (
+    code === "DAEMON_PROTOCOL_ERROR" &&
+    cause instanceof Error &&
+    cause.message.startsWith("daemon is missing required capability: ")
+  )
+    return "update_cli";
   const reason = String(code) + " " + (cause instanceof Error ? cause.message : "");
   if (/timeout|timed out/iu.test(reason)) return "timeout";
   if (/invalid (?:response|payload)|malformed|protocol_error/iu.test(reason)) return "invalid_data";
-  if (/unsupported|unknown method|not supported|not implemented|version mismatch/iu.test(reason))
-    return "update_cli";
   if (/expired|unauthorized|auth_failed|invalid.token|authentication required|401/iu.test(reason))
     return pat ? "invalid_token" : "expired";
   return "failed";

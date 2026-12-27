@@ -41,6 +41,7 @@ const ARK_PLAN = "Coding Plan";
 
 interface CliQuotaEnvironment {
   readonly source?: "ark";
+  readonly onAllow?: (() => void) | undefined;
   readonly supported: boolean;
   readonly environmentId: EnvironmentId;
   readonly label: string;
@@ -212,7 +213,9 @@ function ArkStatus({
     case "timeout":
       return gt`The quota query timed out. Try refreshing later.`;
     case "invalid_data":
-      return gt`Could not read the Ark quota response. Update arkcli, then refresh.`;
+      return gt`Could not read the Ark quota response. Try refreshing later.`;
+    case "update_cli":
+      return gt`This version of arkcli cannot check Coding Plan usage. Update arkcli, then refresh.`;
     default:
       return gt`Could not query Ark. Check your connection and arkcli installation, then refresh.`;
   }
@@ -262,6 +265,8 @@ function PlanStatus({
         ? gt`This connection uses an API key. Sign in with a Qwen subscription or check Token Plan under Bailian.`
         : gt`This connection uses an API key. Sign in with a Kimi Code subscription, then refresh.`;
     case "invalid_data":
+      if (agent.plan === "qoder" || agent.plan === "qoder-cn")
+        return gt`Could not check credits. Try refreshing later.`;
       return gt`Could not read the quota response. Check your subscription in ${{ name }}, then refresh.`;
     case "timeout":
       return gt`The quota query timed out. Try refreshing later.`;
@@ -333,25 +338,24 @@ function QuotaCell({
   );
 }
 
-function PlanAccess({ agent }: { readonly agent: PlanAgentRow }) {
+function PlanAccess({ row }: { readonly row: Row }) {
   const gt = useGT();
   const { save, saving } = useSaveUsageAccess();
+  const allow =
+    "plan" in row ? (row.canManage ? () => void save([row], () => true) : undefined) : row.onAllow;
   return (
     <div className="flex min-w-0 items-center justify-between gap-3">
       <span>
-        {agent.plan === "qoder" || agent.plan === "qoder-cn"
-          ? gt`Run the installed CLI to check sign-in and credits`
-          : agent.plan === "kimi-code"
-            ? gt`Read Kimi Code sign-in and subscription limits`
-            : gt`Read Qwen subscription sign-in and weekly credits`}
+        {!("plan" in row)
+          ? gt`Run arkcli to check sign-in and Coding Plan quota`
+          : row.plan === "qoder" || row.plan === "qoder-cn"
+            ? gt`Run the installed CLI to check sign-in and credits`
+            : row.plan === "kimi-code"
+              ? gt`Read Kimi Code sign-in and subscription limits`
+              : gt`Read Qwen subscription sign-in and weekly credits`}
       </span>
-      {agent.canManage && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={saving}
-          onClick={() => void save([agent], () => true)}
-        >
+      {allow && (
+        <Button size="sm" variant="outline" disabled={saving} onClick={allow}>
           <T>Allow</T>
         </Button>
       )}
@@ -382,7 +386,7 @@ function QuotaRow({
   const agent = "plan" in row ? row : undefined;
   const ark = "source" in row && row.source === "ark";
   const qoder = agent?.plan === "qoder" || agent?.plan === "qoder-cn";
-  const needsConsent = supported && agent !== undefined && !agent.allowed;
+  const needsConsent = "plan" in row ? supported && !row.allowed : !!row.onAllow;
   const machine = showMachine ? ("plan" in row ? row.environmentLabel : row.label) : undefined;
   const request = useAtomCommand(vibeBossEnvironment.planUsageGet, {
     reportFailure: false,
@@ -398,7 +402,7 @@ function QuotaRow({
   const initialSequence = useRef(sequence);
   const [setupRefresh, setSetupRefresh] = useState(0);
   const lastSetupRefresh = useRef(0);
-  const setup = useBailianSetup(agent ? null : environmentId, () =>
+  const setup = useBailianSetup(agent || ark ? null : environmentId, () =>
     setSetupRefresh((value) => value + 1),
   );
   const load = useEffectEvent(
@@ -427,7 +431,7 @@ function QuotaRow({
     },
   );
   const publish = useEffectEvent((key: string, next?: Snapshot) => {
-    if (!agent && next?.windows.length) setup.quotaLoaded();
+    if (!agent && !ark && next?.windows.length) setup.quotaLoaded();
     report(key, next);
   });
   const key = keyOf(row);
@@ -468,7 +472,7 @@ function QuotaRow({
           role="cell"
           className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] @2xl/ledger:col-[2/-1]"
         >
-          <PlanAccess agent={agent} />
+          <PlanAccess row={row} />
         </div>
       ) : snapshot?.windows.length ? (
         columns.map(({ key: kind, label }) => (

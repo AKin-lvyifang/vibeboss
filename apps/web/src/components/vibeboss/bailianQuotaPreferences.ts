@@ -42,5 +42,5 @@ export function useCliQuotaPreferences(
     }
   }
 
-  return { enabled, save };
+  return { enabled, save, answered: saved !== null };
 }
