@@ -20,7 +20,9 @@ export const VibeBossAccountView = Schema.Struct({
   tickets: Schema.optionalKey(Schema.Int),
   canStart: Schema.optionalKey(Schema.Boolean),
   otherComputer: Schema.optionalKey(Schema.String),
-  problem: Schema.optionalKey(Schema.Literals(["offline", "authorization", "storage", "trial"])),
+  problem: Schema.optionalKey(
+    Schema.Literals(["offline", "authorization", "storage", "trial", "session-expired"]),
+  ),
   refreshing: Schema.Boolean,
 });
 export type VibeBossAccountView = typeof VibeBossAccountView.Type;

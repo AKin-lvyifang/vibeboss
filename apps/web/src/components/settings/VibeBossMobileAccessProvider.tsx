@@ -126,7 +126,7 @@ function useMobileAccessState() {
     return deadlineStore(endsAt).subscribe(refreshOnExpiry);
   }, [execute, endsAt]);
   const endpoint =
-    visible && execute && !failed && !busy && state?.phase === "online"
+    visible && execute && !failed && !busy && state?.phase === "online" && state.domain.trim()
       ? createAdvertisedEndpoint({
           id: "vibeboss-mobile",
           label: gt`Phone access (Cloudflare)`,
