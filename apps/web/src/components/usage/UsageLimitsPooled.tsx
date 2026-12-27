@@ -14,6 +14,7 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import { AlertTriangleIcon, ExternalLinkIcon } from "lucide-react";
+import { useState } from "react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { environmentPresentations } from "../../state/presentation";
 import { ensureLocalApi } from "../../localApi";
@@ -23,6 +24,11 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitLedger } from "./UsageLimitLedger";
+import {
+  type BailianQuotaRefreshSignal,
+  VibeBossBailianQuotaSection,
+} from "../vibeboss/VibeBossBailianQuotaSection";
+import { readBailianQuotaPreferences } from "../vibeboss/bailianQuotaPreferences";
 
 type ExternalUsageLink = ReturnType<typeof collectExternalUsageLinks>[number];
 
@@ -54,15 +60,24 @@ function ManageUsageButton({ link }: { readonly link: ExternalUsageLink }) {
 export function UsageLimitsSection({
   now: refreshedAt,
   accessPrompts,
+  refresh,
 }: {
   readonly now: number;
   readonly accessPrompts: readonly UsageAccessPrompt[];
+  readonly refresh?: BailianQuotaRefreshSignal | undefined;
 }) {
   const now = Math.max(refreshedAt, Date.parse(`${useNowMinute()}:00Z`));
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
+  const [bailianEnabled, setBailianEnabled] = useState(() => readBailianQuotaPreferences().enabled);
+  const connectedEnvironments = [...presentations]
+    .filter(([, presentation]) => presentation.connection.phase === "connected")
+    .map(([environmentId, presentation]) => ({
+      environmentId,
+      label: presentation.entry.target.label,
+    }));
 
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
@@ -136,9 +151,15 @@ export function UsageLimitsSection({
       ))}
       {prompts.length > 0 ? (
         <UsageAccessQuestion prompts={prompts} />
-      ) : !hasBalances && externalLinks.length === 0 && notices.length === 0 ? (
+      ) : !hasBalances && !bailianEnabled && externalLinks.length === 0 && notices.length === 0 ? (
         <p className="text-sm text-muted-foreground">{gt`No limits reported.`}</p>
       ) : null}
+      <VibeBossBailianQuotaSection
+        now={now}
+        environments={connectedEnvironments}
+        refresh={refresh}
+        onEnabledChange={setBailianEnabled}
+      />
       <LimitNotices notices={notices} />
     </div>
   );

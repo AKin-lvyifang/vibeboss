@@ -177,6 +177,7 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
+import * as VibeBossBailianUsage from "./vibeboss/BailianUsage.ts";
 import * as KnowledgePoints from "./vibeboss/knowledge/ShortDocuments.ts";
 import * as KnowledgeConversations from "./vibeboss/knowledge/Conversations.ts";
 import * as KnowledgeHistory from "./vibeboss/knowledge/PointHistory.ts";
@@ -3766,6 +3767,7 @@ const layerWsRpc = (
         });
 
         const demo = yield* VibeBossDemoStatus.make;
+        const bailianUsage = yield* VibeBossBailianUsage.VibeBossBailianUsage;
         const vibeBossFileSystem = yield* FileSystem.FileSystem;
         const vibeBossPath = yield* Path.Path;
         const vibeBossTextGeneration = yield* Effect.serviceOption(TextGeneration.TextGeneration);
@@ -4142,6 +4144,7 @@ const layerWsRpc = (
           [WS_METHODS.vibebossDemoSubscribe]: demo.subscribe,
           [WS_METHODS.vibebossDemoVersions]: demo.versions,
           [WS_METHODS.vibebossDemoArrange]: demo.arrange,
+          [WS_METHODS.vibebossBailianUsageGet]: (input) => bailianUsage.getSnapshot(input),
           [WS_METHODS.vibebossKnowledgeGetState]: (input) =>
             withVibeBossServices(
               VibeBossKnowledge.getState(input.paged, input.fresh).pipe(
@@ -5927,6 +5930,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const bailianUsage = yield* VibeBossBailianUsage.make;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5959,6 +5963,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
+              Layer.provide(Layer.succeed(VibeBossBailianUsage.VibeBossBailianUsage, bailianUsage)),
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
