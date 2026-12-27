@@ -40,6 +40,7 @@ interface ProviderStepsProps {
   readonly doubao?: boolean;
   /** Replaces step 2, for agents that sign in through their own terminal flow. */
   readonly signIn?: ReactNode;
+  readonly signInTitle?: string | undefined;
 }
 
 /**
@@ -81,7 +82,7 @@ export function VibeBossProviderSteps(props: ProviderStepsProps) {
         index={1}
         done={installed && props.provider?.auth.status === "authenticated"}
         locked={!installed}
-        title={gt`Sign in or add an API key`}
+        title={props.signInTitle ?? gt`Sign in or add an API key`}
         body={
           !installed || props.provider === undefined ? (
             <p className="px-3 text-muted-foreground sm:px-4">

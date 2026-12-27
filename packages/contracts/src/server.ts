@@ -1728,7 +1728,7 @@ export const ServerProviderUpdatedPayload = Schema.Struct({
   acpPresets: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
-        id: Schema.Literals(["trae", "workbuddy", "deepseek"]),
+        id: Schema.Literals(["trae", "workbuddy", "deepseek", "qoder-cn"]),
         installed: Schema.Boolean,
       }),
     ),

@@ -42,6 +42,13 @@ const ACP_CLI_PRESETS = {
     posix: "npm install -g @deepseek-ai/dsh@latest",
     windows: "npm install -g @deepseek-ai/dsh@latest",
   },
+  "qoder-cn": {
+    binary: "qodercn",
+    windowsBinary: "qodercn",
+    args: ["--acp"],
+    posix: "npm install -g @qodercn-ai/qoderclicn@latest",
+    windows: "npm install -g @qodercn-ai/qoderclicn@latest",
+  },
 } as const;
 
 export type AcpCliPresetId = keyof typeof ACP_CLI_PRESETS;

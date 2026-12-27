@@ -2,23 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationReadScope,
-  AuthProvidersManageScope,
   AuthTerminalOperateScope,
   type EnvironmentId,
-  type ProviderInstanceConfig,
-  type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
-  type ServerProvider,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { XIcon } from "lucide-react";
-import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import {
-  useEnvironmentSettings,
-  usePersistEnvironmentProviderInstanceMutation,
-} from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -32,11 +23,7 @@ import {
   type LocalAgentSetup,
 } from "./localAgentSetup";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
-import {
-  nextProviderEnvironmentWithFieldSecret,
-  nextProviderEnvironmentWithFieldValue,
-} from "./ProviderInstanceCard";
-import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
+import { VibeBossAgentKey } from "./VibeBossAgentKey";
 import { SettingsRow } from "./settingsLayout";
 import { VibeBossProviderSteps } from "../vibeboss/VibeBossProviderSteps";
 
@@ -274,7 +261,8 @@ export function VibeBossLocalAgentSetup({
       ) : null}
 
       {setup.apiKey ? (
-        <LocalAgentApiKey
+        <VibeBossAgentKey
+          token={setup.kind === "qoder-cn"}
           provider={provider}
           environmentId={environmentId}
           instanceId={instanceId}
@@ -283,52 +271,54 @@ export function VibeBossLocalAgentSetup({
         />
       ) : null}
 
-      <SettingsRow
-        title={gt`Sign-in`}
-        control={
-          <LocalAgentDocs href={setup.signInUrl}>
-            <T>Sign-in guide</T>
-          </LocalAgentDocs>
-        }
-        description={
-          setup.kind === "deepseek"
-            ? gt`Or sign in with a DeepSeek account: run this, sign in on the page it opens in a browser on ${{ environment: environmentLabel }}, then close the terminal and recheck.`
-            : setup.kind === "workbuddy"
-              ? gt`Choose your site in the terminal and authorize in the browser.`
-              : gt`Start ${{ name }} and follow its sign-in prompts.`
-        }
-        status={
-          provider?.setup?.canAuthenticate || (signedIn && provider?.auth.canLogout) ? null : (
-            <span role="status">{signInStatus}</span>
-          )
-        }
-      >
-        <div className="grid gap-2 py-2">
-          {signIn ? (
-            <LocalAgentCommand
-              command={signIn}
-              openLabel={gt`Sign in from terminal`}
-              copyLabel={gt`Copy sign-in command`}
-              canOpen={canOperateTerminal && !savingExecutable}
-              onOpen={openTerminal}
-            />
-          ) : null}
-          {windowsDeepSeek && installed && !signedIn && executable === "dsh" ? (
-            <p className="text-xs text-muted-foreground">
-              {gt`If ${{ command: "dsh web" }} is unavailable with the desktop app, use an API key or sign in directly in the app.`}
-            </p>
-          ) : null}
-          {verify ? (
-            <LocalAgentCommand
-              command={verify}
-              openLabel={gt`Check sign-in in terminal`}
-              copyLabel={gt`Copy sign-in status command`}
-              canOpen={canOperateTerminal && !savingExecutable}
-              onOpen={openTerminal}
-            />
-          ) : null}
-        </div>
-      </SettingsRow>
+      {setup.kind === "qoder-cn" && provider?.setup?.canAuthenticate ? null : (
+        <SettingsRow
+          title={gt`Sign-in`}
+          control={
+            <LocalAgentDocs href={setup.signInUrl}>
+              <T>Sign-in guide</T>
+            </LocalAgentDocs>
+          }
+          description={
+            setup.kind === "deepseek"
+              ? gt`Or sign in with a DeepSeek account: run this, sign in on the page it opens in a browser on ${{ environment: environmentLabel }}, then close the terminal and recheck.`
+              : setup.kind === "workbuddy"
+                ? gt`Choose your site in the terminal and authorize in the browser.`
+                : gt`Start ${{ name }} and follow its sign-in prompts.`
+          }
+          status={
+            provider?.setup?.canAuthenticate || (signedIn && provider?.auth.canLogout) ? null : (
+              <span role="status">{signInStatus}</span>
+            )
+          }
+        >
+          <div className="grid gap-2 py-2">
+            {signIn ? (
+              <LocalAgentCommand
+                command={signIn}
+                openLabel={gt`Sign in from terminal`}
+                copyLabel={gt`Copy sign-in command`}
+                canOpen={canOperateTerminal && !savingExecutable}
+                onOpen={openTerminal}
+              />
+            ) : null}
+            {windowsDeepSeek && installed && !signedIn && executable === "dsh" ? (
+              <p className="text-xs text-muted-foreground">
+                {gt`If ${{ command: "dsh web" }} is unavailable with the desktop app, use an API key or sign in directly in the app.`}
+              </p>
+            ) : null}
+            {verify ? (
+              <LocalAgentCommand
+                command={verify}
+                openLabel={gt`Check sign-in in terminal`}
+                copyLabel={gt`Copy sign-in status command`}
+                canOpen={canOperateTerminal && !savingExecutable}
+                onOpen={openTerminal}
+              />
+            ) : null}
+          </div>
+        </SettingsRow>
+      )}
 
       {provider && (provider.setup?.canAuthenticate || (signedIn && provider.auth.canLogout)) ? (
         <ProviderAuthenticationSection
@@ -409,6 +399,9 @@ export function VibeBossLocalAgentSetup({
         readOnly={false}
         onEnable={onEnable}
         signIn={signInRows}
+        signInTitle={
+          setup.kind === "qoder-cn" ? gt`Sign in or enter a personal access token` : undefined
+        }
       />
     ) : (
       <>
@@ -425,147 +418,6 @@ export function VibeBossLocalAgentSetup({
         </p>
       ) : null}
     </>
-  );
-}
-
-function LocalAgentApiKey({
-  provider,
-  environmentId,
-  instanceId,
-  variableName,
-  keysUrl,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly instanceId: ProviderInstanceId;
-  readonly variableName: string;
-  readonly keysUrl: string;
-  readonly provider: ServerProvider | undefined;
-}) {
-  const gt = useGT();
-  const inputId = useId();
-  const instance = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.providerInstances[instanceId],
-  );
-  const persist = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const sources = useSecretSources(environmentId);
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
-  const field = { name: variableName, label: gt`DeepSeek API key`, sensitive: true };
-  const variable = instance?.environment?.find((candidate) => candidate.name === variableName);
-  const saved = variable !== undefined;
-
-  async function save(environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>) {
-    if (!instance || saving || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) {
-      return;
-    }
-    const { environment: _omit, ...rest } = instance;
-    const next: ProviderInstanceConfig = environment.length > 0 ? { ...rest, environment } : rest;
-    setSaving(true);
-    const result = await persist({ operation: "upsert", instanceId, instance: next });
-    setSaving(false);
-    setFailed(result._tag !== "Success");
-    if (result._tag !== "Success" || environment.length === 0) return;
-    // Saving only writes the key; the server checks it against DeepSeek on the next probe.
-    setVerifying(true);
-    await refresh({ environmentId, input: { instanceId, fresh: true } });
-    setVerifying(false);
-  }
-
-  const verdict = !saved || !provider?.installed ? null : provider.auth.status;
-
-  return (
-    <SettingsRow
-      title={
-        <label htmlFor={inputId}>
-          <T>DeepSeek API key</T>
-        </label>
-      }
-      description={
-        <T>
-          Saved to this provider as{" "}
-          <code>
-            <Var>{variableName}</Var>
-          </code>
-          .{" "}
-          <a className="underline" href={keysUrl} target="_blank" rel="noreferrer">
-            Get an API key
-          </a>
-        </T>
-      }
-      status={
-        failed ? (
-          <span role="alert" className="text-destructive">
-            <T>Could not save the API key. Try again.</T>
-          </span>
-        ) : verdict === "unauthenticated" && !verifying ? (
-          <span role="alert" className="text-destructive">
-            <T>DeepSeek rejected this API key. Check it and save again.</T>
-          </span>
-        ) : (
-          <span
-            role="status"
-            className={verdict === "authenticated" && !verifying ? "text-success-foreground" : ""}
-          >
-            {verifying
-              ? gt`Verifying the API key…`
-              : verdict === "authenticated"
-                ? gt`API key verified`
-                : verdict === "unknown"
-                  ? gt`API key saved. Could not verify it right now; check again later.`
-                  : saved
-                    ? gt`API key saved`
-                    : gt`API key not set`}
-          </span>
-        )
-      }
-      control={
-        <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-64">
-          <SecretSourceInput
-            id={inputId}
-            size="sm"
-            className="min-w-0 flex-1"
-            value={variable?.valueRedacted ? "" : (variable?.value ?? "")}
-            configured={variable?.valueRedacted === true}
-            disabled={!instance || !canManage || saving}
-            placeholder="sk-…"
-            spellCheck={false}
-            aria-label={field.label}
-            sources={sources}
-            environmentId={environmentId}
-            onCommit={(value) =>
-              void save(nextProviderEnvironmentWithFieldValue(instance?.environment, field, value))
-            }
-            onSecretChange={(secret) =>
-              void save(
-                nextProviderEnvironmentWithFieldSecret(instance?.environment, field, secret),
-              )
-            }
-          />
-          {saved && canManage ? (
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost-destructive"
-              disabled={saving}
-              onClick={() =>
-                void save(
-                  (instance?.environment ?? []).filter(
-                    (candidate) => candidate.name !== variableName,
-                  ),
-                )
-              }
-              aria-label={gt`Clear DeepSeek API key`}
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          ) : null}
-        </div>
-      }
-    />
   );
 }
 

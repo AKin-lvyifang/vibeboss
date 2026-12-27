@@ -9,6 +9,7 @@ import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
 import type { LocalAgentSetup } from "./localAgentSetup";
+import { qoderCnPreset } from "./VibeBossCnAgents";
 import { DeepSeekIcon, DoubaoIcon, type Icon, TraeIcon, WorkBuddyIcon } from "../Icons";
 
 /** Local ACP agents VibeBoss lists beside the ACP Registry; they launch an installed CLI. */
@@ -111,6 +112,7 @@ export const ACP_LOCAL_PRESETS: ReadonlyArray<AcpLocalPreset> = [
       return DeepSeekIcon;
     },
   },
+  qoderCnPreset,
 ];
 
 export function acpLocalPresetCommand(

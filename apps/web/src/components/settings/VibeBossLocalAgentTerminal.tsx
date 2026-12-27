@@ -44,10 +44,12 @@ export interface LocalAgentTerminalSession {
 
 export function VibeBossLocalAgentTerminal({
   session,
+  expandOnNarrow,
   onCommandFinished,
   onClose,
 }: {
   readonly session: LocalAgentTerminalSession;
+  readonly expandOnNarrow?: boolean;
   readonly onCommandFinished?: (() => void) | undefined;
   readonly onClose: () => void;
 }) {
@@ -215,7 +217,10 @@ export function VibeBossLocalAgentTerminal({
           </Button>
         </div>
       </div>
-      <div className="h-64" inert={setupState === "sizing"}>
+      <div
+        className={expandOnNarrow ? "h-96 @min-[40rem]/settings-row:h-64" : "h-64"}
+        inert={setupState === "sizing"}
+      >
         {terminalReady || setupState === "sizing" ? (
           <TerminalViewport
             threadRef={threadRef}
