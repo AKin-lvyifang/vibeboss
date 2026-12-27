@@ -3,6 +3,7 @@ import type * as Fiber from "effect/Fiber";
 
 import * as Electron from "electron";
 import { renderHtml } from "../DesktopHtml.ts";
+import { createBrowserWindow } from "../electron/ElectronWindow.ts";
 import transitionTemplate from "./transition.html?raw";
 
 const MIN_DURATION_MS = 280;
@@ -105,7 +106,7 @@ function createWindow(
   bounds: Electron.Rectangle,
   alwaysOnTopLevel: SnapShotTransitionOptions["alwaysOnTopLevel"],
 ): Electron.BrowserWindow {
-  const window = new Electron.BrowserWindow({
+  const window = createBrowserWindow({
     ...bounds,
     alwaysOnTop: true,
     backgroundColor: "#00000000",

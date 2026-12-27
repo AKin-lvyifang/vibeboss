@@ -60,6 +60,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Cause from "effect/Cause";
@@ -3785,6 +3786,11 @@ describe("AcpAdapter", () => {
       assert.equal(forked.nativeThreadRef?.nativeId, `${SESSION_ID}-fork`);
       assert.equal(forked.appThreadId, targetThreadId);
       assert.equal(forked.forkedFrom?.providerThreadId, sourceProviderThread.id);
+      const systemRoot = (yield* HostProcess.isWindows)
+        ? Object.entries(yield* HostProcess.Environment).find(
+            ([key]) => key.toUpperCase() === "SYSTEMROOT",
+          )?.[1]
+        : undefined;
       assert.deepEqual(forkActivation?.mcpServers, [
         {
           name: "t3-code",
@@ -3797,6 +3803,7 @@ describe("AcpAdapter", () => {
             { name: "ELECTRON_RUN_AS_NODE", value: "1" },
             { name: "T3_ACP_MCP_ENDPOINT", value: "http://127.0.0.1:43123/mcp" },
             { name: "T3_ACP_MCP_AUTHORIZATION", value: "Bearer target-thread-token" },
+            ...(systemRoot?.trim() ? [{ name: "SystemRoot", value: systemRoot }] : []),
           ],
         },
       ]);

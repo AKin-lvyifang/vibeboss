@@ -21,6 +21,15 @@ import {
 } from "./WindowsForeground.ts";
 import { startWindowsForegroundFocusThread } from "./WindowsForegroundFocusThread.ts";
 
+// Electron's getBackgroundColor() drops alpha, so transparent overlays look like black windows.
+const transparentWindows = new WeakSet<Electron.BrowserWindow>();
+
+export function createBrowserWindow(options: Electron.BrowserWindowConstructorOptions) {
+  const window = new Electron.BrowserWindow(options);
+  if (options.transparent) transparentWindows.add(window);
+  return window;
+}
+
 function windowsForegroundFocusTarget(window: Electron.BrowserWindow) {
   return {
     windowId: window.id,
@@ -243,7 +252,7 @@ export const make = Effect.gen(function* () {
 
       return Effect.try({
         try: () => {
-          const window = new Electron.BrowserWindow(options);
+          const window = createBrowserWindow(options);
           if (behavior?.auxiliary === true) auxiliaryWindows.add(window);
           if (options.titleBarOverlay !== undefined && options.titleBarOverlay !== false) {
             titleBarOverlayWindows.add(window);
@@ -397,7 +406,7 @@ export const make = Effect.gen(function* () {
     ) {
       const windows = yield* listWindows;
       for (const window of windows) {
-        if (yield* isWindowDestroyed(window)) {
+        if (transparentWindows.has(window) || (yield* isWindowDestroyed(window))) {
           continue;
         }
         yield* sync(window, { titleBarOverlay: titleBarOverlayWindows.has(window) });

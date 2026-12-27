@@ -71,6 +71,19 @@ export class PrimaryEnvironmentRequestError extends Schema.TaggedError<PrimaryEn
   }
 
   get i18nMessage(): MarkedText {
+    if (
+      this.operation === "fetch-session-state" &&
+      (readHttpApiStatus(this.cause) === null ||
+        TRANSIENT_BOOTSTRAP_STATUS_CODES.has(this.status) ||
+        (this.status >= 520 && this.status <= 527) ||
+        this.status === 530)
+    ) {
+      return [
+        msg(
+          "Can’t reach your computer. Make sure it’s on and VibeBoss is running, then try again.",
+        ),
+      ];
+    }
     return [
       msg`Primary environment request failed during ${{ operation: this.operation }} (HTTP ${{ status: this.status }}).`,
     ];

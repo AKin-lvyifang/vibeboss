@@ -270,6 +270,23 @@ describe("ACP Registry probe", () => {
     expect(result.models.map((model) => model.id)).toEqual(options.map((option) => option.value));
   });
 
+  it("recognizes skills advertised as bare WorkBuddy commands only on that local CLI", () => {
+    const commands = [
+      { name: "diff", description: "Compare files" },
+      {
+        name: "ego-browser",
+        description: "Browse",
+        _meta: { type: "skill", source: "user", isBuiltIn: false },
+      },
+    ];
+    const local = (commandPath: string) =>
+      decodeSettings({ source: "local", commandPath, commandArgs: ["--acp"] });
+    const result = normalizeAcpRegistryCommands(commands, local("C:\\tools\\codebuddy.exe"));
+    expect(result.skills.map((skill) => skill.name)).toEqual(["ego-browser"]);
+    expect(result.slashCommands.map((command) => command.name)).toEqual(["diff"]);
+    expect(normalizeAcpRegistryCommands(commands, local("opencode")).skills).toEqual([]);
+  });
+
   it("routes dollar-prefixed and Devin skill-category ACP commands to the provider skill menu", () => {
     expect(
       normalizeAcpRegistryCommands([
