@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
-import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -394,8 +394,8 @@ export function UsagePage() {
       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
-  const topbarContent = (
-    <>
+  const renderHeader = (permissions?: ReactNode, disableRefresh = false) => (
+    <header className="@container/usage-header flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b py-2 ps-5 pe-2 [reading-flow:flex-visual]">
       <h1 className="shrink-0 text-sm font-medium @max-xs/usage-header:sr-only">
         <T>Usage</T>
       </h1>
@@ -487,11 +487,12 @@ export function UsagePage() {
         ))}
       </nav>
       <div className="flex shrink-0 items-center gap-1">
+        {permissions}
         <Button
           onClick={refreshWindow}
           aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
           aria-busy={isRefreshing}
-          disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
+          disabled={disableRefresh || isRefreshing || (!showingLimits && !canReadDiagnostics)}
           size="icon-sm"
           variant="ghost"
         >
@@ -499,15 +500,26 @@ export function UsagePage() {
         </Button>
         <AppRouteModalClose />
       </div>
-    </>
+    </header>
   );
+
+  if (showingLimits && selectedEnvironments.length > 0) {
+    return (
+      <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
+        <UsageLimitsSection
+          now={limitsNow}
+          accessPrompts={accessPrompts}
+          refresh={limitsRefresh}
+          renderHeader={renderHeader}
+        />
+      </AppRouteModal>
+    );
+  }
 
   return (
     <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="@container/usage-header flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b py-2 ps-5 pe-2 [reading-flow:flex-visual]">
-          {topbarContent}
-        </header>
+        {renderHeader()}
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <WorkspacePageContainer
@@ -522,12 +534,6 @@ export function UsagePage() {
                     : gt`Connect an environment to see usage.`
                   : gt`Select an environment to see usage.`}
               </p>
-            ) : showingLimits ? (
-              <UsageLimitsSection
-                now={limitsNow}
-                accessPrompts={accessPrompts}
-                refresh={limitsRefresh}
-              />
             ) : accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : shown === null ? (
