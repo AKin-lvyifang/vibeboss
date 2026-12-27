@@ -44,6 +44,7 @@ export function VibeBossAccountSettings({
     {
       offline: gt`Could not refresh. Check your connection.`,
       authorization: gt`Sign-in didn’t finish. Try again.`,
+      "session-expired": gt`Your session has expired. Please sign in again.`,
       storage: gt`Check system keychain access and try again.`,
       trial: gt`Could not confirm the trial. Refresh to check.`,
     }[account.problem];
