@@ -13,6 +13,7 @@ import {
   makePackageManagedProviderMaintenanceResolver,
   makeProviderMaintenanceCapabilities,
   npmGlobalPrefixFromCommandPath,
+  readWrapperScript,
   resolveNpmLatestForUnsupportedNode,
   type ProviderMaintenanceResolutionContext,
   type ProviderMaintenanceResolverServices,
@@ -75,6 +76,10 @@ const packages = {
   deepseek: { name: "@deepseek-ai/dsh", bin: "dsh" },
   "qoder-cn": { name: "@qodercn-ai/qoderclicn", bin: "qodercn" },
 };
+// Qoder CN 1.2.6 configure-path writes a Bash dispatcher. Only this verified script
+// is known to forward --acp to the first qoderclicn on PATH.
+const QODER_CN_DISPATCHER_SHA256 =
+  "6b71acbd3b63302a89b499cdf91b31fa2fdf71b320b7ef73209a47e01122c9b3";
 const nativeSources = {
   workbuddy:
     "https://acc-1258344699.cos.accelerate.myqcloud.com/@tencent-ai/codebuddy-code/releases/latest",
@@ -124,10 +129,9 @@ export const resolveLegacyTraeConfig = Effect.fn("VibeBossAcpMaintenance.legacyT
 });
 
 const npmTarget = Effect.fn("VibeBossAcpMaintenance.npm")(function* (
-  key: keyof typeof packages,
+  pkg: { readonly name: string; readonly bin: string },
   context: ProviderMaintenanceResolutionContext,
 ) {
-  const pkg = packages[key];
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const windows = context.platform === "win32";
@@ -477,10 +481,24 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
       }
       if (preset && !command) {
         if (preset !== "trae") {
-          const npm = yield* npmTarget(preset, {
+          let pkg = packages[preset];
+          let npmCommand = located;
+          if (
+            preset === "qoder-cn" &&
+            platform !== "win32" &&
+            binary === path.join(env.HOME || home, ".qoder-cn/entry/qodercn")
+          ) {
+            const script = yield* readWrapperScript(binary).pipe(Effect.provideContext(services));
+            if ((yield* identify([script])) !== QODER_CN_DISPATCHER_SHA256) return null;
+            const cli = yield* executable("qoderclicn");
+            if (!cli) return null;
+            npmCommand = cli;
+            pkg = { ...pkg, bin: "qoderclicn" };
+          }
+          const npm = yield* npmTarget(pkg, {
             binaryPath: config.commandPath,
-            resolvedCommandPath: found,
-            realCommandPath: binary,
+            resolvedCommandPath: npmCommand.found,
+            realCommandPath: npmCommand.real,
             platform,
             env,
           }).pipe(Effect.provideContext(services));

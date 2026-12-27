@@ -67,6 +67,7 @@ export function VibeBossKimiKey({
         <Suspense fallback={<T>Preparing command...</T>}>
           <LocalAgentTerminal
             session={terminal}
+            expandOnNarrow
             onCommandFinished={recheck}
             onClose={() => {
               setTerminal(null);

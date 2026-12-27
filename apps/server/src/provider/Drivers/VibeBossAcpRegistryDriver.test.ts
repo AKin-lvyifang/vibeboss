@@ -518,7 +518,11 @@ it.effect("publishes the background check and reuses it for an hour unless refre
   }).pipe(Effect.provide(driverLayer)),
 );
 
-const npmPackages = { workbuddy: "@tencent-ai/codebuddy-code", deepseek: "@deepseek-ai/dsh" };
+const npmPackages = {
+  workbuddy: "@tencent-ai/codebuddy-code",
+  deepseek: "@deepseek-ai/dsh",
+  "qoder-cn": "@qodercn-ai/qoderclicn",
+};
 const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
   latest: string | null,
   global = true,
@@ -577,7 +581,11 @@ const makeNpmAgents = Effect.fn("test.makeNpmAgents")(function* (
       Effect.provideService(HostProcess.HomeDirectory, prefix),
     );
   });
-  return { workbuddy: yield* create("workbuddy"), deepseek: yield* create("deepseek") };
+  return {
+    workbuddy: yield* create("workbuddy"),
+    deepseek: yield* create("deepseek"),
+    "qoder-cn": yield* create("qoder-cn"),
+  };
 });
 
 const updates = [
@@ -591,11 +599,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "local ACP installations with POSIX symlinks",
   () => {
     it.live.each(updates)(
-      "recognizes only global npm WorkBuddy and DeepSeek installations ($status)",
+      "recognizes only global npm WorkBuddy, DeepSeek and Qoder CN installations ($status)",
       ({ latest, status }) =>
         Effect.gen(function* () {
           const agents = yield* makeNpmAgents(latest, status !== "manual");
-          for (const key of ["workbuddy", "deepseek"] as const) {
+          for (const key of ["workbuddy", "deepseek", "qoder-cn"] as const) {
             const { snapshot } = agents[key];
             const row = yield* snapshot.refresh;
             const caps = yield* snapshot.resolveMaintenance();
