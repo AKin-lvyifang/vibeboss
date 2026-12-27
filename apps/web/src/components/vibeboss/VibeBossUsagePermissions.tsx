@@ -27,7 +27,6 @@ import { useBailianQuotaPreferences } from "./bailianQuotaPreferences";
 export function useUsagePermissions(
   presentations: ReadonlyMap<EnvironmentId, EnvironmentPresentationWithProviders>,
 ) {
-  const bailian = useBailianQuotaPreferences();
   const connected = [...presentations].flatMap(([environmentId, presentation]) => {
     if (presentation.connection.phase !== "connected") return [];
     const label = presentation.entry.target.label;
@@ -46,6 +45,7 @@ export function useUsagePermissions(
   });
   const managers = useEnvironmentsWithScope(connected, AuthProvidersManageScope);
   const readers = useEnvironmentsWithScope(connected, AuthOrchestrationReadScope);
+  const bailian = useBailianQuotaPreferences(readers);
   const enabled = connected.filter(
     ({ environmentId }) => readers.has(environmentId) && bailian.enabled.includes(environmentId),
   );
@@ -130,7 +130,9 @@ function UsagePermissionsPanel({
   const { save, saving } = useSaveUsageAccess();
   const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
   const update = async (prompt: UsageAccessPrompt, checked: boolean) => {
-    if ((await save([prompt], () => checked)) && checked) {
+    if (!(await save([prompt], () => checked))) return;
+    bailian.save();
+    if (checked) {
       void refresh({
         environmentId: prompt.environmentId,
         input: { instanceId: prompt.instanceId, limitsOnly: true, fresh: true },
@@ -144,6 +146,11 @@ function UsagePermissionsPanel({
     panelRef.current?.focus();
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[role="alertdialog"], [role="dialog"]:not([data-app-modal])')
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       dismiss();

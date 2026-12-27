@@ -239,7 +239,7 @@ function BailianQuotaRow({
             {gt`Checking quota…`}
           </div>
         ) : (
-          <BailianStatus snapshot={snapshot} machine={machine} />
+          <BailianStatus key={snapshot?.status} snapshot={snapshot} machine={machine} />
         )}
       </div>
     </UsageLedgerRow>

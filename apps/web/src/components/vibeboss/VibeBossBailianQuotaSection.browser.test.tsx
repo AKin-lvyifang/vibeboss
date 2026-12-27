@@ -32,6 +32,7 @@ import type { BailianQuotaRefreshSignal } from "./VibeBossBailianQuotaSection";
 
 const checkedAt = "2026-12-27T08:00:00.000Z";
 const storageKey = "vibeboss:bailian-quota-environments:v2";
+const legacyStorageKey = "vibeboss:bailian-quota-preferences:v1";
 const ok: VibeBossBailianUsageSnapshot = {
   status: "ok",
   checkedAt,
@@ -58,6 +59,7 @@ function setup(
   ids: readonly EnvironmentId[],
   options: {
     readonly enabled?: readonly EnvironmentId[];
+    readonly legacyEnabled?: boolean;
     readonly noRead?: boolean;
     readonly readOnly?: boolean;
     readonly providers?: readonly ServerProvider[];
@@ -66,7 +68,11 @@ function setup(
 ) {
   const stack = new DisposableStack();
   stack.defer(() => localStorage.removeItem(storageKey));
-  localStorage.setItem(storageKey, JSON.stringify(options.enabled ?? []));
+  stack.defer(() => localStorage.removeItem(legacyStorageKey));
+  if (options.enabled) localStorage.setItem(storageKey, JSON.stringify(options.enabled));
+  if (options.legacyEnabled !== undefined) {
+    localStorage.setItem(legacyStorageKey, JSON.stringify({ enabled: options.legacyEnabled }));
+  }
   const previous = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previous));
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, usageLimitsShowUsed: false });
@@ -168,6 +174,41 @@ function setup(
   return { stack, tree, answers, query, save };
 }
 
+it("honors the old opt-in until the first edit and preserves the other computer's access", async () => {
+  const { stack, tree, query } = setup([local, remote], { legacyEnabled: true });
+  using _stack = stack;
+  await using screen = await render(tree());
+  expect(query.mock.calls.map(([, input]) => input.environmentId)).toEqual([local, remote]);
+  expect(localStorage.getItem(storageKey)).toBeNull();
+  await screen.getByRole("button", { name: "Usage permissions" }).click();
+  const first = screen.getByRole("switch", { name: "Local Alibaba Cloud Bailian" });
+  const second = screen.getByRole("switch", { name: "Remote Alibaba Cloud Bailian" });
+  await expect.element(first).toHaveAttribute("aria-checked", "true");
+  await expect.element(second).toHaveAttribute("aria-checked", "true");
+  await first.click();
+  await expect.element(first).toHaveAttribute("aria-checked", "false");
+  await expect.element(second).toHaveAttribute("aria-checked", "true");
+  expect(localStorage.getItem(storageKey)).toBe(JSON.stringify([remote]));
+  await screen.unmount();
+  query.mockClear();
+  await using reopened = await render(tree());
+  await expect.element(reopened.getByRole("progressbar")).toBeVisible();
+  expect(query.mock.calls.map(([, input]) => input.environmentId)).toEqual([remote]);
+});
+
+it.each([
+  ["no saved choice", {}],
+  ["old opt-out", { legacyEnabled: false }],
+  ["old opt-in without read permission", { legacyEnabled: true, noRead: true }],
+  ["per-computer opt-out overriding an old opt-in", { legacyEnabled: true, enabled: [] }],
+] as const)("does not query Bailian with %s", async (_, options) => {
+  const { stack, tree, query } = setup([local, remote], options);
+  using _stack = stack;
+  await using screen = await render(tree());
+  await expect.element(screen.getByText("Usage access is off")).toBeVisible();
+  expect(query).not.toHaveBeenCalled();
+});
+
 it("waits for Allow and successful agent saves, then reads only the selected machine even when all agents are off", async () => {
   const { stack, tree, query, save } = setup([local, remote]);
   using _stack = stack;
@@ -186,7 +227,7 @@ it("waits for Allow and successful agent saves, then reads only the selected mac
   await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   await expect.element(allow).toBeEnabled();
   expect(query).not.toHaveBeenCalled();
-  expect(localStorage.getItem(storageKey)).toBe("[]");
+  expect(localStorage.getItem(storageKey)).toBeNull();
   await allow.click();
   await expect.element(screen.getByRole("progressbar")).toBeVisible();
   expect(query.mock.calls.map(([, input]) => input)).toEqual([

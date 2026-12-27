@@ -6,23 +6,32 @@ import { readLocalStorageValue, useLocalStorage } from "../../hooks/useLocalStor
 import { toastManager } from "../ui/toast";
 
 const STORAGE_KEY = "vibeboss:bailian-quota-environments:v2";
-const enabledIds = Schema.Array(EnvironmentId);
+const LEGACY_KEY = "vibeboss:bailian-quota-preferences:v1";
+const legacyPreference = Schema.Struct({ enabled: Schema.Boolean });
+const enabledIds = Schema.NullOr(Schema.Array(EnvironmentId));
 
-export function useBailianQuotaPreferences() {
+export function useBailianQuotaPreferences(readers: ReadonlySet<EnvironmentId>) {
   const gt = useGT();
-  const [enabled, setEnabled] = useLocalStorage(STORAGE_KEY, [], enabledIds);
+  const [saved, setEnabled] = useLocalStorage(STORAGE_KEY, null, enabledIds);
+  // In 0.1.106 a single opt-in covered every connected computer with read access.
+  const enabled =
+    saved ??
+    (readLocalStorageValue(LEGACY_KEY, { enabled: false }, legacyPreference).enabled
+      ? [...readers]
+      : []);
 
-  function save(choices: ReadonlyMap<EnvironmentId, boolean>) {
+  function save(choices: ReadonlyMap<EnvironmentId, boolean> = new Map()) {
+    if (saved !== null && choices.size === 0) return;
     setEnabled((current) => {
-      const next = new Set(current);
+      const next = new Set(current ?? enabled);
       for (const [id, allowed] of choices) {
         if (allowed) next.add(id);
         else next.delete(id);
       }
       return [...next];
     });
-    const stored = readLocalStorageValue(STORAGE_KEY, [], enabledIds);
-    if ([...choices].some(([id, allowed]) => stored.includes(id) !== allowed)) {
+    const stored = readLocalStorageValue(STORAGE_KEY, null, enabledIds);
+    if (stored === null || [...choices].some(([id, allowed]) => stored.includes(id) !== allowed)) {
       toastManager.add({ type: "error", title: gt`Could not save usage access` });
     }
   }
