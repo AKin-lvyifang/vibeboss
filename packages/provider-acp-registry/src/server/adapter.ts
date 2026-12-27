@@ -199,7 +199,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     options.settings.source === "local" ? `local:${options.instanceId}` : registryAgentId;
   const isDevin = registryAgentId === "devin";
   const workBuddySkills = isWorkBuddy(options.settings)
-    ? yield* makeWorkBuddySkills(COMMAND_ADVERTISEMENT_GRACE)
+    ? makeWorkBuddySkills(COMMAND_ADVERTISEMENT_GRACE)
     : undefined;
   const isAntigravityCli =
     options.settings.source === "local" &&
@@ -348,17 +348,22 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     ...(runtimeCoordinator === undefined
       ? {}
       : {
-          onAvailableCommandsUpdate: (commands) => {
+          onAvailableCommandsUpdate: (commands, session) => {
             const available = normalizeAcpRegistryCommands(commands, options.settings);
             const publish = runtimeCoordinator.publishAvailableCommands(
               options.instanceId,
               available,
             );
             return workBuddySkills
-              ? workBuddySkills.replace(commands).pipe(Effect.andThen(publish))
+              ? workBuddySkills.replace(session, commands).pipe(Effect.andThen(publish))
               : publish;
           },
-          ...(workBuddySkills ? { rewriteUserText: workBuddySkills.rewriteUserText } : {}),
+          ...(workBuddySkills
+            ? {
+                rewriteUserText: (text, _turn, session) =>
+                  workBuddySkills.rewriteUserText(session, text),
+              }
+            : {}),
           ...(isDevin
             ? {
                 rewriteUserText: (text) =>

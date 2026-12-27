@@ -1,9 +1,9 @@
-import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
+import type { AcpCommandSession } from "@t3tools/provider-acp/server/adapter";
+import { isInsideMarkdownCode } from "@t3tools/shared/composerContextReferences";
+import { matchInlineSkills, type InlineSkill } from "@t3tools/shared/inlineSkills";
+import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 import type * as AcpSchema from "effect-acp/compat";
 import type { AcpRegistrySettings } from "../settings.ts";
 
@@ -15,44 +15,51 @@ export function isWorkBuddy(settings: AcpRegistrySettings): boolean {
   );
 }
 
-// CodeBuddy dispatches a skill only when /name is the first word of the prompt.
-function skillPrompt(text: string, names: ReadonlySet<string>): string {
-  for (const match of text.matchAll(SKILL_MENTION_PATTERN)) {
-    const name = match[2];
-    if (!name || !names.has(name)) continue;
-    const start = match.index + (match[1]?.length ?? 0);
-    if (text[start] !== "$") continue;
-    const before = text.slice(0, start).trimEnd();
-    const after = text.slice(start + name.length + 1).trimStart();
-    return [`/${name}`, before, after].filter(Boolean).join(" ");
-  }
-  return text;
+interface SessionSkills {
+  readonly skills: ReadonlyArray<InlineSkill>;
+  readonly ready?: Deferred.Deferred<void>;
 }
 
-export const makeWorkBuddySkills = Effect.fn("WorkBuddy.makeSkills")(function* (
-  grace: Duration.Input,
-) {
-  const names = yield* SubscriptionRef.make<ReadonlySet<string> | undefined>(undefined);
-  return {
-    replace: (commands: ReadonlyArray<AcpSchema.AvailableCommand>) =>
-      SubscriptionRef.set(
-        names,
-        new Set(
-          commands
-            .filter((command) => command._meta?.type === "skill")
-            .map((command) => command.name),
-        ),
-      ),
-    rewriteUserText: (text: string) => {
-      if (!text.includes("$") || text.trimStart().startsWith("/")) return Effect.succeed(text);
-      // The first prompt can beat the command update sent just after session/new.
-      return SubscriptionRef.changes(names).pipe(
-        Stream.filter((current) => current !== undefined),
-        Stream.runHead,
-        Effect.timeoutOption(grace),
-        Effect.map(Option.flatten),
-        Effect.map((current) => (Option.isSome(current) ? skillPrompt(text, current.value) : text)),
-      );
-    },
+export function makeWorkBuddySkills(grace: Duration.Input) {
+  // A restarted agent can reuse the same session id before it advertises a new list.
+  const byRuntime = new WeakMap<AcpCommandSession["runtime"], Map<string, SessionSkills>>();
+  const sessionsFor = (runtime: AcpCommandSession["runtime"]) => {
+    let sessions = byRuntime.get(runtime);
+    if (!sessions) {
+      sessions = new Map<string, SessionSkills>();
+      byRuntime.set(runtime, sessions);
+    }
+    return sessions;
   };
-});
+
+  return {
+    replace: Effect.fn("WorkBuddy.replaceSkills")(function* (
+      { runtime, sessionId }: AcpCommandSession,
+      commands: ReadonlyArray<AcpSchema.AvailableCommand>,
+    ) {
+      const sessions = sessionsFor(runtime);
+      const ready = sessions.get(sessionId)?.ready;
+      const skills = commands.filter((command) => command._meta?.type === "skill");
+      sessions.set(sessionId, { skills });
+      if (ready) yield* Deferred.succeed(ready, undefined);
+    }),
+    rewriteUserText: Effect.fn("WorkBuddy.rewriteUserText")(function* (
+      { runtime, sessionId }: AcpCommandSession,
+      text: string,
+    ) {
+      if (!text.includes("$") || text.trimStart().startsWith("/")) return text;
+      const sessions = sessionsFor(runtime);
+      if (!sessions.has(sessionId)) {
+        // An empty entry after timeout prevents a second wait without blocking late updates.
+        const ready = Deferred.makeUnsafe<void>();
+        sessions.set(sessionId, { skills: [], ready });
+        yield* Deferred.await(ready).pipe(Effect.timeoutOption(grace));
+      }
+      for (const { start, skill } of matchInlineSkills(text, sessions.get(sessionId)!.skills)) {
+        if (text[start] !== "$" || isInsideMarkdownCode(text, start)) continue;
+        return start === 0 ? "/" + text.slice(1) : `/${skill.name} ${text}`;
+      }
+      return text;
+    }),
+  };
+}
