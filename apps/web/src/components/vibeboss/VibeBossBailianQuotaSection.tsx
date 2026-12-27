@@ -176,10 +176,7 @@ function BailianQuotaRow({
     reportFailure: false,
     reportDefect: false,
   });
-  const [result, setResult] = useState<{
-    readonly sequence: number;
-    readonly snapshot: VibeBossBailianUsageSnapshot | null;
-  }>();
+  const [snapshot, setSnapshot] = useState<VibeBossBailianUsageSnapshot | null>();
   const sequence = refresh?.sequence ?? 0;
   const initialSequence = useRef(sequence);
   const fresh = refresh?.fresh === true;
@@ -191,13 +188,13 @@ function BailianQuotaRow({
       { environmentId, input: { fresh: sequence !== initialSequence.current && fresh } },
       { signal: controller.signal },
     ).then((response) => {
-      if (!controller.signal.aborted)
-        setResult({ sequence, snapshot: response._tag === "Success" ? response.value : null });
+      if (!controller.signal.aborted) {
+        setSnapshot(response._tag === "Success" ? response.value : null);
+      }
     });
     return () => controller.abort();
   }, [environmentId, sequence, fresh]);
 
-  const snapshot = result?.sequence === sequence ? result.snapshot : undefined;
   const window = snapshot ? bailianQuotaWindow(snapshot) : undefined;
   const reset = window && formatResetsIn(window, now, m);
   const percent = window && bailianDisplayPercent(window.usedPercent, showUsed);

@@ -277,9 +277,14 @@ it("isolates failures, preserves precision and follows the top refresh and used/
   }
   expect(screen.getByRole("progressbar").elements()).toHaveLength(1);
   expect(screen.container.textContent).not.toContain("0%");
+  const pending = Promise.withResolvers<VibeBossBailianUsageSnapshot>();
+  query.mockReturnValueOnce(Effect.promise(() => pending.promise));
   await screen.rerender(tree(false, { sequence: 1, fresh: true }));
   await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(2 * ids.length));
   expect(query.mock.calls.slice(ids.length).every(([, input]) => input.input.fresh)).toBe(true);
+  expect(screen.container.textContent).toContain("99.14% left");
+  pending.resolve({ ...ok, usedPercent: 20 });
+  await expect.element(screen.getByText("80% left")).toBeVisible();
   await screen.rerender(tree(false, { sequence: 2, fresh: false }));
   await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(3 * ids.length));
   expect(query.mock.calls.slice(2 * ids.length).every(([, input]) => !input.input.fresh)).toBe(
