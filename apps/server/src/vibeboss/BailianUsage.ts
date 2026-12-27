@@ -12,20 +12,17 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isExecutableFileWithNode } from "@t3tools/shared/shell";
 import { npmNodeShimScript } from "@t3tools/shared/VibeBossNpmNodeShim";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { makeCachedPlan } from "./PlanUsageCache.ts";
 
-const BAILIAN_BIN = "bl";
 const BAILIAN_ARGS = ["usage", "token-plan", "--output", "json"] as const;
 const BAILIAN_TIMEOUT_MS = 10_000;
 const BAILIAN_MAX_BUFFER_BYTES = 256 * 1024;
-const CACHE_TTL_MS = 5 * 60_000;
 const MACOS_FALLBACK_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] as const;
 const MAX_ISO_TIME_MS = 8_640_000_000_000_000;
 const AUTH_FAILURE_PATTERN =
@@ -197,7 +194,7 @@ const outcomeFromError = (error: unknown): BailianProcessOutcome => {
   };
 };
 
-const runBailianProcess = (host: BailianUsageHost, launch: BailianLaunch) =>
+export const runPlanProcess = (host: BailianUsageHost, launch: BailianLaunch) =>
   Effect.tryPromise({
     try: (signal) => host.execFile(launch.file, launch.args, launch.options, signal),
     catch: (cause) => outcomeFromError(cause),
@@ -347,6 +344,7 @@ const resolveWindowsShim = Effect.fn("VibeBossBailianUsage.resolveWindowsShim")(
   host: BailianUsageHost,
   shimPath: string,
   directories: ReadonlyArray<string>,
+  args: readonly string[],
 ): Effect.fn.Return<LaunchResolution> {
   const path = NodePath.win32;
   const text = yield* hostReadTextFile(host, shimPath);
@@ -391,50 +389,54 @@ const resolveWindowsShim = Effect.fn("VibeBossBailianUsage.resolveWindowsShim")(
     kind: "ready",
     launch: {
       file: node,
-      args: [scriptPath, ...BAILIAN_ARGS],
+      args: [scriptPath, ...args],
       options: makeProcessOptions("win32"),
     },
   };
 });
 
-const resolveLaunch = Effect.fn("VibeBossBailianUsage.resolveLaunch")(function* (
+export const resolvePlanLaunch = Effect.fn("VibeBossPlanUsage.resolveLaunch")(function* (
   host: BailianUsageHost,
+  bin: "bl" | "arkcli",
+  args: readonly string[],
 ): Effect.fn.Return<LaunchResolution> {
-  const directories = searchDirectories(host);
+  const directories = searchDirectories(host).filter(
+    (dir) => bin === "bl" || pathForPlatform(host.platform).isAbsolute(dir),
+  );
   if (host.platform === "win32") {
     const path = NodePath.win32;
     let shimPath: string | undefined;
     for (const directory of directories) {
-      const executable = path.join(directory, `${BAILIAN_BIN}.exe`);
+      const executable = path.join(directory, `${bin}.exe`);
       if (yield* hostIsFile(host, executable)) {
         return {
           kind: "ready",
           launch: {
             file: executable,
-            args: [...BAILIAN_ARGS],
+            args,
             options: makeProcessOptions("win32"),
           },
         };
       }
       if (shimPath === undefined) {
-        const candidate = path.join(directory, `${BAILIAN_BIN}.cmd`);
+        const candidate = path.join(directory, `${bin}.cmd`);
         if (yield* hostIsFile(host, candidate)) shimPath = candidate;
       }
     }
     if (shimPath === undefined) return { kind: "not_installed" };
-    return yield* resolveWindowsShim(host, shimPath, directories);
+    return yield* resolveWindowsShim(host, shimPath, directories, args);
   }
 
   const path = pathForPlatform(host.platform);
   let nonExecutableCandidate: string | undefined;
   for (const directory of directories) {
-    const candidate = path.join(directory, BAILIAN_BIN);
+    const candidate = path.join(directory, bin);
     if (yield* hostIsExecutableFile(host, candidate)) {
       return {
         kind: "ready",
         launch: {
           file: candidate,
-          args: [...BAILIAN_ARGS],
+          args,
           options: makeProcessOptions(host.platform),
         },
       };
@@ -448,19 +450,11 @@ const resolveLaunch = Effect.fn("VibeBossBailianUsage.resolveLaunch")(function* 
 });
 
 const probe = Effect.fn("VibeBossBailianUsage.probe")(function* (host: BailianUsageHost) {
-  const resolution = yield* resolveLaunch(host);
+  const resolution = yield* resolvePlanLaunch(host, "bl", BAILIAN_ARGS);
   if (resolution.kind === "not_installed") return { status: "not_installed" } as const;
   if (resolution.kind === "failed") return failed(resolution.errorCode);
-  const outcome = yield* runBailianProcess(host, resolution.launch);
+  const outcome = yield* runPlanProcess(host, resolution.launch);
   return classifyOutcome(outcome);
-});
-
-const isoFromMillis = (millis: number): string => DateTime.formatIso(DateTime.makeUnsafe(millis));
-
-const toSnapshot = (checkedAtMillis: number, data: ProbeData): Reading => ({
-  ...data,
-  checkedAt: isoFromMillis(checkedAtMillis),
-  windows: data.windows ?? [],
 });
 
 // Older clients understand a single monthly meter. Never substitute a shorter window.
@@ -474,7 +468,9 @@ const legacySnapshot = ({ windows, ...snapshot }: Reading): VibeBossBailianUsage
   };
 };
 
-const makeDefaultHost = Effect.fn("VibeBossBailianUsage.defaultHost")(function* () {
+export const planHost = Effect.gen(function* () {
+  const host = yield* BailianUsageHostRef;
+  if (host) return host;
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
   const execPath = yield* HostProcess.ExecutablePath;
@@ -537,11 +533,6 @@ const makeDefaultHost = Effect.fn("VibeBossBailianUsage.defaultHost")(function* 
   } satisfies BailianUsageHost;
 });
 
-interface CacheEntry {
-  readonly snapshot: Reading;
-  readonly expiresAt: number;
-}
-
 export class VibeBossBailianUsage extends Context.Service<
   VibeBossBailianUsage,
   {
@@ -553,32 +544,13 @@ export class VibeBossBailianUsage extends Context.Service<
 >()("t3/vibeboss/BailianUsage/VibeBossBailianUsage") {}
 
 export const make = Effect.gen(function* () {
-  const hostOverride = yield* BailianUsageHostRef;
-  const host = hostOverride ?? (yield* makeDefaultHost());
-  const serviceScope = yield* Effect.scope;
-  let cache: CacheEntry | undefined;
-
-  // A zero TTL shares only the running probe, including across fresh requests.
-  const refresh = yield* Effect.gen(function* () {
-    const data = yield* probe(host);
-    const checkedAt = yield* Clock.currentTimeMillis;
-    const snapshot = toSnapshot(checkedAt, data);
-    const cacheable = snapshot.status === "ok" || snapshot.status === "no_data";
-    cache = cacheable ? { snapshot, expiresAt: checkedAt + CACHE_TTL_MS } : undefined;
-    return snapshot;
-  }).pipe(Effect.cachedWithTTL(0));
-
-  const getWindows = Effect.fn("VibeBossBailianUsage.getWindows")(function* (
-    input: VibeBossBailianUsageInput,
-  ): Effect.fn.Return<Reading> {
-    const now = yield* Clock.currentTimeMillis;
-    if (input.fresh !== true && cache !== undefined && cache.expiresAt > now) return cache.snapshot;
-
-    // Only service shutdown can cancel bl, even if every client disconnects.
-    const query = yield* Effect.forkIn(refresh, serviceScope, { startImmediately: true });
-    return yield* Fiber.join(query);
-  });
-
+  const host = yield* planHost;
+  const read = yield* makeCachedPlan(
+    probe(host).pipe(Effect.map((data) => ({ ...data, windows: data.windows ?? [] }))),
+  );
+  const getWindows = Effect.fn("VibeBossBailianUsage.getWindows")(
+    (input: VibeBossBailianUsageInput) => read(input.fresh),
+  );
   return VibeBossBailianUsage.of({
     getWindows,
     getSnapshot: Effect.fn("VibeBossBailianUsage.getSnapshot")((input: VibeBossBailianUsageInput) =>

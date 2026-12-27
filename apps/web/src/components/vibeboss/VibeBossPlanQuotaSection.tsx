@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
-import { CheckIcon, CircleAlertIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, CopyIcon, FlameIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import bailianIcon from "~/assets/vibeboss-bailian.png";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -32,8 +32,10 @@ const AUTH_LOGIN_COMMAND = "bl auth login --oauth";
 const DIAGNOSE_COMMAND = "bl usage token-plan";
 const INSTALL_COMMAND = "npm install -g bailian-cli";
 const PLAN = "Token Plan";
+const ARK_PLAN = "Coding Plan";
 
-interface BailianQuotaEnvironment {
+interface CliQuotaEnvironment {
+  readonly source?: "ark";
   readonly supported: boolean;
   readonly environmentId: EnvironmentId;
   readonly label: string;
@@ -167,6 +169,40 @@ function BailianStatus({
   );
 }
 
+function ArkStatus({
+  snapshot,
+  machine,
+  supported,
+}: {
+  readonly snapshot: Snapshot;
+  readonly machine: string | undefined;
+  readonly supported: boolean;
+}) {
+  const gt = useGT();
+  if (!supported) return gt`Update VibeBoss on this computer to check subscription limits.`;
+  switch (snapshot?.status) {
+    case "not_authenticated":
+    case "expired":
+      return (
+        <>
+          {snapshot.status === "expired" ? gt`Ark sign-in expired.` : gt`Not signed in to Ark.`}{" "}
+          {machine
+            ? gt`Run this command in the terminal on ${{ machine }}. Refresh after signing in.`
+            : gt`Run this command in this computer’s terminal. Refresh after signing in.`}
+          <Command command="arkcli auth login volc-sso" action={gt`Copy sign-in command`} />
+        </>
+      );
+    case "no_data":
+      return gt`No active Coding Plan found. Check your subscription in the Ark console, then refresh.`;
+    case "timeout":
+      return gt`The quota query timed out. Try refreshing later.`;
+    case "invalid_data":
+      return gt`Could not read the Ark quota response. Update arkcli, then refresh.`;
+    default:
+      return gt`Could not query Ark. Check your connection and arkcli installation, then refresh.`;
+  }
+}
+
 interface PlanAgentRow extends UsageAccessPrompt {
   readonly name: string;
   readonly plan: VibeBossPlanAgent;
@@ -175,7 +211,7 @@ interface PlanAgentRow extends UsageAccessPrompt {
   readonly canManage: boolean;
 }
 
-type Row = PlanAgentRow | BailianQuotaEnvironment;
+type Row = PlanAgentRow | CliQuotaEnvironment;
 type Snapshot = VibeBossPlanUsageSnapshot | null;
 type Refresh = PlanQuotaRefreshSignal | undefined;
 const keyOf = (row: Row) =>
@@ -312,6 +348,7 @@ function QuotaRow({
   const gt = useGT();
   const { environmentId, supported } = row;
   const agent = "plan" in row ? row : undefined;
+  const ark = "source" in row && row.source === "ark";
   const needsConsent = supported && agent !== undefined && !agent.allowed;
   const machine = showMachine ? ("plan" in row ? row.environmentLabel : row.label) : undefined;
   const request = useAtomCommand(vibeBossEnvironment.planUsageGet, {
@@ -329,7 +366,7 @@ function QuotaRow({
   const load = useEffectEvent(
     async (signal: AbortSignal, force: boolean, available: boolean): Promise<Snapshot> => {
       if (!available) {
-        if (agent) return null;
+        if (agent || ark) return null;
         const old = await legacy({ environmentId, input: { fresh: force } }, { signal });
         if (old._tag !== "Success") return null;
         const window = bailianQuotaWindow(old.value);
@@ -340,7 +377,7 @@ function QuotaRow({
           environmentId,
           input: agent
             ? { source: agent.plan, instanceId: agent.instanceId }
-            : { source: "bailian", fresh: force },
+            : { source: ark ? "ark" : "bailian", fresh: force },
         },
         { signal },
       );
@@ -371,7 +408,9 @@ function QuotaRow({
         role="rowheader"
         className="grid min-w-0 gap-1 text-xs text-muted-foreground [overflow-wrap:anywhere]"
       >
-        <span className="text-sm font-medium text-foreground">{agent?.name ?? PLAN}</span>
+        <span className="text-sm font-medium text-foreground">
+          {agent?.name ?? (ark ? ARK_PLAN : PLAN)}
+        </span>
         {machine && <bdi>{machine}</bdi>}
       </div>
       {needsConsent ? (
@@ -389,7 +428,7 @@ function QuotaRow({
             window={snapshot.windows.find((window) => window.kind === kind)}
             now={now}
             estimated={snapshot.estimatedReset === true}
-            bailian={!agent}
+            bailian={!agent && !ark}
           />
         ))
       ) : (
@@ -405,6 +444,10 @@ function QuotaRow({
           ) : agent ? (
             <div role="status">
               <PlanStatus snapshot={snapshot} agent={agent} />
+            </div>
+          ) : ark ? (
+            <div role="status">
+              <ArkStatus snapshot={snapshot} machine={machine} supported={supported} />
             </div>
           ) : (
             <BailianStatus key={snapshot?.status} snapshot={snapshot} machine={machine} />
@@ -427,8 +470,11 @@ function PlanTable({ rows, ...props }: TableProps & { readonly rows: readonly Ro
   const first = rows[0];
   if (!first) return null;
   const agent = "plan" in first ? first : undefined;
+  const ark = "source" in first && first.source === "ark";
   const label = !agent
-    ? gt`Alibaba Cloud Bailian`
+    ? ark
+      ? gt`Volcengine Ark`
+      : gt`Alibaba Cloud Bailian`
     : agent.plan === "kimi-code"
       ? "Kimi Code"
       : "Qwen Code";
@@ -442,7 +488,7 @@ function PlanTable({ rows, ...props }: TableProps & { readonly rows: readonly Ro
   ].filter(({ key }) =>
     kinds.size
       ? kinds.has(key)
-      : agent?.plan === "kimi-code" || key === (agent ? "weekly" : "monthly"),
+      : ark || agent?.plan === "kimi-code" || key === (agent ? "weekly" : "monthly"),
   );
   const report = (key: string, reading?: Snapshot) =>
     setReports((previous) => {
@@ -464,6 +510,8 @@ function PlanTable({ rows, ...props }: TableProps & { readonly rows: readonly Ro
             className="size-5 shrink-0"
             iconClassName="size-5"
           />
+        ) : ark ? (
+          <FlameIcon className="size-5 shrink-0" aria-hidden />
         ) : (
           <img src={bailianIcon} alt="" className="size-5 shrink-0" />
         )
@@ -489,16 +537,19 @@ function PlanTable({ rows, ...props }: TableProps & { readonly rows: readonly Ro
 export function VibeBossPlanQuotaSection({
   agents,
   environments,
+  ark,
   ...props
 }: TableProps & {
   readonly agents: readonly PlanAgentRow[];
-  readonly environments: readonly BailianQuotaEnvironment[];
+  readonly environments: readonly CliQuotaEnvironment[];
+  readonly ark: readonly CliQuotaEnvironment[];
 }) {
   return (
     <>
       <PlanTable rows={agents.filter((agent) => agent.plan === "kimi-code")} {...props} />
       <PlanTable rows={agents.filter((agent) => agent.plan === "qwen-code")} {...props} />
       <PlanTable rows={environments} {...props} />
+      <PlanTable rows={ark} {...props} />
     </>
   );
 }

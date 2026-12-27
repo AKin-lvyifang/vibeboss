@@ -5,6 +5,7 @@ import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { describe } from "vite-plus/test";
 
+import * as ArkUsage from "./ArkUsage.ts";
 import * as BailianUsage from "./BailianUsage.ts";
 
 interface FakeFile {
@@ -755,3 +756,84 @@ describe("VibeBossBailianUsage", () => {
     }),
   );
 });
+
+it.effect(
+  "discovers arkcli without executing it and shares only the selected Coding Plan reading",
+  () =>
+    Effect.gen(function* () {
+      const periods = [
+        { label: "session", percent: 0, reset_at: "2027-01-01T09:00:00+08:00" },
+        { label: "weekly", percent: 71.5 },
+        { label: "monthly", percent: 100 },
+      ];
+      const { host, calls } = makeHost({
+        files: { "/opt/homebrew/bin/arkcli": "" },
+        execFile: () =>
+          success({
+            viewer: { user_id: "private-user" },
+            items: [
+              { product: "agent-plan", subscribed: true, periods: [] },
+              { product: "coding-plan", subscribed: true, periods },
+            ],
+          }),
+      });
+      const provide = Effect.provideService(BailianUsage.BailianUsageHostRef, host);
+      expect(
+        yield* ArkUsage.installed.pipe(
+          Effect.provideService(BailianUsage.BailianUsageHostRef, makeHost({}).host),
+        ),
+      ).toBe(false);
+      expect(yield* ArkUsage.installed.pipe(provide)).toBe(true);
+      const read = yield* ArkUsage.make.pipe(provide);
+      expect(calls).toHaveLength(0);
+      const [first, second] = yield* Effect.all([read(), read()], {
+        concurrency: "unbounded",
+      }).pipe(provide);
+      expect(first).toEqual(second);
+      expect(
+        first.windows.map(({ kind, usedPercent, resetsAt }) => [kind, usedPercent, resetsAt]),
+      ).toEqual([
+        ["session", 0, "2027-01-01T01:00:00.000Z"],
+        ["weekly", 71.5, undefined],
+        ["monthly", 100, undefined],
+      ]);
+      expect(JSON.stringify(first)).not.toContain("private-user");
+      yield* read().pipe(provide);
+      expect(calls).toMatchObject([
+        {
+          file: "/opt/homebrew/bin/arkcli",
+          args: ["usage", "plan", "--product", "coding-plan", "--format", "json"],
+          options: { shell: false, timeout: 10000 },
+        },
+      ]);
+      yield* read(true).pipe(provide);
+      expect(calls).toHaveLength(2);
+    }),
+);
+it.effect(
+  "returns safe Ark statuses for missing login, expiry, missing plan, invalid results and timeout",
+  () =>
+    Effect.gen(function* () {
+      const item = (props: object) => success({ items: [{ product: "coding-plan", ...props }] });
+      for (const [result, status] of [
+        [
+          exited(1, "", '{"ok":false,"error":{"message":"not configured, run arkcli auth login"}}'),
+          "not_authenticated",
+        ],
+        [item({ error: "token expired private-account", subscribed: false }), "expired"],
+        [item({ subscribed: false }), "no_data"],
+        [item({ subscribed: true, periods: [{ label: "session", percent: 101 }] }), "invalid_data"],
+        [success("not json"), "invalid_data"],
+        [processError("ETIMEDOUT"), "timeout"],
+      ] as const) {
+        const { host } = makeHost({
+          files: { "/usr/local/bin/arkcli": "" },
+          execFile: () => result,
+        });
+        const snapshot = yield* Effect.flatMap(ArkUsage.make, (read) => read()).pipe(
+          Effect.provideService(BailianUsage.BailianUsageHostRef, host),
+        );
+        expect(snapshot).toEqual({ status, checkedAt: expect.any(String), windows: [] });
+      }
+    }),
+);

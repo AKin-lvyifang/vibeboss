@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import * as Path from "effect/Path";
 import * as Settings from "../serverSettings.ts";
+import * as ArkUsage from "./ArkUsage.ts";
 import * as BailianUsage from "./BailianUsage.ts";
 import * as KimiUsage from "./KimiUsage.ts";
 import * as QwenUsage from "./QwenUsage.ts";
@@ -26,6 +27,7 @@ export class VibeBossPlanUsage extends Context.Service<
 
 export const make = Effect.gen(function* () {
   const bailian = yield* BailianUsage.make;
+  const ark = yield* ArkUsage.make;
   const settings = yield* Settings.ServerSettingsService;
   const http = yield* HttpClient.HttpClient;
   const fs = yield* FileSystem.FileSystem;
@@ -34,7 +36,8 @@ export const make = Effect.gen(function* () {
   const getSnapshot = Effect.fn("VibeBossPlanUsage.getSnapshot")(function* (
     input: VibeBossPlanUsageInput,
   ): Effect.fn.Return<VibeBossPlanUsageSnapshot> {
-    if (input.source === "bailian") return yield* bailian.getWindows(input);
+    if (!("instanceId" in input))
+      return input.source === "ark" ? yield* ark(input.fresh) : yield* bailian.getWindows(input);
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     const config = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => undefined));
     const instance = config?.providerInstances[input.instanceId];

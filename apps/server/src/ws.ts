@@ -177,6 +177,7 @@ import * as VibeBoss from "./vibeboss/VibeBoss.ts";
 import * as VibeBossBuiltins from "./vibeboss/VibeBossBuiltins.ts";
 import * as VibeBossCapabilities from "./vibeboss/VibeBossCapabilities.ts";
 import * as VibeBossDemoStatus from "./vibeboss/VibeBossDemoStatus.ts";
+import * as ArkUsage from "./vibeboss/ArkUsage.ts";
 import * as VibeBossPlanUsage from "./vibeboss/PlanUsage.ts";
 import * as KnowledgePoints from "./vibeboss/knowledge/ShortDocuments.ts";
 import * as KnowledgeConversations from "./vibeboss/knowledge/Conversations.ts";
@@ -2404,6 +2405,7 @@ export const layerServerConfigWsRpc = (options: {
       }) {
         const {
           keybindingsConfig,
+          vibebossArkInstalled,
           currentProviders,
           currentSettings,
           environment,
@@ -2412,6 +2414,7 @@ export const layerServerConfigWsRpc = (options: {
           lastEventLoopStall,
         } = yield* Effect.all(
           {
+            vibebossArkInstalled: ArkUsage.installed,
             keybindingsConfig: loadOptions.omitKeybindings
               ? Effect.succeed({ keybindings: [], issues: [] })
               : keybindings.loadConfigState,
@@ -2474,6 +2477,7 @@ export const layerServerConfigWsRpc = (options: {
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
           vibebossPlanUsage: true,
+          vibebossArkInstalled,
           homeDirectory: yield* HostProcess.HomeDirectory,
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,

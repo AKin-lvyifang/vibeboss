@@ -28,7 +28,10 @@ export function planUsageAgent(
 }
 
 export const VibeBossPlanUsageInput = Schema.Union([
-  Schema.Struct({ source: Schema.Literal("bailian"), fresh: Schema.optional(Schema.Boolean) }),
+  Schema.Struct({
+    source: Schema.Literals(["bailian", "ark"]),
+    fresh: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({ source: PlanAgent, instanceId: ProviderInstanceId }),
 ]);
 export type VibeBossPlanUsageInput = typeof VibeBossPlanUsageInput.Type;
