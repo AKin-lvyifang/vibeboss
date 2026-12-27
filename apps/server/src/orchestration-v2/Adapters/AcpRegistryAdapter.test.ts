@@ -421,6 +421,38 @@ const openRegistryHarness = Effect.fn("openRegistryHarness")(function* (
 });
 
 describe("AcpRegistryAdapter", () => {
+  it.effect("sends an advertised WorkBuddy skill as a leading native command", () =>
+    Effect.gen(function* () {
+      const reg = yield* openRegistryHarness({
+        settings: { source: "local", commandPath: "/bin/codebuddy", commandArgs: ["--acp"] },
+        runtime: {
+          initializeResult: defaultAcpInitializeResult(),
+          onPrompt: () => Effect.succeed(END_TURN),
+        },
+      });
+      const ctrl = reg.controller();
+      yield* ctrl.emitAvailableCommands([
+        { name: "diff", description: "Compare files" },
+        {
+          name: "ego-browser",
+          description: "Browse",
+          _meta: { type: "skill", source: "project", isBuiltIn: false },
+        },
+      ]);
+      yield* reg.thread.turn("$ego-browser check $HOME and $diff");
+      assert.deepEqual(ctrl.prompts()[0]?.prompt, [
+        { type: "text", text: "/ego-browser check $HOME and $diff" },
+      ]);
+      yield* reg.thread.turn("Use $ego-browser to check");
+      assert.deepEqual(ctrl.prompts()[1]?.prompt, [
+        { type: "text", text: "/ego-browser Use to check" },
+      ]);
+      yield* ctrl.emitAvailableCommands([]);
+      yield* reg.thread.turn("$ego-browser after removal");
+      assert.include(JSON.stringify(ctrl.prompts()[2]?.prompt), "$ego-browser after removal");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect.each([
     { commandPath: "/root/.local/bin/agy", offers: 1 },
     { commandPath: "/opt/bin/other-agent", offers: 0 },

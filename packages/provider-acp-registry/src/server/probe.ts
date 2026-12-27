@@ -40,6 +40,7 @@ import {
   isAcpThoughtLevelOption,
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
+import { isWorkBuddy } from "./VibeBossWorkBuddy.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 
 const MAX_AUTH_METHODS = 32;
@@ -51,7 +52,7 @@ const PROBE_TIMEOUT_MS = 60_000;
 // Agents that fetch their catalog after session setup (Qoder CLI, OpenCode) settle it in
 // seconds, and agents that load many skills on startup can advertise commands as late.
 // The probe session is deleted afterwards, so anything later is lost until a turn runs.
-const COMMAND_ADVERTISEMENT_GRACE = "5 seconds";
+export const COMMAND_ADVERTISEMENT_GRACE = "5 seconds";
 const MODEL_ADVERTISEMENT_GRACE = "5 seconds";
 const PROBE_SESSION_DELETE_TIMEOUT = "5 seconds";
 const MODEL_DISCOVERY_BATCH_TIMEOUT = "30 seconds";
@@ -294,7 +295,9 @@ function acpRegistryAdvertisesModelCatalog(
 
 export function normalizeAcpRegistryCommands(
   commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
+  settings?: AcpRegistrySettings,
 ): AcpRegistryAvailableCommands {
+  const workBuddy = settings !== undefined && isWorkBuddy(settings);
   const seen = new Set<string>();
   const slashCommands: Array<ServerProviderSlashCommand> = [];
   const skills: Array<ServerProviderSkill> = [];
@@ -307,7 +310,11 @@ export function normalizeAcpRegistryCommands(
     const description = boundedText(command.description, MAX_DESCRIPTION_LENGTH);
     const hint = command.input ? boundedText(command.input.hint, MAX_DESCRIPTION_LENGTH) : "";
     const isDollarSkill = name.startsWith("$");
-    if (isDollarSkill || command._meta?.["cognition.ai/category"] === "Skills") {
+    if (
+      isDollarSkill ||
+      command._meta?.["cognition.ai/category"] === "Skills" ||
+      (workBuddy && command._meta?.type === "skill")
+    ) {
       const skillName = isDollarSkill ? boundedOpaqueValue(name.slice(1), MAX_ID_LENGTH) : name;
       if (skillName === undefined) continue;
       skills.push({
@@ -619,10 +626,10 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       yield* runtime.handleSessionUpdate((notification) => {
         const update = notification.update;
         if (update.sessionUpdate === "available_commands_update") {
-          return Ref.set(commandsRef, normalizeAcpRegistryCommands(update.availableCommands)).pipe(
-            Effect.andThen(Deferred.succeed(commandsAdvertised, undefined)),
-            Effect.asVoid,
-          );
+          return Ref.set(
+            commandsRef,
+            normalizeAcpRegistryCommands(update.availableCommands, input.settings),
+          ).pipe(Effect.andThen(Deferred.succeed(commandsAdvertised, undefined)), Effect.asVoid);
         }
         if (update.sessionUpdate === "config_option_update") {
           const hasAdvertisedModels = acpRegistryAdvertisesModelCatalog(update.configOptions);
