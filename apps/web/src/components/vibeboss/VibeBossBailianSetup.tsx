@@ -1,6 +1,6 @@
 import { AuthTerminalOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode, type Ref } from "react";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -89,11 +89,15 @@ export function useBailianSetup(environmentId: EnvironmentId | null, onRefresh: 
 }
 
 export function VibeBossBailianSetup({
-  setup,
+  triggerRef,
+  disabled,
+  onStart,
   install,
   children,
 }: {
-  readonly setup: ReturnType<typeof useBailianSetup>;
+  readonly triggerRef: Ref<HTMLButtonElement>;
+  readonly disabled: boolean;
+  readonly onStart: (install: boolean) => void;
   readonly install: boolean;
   readonly children: ReactNode;
 }) {
@@ -105,11 +109,11 @@ export function VibeBossBailianSetup({
           {install ? gt`bl is not installed.` : gt`Not signed in to Bailian.`}
         </strong>
         <Button
-          ref={setup.trigger}
+          ref={triggerRef}
           size="sm"
           variant="outline"
-          onClick={() => setup.start(install)}
-          disabled={!!setup.terminal}
+          onClick={() => onStart(install)}
+          disabled={disabled}
         >
           {install ? gt`Install and sign in` : gt`Sign in`}
         </Button>
