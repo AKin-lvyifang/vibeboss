@@ -46,8 +46,10 @@ export function makeWorkBuddySkills(grace: Duration.Input) {
     rewriteUserText: Effect.fn("WorkBuddy.rewriteUserText")(function* (
       { runtime, sessionId }: AcpCommandSession,
       text: string,
+      inlineContextLength = 0,
     ) {
-      if (!text.includes("$") || text.trimStart().startsWith("/")) return text;
+      const userText = text.slice(inlineContextLength);
+      if (!userText.includes("$") || userText.trimStart().startsWith("/")) return text;
       const sessions = sessionsFor(runtime);
       if (!sessions.has(sessionId)) {
         // An empty entry after timeout prevents a second wait without blocking late updates.
@@ -55,9 +57,11 @@ export function makeWorkBuddySkills(grace: Duration.Input) {
         sessions.set(sessionId, { skills: [], ready });
         yield* Deferred.await(ready).pipe(Effect.timeoutOption(grace));
       }
-      for (const { start, skill } of matchInlineSkills(text, sessions.get(sessionId)!.skills)) {
-        if (text[start] !== "$" || isInsideMarkdownCode(text, start)) continue;
-        return start === 0 ? "/" + text.slice(1) : `/${skill.name} ${text}`;
+      for (const { start, skill } of matchInlineSkills(userText, sessions.get(sessionId)!.skills)) {
+        if (userText[start] !== "$" || isInsideMarkdownCode(userText, start)) continue;
+        return inlineContextLength === 0 && start === 0
+          ? "/" + text.slice(1)
+          : `/${skill.name} ${text}`;
       }
       return text;
     }),

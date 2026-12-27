@@ -360,8 +360,8 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
           },
           ...(workBuddySkills
             ? {
-                rewriteUserText: (text, _turn, session) =>
-                  workBuddySkills.rewriteUserText(session, text),
+                rewriteUserText: (text, turnInput, session) =>
+                  workBuddySkills.rewriteUserText(session, text, turnInput.inlineContextLength),
               }
             : {}),
           ...(isDevin

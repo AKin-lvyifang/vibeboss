@@ -55,6 +55,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { appendUserInputAttachmentPaths } from "../../provider/userInputAttachments.ts";
+import { withInlineContext } from "../ContextHandoffDelivery.ts";
 
 const decodeRegistrySettings = Schema.decodeUnknownEffect(AcpRegistryDriver.configSchema);
 const layerTest = Layer.mergeAll(
@@ -461,6 +462,26 @@ describe("AcpRegistryAdapter", () => {
         yield* ctrl.emitAvailableCommands([]);
         yield* reg.thread.turn("$ego-browser after removal");
         assert.include(JSON.stringify(ctrl.prompts()[2]?.prompt), "$ego-browser after removal");
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect.each([
+      { context: "Used $ego-browser earlier.", user: "What happened today?", invoke: false },
+      { context: "Used $ego-browser earlier.", user: "$alpha summarize", invoke: true },
+      { context: "Earlier notes", user: "What happened today?", invoke: false },
+      { context: "Earlier notes", user: "$alpha summarize", invoke: true },
+      { context: "Unclosed example\n```sh", user: "$alpha summarize", invoke: true },
+    ])("matches only the user's skills in '$user' after '$context'", ({ context, user, invoke }) =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        const ctrl = reg.controller();
+        yield* ctrl.emitAvailableCommands([skill("ego-browser"), skill("alpha")]);
+        yield* reg.thread.turn("start");
+        const text = withInlineContext(context, user);
+        yield* reg.thread.turn(text, { inlineContextLength: text.length - user.length });
+        assert.deepEqual(ctrl.prompts()[1]?.prompt, [
+          { type: "text", text: invoke ? "/alpha " + text : text },
+        ]);
       }).pipe(Effect.provide(layerTest)),
     );
 
