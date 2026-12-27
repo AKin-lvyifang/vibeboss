@@ -684,6 +684,32 @@ describe("VibeBossBailianUsage", () => {
     }),
   );
 
+  it.effect("keeps the shared bl query running when the first client disconnects", () =>
+    Effect.gen(function* () {
+      const started = Promise.withResolvers<void>();
+      const result = Promise.withResolvers<BailianUsage.BailianProcessOutcome>();
+      const { host, calls } = posixHost(() => {
+        started.resolve();
+        return result.promise;
+      });
+      const service = yield* serviceFrom(host);
+      const first = yield* Effect.forkChild(service.getSnapshot({}));
+      yield* Effect.promise(() => started.promise);
+      const second = yield* Effect.forkChild(service.getSnapshot({ fresh: true }), {
+        startImmediately: true,
+      });
+
+      yield* Fiber.interrupt(first);
+      result.resolve(success({ hasQuotaData: true, per1MonthPercentage: 0.5 }));
+
+      expect(yield* Fiber.await(second)).toMatchObject({
+        _tag: "Success",
+        value: { status: "ok", usedPercent: 50 },
+      });
+      expect(calls).toHaveLength(1);
+    }),
+  );
+
   it.effect("provides the service through its layer", () =>
     Effect.gen(function* () {
       const { host } = posixHost(
