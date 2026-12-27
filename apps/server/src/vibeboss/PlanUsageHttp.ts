@@ -75,6 +75,8 @@ export const readPlanQuota = Effect.fn("PlanUsage.readQuota")(function* (
   );
   const response = yield* http.execute(request).pipe(
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+    // The HTTP span records transport errors before mapError, including any echoed credentials.
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.mapError(() => "failed" as const),
   );
   if (response.status === 401) return yield* Effect.fail("expired" as const);

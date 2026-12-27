@@ -19,11 +19,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import {
-  planAccessDescription,
-  useSaveUsageAccess,
-  type UsageAccessPrompt,
-} from "../usage/UsageAccessDialog";
+import { useSaveUsageAccess, type UsageAccessPrompt } from "../usage/UsageAccessDialog";
 import { UsageLedgerRow, UsageLedgerTable } from "../usage/UsageLimitLedger";
 import {
   bailianDisplayPercent,
@@ -277,7 +273,11 @@ function PlanAccess({ agent }: { readonly agent: PlanAgentRow }) {
   const { save, saving } = useSaveUsageAccess();
   return (
     <div className="flex min-w-0 items-center justify-between gap-3">
-      <span>{planAccessDescription(agent.plan, gt)}</span>
+      <span>
+        {agent.plan === "kimi-code"
+          ? gt`Read Kimi Code sign-in and subscription limits`
+          : gt`Read Qwen subscription sign-in and weekly credits`}
+      </span>
       {agent.canManage && (
         <Button
           size="sm"

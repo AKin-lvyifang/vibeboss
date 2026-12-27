@@ -6,6 +6,7 @@ import {
   type ProviderInstanceConfig,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { makeLocalFileTracer, makeTraceSink } from "@t3tools/shared/observability";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
@@ -138,6 +139,29 @@ it.effect(
       const unknown = yield* get(kimiInput);
       expect(unknown.status).toBe("invalid_data");
       expect(JSON.stringify([first, second, redirect, unknown])).not.toContain("synthetic");
+      const trace = {
+        filePath: path.join(home, "plan.trace.ndjson"),
+        maxBytes: 1024 * 1024,
+        maxFiles: 1,
+        batchWindowMs: 1000,
+      };
+      const sink = yield* makeTraceSink(trace);
+      const tracer = yield* makeLocalFileTracer({ ...trace, sink });
+      for (const input of [kimiInput, qwenInput]) {
+        fetchQuota.mockImplementationOnce(async (_, init) => {
+          throw new Error(new Headers(init?.headers).get("authorization") ?? "");
+        });
+        const failure = yield* get(input).pipe(
+          Effect.withTracer(tracer),
+          Effect.withTracerEnabled(true),
+        );
+        expect(failure.status).toBe("failed");
+        expect(JSON.stringify(failure)).not.toContain("synthetic");
+      }
+      yield* sink.close();
+      const written = yield* fs.readFileString(trace.filePath);
+      expect(written).toContain("PlanUsage.readQuota");
+      expect(written.includes("synthetic-")).toBe(false);
       yield* fs.writeFileString(
         path.join(qroot, "settings.json"),
         '// API key takes precedence over a previous subscription\n{"security":{"auth":{"selectedType":"openai"}}}',
@@ -171,6 +195,6 @@ it.effect(
         instance: { ...agent("kimi-code"), usageAccess: "denied" },
       });
       expect((yield* get(kimiInput)).status).toBe("denied");
-      expect(fetchQuota).toHaveBeenCalledTimes(4);
+      expect(fetchQuota).toHaveBeenCalledTimes(6);
     }).pipe(Effect.provide(testLayer)),
 );

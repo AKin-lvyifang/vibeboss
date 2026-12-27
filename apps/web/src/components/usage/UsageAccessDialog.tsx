@@ -50,7 +50,7 @@ export interface UsageAccessPrompt {
 
 const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
 
-export function planAccessDescription(plan: VibeBossPlanAgent, gt: ReturnType<typeof useGT>) {
+function planAccessDescription(plan: VibeBossPlanAgent, gt: ReturnType<typeof useGT>) {
   return plan === "kimi-code"
     ? gt`Kimi Code sign-in and subscription limits`
     : gt`Qwen subscription sign-in and weekly credits`;

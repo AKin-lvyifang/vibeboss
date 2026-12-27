@@ -450,10 +450,10 @@ it.each([false, true])(
     await using screen = await render(tree());
     await expect.element(screen.getByRole("table", { name: "Codex" })).toBeVisible();
     await expect
-      .element(screen.getByText("Kimi Code sign-in and subscription limits"))
+      .element(screen.getByText("Read Kimi Code sign-in and subscription limits"))
       .toBeVisible();
     await expect
-      .element(screen.getByText("Qwen subscription sign-in and weekly credits"))
+      .element(screen.getByText("Read Qwen subscription sign-in and weekly credits"))
       .toBeVisible();
     expect(screen.container.textContent).not.toContain("Hidden");
     expect(plans).not.toHaveBeenCalled();
