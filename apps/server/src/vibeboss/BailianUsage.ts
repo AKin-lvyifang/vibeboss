@@ -14,11 +14,10 @@ import { npmNodeShimScript } from "@t3tools/shared/VibeBossNpmNodeShim";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
 const BAILIAN_BIN = "bl";
@@ -60,6 +59,7 @@ export interface BailianUsageHost {
     file: string,
     args: ReadonlyArray<string>,
     options: BailianExecOptions,
+    signal: AbortSignal,
   ) => Promise<BailianProcessOutcome>;
 }
 
@@ -193,7 +193,7 @@ const outcomeFromError = (error: unknown): BailianProcessOutcome => {
 
 const runBailianProcess = (host: BailianUsageHost, launch: BailianLaunch) =>
   Effect.tryPromise({
-    try: () => host.execFile(launch.file, launch.args, launch.options),
+    try: (signal) => host.execFile(launch.file, launch.args, launch.options, signal),
     catch: (cause) => outcomeFromError(cause),
   }).pipe(
     Effect.match({
@@ -484,13 +484,14 @@ const makeDefaultHost = Effect.fn("VibeBossBailianUsage.defaultHost")(function* 
       file: string,
       args: ReadonlyArray<string>,
       options: BailianExecOptions,
+      signal: AbortSignal,
     ): Promise<BailianProcessOutcome> =>
       new Promise((resolve) => {
         try {
           NodeChildProcess.execFile(
             file,
             [...args],
-            { ...options, encoding: "utf8" },
+            { ...options, encoding: "utf8", signal },
             (error, stdout, stderr) => {
               if (error === null) {
                 resolve({
@@ -523,21 +524,6 @@ interface CacheEntry {
   readonly expiresAt: number;
 }
 
-interface CacheState {
-  readonly cache: CacheEntry | undefined;
-  readonly inflight: Deferred.Deferred<VibeBossBailianUsageSnapshot> | undefined;
-}
-
-type InflightDecision =
-  | {
-      readonly kind: "join";
-      readonly deferred: Deferred.Deferred<VibeBossBailianUsageSnapshot>;
-    }
-  | {
-      readonly kind: "lead";
-      readonly deferred: Deferred.Deferred<VibeBossBailianUsageSnapshot>;
-    };
-
 export class VibeBossBailianUsage extends Context.Service<
   VibeBossBailianUsage,
   {
@@ -550,56 +536,28 @@ export class VibeBossBailianUsage extends Context.Service<
 export const make = Effect.gen(function* () {
   const hostOverride = yield* BailianUsageHostRef;
   const host = hostOverride ?? (yield* makeDefaultHost());
-  const state = yield* Ref.make<CacheState>({ cache: undefined, inflight: undefined });
+  const serviceScope = yield* Effect.scope;
+  let cache: CacheEntry | undefined;
+
+  // A zero TTL shares only the running probe, including across fresh requests.
+  const refresh = yield* Effect.gen(function* () {
+    const data = yield* probe(host);
+    const checkedAt = yield* Clock.currentTimeMillis;
+    const snapshot = toSnapshot(checkedAt, data);
+    const cacheable = snapshot.status === "ok" || snapshot.status === "no_data";
+    cache = cacheable ? { snapshot, expiresAt: checkedAt + CACHE_TTL_MS } : undefined;
+    return snapshot;
+  }).pipe(Effect.cachedWithTTL(0));
 
   const getSnapshot = Effect.fn("VibeBossBailianUsage.getSnapshot")(function* (
     input: VibeBossBailianUsageInput,
   ): Effect.fn.Return<VibeBossBailianUsageSnapshot> {
-    const fresh = input.fresh === true;
     const now = yield* Clock.currentTimeMillis;
-    if (!fresh) {
-      const current = yield* Ref.get(state);
-      if (current.cache !== undefined && current.cache.expiresAt > now) {
-        return current.cache.snapshot;
-      }
-    }
-    const pending = yield* Deferred.make<VibeBossBailianUsageSnapshot>();
-    const decision = yield* Ref.modify(
-      state,
-      (current): readonly [InflightDecision, CacheState] => {
-        if (current.inflight !== undefined) {
-          return [{ kind: "join", deferred: current.inflight }, current];
-        }
-        return [
-          { kind: "lead", deferred: pending },
-          { ...current, inflight: pending },
-        ];
-      },
-    );
-    if (decision.kind === "join") return yield* Deferred.await(decision.deferred);
+    if (input.fresh !== true && cache !== undefined && cache.expiresAt > now) return cache.snapshot;
 
-    const cleanup = Ref.modify(state, (current) => {
-      if (current.inflight !== pending) return [false, current] as const;
-      return [true, { ...current, inflight: undefined }] as const;
-    }).pipe(
-      Effect.flatMap((claimed) => (claimed ? Deferred.interrupt(pending) : Effect.succeed(false))),
-      Effect.ignore,
-    );
-
-    const run = Effect.gen(function* () {
-      const data = yield* probe(host);
-      const checkedAt = yield* Clock.currentTimeMillis;
-      const snapshot = toSnapshot(checkedAt, data);
-      const cacheable = snapshot.status === "ok" || snapshot.status === "no_data";
-      yield* Ref.update(state, (current) => ({
-        cache: cacheable ? { snapshot, expiresAt: checkedAt + CACHE_TTL_MS } : undefined,
-        inflight: current.inflight === pending ? undefined : current.inflight,
-      }));
-      yield* Deferred.succeed(pending, snapshot);
-      return snapshot;
-    }).pipe(Effect.ensuring(cleanup));
-
-    return yield* run;
+    // Only service shutdown can cancel bl, even if every client disconnects.
+    const query = yield* Effect.forkIn(refresh, serviceScope, { startImmediately: true });
+    return yield* Fiber.join(query);
   });
 
   return VibeBossBailianUsage.of({ getSnapshot });
