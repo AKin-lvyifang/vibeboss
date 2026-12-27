@@ -55,6 +55,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { appendUserInputAttachmentPaths } from "../../provider/userInputAttachments.ts";
+import { withInlineContext } from "../ContextHandoffDelivery.ts";
 
 const decodeRegistrySettings = Schema.decodeUnknownEffect(AcpRegistryDriver.configSchema);
 const layerTest = Layer.mergeAll(
@@ -421,6 +422,161 @@ const openRegistryHarness = Effect.fn("openRegistryHarness")(function* (
 });
 
 describe("AcpRegistryAdapter", () => {
+  describe("WorkBuddy skills", () => {
+    const skill = (name: string) => ({
+      name,
+      description: "Browse",
+      _meta: { type: "skill", source: "project", isBuiltIn: false },
+    });
+    const open = () =>
+      openRegistryHarness({
+        settings: { source: "local", commandPath: "/bin/codebuddy", commandArgs: ["--acp"] },
+        runtime: {
+          initializeResult: defaultAcpInitializeResult({
+            agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } },
+          }),
+          onPrompt: () => Effect.succeed(END_TURN),
+        },
+      });
+
+    it.effect("preserves the entire message when invoking the first advertised skill", () =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        const ctrl = reg.controller();
+        yield* ctrl.emitAvailableCommands([
+          { name: "diff", description: "Compare files" },
+          skill("ego-browser"),
+          skill("review"),
+        ]);
+        const leading = "$ego-browser\n\n  check $HOME and $diff with $review";
+        const inline = "Use this:\n\n$ego-browser\n\n  - item\n  - more";
+        yield* reg.thread.turn(leading);
+        yield* reg.thread.turn(inline);
+        assert.deepEqual(
+          ctrl.prompts().map((p) => p.prompt),
+          [
+            [{ type: "text", text: "/" + leading.slice(1) }],
+            [{ type: "text", text: "/ego-browser " + inline }],
+          ],
+        );
+        yield* ctrl.emitAvailableCommands([]);
+        yield* reg.thread.turn("$ego-browser after removal");
+        assert.include(JSON.stringify(ctrl.prompts()[2]?.prompt), "$ego-browser after removal");
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect.each([
+      { context: "Used $ego-browser earlier.", user: "What happened today?", invoke: false },
+      { context: "Used $ego-browser earlier.", user: "$alpha summarize", invoke: true },
+      { context: "Earlier notes", user: "What happened today?", invoke: false },
+      { context: "Earlier notes", user: "$alpha summarize", invoke: true },
+      { context: "Unclosed example\n```sh", user: "$alpha summarize", invoke: true },
+    ])("matches only the user's skills in '$user' after '$context'", ({ context, user, invoke }) =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        const ctrl = reg.controller();
+        yield* ctrl.emitAvailableCommands([skill("ego-browser"), skill("alpha")]);
+        yield* reg.thread.turn("start");
+        const text = withInlineContext(context, user);
+        yield* reg.thread.turn(text, { inlineContextLength: text.length - user.length });
+        assert.deepEqual(ctrl.prompts()[1]?.prompt, [
+          { type: "text", text: invoke ? "/alpha " + text : text },
+        ]);
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("ignores code examples and keeps looking for a skill outside code", () =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        const ctrl = reg.controller();
+        yield* ctrl.emitAvailableCommands([skill("review"), skill("browse")]);
+        yield* reg.thread.turn("start");
+        const code = "Explain `echo $review now`\n\n```sh\necho $review\n```";
+        yield* reg.thread.turn(code);
+        yield* reg.thread.turn(code + "\n$browse");
+        assert.deepEqual(ctrl.prompts()[1]?.prompt, [{ type: "text", text: code }]);
+        assert.deepEqual(ctrl.prompts()[2]?.prompt, [
+          { type: "text", text: "/browse " + code + "\n$browse" },
+        ]);
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("keeps distinct skill lists when switching between two ACP sessions", () =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        const ctrl = reg.controller();
+        yield* ctrl.emitAvailableCommands([skill("alpha")]);
+        yield* reg.thread.turn("start");
+        const fork = yield* reg.thread.fork();
+        assert.isNotNull(fork.appThreadId);
+        const forkId = fork.nativeThreadRef?.nativeId;
+        assert.exists(forkId);
+        const other = yield* reg.harness.ensureThread({
+          threadId: fork.appThreadId,
+          existingProviderThread: fork,
+        });
+        yield* ctrl.emitAvailableCommands([skill("beta")], forkId);
+        yield* other.turn("$beta in fork");
+        yield* reg.thread.turn("$alpha in original");
+        yield* reg.thread.turn("$beta in original");
+        assert.deepEqual(
+          ctrl
+            .prompts()
+            .slice(1)
+            .map((p) => p.prompt),
+          [
+            [{ type: "text", text: "/beta in fork" }],
+            [{ type: "text", text: "/alpha in original" }],
+            [{ type: "text", text: "$beta in original" }],
+          ],
+        );
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("waits only once without a list and still accepts a late update", () =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        const ctrl = reg.controller();
+        const first = yield* reg.thread.turn("$review first").pipe(Effect.forkChild());
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(first);
+        const second = yield* reg.thread.turn("$review second").pipe(Effect.forkChild());
+        yield* TestClock.adjust(0);
+        assert.deepEqual(ctrl.prompts()[1]?.prompt, [{ type: "text", text: "$review second" }]);
+        yield* Fiber.join(second);
+        yield* ctrl.emitAvailableCommands([skill("review")]);
+        yield* reg.thread.turn("$review third");
+        assert.deepEqual(ctrl.prompts()[2]?.prompt, [{ type: "text", text: "/review third" }]);
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("does not inherit skills when a new process reuses the native session id", () =>
+      Effect.gen(function* () {
+        const reg = yield* open();
+        yield* reg.controller().emitAvailableCommands([skill("old")]);
+        const original = reg.thread.currentProviderThread();
+        assert.isNotNull(original.providerSessionId);
+        const originalId = original.nativeThreadRef?.nativeId;
+        assert.exists(originalId);
+        yield* reg.controller().terminate(acpTransportError("process exited"));
+        const next = yield* AdapterHarness.open(reg.adapter, {
+          threadId: reg.threadId,
+          providerSessionId: original.providerSessionId,
+          modelSelection: reg.modelSelection,
+          cwd: reg.cwd,
+          initialNativeThreadId: originalId,
+        });
+        const thread = yield* next.ensureThread({ existingProviderThread: original });
+        assert.equal(thread.currentProviderThread().nativeThreadRef?.nativeId, originalId);
+        const sent = yield* thread.turn("$old before update").pipe(Effect.forkChild());
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(sent);
+        assert.equal(reg.spawnCount(), 2);
+        assert.include(JSON.stringify(reg.controller().prompts()[0]?.prompt), "$old before update");
+      }).pipe(Effect.provide(layerTest)),
+    );
+  });
+
   it.effect.each([
     { commandPath: "/root/.local/bin/agy", offers: 1 },
     { commandPath: "/opt/bin/other-agent", offers: 0 },

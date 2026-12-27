@@ -18,6 +18,7 @@ import {
   makeCopilotSubagentRouting,
 } from "./copilotAcp.ts";
 import { prefersHttpMcpTransport } from "./mcpTransport.ts";
+import { isWorkBuddy, makeWorkBuddySkills } from "./VibeBossWorkBuddy.ts";
 import { defaultInstanceIdForDriver, ProviderDriverKind } from "@t3tools/contracts";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import type { AcpRegistrySettings } from "../settings.ts";
@@ -39,6 +40,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
+  COMMAND_ADVERTISEMENT_GRACE,
   acpRegistryLiveCatalogKey,
   normalizeAcpRegistryCommands,
   normalizeAcpRegistryLiveConfiguration,
@@ -196,6 +198,9 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
   const startupKey =
     options.settings.source === "local" ? `local:${options.instanceId}` : registryAgentId;
   const isDevin = registryAgentId === "devin";
+  const workBuddySkills = isWorkBuddy(options.settings)
+    ? makeWorkBuddySkills(COMMAND_ADVERTISEMENT_GRACE)
+    : undefined;
   const isAntigravityCli =
     options.settings.source === "local" &&
     /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/i.test(
@@ -343,11 +348,22 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
     ...(runtimeCoordinator === undefined
       ? {}
       : {
-          onAvailableCommandsUpdate: (commands) =>
-            runtimeCoordinator.publishAvailableCommands(
+          onAvailableCommandsUpdate: (commands, session) => {
+            const available = normalizeAcpRegistryCommands(commands, options.settings);
+            const publish = runtimeCoordinator.publishAvailableCommands(
               options.instanceId,
-              normalizeAcpRegistryCommands(commands),
-            ),
+              available,
+            );
+            return workBuddySkills
+              ? workBuddySkills.replace(session, commands).pipe(Effect.andThen(publish))
+              : publish;
+          },
+          ...(workBuddySkills
+            ? {
+                rewriteUserText: (text, turnInput, session) =>
+                  workBuddySkills.rewriteUserText(session, text, turnInput.inlineContextLength),
+              }
+            : {}),
           ...(isDevin
             ? {
                 rewriteUserText: (text) =>
