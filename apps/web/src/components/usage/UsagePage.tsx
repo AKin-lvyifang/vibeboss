@@ -211,6 +211,10 @@ export function UsagePage() {
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
+  const [limitsRefresh, setLimitsRefresh] = useState({
+    sequence: 0,
+    fresh: false,
+  });
   const refreshingRef = useRef(false);
   const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
@@ -292,6 +296,7 @@ export function UsagePage() {
       ),
     ).then((result) => {
       setLimitsNow(Date.now());
+      setLimitsRefresh((current) => ({ sequence: current.sequence + 1, fresh: !automatic }));
       if (!AsyncResult.isSuccess(result)) throw Cause.squash(result.cause);
     });
   const onUsageKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -518,7 +523,11 @@ export function UsagePage() {
                   : gt`Select an environment to see usage.`}
               </p>
             ) : showingLimits ? (
-              <UsageLimitsSection now={limitsNow} accessPrompts={accessPrompts} />
+              <UsageLimitsSection
+                now={limitsNow}
+                accessPrompts={accessPrompts}
+                refresh={limitsRefresh}
+              />
             ) : accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : shown === null ? (
