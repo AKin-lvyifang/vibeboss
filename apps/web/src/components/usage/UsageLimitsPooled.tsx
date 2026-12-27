@@ -24,9 +24,9 @@ import { Alert, AlertTitle } from "../ui/alert";
 import type { UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitLedger } from "./UsageLimitLedger";
 import {
-  type BailianQuotaRefreshSignal,
-  VibeBossBailianQuotaSection,
-} from "../vibeboss/VibeBossBailianQuotaSection";
+  type PlanQuotaRefreshSignal,
+  VibeBossPlanQuotaSection,
+} from "../vibeboss/VibeBossPlanQuotaSection";
 import {
   type UsageLimitsHeader,
   useUsagePermissions,
@@ -70,7 +70,7 @@ export function UsageLimitsSection({
   readonly renderHeader: UsageLimitsHeader;
   readonly now: number;
   readonly accessPrompts: readonly UsageAccessPrompt[];
-  readonly refresh?: BailianQuotaRefreshSignal | undefined;
+  readonly refresh?: PlanQuotaRefreshSignal | undefined;
 }) {
   const now = Math.max(refreshedAt, Date.parse(`${useNowMinute()}:00Z`));
   const all = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
@@ -96,19 +96,26 @@ export function UsageLimitsSection({
     quotaSources.some((source) =>
       source.quotaAccounts?.some((account) => account.windows.length > 0),
     );
-  const prompts = hasBalances || permissions.enabled.length > 0 ? [] : accessPrompts;
+  const hasPlans = permissions.enabled.length > 0 || permissions.planRows.length > 0;
+  const asking =
+    !hasBalances && !hasPlans && (accessPrompts.length > 0 || permissions.planPrompts.length > 0);
+  const prompts = asking
+    ? [...accessPrompts, ...permissions.planPrompts, ...permissions.upgradeRows]
+    : [];
+  const planRows = asking ? [] : [...permissions.planRows, ...permissions.upgradeRows];
   const notices = collectLimitNotices(presentations, m, false, prompts);
   const empty =
     !hasBalances &&
-    permissions.enabled.length === 0 &&
+    !hasPlans &&
+    planRows.length === 0 &&
     externalLinks.length === 0 &&
     notices.length === 0;
   return (
     <VibeBossUsageLimitsLayout
       renderHeader={renderHeader}
       permissions={permissions}
-      asking={prompts.length > 0}
-      off={empty && prompts.length === 0 && permissions.allOff}
+      asking={asking}
+      off={empty && !asking && permissions.allOff}
     >
       {pools.map((pool) => (
         <UsageLimitLedger
@@ -173,7 +180,8 @@ export function UsageLimitsSection({
       ) : empty ? (
         <p className="text-sm text-muted-foreground">{gt`No limits reported.`}</p>
       ) : null}
-      <VibeBossBailianQuotaSection
+      <VibeBossPlanQuotaSection
+        agents={planRows}
         now={now}
         environments={permissions.enabled}
         showMachine={permissions.connected.length > 1}

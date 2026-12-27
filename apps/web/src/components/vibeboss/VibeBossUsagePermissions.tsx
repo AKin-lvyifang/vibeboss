@@ -3,12 +3,14 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   type EnvironmentId,
+  planUsageAgent,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, GaugeIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import bailianIcon from "~/assets/vibeboss-bailian.png";
 import { cn } from "~/lib/utils";
+import { acpInstanceIconSource } from "~/providerInstances";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -31,17 +33,38 @@ export function useUsagePermissions(
     if (presentation.connection.phase !== "connected") return [];
     const label = presentation.entry.target.label;
     const config = presentation.serverConfig;
+    const supported = config?.vibebossPlanUsage === true;
     const agents = (config?.providers ?? [])
-      .filter((provider) => provider.enabled && readsUsage(provider.driver))
-      .sort((a, b) => usageDriverOrder(a.driver) - usageDriverOrder(b.driver))
-      .map(({ driver, instanceId }) => ({
-        driver,
-        instanceId,
-        environmentId,
-        environmentLabel: label,
-        allowed: config?.settings.providerInstances[instanceId]?.usageAccess === "allowed",
-      }));
-    return [{ environmentId, label, agents }];
+      .filter((provider) => provider.enabled)
+      .flatMap(({ driver, instanceId, displayName }) => {
+        const instance = config?.settings.providerInstances[instanceId];
+        const plan = planUsageAgent(instance);
+        if (!plan && !readsUsage(driver)) return [];
+        const icon = plan ? acpInstanceIconSource(instance?.config) : undefined;
+        return [
+          {
+            driver,
+            instanceId,
+            environmentId,
+            environmentLabel: label,
+            plan,
+            supported,
+            iconUrl: icon?.acpRegistryIconUrl,
+            name:
+              instance?.displayName ||
+              displayName ||
+              (plan === "kimi-code" ? "Kimi Code" : "Qwen Code"),
+            allowed: instance?.usageAccess === "allowed",
+            unasked: instance?.usageAccess === undefined,
+          },
+        ];
+      })
+      .sort(
+        (a, b) =>
+          Number(Boolean(a.plan)) - Number(Boolean(b.plan)) ||
+          usageDriverOrder(a.driver) - usageDriverOrder(b.driver),
+      );
+    return [{ environmentId, label, agents, supported }];
   });
   const managers = useEnvironmentsWithScope(connected, AuthProvidersManageScope);
   const readers = useEnvironmentsWithScope(connected, AuthOrchestrationReadScope);
@@ -49,11 +72,31 @@ export function useUsagePermissions(
   const enabled = connected.filter(
     ({ environmentId }) => readers.has(environmentId) && bailian.enabled.includes(environmentId),
   );
+  const plans = connected.flatMap(({ agents }) =>
+    agents.flatMap((agent) =>
+      agent.plan && readers.has(agent.environmentId) ? [{ ...agent, plan: agent.plan }] : [],
+    ),
+  );
+  const planPrompts = plans.filter(
+    (agent) => agent.unasked && managers.has(agent.environmentId) && agent.supported,
+  );
+  const planRows = plans.filter((agent) => agent.allowed);
+  const upgradeRows = plans.filter((agent) => agent.unasked && !agent.supported);
   const allOff =
     connected.length > 0 &&
     enabled.length === 0 &&
     connected.every(({ agents }) => agents.every((agent) => !agent.allowed));
-  return { connected, managers, readers, enabled, allOff, bailian };
+  return {
+    connected,
+    managers,
+    readers,
+    enabled,
+    allOff,
+    bailian,
+    planRows,
+    planPrompts,
+    upgradeRows,
+  };
 }
 
 type Permissions = ReturnType<typeof useUsagePermissions>;
@@ -132,7 +175,7 @@ function UsagePermissionsPanel({
   const update = async (prompt: UsageAccessPrompt, checked: boolean) => {
     if (!(await save([prompt], () => checked))) return;
     bailian.save();
-    if (checked) {
+    if (checked && !prompt.plan) {
       void refresh({
         environmentId: prompt.environmentId,
         input: { instanceId: prompt.instanceId, limitsOnly: true, fresh: true },

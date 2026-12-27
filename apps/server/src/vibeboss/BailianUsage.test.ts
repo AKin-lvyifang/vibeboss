@@ -581,6 +581,34 @@ describe("VibeBossBailianUsage", () => {
     }),
   );
 
+  it.effect("shares the same bl reading across plan and monthly-only clients", () =>
+    Effect.gen(function* () {
+      const { host, calls } = posixHost(
+        success({
+          hasQuotaData: true,
+          per5HourPercentage: 0.23,
+          per1WeekPercentage: 0.4,
+          per1MonthPercentage: 0.86,
+          per1MonthResetTime: RESET_MILLIS,
+        }),
+      );
+      const service = yield* serviceFrom(host);
+      const plan = yield* service.getWindows({});
+      expect(plan.windows.map(({ kind, usedPercent }) => [kind, usedPercent])).toEqual([
+        ["session", 23],
+        ["weekly", 40],
+        ["monthly", 86],
+      ]);
+      expect(yield* service.getSnapshot({})).toEqual({
+        status: "ok",
+        checkedAt: plan.checkedAt,
+        usedPercent: 86,
+        resetsAt: RESET_ISO,
+      });
+      expect(calls).toHaveLength(1);
+    }),
+  );
+
   it.effect("caches ok and no_data for five minutes, skips on fresh, and never caches errors", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);

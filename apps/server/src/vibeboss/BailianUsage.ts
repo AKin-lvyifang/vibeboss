@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import {
+  type ServerProviderUsageWindow,
   type VibeBossBailianUsageErrorCode,
   type VibeBossBailianUsageInput,
   type VibeBossBailianUsageSnapshot,
@@ -68,7 +69,13 @@ export const BailianUsageHostRef = Context.Reference<BailianUsageHost | undefine
   { defaultValue: () => undefined },
 );
 
-type ProbeData = Omit<VibeBossBailianUsageSnapshot, "checkedAt">;
+type ProbeData = Pick<VibeBossBailianUsageSnapshot, "status" | "errorCode"> & {
+  readonly windows?: readonly ServerProviderUsageWindow[];
+};
+type Reading = ProbeData & {
+  readonly checkedAt: string;
+  readonly windows: readonly ServerProviderUsageWindow[];
+};
 
 type LaunchResolution =
   | { readonly kind: "ready"; readonly launch: BailianLaunch }
@@ -87,13 +94,12 @@ interface BailianLaunch {
 const TokenPlanHeader = Schema.Struct({
   hasQuotaData: Schema.optional(Schema.Boolean),
 });
-const TokenPlanQuota = Schema.Struct({
-  hasQuotaData: Schema.Literal(true),
-  per1MonthPercentage: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
-  per1MonthResetTime: Schema.optional(Schema.Unknown),
-});
+const periods = [
+  ["per5Hour", "session", "5h"],
+  ["per1Week", "weekly", "Weekly"],
+  ["per1Month", "monthly", "Monthly"],
+] as const;
 const decodeTokenPlanHeader = Schema.decodeUnknownOption(TokenPlanHeader);
-const decodeTokenPlanQuota = Schema.decodeUnknownOption(TokenPlanQuota);
 
 const pathForPlatform = (platform: NodeJS.Platform) =>
   platform === "win32" ? NodePath.win32 : NodePath.posix;
@@ -267,23 +273,26 @@ const parseSuccess = (stdout: string): ProbeData => {
   const header = decodeTokenPlanHeader(value);
   if (Option.isNone(header)) return failed("invalid_payload");
   if (header.value.hasQuotaData !== true) return { status: "no_data" };
-  const quota = decodeTokenPlanQuota(value);
-  if (Option.isNone(quota)) return failed("invalid_payload");
-  const percentage = quota.value.per1MonthPercentage;
-  const usedPercent = percentage === 0 ? 0 : percentage * 100;
-  const resetValue = quota.value.per1MonthResetTime;
-  const resetsAt =
-    typeof resetValue === "number" &&
-    Number.isFinite(resetValue) &&
-    resetValue > 0 &&
-    resetValue <= MAX_ISO_TIME_MS
-      ? DateTime.formatIso(DateTime.makeUnsafe(resetValue))
-      : undefined;
-  return {
-    status: "ok",
-    usedPercent,
-    ...(resetsAt === undefined ? {} : { resetsAt }),
-  };
+  const record = value as Record<string, unknown>;
+  const windows: ServerProviderUsageWindow[] = [];
+  for (const [prefix, kind, label] of periods) {
+    const ratio = record[prefix + "Percentage"];
+    if (ratio === undefined) continue;
+    if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
+      return failed("invalid_payload");
+    }
+    const reset = record[prefix + "ResetTime"];
+    windows.push({
+      id: `bailian_token_plan_${kind}`,
+      kind,
+      label,
+      usedPercent: ratio === 0 ? 0 : ratio * 100,
+      ...(typeof reset === "number" && reset > 0 && reset <= MAX_ISO_TIME_MS
+        ? { resetsAt: DateTime.formatIso(DateTime.makeUnsafe(reset)) }
+        : {}),
+    });
+  }
+  return windows.length ? { status: "ok", windows } : failed("invalid_payload");
 };
 
 const classifyOutcome = (outcome: BailianProcessOutcome): ProbeData => {
@@ -448,13 +457,22 @@ const probe = Effect.fn("VibeBossBailianUsage.probe")(function* (host: BailianUs
 
 const isoFromMillis = (millis: number): string => DateTime.formatIso(DateTime.makeUnsafe(millis));
 
-const toSnapshot = (checkedAtMillis: number, data: ProbeData): VibeBossBailianUsageSnapshot => ({
-  status: data.status,
+const toSnapshot = (checkedAtMillis: number, data: ProbeData): Reading => ({
+  ...data,
   checkedAt: isoFromMillis(checkedAtMillis),
-  ...(data.usedPercent === undefined ? {} : { usedPercent: data.usedPercent }),
-  ...(data.resetsAt === undefined ? {} : { resetsAt: data.resetsAt }),
-  ...(data.errorCode === undefined ? {} : { errorCode: data.errorCode }),
+  windows: data.windows ?? [],
 });
+
+// Older clients understand a single monthly meter. Never substitute a shorter window.
+const legacySnapshot = ({ windows, ...snapshot }: Reading): VibeBossBailianUsageSnapshot => {
+  const month = windows.find((window) => window.kind === "monthly");
+  if (!month) return snapshot.status === "ok" ? { ...snapshot, status: "no_data" } : snapshot;
+  return {
+    ...snapshot,
+    usedPercent: month.usedPercent,
+    ...(month.resetsAt === undefined ? {} : { resetsAt: month.resetsAt }),
+  };
+};
 
 const makeDefaultHost = Effect.fn("VibeBossBailianUsage.defaultHost")(function* () {
   const platform = yield* HostProcess.Platform;
@@ -520,13 +538,14 @@ const makeDefaultHost = Effect.fn("VibeBossBailianUsage.defaultHost")(function* 
 });
 
 interface CacheEntry {
-  readonly snapshot: VibeBossBailianUsageSnapshot;
+  readonly snapshot: Reading;
   readonly expiresAt: number;
 }
 
 export class VibeBossBailianUsage extends Context.Service<
   VibeBossBailianUsage,
   {
+    readonly getWindows: (input: VibeBossBailianUsageInput) => Effect.Effect<Reading>;
     readonly getSnapshot: (
       input: VibeBossBailianUsageInput,
     ) => Effect.Effect<VibeBossBailianUsageSnapshot>;
@@ -549,9 +568,9 @@ export const make = Effect.gen(function* () {
     return snapshot;
   }).pipe(Effect.cachedWithTTL(0));
 
-  const getSnapshot = Effect.fn("VibeBossBailianUsage.getSnapshot")(function* (
+  const getWindows = Effect.fn("VibeBossBailianUsage.getWindows")(function* (
     input: VibeBossBailianUsageInput,
-  ): Effect.fn.Return<VibeBossBailianUsageSnapshot> {
+  ): Effect.fn.Return<Reading> {
     const now = yield* Clock.currentTimeMillis;
     if (input.fresh !== true && cache !== undefined && cache.expiresAt > now) return cache.snapshot;
 
@@ -560,7 +579,12 @@ export const make = Effect.gen(function* () {
     return yield* Fiber.join(query);
   });
 
-  return VibeBossBailianUsage.of({ getSnapshot });
+  return VibeBossBailianUsage.of({
+    getWindows,
+    getSnapshot: Effect.fn("VibeBossBailianUsage.getSnapshot")((input: VibeBossBailianUsageInput) =>
+      getWindows(input).pipe(Effect.map(legacySnapshot)),
+    ),
+  });
 });
 
 export const layer = Layer.effect(VibeBossBailianUsage, make);
