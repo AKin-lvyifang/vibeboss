@@ -12,7 +12,7 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react";
 import { AlertTriangleIcon, LockKeyholeIcon, TrendingUpIcon } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -175,6 +175,70 @@ function AccountName({
   );
 }
 
+export function UsageLedgerTable({
+  label,
+  icon,
+  columns,
+  children,
+  footer,
+}: {
+  readonly label: string;
+  readonly icon: ReactNode;
+  readonly columns: readonly { readonly key: string; readonly label: string }[];
+  readonly children: ReactNode;
+  readonly footer?: ReactNode;
+}) {
+  const count = columns.length;
+  return (
+    <section className={cn("min-w-0", count <= 4 && "@container/ledger")}>
+      <div
+        role="table"
+        aria-label={label}
+        className="grid grid-cols-1 gap-x-4 @2xl/ledger:grid-cols-(--ledger-columns) @4xl/ledger:gap-x-8"
+        style={
+          {
+            "--ledger-columns": `minmax(8rem, 19%) repeat(${count}, minmax(0, 1fr))`,
+          } as CSSProperties
+        }
+      >
+        <div
+          role="row"
+          className="sticky top-0 z-10 col-span-full -mt-2.5 grid grid-cols-subgrid items-center border-b border-border/70 bg-background py-2.5 text-xs font-medium text-muted-foreground"
+        >
+          <div role="columnheader">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+              {icon}
+              {label}
+            </h2>
+          </div>
+          {columns.map((column) => (
+            <div
+              key={column.key}
+              role="columnheader"
+              className="hidden [overflow-wrap:anywhere] @2xl/ledger:block"
+            >
+              {column.label}
+            </div>
+          ))}
+        </div>
+        {children}
+      </div>
+      {footer}
+    </section>
+  );
+}
+
+export function UsageLedgerRow({ children }: { readonly children: ReactNode }) {
+  return (
+    <div
+      role="row"
+      className="col-span-full grid grid-cols-subgrid items-start gap-y-3 border-b border-border/70 py-3 last:border-b-0"
+    >
+      {children}
+    </div>
+  );
+}
+
 export function UsageLimitLedger({
   pool,
   now,
@@ -200,102 +264,74 @@ export function UsageLimitLedger({
         : barColor(pool.driver);
   const showPlan = rows.some(({ account }) => account.plan !== rows[0]?.account.plan);
   const credits = rows.some(({ account }) => account.limits.resetCredits?.availableCount);
-  const count = fields.length + Number(credits);
+  const columns = fields.map(({ window, label }) => ({
+    key: `${window.kind}:${window.id}`,
+    label,
+  }));
+  if (credits) columns.push({ key: "credits", label: gt`Reset credits` });
   return (
-    <section className={cn("min-w-0", count <= 4 && "@container/ledger")}>
-      <div
-        role="table"
-        aria-label={label}
-        className="grid grid-cols-1 gap-x-4 @2xl/ledger:grid-cols-(--ledger-columns) @4xl/ledger:gap-x-8"
-        style={
-          {
-            "--ledger-columns": `minmax(8rem, 19%) repeat(${count}, minmax(0, 1fr))`,
-          } as CSSProperties
-        }
-      >
-        <div
-          role="row"
-          className="sticky top-0 z-10 col-span-full -mt-2.5 grid grid-cols-subgrid items-center border-b border-border/70 bg-background py-2.5 text-xs font-medium text-muted-foreground"
-        >
-          <div role="columnheader">
-            <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
-              <ProviderInstanceIcon
-                driverKind={pool.driver}
-                displayName={label}
-                indicatorBackground="var(--background)"
-                className="size-5 shrink-0"
-                iconClassName="size-5"
-              />
-              {label}
-            </h2>
-          </div>
-          {fields.map(({ window, label }) => (
-            <div
-              key={`${window.kind}:${window.id}`}
-              role="columnheader"
-              className="hidden [overflow-wrap:anywhere] @2xl/ledger:block"
-            >
-              {label}
-            </div>
-          ))}
-          {credits && (
-            <div role="columnheader" className="hidden @2xl/ledger:block">{gt`Reset credits`}</div>
-          )}
-        </div>
-        {rows.map((row) => {
-          const { account } = row;
-          const name = names.get(account.key)!;
-          const banked = account.limits.resetCredits;
-          return (
-            <div
-              key={account.key}
-              role="row"
-              className="col-span-full grid grid-cols-subgrid items-start gap-y-3 border-b border-border/70 py-3 last:border-b-0"
-            >
-              <AccountName row={row} name={name} showPlan={showPlan} showMachine={showMachine} />
-              {fields.map(({ window, label, index }) => (
-                <LimitValue
-                  key={`${window.kind}:${window.id}`}
-                  cell={row.cells[index] ?? null}
-                  label={label}
-                  used={used}
-                  now={now}
-                  color={normalizeProviderAccentColor(account.accentColor) ?? color}
-                  zeroCap={window.kind === "monthly" && Boolean(account.limits.zeroSpendCap)}
-                />
-              ))}
-              {credits && (
-                <div role="cell" className="min-w-0 text-xs text-muted-foreground empty:hidden">
-                  {banked?.availableCount && account.redeem ? (
-                    <>
-                      <span className="@2xl/ledger:hidden">{gt`Reset credits`}</span>
-                      <ResetCredits
-                        key={JSON.stringify(account.redeem)}
-                        ledgerLabel={`${name} · ${ledgerSourceLabel(account.redeem.label)}`}
-                        environmentId={account.redeem.environmentId}
-                        input={account.redeem.input}
-                        credits={banked}
-                        now={now}
-                      />
-                    </>
-                  ) : banked?.availableCount ? (
-                    <span>
-                      {gt`Reset credits`} · {banked.availableCount}
-                    </span>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {fields.map(({ description, window }) =>
+    <UsageLedgerTable
+      label={label}
+      icon={
+        <ProviderInstanceIcon
+          driverKind={pool.driver}
+          displayName={label}
+          indicatorBackground="var(--background)"
+          className="size-5 shrink-0"
+          iconClassName="size-5"
+        />
+      }
+      columns={columns}
+      footer={fields.map(({ description, window }) =>
         description ? (
           <p key={`${window.kind}:${window.id}`} className="pb-2 text-xs text-muted-foreground">
             {description}
           </p>
         ) : null,
       )}
-    </section>
+    >
+      {rows.map((row) => {
+        const { account } = row;
+        const name = names.get(account.key)!;
+        const banked = account.limits.resetCredits;
+        return (
+          <UsageLedgerRow key={account.key}>
+            <AccountName row={row} name={name} showPlan={showPlan} showMachine={showMachine} />
+            {fields.map(({ window, label, index }) => (
+              <LimitValue
+                key={`${window.kind}:${window.id}`}
+                cell={row.cells[index] ?? null}
+                label={label}
+                used={used}
+                now={now}
+                color={normalizeProviderAccentColor(account.accentColor) ?? color}
+                zeroCap={window.kind === "monthly" && Boolean(account.limits.zeroSpendCap)}
+              />
+            ))}
+            {credits && (
+              <div role="cell" className="min-w-0 text-xs text-muted-foreground empty:hidden">
+                {banked?.availableCount && account.redeem ? (
+                  <>
+                    <span className="@2xl/ledger:hidden">{gt`Reset credits`}</span>
+                    <ResetCredits
+                      key={JSON.stringify(account.redeem)}
+                      ledgerLabel={`${name} · ${ledgerSourceLabel(account.redeem.label)}`}
+                      environmentId={account.redeem.environmentId}
+                      input={account.redeem.input}
+                      credits={banked}
+                      now={now}
+                    />
+                  </>
+                ) : banked?.availableCount ? (
+                  <span>
+                    {gt`Reset credits`} · {banked.availableCount}
+                  </span>
+                ) : null}
+              </div>
+            )}
+          </UsageLedgerRow>
+        );
+      })}
+    </UsageLedgerTable>
   );
 }

@@ -11,11 +11,12 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { MonitorIcon } from "lucide-react";
+import { type ReactNode, useContext, useState } from "react";
 
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { cn } from "~/lib/utils";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -44,37 +45,30 @@ export interface UsageAccessPrompt {
 
 const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
 
-/** Each environment keeps its own answer per agent; one choice here saves to every listed environment. */
-function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered: () => void) {
+export function useSaveUsageAccess() {
   const gt = useGT();
+  const registry = useContext(RegistryContext);
   const mutateProviderInstance = useAtomCommand(serverEnvironment.mutateProviderInstance, {
     reportFailure: false,
   });
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
 
-  const toggle = (prompt: UsageAccessPrompt, checked: boolean) =>
-    setDeclined((current) => {
-      const next = new Set(current);
-      if (checked) next.delete(promptKey(prompt));
-      else next.add(promptKey(prompt));
-      return next;
-    });
-
-  const answer = async (allowSelected: boolean) => {
+  const save = async (
+    prompts: readonly UsageAccessPrompt[],
+    selected: (prompt: UsageAccessPrompt) => boolean,
+  ) => {
     const configs = prompts.map((prompt) =>
-      appAtomRegistry.get(serverEnvironment.configValueAtom(prompt.environmentId)),
+      registry.get(serverEnvironment.configValueAtom(prompt.environmentId)),
     );
     // A save rewrites the instance from its saved settings, so it waits until they have loaded.
     if (configs.some((config) => config === null)) {
       toastManager.add({ type: "error", title: gt`Could not save usage access` });
-      return;
+      return false;
     }
     setSaving(true);
     const results = await Promise.all(
       prompts.map((prompt, index) => {
-        const access: ProviderUsageAccess =
-          allowSelected && !declined.has(promptKey(prompt)) ? "allowed" : "denied";
+        const access: ProviderUsageAccess = selected(prompt) ? "allowed" : "denied";
         const config = configs[index];
         return mutateProviderInstance({
           environmentId: prompt.environmentId,
@@ -104,9 +98,42 @@ function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered
         title: gt`Could not save usage access`,
         ...(cause instanceof Error ? { description: cause.message } : {}),
       });
-      return;
     }
-    onAnswered();
+    return results.every((result) => result._tag === "Success");
+  };
+  return { save, saving };
+}
+
+interface ExtraChoices {
+  readonly renderRow: (
+    environmentId: EnvironmentId,
+    disabled: boolean,
+    label?: string,
+  ) => ReactNode;
+  readonly anySelected: boolean;
+  readonly onAnswered: (allow: boolean) => void;
+}
+
+function useUsageAccessChoices(
+  prompts: readonly UsageAccessPrompt[],
+  onAnswered: (allow: boolean) => void,
+  extraSelected = false,
+) {
+  const { save, saving } = useSaveUsageAccess();
+  const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (prompt: UsageAccessPrompt, checked: boolean) =>
+    setDeclined((current) => {
+      const next = new Set(current);
+      if (checked) next.delete(promptKey(prompt));
+      else next.add(promptKey(prompt));
+      return next;
+    });
+  const answer = async (allowSelected: boolean) => {
+    const saved = await save(
+      prompts,
+      (prompt) => allowSelected && !declined.has(promptKey(prompt)),
+    );
+    if (saved) onAnswered(allowSelected);
   };
 
   return {
@@ -114,7 +141,7 @@ function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered
     toggle,
     saving,
     answer,
-    noneSelected: prompts.every((prompt) => declined.has(promptKey(prompt))),
+    noneSelected: !extraSelected && prompts.every((prompt) => declined.has(promptKey(prompt))),
   };
 }
 
@@ -137,55 +164,143 @@ function usePromptLabels(prompts: readonly UsageAccessPrompt[]) {
   });
 }
 
+export function UsageAccessRow({
+  icon,
+  label,
+  description,
+  checked,
+  disabled,
+  onToggle,
+  environmentLabel,
+  interactiveRow = true,
+}: {
+  readonly interactiveRow?: boolean;
+  readonly icon: ReactNode;
+  readonly label: string;
+  readonly description: string;
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onToggle: (checked: boolean) => void;
+  readonly environmentLabel?: string | undefined;
+}) {
+  const Row = interactiveRow ? "label" : "div";
+  return (
+    <Row
+      className={cn(
+        "flex min-w-0 items-center gap-3 py-3",
+        interactiveRow && !disabled && "cursor-pointer",
+      )}
+    >
+      {icon}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]">
+        <span className="text-sm font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground">{description}</span>
+      </span>
+      <Switch
+        aria-label={environmentLabel ? `${environmentLabel} ${label}` : label}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(checked) => onToggle(Boolean(checked))}
+      />
+    </Row>
+  );
+}
+
+export function UsageAccessGroup({
+  prompts,
+  environmentLabel,
+  checked,
+  disabled,
+  onToggle,
+  children,
+  panel = false,
+}: {
+  readonly prompts: readonly UsageAccessPrompt[];
+  readonly environmentLabel?: string | undefined;
+  readonly checked: (prompt: UsageAccessPrompt) => boolean;
+  readonly disabled: boolean;
+  readonly onToggle: (prompt: UsageAccessPrompt, checked: boolean) => void;
+  readonly children?: ReactNode;
+  readonly panel?: boolean;
+}) {
+  const m = useMessages();
+  const agents = usePromptLabels(prompts);
+  return (
+    <section className="flex min-w-0 flex-col gap-2" aria-label={environmentLabel}>
+      {environmentLabel && !children ? (
+        <h3 className="px-1 text-xs font-medium text-muted-foreground">{environmentLabel}</h3>
+      ) : environmentLabel ? (
+        <h3 className="flex items-center gap-2 text-sm font-semibold [overflow-wrap:anywhere]">
+          <MonitorIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <bdi>{environmentLabel}</bdi>
+        </h3>
+      ) : null}
+      <SettingsGroup
+        variant={panel ? "plain" : "grouped"}
+        className={panel ? "divide-y divide-border/50" : "*:px-3.5"}
+      >
+        {agents.map(({ prompt, key, label, accentColor }) => (
+          <UsageAccessRow
+            key={key}
+            icon={
+              <ProviderInstanceIcon
+                driverKind={prompt.driver}
+                displayName={label}
+                accentColor={accentColor}
+              />
+            }
+            label={label}
+            interactiveRow={children != null}
+            environmentLabel={children != null ? environmentLabel : undefined}
+            description={usageAccessReadsLabel(prompt.driver, m)}
+            checked={checked(prompt)}
+            disabled={disabled}
+            onToggle={(value) => onToggle(prompt, value)}
+          />
+        ))}
+        {children}
+      </SettingsGroup>
+    </section>
+  );
+}
+
 function UsageAccessRows({
   prompts,
   declined,
   disabled,
   onToggle,
+  extra,
 }: {
   readonly prompts: readonly UsageAccessPrompt[];
   readonly declined: ReadonlySet<string>;
   readonly disabled: boolean;
   readonly onToggle: (prompt: UsageAccessPrompt, checked: boolean) => void;
+  readonly extra?: ExtraChoices | undefined;
 }) {
-  const m = useMessages();
-  const agents = usePromptLabels(prompts);
   const environments = [...new Set(prompts.map((prompt) => prompt.environmentId))];
   return (
-    <div className="flex flex-col gap-4">
+    <div
+      className={cn(
+        "grid gap-4",
+        extra &&
+          environments.length > 1 &&
+          "@min-[48rem]/access:grid-cols-2 @min-[48rem]/access:gap-6",
+      )}
+    >
       {environments.map((environmentId) => {
-        const group = agents.filter((agent) => agent.prompt.environmentId === environmentId);
+        const group = prompts.filter((prompt) => prompt.environmentId === environmentId);
+        const label = environments.length > 1 ? group[0]?.environmentLabel : undefined;
         return (
-          <section key={environmentId} className="flex flex-col gap-2">
-            {environments.length > 1 ? (
-              <h3 className="px-1 text-xs font-medium text-muted-foreground">
-                {group[0]?.prompt.environmentLabel}
-              </h3>
-            ) : null}
-            <SettingsGroup>
-              {group.map(({ prompt, key, label, accentColor }) => (
-                <div key={key} className="flex items-center gap-3 px-3.5 py-3">
-                  <ProviderInstanceIcon
-                    driverKind={prompt.driver}
-                    displayName={label}
-                    accentColor={accentColor}
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-sm font-medium">{label}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {usageAccessReadsLabel(prompt.driver, m)}
-                    </span>
-                  </div>
-                  <Switch
-                    aria-label={label}
-                    checked={!declined.has(key)}
-                    disabled={disabled}
-                    onCheckedChange={(checked) => onToggle(prompt, Boolean(checked))}
-                  />
-                </div>
-              ))}
-            </SettingsGroup>
-          </section>
+          <UsageAccessGroup
+            key={environmentId}
+            prompts={group}
+            environmentLabel={label}
+            checked={(prompt) => !declined.has(promptKey(prompt))}
+            disabled={disabled}
+            onToggle={onToggle}
+          >
+            {extra?.renderRow(environmentId, disabled, label)}
+          </UsageAccessGroup>
         );
       })}
     </div>
@@ -193,11 +308,23 @@ function UsageAccessRows({
 }
 
 function UsageAccessTitle() {
-  return <T>Show agent usage?</T>;
+  return <T>Usage read permissions</T>;
 }
 
-function UsageAccessIntro() {
-  return <T>VibeBoss reads these from each agent, system-wide. Pick which agents to allow.</T>;
+function UsageAccessIntro({ multiple }: { readonly multiple: boolean }) {
+  return (
+    <>
+      <T>When you click “Allow”, VibeBoss reads only the information you select.</T>
+      <br />
+      {multiple ? (
+        <T>
+          Grant access separately for each computer. It applies to all projects on that computer.
+        </T>
+      ) : (
+        <T>Access applies to all projects on this computer.</T>
+      )}
+    </>
+  );
 }
 
 function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices }) {
@@ -223,21 +350,32 @@ function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices 
 /** Ask before showing history, or on Limits when no account has reported a balance yet. */
 export function UsageAccessQuestion({
   prompts,
+  extra,
 }: {
   readonly prompts: readonly UsageAccessPrompt[];
+  readonly extra?: ExtraChoices;
 }) {
-  const choices = useUsageAccessChoices(prompts, () => {});
+  const multiple = new Set(prompts.map((prompt) => prompt.environmentId)).size > 1;
+  const choices = useUsageAccessChoices(
+    prompts,
+    (allow) => extra?.onAnswered(allow),
+    extra?.anySelected,
+  );
   return (
     <section
       aria-labelledby="usage-access-title"
-      className="mx-auto flex w-full max-w-sm flex-col justify-center gap-5 only:min-h-[min(34rem,70vh)]"
+      className={cn(
+        "mx-auto flex w-full max-w-sm flex-col justify-center gap-5 only:min-h-[min(34rem,70vh)]",
+        extra && multiple && "@min-[48rem]/limits:max-w-[49.5rem]",
+        extra && "@container/access my-auto",
+      )}
     >
       <div className="flex flex-col gap-1">
         <h2 id="usage-access-title" className="text-xl leading-snug font-semibold">
           <UsageAccessTitle />
         </h2>
         <p className="text-sm text-muted-foreground">
-          <UsageAccessIntro />
+          <UsageAccessIntro multiple={multiple} />
         </p>
       </div>
       <UsageAccessRows
@@ -245,6 +383,7 @@ export function UsageAccessQuestion({
         declined={choices.declined}
         disabled={choices.saving}
         onToggle={choices.toggle}
+        extra={extra}
       />
       <div className="flex justify-end gap-2">
         <UsageAccessActions choices={choices} />
@@ -270,7 +409,7 @@ export function UsageAccessDialog({
             <UsageAccessTitle />
           </DialogTitle>
           <DialogDescription>
-            <UsageAccessIntro />
+            <UsageAccessIntro multiple={false} />
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

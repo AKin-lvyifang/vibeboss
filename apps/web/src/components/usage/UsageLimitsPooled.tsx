@@ -14,7 +14,6 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import { AlertTriangleIcon, ExternalLinkIcon } from "lucide-react";
-import { useState } from "react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { environmentPresentations } from "../../state/presentation";
 import { ensureLocalApi } from "../../localApi";
@@ -22,13 +21,18 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import type { UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitLedger } from "./UsageLimitLedger";
 import {
   type BailianQuotaRefreshSignal,
   VibeBossBailianQuotaSection,
 } from "../vibeboss/VibeBossBailianQuotaSection";
-import { readBailianQuotaPreferences } from "../vibeboss/bailianQuotaPreferences";
+import {
+  type UsageLimitsHeader,
+  useUsagePermissions,
+  VibeBossUsageAccessQuestion,
+  VibeBossUsageLimitsLayout,
+} from "../vibeboss/VibeBossUsagePermissions";
 
 type ExternalUsageLink = ReturnType<typeof collectExternalUsageLinks>[number];
 
@@ -60,25 +64,30 @@ function ManageUsageButton({ link }: { readonly link: ExternalUsageLink }) {
 export function UsageLimitsSection({
   now: refreshedAt,
   accessPrompts,
+  renderHeader,
   refresh,
 }: {
+  readonly renderHeader: UsageLimitsHeader;
   readonly now: number;
   readonly accessPrompts: readonly UsageAccessPrompt[];
   readonly refresh?: BailianQuotaRefreshSignal | undefined;
 }) {
   const now = Math.max(refreshedAt, Date.parse(`${useNowMinute()}:00Z`));
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const all = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const permissions = useUsagePermissions(all);
+  const presentations = new Map(
+    [...all].map(([id, presentation]) => {
+      const config = presentation.serverConfig;
+      if (!config) return [id, presentation] as const;
+      const providers = config.providers.filter(
+        ({ instanceId }) => config.settings.providerInstances[instanceId]?.usageAccess !== "denied",
+      );
+      return [id, { ...presentation, serverConfig: { ...config, providers } }] as const;
+    }),
+  );
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
-  const [bailianEnabled, setBailianEnabled] = useState(() => readBailianQuotaPreferences().enabled);
-  const connectedEnvironments = [...presentations]
-    .filter(([, presentation]) => presentation.connection.phase === "connected")
-    .map(([environmentId, presentation]) => ({
-      environmentId,
-      label: presentation.entry.target.label,
-    }));
-
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
   const externalLinks = collectExternalUsageLinks(presentations, m);
@@ -87,10 +96,20 @@ export function UsageLimitsSection({
     quotaSources.some((source) =>
       source.quotaAccounts?.some((account) => account.windows.length > 0),
     );
-  const prompts = hasBalances ? [] : accessPrompts;
+  const prompts = hasBalances || permissions.enabled.length > 0 ? [] : accessPrompts;
   const notices = collectLimitNotices(presentations, m, false, prompts);
+  const empty =
+    !hasBalances &&
+    permissions.enabled.length === 0 &&
+    externalLinks.length === 0 &&
+    notices.length === 0;
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <VibeBossUsageLimitsLayout
+      renderHeader={renderHeader}
+      permissions={permissions}
+      asking={prompts.length > 0}
+      off={empty && prompts.length === 0 && permissions.allOff}
+    >
       {pools.map((pool) => (
         <UsageLimitLedger
           key={pool.driver}
@@ -150,18 +169,18 @@ export function UsageLimitsSection({
         </section>
       ))}
       {prompts.length > 0 ? (
-        <UsageAccessQuestion prompts={prompts} />
-      ) : !hasBalances && !bailianEnabled && externalLinks.length === 0 && notices.length === 0 ? (
+        <VibeBossUsageAccessQuestion prompts={prompts} permissions={permissions} />
+      ) : empty ? (
         <p className="text-sm text-muted-foreground">{gt`No limits reported.`}</p>
       ) : null}
       <VibeBossBailianQuotaSection
         now={now}
-        environments={connectedEnvironments}
+        environments={permissions.enabled}
+        showMachine={permissions.connected.length > 1}
         refresh={refresh}
-        onEnabledChange={setBailianEnabled}
       />
       <LimitNotices notices={notices} />
-    </div>
+    </VibeBossUsageLimitsLayout>
   );
 }
 
