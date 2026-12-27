@@ -10,6 +10,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerConfig,
+  type ProviderInstanceConfig,
   type ServerProvider,
   VibeBossError,
   type VibeBossBailianUsageSnapshot,
@@ -27,8 +28,9 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 import { vibeBossEnvironment } from "../../state/vibeboss";
+import { toastManager } from "../ui/toast";
 import { UsageLimitsSection } from "../usage/UsageLimitsPooled";
-import type { BailianQuotaRefreshSignal } from "./VibeBossBailianQuotaSection";
+import type { PlanQuotaRefreshSignal } from "./VibeBossPlanQuotaSection";
 
 const checkedAt = "2026-12-27T08:00:00.000Z";
 const storageKey = "vibeboss:bailian-quota-environments:v2";
@@ -63,6 +65,8 @@ function setup(
     readonly noRead?: boolean;
     readonly readOnly?: boolean;
     readonly providers?: readonly ServerProvider[];
+    readonly instances?: Readonly<Record<string, ProviderInstanceConfig>>;
+    readonly planServers?: readonly EnvironmentId[];
     readonly denied?: readonly string[];
   } = {},
 ) {
@@ -79,9 +83,11 @@ function setup(
   const config = {
     settings: {
       ...DEFAULT_SERVER_SETTINGS,
-      providerInstances: Object.fromEntries(
-        (options.denied ?? []).map((id) => [id, { driver: id, usageAccess: "denied" }]),
-      ),
+      providerInstances:
+        options.instances ??
+        Object.fromEntries(
+          (options.denied ?? []).map((id) => [id, { driver: id, usageAccess: "denied" }]),
+        ),
     },
     providers: options.providers ?? [provider("codex")],
   } as ServerConfig;
@@ -101,7 +107,9 @@ function setup(
         },
         connection: { phase: "connected" as const, error: null, traceId: null },
         refusedRouteIds: [],
-        serverConfig: config,
+        serverConfig: options.planServers?.includes(id)
+          ? { ...config, vibebossPlanUsage: true }
+          : config,
       },
     ]),
   );
@@ -159,7 +167,7 @@ function setup(
     instanceId: ProviderInstanceId.make("codex"),
     driver: ProviderDriverKind.make("codex"),
   }));
-  const tree = (asking = false, refresh?: BailianQuotaRefreshSignal) => (
+  const tree = (asking = false, refresh?: PlanQuotaRefreshSignal) => (
     <RegistryContext value={registry}>
       <div className="flex h-screen flex-col">
         <UsageLimitsSection
@@ -360,3 +368,121 @@ it("can opt in and back out from the empty state at phone width", async () => {
   expect(query).toHaveBeenCalledOnce();
   expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth + 1);
 });
+
+it("keeps subscription access opt-in and never calls the new RPC on an older computer", async () => {
+  const driver = ProviderDriverKind.make("acpRegistry");
+  const instanceId = ProviderInstanceId.make("work");
+  const { stack, tree, query, save } = setup([local, remote], {
+    providers: [{ ...provider("acpRegistry"), instanceId, displayName: "Work" }],
+    instances: { [instanceId]: { driver, config: { agentId: "kimi-code" } } },
+    planServers: [local],
+  });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run");
+  await using screen = await render(tree());
+  const current = screen.getByRole("switch", { name: "Local Work" });
+  await expect.element(current).toHaveAttribute("aria-checked", "false");
+  await expect.element(screen.getByRole("switch", { name: "Remote Work" })).toBeDisabled();
+  await expect.element(screen.getByText(/Update VibeBoss on this computer/)).toBeVisible();
+  await current.click();
+  expect(plans).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Allow", exact: true }).click();
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(save.mock.calls[0]?.[1]).toMatchObject({
+    environmentId: local,
+    input: { providerInstanceMutation: { instanceId, instance: { usageAccess: "allowed" } } },
+  });
+  expect(query).not.toHaveBeenCalled();
+  expect(plans).not.toHaveBeenCalled();
+});
+
+it("keeps an older machine's Bailian meter alongside an upgrade notice without probing its agent", async () => {
+  const instanceId = ProviderInstanceId.make("remoteQwen");
+  const { stack, tree, query } = setup([remote], {
+    enabled: [remote],
+    providers: [{ ...provider("acpRegistry"), instanceId, displayName: "My Qwen" }],
+    instances: {
+      [instanceId]: {
+        driver: ProviderDriverKind.make("acpRegistry"),
+        config: { agentId: "qwen-code" },
+      },
+    },
+  });
+  using _stack = stack;
+  using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run");
+  await using screen = await render(tree());
+  await expect.element(screen.getByText("99.14% left")).toBeVisible();
+  await expect.element(screen.getByText(/Update VibeBoss on this computer/)).toBeVisible();
+  expect(query).toHaveBeenCalledTimes(1);
+  expect(plans).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  "shows unasked subscriptions beside Codex without querying them (read-only: %s)",
+  async (readOnly) => {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const kimi = ProviderInstanceId.make("kimi-personal");
+    const qwen = ProviderInstanceId.make("qwen-work");
+    const denied = ProviderInstanceId.make("kimi-denied");
+    const { stack, tree, save } = setup([local], {
+      readOnly,
+      planServers: [local],
+      providers: [
+        {
+          ...provider("codex"),
+          usageLimits: {
+            checkedAt,
+            windows: [{ id: "primary", kind: "session", label: "5 hours", usedPercent: 14 }],
+          },
+        },
+        { ...provider("acpRegistry"), instanceId: kimi, displayName: "Personal" },
+        { ...provider("acpRegistry"), instanceId: qwen, displayName: "Work" },
+        { ...provider("acpRegistry"), instanceId: denied, displayName: "Hidden" },
+      ],
+      instances: {
+        [kimi]: { driver, config: { agentId: "kimi-code" } },
+        [qwen]: { driver, config: { agentId: "qwen-code" } },
+        [denied]: { driver, config: { agentId: "kimi-code" }, usageAccess: "denied" },
+      },
+    });
+    using _stack = stack;
+    using plans = vi.spyOn(vibeBossEnvironment.planUsageGet, "run");
+    await using screen = await render(tree());
+    await expect.element(screen.getByRole("table", { name: "Codex" })).toBeVisible();
+    await expect
+      .element(screen.getByText("Read Kimi Code sign-in and subscription limits"))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("Read Qwen subscription sign-in and weekly credits"))
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("Hidden");
+    expect(plans).not.toHaveBeenCalled();
+    const allow = screen.getByRole("button", { name: "Allow", exact: true });
+    if (readOnly) {
+      expect(allow.elements()).toHaveLength(0);
+      return;
+    }
+    const button = screen
+      .getByRole("table", { name: "Kimi Code" })
+      .getByRole("button", { name: "Allow" });
+    using toast = vi.spyOn(toastManager, "add");
+    save.mockReturnValueOnce(Effect.fail(new VibeBossError({ detail: "save failed" })) as never);
+    await button.click();
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Could not save usage access" }),
+      ),
+    );
+    await expect.element(button).toBeEnabled();
+    expect(plans).not.toHaveBeenCalled();
+    await button.click();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]?.[1]).toMatchObject({
+      environmentId: local,
+      input: {
+        providerInstanceMutation: { instanceId: kimi, instance: { usageAccess: "allowed" } },
+      },
+    });
+    expect(plans).not.toHaveBeenCalled();
+  },
+);

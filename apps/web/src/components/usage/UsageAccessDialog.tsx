@@ -3,6 +3,7 @@ import {
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderUsageAccess,
+  type VibeBossPlanAgent,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -41,9 +42,19 @@ export interface UsageAccessPrompt {
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
+  readonly plan?: VibeBossPlanAgent | undefined;
+  readonly supported?: boolean;
+  readonly iconUrl?: string | undefined;
+  readonly name?: string;
 }
 
 const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
+
+function planAccessDescription(plan: VibeBossPlanAgent, gt: ReturnType<typeof useGT>) {
+  return plan === "kimi-code"
+    ? gt`Kimi Code sign-in and subscription limits`
+    : gt`Qwen subscription sign-in and weekly credits`;
+}
 
 export function useSaveUsageAccess() {
   const gt = useGT();
@@ -120,18 +131,15 @@ function useUsageAccessChoices(
   extraSelected = false,
 ) {
   const { save, saving } = useSaveUsageAccess();
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const toggle = (prompt: UsageAccessPrompt, checked: boolean) =>
-    setDeclined((current) => {
-      const next = new Set(current);
-      if (checked) next.delete(promptKey(prompt));
-      else next.add(promptKey(prompt));
-      return next;
-    });
+    setChoices((current) => new Map(current).set(promptKey(prompt), checked));
+  const selected = (prompt: UsageAccessPrompt) => choices.get(promptKey(prompt)) ?? !prompt.plan;
+  const declined = new Set(prompts.filter((prompt) => !selected(prompt)).map(promptKey));
   const answer = async (allowSelected: boolean) => {
     const saved = await save(
-      prompts,
-      (prompt) => allowSelected && !declined.has(promptKey(prompt)),
+      prompts.filter((prompt) => !prompt.plan || prompt.supported),
+      (prompt) => allowSelected && selected(prompt),
     );
     if (saved) onAnswered(allowSelected);
   };
@@ -157,9 +165,12 @@ function usePromptLabels(prompts: readonly UsageAccessPrompt[]) {
       prompt,
       key: promptKey(prompt),
       accentColor: snapshot?.accentColor,
-      label: resolveProviderInstanceDisplayName(
-        snapshot ?? { instanceId: prompt.instanceId, driver: prompt.driver },
-      ),
+      label:
+        prompt.plan && prompt.name
+          ? prompt.name
+          : resolveProviderInstanceDisplayName(
+              snapshot ?? { instanceId: prompt.instanceId, driver: prompt.driver },
+            ),
     };
   });
 }
@@ -225,6 +236,7 @@ export function UsageAccessGroup({
 }) {
   const m = useMessages();
   const agents = usePromptLabels(prompts);
+  const gt = useGT();
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={environmentLabel}>
       {environmentLabel && !children ? (
@@ -245,6 +257,8 @@ export function UsageAccessGroup({
             icon={
               <ProviderInstanceIcon
                 driverKind={prompt.driver}
+                acpRegistryAgentId={prompt.plan}
+                acpRegistryIconUrl={prompt.iconUrl}
                 displayName={label}
                 accentColor={accentColor}
               />
@@ -252,9 +266,15 @@ export function UsageAccessGroup({
             label={label}
             interactiveRow={children != null}
             environmentLabel={children != null ? environmentLabel : undefined}
-            description={usageAccessReadsLabel(prompt.driver, m)}
+            description={
+              prompt.plan
+                ? !prompt.supported
+                  ? gt`Update VibeBoss on this computer to check subscription limits.`
+                  : planAccessDescription(prompt.plan, gt)
+                : usageAccessReadsLabel(prompt.driver, m)
+            }
             checked={checked(prompt)}
-            disabled={disabled}
+            disabled={disabled || (Boolean(prompt.plan) && !prompt.supported)}
             onToggle={(value) => onToggle(prompt, value)}
           />
         ))}

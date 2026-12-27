@@ -89,6 +89,7 @@ import {
   VibeBossDemoArrangeResult,
 } from "./vibebossDemo.ts";
 import { VibeBossBailianUsageInput, VibeBossBailianUsageSnapshot } from "./vibebossBailianUsage.ts";
+import { VibeBossPlanUsageInput, VibeBossPlanUsageSnapshot } from "./vibebossPlanUsage.ts";
 import {
   VibeBossMemoryFileContent,
   VibeBossMemoryFileInput,
@@ -723,6 +724,7 @@ export const WS_METHODS = {
   vibebossDemoVersions: "vibeboss.demo.versions",
   vibebossDemoArrange: "vibeboss.demo.arrange",
   vibebossBailianUsageGet: "vibeboss.bailianUsage.get",
+  vibebossPlanUsageGet: "vibeboss.planUsage.get",
   vibebossKnowledgeGetState: "vibeboss.knowledge.getState",
   vibebossKnowledgeListDocuments: "vibeboss.knowledge.listDocuments",
   vibebossKnowledgeSaveConfig: "vibeboss.knowledge.saveConfig",
@@ -2454,6 +2456,12 @@ const WsVibeBossBailianUsageGetRpc = Rpc.make(WS_METHODS.vibebossBailianUsageGet
   error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
 });
 
+const WsVibeBossPlanUsageGetRpc = Rpc.make(WS_METHODS.vibebossPlanUsageGet, {
+  payload: VibeBossPlanUsageInput,
+  success: VibeBossPlanUsageSnapshot,
+  error: Schema.Union([VibeBossError, EnvironmentAuthorizationError]),
+});
+
 const WsVibeBossKnowledgeListDocumentsRpc = Rpc.make(WS_METHODS.vibebossKnowledgeListDocuments, {
   payload: VibeBossKnowledgeListInput,
   success: VibeBossKnowledgeListResult,
@@ -3801,6 +3809,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVibeBossDemoArrangeRpc,
   WsVibeBossDemoSubscribeRpc,
   WsVibeBossBailianUsageGetRpc,
+  WsVibeBossPlanUsageGetRpc,
   WsVibeBossKnowledgeGetStateRpc,
   WsVibeBossKnowledgeListDocumentsRpc,
   WsVibeBossKnowledgeSaveConfigRpc,

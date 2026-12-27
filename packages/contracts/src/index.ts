@@ -71,6 +71,7 @@ export * from "./vibebossHistory.ts";
 export * from "./vibebossTaste.ts";
 export * from "./vibebossDemo.ts";
 export * from "./vibebossBailianUsage.ts";
+export * from "./vibebossPlanUsage.ts";
 export * from "./vibebossKnowledge.ts";
 export * from "./vibebossMemory.ts";
 export * from "./vibebossToday.ts";
