@@ -37,6 +37,11 @@ import {
   matchesAcpLocalPreset,
 } from "./acpLocalPresets";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  localizeRegistryAgent,
+  registryInstallMessage,
+  registrySearchQuery,
+} from "./VibeBossCnAgents";
 
 function errorMessage(error: unknown, m: M): string {
   return error instanceof Error && error.message.trim()
@@ -85,7 +90,7 @@ export function useAcpRegistrySearch(environmentId: EnvironmentId, enabled: bool
       ? serverEnvironment.searchAcpRegistry({
           environmentId,
           input: submittedQuery
-            ? { query: submittedQuery }
+            ? { query: registrySearchQuery(submittedQuery) }
             : { query: "", limit: ACP_REGISTRY_MAX_AGENTS },
         })
       : null,
@@ -128,7 +133,9 @@ export function useAcpRegistrySearch(environmentId: EnvironmentId, enabled: bool
         return;
       }
       if (!isAtomCommandInterrupted(result)) {
-        setPrepareError(errorMessage(squashAtomCommandFailure(result), m));
+        setPrepareError(
+          registryInstallMessage(agent.id, errorMessage(squashAtomCommandFailure(result), m), m),
+        );
       }
     },
   };
@@ -158,6 +165,7 @@ export function AcpRegistrySearchStep({
   const gt = useGT();
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const { query, search, preparingId, prepareError } = registry;
+  const m = useMessages();
 
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -169,7 +177,9 @@ export function AcpRegistrySearchStep({
   };
 
   const results =
-    search.data?.agents.filter((agent) => !FIRST_CLASS_REGISTRY_AGENT_IDS.has(agent.id)) ?? null;
+    search.data?.agents
+      .filter((agent) => agent.id !== "kimi" && !FIRST_CLASS_REGISTRY_AGENT_IDS.has(agent.id))
+      .map((agent) => localizeRegistryAgent(agent, m)) ?? null;
   const isInitialSearch = search.isPending && results === null;
   const isRefreshing = search.isPending && results !== null;
   const presets = onPresetSelected

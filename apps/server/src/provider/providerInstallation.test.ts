@@ -379,6 +379,7 @@ describe("provider installation routing", () => {
             { id: "trae", installed: true },
             { id: "workbuddy", installed: true },
             { id: "deepseek", installed: true },
+            { id: "qoder-cn", installed: false },
           ],
         });
         assert.isFalse(yield* fs.exists(home + "/ran"));
