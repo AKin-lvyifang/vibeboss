@@ -38,7 +38,11 @@ export function useVibeBossMobilePairing({
   const mobileClients =
     showMobile && canRead
       ? list.clientSessions.filter(
-          ({ client }) => client.deviceType === "mobile" || client.deviceType === "tablet",
+          ({ client, method, current }) =>
+            client.deviceType === "mobile" ||
+            client.deviceType === "tablet" ||
+            // Safari on iPad or in desktop mode identifies itself as a Mac.
+            (method === "browser-session-cookie" && !current && client.deviceType !== "bot"),
         )
       : [];
   const mobileLinks =
