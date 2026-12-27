@@ -37,6 +37,7 @@ import type { ProviderContinuationRequest } from "@t3tools/provider-core/server/
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeRuntime";
 import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Deferred from "effect/Deferred";
@@ -972,6 +973,7 @@ describe("AcpRegistryAdapter", () => {
       const selfInvocation = yield* resolveSelfInvocation();
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const endpoint = "http://127.0.0.1:43123/mcp";
+      const systemRoot = "D:\\WinOS";
       const inspectTransport = Effect.fn("inspectTransport")(function* (
         settings: Record<string, unknown>,
       ) {
@@ -1001,7 +1003,10 @@ describe("AcpRegistryAdapter", () => {
               return Effect.succeed(startResult(id, defaultAcpInitializeResult()));
             },
           },
-        });
+        }).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(HostProcess.Environment, { SYSTEMROOT: systemRoot }),
+        );
         const initial = reg.controller().attachedInput();
         yield* mcpSessions.set({ ...baseSession, authorizationHeader: "Bearer rotated-token" });
         yield* reg.harness.session.resumeThread({
@@ -1038,6 +1043,7 @@ describe("AcpRegistryAdapter", () => {
             { name: "T3_ACP_MCP_ENDPOINT", value: endpoint },
             { name: "T3_ACP_MCP_AUTHORIZATION", value: authorization },
             ...(proxy ? [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: "deferred-proxy" }] : []),
+            { name: "SystemRoot", value: systemRoot },
           ],
         },
       ];
