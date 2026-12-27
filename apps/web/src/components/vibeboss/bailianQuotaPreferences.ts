@@ -1,28 +1,31 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
 
-import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
+import { readLocalStorageValue, useLocalStorage } from "../../hooks/useLocalStorage";
+import { toastManager } from "../ui/toast";
 
-const STORAGE_KEY = "vibeboss:bailian-quota-preferences:v1";
-const BailianQuotaPreferencesSchema = Schema.Struct({
-  enabled: Schema.Boolean,
-});
-export type BailianQuotaPreferences = typeof BailianQuotaPreferencesSchema.Type;
+const STORAGE_KEY = "vibeboss:bailian-quota-environments:v2";
+const enabledIds = Schema.Array(EnvironmentId);
 
-const DEFAULT_PREFERENCES: BailianQuotaPreferences = { enabled: false };
+export function useBailianQuotaPreferences() {
+  const gt = useGT();
+  const [enabled, setEnabled] = useLocalStorage(STORAGE_KEY, [], enabledIds);
 
-export function readBailianQuotaPreferences(): BailianQuotaPreferences {
-  try {
-    return getLocalStorageItem(STORAGE_KEY, BailianQuotaPreferencesSchema) ?? DEFAULT_PREFERENCES;
-  } catch (error) {
-    console.error("Could not read Bailian quota preferences.", error);
-    return DEFAULT_PREFERENCES;
+  function save(choices: ReadonlyMap<EnvironmentId, boolean>) {
+    setEnabled((current) => {
+      const next = new Set(current);
+      for (const [id, allowed] of choices) {
+        if (allowed) next.add(id);
+        else next.delete(id);
+      }
+      return [...next];
+    });
+    const stored = readLocalStorageValue(STORAGE_KEY, [], enabledIds);
+    if ([...choices].some(([id, allowed]) => stored.includes(id) !== allowed)) {
+      toastManager.add({ type: "error", title: gt`Could not save usage access` });
+    }
   }
-}
 
-export function saveBailianQuotaPreferences(preferences: BailianQuotaPreferences): void {
-  try {
-    setLocalStorageItem(STORAGE_KEY, preferences, BailianQuotaPreferencesSchema);
-  } catch (error) {
-    console.error("Could not save Bailian quota preferences.", error);
-  }
+  return { enabled, save };
 }
