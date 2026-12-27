@@ -1,4 +1,5 @@
 import {
+  AuthTerminalOperateScope,
   ProviderDriverKind,
   type EnvironmentId,
   type ServerProviderUsageWindow,
@@ -13,6 +14,7 @@ import bailianIcon from "~/assets/vibeboss-bailian.png";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vibeBossEnvironment } from "../../state/vibeboss";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -27,10 +29,9 @@ import {
   formatBailianRemainingPercent,
   formatBailianUsedPercent,
 } from "./bailianQuota.logic";
+import { AUTH_LOGIN_COMMAND, INSTALL_COMMAND, VibeBossBailianSetup } from "./VibeBossBailianSetup";
 
-const AUTH_LOGIN_COMMAND = "bl auth login --oauth";
 const DIAGNOSE_COMMAND = "bl usage token-plan";
-const INSTALL_COMMAND = "npm install -g bailian-cli";
 const PLAN = "Token Plan";
 
 interface BailianQuotaEnvironment {
@@ -88,11 +89,16 @@ function Command({
 function BailianStatus({
   snapshot,
   machine,
+  environmentId,
+  onRefresh,
 }: {
   readonly snapshot: VibeBossPlanUsageSnapshot | null;
   readonly machine?: string | undefined;
+  readonly environmentId: EnvironmentId;
+  readonly onRefresh: () => void;
 }) {
   const gt = useGT();
+  const canOperate = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const reason = snapshot?.errorCode;
   const status = snapshot?.status;
   const message = () => {
@@ -102,7 +108,7 @@ function BailianStatus({
       case "not_installed":
         return (
           <>
-            <strong>{gt`bl is not installed.`}</strong>{" "}
+            {!canOperate && <strong>{gt`bl is not installed.`} </strong>}
             {machine
               ? gt`Run these commands in order in the terminal on ${{ machine }}, then refresh.`
               : gt`Run these commands in order in this computer’s terminal, then refresh.`}
@@ -121,11 +127,11 @@ function BailianStatus({
       case "not_authenticated":
         return (
           <>
-            <strong>{gt`Not signed in to Bailian.`}</strong>{" "}
+            {!canOperate && <strong>{gt`Not signed in to Bailian.`} </strong>}
             {machine
               ? gt`Run this command in the terminal on ${{ machine }}. Refresh after signing in.`
               : gt`Run this command in this computer’s terminal. Refresh after signing in.`}
-            <Command command={AUTH_LOGIN_COMMAND} />
+            <Command key={status} command={AUTH_LOGIN_COMMAND} />
           </>
         );
       case "timeout":
@@ -157,6 +163,17 @@ function BailianStatus({
         );
     }
   };
+  if (canOperate && (status === "not_installed" || status === "not_authenticated")) {
+    return (
+      <VibeBossBailianSetup
+        environmentId={environmentId}
+        install={status === "not_installed"}
+        onRefresh={onRefresh}
+      >
+        {message()}
+      </VibeBossBailianSetup>
+    );
+  }
   return (
     <div role="status" className="flex min-w-0 gap-1.5 text-xs leading-5 text-muted-foreground">
       <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -326,6 +343,8 @@ function QuotaRow({
   // Connecting already mounts each agent row. The provider refresh that follows needs no second probe.
   const sequence = agent && !fresh ? 0 : (refresh?.sequence ?? 0);
   const initialSequence = useRef(sequence);
+  const [setupRefresh, setSetupRefresh] = useState(0);
+  const lastSetupRefresh = useRef(0);
   const load = useEffectEvent(
     async (signal: AbortSignal, force: boolean, available: boolean): Promise<Snapshot> => {
       if (!available) {
@@ -355,14 +374,16 @@ function QuotaRow({
     const controller = new AbortController();
     queueMicrotask(() => {
       if (controller.signal.aborted) return;
-      void load(controller.signal, sequence !== initialSequence.current && fresh, supported).then(
-        (next) => {
-          if (!controller.signal.aborted) publish(key, next);
-        },
-      );
+      const force =
+        setupRefresh !== lastSetupRefresh.current ||
+        (sequence !== initialSequence.current && fresh);
+      lastSetupRefresh.current = setupRefresh;
+      void load(controller.signal, force, supported).then((next) => {
+        if (!controller.signal.aborted) publish(key, next);
+      });
     });
     return () => controller.abort();
-  }, [key, supported, needsConsent, sequence, fresh]);
+  }, [key, supported, needsConsent, sequence, fresh, setupRefresh]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard this reading when its permission is revoked
   useEffect(() => () => publish(key), [key]);
   return (
@@ -407,7 +428,12 @@ function QuotaRow({
               <PlanStatus snapshot={snapshot} agent={agent} />
             </div>
           ) : (
-            <BailianStatus key={snapshot?.status} snapshot={snapshot} machine={machine} />
+            <BailianStatus
+              snapshot={snapshot}
+              machine={machine}
+              environmentId={environmentId}
+              onRefresh={() => setSetupRefresh((value) => value + 1)}
+            />
           )}
         </div>
       )}
