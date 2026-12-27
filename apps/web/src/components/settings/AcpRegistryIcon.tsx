@@ -9,6 +9,7 @@ import {
 
 import { cn } from "../../lib/utils";
 import { ACPRegistryIcon } from "../Icons";
+import { registryAgentProfile } from "./VibeBossCnAgents";
 
 const ACP_REGISTRY_ICON_CACHE = "t3-acp-registry-icons-v1";
 const MAX_ICON_BYTES = 512 * 1_024;
@@ -98,14 +99,17 @@ const NO_ICON_SOURCE_ATOM = Atom.make(AsyncResult.initial<string>());
 
 export function AcpRegistryAgentIcon({
   icon,
+  agentId,
   className,
   fallbackClassName,
 }: {
   readonly icon: string | null;
+  readonly agentId?: string | undefined;
   readonly className?: string;
   readonly fallbackClassName?: string;
 }) {
   const colorFilterId = useId();
+  const Fallback = registryAgentProfile(agentId)?.Icon ?? ACPRegistryIcon;
   const iconUrl = resolveOfficialAcpRegistryIconUrl(icon);
   // Render only after the load pipeline resolves, so the fallback icon does
   // not flash a broken image.
@@ -138,10 +142,7 @@ export function AcpRegistryAgentIcon({
         </defs>
       </svg>
       {status !== "loaded" ? (
-        <ACPRegistryIcon
-          className={cn("size-4", fallbackClassName)}
-          data-slot="acp-icon-fallback"
-        />
+        <Fallback className={cn("size-4", fallbackClassName)} data-slot="acp-icon-fallback" />
       ) : null}
       {source !== null && status !== "failed" ? (
         <img

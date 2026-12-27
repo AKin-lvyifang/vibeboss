@@ -73,6 +73,7 @@ const decodeManifest = Schema.decodeUnknownEffect(
 const packages = {
   workbuddy: { name: "@tencent-ai/codebuddy-code", bin: "codebuddy" },
   deepseek: { name: "@deepseek-ai/dsh", bin: "dsh" },
+  "qoder-cn": { name: "@qodercn-ai/qoderclicn", bin: "qodercn" },
 };
 const nativeSources = {
   workbuddy:
@@ -243,13 +244,11 @@ function maintenancePreset(config: AcpRegistrySettings, platform: NodeJS.Platfor
     ?.replace(/\.(?:exe|cmd)$/iu, "")
     .toLowerCase();
   const preset =
-    name === "dsh"
-      ? "deepseek"
-      : name === "codebuddy"
-        ? "workbuddy"
-        : name === "traecli" || name === "traex"
-          ? "trae"
-          : undefined;
+    name === "traecli" || name === "traex"
+      ? "trae"
+      : (Object.keys(packages) as Array<keyof typeof packages>).find(
+          (id) => packages[id].bin === name,
+        );
   if (!preset) return undefined;
   const args = acpCliPresetConfig(preset, platform).commandArgs;
   return args.length === config.commandArgs.length &&
@@ -501,7 +500,7 @@ export const withAcpMaintenance = Effect.fn("VibeBossAcpMaintenance.create")(fun
               },
             };
           }
-          if (preset === "deepseek") return null;
+          if (preset !== "workbuddy") return null;
         }
         return yield* nativeTarget(preset, found, binary);
       }

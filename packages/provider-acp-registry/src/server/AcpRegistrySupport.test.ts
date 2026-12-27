@@ -501,6 +501,47 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
+  it.effect(
+    "checks the managed Kimi package's Node requirement again when the host upgrades",
+    () => {
+      const agent = { ...makeAgent({ npx: { package: "@example/acp@1.2.3" } }), id: "kimi-code" };
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cacheDir = yield* fs.makeTempDirectoryScoped();
+        const toolchain = yield* makeFakeNpmToolchain(cacheDir);
+        const node = `${cacheDir}/fake-node/bin/node`;
+        yield* fs.writeFileString(node, "#!/bin/sh\necho v22.19.0\n", { mode: 0o755 });
+        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: `${cacheDir}/tools`,
+          registryUrl,
+        }).pipe(
+          Effect.provideService(HostProcess.Environment, {
+            ...toolchain.environment,
+            FAKE_NPM_MANIFEST: encodeUnknownJson({
+              name: "@example/acp",
+              version: "1.2.3",
+              bin: { "example-agent": "dist/cli.js" },
+              engines: { node: ">=24.15.0" },
+            }),
+          }),
+        );
+        const prepare = resolver.prepare({ agentId: agent.id });
+        expect((yield* Effect.flip(prepare)).detail).toContain("Node.js >=24.15.0");
+        yield* fs.writeFileString(node, "#!/bin/sh\necho v24.15.0\n");
+        expect((yield* prepare).prepared).toBe(true);
+        expect((yield* fs.readFileString(toolchain.logPath)).match(/^install /gmu)).toHaveLength(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerResolver((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+          ),
+        ),
+      );
+    },
+  );
+
   it.effect("prunes superseded npm installs that no session, terminal or other server uses", () => {
     let current = makeAgent({ npx: { package: "@example/acp@1.0.0" } });
     return Effect.gen(function* () {

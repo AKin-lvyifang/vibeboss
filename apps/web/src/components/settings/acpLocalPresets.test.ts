@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { ProviderDriverKind } from "@t3tools/contracts";
 
 import {
   acpLocalPresetCommand,
@@ -8,8 +9,26 @@ import {
   matchesAcpLocalPreset,
   ACP_LOCAL_PRESETS,
 } from "./acpLocalPresets";
+import { registryInstanceProfile } from "./VibeBossCnAgents";
 
 describe("acpLocalPresets", () => {
+  it("keeps the two Qoder sign-ins separate even when a local command retains a registry id", () => {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const existing = { driver, config: { agentId: "qoder", distribution: "auto" } };
+    const local = {
+      ...existing,
+      config: { ...existing.config, source: "local", commandPath: "qodercn" },
+    };
+    expect(registryInstanceProfile(existing)?.token?.environmentVariable).toBe(
+      "QODER_PERSONAL_ACCESS_TOKEN",
+    );
+    expect(registryInstanceProfile(local)).toBeUndefined();
+    expect(
+      acpLocalPresetForCommand("C:\\tools\\qodercn.cmd")?.setup?.apiKey?.environmentVariable,
+    ).toBe("QODERCN_PERSONAL_ACCESS_TOKEN");
+    expect(acpLocalPresetForCommand("qoder")).toBeUndefined();
+  });
+
   it("uses the host's Doubao runtime and keeps its QR account setup", () => {
     const doubao = acpLocalPresetForCommand("doubao")!;
     const windows = acpLocalPresetCommand(doubao, "windows");

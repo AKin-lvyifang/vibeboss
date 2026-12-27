@@ -204,6 +204,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
         <localPreset.Icon className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
       ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon
+          agentId={props.acpRegistryAgentId}
           className={cn("size-5 rounded-none bg-transparent", iconClassName)}
           fallbackClassName="size-full"
           icon={acpRegistryIconUrl}
