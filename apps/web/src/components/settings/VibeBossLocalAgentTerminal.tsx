@@ -34,7 +34,7 @@ function showTerminal(node: HTMLDivElement | null) {
 
 export interface LocalAgentTerminalSession {
   readonly environmentId: EnvironmentId;
-  readonly providerInstanceId: ProviderInstanceId;
+  readonly providerInstanceId?: ProviderInstanceId;
   readonly agent: string;
   readonly cwd: string;
   readonly command: string;
@@ -45,11 +45,13 @@ export interface LocalAgentTerminalSession {
 export function VibeBossLocalAgentTerminal({
   session,
   expandOnNarrow,
+  runOnce,
   onCommandFinished,
   onClose,
 }: {
   readonly session: LocalAgentTerminalSession;
   readonly expandOnNarrow?: boolean;
+  readonly runOnce?: boolean;
   readonly onCommandFinished?: (() => void) | undefined;
   readonly onClose: () => void;
 }) {
@@ -67,7 +69,7 @@ export function VibeBossLocalAgentTerminal({
   const setupQueueRef = useRef(Promise.resolve());
   const setupGenerationRef = useRef(0);
   const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${providerInstanceId}-${randomUUID()}`);
+  const [terminalId] = useState(() => `onboarding-${providerInstanceId ?? "cli"}-${randomUUID()}`);
   const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
   const [setupAttempt, setSetupAttempt] = useState(0);
   const [setupState, setSetupState] = useState<
@@ -87,9 +89,9 @@ export function VibeBossLocalAgentTerminal({
       commandStartedRef.current = true;
     } else if (commandStartedRef.current) {
       commandStartedRef.current = false;
-      handleCommandFinished();
+      if (!runOnce) handleCommandFinished();
     }
-  }, [commandRunning]);
+  }, [commandRunning, runOnce]);
 
   const prefilledGeneration = useRef<number | null>(null);
   function prefillOnce(ready: boolean) {
@@ -105,7 +107,13 @@ export function VibeBossLocalAgentTerminal({
 
       const wrote = await writeTerminal({
         environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
+        input: {
+          threadId: AGENT_ONBOARDING_THREAD_ID,
+          terminalId,
+          // A short command can finish between activity samples. End this dedicated shell
+          // so the viewport reports completion even when it never observed a child process.
+          data: runOnce ? `${command}; exit\r` : command,
+        },
       });
       if (activeSetupGenerationRef.current !== generation) return;
       setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
@@ -134,7 +142,7 @@ export function VibeBossLocalAgentTerminal({
           threadId: AGENT_ONBOARDING_THREAD_ID,
           terminalId,
           cwd,
-          providerInstanceId,
+          ...(providerInstanceId ? { providerInstanceId } : {}),
           ...(session.shell ? { env: { T3CODE_TERMINAL_SHELL: session.shell } } : {}),
         },
       });
@@ -190,7 +198,11 @@ export function VibeBossLocalAgentTerminal({
               in this terminal.
             </T>
           ) : setupState === "ready" ? (
-            gt`Review the command, then press Enter to run it.`
+            runOnce ? (
+              agent
+            ) : (
+              gt`Review the command, then press Enter to run it.`
+            )
           ) : setupState === "openFailed" ? (
             gt`Could not open the setup terminal.`
           ) : (
@@ -228,9 +240,9 @@ export function VibeBossLocalAgentTerminal({
             terminalId={terminalId}
             terminalLabel={gt`Set up ${{ agent }}`}
             cwd={cwd}
-            providerInstanceId={providerInstanceId}
+            {...(providerInstanceId ? { providerInstanceId } : {})}
             advancedTypography={advancedTypography}
-            onSessionExited={onClose}
+            onSessionExited={runOnce && onCommandFinished ? onCommandFinished : onClose}
             onGridReady={setupState === "sizing" ? prefillOnce : undefined}
             autoFocus={terminalReady}
             visible

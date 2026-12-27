@@ -2419,28 +2419,30 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   // Whether the kernel still line-buffers the terminal's input, which no PTY library reports.
   const canonicalInput =
     options.canonicalInput ??
-    ((process: PtyAdapter.PtyProcess) =>
-      process.device === undefined
-        ? Effect.undefined
-        : processRunner
-            .run({
-              command: "stty",
-              args: [platform === "linux" ? "-F" : "-f", process.device, "-a"],
-              timeout: CLOSE_IDLE_QUERY_TIMEOUT.posix,
-              timeoutBehavior: "timedOutResult",
-            })
-            .pipe(
-              Effect.map((result) => {
-                const flags =
-                  result.code === 0 && !result.timedOut ? result.stdout.split(/[\s;]+/) : [];
-                return flags.includes("-icanon")
-                  ? false
-                  : flags.includes("icanon")
-                    ? true
-                    : undefined;
-              }),
-              Effect.orElseSucceed(() => undefined),
-            ));
+    (({ device }: PtyAdapter.PtyProcess) => {
+      if (device === undefined) return Effect.undefined;
+      // ProcessRunner starts a new POSIX session. On macOS that lets stty claim a new PTY
+      // before its shell does, revoking the shell's input on exit. execFile stays attached.
+      return Effect.callback<boolean | undefined>((resume, signal) => {
+        NodeChildProcess.execFile(
+          "stty",
+          [platform === "linux" ? "-F" : "-f", device, "-a"],
+          {
+            signal,
+            timeout: Duration.toMillis(CLOSE_IDLE_QUERY_TIMEOUT.posix),
+            killSignal: "SIGKILL",
+          },
+          (error, stdout) => {
+            const flags = error ? [] : stdout.split(/[\s;]+/);
+            resume(
+              Effect.succeed(
+                flags.includes("-icanon") ? false : flags.includes("icanon") ? true : undefined,
+              ),
+            );
+          },
+        );
+      });
+    });
   const customSubprocessInspector = options.subprocessInspector;
   const acquireSubprocessInspector = (
     fallbackTimeout: Duration.Input,
