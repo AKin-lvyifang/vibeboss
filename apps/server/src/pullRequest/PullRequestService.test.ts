@@ -241,6 +241,108 @@ function makeService(input: Parameters<typeof makePullRequestServiceHarness>[0])
   return makePullRequestServiceHarness(input).pipe(Effect.map((harness) => harness.service));
 }
 
+it.effect("hides only discovered read-only repositories from default PR reads", () =>
+  Effect.gen(function* () {
+    const workspace = {
+      ...project({ id: "ws", title: "workspace", workspaceRoot: "/ws" }),
+      trackedFolders: [
+        { name: "lib", path: "/ws/lib", discovered: true },
+        { name: "web", path: "/ws/web", discovered: true },
+      ],
+    };
+    const lib = project({ id: "lib", title: "lib", workspaceRoot: "/lib", repository: "acme/lib" });
+    const web = project({ id: "web", title: "web", workspaceRoot: "/web", repository: "team/web" });
+    let libAccess: boolean | null = false;
+    const provider = fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+      repositoryWriteAccess: (_, repository) =>
+        Effect.succeed(repository === "team/web" ? true : libAccess),
+      listChangeRequests: ({ repository, viewer }) =>
+        Effect.succeed({
+          items: [
+            {
+              ...changeRequest(7, "2026-07-02T00:00:00Z"),
+              author: { login: viewer, name: null, avatarUrl: null },
+              url: `https://github.com/${repository}/pull/7`,
+            },
+          ],
+          continues: true,
+          truncated: true,
+        }),
+      getChangeRequest: ({ cwd }) => Effect.succeed(hostedChangeRequest(cwd)),
+      listRepositoryLabels: ({ repository }) =>
+        Effect.succeed({ items: [{ name: repository, color: null }], truncated: false }),
+      searchRepositoryAuthors: ({ repository }) =>
+        Effect.succeed({
+          items: [{ login: repository, avatarUrl: null, name: null }],
+          truncated: false,
+        }),
+    });
+    const read = (projects: ReadonlyArray<OrchestrationProjectShell>) =>
+      makeService({
+        projects,
+        providers: [provider],
+        resolveRepositoryIdentity: (cwd) =>
+          Effect.succeed(
+            cwd === "/ws/lib"
+              ? lib.repositoryIdentity!
+              : cwd === "/ws/web"
+                ? web.repositoryIdentity!
+                : null,
+          ),
+      });
+    const service = yield* read([workspace]);
+    for (const filter of [{}, { projectIds: [workspace.id] }]) {
+      const result = yield* service.list({ state: "open", ...filter });
+      expect(result.entries.map((entry) => entry.repository)).toEqual(["team/web"]);
+      expect(result.providers[0]?.projectCount).toBe(1);
+      expect(Object.keys(result.nextCursors)).toEqual(["github.com team/web"]);
+    }
+    expect(
+      (yield* service.filterOptions({ kind: "labels" })).labels.map((label) => label.name),
+    ).toEqual(["team/web"]);
+    expect(
+      (yield* service.filterOptions({ kind: "authors" })).authors.map((author) => author.login),
+    ).toEqual(["team/web"]);
+    expect(
+      (yield* service.filterOptions({ kind: "labels", projectId: workspace.id })).labels,
+    ).toHaveLength(2);
+    for (const filter of [{ involvement: "authored" as const }, { projectId: workspace.id }]) {
+      const result = yield* service.list({ state: "open", ...filter });
+      expect(result.entries.map((entry) => entry.repository).sort()).toEqual([
+        "acme/lib",
+        "team/web",
+      ]);
+    }
+    const target = yield* resolveTarget(
+      { url: "https://github.com/acme/lib/pull/7" },
+      yield* service.addressedProject(workspace.id),
+    );
+    expect(yield* service.detail({ projectId: workspace.id, ...target })).toMatchObject({
+      body: "/ws/lib",
+    });
+    for (const createdAt of ["2026-06-30T00:00:00Z", "2026-07-02T00:00:00Z"]) {
+      const both = yield* read([{ ...workspace, createdAt }, lib]);
+      const result = yield* both.list({ state: "open" });
+      expect(result.entries.filter((entry) => entry.repository === "acme/lib")).toMatchObject([
+        { projectId: lib.id },
+      ]);
+    }
+    const manual = yield* read([
+      {
+        ...workspace,
+        trackedFolders: [{ name: "lib", path: "/ws/lib" }],
+      },
+    ]);
+    expect((yield* manual.list({ state: "open" })).entries).toMatchObject([
+      { repository: "acme/lib" },
+    ]);
+    libAccess = null;
+    const unknown = yield* service.list({ state: "all" });
+    expect(unknown.errors).toEqual([]);
+    expect(unknown.entries).toHaveLength(2);
+  }),
+);
+
 it.effect(
   "lists and reads pull requests of every repository a multi-repository project tracks",
   () =>

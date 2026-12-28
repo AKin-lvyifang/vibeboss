@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
@@ -15,6 +17,7 @@ import * as GitHubQuota from "./GitHubQuota.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import { PullRequestBatchesGraphQLGroup } from "./pullRequestBatches.graphql.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
+import * as VibeBossRepositoryAccess from "./VibeBossRepositoryAccess.ts";
 
 const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
   enabled: false,
@@ -100,6 +103,103 @@ const exhausted = (resource: string) => ({
 });
 
 describe("GitHubGraphQlAuth", () => {
+  it.effect(
+    "batches discovered repositories and shares access across lists only for the same credential",
+    () => {
+      const { layer, requests } = harness((request) =>
+        json({
+          data: {
+            _0_repository: {
+              viewerPermission:
+                request.headers.authorization === "Bearer secret" ? "READ" : "WRITE",
+            },
+            _1_repository: { viewerPermission: "MAINTAIN" },
+          },
+        }),
+      );
+      return Effect.gen(function* () {
+        const access = yield* VibeBossRepositoryAccess.make;
+        const issues = access.issues("github.com", "acme/lib");
+        const prs = access.pullRequests("github.com", "ACME/lib");
+        expect(
+          yield* Effect.all([issues, access.issues("github.com", "team/web"), prs], {
+            concurrency: "unbounded",
+          }),
+        ).toEqual([false, true, false]);
+        expect(yield* prs).toBe(false);
+        expect(requests).toHaveLength(1);
+        expect(
+          yield* prs.pipe(
+            Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+              host: "github.com",
+              token: Redacted.make("other"),
+              credentialFingerprint: "other",
+            }),
+          ),
+        ).toBe(true);
+        expect(requests).toHaveLength(2);
+        yield* TestClock.adjust("5 minutes");
+        expect(yield* issues).toBe(false);
+        expect(requests).toHaveLength(3);
+        expect(yield* access.issues("code.example.com", "acme/lib")).toBe(false);
+        expect(requests[3]?.url).toBe("https://code.example.com/api/graphql");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "keeps unknown repository permissions visible and retries failures after 15 seconds",
+    () => {
+      const answers = [
+        json({ message: "Unavailable" }, { status: 503 }),
+        json({ data: { _0_repository: { viewerPermission: null } } }),
+        json({ data: { _0_repository: { viewerPermission: "FUTURE_ROLE" } } }),
+        json({ data: { _0_repository: { viewerPermission: "TRIAGE" } } }),
+      ];
+      const { layer, requests } = harness(() => answers.shift()!);
+      return Effect.gen(function* () {
+        const access = yield* VibeBossRepositoryAccess.make;
+        expect(yield* access.issues("github.com", "acme/web")).toBeNull();
+        expect(yield* access.pullRequests("github.com", "acme/web")).toBeNull();
+        expect(requests).toHaveLength(1);
+        yield* TestClock.adjust("15 seconds");
+        expect(yield* access.issues("github.com", "acme/web")).toBeNull();
+        expect(requests).toHaveLength(2);
+        yield* TestClock.adjust("15 seconds");
+        expect(yield* access.issues("github.com", "acme/web")).toBeNull();
+        yield* TestClock.adjust("15 seconds");
+        expect(yield* access.issues("github.com", "acme/web")).toBe(false);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("bounds a stalled permission batch and shares the fallback on refresh", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      let reads = 0;
+      const { layer } = harness(() => json({}));
+      const access = yield* VibeBossRepositoryAccess.make.pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make(() => {
+            reads++;
+            return Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+          }),
+        ),
+        Effect.provide(layer),
+      );
+      const lookup = access.issues("github.com", "acme/web");
+      const pending = yield* Effect.forkChild(lookup);
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("2 seconds");
+      expect(pending.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust("3 seconds");
+      expect(yield* Fiber.join(pending)).toBeNull();
+      expect(yield* lookup).toBeNull();
+      expect(reads).toBe(1);
+    }),
+  );
+
   it.effect("asks again with the user's own credential when the app token gets NOT_FOUND", () => {
     const { layer, requests } = harness(
       (request) =>
