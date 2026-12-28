@@ -20,7 +20,7 @@ import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "./components/ui/AppText";
 import { androidWorkspaceDestinationAnimation } from "./lib/android-workspace-navigation";
-import { FILE_PATH_LINK_PARAM } from "./lib/appLinking";
+import { FILE_PATH_LINK_PARAM, wrappedScreens } from "./lib/appLinking";
 import { getCompactBrandHeaderOptions } from "./features/layout/workspace/brand-header-options";
 import { WorkspaceConnectionStatusProvider } from "./features/home/WorkspaceConnectionTitle";
 import { WorkspaceRootScreen } from "./features/layout/workspace/WorkspaceRootScreen";
@@ -975,11 +975,13 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: "settings/legal",
       options: modalRoute({ header: "solid" }),
     }),
-    Wrapped: createNativeStackScreen({
-      screen: WrappedRouteScreen,
-      linking: "wrapped",
-      options: modalRoute({ header: "none" }),
-    }),
+    ...wrappedScreens(() =>
+      createNativeStackScreen({
+        screen: WrappedRouteScreen,
+        linking: "wrapped",
+        options: modalRoute({ header: "none" }),
+      }),
+    ),
     Welcome: createNativeStackScreen({
       screen: WelcomeRouteScreen,
       options: {

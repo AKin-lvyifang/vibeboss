@@ -1,4 +1,10 @@
+import { VIBEBOSS_WRAPPED } from "@t3tools/shared/VibeBossSettingsVisibility";
 import type { NavigationState, PartialState } from "@react-navigation/native";
+
+/** Omit the route from the native stack so cold and foreground links use its NotFound wildcard. */
+export function wrappedScreens<Screen>(createScreen: () => Screen): { Wrapped?: Screen } {
+  return VIBEBOSS_WRAPPED ? { Wrapped: createScreen() } : {};
+}
 
 /**
  * The Expo dev client launches the app via

@@ -33,3 +33,6 @@ export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
 ]);
 
 export const VIBEBOSS_WRAPPED = false;
+
+/** Controls legacy mobile store lookups, update notices and rating prompts. */
+export const VIBEBOSS_MOBILE_STORE_FEATURES = false;

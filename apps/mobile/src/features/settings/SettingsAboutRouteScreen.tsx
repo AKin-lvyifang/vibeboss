@@ -1,3 +1,4 @@
+import { VIBEBOSS_MOBILE_STORE_FEATURES } from "@t3tools/shared/VibeBossSettingsVisibility";
 import { useAtomValue } from "@effect/atom-react";
 import { storeReviewUrl } from "@t3tools/client-runtime/app-store";
 import { T, useGT } from "gt-react-native";
@@ -134,18 +135,20 @@ function AppSettingsSection() {
 
   return (
     <SettingsSection title={gt({ context: "settings section about this mobile app" })`App`}>
-      {storeUpdate === null ? null : (
+      {!VIBEBOSS_MOBILE_STORE_FEATURES || storeUpdate === null ? null : (
         <SettingsRow
           icon="arrow.down.circle"
           label={gt`Update available`}
           onPress={openStorePage}
         />
       )}
-      <SettingsRow
-        icon="star"
-        label={gt`Rate VibeBoss`}
-        onPress={() => void tryOpenExternalUrl(storeReviewUrl(storePlatform))}
-      />
+      {VIBEBOSS_MOBILE_STORE_FEATURES ? (
+        <SettingsRow
+          icon="star"
+          label={gt`Rate VibeBoss`}
+          onPress={() => void tryOpenExternalUrl(storeReviewUrl(storePlatform))}
+        />
+      ) : null}
       <SettingsRow icon="internaldrive" label={gt`Client Storage`} target="SettingsClientStorage" />
       <SettingsRow icon="stethoscope" label={gt`Diagnostics`} target="SettingsDiagnostics" />
       <SettingsRow

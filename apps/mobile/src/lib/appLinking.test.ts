@@ -11,6 +11,7 @@ import {
   shouldHandleAppLink,
   takeCachedAndroidNotificationPath,
   updateLinkedRoute,
+  wrappedScreens,
 } from "./appLinking";
 
 describe("shouldHandleAppLink", () => {
@@ -158,12 +159,37 @@ describe("takeCachedAndroidNotificationPath", () => {
   });
 });
 
+const { getStateFromPath } = NodeModule.createRequire(
+  NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
+)("@react-navigation/core") as {
+  readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
+};
+
+describe("disabled Wrapped route", () => {
+  const url = "vibeboss://wrapped";
+  const config = { screens: { ...wrappedScreens(() => "wrapped"), NotFound: "*" } };
+
+  function destination(link: string | null) {
+    if (!link || !shouldHandleAppLink(link, false)) return undefined;
+    return getStateFromPath(link.slice("vibeboss://".length), config)?.routes.at(-1)?.name;
+  }
+
+  it("opens NotFound for the cold-start link", async () => {
+    const initial = await consumeInitialAppURL({
+      getInitialURL: async () => url,
+      consumeNativeLaunchIntent: () => true,
+      cloudConfigured: false,
+      isAndroid: true,
+    });
+    expect(destination(initial)).toBe("NotFound");
+  });
+
+  it("opens NotFound when the app receives a foreground link", () => {
+    expect(destination(url)).toBe("NotFound");
+  });
+});
+
 describe("file deep links", () => {
-  const { getStateFromPath } = NodeModule.createRequire(
-    NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
-  )("@react-navigation/core") as {
-    readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
-  };
   const screens = {
     ThreadFiles: "threads/:environmentId/:threadId/files",
     ThreadFile: `threads/:environmentId/:threadId/files/${FILE_PATH_LINK_PARAM}`,

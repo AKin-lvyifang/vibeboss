@@ -1,8 +1,4 @@
-import {
-  createHourlyCheck,
-  fetchAppStoreUpdate,
-  storePageUrl,
-} from "@t3tools/client-runtime/app-store";
+import { fetchAppStoreUpdate, storePageUrl } from "@t3tools/client-runtime/app-store";
 import * as Atom from "effect/reactivity/Atom";
 import { requireNativeModule } from "expo";
 import * as Application from "expo-application";
@@ -12,6 +8,7 @@ import { subscribeAppActive } from "../../lib/appState";
 import { whenLaunchSettled } from "../../lib/launchSettled";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { scheduleStoreUpdateChecks } from "./storeUpdateChecks";
 
 export const storePlatform = Platform.OS === "ios" ? "ios" : "android";
 
@@ -40,12 +37,13 @@ async function readStoreUpdate(): Promise<string | null> {
 }
 
 export function installStoreUpdateChecks(): () => void {
-  const check = createHourlyCheck(async () => {
-    appAtomRegistry.set(storeUpdateAtom, await readStoreUpdate());
+  return scheduleStoreUpdateChecks({
+    whenLaunchSettled,
+    subscribeAppActive,
+    check: async () => {
+      appAtomRegistry.set(storeUpdateAtom, await readStoreUpdate());
+    },
   });
-  const checkAfterLaunch = () => void whenLaunchSettled().then(check);
-  checkAfterLaunch();
-  return subscribeAppActive(checkAfterLaunch);
 }
 
 export function openStorePage(): void {

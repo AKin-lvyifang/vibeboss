@@ -48,6 +48,10 @@ import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { vi } from "vite-plus/test";
+import { CopilotDriver } from "@t3tools/provider-copilot/server";
+import { PiDriver } from "@t3tools/provider-pi/server/driver";
+import type { BUILT_IN_USAGE_DRIVERS } from "../provider/builtInDrivers.ts";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { totalTokens, type UsageRecord } from "@t3tools/provider-core/server/usage";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
@@ -252,6 +256,19 @@ const withDefaultInstances = <S extends { readonly providerInstances: object }>(
     ...settings.providerInstances,
   },
 });
+
+// UsageService builds its readers at import time. These adapter cases opt in to one hidden
+// driver without changing the catalog used by other tests or the running app.
+async function loadUsageServiceWithDriver(driver: (typeof BUILT_IN_USAGE_DRIVERS)[number]) {
+  vi.resetModules();
+  try {
+    const catalog = await import("../provider/builtInDrivers.ts");
+    catalog.BUILT_IN_USAGE_DRIVERS.push(driver);
+    return (await import("./UsageService.ts")).make;
+  } finally {
+    vi.resetModules();
+  }
+}
 
 const layerService = (input: {
   readonly prefix: string;
@@ -1209,7 +1226,10 @@ describe("UsageService", () => {
               },
             });
           yield* setAccess();
-          const service = yield* UsageService.make;
+          const makeService = yield* Effect.promise(() =>
+            loadUsageServiceWithDriver(CopilotDriver),
+          );
+          const service = yield* makeService;
           const read = (reader: typeof service) =>
             reader.readSummary({ ...WINDOW, awaitRefresh: true });
           const pending = yield* read(service);
@@ -1237,11 +1257,11 @@ describe("UsageService", () => {
           );
           yield* service.awaitPersisted;
           yield* Effect.promise(() => NodeFSP.appendFile(fork, call("e", "fork", "unknown-model")));
-          const restarted = yield* UsageService.make;
+          const restarted = yield* makeService;
           assert.strictEqual(totalOutputTokens(yield* read(restarted)), 80);
           yield* restarted.awaitPersisted;
           yield* setAccess("allowed", NodePath.join(home, "other-copilot"));
-          const moved = yield* UsageService.make;
+          const moved = yield* makeService;
           assert.isEmpty((yield* moved.readSummary({ ...WINDOW, provisional: true })).buckets);
           yield* setAccess("denied");
           assert.isEmpty((yield* read(restarted)).buckets);
@@ -4323,7 +4343,8 @@ describe("UsageService", () => {
           status: "completed",
           payload_json: encodeUnknownJsonString({ nativeThreadId: file("left-by-t3") }),
         })}`;
-        const service = yield* UsageService.make;
+        const makeService = yield* Effect.promise(() => loadUsageServiceWithDriver(PiDriver));
+        const service = yield* makeService;
         const { buckets } = yield* service.readSummary(WINDOW);
         assert.deepStrictEqual(
           buckets.map(({ provider, costUsd, t3CostUsd }) => ({ provider, costUsd, t3CostUsd })),

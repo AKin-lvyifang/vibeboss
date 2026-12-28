@@ -1,3 +1,4 @@
+import { VIBEBOSS_MOBILE_STORE_FEATURES } from "@t3tools/shared/VibeBossSettingsVisibility";
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { type ReactNode, use, useRef, useState } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -163,7 +164,11 @@ export function ThreadUndoNotice(props: {
         <HostPressurePill
           onOpenThread={props.onOpenThread}
           onCollapsedHeightChange={reportPillHeight}
-          fallback={<StoreUpdateToast onCollapsedHeightChange={reportPillHeight} />}
+          fallback={
+            VIBEBOSS_MOBILE_STORE_FEATURES ? (
+              <StoreUpdateToast onCollapsedHeightChange={reportPillHeight} />
+            ) : null
+          }
         />
       ) : (
         <Toast
