@@ -15703,5 +15703,6 @@
   "91dce47a0edbd643": ["Ostatnie 30 dni w VibeBoss:", " ", { "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, "."],
   "d723dcdc7e596790": [{ "i": 1, "v": "v" }, " w VibeBoss"],
   "71abae88fcb07a1b": "Tylko VibeBoss",
-  "672d6da6a3da85a5": ["Karta do udostępnienia VibeBoss Wrapped ", ["year"]]
+  "672d6da6a3da85a5": ["Karta do udostępnienia VibeBoss Wrapped ", ["year"]],
+  "8e7ed4a9fd24edb6": "Dodaj instancję"
 }

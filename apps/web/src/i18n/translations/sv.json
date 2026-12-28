@@ -14631,5 +14631,6 @@
   "91dce47a0edbd643": ["Du använde", " ", { "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "i VibeBoss de senaste 30 dagarna."],
   "d723dcdc7e596790": [{ "i": 1, "v": "v" }, " i VibeBoss"],
   "71abae88fcb07a1b": "Bara VibeBoss",
-  "672d6da6a3da85a5": ["Delningskort för VibeBoss Wrapped ", ["year"]]
+  "672d6da6a3da85a5": ["Delningskort för VibeBoss Wrapped ", ["year"]],
+  "8e7ed4a9fd24edb6": "Lägg till instans"
 }

@@ -14111,5 +14111,6 @@
   "91dce47a0edbd643": ["최근 30일 동안 VibeBoss에서", " ", { "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, "를 썼습니다."],
   "d723dcdc7e596790": ["VibeBoss ", { "i": 1, "v": "v" }],
   "71abae88fcb07a1b": "VibeBoss만",
-  "672d6da6a3da85a5": ["VibeBoss Wrapped ", ["year"], " 공유 카드"]
+  "672d6da6a3da85a5": ["VibeBoss Wrapped ", ["year"], " 공유 카드"],
+  "8e7ed4a9fd24edb6": "인스턴스 추가"
 }

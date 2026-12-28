@@ -15017,5 +15017,6 @@
   "91dce47a0edbd643": ["直近 30 日間に VibeBoss で", " ", { "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "使いました。"],
   "d723dcdc7e596790": ["VibeBoss が ", { "i": 1, "v": "v" }],
   "71abae88fcb07a1b": "VibeBoss のみ",
-  "672d6da6a3da85a5": ["VibeBoss Wrapped ", ["year"], " の共有カード"]
+  "672d6da6a3da85a5": ["VibeBoss Wrapped ", ["year"], " の共有カード"],
+  "8e7ed4a9fd24edb6": "インスタンスを追加"
 }

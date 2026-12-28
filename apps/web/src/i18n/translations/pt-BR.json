@@ -14874,5 +14874,6 @@
   "91dce47a0edbd643": ["Você gastou", " ", { "t": "b", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "no VibeBoss nos últimos 30 dias."],
   "d723dcdc7e596790": [{ "i": 1, "v": "v" }, " no VibeBoss"],
   "71abae88fcb07a1b": "Só VibeBoss",
-  "672d6da6a3da85a5": ["Cartão para compartilhar do VibeBoss Wrapped ", ["year"]]
+  "672d6da6a3da85a5": ["Cartão para compartilhar do VibeBoss Wrapped ", ["year"]],
+  "8e7ed4a9fd24edb6": "Adicionar instância"
 }
