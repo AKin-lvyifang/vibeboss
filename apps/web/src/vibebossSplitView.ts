@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { useLocalStorage } from "./hooks/useLocalStorage";
 
@@ -106,10 +106,34 @@ function subscribeSplitColumn(listener: () => void) {
   };
 }
 
-export function useSplitColumnElement() {
-  return useSyncExternalStore(
+export function useSidebarSplitView() {
+  const [splitByProject, setSplitByProject] = useSplitByProject();
+  const animateOpen = useRef(false);
+  const splitColumn = useSyncExternalStore(
     subscribeSplitColumn,
     () => splitColumnElement,
     () => null,
   );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animate the portal host once it mounts after an explicit split toggle
+  useLayoutEffect(() => {
+    if (!splitColumn || !animateOpen.current) return;
+    animateOpen.current = false;
+    splitColumn.animate(
+      [
+        { opacity: 0.4, transform: "translateX(-8px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 140, easing: "ease-out" },
+    );
+  }, [splitColumn]);
+
+  return {
+    splitByProject,
+    splitColumn,
+    toggleSplit: () => {
+      animateOpen.current = !splitByProject;
+      setSplitByProject(!splitByProject);
+    },
+  };
 }

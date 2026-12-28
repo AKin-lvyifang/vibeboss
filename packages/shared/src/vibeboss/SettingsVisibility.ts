@@ -2,8 +2,9 @@ import { VIBEBOSS_SIDEBAR_ROW_LAYOUT } from "./SidebarRowLayout.ts";
 
 export const VIBEBOSS_MOBILE_DOWNLOAD_URL: string = "";
 
-/** Setting rows VibeBoss has no use for (switches all off by default); hidden from the page and search. */
+/** Setting rows VibeBoss has no use for; hidden from the page and search. */
 export const VIBEBOSS_HIDDEN_SETTING_ROWS: ReadonlySet<string> = new Set([
+  "working-shelf",
   "guest-links",
   "host-request-notifications",
   "privacy-policy",

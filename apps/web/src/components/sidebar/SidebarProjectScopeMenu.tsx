@@ -12,7 +12,6 @@ import {
   FolderIcon,
   FolderPlusIcon,
   LayersIcon,
-  ListFilterIcon,
   SettingsIcon,
 } from "lucide-react";
 import {
@@ -46,7 +45,7 @@ import {
   ComboboxTrigger,
 } from "../ui/combobox";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
-import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+import { cn } from "~/lib/utils";
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
 
@@ -74,8 +73,7 @@ function ProjectScopeRowIcon(props: {
 }
 
 export interface SidebarProjectScopeMenuProps {
-  /** VibeBoss: the single column shows the chosen projects as its title. */
-  readonly trigger: "icon" | "title";
+  readonly split: boolean;
   readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
@@ -97,7 +95,7 @@ export interface SidebarProjectScopeMenuProps {
  * list work out of `Sidebar` so opening or filtering never re-renders thread rows.
  */
 export function SidebarProjectScopeMenu({
-  trigger,
+  split,
   environments,
   excludedEnvironmentIds,
   onChangeEnvironmentFilter,
@@ -114,6 +112,8 @@ export function SidebarProjectScopeMenu({
   onOpenAddProject,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
+  const showReset = split && scopedProjectGroups.length > 0;
+  const resetRef = useRef<HTMLButtonElement>(null);
   const selected = environments.filter(
     (environment) => !excludedEnvironmentIds.has(environment.environmentId),
   );
@@ -282,20 +282,34 @@ export function SidebarProjectScopeMenu({
         commitKeySelection(key);
       }}
     >
+      {showReset ? (
+        <button
+          type="button"
+          ref={resetRef}
+          onClick={() => onSetProjectScopeKeys([])}
+          className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-(--control-radius) pl-(--sidebar-row-content-inset) text-sm text-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <LayersIcon aria-hidden className="size-4 shrink-0" />
+          <span className="truncate">
+            <T>All projects</T>
+          </span>
+        </button>
+      ) : null}
       <ComboboxTrigger
         render={
-          trigger === "title" ? (
-            <button
-              type="button"
-              aria-label={triggerLabel}
-              className="relative flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) font-medium text-sidebar-foreground text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-sidebar-row-hover"
-            />
-          ) : (
-            <SidebarHeaderIconButton label={triggerLabel} />
-          )
+          <button
+            type="button"
+            aria-label={triggerLabel}
+            className={cn(
+              "relative flex cursor-pointer items-center rounded-(--control-radius) outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-sidebar-row-hover",
+              showReset
+                ? "size-7 shrink-0 justify-center text-muted-foreground hover:text-sidebar-foreground"
+                : "h-8 min-w-0 gap-2 px-(--sidebar-row-content-inset) font-medium text-sidebar-foreground text-sm",
+            )}
+          />
         }
       >
-        {scopedProjectGroups.length > 1 ? (
+        {showReset ? null : scopedProjectGroups.length > 1 ? (
           <span className="flex shrink-0">
             {scopedProjectGroups.slice(0, 2).map((project, index) => (
               <span
@@ -323,25 +337,21 @@ export function SidebarProjectScopeMenu({
               className="size-4"
             />
           </span>
-        ) : trigger === "title" ? (
-          <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         ) : (
-          <ListFilterIcon className="size-4" />
+          <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         )}
-        {trigger === "title" ? (
-          <>
-            <span className="min-w-0 truncate">
-              {scopedProjectGroups.length === 0 ? (
-                <T>All projects</T>
-              ) : scopedProjectGroups.length === 1 ? (
-                scopedProjectGroups[0]!.displayName
-              ) : (
-                gt`${{ count: scopedProjectGroups.length }} projects`
-              )}
-            </span>
-            <ChevronsUpDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          </>
+        {!showReset ? (
+          <span className="min-w-0 truncate">
+            {scopedProjectGroups.length === 0 ? (
+              <T>All projects</T>
+            ) : scopedProjectGroups.length === 1 ? (
+              scopedProjectGroups[0]!.displayName
+            ) : (
+              gt`${{ count: scopedProjectGroups.length }} projects`
+            )}
+          </span>
         ) : null}
+        <ChevronsUpDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         {filtered ? (
           <span
             aria-hidden
@@ -354,6 +364,7 @@ export function SidebarProjectScopeMenu({
         maxHeight={showEnvironmentFilter ? "available" : "default"}
         aria-label={gt`Projects`}
         align="start"
+        anchor={showReset ? resetRef : undefined}
         collisionAvoidance={{ side: "flip", align: "shift" }}
         className="w-[min(18rem,var(--available-width))] overflow-hidden"
         finalFocus={(closeType) => closeType === "keyboard"}

@@ -42,8 +42,6 @@ interface ThreadClassesInput {
 }
 
 interface ArrangeThreadsInput {
-  readonly split: boolean;
-  readonly tab: SplitThreadTab;
   readonly classes: ReturnType<typeof useVibeBossThreadClasses>;
   readonly routeThreadKey: string | null;
   readonly pinned: readonly EnvironmentThreadShell[];
@@ -72,7 +70,6 @@ function splitOverview(
 ) {
   const allThreads = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
   const categoryByKey = new Map<string, SplitCategory | null>();
-  const totalCounts = { attention: 0, unread: 0, running: 0 };
   const countsByProject = new Map<string, Record<SplitCategory, number>>();
   const waiting: Array<{ entry: AttentionThread; at: string }> = [];
   for (const thread of allThreads) {
@@ -81,7 +78,6 @@ function splitOverview(
     const category = liveCategory(thread, localVisits[key]);
     categoryByKey.set(key, category);
     if (category === null) continue;
-    totalCounts[category] += 1;
     const projectKey = projectKeys.get(`${thread.environmentId}:${thread.projectId}`);
     if (projectKey !== undefined) {
       let counts = countsByProject.get(projectKey);
@@ -99,7 +95,7 @@ function splitOverview(
     }
   }
   const queue = waiting.sort((a, b) => a.at.localeCompare(b.at)).map(({ entry }) => entry);
-  return { categoryByKey, countsByProject, totalCounts, queue };
+  return { categoryByKey, countsByProject, queue };
 }
 
 function extraSplitCategories(
@@ -132,7 +128,7 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
   const localVisits = useUiStateStore((store) => store.threadLastVisitedAtById);
 
   const nowIso = `${nowMinute}:00.000Z`;
-  const { categoryByKey, countsByProject, totalCounts, queue } = splitOverview(
+  const { categoryByKey, countsByProject, queue } = splitOverview(
     input.threads,
     input.delegatedUnderParent,
     input.projectKeys,
@@ -179,6 +175,8 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
   useEffect(() => () => publishAttentionQueue(false, []), []);
 
   return {
+    split,
+    tab,
     range,
     setRange,
     cutoffMs,
@@ -186,7 +184,6 @@ export function useVibeBossThreadClasses(input: ThreadClassesInput) {
     categoryByKey,
     localVisits,
     countsByProject,
-    totalCounts,
     /** Null in the split view, whose arranged list applies the time filter itself. */
     cutOlder: split
       ? null
@@ -205,9 +202,9 @@ export function arrangeListedThreads(input: ArrangeThreadsInput): ArrangedSplitT
     localVisits,
   );
   return arrangeSplitThreads({
-    tab: input.tab,
+    tab: input.classes.tab,
     // The single column's lists arrive cut.
-    cutoffMs: input.split ? cutoffMs : null,
+    cutoffMs: input.classes.split ? cutoffMs : null,
     routeThreadKey: input.routeThreadKey,
     pinned: input.pinned,
     active: input.active,

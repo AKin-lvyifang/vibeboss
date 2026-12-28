@@ -471,7 +471,7 @@ describe("split sidebar", () => {
     });
   });
 
-  it("windows both expanded shelves and reveals a far snoozed thread", async () => {
+  it("lists working threads above the dock and reveals a far snoozed thread", async () => {
     using stack = new DisposableStack();
     const style = document.createElement("style");
     style.textContent = appCss;
@@ -483,7 +483,6 @@ describe("split sidebar", () => {
       ["vibeboss:split-all-projects-default-applied", true],
       ["vibeboss:split-thread-tab", "all"],
       ["vibeboss:split-time-range", "all"],
-      ["t3code:sidebar:working-expanded", false],
       ["t3code:sidebar:snoozed-expanded", false],
       ["t3code:sidebar:settled-expanded", false],
     ] as const) {
@@ -545,7 +544,9 @@ describe("split sidebar", () => {
       </SidebarProvider>
     );
     await using screen = await render(sidebar());
-    await userEvent.click(screen.getByRole("button", { name: /^Working\s*1000$/ }));
+    await expect.element(screen.getByRole("button", { name: /^Running\s*1000$/ })).toBeVisible();
+    await expect.element(screen.getByText("Working thread 0").first()).toBeInTheDocument();
+    expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^Snoozed\s*1000$/ }));
     const dock = screen.container.querySelector<HTMLElement>("[data-sidebar-dock]")!;
     const mountedRows = () => dock.querySelectorAll("[data-thread-item]");
@@ -635,7 +636,8 @@ it("filters the single column by tab and time, and picks projects from its title
   expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(1);
   await userEvent.click(screen.getByRole("button", { name: /^Needs you\s*1$/ }));
   await vi.waitFor(() => {
-    expect(folders()).toBe(0);
+    expect(folders()).toBe(1);
+    expect(row(0)?.getAttribute("data-sidebar-parent")).toMatch(/^folder:/);
     expect([row(0), row(1), row(2)].map(Boolean)).toEqual([true, false, false]);
   });
   expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(0);
@@ -1731,7 +1733,7 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    // This suite measures cards, including the Working shelf, outside the folder layout.
+    // This suite measures cards outside the folder layout.
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       boringSidebarEnabled: false,
@@ -1834,8 +1836,6 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const working = screen.getByRole("button", { name: "Working 1" });
-    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
@@ -2000,11 +2000,6 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-
-    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
-    if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
-      await userEvent.click(workingToggle);
-    }
 
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
     await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
