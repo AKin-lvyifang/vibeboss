@@ -113,6 +113,10 @@ import {
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
+import {
+  rememberExplicitSource,
+  visibleRepositories,
+} from "../vibeboss/RepositoryListVisibility.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
 import * as ViewedFiles from "./pullRequestViewedFiles.ts";
 import { toChangeBreakdown } from "./pullRequestChangeBreakdown.ts";
@@ -418,6 +422,7 @@ interface IndexedProjectRepo {
 }
 
 interface WorkspaceProjects {
+  readonly explicitSources: ReadonlyMap<string, OrchestrationProjectShell>;
   /** Every project read, with its repository identity resolved. */
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly supported: ReadonlyArray<SupportedProject>;
@@ -671,6 +676,9 @@ function withRateLimitBackoff(
       : { unavailableRequirement: api.unavailableRequirement }),
     ...(api.repositoryKey === undefined ? {} : { repositoryKey: api.repositoryKey }),
     ...(api.credentialScope === undefined ? {} : { credentialScope: api.credentialScope }),
+    ...(api.repositoryWriteAccess === undefined
+      ? {}
+      : { repositoryWriteAccess: api.repositoryWriteAccess }),
     ...(api.servesHost === undefined ? {} : { servesHost: api.servesHost }),
     ...(api.readsPublicHostWithoutCheckout === undefined
       ? {}
@@ -1257,6 +1265,7 @@ const make = Effect.gen(function* () {
     const refinedProjectIdsByHost = new Map<string, ProjectId[]>();
     const projectIdsByRepoKey = new Map<string, ProjectId[]>();
     const reposByProjectId = new Map<ProjectId, Array<IndexedProjectRepo>>();
+    const explicitSources = new Map<string, OrchestrationProjectShell>();
     const seen = new Set<string>();
     for (const project of expanded) {
       if (filter.projectId !== undefined && project.id !== filter.projectId) continue;
@@ -1294,6 +1303,8 @@ const make = Effect.gen(function* () {
           : sourceControlDefinitions.canonicalRepositoryKey(repositoryKey.toLowerCase());
       const key = listCursorKey(host, repositoryKey ?? repository);
       if (api !== null) {
+        if (filter.projectId === undefined && api.repositoryWriteAccess)
+          rememberExplicitSource(explicitSources, key, project);
         const repoProjects = projectIdsByRepoKey.get(key);
         if (repoProjects === undefined) projectIdsByRepoKey.set(key, [project.id]);
         else if (!repoProjects.includes(project.id)) repoProjects.push(project.id);
@@ -1383,6 +1394,7 @@ const make = Effect.gen(function* () {
     }
     return {
       projects: expanded,
+      explicitSources,
       supported: yield* Effect.forEach(supported, withCredentialScope, {
         concurrency: REPOSITORY_CONCURRENCY,
       }),
@@ -1800,12 +1812,9 @@ const make = Effect.gen(function* () {
     const involvement = input.involvement ?? "all";
     const epochAtStart = epochCounter;
     const continuation = yield* decodeCursors(input.cursors);
-    const {
-      supported: projects,
-      unimplemented,
-      viewerRoots,
-      refinedProjectIdsByHost,
-    } = yield* listWorkspaceProjects(input);
+    const { supported, explicitSources, unimplemented, viewerRoots, refinedProjectIdsByHost } =
+      yield* listWorkspaceProjects(input);
+    const projects = yield* visibleRepositories(supported, input, explicitSources);
     const projectCounts = new Map<string, number>();
     for (const { host } of projects) {
       projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
@@ -3272,11 +3281,11 @@ const make = Effect.gen(function* () {
   const filterOptions: PullRequestService["Service"]["filterOptions"] = Effect.fn(
     "PullRequestService.filterOptions",
   )(function* (input) {
-    const { supported } = yield* listWorkspaceProjects(input);
-    // Worktrees of one checkout are separate projects over the same repository.
-    const repositories = [
-      ...new Map(supported.map((project) => [project.cursorKey, project])).values(),
-    ];
+    const { supported, explicitSources } = yield* listWorkspaceProjects(input);
+    const repositories =
+      input.kind === "references"
+        ? supported
+        : yield* visibleRepositories(supported, input, explicitSources);
     const refOf = (project: SupportedProject) => ({
       cwd: project.project.workspaceRoot,
       repository: project.repository,
