@@ -1,5 +1,7 @@
 // VibeBoss: which files count as a thread's deliverables, and which team member a delegated child
 // thread belongs to. Pure, so the details panel and its tests share one definition.
+import type { OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 export type DeliverableKind = "page" | "document" | "image" | "media" | "package";
 
@@ -123,4 +125,133 @@ export function memberForDelegation(
   const member =
     sameModel.length === 1 ? sameModel[0]! : sameAgent.length === 1 ? sameAgent[0]! : null;
   return { member, title };
+}
+
+type RoundRecord = Pick<OrchestrationV2Subagent, "id" | "status" | "startedAt" | "updatedAt">;
+type NoteRecord = Pick<OrchestrationV2Subagent, "prompt" | "brief" | "promptOmitted">;
+
+export interface DelegatedChild<Round> {
+  readonly childThreadId: ThreadId;
+  /** Every task sent to this child, oldest first. */
+  readonly rounds: ReadonlyArray<Round>;
+  /** The round whose status the child's row shows. */
+  readonly current: Round;
+  readonly latest: Round;
+  readonly latestSentAt: number;
+}
+
+export type DelegationState = "running" | "paused" | "stopped" | "done";
+
+export function delegationState(status: OrchestrationV2Subagent["status"]): DelegationState {
+  switch (status) {
+    case "pending":
+    case "running":
+    case "waiting":
+      return "running";
+    case "idle":
+      return "paused";
+    case "completed":
+      return "done";
+    case "failed":
+    case "cancelled":
+    case "interrupted":
+      return "stopped";
+  }
+}
+
+// Work still open outranks a later round that already ended, such as a cancelled queued task.
+const CURRENT_ROUND_ORDER: ReadonlyArray<ReadonlyArray<OrchestrationV2Subagent["status"]>> = [
+  ["running", "waiting"],
+  ["pending"],
+  ["idle"],
+];
+
+/** One entry per child thread, however many tasks it was sent, ordered by its first task. */
+export function delegatedChildren<
+  Round extends RoundRecord & Pick<OrchestrationV2Subagent, "childThreadId">,
+>(records: ReadonlyArray<Round>): ReadonlyArray<DelegatedChild<Round>> {
+  const sentAt = (round: Round) => DateTime.toEpochMillis(round.startedAt ?? round.updatedAt);
+  const byChild = new Map<ThreadId, [Round, ...Round[]]>();
+  for (const record of records.toSorted((left, right) => sentAt(left) - sentAt(right))) {
+    if (record.childThreadId === null) continue;
+    const rounds = byChild.get(record.childThreadId);
+    if (rounds) rounds.push(record);
+    else byChild.set(record.childThreadId, [record]);
+  }
+  return [...byChild].map(([childThreadId, rounds]) => {
+    const latest = rounds.at(-1) ?? rounds[0];
+    const open = CURRENT_ROUND_ORDER.map((statuses) =>
+      rounds.findLast((round) => statuses.includes(round.status)),
+    ).find((round) => round !== undefined);
+    return {
+      childThreadId,
+      rounds,
+      current: open ?? latest,
+      latest,
+      latestSentAt: sentAt(latest),
+    };
+  });
+}
+
+/**
+ * Adds the records a long thread's first load left out. A live record keeps its state and takes
+ * only the task text that was dropped from it.
+ */
+export function withLoadedRounds<Round extends RoundRecord & NoteRecord>(
+  live: ReadonlyArray<Round>,
+  loaded: ReadonlyArray<Round>,
+): ReadonlyArray<Round> {
+  const loadedById = new Map(loaded.map((record) => [record.id, record]));
+  const liveIds = new Set(live.map((record) => record.id));
+  return [
+    ...loaded.filter((record) => !liveIds.has(record.id)),
+    ...live.map((record) => {
+      const full = record.promptOmitted ? loadedById.get(record.id) : undefined;
+      return full
+        ? {
+            ...record,
+            prompt: full.prompt,
+            promptOmitted: full.promptOmitted,
+            brief: record.brief ?? full.brief,
+          }
+        : record;
+    }),
+  ];
+}
+
+// The server opens a delegated task with this line; it says nothing about the task.
+const ROLE_LINE = /^\s*Act as the [^\n]{1,80}? sub-agent for this task\.\s*/;
+const NON_PROSE_LINE = /^\s*(?:#{1,6}\s|```|-{3,}\s*$)/;
+const LIST_MARKER = /^\s*(?:(?:[-*+>]|\d+[.)])\s+|\d+、\s*)+/;
+const SENTENCE_BREAK = /(?<=[。！？!?；])|(?<=\.)(?=\s)/;
+const NAMES_THE_AGENT = /^(?:你是|You are)\s*(?:@[\p{L}\p{N}_-]+|[\w-]+)$/u;
+
+function firstSentence(prompt: string): string | null {
+  for (const line of prompt.replace(ROLE_LINE, "").split("\n")) {
+    if (NON_PROSE_LINE.test(line)) continue;
+    for (const part of line.replace(LIST_MARKER, "").split(SENTENCE_BREAK)) {
+      const sentence = part
+        .replace(/\*\*|`/g, "")
+        .trim()
+        .replace(/[。；;：:.\s]+$/, "");
+      if (/[\p{L}\p{N}]/u.test(sentence) && !NAMES_THE_AGENT.test(sentence)) return sentence;
+    }
+  }
+  return null;
+}
+
+/** What a round was for: the lead's own note, else the first thing its task says. */
+export function roundNote(round: NoteRecord): string | null {
+  return round.brief?.trim() || firstSentence(round.prompt);
+}
+
+export function roundNoteIsMissing(round: NoteRecord): boolean {
+  return !round.brief?.trim() && round.promptOmitted === true;
+}
+
+const FILE_PREVIEW_LIMIT = 3;
+
+/** How many files a list leaves out while short; never one, whose row the button would take. */
+export function hiddenFileCount(total: number): number {
+  return total > FILE_PREVIEW_LIMIT + 1 ? total - FILE_PREVIEW_LIMIT : 0;
 }
