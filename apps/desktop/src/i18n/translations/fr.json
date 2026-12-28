@@ -144,10 +144,10 @@
   "c38ec1ad5100c82e": "Mise à jour manuelle requise",
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
   "9836bb67559ddebc": "Voir les téléchargements",
-  "7dee2ea817ffd57e": [
-    "Un autre serveur VibeBoss, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `t3 update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `t3 service uninstall` puis, si besoin, réinstallez avec `t3 service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `t3` est absent ou obsolète, et passez `",
-    ["flag"],
-    "` à chaque commande. Rouvrez ensuite VibeBoss. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  "d6dfe043aa8fc6dd": [
+    "Un autre serveur VibeBoss, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Quittez l’autre VibeBoss ou supprimez le service avec `",
+    ["command"],
+    "`. Rouvrez ensuite VibeBoss. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
   "2fe1c02ff94d0443": [
     "Le service en arrière-plan de VibeBoss utilise ce home VibeBoss (PID ",
@@ -174,8 +174,8 @@
   "56a550e8c0460f97": ["Version ", ["version"], ". VibeBoss réessaie en arrière-plan. Journaux : ", ["logDir"]],
   "e2e30d2b13c7c6c6": "VibeBoss utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "8601dc6e87145473": "Retour au backend Windows pour que VibeBoss puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
-  "9d70e2de0af0a11c": [
-    "Un autre serveur VibeBoss, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `t3 update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `t3 service uninstall` puis, si besoin, réinstallez avec `t3 service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `t3` est absent ou obsolète, et passez `--base-dir` avec le home VibeBoss du service à chaque commande. Rouvrez ensuite VibeBoss. Vous pouvez aussi définir un ",
+  "9754faeadf2fe1c0": [
+    "Un autre serveur VibeBoss, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Quittez l’autre VibeBoss ou supprimez le service avec `t3 service uninstall`. Rouvrez ensuite VibeBoss. Vous pouvez aussi définir un ",
     ["homeVariable"],
     " distinct et vous appairer avec le serveur en cours d’exécution."
   ],

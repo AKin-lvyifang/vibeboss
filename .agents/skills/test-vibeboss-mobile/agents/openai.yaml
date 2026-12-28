@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test VibeBoss Mobile"
+  short_description: "Test iOS and Android in VibeBoss's Device panel"
+  default_prompt: "Use $test-vibeboss-mobile to verify the affected native mobile flow through VibeBoss's Device panel and AgentDevice."

@@ -486,6 +486,9 @@ const T3_MCP_TOOL_DEFINITIONS = {
   vibeboss_rules_restore: tool(["Show", "Showing", "Showed", "the previous rules"], "project-read"),
   vibeboss_rules_write: tool(["Save", "Saving", "Saved", "lead rules"], "project-memory"),
   vibeboss_rules_append: tool(["Append", "Appending", "Appended", "lead rules"], "project-memory"),
+  vibeboss_rules_history: tool(["Read", "Reading", "Read", "earlier lead rules"], "project-read"),
+  taste_memory_search: tool(["Search", "Searching", "Searched", "pitfall memory"], null),
+  taste_memory_update: tool(["Update", "Updating", "Updated", "pitfall memory"], null),
   today_goals: tool(["Use", "Using", "Used", "goals and principles"], "project-read"),
   project_memory_archive: tool(
     ["Archive", "Archiving", "Archived", "a project memory task"],

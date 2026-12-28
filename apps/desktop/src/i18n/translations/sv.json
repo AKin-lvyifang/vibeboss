@@ -144,10 +144,10 @@
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "9836bb67559ddebc": "Öppna nedladdningssidan",
-  "7dee2ea817ffd57e": [
-    "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `",
-    ["flag"],
-    "` till varje kommando. Öppna sedan VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  "d6dfe043aa8fc6dd": [
+    "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Avsluta det andra VibeBoss eller ta bort tjänsten med `",
+    ["command"],
+    "`. Öppna sedan VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
   "2fe1c02ff94d0443": ["VibeBoss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stoppa den med `", ["command"], "` och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
   "2cc4384c026f0668": ["VibeBoss bakgrundstjänst använder den här VibeBoss-hemkatalogen (PID ", ["pid"], ", port ", ["port"], "). Stoppa den med `", ["command"], "` och öppna VibeBoss igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
@@ -164,8 +164,8 @@
   "56a550e8c0460f97": ["Version ", ["version"], ". VibeBoss försöker igen i bakgrunden. Loggar: ", ["logDir"]],
   "e2e30d2b13c7c6c6": "VibeBoss använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "8601dc6e87145473": "Faller tillbaka på Windows-backend så att VibeBoss kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
-  "9d70e2de0af0a11c": [
-    "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens VibeBoss-hemkatalog till varje kommando. Öppna sedan VibeBoss igen. Du kan också ange en separat ",
+  "9754faeadf2fe1c0": [
+    "En annan VibeBoss-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Avsluta det andra VibeBoss eller ta bort tjänsten med `t3 service uninstall`. Öppna sedan VibeBoss igen. Du kan också ange en separat ",
     ["homeVariable"],
     " och parkoppla med servern som körs."
   ],

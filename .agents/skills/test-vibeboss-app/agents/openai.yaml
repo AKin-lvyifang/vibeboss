@@ -1,0 +1,4 @@
+interface:
+  display_name: "VibeBoss App Testing"
+  short_description: "Test web and desktop in VibeBoss's Browser panel"
+  default_prompt: "Use $test-vibeboss-app to verify the affected web or desktop flow through VibeBoss's Browser panel."

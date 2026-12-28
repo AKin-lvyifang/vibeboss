@@ -24,7 +24,7 @@ RULES = {
         r"(skills|apps/server/resources/builtin-skills)/",
         r"(vite\.config\.ts|\.gitignore|\.task-cache\.json)\Z",
         r"((apps|packages|infra)/[^/]+/|evals/|scripts/)?tsconfig(\.[\w-]+)?\.json\Z",
-        r"oxlint-plugin-t3code/",
+        r"oxlint-plugin-vibeboss/",
         r"scripts/(check-changed|lint-staged|vibeboss-rebrand|vibeboss/)",
         # 根配置会直接加载这些模块，营销站的 typecheck 也在 PR 代码检查中。
         r"(infra/task-cache/src/remoteCache|scripts/lib/(cached-tests|cli-test-files))\.ts\Z",

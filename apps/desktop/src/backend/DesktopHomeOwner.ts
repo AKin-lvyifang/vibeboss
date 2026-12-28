@@ -233,10 +233,10 @@ const homeVariable = "T3CODE_HOME";
 export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
   baseDir === null
     ? m(
-        msg`Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`--base-dir\` with the service's VibeBoss home to each command. Then reopen VibeBoss. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
+        msg`Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Quit the other VibeBoss, or remove the service with \`t3 service uninstall\`. Then reopen VibeBoss. You can also set a separate ${{ homeVariable }} and pair with the running server.`,
       )
     : m(
-        msg`Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server.`,
+        msg`Another VibeBoss server, such as the background service, is using this data directory, or an older background service is set up for it. Quit the other VibeBoss, or remove the service with \`${{ command: `t3 service uninstall --base-dir "${baseDir}"` }}\`. Then reopen VibeBoss. You can also set a separate T3CODE_HOME and pair with the running server.`,
       );
 
 /** `baseDir` is the VibeBoss home itself, not its `userdata` state directory. */
