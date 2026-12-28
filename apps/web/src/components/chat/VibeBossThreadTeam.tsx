@@ -564,7 +564,11 @@ function deliverablesOf(
       }
     }
   }
-  for (const message of projection.messages) {
+  // Loading older history can leave earlier messages after later ones.
+  const messages = projection.messages.toSorted(
+    (left, right) => left.createdAt.epochMilliseconds - right.createdAt.epochMilliseconds,
+  );
+  for (const message of messages) {
     if (message.role !== "assistant" || message.streaming) continue;
     for (const href of extractMarkdownLinkHrefs(message.text)) {
       add(resolveMarkdownFileLinkMeta(href, cwd), "mentioned");

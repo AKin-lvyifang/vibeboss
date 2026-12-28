@@ -127,6 +127,7 @@ describe("delegated rounds", () => {
     expect(roundNote({ prompt: `${role}写代码。`, brief: "处理审查意见" })).toBe("处理审查意见");
     expect(roundNote({ prompt: `${role}写代码。然后测试。`, brief: "  " })).toBe("写代码");
     expect(roundNote({ prompt: `${role}你是 @QA。请复查返工。` })).toBe("请复查返工");
+    expect(roundNote({ prompt: "你是 @前端。请改面板。" })).toBe("请改面板");
     expect(roundNote({ prompt: "## 背景\n\n1. 推送 0.1.93 并**建 PR**\n2. 等检查" })).toBe(
       "推送 0.1.93 并建 PR",
     );

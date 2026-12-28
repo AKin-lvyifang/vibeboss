@@ -224,7 +224,7 @@ const ROLE_LINE = /^\s*Act as the [^\n]{1,80}? sub-agent for this task\.\s*/;
 const NON_PROSE_LINE = /^\s*(?:#{1,6}\s|```|-{3,}\s*$)/;
 const LIST_MARKER = /^\s*(?:(?:[-*+>]|\d+[.)])\s+|\d+、\s*)+/;
 const SENTENCE_BREAK = /(?<=[。！？!?；])|(?<=\.)(?=\s)/;
-const NAMES_THE_AGENT = /^(?:你是|You are)\s*@?[\w-]+$/;
+const NAMES_THE_AGENT = /^(?:你是|You are)\s*(?:@[\p{L}\p{N}_-]+|[\w-]+)$/u;
 
 function firstSentence(prompt: string): string | null {
   for (const line of prompt.replace(ROLE_LINE, "").split("\n")) {
