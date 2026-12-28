@@ -412,7 +412,7 @@ function DelegationRow(props: {
             </span>
             {now ? (
               <span
-                className="block text-xs leading-4.5 text-muted-foreground"
+                className="line-clamp-2 text-xs leading-4.5 text-muted-foreground"
                 dir={textDirection(now)}
               >
                 {now}
@@ -445,7 +445,7 @@ function DelegationRow(props: {
             return (
               <li key={round.id} className="col-span-2 grid grid-cols-subgrid">
                 <span className="min-w-3 tabular-nums">{index + 1}</span>
-                <span className="wrap-anywhere" dir={textDirection(note)}>
+                <span className="line-clamp-2 wrap-anywhere" dir={textDirection(note)}>
                   {note}
                 </span>
               </li>
