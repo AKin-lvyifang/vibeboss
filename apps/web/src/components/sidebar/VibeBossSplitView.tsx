@@ -2,7 +2,6 @@ import { T, useGT, Var } from "gt-react";
 import {
   CircleDashedIcon,
   Columns2Icon,
-  LayersIcon,
   ListFilterIcon,
   ListPlusIcon,
   PinIcon,
@@ -13,6 +12,11 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import {
+  moveSidebarRowToken,
+  withoutSidebarRowItem,
+  type SidebarRowLayout,
+} from "./sidebarRowLayout";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { CustomSection } from "../../vibebossSplitView";
 import { useTheme } from "../../hooks/useTheme";
@@ -38,6 +42,15 @@ import {
   type SplitThreadTab,
   type SplitTimeRange,
 } from "./vibebossSplitThreads.logic";
+
+/** The project already labels the column. Move the title up beside the time. */
+export function singleProjectCardLayout(layout: SidebarRowLayout) {
+  const withoutProject = withoutSidebarRowItem(
+    withoutSidebarRowItem(layout, "projectIcon"),
+    "projectName",
+  );
+  return moveSidebarRowToken(withoutProject, "title", "top", 0);
+}
 
 function IconAction({
   label,
@@ -79,20 +92,9 @@ function SplitToggle(props: { split: boolean; onToggleSplit: () => void }) {
   );
 }
 
-/** Split view: separates the nav rows above from the project list, and closes the split view. */
-export function SplitProjectsHeading(props: { onToggleSplit: () => void }) {
-  return (
-    <div className="mt-3 flex h-8 items-center gap-2 border-t border-sidebar-border px-2 pt-3">
-      <span className="flex-1 font-medium text-sm text-sidebar-foreground">
-        <T>Projects</T>
-      </span>
-      <SplitToggle split onToggleSplit={props.onToggleSplit} />
-    </div>
-  );
-}
-
-/** Single column: the project picker, the time filter and the split switch, with the tabs under them. */
-export function SingleColumnHeading(props: {
+export function ProjectsHeading(props: {
+  split: boolean;
+  isMobile: boolean;
   projectScope: ReactNode;
   onToggleSplit: () => void;
   tab: SplitThreadTab;
@@ -102,25 +104,33 @@ export function SingleColumnHeading(props: {
   onRangeChange: (range: SplitTimeRange) => void;
 }) {
   return (
-    <div className="mt-3 border-t border-sidebar-border pt-2">
+    <div
+      className={cn("mt-3 border-t border-sidebar-border pt-2", props.split && "border-b pb-1.5")}
+    >
       <div className="flex h-8 items-center gap-1 pr-1">
-        <div className="flex min-w-0 flex-1">{props.projectScope}</div>
-        <ThreadRangeMenu
-          iconOnly
-          tab={props.tab}
-          range={props.range}
-          onRangeChange={props.onRangeChange}
-        />
-        <SplitToggle split={false} onToggleSplit={props.onToggleSplit} />
+        <div className="flex min-w-0 flex-1 items-center">{props.projectScope}</div>
+        {!props.split ? (
+          <ThreadRangeMenu
+            iconOnly
+            tab={props.tab}
+            range={props.range}
+            onRangeChange={props.onRangeChange}
+          />
+        ) : null}
+        {!props.isMobile ? (
+          <SplitToggle split={props.split} onToggleSplit={props.onToggleSplit} />
+        ) : null}
       </div>
-      <div className="scrollbar-none flex items-center overflow-x-auto border-b border-sidebar-border py-1.5">
-        <ThreadTabs
-          size="tab-compact"
-          tab={props.tab}
-          onTabChange={props.onTabChange}
-          tabCounts={props.tabCounts}
-        />
-      </div>
+      {!props.split ? (
+        <div className="scrollbar-none flex items-center overflow-x-auto border-b border-sidebar-border py-1.5">
+          <ThreadTabs
+            size="tab-compact"
+            tab={props.tab}
+            onTabChange={props.onTabChange}
+            tabCounts={props.tabCounts}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -178,35 +188,16 @@ const splitRowStateClassName = (selected: boolean) =>
     ? "bg-sidebar-row-active font-medium text-sidebar-foreground"
     : "text-sidebar-foreground/90 hover:bg-sidebar-row-hover";
 
-/** The split view's first column: All projects, then each project whose threads can fill the second column. */
+/** The split view's first column: projects whose threads can fill the second column. */
 export function SplitProjectList(props: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
   selectedKey: string | null;
   countsByProject: ReadonlyMap<string, SplitCounts>;
-  totalCounts: SplitCounts;
-  onSelectAll: () => void;
   onSelect: (group: SidebarProjectSnapshot) => void;
   onOpenMemory: (group: SidebarProjectSnapshot) => void;
 }) {
-  const allSelected = props.selectedKey === null;
   return (
     <ul className="flex flex-col gap-px px-2 pb-2">
-      <li className="list-none">
-        <button
-          type="button"
-          data-sidebar-row="split-project:all"
-          aria-current={allSelected}
-          onClick={props.onSelectAll}
-          className={cn(SPLIT_ROW_CLASS_NAME, splitRowStateClassName(allSelected))}
-        >
-          <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">
-            <T>All projects</T>
-          </span>
-          <SplitCountMarks counts={props.totalCounts} />
-        </button>
-      </li>
-      <li aria-hidden className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border" />
       {props.groups.map((group) => (
         <SplitProjectRow
           key={group.projectKey}
@@ -394,11 +385,9 @@ export function SplitColumnHeader(props: {
       <div className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
         {props.project ? (
           <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-        ) : (
-          <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        )}
+        ) : null}
         <span className="min-w-0 flex-1 truncate font-medium text-sm">
-          {props.project ? props.project.displayName : <T>All projects</T>}
+          {props.project ? props.project.displayName : gt`Threads`}
         </span>
         <ThreadRangeMenu tab={props.tab} range={props.range} onRangeChange={props.onRangeChange} />
         {props.project && props.tab === "all" ? (
