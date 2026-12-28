@@ -69,7 +69,7 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}${side
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
-${proactiveVisuals ? PROACTIVE_VISUALS : ""}- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.
+${proactiveVisuals ? PROACTIVE_VISUALS : ""}- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then browser tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.
 - Use the Demo panel for demos, prototypes and design options. Parents call \`demo_open(newRound:true)\` to clear the three displays only for a new design request. Omit newRound for revisions and additions. Local \`delegate_task(role:"design")\` assigns a draft even when full. Write the draft page, report real steps with \`demo_progress\`, and \`demo_submit\` each version. Edit drafts only. Copy an older version into a draft before revising.`,
 ];
 
@@ -85,6 +85,8 @@ export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 ## VibeBoss browser
 
 When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
+
+Exception: to operate an outside website for the user, above all behind their login, first use an installed skill or tool that drives the user's own signed-in browser (such as ego-browser). If there is none, use preview. Local pages, pages you are building or testing, and a tab the user names stay in preview.
 `;
 
 const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];
