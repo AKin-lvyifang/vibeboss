@@ -301,10 +301,67 @@ function makeService(input: {
 }
 
 describe("IssueService", () => {
+  it.effect("keeps a discovered fork's writable issues and still resolves upstream links", () =>
+    Effect.gen(function* () {
+      const upstream = project({ id: "upstream", repository: "acme/web" });
+      const workspace = {
+        ...project({ id: "workspace" }),
+        trackedFolders: [{ name: "web", path: "/w/workspace/web", discovered: true }],
+      };
+      const fork = {
+        ...upstream.repositoryIdentity!,
+        origin: { canonicalKey: "github.com/me/web" },
+      };
+      const tracker = fakeTracker({
+        repositoryWriteAccess: (_, repository) => Effect.succeed(repository === "me/web"),
+        listIssues: ({ scope }) =>
+          Effect.succeed({
+            items: [{ ...issue("5"), author: { login: "julius", name: null, avatarUrl: null } }],
+            nextCursor: scope,
+          }),
+      });
+      const read = (projects: ReadonlyArray<OrchestrationProjectShell>) =>
+        makeService({
+          projects,
+          trackers: [tracker],
+          resolveRepositoryIdentity: (cwd) =>
+            Effect.succeed(cwd === "/w/workspace/web" ? fork : null),
+        });
+      const service = yield* read([workspace]);
+      const listed = yield* service.list({ state: "open" });
+      expect(listed.entries.map((entry) => entry.scope)).toEqual(["me/web"]);
+      expect(listed.scopes?.map((ref) => ref.scope)).toEqual(["me/web"]);
+      expect(listed.nextCursors).toEqual({ "github.com me/web": "me/web" });
+      expect(listed.trackers[0]?.projectCount).toBe(1);
+      const ref = yield* service.resolveUrl("https://github.com/acme/web/issues/5");
+      expect(yield* service.detail(ref)).toMatchObject({ key: "5", scope: "acme/web" });
+      for (const filter of [{ involvement: "authored" as const }, { projectId: workspace.id }]) {
+        const page = yield* service.list({ state: "open", ...filter });
+        expect(page.entries.map((entry) => entry.scope).sort()).toEqual(["acme/web", "me/web"]);
+      }
+      for (const createdAt of ["2026-06-30T00:00:00Z", "2026-07-02T00:00:00Z"]) {
+        const both = yield* read([{ ...workspace, createdAt }, upstream]);
+        const page = yield* both.list({ state: "open" });
+        expect(page.entries.filter((row) => row.scope === "acme/web")).toMatchObject([
+          { projectId: upstream.id },
+        ]);
+      }
+      const manual = yield* read([
+        {
+          ...workspace,
+          trackedFolders: [{ name: "web", path: "/w/workspace/web" }],
+        },
+      ]);
+      expect((yield* manual.list({ state: "open" })).entries).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("lists issues from a tracked folder when the project root is not a repository", () =>
     Effect.gen(function* () {
       const workspace = project({ id: "workspace" });
       const web = project({ id: "web", repository: "acme/web" });
+      const lib = project({ id: "lib", repository: "other/lib" });
+      let libAccess: boolean | null = false;
       const cwds: string[] = [];
       const service = yield* makeService({
         projects: [
@@ -313,13 +370,22 @@ describe("IssueService", () => {
             trackedFolders: [
               { name: "notes", path: "/w/workspace/notes" },
               { name: "web", path: "/w/workspace/web", discovered: true },
+              { name: "lib", path: "/w/workspace/lib", discovered: true },
             ],
           },
         ],
         resolveRepositoryIdentity: (cwd) =>
-          Effect.succeed(cwd === "/w/workspace/web" ? web.repositoryIdentity! : null),
+          Effect.succeed(
+            cwd === "/w/workspace/web"
+              ? web.repositoryIdentity!
+              : cwd === "/w/workspace/lib"
+                ? lib.repositoryIdentity!
+                : null,
+          ),
         trackers: [
           fakeTracker({
+            repositoryWriteAccess: (_, repository) =>
+              Effect.succeed(repository === "other/lib" ? libAccess : true),
             listIssues: ({ cwd }) =>
               Effect.sync(() => {
                 cwds.push(cwd);
@@ -329,11 +395,18 @@ describe("IssueService", () => {
         ],
       });
 
-      const result = yield* service.list({ projectId: workspace.id, state: "open" });
+      const result = yield* service.list({ state: "open" });
       expect(result.entries).toMatchObject([
         { projectId: workspace.id, tracker: GITHUB, scope: "acme/web", key: "53" },
       ]);
       expect(cwds).toEqual(["/w/workspace/web"]);
+      expect(
+        (yield* service.list({ state: "open", projectId: workspace.id })).entries,
+      ).toHaveLength(2);
+      libAccess = null;
+      const unknown = yield* service.list({ state: "open", refresh: true });
+      expect(unknown.errors).toEqual([]);
+      expect(unknown.entries.map((entry) => entry.scope).sort()).toEqual(["acme/web", "other/lib"]);
     }),
   );
 

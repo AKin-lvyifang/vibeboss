@@ -385,6 +385,10 @@ export interface ProviderArtifacts {
 }
 
 export interface PullRequestProviderApi {
+  readonly repositoryWriteAccess?: (
+    host: string,
+    repository: string,
+  ) => Effect.Effect<boolean | null>;
   readonly withVerifiedCredential?: <A, E, R>(
     /** `repository` lets a host pick the credential that can reach it. */
     input: { readonly cwd: string; readonly host: string; readonly repository?: string },

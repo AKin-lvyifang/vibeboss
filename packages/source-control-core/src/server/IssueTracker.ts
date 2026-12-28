@@ -110,6 +110,10 @@ export type IssueInvolvementFilter =
 export interface IssueTrackerApi {
   readonly kind: IssueTrackerKind;
   readonly capabilities: IssueCapabilities;
+  readonly repositoryWriteAccess?: (
+    host: string,
+    repository: string,
+  ) => Effect.Effect<boolean | null>;
 
   /** The signed-in account, which is what involvement filtering compares against. */
   readonly getViewer: (input: {
