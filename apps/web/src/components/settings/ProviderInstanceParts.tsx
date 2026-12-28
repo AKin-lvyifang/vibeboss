@@ -3,11 +3,11 @@ import {
   isProviderSwitchFixed,
   managedProviderEnableDenial,
   providerInstanceName,
-  readProviderConfigText,
   withProviderEnabled,
 } from "@t3tools/client-runtime/provider-instance-settings";
 import {
   getProviderInstanceSummary,
+  getProviderVersionLabel,
   installedProviderVersion,
   providerStatusTone,
 } from "@t3tools/client-runtime/provider-status";
@@ -23,7 +23,7 @@ import { T, useGT } from "gt-react";
 import { CheckIcon, DownloadIcon, LayersIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
-import { normalizeProviderAccentColor } from "../../providerInstances";
+import { acpInstanceIconSource, normalizeProviderAccentColor } from "../../providerInstances";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ManagedControl } from "../ManagedPolicy";
@@ -65,34 +65,47 @@ export function providerInstanceView(
   const switchedOn = projectOverride?.effectiveEnabled ?? resolveProviderInstanceEnabled(instance);
   // On in some of a project's checkouts still runs there, so its status shows.
   const enabled = switchedOn || projectOverride?.mixed === true;
+  const version = providerVersionState(
+    provider,
+    { enabled, dispatching: isUpdateDispatching },
+    resolve,
+  );
+  const hasCompatibilityWarning = enabled && hasProviderCompatibilityWarning(provider);
+  const availableVersion =
+    enabled &&
+    version.advisory &&
+    !version.advisory.checkFailed &&
+    !version.isReinstall &&
+    !hasCompatibilityWarning
+      ? getProviderVersionLabel(provider?.versionAdvisory?.latestVersion)
+      : null;
+  const updateFailed =
+    enabled &&
+    !version.isUpdating &&
+    provider?.updateState?.status === "failed" &&
+    provider.versionAdvisory?.status !== "current";
   return {
+    availableVersion,
+    updateFailed,
     name: providerInstanceName(instance),
     switchedOn,
     enabled,
     tone: providerStatusTone(provider, enabled),
     summary: getProviderInstanceSummary(provider, enabled, resolve),
     versionLabel: installedProviderVersion(provider),
-    version: providerVersionState(provider, { enabled, dispatching: isUpdateDispatching }, resolve),
-    hasCompatibilityWarning: enabled && hasProviderCompatibilityWarning(provider),
+    version,
+    hasCompatibilityWarning,
   };
 }
 
 export function ProviderTitleIcon({ instance }: { readonly instance: ProviderInstanceConfig }) {
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
-  const local = readProviderConfigText(instance.config, "source") === "local";
   return (
     <ProviderInstanceIcon
       driverKind={instance.driver}
       displayName={providerInstanceName(instance)}
       accentColor={accentColor}
-      acpRegistryAgentId={
-        local ? undefined : (readProviderConfigText(instance.config, "agentId") ?? undefined)
-      }
-      acpRegistryIconUrl={
-        local
-          ? undefined
-          : (readProviderConfigText(instance.config, "registryIconUrl") ?? undefined)
-      }
+      {...acpInstanceIconSource(instance.config)}
       showBadge={Boolean(accentColor)}
       className="h-5 min-w-5"
       size="compact"

@@ -14,15 +14,18 @@ import * as Atom from "effect/reactivity/Atom";
 import { type M, msg, type Msg } from "gt-i18n";
 
 import { errorDisplayMessage } from "./errors/translatable.ts";
+import { copilotClient } from "@t3tools/provider-copilot/client";
 import { providerClients } from "./providerClients.ts";
 import { readProviderConfigText } from "./providerInstanceSettings.ts";
 import type { ProvidersEnvironment } from "./providersMatrix.ts";
 
 const ACP_REGISTRY_DRIVER = "acpRegistry";
 
-const FIRST_CLASS_AGENT_IDS: ReadonlySet<string> = new Set(
-  providerClients.definitions.flatMap((definition) => definition.acpRegistryAgentIds ?? []),
-);
+const FIRST_CLASS_AGENT_IDS: ReadonlySet<string> = new Set([
+  ...providerClients.definitions.flatMap((definition) => definition.acpRegistryAgentIds ?? []),
+  // VibeBoss also hides the built-in Copilot driver from ACP discovery.
+  ...(copilotClient.acpRegistryAgentIds ?? []),
+]);
 
 /** Whether VibeBoss runs this registry agent as a provider of its own, so the search leaves it out. */
 export const isFirstClassAcpAgent = ({ id }: Pick<AcpRegistrySearchAgent, "id">): boolean =>

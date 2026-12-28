@@ -1,4 +1,5 @@
-import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
+import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -12,11 +13,11 @@ import { serverEnvironment } from "~/state/server";
  */
 export const canShareWithGuestAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
+    if (VIBEBOSS_HIDDEN_SETTING_ROWS.has("guest-links")) return false;
     const serverConfig = get(environmentPresentations.serverConfigsAtom).get(environmentId);
-    return (
-      get(serverEnvironment.createGuestShare.permissionAtom(environmentId)) &&
-      serverConfig?.settings.guestSharingEnabled === true &&
-      managedCapabilityDenial(serverConfig.managedPolicy, "connect") === undefined
+    return canShareWithGuest(
+      get(serverEnvironment.createGuestShare.permissionAtom(environmentId)),
+      serverConfig,
     );
   }).pipe(Atom.withLabel(`guest-share:available:${environmentId}`)),
 );

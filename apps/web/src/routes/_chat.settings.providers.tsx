@@ -4,8 +4,11 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { useRef, useState } from "react";
 import {
   ACP_LOCAL_PRESETS,
+  type AcpLocalPreset,
   acpLocalPresetInstanceId,
 } from "../components/settings/acpLocalPresets";
 import { AddProviderInstanceDialog } from "../components/settings/AddProviderInstanceDialog";
@@ -15,7 +18,7 @@ import {
   SettingsPageContainer,
 } from "../components/settings/settingsLayout";
 import { useSettingsScope } from "../components/settings/SettingsScopeContext";
-import { useEnvironmentSettings } from "../hooks/useSettings";
+import { serverEnvironment } from "../state/server";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
@@ -66,14 +69,12 @@ function EnvironmentProviders(props: {
   readonly projectIds: readonly ProjectId[];
 }) {
   const navigate = useNavigate();
-  const providerInstances = useEnvironmentSettings(
-    props.environmentId,
-    (settings) => settings.providerInstances,
-  );
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const preset = ACP_LOCAL_PRESETS.find((item) => item.id === props.add);
-  const presetInstanceId = preset
-    ? acpLocalPresetInstanceId(providerInstances ?? {}, preset.id)
-    : undefined;
+  const presetInstanceId =
+    preset && settings
+      ? acpLocalPresetInstanceId(settings.providerInstances, preset.id)
+      : undefined;
   const instanceId = props.instanceId ?? presetInstanceId;
   const leavePreset = (created?: ProviderInstanceId) =>
     void navigate({
@@ -91,20 +92,50 @@ function EnvironmentProviders(props: {
         instanceId={instanceId}
         projectIds={props.projectIds}
       />
-      {preset && presetInstanceId === undefined ? (
-        <AddProviderInstanceDialog
-          open
+      {preset && settings ? (
+        <PresetDialog
+          key={`${props.environmentId}:${preset.id}`}
+          existingId={presetInstanceId}
           environmentId={props.environmentId}
           environmentLabel={props.environmentLabel}
           preset={preset}
-          onOpenChange={(open) => {
-            if (!open) leavePreset();
-          }}
-          onCreated={leavePreset}
+          onClose={leavePreset}
         />
       ) : null}
     </>
   );
+}
+
+// Keep a newly created preset in the wizard while its settings arrive and the user signs in.
+function PresetDialog({
+  existingId,
+  environmentId,
+  environmentLabel,
+  preset,
+  onClose,
+}: {
+  readonly existingId: ProviderInstanceId | undefined;
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly preset: AcpLocalPreset;
+  readonly onClose: (created?: ProviderInstanceId) => void;
+}) {
+  const [adding] = useState(existingId === undefined);
+  const created = useRef<ProviderInstanceId | undefined>(undefined);
+  return adding ? (
+    <AddProviderInstanceDialog
+      open
+      environmentId={environmentId}
+      environmentLabel={environmentLabel}
+      preset={preset}
+      onCreated={(id) => {
+        created.current = id;
+      }}
+      onOpenChange={(open) => {
+        if (!open) onClose(created.current);
+      }}
+    />
+  ) : null;
 }
 
 export const Route = createFileRoute("/_chat/settings/providers")({

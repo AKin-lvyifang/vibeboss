@@ -57,9 +57,12 @@ export const PROVIDER_PRESENTATION = {
   },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
-const usageDrivers = UsageProviderKind.literals.map(
-  (kind) => PROVIDER_PRESENTATION[kind].driverKind,
+export const PROVIDER_ORDER = (Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[]).filter(
+  (kind): boolean => kind !== "githubCopilot",
 );
+const usageDrivers = UsageProviderKind.literals
+  .filter((kind) => kind !== "githubCopilot")
+  .map((kind) => PROVIDER_PRESENTATION[kind].driverKind);
 
 export function readsUsage(driver: ProviderDriverKind): boolean {
   return usageDrivers.includes(driver);
@@ -68,8 +71,6 @@ export function readsUsage(driver: ProviderDriverKind): boolean {
 export function usageDriverOrder(driver: ProviderDriverKind): number {
   return usageDrivers.indexOf(driver);
 }
-
-export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
 
 export function providersWithUsage(
   totals: readonly {

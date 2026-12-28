@@ -1,3 +1,4 @@
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -490,7 +491,9 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <NextAttentionButton threadRef={activeThreadRef} /> : null}
-      {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {isServerThread && !VIBEBOSS_HIDDEN_SETTING_ROWS.has("guest-links") ? (
+        <GuestShareIndicator threadRef={activeThreadRef} />
+      ) : null}
     </div>
   );
 });

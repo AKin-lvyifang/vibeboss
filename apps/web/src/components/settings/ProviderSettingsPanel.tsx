@@ -25,6 +25,7 @@ import {
   type ProviderInstanceRow as ProviderInstanceRowModel,
   type ProviderInstanceSave,
   readCodexSetupMode,
+  readProviderConfigText,
   removedInstanceManagedAgent,
   resolveProviderInstanceEnablement,
   resolveRemoteOperateAccess,
@@ -1126,7 +1127,7 @@ function ProviderInstanceEntry({
         instanceId={instanceId}
         name={localAgentPreset.name}
         setup={localAgentPreset.setup}
-        executable={configuredBinaryPath(instance.config) ?? ""}
+        executable={readProviderConfigText(instance.config, "commandPath") ?? ""}
         onEnable={() => void onUpdate(withProviderEnabled(instance, true))}
       />
     ) : liveProvider && isDoubaoInstance(instance) ? (

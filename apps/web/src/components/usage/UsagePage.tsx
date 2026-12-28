@@ -221,7 +221,10 @@ export function UsagePage() {
     null,
   );
   const selectedEnvironmentIds = showingLimits ? null : environmentFilter;
-  const hiddenProviders = new Set(showingLimits ? [] : preferences.hiddenProviders);
+  const hiddenProviders = new Set<UsageProviderKind>(
+    showingLimits ? [] : preferences.hiddenProviders,
+  );
+  hiddenProviders.add("githubCopilot");
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
   const {
@@ -1391,7 +1394,7 @@ function UsageProviderFilter({
       </MenuTrigger>
       <MenuPopup align="start">
         <MenuCheckboxItem
-          checked={hiddenProviders.size === 0}
+          checked={visible.length === PROVIDER_ORDER.length}
           closeOnClick={false}
           onCheckedChange={(checked) => onChange(checked ? [] : PROVIDER_ORDER)}
         >

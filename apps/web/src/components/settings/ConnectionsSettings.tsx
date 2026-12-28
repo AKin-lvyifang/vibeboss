@@ -1169,7 +1169,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               canWrite={canWriteAccess}
             />
           ) : null}
-          {accessEnvironment?.connection.phase === "connected" ? (
+          {!VIBEBOSS_HIDDEN_SETTING_ROWS.has("shared-threads") &&
+          accessEnvironment?.connection.phase === "connected" ? (
             <SharedThreadsSettings environmentId={accessEnvironmentId} />
           ) : null}
           <SettingsSection

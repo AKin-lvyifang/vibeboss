@@ -215,7 +215,7 @@ function RootRouteBranch() {
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <ThreadGroupDialogHost />
-      <GuestShareDialogHost />
+      {!VIBEBOSS_HIDDEN_SETTING_ROWS.has("guest-links") && <GuestShareDialogHost />}
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />

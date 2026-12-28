@@ -1,6 +1,6 @@
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowUpCircleIcon, InfoIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
@@ -43,11 +43,34 @@ export function ProviderInstanceRow({
   readonly selected: boolean;
   readonly onSelect: () => void;
 }) {
+  const gt = useGT();
   const m = useMessages();
-  const { name, enabled, tone, summary, version, versionLabel, hasCompatibilityWarning } =
-    providerInstanceView({ instance, provider, projectOverride, isUpdateDispatching }, m);
+  const {
+    name,
+    enabled,
+    tone,
+    summary,
+    version,
+    versionLabel,
+    hasCompatibilityWarning,
+    availableVersion,
+    updateFailed,
+  } = providerInstanceView({ instance, provider, projectOverride, isUpdateDispatching }, m);
   // Next to a green dot, the plan alone says it is signed in.
-  const plan = version.progress === null ? summary.account : undefined;
+  const status =
+    provider?.status === "ready" && provider.auth.status === "authenticated"
+      ? gt`Authenticated`
+      : provider?.installed && provider.auth.status === "unauthenticated"
+        ? gt`Not authenticated`
+        : summary.headline;
+  const updateHeadline =
+    version.progress ??
+    (updateFailed
+      ? gt`Update failed`
+      : availableVersion
+        ? gt`${{ status }} · Update available: ${{ version: availableVersion }}`
+        : null);
+  const plan = updateHeadline === null ? summary.account : undefined;
   const versionWarning = version.problem !== null || hasCompatibilityWarning;
   const versionNotice = version.problem ?? version.advisory?.title;
   const VersionIcon =
@@ -112,7 +135,12 @@ export function ProviderInstanceRow({
               <span className="sr-only">{summary.headline}</span>
             </>
           ) : (
-            <span className="min-w-0 truncate">{version.progress ?? summary.headline}</span>
+            <span
+              className={cn("min-w-0 truncate", updateFailed && "text-warning")}
+              title={version.problem ?? updateHeadline ?? undefined}
+            >
+              {updateHeadline ?? summary.headline}
+            </span>
           )}
         </span>
       </span>

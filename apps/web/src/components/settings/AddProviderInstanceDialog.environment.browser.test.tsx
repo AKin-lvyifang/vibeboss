@@ -356,10 +356,12 @@ describe("AddProviderInstanceDialog environment routing", () => {
         environmentId={remoteEnvironmentId}
         environmentLabel="Remote device"
         preset={preset}
+        signInAfterAdding={false}
         onOpenChange={actions.onOpenChange}
       />,
     );
     await click("Add and set up");
+    await expect.element(screen.getByRole("heading", { name: "Set up WorkBuddy" })).toBeVisible();
 
     expect(settingsHooks.useMutation).toHaveBeenCalledWith(remoteEnvironmentId);
     expect(settingsHooks.mutate).toHaveBeenCalledWith(

@@ -568,7 +568,7 @@ export function AddProviderInstanceDialog({
       return;
     }
     onCreated?.(id, driver);
-    if (selectedPreset?.setup && !closed.current && signInAfterAdding) {
+    if (selectedPreset?.setup && !closed.current) {
       setCreatedLocal({ instance: nextInstance, executable: localCommandPath });
       setCreated({ instanceId: id, name });
       return;
@@ -642,6 +642,7 @@ export function AddProviderInstanceDialog({
       >
         {created && selectedPreset?.setup ? (
           <>
+            <WizardHeader title={gt`Set up ${{ agent: selectedPreset.name }}`} />
             <WizardPanel className="min-h-72">
               <SettingsGroup variant="plain">
                 <VibeBossLocalAgentSetup
@@ -976,7 +977,7 @@ export function AddProviderInstanceDialog({
                     </>
                   ) : usesChatGpt ? (
                     <T>Continue</T>
-                  ) : selectedPreset?.setup && signInAfterAdding ? (
+                  ) : selectedPreset?.setup ? (
                     gt`Add and set up`
                   ) : selectedPreset ? (
                     gt`Add instance`

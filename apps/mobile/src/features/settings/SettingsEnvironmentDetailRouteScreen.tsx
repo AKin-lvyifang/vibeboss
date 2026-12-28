@@ -1,3 +1,4 @@
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "@t3tools/shared/VibeBossSettingsVisibility";
 import { providerUpdateCheckFailed } from "@t3tools/client-runtime/provider-update";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -271,7 +272,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onPress={() => navigation.navigate("SettingsAccess", { scope: environmentId })}
               />
             </SettingsSection>
-            {connected ? <SharedThreadsSection environmentId={environmentId} /> : null}
+            {connected && !VIBEBOSS_HIDDEN_SETTING_ROWS.has("shared-threads") ? (
+              <SharedThreadsSection environmentId={environmentId} />
+            ) : null}
             {outdated ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}

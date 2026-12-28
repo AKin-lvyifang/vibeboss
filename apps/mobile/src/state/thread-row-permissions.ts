@@ -1,3 +1,4 @@
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "@t3tools/shared/VibeBossSettingsVisibility";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
@@ -72,10 +73,9 @@ export function createThreadRowPermissionsAtom(input: {
       const computed: ThreadRowPermissions = {
         canOperateThread,
         triageOnly,
-        canShareWithGuest: canShareWithGuest(
-          get(input.guestSharePermissionAtom(environmentId)),
-          config,
-        ),
+        canShareWithGuest:
+          !VIBEBOSS_HIDDEN_SETTING_ROWS.has("guest-links") &&
+          canShareWithGuest(get(input.guestSharePermissionAtom(environmentId)), config),
         canMoveThreads:
           get(input.moveThreadPermissionAtom(environmentId)) && offersLinkedEnvironments(config),
         canGroupThreads: canOperateThread && config?.settings.threadGroupsEnabled === true,

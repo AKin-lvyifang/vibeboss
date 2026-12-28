@@ -22,7 +22,6 @@ import {
   withProviderEnvironment,
 } from "@t3tools/client-runtime/provider-instance-settings";
 import { providerModelsForDisplay } from "@t3tools/client-runtime/provider-models";
-import { getProviderVersionLabel } from "@t3tools/client-runtime/provider-status";
 import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -63,7 +62,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
+import { readsUsage } from "../usage/usageProviders";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import {
   type CustomModelSave,
@@ -256,17 +255,20 @@ export function ProviderInstanceDetail({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { name, enabled, tone, summary, versionLabel, version, ...view } = providerInstanceView(
-    { instance, provider, projectOverride, isUpdateDispatching },
-    m,
-  );
+  const {
+    name,
+    enabled,
+    tone,
+    summary,
+    versionLabel,
+    version,
+    availableVersion,
+    updateFailed,
+    ...view
+  } = providerInstanceView({ instance, provider, projectOverride, isUpdateDispatching }, m);
   const { advisory, isReinstall, isUpdating, progress, problem, restartNotice, run } = version;
   const canRunUpdate = run !== null && onRunUpdate !== undefined;
   const strongAdvisory = view.hasCompatibilityWarning || isReinstall;
-  const availableVersion =
-    enabled && advisory && !strongAdvisory && !advisory.checkFailed
-      ? getProviderVersionLabel(provider?.versionAdvisory?.latestVersion)
-      : null;
   // The account rows below offer the install or the sign-in.
   const fixedByAccountRow =
     !readOnly &&
@@ -293,9 +295,6 @@ export function ProviderInstanceDetail({
   const [customModels, updateCustomModels] = useCustomModelSaves(
     readInstanceCustomModels(instance),
     (next) => onUpdate(withCustomModels(instance, next)),
-  );
-  const readsUsage = Object.values(PROVIDER_PRESENTATION).some(
-    (presentation) => presentation.driverKind === instance.driver,
   );
   const signInKey = driverOption?.signInKey && signInKeyText(driverOption.signInKey, m);
   const keyVariable =
@@ -363,7 +362,7 @@ export function ProviderInstanceDetail({
             ) : null}
           </div>
           <div aria-live="polite" className="text-xs text-muted-foreground">
-            <span>{progress ?? summary.headline}</span>
+            <span>{progress ?? (updateFailed ? gt`Update failed` : summary.headline)}</span>
             {!accountRows && email && enabled && provider?.auth.status === "authenticated" ? (
               <>
                 <span aria-hidden> · </span>
@@ -559,6 +558,9 @@ export function ProviderInstanceDetail({
                   <InlineCodeText>{advisory.detail}</InlineCodeText>
                 </p>
               ) : null}
+              {availableVersion && provider?.versionAdvisory?.canUpdate === false ? (
+                <p>{gt`Update available: ${{ version: availableVersion }}. Update it manually.`}</p>
+              ) : null}
               {isReinstall && summary.detail ? (
                 <p className="text-xs [overflow-wrap:anywhere]">
                   <InlineCodeText>{summary.detail}</InlineCodeText>
@@ -587,6 +589,14 @@ export function ProviderInstanceDetail({
                 />
               </AlertAction>
             ) : null}
+          </Alert>
+        ) : null}
+
+        {updateFailed && !advisory && problem ? (
+          <Alert variant="warning" role="status">
+            <AlertTriangleIcon />
+            <AlertTitle>{gt`Update failed`}</AlertTitle>
+            <AlertDescription>{problem}</AlertDescription>
           </Alert>
         ) : null}
 
@@ -623,7 +633,7 @@ export function ProviderInstanceDetail({
             />
           </div>
         ) : null}
-        {readsUsage ? (
+        {readsUsage(instance.driver) ? (
           <SettingsRow
             title={
               <>
