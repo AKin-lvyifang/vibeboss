@@ -86,7 +86,7 @@ export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
 When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
 
-Exception: to operate an outside website for the user, above all behind their login, first use an installed skill or tool that drives the user's own signed-in browser (such as ego-browser). If there is none, use preview. Local pages, pages you are building or testing, and a tab the user names stay in preview.
+Exception: to operate an outside website for the user, or to read one behind their login, first use an installed skill or tool that drives the user's own signed-in browser (such as ego-browser). If there is none, use preview. Stay in preview to view public pages, for local pages and pages you are building or testing, and for a tab the user names.
 `;
 
 const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];
