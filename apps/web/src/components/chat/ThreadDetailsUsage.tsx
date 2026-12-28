@@ -419,6 +419,7 @@ export function ThreadDetailsContext({
             value={
               usage === null ? gt`Not started` : used !== null ? `${used}% · ${tokens}` : tokens
             }
+            description={description}
             ariaValue={
               usage === null
                 ? gt`Not started`

@@ -210,5 +210,6 @@
   "789569740dc5c777": ["Upgrading database (", ["current"], " of ", ["total"], ")"],
   "e3badd669f1312f1": "Det här steget kan ta en stund.",
   "92ac186efbb7fe72": "Connecting to WSL…",
-  "f95e0871001328a2": "Den här versionen av VibeBoss stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering."
+  "f95e0871001328a2": "Den här versionen av VibeBoss stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
+  "9742f05a45648190": "Bakgrundstjänsten körs redan, så VibeBoss kan inte starta sin egen server. Tjänsten fortsätter köras och du kan ansluta till den under Inställningar → Miljöer."
 }

@@ -210,5 +210,6 @@
   "789569740dc5c777": ["Upgrading database (", ["current"], " of ", ["total"], ")"],
   "e3badd669f1312f1": "Dieser Schritt kann eine Weile dauern.",
   "92ac186efbb7fe72": "Connecting to WSL…",
-  "f95e0871001328a2": "Diese Version von VibeBoss unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update."
+  "f95e0871001328a2": "Diese Version von VibeBoss unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update.",
+  "9742f05a45648190": "Der Hintergrunddienst läuft bereits, daher kann VibeBoss keinen eigenen Server starten. Der Dienst läuft weiter, und du kannst dich unter Einstellungen → Umgebungen mit ihm verbinden."
 }

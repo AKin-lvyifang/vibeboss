@@ -40,6 +40,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- In-memory stdin for the ACP bridge.
 import * as NodeStream from "node:stream";
 import { textPdf } from "../../testkit/KnowledgePdf.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -101,7 +102,6 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- In-memory stdin for the ACP bridge.
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
 const environmentDescriptor = descriptorOf(environmentId, "MCP HTTP server test");

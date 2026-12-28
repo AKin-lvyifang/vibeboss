@@ -976,6 +976,10 @@ export function AddProviderInstanceDialog({
                     </>
                   ) : usesChatGpt ? (
                     <T>Continue</T>
+                  ) : selectedPreset?.setup && signInAfterAdding ? (
+                    gt`Add and set up`
+                  ) : selectedPreset ? (
+                    gt`Add instance`
                   ) : (
                     <T>Add provider</T>
                   )}

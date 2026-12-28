@@ -210,5 +210,6 @@
   "789569740dc5c777": ["Upgrading database (", ["current"], " of ", ["total"], ")"],
   "e3badd669f1312f1": "Esta etapa pode levar algum tempo.",
   "92ac186efbb7fe72": "Connecting to WSL…",
-  "f95e0871001328a2": "Esta versão do VibeBoss não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível."
+  "f95e0871001328a2": "Esta versão do VibeBoss não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível.",
+  "9742f05a45648190": "O serviço em segundo plano já está em execução, então o VibeBoss não pode iniciar o próprio servidor. O serviço continua em execução, e você pode se conectar a ele em Configurações → Ambientes."
 }

@@ -184,6 +184,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as RpcServer from "effect/rpc/RpcServer";
 import * as SqlClient from "effect/sql/SqlClient";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
@@ -420,7 +421,6 @@ import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 
 const isVibeBossError = Schema.is(VibeBossError);
 
