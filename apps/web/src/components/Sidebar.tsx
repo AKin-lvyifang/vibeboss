@@ -1430,8 +1430,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const splitProject =
     splitActive && scopedProjectGroups.length === 1 ? (scopedProjectGroups[0] ?? null) : null;
+  // The window caches heights by layout identity. Let the compiler key it on the mode, not the project object.
+  const hasSplitProject = splitProject !== null;
   const baseRowLayout = resolveSidebarRowLayout(storedRowLayout);
-  const rowLayout = splitProject ? singleProjectCardLayout(baseRowLayout) : baseRowLayout;
+  const rowLayout = hasSplitProject ? singleProjectCardLayout(baseRowLayout) : baseRowLayout;
   // Card list items have py-0.5 outside the row itself.
   const splitCardRem = splitActive ? fullSidebarCardHeightRem(rowLayout) + 0.25 : 0;
   const [splitThreadTab, setSplitThreadTab] = useSplitThreadTab();
