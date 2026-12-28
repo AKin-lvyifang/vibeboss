@@ -5,6 +5,7 @@ export {
   VIBEBOSS_HIDDEN_SETTINGS,
   VIBEBOSS_HIDDEN_SETTING_ROWS,
   VIBEBOSS_MOBILE_DOWNLOAD_URL,
+  VIBEBOSS_WRAPPED,
 } from "@t3tools/shared/VibeBossSettingsVisibility";
 
 export { VIBEBOSS_THREAD_HANDOFF } from "@t3tools/shared/VibeBossThreadHandoff";

@@ -108,8 +108,9 @@ const reviewDevices = (devices: ReadonlyArray<Pick<AuthConnectDevice, "proofKeyT
     if (device !== undefined && others.length === 0) {
       openSettings(rootNavigationRef, "SettingsAccessClient", {
         clientKey: deviceRowKey(device.proofKeyThumbprint),
+        everywhere: true,
       });
-    } else openSettings(rootNavigationRef, "SettingsAccess");
+    } else openSettings(rootNavigationRef, "SettingsAccess", { scope: "all" });
   });
 };
 

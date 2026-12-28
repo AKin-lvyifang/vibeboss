@@ -1,10 +1,10 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
   connectDeviceVerificationCode,
 } from "@t3tools/contracts/auth";
-import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,15 +12,15 @@ import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { makeDpopKey } from "./dpop.testkit.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 const TEST_SERVER_PORT = 13_773;
 
@@ -264,6 +264,59 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(
             (yield* serverAuth.listPairingLinks()).some((link) => link.connectDeviceRequest),
           ).toBe(false);
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("lists each T3 Connect client under the name it sent", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const admin = yield* serverAuth.issueSession({ label: "Owner" });
+        const names = ["VibeBoss Desktop", "VibeBoss Web"];
+        for (const label of names) {
+          const { thumbprint: proofKeyThumbprint } = makeDpopKey();
+          const { credential } = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint,
+            requireApproval: false,
+          });
+          yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            { ...requestMetadata, label },
+            { proofKeyThumbprint },
+          );
+        }
+
+        const listed = (yield* serverAuth.listClientSessions(admin.sessionId))
+          .filter((session) => session.subject === EnvironmentAuth.CLOUD_CONNECT_SUBJECT)
+          .map((session) => session.client.label);
+        expect(listed.toSorted()).toEqual(names);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect(
+      "spreads T3 Connect lifetimes over devices, and keeps a device's newest login last",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const lifetime = ({ thumbprint: proofKeyThumbprint }: ReturnType<typeof makeDpopKey>) =>
+            serverAuth.issueConnectCredential({ proofKeyThumbprint, requireApproval: false }).pipe(
+              Effect.flatMap(({ credential }) =>
+                serverAuth.exchangeBootstrapCredentialForAccessToken(
+                  credential,
+                  undefined,
+                  requestMetadata,
+                  { proofKeyThumbprint },
+                ),
+              ),
+              Effect.map((login) => login.expires_in),
+            );
+          const devices = Array.from({ length: 20 }, makeDpopKey);
+          const first = yield* Effect.forEach(devices, lifetime);
+          expect(Math.min(...first)).toBeGreaterThanOrEqual(50 * 60);
+          expect(Math.max(...first)).toBeLessThanOrEqual(60 * 60);
+          expect(new Set(first).size).toBeGreaterThan(10);
+          // A shorter second login would close the device's socket while its app counts on the first.
+          expect(yield* Effect.forEach(devices, lifetime)).toEqual(first);
         }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 

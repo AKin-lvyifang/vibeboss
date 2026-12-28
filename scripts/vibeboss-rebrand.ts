@@ -238,6 +238,38 @@ apply("apps/server/src/provider/codexAuthCallback.raw.html", (source) =>
 apply("apps/server/src/cloud/cliAuth.raw.html", (source) =>
   source.replaceAll("T3 Connect", "Remote Access"),
 );
+// These upstream messages can also arrive from the shared client runtime.
+const remoteAccessCopy = (source: string) =>
+  rename(source)
+    .replaceAll("T3 Connect", "Remote Access")
+    .replaceAll("T3-Connect", "Remote Access");
+[
+  "apps/web/src/cloud/relayClientInstall.ts",
+  "apps/web/src/components/chat/useComposerMenuItems.ts",
+  "apps/web/src/components/settings/AccessSettingsSection.tsx",
+  "apps/web/src/components/settings/AddCodexAccountDialog.tsx",
+  "apps/web/src/components/settings/AddProviderInstanceDialog.tsx",
+  "apps/web/src/components/settings/CodexSetupSection.tsx",
+  "apps/web/src/components/settings/ConnectionsSettings.tsx",
+  "apps/web/src/components/settings/MultipleAccountsNote.tsx",
+  "apps/web/src/components/settings/ProviderInstanceDetail.tsx",
+  "apps/web/src/components/settings/ProviderSetupSection.tsx",
+  "apps/web/src/components/sidebar/updateEverythingRun.tsx",
+  "apps/web/src/components/wrapped/WrappedPage.tsx",
+  "apps/web/src/components/wrapped/slides.tsx",
+  "apps/web/src/components/wrapped/stage.tsx",
+  "apps/web/src/connection/platform.ts",
+  "apps/server/src/cloud/ConnectReachability.ts",
+  "apps/server/src/preview/passkeys.raw.js",
+  "packages/client-runtime/src/accessMatrix.ts",
+  "packages/client-runtime/src/accessSettings.ts",
+  "packages/client-runtime/src/cloudLink.ts",
+  "packages/client-runtime/src/environmentAccess.ts",
+  "packages/client-runtime/src/state/wrapped.ts",
+].forEach((path) => apply(path, remoteAccessCopy));
+for (const name of readdirSync("apps/web/src/i18n/translations")) {
+  if (name.endsWith(".json")) apply(join("apps/web/src/i18n/translations", name), remoteAccessCopy);
+}
 literalOnlyFiles.forEach((path) => apply(path, renameLiterals));
 guideLinkFiles.filter((path) => existsSync(path)).forEach((path) => apply(path, guideLinks));
 // The CLI artifact repository is independent of the desktop installer page.

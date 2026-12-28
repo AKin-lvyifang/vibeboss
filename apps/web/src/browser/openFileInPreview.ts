@@ -1,16 +1,17 @@
+import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
+import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
+import {
+  mapAtomCommandResult,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import type { AssetCreateUrlResult, AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewOpenInput, PreviewSessionSnapshot } from "@t3tools/contracts/preview";
-import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
-import {
-  type AtomCommandResult,
-  mapAtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-
+import { getMessages, msg } from "gt-react";
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import { isPreviewAvailableFor, previewRuntimeFor } from "~/browser/previewRuntime";
 import {
@@ -23,12 +24,10 @@ import {
 import {
   rightPanelHostRef,
   selectSelectedRightPanelSurface,
+  startPanelOpen,
   useRightPanelStore,
 } from "~/rightPanelStore";
-
 import { resolveBrowserDefaults } from "./browserDefaults";
-import { getMessages, msg } from "gt-react";
-import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 
 export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
 
@@ -63,9 +62,12 @@ export async function openUrlInPreview<E>(input: {
   readonly openPreview: OpenPreviewMutation<E>;
   readonly profileId?: PreviewOpenInput["profileId"];
   readonly background?: boolean;
+  /** From `startPanelOpen`, when the open began before this call. */
+  readonly openPanel?: ReturnType<typeof startPanelOpen>;
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
   // Read before any await: a side chat pane that unmounts meanwhile drops its host mapping.
   const threadRef = rightPanelHostRef(input.threadRef);
+  const openPanel = input.openPanel ?? startPanelOpen();
   const defaults = await resolveBrowserDefaults().catch(
     (cause: unknown) => new BrowserSettingsReadError({ cause }),
   );
@@ -106,7 +108,7 @@ export async function openUrlInPreview<E>(input: {
       return;
     }
     applyPreviewServerSnapshot(threadRef, snapshot);
-    useRightPanelStore.getState().openBrowser(threadRef, snapshot.tabId);
+    openPanel(() => useRightPanelStore.getState().openBrowser(threadRef, snapshot.tabId));
   });
 }
 
@@ -174,6 +176,7 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
       ),
     );
   }
+  const openPanel = startPanelOpen();
   const hostRef = rightPanelHostRef(input.threadRef);
   const assetUrl = await createFileBrowserUrl(input);
   if (assetUrl._tag === "Failure") {
@@ -183,5 +186,6 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     threadRef: hostRef,
     url: assetUrl.value,
     openPreview: input.openPreview,
+    openPanel,
   });
 }

@@ -1,7 +1,5 @@
-import { VIBEBOSS_HIDDEN_SETTINGS } from "@t3tools/shared/VibeBossSettingsVisibility";
-import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { uuidv4 } from "../../lib/uuid";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
 import {
   filterSearchableThreads,
@@ -15,40 +13,53 @@ import {
   foldSearchQuery,
   isMessageWordMatch,
   PALETTE_MESSAGE_LIMIT,
+  pickedQuery,
   projectSearchPathTerm,
   rankMessageMatches,
   splitSearchText,
-  pickedQuery,
   threadRecentUse,
 } from "@t3tools/shared/paletteSearch";
 import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@t3tools/shared/textDirection";
+import {
+  VIBEBOSS_HIDDEN_SETTINGS,
+  VIBEBOSS_WRAPPED,
+} from "@t3tools/shared/VibeBossSettingsVisibility";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
-  Pressable,
   Text as NativeText,
+  Pressable,
   TextInput,
   useWindowDimensions,
   View,
   type TextInputInstance,
 } from "react-native";
+import { uuidv4 } from "../../lib/uuid";
 
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
+import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
+import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { RowPressable } from "../../components/ui/RowPressable";
-import { AppText as Text } from "../../components/ui/AppText";
-import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
+import { useActiveNewTaskEnvironmentId } from "../../state/active-new-task";
 import {
   readThreadShell,
   usePaletteThreadShells,
@@ -56,28 +67,26 @@ import {
   useQuietThreadShell,
 } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
-import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { environmentPresentations } from "../../state/presentation";
 import { useThreadSearch } from "../../state/queries";
-import { requestThreadMessageJump } from "../threads/threadMessageJump";
-import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
+import { serverEnvironment } from "../../state/server";
 import { useCanMoveThreads } from "../../state/threadHandoff";
-import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
-import {
-  threadCanChangeProject,
-  threadCanStartHandoff,
-} from "@t3tools/client-runtime/state/peerLinks";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
-import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
+import { threadOpens } from "../../state/threadOpens";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { serverEnvironment } from "../../state/server";
-import { useWorkspaceEnvironments } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { useWorkspaceEnvironments } from "../../state/workspace";
+import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { openSettings } from "../settings/settings-navigation";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
+import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
+import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import { useStartTriage } from "../triage/useStartTriage";
-import { useActiveNewTaskEnvironmentId } from "../../state/active-new-task";
 import {
   filterCommandPaletteItems,
   nextPaletteIndex,
@@ -86,12 +95,6 @@ import {
 } from "./commandPaletteItems";
 import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
-import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import { openSettings } from "../settings/settings-navigation";
-import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
-import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
-import { threadOpens } from "../../state/threadOpens";
 
 const PALETTE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -111,6 +114,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   toggleBoringSidebar: "folder",
   environments: "desktopcomputer",
   usage: "chart.bar.xaxis",
+  wrapped: "star",
   archive: "archivebox",
   files: "doc.text",
   agents: "person.2",
@@ -404,6 +408,17 @@ export function CommandPalette(props: {
               run: () => openSettings(navigation, "SettingsTools"),
             },
           ]
+        : []),
+      ...(VIBEBOSS_WRAPPED
+        ? ([
+            {
+              key: "wrapped",
+              kind: "action",
+              title: gt`Open Wrapped 2026`,
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => navigation.navigate("Wrapped"),
+            },
+          ] as const)
         : []),
       {
         key: "usage",

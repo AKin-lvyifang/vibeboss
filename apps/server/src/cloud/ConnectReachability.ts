@@ -1,5 +1,3 @@
-import * as NodeNet from "node:net";
-
 import {
   connectReachabilityHelpUrl,
   formatConnectReachable,
@@ -13,23 +11,27 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SynchronizedRef from "effect/SynchronizedRef";
-import * as Schema from "effect/Schema";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-
+import * as NodeNet from "node:net";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { RuntimeConnectTunnel } from "../serverRuntimeState.ts";
 import { saveUptime } from "./alwaysOn.ts";
-import { CLOUD_ENDPOINT_RUNTIME_CONFIG } from "./config.ts";
+import {
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINK_REVOKED,
+  decodeRuntimeConfig,
+} from "./config.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 
 // cloudflared finds the edge through the SRV record `_v2-origintunneld._tcp.argotunnel.com`,
@@ -61,6 +63,10 @@ const DEAD_CONNECTOR_RESTART_AFTER_MAX = Duration.hours(1);
 // The runtime restarts a connector that is not ready for this long, so one still
 // unconnected by then is stuck, not starting.
 const STALLED_CONNECTOR_AFTER = Duration.minutes(3);
+// The relay trusts the DNS record it stored, so a lost one comes back only when the host asks.
+// Public DNS can repeat a cached "not found" for 30 minutes after that.
+const MISSING_DNS_RECOVER_AFTER = Duration.minutes(5);
+const MISSING_DNS_RECOVER_AGAIN_AFTER = Duration.minutes(30);
 
 export type EndpointProbe =
   | { readonly kind: "status"; readonly status: number; readonly cloudflareError?: string }
@@ -213,8 +219,8 @@ export function classifyReachability(
     if (endpoint.existsPublicly === false) {
       return fail(
         "dns_failed",
-        "The Remote Access address is missing from public DNS. The relay did not publish it.",
-        restart,
+        "The Remote Access address is missing from public DNS.",
+        "Wait. VibeBoss asks Remote Access to publish it again after 5 minutes, and it can take 30 more to appear. If it stays, turn Remote Access off and on in Settings.",
       );
     }
     return fail(
@@ -313,7 +319,7 @@ export const TcpConnector = Context.Reference<
 
 const isRuntimeConnectTunnel = Schema.is(RuntimeConnectTunnel);
 
-/** Turning T3 Connect off and on stores the same config again but starts a new connector. */
+/** Turning Remote Access off and on stores the same config again but starts a new connector. */
 export interface CheckedTunnel {
   readonly configured: boolean;
   readonly connectorPid: number | null;
@@ -367,6 +373,10 @@ const make = Effect.gen(function* () {
     restartAfterMillis: Duration.toMillis(DEAD_CONNECTOR_RESTART_AFTER),
     restartOrder: 0,
   });
+  const missingDnsRef = yield* Ref.make<{ readonly pid: number; readonly since: number } | null>(
+    null,
+  );
+  const missingDnsAskedAtRef = yield* Ref.make(Number.NEGATIVE_INFINITY);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const hostPlatform = yield* HostProcess.Platform;
   const hostEnv = yield* HostProcess.Environment;
@@ -578,6 +588,44 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const recoverMissingDns = Effect.fnUntraced(function* ({
+    connector,
+    endpoint,
+  }: ReachabilityFacts) {
+    const missing =
+      endpoint?.kind === "dns_failed" &&
+      endpoint.existsPublicly === false &&
+      (connector?.readyConnections ?? 0) > 0;
+    if (connector === null || !missing) return yield* Ref.set(missingDnsRef, null);
+    const { pid } = connector;
+    const now = yield* Clock.currentTimeMillis;
+    const since = yield* Ref.modify(missingDnsRef, (current) => {
+      const streak = current?.pid === pid ? current : { pid, since: now };
+      return [streak.since, streak];
+    });
+    const askedAt = yield* Ref.get(missingDnsAskedAtRef);
+    if (
+      now - since < Duration.toMillis(MISSING_DNS_RECOVER_AFTER) ||
+      now - askedAt < Duration.toMillis(MISSING_DNS_RECOVER_AGAIN_AFTER)
+    ) {
+      return;
+    }
+    const [stored, revoked] = yield* Effect.all([
+      secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG),
+      secrets.get(CLOUD_LINK_REVOKED),
+    ]).pipe(Effect.orElseSucceed(() => [Option.none(), Option.none()] as const));
+    const config = Option.flatMap(stored, (bytes) =>
+      decodeRuntimeConfig(new TextDecoder().decode(bytes)),
+    );
+    // An unlink also removes the record.
+    if (Option.isNone(config) || Option.isSome(revoked)) return;
+    // Concurrent checks can both be due; only one asks.
+    const claimed = yield* Ref.modify(missingDnsAskedAtRef, (last) =>
+      last === askedAt ? [true, now] : [false, last],
+    );
+    if (claimed) yield* runtime.requestRecovery(config.value, { dnsMissing: true });
+  });
+
   const runCheck = Effect.fn("ConnectReachability.check")(function* (
     retryNetwork: boolean,
   ): Effect.fn.Return<EnvironmentConnectReachability> {
@@ -616,12 +664,13 @@ const make = Effect.gen(function* () {
     if (result.status === "reachable") {
       yield* Ref.update(lastHealthyOrder, (healthy) => Math.max(healthy, order));
     }
-    // Without T3 Connect nothing measures reachability, so a running server counts. A machine
+    // Without Remote Access nothing measures reachability, so a running server counts. A machine
     // that sleeps runs no check, and that leaves the gap.
     if (result.status === "reachable" || result.cause === "not_linked") {
       yield* saveUptime(secrets);
     }
     if (previous === null) return result;
+    yield* recoverMissingDns(facts);
     const dead =
       result.status === "unreachable" &&
       result.cause === "no_connector" &&

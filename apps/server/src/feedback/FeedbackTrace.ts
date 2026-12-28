@@ -2,10 +2,9 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import * as DateTime from "effect/DateTime";
-
-import { FEEDBACK_TRACE_TURNS, type FeedbackTrace, resolveT3ToolName } from "./FeedbackReport.ts";
 import { scrubFeedbackText } from "@t3tools/shared/telemetryScrub";
+import * as DateTime from "effect/DateTime";
+import { FEEDBACK_TRACE_TURNS, type FeedbackTrace, resolveT3ToolName } from "./FeedbackReport.ts";
 
 const MAX_ENTRIES = 80;
 const MAX_TEXT_CHARS = 1_000;
@@ -23,9 +22,13 @@ export const FEEDBACK_TRACE_ITEM_TYPES = [
   "subagent",
 ] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
 
-// Claude and Codex namespace or mark tools from other MCP servers; other harnesses name them
+// Claude, Codex and Copilot namespace or mark tools from other MCP servers; other harnesses name them
 // like built-ins, so there every tool that is not VibeBoss's could be one.
-const NAMES_BUILT_IN_TOOLS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+const NAMES_BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
+  "claudeAgent",
+  "codex",
+  "githubCopilot",
+]);
 const BUILT_IN_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
 /** Every tool from the user's other MCP servers, whose names describe their setup. */
 const OTHER_TOOL = "mcp";

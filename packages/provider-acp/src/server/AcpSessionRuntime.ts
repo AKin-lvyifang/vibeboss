@@ -1,6 +1,20 @@
-import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import {
+  AgentScope,
+  AgentScopeThreadId,
+  createScopeStopper,
+  exitSignalFromCause,
+  trackAgentProcess,
+} from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { agentEnvironment, leaseEgress } from "@t3tools/shared/VibeBossEgress";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as EffectAcpClient from "effect-acp/client";
+import type * as EffectAcpSchema from "effect-acp/compat";
+import * as EffectAcpErrors from "effect-acp/errors";
+import * as EffectAcpProtocol from "effect-acp/protocol";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -17,21 +31,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpClient from "effect-acp/client";
-import * as EffectAcpErrors from "effect-acp/errors";
-import type * as EffectAcpSchema from "effect-acp/compat";
-import * as EffectAcpProtocol from "effect-acp/protocol";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import {
-  trackAgentProcess,
-  AgentScope,
-  AgentScopeThreadId,
-  createScopeStopper,
-  exitSignalFromCause,
-} from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-
-import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from "./stderr.ts";
 import {
   collectSessionConfigOptionValues,
   extractModelConfigId,
@@ -39,9 +38,10 @@ import {
   findSessionConfigOption,
   parseSessionModeState,
   sessionUpdateIsReplay,
-  type SessionLoadGate,
   type AcpSessionModeState,
+  type SessionLoadGate,
 } from "./runtimeModel.ts";
+import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from "./stderr.ts";
 
 function formatConfigOptionValue(value: string | boolean): string {
   return JSON.stringify(value);
@@ -535,9 +535,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ChildProcess.make(scopedSpawnCommand.command, scopedSpawnCommand.args, {
         ...(options.spawn.cwd ? { cwd: options.spawn.cwd } : {}),
         ...(egress
-          ? { env: agentEnvironment(commandLookupEnv, egress) }
-          : options.spawn.env
-            ? { env: options.spawn.env }
+          ? { env: { ...agentEnvironment(commandLookupEnv, egress), ...scopedLaunch.env } }
+          : options.spawn.env || scopedLaunch.env
+            ? { env: { ...options.spawn.env, ...scopedLaunch.env } }
             : {}),
         extendEnv: egress ? false : spawnExtendsEnv(options.spawn),
         shell: scopedSpawnCommand.shell,
@@ -653,6 +653,14 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         // load replays history, so quarantine only the loading session.
         const loadingThisSession =
           Option.isSome(gate) && notification.sessionId === gate.value.sessionId;
+        if (loadingThisSession) {
+          const lastActivityAtNanos = yield* Clock.monotonicTimeNanos;
+          yield* Ref.update(sessionLoadGateRef, (current) =>
+            Option.isSome(current) && current.value.sessionId === notification.sessionId
+              ? Option.some({ ...current.value, lastActivityAtNanos })
+              : current,
+          );
+        }
         if (sessionUpdateIsReplay(notification)) {
           return;
         }
@@ -835,12 +843,31 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   ): Effect.Effect<EffectAcpSchema.LoadSessionResponse, EffectAcpErrors.AcpError> =>
     sessionLoadSemaphore.withPermits(1)(
       Effect.gen(function* () {
-        yield* Ref.set(sessionLoadGateRef, Option.some({ sessionId: loadPayload.sessionId }));
+        yield* Ref.set(
+          sessionLoadGateRef,
+          Option.some({
+            sessionId: loadPayload.sessionId,
+            lastActivityAtNanos: yield* Clock.monotonicTimeNanos,
+          }),
+        );
         yield* logRequest({ method: "session/load", payload: loadPayload, status: "started" });
-        const response = yield* acp.agent.loadSession(loadPayload).pipe(
-          Effect.timeoutOrElse({
-            duration: startupRequestTimeout,
-            orElse: () =>
+        // A long history can take longer than the deadline to replay, so the deadline counts from
+        // the last replayed update, not from the request.
+        const replayWentIdle = Effect.gen(function* () {
+          while (true) {
+            const gate = yield* Ref.get(sessionLoadGateRef);
+            if (Option.isNone(gate)) return yield* Effect.never;
+            const idleUntil =
+              gate.value.lastActivityAtNanos + Duration.toNanosUnsafe(startupRequestTimeout);
+            const now = yield* Clock.monotonicTimeNanos;
+            if (now >= idleUntil) return;
+            yield* Effect.sleep(Duration.nanos(idleUntil - now));
+          }
+        });
+        const response = yield* Effect.raceFirst(
+          acp.agent.loadSession(loadPayload),
+          replayWentIdle.pipe(
+            Effect.andThen(
               Effect.fail(
                 new EffectAcpErrors.AcpTransportError({
                   operation: "call-rpc",
@@ -849,7 +876,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
                   cause: undefined,
                 }),
               ),
-          }),
+            ),
+          ),
+        ).pipe(
           Effect.tap((result) =>
             logRequest({
               method: "session/load",

@@ -2,9 +2,10 @@ import { AnimateIcon } from "@animate-ui/react/icons";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, GiftIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import { observeResize } from "~/lib/observeResize";
+import { VIBEBOSS_WRAPPED } from "~/vibeboss";
 import fanggeHalfUrl from "../../assets/vibeboss-fangge-half.webp";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -19,6 +20,7 @@ import {
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { VIBEBOSS_SIDEBAR_APP_UPDATES_ONLY } from "../../vibeboss";
 import { useMascotLift, useMascotSide, useSplashImage } from "../../vibebossAppearance";
 import { BotIcon } from "../animate-ui/icons/bot";
@@ -311,6 +313,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+  const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
@@ -333,6 +336,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const handleSettingsClick = () => {
     closeMobileSidebar();
     void navigate({ to: "/settings" });
+  };
+
+  const handleWrappedClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/wrapped" });
   };
 
   const handleBackClick = () => {
@@ -391,6 +399,23 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
                 closeMobileSidebar();
                 void navigate({ to: "/usage" });
               }}
+            />
+          ) : null}
+          {VIBEBOSS_WRAPPED ? (
+            <SidebarUtilityItem
+              icon={
+                <>
+                  <GiftIcon />
+                  {isWrappedUnopened ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                    />
+                  ) : null}
+                </>
+              }
+              label={gt`Wrapped 2026`}
+              onClick={handleWrappedClick}
             />
           ) : null}
         </>

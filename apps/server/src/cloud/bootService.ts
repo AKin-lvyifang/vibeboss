@@ -1,5 +1,6 @@
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as CliError from "effect/cli/CliError";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -7,22 +8,18 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Schedule from "effect/Schedule";
-import * as CliError from "effect/cli/CliError";
-import * as HttpClient from "effect/http/HttpClient";
 import * as Schema from "effect/Schema";
 
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { runStagedServicePreflight } from "./servicePreflight.ts";
-import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
-import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 import {
   publishServiceLauncher,
   restoreMarkerPath,
@@ -41,24 +38,28 @@ import {
   type PinnedRuntimePreflightBlockedError,
   type PinnedRuntimeProgress,
 } from "./pinnedRuntime.ts";
+import { runStagedServicePreflight } from "./servicePreflight.ts";
 import {
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   SERVICE_STATE_FILE,
   SERVICE_UNIT_ENV,
+  serviceUnitBaseDirOf as bootServiceBaseDirOf,
   compareExactServiceVersions,
   decodeServiceUnit,
   disabledServiceTask,
   encodeServiceTask,
-  serviceTaskIsDisabled,
-  serviceUnitBaseDirOf as bootServiceBaseDirOf,
-  serviceUnitEnvironmentValueOf,
   parseServiceState,
   serviceStateActiveVersion,
   serviceStateHasPendingUpdate,
+  serviceTaskIsDisabled,
+  serviceUnitEnvironmentValueOf,
+  serviceUnitLogPathOf,
   systemdUnitDirectoryOf,
   type ServiceState,
 } from "./serviceProtocol.ts";
+import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
+import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 
 export {
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
@@ -72,6 +73,46 @@ export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
 export const BOOT_SERVICE_LAUNCHD_LABEL = "com.t3tools.t3code.service";
 export const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
 export const BOOT_SERVICE_LOG_FILE = "boot-service.log";
+
+const launchdHomeDir = Effect.gen(function* () {
+  if ((yield* HostProcess.Platform) !== "darwin") return "";
+  return (
+    (yield* Config.String("HOME").pipe(Config.withDefault(""))) ||
+    (yield* HostProcess.HomeDirectory)
+  );
+});
+
+const resolveBootServiceLogPath = Effect.fn("cloud.boot_service.resolve_log_path")(function* (
+  logsDir: string,
+) {
+  const path = yield* Path.Path;
+  const homeDir = yield* launchdHomeDir;
+  if (homeDir === "") return path.join(logsDir, BOOT_SERVICE_LOG_FILE);
+  // launchd opens these before t3 runs and may lack access to an external VibeBoss home.
+  return path.join(homeDir, "Library", "Logs", "T3Code", BOOT_SERVICE_LOG_FILE);
+});
+
+// Callers read the result, so only this known path is taken from the unit, never another it names.
+const legacyBootServiceLogPathOf = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  logsDir: string,
+  unit: string,
+) => {
+  const unitPath = serviceUnitLogPathOf(unit);
+  if (unitPath === undefined || path.basename(unitPath) !== BOOT_SERVICE_LOG_FILE) {
+    return Effect.undefined;
+  }
+  // The unit may name a linked VibeBoss home by its other path.
+  const canonicalPath = (dir: string) =>
+    fs.realPath(dir).pipe(Effect.orElseSucceed(() => path.resolve(dir)));
+  return Effect.zipWith(
+    canonicalPath(path.dirname(unitPath)),
+    canonicalPath(logsDir),
+    (unitDir, dir) => (unitDir === dir ? path.join(logsDir, BOOT_SERVICE_LOG_FILE) : undefined),
+  );
+};
+
 /** `schtasks /Query /HRESULT` exits with this when the task is not registered. */
 const WINDOWS_TASK_NOT_FOUND = 0x80070002;
 /** Task Scheduler keeps its own copy; this one lets status and repair read the task back. */
@@ -351,6 +392,21 @@ const scheduledTaskPath = (path: Path.Path, localAppData: string) =>
 
 const launchdPlistPath = (path: Path.Path, homeDir: string) =>
   path.join(homeDir, "Library", "LaunchAgents", BOOT_SERVICE_PLIST_FILE);
+
+/** A launch agent installed before logs moved to Library appends to the VibeBoss home until repaired. */
+export const installedBootServiceLogPath = Effect.fn("cloud.boot_service.installed_log_path")(
+  function* (logsDir: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const logPath = yield* resolveBootServiceLogPath(logsDir);
+    const homeDir = yield* launchdHomeDir;
+    if (homeDir === "") return logPath;
+    const unit = yield* fs.readFileString(launchdPlistPath(path, homeDir)).pipe(Effect.option);
+    return Option.isSome(unit)
+      ? ((yield* legacyBootServiceLogPathOf(fs, path, logsDir, unit.value)) ?? logPath)
+      : logPath;
+  },
+);
 
 function systemdManager(input: {
   readonly path: Path.Path;
@@ -709,6 +765,10 @@ export class BootServiceUnsupportedError extends Schema.TaggedError<BootServiceU
   override get message(): string {
     return `Background setup supports Linux with systemd, macOS with launchd, and Windows with Task Scheduler; this machine reports '${this.platform}'.`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class BootServiceCommandError extends Schema.TaggedError<BootServiceCommandError>()(
@@ -777,6 +837,10 @@ export class BootServicePrerequisiteError extends Schema.TaggedError<BootService
   override get message(): string {
     return `[${this.problem}] ${formatBootServiceProblem(this.problem)}`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class BootServiceUpdatePendingError extends Schema.TaggedError<BootServiceUpdatePendingError>()(
@@ -789,6 +853,10 @@ export class BootServiceUpdatePendingError extends Schema.TaggedError<BootServic
     }
     return "A remote server update is still pending. Wait for it to finish, then retry.";
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class BootServiceDowngradeRefusedError extends Schema.TaggedError<BootServiceDowngradeRefusedError>()(
@@ -800,6 +868,10 @@ export class BootServiceDowngradeRefusedError extends Schema.TaggedError<BootSer
 ) {
   override get message(): string {
     return `Refusing to replace t3@${this.installedVersion} with older t3@${this.targetVersion}. Run the command again with --allow-downgrade to continue.`;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -1151,7 +1223,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         new BootServiceCommandError({ step: "stopping the installed service", cause }),
     });
   });
-  const logPath = path.join(input.logsDir, BOOT_SERVICE_LOG_FILE);
+  const logPath = yield* resolveBootServiceLogPath(input.logsDir);
   const resolveTarget = (systemdUnitDir: string | undefined) => {
     const manager = selectBootServiceManager({
       platform,
@@ -1533,7 +1605,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     });
     yield* refuseOtherBaseDir;
     yield* fs
-      .makeDirectory(input.logsDir, { recursive: true })
+      .makeDirectory(path.dirname(logPath), { recursive: true })
       .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
 
     if (manager.kind === "systemd") {
@@ -1947,7 +2019,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         state?.activeVersion === input.cliVersion &&
         state?.update?.status !== "pending",
       unitPath,
-      logPath,
+      logPath:
+        (yield* legacyBootServiceLogPathOf(fs, path, input.logsDir, thisHomeUnit)) ?? logPath,
     };
   }).pipe(
     Effect.mapError((cause) => new BootServiceInstallError({ cause })),

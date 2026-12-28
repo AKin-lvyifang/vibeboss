@@ -1,8 +1,8 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
+  AcpRegistryOperationError,
   type AcpRegistryDisableProviderInput,
   type AcpRegistryListProvidersInput,
-  AcpRegistryOperationError,
   type AcpRegistrySetProviderInput,
 } from "@t3tools/contracts/acpRegistry";
 import { AgentToolsListError } from "@t3tools/contracts/agentTools";
@@ -14,14 +14,14 @@ import {
 } from "@t3tools/contracts/assets";
 import {
   AuthAccessStreamError,
-  type AuthAccessStreamEvent,
-  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   EnvironmentAuthorizationError,
   authScopeResponse,
+  type AuthAccessStreamEvent,
+  type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import {
   AuthSessionId,
@@ -31,10 +31,10 @@ import {
   ClientSurface,
   ClientWebDeployment,
   CommandId,
-  type MessageId,
-  type ProjectId,
   RpcClientId,
   ThreadId,
+  type MessageId,
+  type ProjectId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   ChatAttachmentId,
@@ -48,16 +48,16 @@ import {
 import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts/editor";
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
-  type ExecutionEnvironmentCapabilities,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
+  type ExecutionEnvironmentCapabilities,
 } from "@t3tools/contracts/environment";
 import { FilesystemBrowseError, type FilesystemBrowseFailure } from "@t3tools/contracts/filesystem";
 import {
-  type GitActionProgressEvent,
   GitCommandError,
+  type GitActionProgressEvent,
   type GitManagerServiceError,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
@@ -68,31 +68,31 @@ import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrat
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2Command,
   OrchestrationV2DispatchCommandError,
-  type OrchestrationV2GetArchivedShellSnapshotInput,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2SearchThreadError,
+  OrchestrationV2ThreadLaunchError,
+  type OrchestrationV2Command,
+  type OrchestrationV2GetArchivedShellSnapshotInput,
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
-  OrchestrationV2ThreadLaunchError,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { DiscoveredLocalServerList } from "@t3tools/contracts/preview";
 import {
-  type ProjectEntriesFailure,
-  type ProjectFileFailure,
-  type ProjectFileOperation,
   ProjectListEntriesError,
-  type ProjectMutation,
   ProjectMutationError,
   ProjectReadFileError,
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectWriteFileError,
+  type ProjectEntriesFailure,
+  type ProjectFileFailure,
+  type ProjectFileOperation,
+  type ProjectMutation,
 } from "@t3tools/contracts/project";
 import { ProviderUploadFeedbackError } from "@t3tools/contracts/provider";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -103,9 +103,15 @@ import {
   RelayClientInstallFailedError,
   type RelayClientInstallProgressEvent,
 } from "@t3tools/contracts/relayClient";
-import { type RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { WS_METHODS, WsRpcGroup, type RpcScopeAuthorization } from "@t3tools/contracts/rpc";
 import type { ScheduledTaskListResult } from "@t3tools/contracts/scheduledTask";
 import {
+  compactProviderModelCapabilities,
+  serverConfigSnapshotDigest,
+  serverConfigSnapshotUnchangedEvent,
+  serverProviderCheckStamps,
+  serverProviderDeltas,
+  usageLimitSourceCheckStamps,
   type ServerConfig as ClientServerConfig,
   type CompactServerConfig,
   type ServerConfigStreamEvent,
@@ -113,19 +119,14 @@ import {
   type ServerLifecycleStreamEvent,
   type ServerProvider,
   type ServerTelemetryStatus,
-  compactProviderModelCapabilities,
-  serverConfigSnapshotDigest,
-  serverConfigSnapshotUnchangedEvent,
-  serverProviderCheckStamps,
-  serverProviderDeltas,
-  usageLimitSourceCheckStamps,
+  type ServerUpdateRefusal,
 } from "@t3tools/contracts/server";
 import {
   CLIENT_LABS_SETTING_KEYS,
-  type ServerSettings as ContractServerSettings,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   diffServerSettingsWire,
   encodeSparseServerSettings,
+  type ServerSettings as ContractServerSettings,
 } from "@t3tools/contracts/settings";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
@@ -172,6 +173,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Base64 from "effect/encoding/Base64";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -246,7 +248,6 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import { shellReplayFromChanges } from "./orchestration-v2/ShellChangeLog.ts";
 import {
   SHELL_EVENT_BATCH_SIZE,
-  type ShellApplicationEvent,
   applyShellStreamWireOptions,
   bufferShellLiveStream,
   coalesceShellApplicationEvents,
@@ -265,6 +266,7 @@ import {
   shouldPublishShellApplicationEvent,
   skipUnchangedThreadShells,
   toShellApplicationEvent,
+  type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
@@ -284,7 +286,11 @@ import {
   withLiveTextDeltas,
 } from "./orchestration-v2/ThreadStream.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
-import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
+import {
+  dispatchErrorCode,
+  userFacingDatabaseErrorMessage,
+  userFacingDispatchErrorMessage,
+} from "./orchestration-v2/UserFacingErrors.ts";
 import {
   compactThreadStreamItemForWire,
   makeLiveBodyDeduper,
@@ -413,6 +419,7 @@ import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
+import * as WrappedService from "./wrapped/WrappedService.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 
 const isVibeBossError = Schema.is(VibeBossError);
@@ -471,6 +478,7 @@ const withLateConfigDiscovery = <E, R>(
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
   environmentLabel: Effect.Effect<string>,
   scratchRoot: Effect.Effect<Option.Option<string>>,
+  refusedUpdatesChanges: Stream.Stream<ReadonlyArray<ServerUpdateRefusal>>,
   options?: { readonly discoveryDeltas?: boolean },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
@@ -537,8 +545,12 @@ const withLateConfigDiscovery = <E, R>(
         )
       : Stream.empty;
 
+  const refusedUpdates = refusedUpdatesChanges.pipe(
+    Stream.map((refusals) => ({ type: "refusedUpdatesChanged" as const, refusals })),
+  );
+
   return Stream.merge(
-    labelledUpdates,
+    Stream.merge(labelledUpdates, refusedUpdates),
     Stream.merge(
       lateEditorConfig,
       Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateScratchRoot)),
@@ -601,6 +613,22 @@ const withLateConfigDiscovery = <E, R>(
           case "scratchRootResolved": {
             const next = { ...current, scratchWorkspaceRoot: event.root };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
+          }
+          case "refusedUpdatesChanged": {
+            const refusedUpdates = event.refusals;
+            // The server only adds refusals, so an empty list is the one it started with.
+            if (refusedUpdates.length === 0 || refusedUpdates === current.refusedUpdates) {
+              return [current, []];
+            }
+            const next = { ...current, refusedUpdates };
+            return [
+              next,
+              [
+                discoveryDeltas
+                  ? { version: 1, type: "discoveryUpdated", payload: { refusedUpdates } }
+                  : { version: 1, type: "snapshot", config: next },
+              ],
+            ];
           }
           case "keybindingsUpdated":
             return [{ ...current, ...event.payload }, [event]];
@@ -1628,16 +1656,15 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.thread_id": input.threadId,
     });
-    yield* threadManagement.ensureLegacyTranscript(input.threadId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestrationV2GetThreadProjectionError({
-            threadId: input.threadId,
-            message: `Failed to hydrate migrated thread ${input.threadId}`,
-            cause,
-          }),
-      ),
-    );
+    const threadError = (message: string) => (cause: unknown) =>
+      new OrchestrationV2GetThreadProjectionError({
+        threadId: input.threadId,
+        message: userFacingDatabaseErrorMessage(cause) ?? message,
+        cause,
+      });
+    yield* threadManagement
+      .ensureLegacyTranscript(input.threadId)
+      .pipe(Effect.mapError(threadError(`Failed to hydrate migrated thread ${input.threadId}`)));
 
     const eventStreamFrom = (afterSequence: number) =>
       threadManagement
@@ -1649,12 +1676,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           Stream.map(threadStreamEventItem),
           coalesceThreadLiveStream,
           Stream.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed while streaming orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
+            threadError(`Failed while streaming orchestration V2 thread ${input.threadId}`),
           ),
         );
 
@@ -1677,12 +1699,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           Stream.runCollect,
           Effect.map((items) => Array.from(items)),
           Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed while replaying orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
+            threadError(`Failed while replaying orchestration V2 thread ${input.threadId}`),
           ),
         );
 
@@ -1722,14 +1739,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
             })
           : threadManagement.getThreadSnapshot(input.threadId)
       ).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to load orchestration V2 thread ${input.threadId}`,
-              cause,
-            }),
-        ),
+        Effect.mapError(threadError(`Failed to load orchestration V2 thread ${input.threadId}`)),
       );
       if (preloadAdapter)
         yield* preloadAdapter(snapshot.projection.thread.modelSelection.instanceId);
@@ -1766,24 +1776,16 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       ) {
         return yield* snapshotThenLive();
       }
-      const highWater = yield* applicationEvents.latestAgentSequence(input.threadId).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-              cause,
-            }),
-        ),
-      );
+      const highWater = yield* applicationEvents
+        .latestAgentSequence(input.threadId)
+        .pipe(
+          Effect.mapError(
+            threadError(`Failed to prepare orchestration V2 thread ${input.threadId} replay`),
+          ),
+        );
       const prunedThrough = yield* applicationEvents.prunedThroughSequence.pipe(
         Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-              cause,
-            }),
+          threadError(`Failed to prepare orchestration V2 thread ${input.threadId} replay`),
         ),
       );
       // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
@@ -1802,12 +1804,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         })
         .pipe(
           Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed to measure orchestration V2 thread ${input.threadId} replay`,
-                cause,
-              }),
+            threadError(`Failed to measure orchestration V2 thread ${input.threadId} replay`),
           ),
         );
       // Bound stored and projected payload bytes separately; neither bounds process memory.
@@ -1818,16 +1815,13 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         return yield* snapshotThenLive();
       }
       if (stats.hasCreateEvent) {
-        const shell = yield* threadManagement.getThreadShell(input.threadId).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed to locate recreated orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
-          ),
-        );
+        const shell = yield* threadManagement
+          .getThreadShell(input.threadId)
+          .pipe(
+            Effect.mapError(
+              threadError(`Failed to locate recreated orchestration V2 thread ${input.threadId}`),
+            ),
+          );
         // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
         if (shell !== null) return yield* snapshotThenLive();
       }
@@ -1838,12 +1832,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         input.afterSequence <
           (yield* applicationEvents.prunedThroughSequence.pipe(
             Effect.mapError(
-              (cause) =>
-                new OrchestrationV2GetThreadProjectionError({
-                  threadId: input.threadId,
-                  message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-                  cause,
-                }),
+              threadError(`Failed to prepare orchestration V2 thread ${input.threadId} replay`),
             ),
           ))
       ) {
@@ -2162,6 +2151,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         applicationEvents,
         input.afterSequence,
         yield* applicationEvents.latestApplicationSequence,
+        threadManagement.listActiveSubagentThreadIds(),
         input.eventLogId,
       );
       yield* Effect.annotateCurrentSpan({
@@ -2390,6 +2380,7 @@ export const layerServerConfigWsRpc = (options: {
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const refusedUpdatesRef = yield* ServerSelfUpdate.RefusedUpdates;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
       const deviceHostContext =
@@ -2428,6 +2419,7 @@ export const layerServerConfigWsRpc = (options: {
           auth,
           scratchWorkspaceRoot,
           lastEventLoopStall,
+          refusedUpdates,
         } = yield* Effect.all(
           {
             vibebossArkInstalled: ArkUsage.installed,
@@ -2446,6 +2438,7 @@ export const layerServerConfigWsRpc = (options: {
             auth: serverAuth.getDescriptor(),
             scratchWorkspaceRoot: managedFolders.scratchRoot,
             lastEventLoopStall: eventLoopMonitor.latestNoticeableStall,
+            refusedUpdates: SubscriptionRef.get(refusedUpdatesRef),
           },
           { concurrency: "unbounded" },
         );
@@ -2539,6 +2532,7 @@ export const layerServerConfigWsRpc = (options: {
           ...(serverSettings.managedPolicy === undefined
             ? {}
             : { managedPolicy: serverSettings.managedPolicy }),
+          ...(refusedUpdates.length === 0 ? {} : { refusedUpdates }),
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
@@ -2954,6 +2948,10 @@ export const layerServerConfigWsRpc = (options: {
                 { resolve: () => directDiscovery.settled },
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
                 managedFolders.settledScratchRoot,
+                // Only a server that stages updates in the background can refuse one.
+                serverConfig.environment.capabilities.serverUpdateStaging === true
+                  ? SubscriptionRef.changes(refusedUpdatesRef)
+                  : Stream.empty,
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
               const knownConfigMatched =
@@ -3400,11 +3398,13 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
                     const detail = userFacingDispatchErrorMessage(cause);
+                    const code = dispatchErrorCode(detail);
                     return new OrchestrationV2DispatchCommandError({
                       commandId: command.commandId,
                       commandType: command.type,
                       message: detail ?? "Failed to dispatch orchestration V2 command",
                       ...(detail === undefined ? {} : { detail }),
+                      ...(code === undefined ? {} : { code }),
                       cause,
                     });
                   }),
@@ -3579,6 +3579,7 @@ const layerWsRpc = (
                 Effect.orElseSucceed(() => null),
               );
         const usage = yield* UsageService.UsageService;
+        const wrapped = yield* WrappedService.WrappedService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4736,6 +4737,17 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(guestShares.create(input)),
             ),
+          [WS_METHODS.guestShareList]: () =>
+            orchestrationEngine.listGuestShares().pipe(
+              Effect.map((shares) => ({ shares })),
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationV2GetShellSnapshotError({
+                    message: "Failed to load shared threads",
+                    cause,
+                  }),
+              ),
+            ),
           [WS_METHODS.secretsAnswerRequest]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(secretRequests.answer(input)),
@@ -5117,6 +5129,7 @@ const layerWsRpc = (
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
+          [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
@@ -5643,7 +5656,10 @@ const layerWsRpc = (
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
           [WS_METHODS.vcsCreateWorktree]: (input) =>
             // A project that tracks repositories gets a task folder, as its new worktree threads do.
-            taskFolders.createForProjectFolder(input, { projectCommands }).pipe(
+            (input.ahead
+              ? Effect.succeed(null)
+              : taskFolders.createForProjectFolder(input, { projectCommands })
+            ).pipe(
               Effect.mapError(
                 (cause) =>
                   new GitCommandError({
@@ -5941,6 +5957,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+    const refusedUpdates = yield* ServerSelfUpdate.RefusedUpdates;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
@@ -5985,6 +6002,7 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+              Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(VibeBossPlanUsage.VibeBossPlanUsage, planUsage)),
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),

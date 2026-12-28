@@ -1,26 +1,18 @@
-import {
-  errorI18nMessage,
-  type MarkedText,
-  markedTextEnglish,
-  resolveMarkedText,
-  thrownErrorMessage,
-  withI18nMessage,
-} from "../errors/translatable.ts";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
+  ServerSelfUpdateError,
   type ServerConfig,
   type ServerFeatureFlags,
   type ServerLifecycleStreamReadyEvent,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
-  ServerSelfUpdateError,
 } from "@t3tools/contracts/server";
 import {
   SERVER_SETTINGS_DEFAULTS_DIGEST,
-  resolveProviderInstanceEnabled,
   canReclaimDatabase,
+  resolveProviderInstanceEnabled,
   shouldRecommendDatabaseCompaction,
 } from "@t3tools/contracts/settings";
 import {
@@ -33,14 +25,15 @@ import {
   type WorkflowRunsAboutInput,
   type WorkflowRunsSnapshot,
 } from "@t3tools/contracts/workflow";
+import { WrappedHistory, WrappedReadError } from "@t3tools/contracts/wrapped";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   mergeWithDefaultKeybindings,
 } from "@t3tools/shared/keybindings";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
@@ -52,28 +45,21 @@ import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-
 import {
-  createAtomCommandScheduler,
-  createEnvironmentRpcCommand,
-  createEnvironmentQueryAtomFamily,
-  createEnvironmentRpcQueryAtomFamily,
-  createEnvironmentRpcSubscriptionAtomFamily,
-  createEnvironmentSubscriptionAtomFamily,
-  createRuntimeCommand,
-} from "./runtime.ts";
+  errorI18nMessage,
+  markedTextEnglish,
+  resolveMarkedText,
+  thrownErrorMessage,
+  withI18nMessage,
+  type MarkedText,
+} from "../errors/translatable.ts";
+
+import type { M } from "gt-i18n";
+import { mSource, msg, select, type Msg } from "gt-i18n";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
-import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
-import { sameData } from "./sameData.ts";
-import {
-  allWorkflowRunNodes,
-  groupWorkflowRuns,
-  type WorkflowRunNode,
-  workflowRunRefreshKey,
-} from "../workflows.ts";
 import {
   currentSession,
   isRpcClientError,
@@ -87,26 +73,42 @@ import {
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { mSource, msg, select, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import {
+  allWorkflowRunNodes,
+  groupWorkflowRuns,
+  workflowRunRefreshKey,
+  type WorkflowRunNode,
+} from "../workflows.ts";
 import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
+import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
+import {
+  createAtomCommandScheduler,
+  createEnvironmentQueryAtomFamily,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  createEnvironmentSubscriptionAtomFamily,
+  createRuntimeCommand,
+  isEnvironmentRpcUnavailable,
+} from "./runtime.ts";
+import { sameData } from "./sameData.ts";
+import { readWrappedThreadHistory } from "./wrappedThreadHistory.ts";
 
 import * as EnvironmentServers from "./environmentServers.ts";
 import {
   EMPTY_SERVER_LIFECYCLE_STATE,
-  type EnvironmentServerLifecycleState,
-  type FetchedWorkspaceSnapshot,
   makeServerConfigValueResolver,
   resolveServerWelcomeState,
+  type EnvironmentServerLifecycleState,
+  type FetchedWorkspaceSnapshot,
 } from "./environmentServers.ts";
 
-export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 export {
   type EnvironmentServerWelcomeState,
   type FetchedMachineCatalog,
   type ServerConfigSubscriptionOptions,
 } from "./environmentServers.ts";
-export * as EnvironmentServers from "./environmentServers.ts";
+export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
 function mapLifecycleResult<A, E>(
   result: AsyncResult.AsyncResult<EnvironmentServerLifecycleState, E>,
@@ -253,6 +255,19 @@ export function mergeIncrementalDiagnosticsBuckets<
     }
   }
   return merged;
+}
+
+/** A server older than Wrapped rejects the method with this defect (effect RpcServer). */
+export function isUnknownRequestTag(cause: Cause.Cause<unknown>): boolean {
+  return cause.reasons.some((reason) => {
+    if (!Cause.isDieReason(reason)) return false;
+    const defect = reason.defect;
+    const message =
+      typeof defect === "object" && defect !== null && "message" in defect
+        ? defect.message
+        : defect;
+    return typeof message === "string" && message.startsWith("Unknown request tag");
+  });
 }
 
 export function hydrateUsageSummary(reply: UsageSummary, base: UsageSummary | null): UsageSummary {
@@ -618,6 +633,50 @@ export function serverUpdateFailureText(
   return state.i18nMessage === undefined
     ? state.message
     : resolveMarkedText(state.i18nMessage, resolve);
+}
+
+const MORE_INFO_TRAILER_RE = /\s+More info:\s+(https:\/\/\S+)\s*$/;
+const T3_DOCS_ORIGIN = "https://github.com";
+const T3_DOCS_PATH_PREFIX = "/AKin-lvyifang/vibeboss/blob/main/docs/";
+
+export interface MoreInfoLinkParts {
+  readonly text: string;
+  readonly moreInfoUrl: string | null;
+}
+
+/** Splits a trailing `More info: https://...` VibeBoss docs link from a server error string. */
+export function splitMoreInfoLink(message: string): MoreInfoLinkParts {
+  const match = MORE_INFO_TRAILER_RE.exec(message);
+  if (match === null) return { text: message, moreInfoUrl: null };
+  const candidate = match[1]!.replace(/[.),;:!?]+$/, "");
+  try {
+    const parsed = new URL(candidate);
+    if (
+      parsed.origin !== T3_DOCS_ORIGIN ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      !parsed.pathname.startsWith(T3_DOCS_PATH_PREFIX)
+    ) {
+      return { text: message, moreInfoUrl: null };
+    }
+    return {
+      text: message.slice(0, match.index),
+      moreInfoUrl: parsed.href,
+    };
+  } catch {
+    return { text: message, moreInfoUrl: null };
+  }
+}
+
+/** Why the server refuses to install `targetVersion` until it restarts; null when it may install. */
+export function refusedUpdateReason(
+  config: Pick<ServerConfig, "refusedUpdates"> | null | undefined,
+  targetVersion: string,
+): string | null {
+  return (
+    config?.refusedUpdates?.find((refusal) => refusal.targetVersion === targetVersion)?.reason ??
+    null
+  );
 }
 
 function isRpcSocketError(error: unknown): boolean {
@@ -1816,6 +1875,49 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       }),
     }),
+    /** A finished year, so a saved answer is never read again. */
+    wrappedHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:wrapped-history",
+      tag: WS_METHODS.serverGetWrappedHistory,
+      persistence: persistQuery(WrappedHistory),
+      execute: (input, _emit, saved) =>
+        Option.isSome(saved) &&
+        saved.value.fromThreads !== 1 &&
+        saved.value.namesRetired === 1 &&
+        saved.value.spend?.byDay !== undefined &&
+        saved.value.spend.items.every(({ d }) => d !== undefined)
+          ? Effect.succeed(saved.value)
+          : request(WS_METHODS.serverGetWrappedHistory, input).pipe(
+              Effect.catchCauseIf(
+                (cause) => isUnknownRequestTag(cause),
+                (cause) => {
+                  const rebuilt = readWrappedThreadHistory().pipe(
+                    Effect.mapError((error) =>
+                      isEnvironmentRpcUnavailable(error)
+                        ? error
+                        : new WrappedReadError({ cause: error }),
+                    ),
+                    Effect.filterOrElse(
+                      (history) => history !== null,
+                      () => Effect.failCause(cause),
+                    ),
+                  );
+                  if (Option.isNone(saved)) return rebuilt;
+                  const old = saved.value;
+                  if (old.fromThreads !== 1 || old.namesRetired === 1) return Effect.succeed(old);
+                  // Threads that cannot be read now may have been when this year was saved.
+                  return rebuilt.pipe(
+                    Effect.map((history) => (history.namesRetired === 1 ? history : old)),
+                    Effect.catchCause(() => Effect.succeed(old)),
+                  );
+                },
+              ),
+              Effect.timeoutOrElse({
+                duration: "2 minutes",
+                orElse: () => Effect.fail(new WrappedReadError({ cause: "Timed out." })),
+              }),
+            ),
+    }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,
@@ -1895,7 +1997,8 @@ export function createServerEnvironmentAtoms<R, E>(
           ...(subscription.providerCatalogsOnDemand === true
             ? { providerCatalogsOnDemand: true }
             : {}),
-          ...(options.omitRefreshedProviders === true ? { omitProviders: true } : {}),
+          // A caller that reads the reply can ask for the providers.
+          omitProviders: input.omitProviders ?? options.omitRefreshedProviders === true,
           // The held lists are stale or missing, so the cwd snapshot brings the current ones.
           ...(provider?.catalogDigest !== undefined &&
           provider.loadedCatalogDigest !== provider.catalogDigest
@@ -1926,6 +2029,7 @@ export function createServerEnvironmentAtoms<R, E>(
             input.modelCatalogOnly ?? false,
             input.acpPresetsOnly ?? false,
             input.limitsOnly ?? false,
+            input.omitProviders ?? options.omitRefreshedProviders === true,
           ]),
       },
     }),
@@ -2168,6 +2272,14 @@ export function createServerEnvironmentAtoms<R, E>(
     createGuestShare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:guest-share:create",
       tag: WS_METHODS.guestShareCreate,
+    }),
+    // The host leaves out expired links by its own clock, so an open list only has to ask again.
+    guestShares: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:guest-share:list",
+      tag: WS_METHODS.guestShareList,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+      refreshIntervalMs: 30_000,
     }),
     // Off the config lane: answering a card must not queue behind settings
     // edits. One answer per card at a time.

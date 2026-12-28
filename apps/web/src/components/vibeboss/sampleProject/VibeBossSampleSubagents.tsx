@@ -69,7 +69,7 @@ export function SampleSubagentsPanel(props: {
           leading={<SubagentAvatar item={open} />}
           trailing={
             <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-              <AgentElapsed agent={timing(open)} compact />
+              <AgentElapsed environmentId={NO_ENVIRONMENT_ID} agent={timing(open)} compact />
             </span>
           }
           onBackToSubagents={() => props.onOpen(null)}
@@ -101,7 +101,12 @@ export function SampleSubagentsPanel(props: {
           avatar={<SubagentAvatar item={item} />}
           title={item.title ?? ""}
           trailing={
-            <SubagentRowTrailing status={item.status} active={false} timing={timing(item)} />
+            <SubagentRowTrailing
+              environmentId={NO_ENVIRONMENT_ID}
+              status={item.status}
+              active={false}
+              timing={timing(item)}
+            />
           }
           meta={
             item.progress ? (

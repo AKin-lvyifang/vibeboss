@@ -3,33 +3,31 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import { getMessages, msg, onLocaleChange } from "gt-react";
-
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
-import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
+import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
+import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
+import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
-import { startClientErrorReporting } from "./lib/clientErrorReporting";
+import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import {
   dismissChatOverlays,
   retainThreadOverlaysForThread,
 } from "./components/chat/threadOverlayRetention";
-import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
-import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
-import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
+import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
+import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
-import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
-import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
-import { isElectron } from "./env";
+import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import {
   subscribeComposerDraftModelReconciliation,
   subscribeDraftThreadPromotion,
@@ -37,48 +35,52 @@ import {
   useComposerDraftStore,
 } from "./composerDraftStore";
 import { environmentCatalog } from "./connection/catalog";
+import { isElectron } from "./env";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
-import { startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
-import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   ensureClientSettingsHydrated,
   getClientSettings,
   isClientSettingsHydrated,
-  subscribeClientSettingsHydration,
   startModelPreferencesMigration,
   subscribeClientSettings,
+  subscribeClientSettingsHydration,
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
+import { startI18n, whenLocaleReady } from "./i18n/runtime";
+import { startClientErrorReporting } from "./lib/clientErrorReporting";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
+import { startFollowingWorkspaceDefaults } from "./lib/followWorkspaceDefaults";
+import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
+import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { isLocalEnvironmentDisabled } from "./localEnvironment";
+import { navigateHistory, skipEmbeddedPages } from "./navigationHistory";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
-import { startVibeBossHud } from "./vibebossHud";
-import { startSubscriptionReminder } from "./vibebossSubscriptionReminder";
-import { startTodayReminders } from "./vibebossTodayReminders";
-import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
+import { registerMenuAction } from "./shortcuts/dispatcher";
+import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import { environmentProjects } from "./state/projects";
 import { primaryServerConfigAtom } from "./state/server";
 import { environmentShell } from "./state/shell";
-import { startWorkspaceFocus } from "./lib/workspaceFocus";
-import { startI18n, whenLocaleReady } from "./i18n/runtime";
-import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
-import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import {
   environmentThreadShells,
   installIdleThreadPages,
   threadEnvironment,
 } from "./state/threads";
+import { startThemeBackground } from "./themeBackground";
+import { useThreadPopoutStore } from "./threadPopoutStore";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+import { startVibeBossHud } from "./vibebossHud";
+import { startSubscriptionReminder } from "./vibebossSubscriptionReminder";
+import { startTodayReminders } from "./vibebossTodayReminders";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -288,7 +290,12 @@ export function startAppServices(): AppRouter {
   startProviderAuthDelivery();
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
-  const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
+  const router = getRouter(
+    skipEmbeddedPages(isElectron ? createHashHistory() : createBrowserHistory()),
+  );
+  // The desktop app sends these for macOS swipe gestures.
+  registerMenuAction("navigation.back", () => navigateHistory("back"));
+  registerMenuAction("navigation.forward", () => navigateHistory("forward"));
 
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
@@ -325,6 +332,7 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
+  startFollowingWorkspaceDefaults();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();

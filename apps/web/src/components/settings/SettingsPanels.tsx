@@ -1,50 +1,42 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-
 import { useAtomValue } from "@effect/atom-react";
-import { NotificationSettings } from "./NotificationSettings";
-import { VibeBossWebPushSettings } from "./VibeBossWebPushSettings";
-import { TelemetrySettings } from "./TelemetrySettings";
-import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
-import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-import {
-  DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
-  useResizeImageAttachments,
-} from "../../hooks/useResizeImageAttachments";
-import { PRIVACY_POLICY_URL } from "../../legalLinks";
-import { CheckIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
-import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
-import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import {
-  AgentFeedbackMode,
-  IDLE_COMPACTION_MODES,
-  globalIdleCompaction,
-  DEFAULT_UNIFIED_SETTINGS,
-  MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
-  MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
-  SidebarProjectSortOrder,
-  ScreenReaderAnnouncements,
-  ToolCallVisibility,
-  type IdleCompactionMode,
-  type SidebarProjectGroupingMode,
-  type DiffLayout,
-  type ResponseStreamingMode,
-  type QuitConfirmationMode,
-} from "@t3tools/contracts/settings";
 import {
   managedUpdatesDenial,
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { SYSTEM_LANGUAGE, nativeLanguageName } from "@t3tools/client-runtime/locales";
+import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
+import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  AgentFeedbackMode,
+  DEFAULT_UNIFIED_SETTINGS,
+  IDLE_COMPACTION_MODES,
+  MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  ScreenReaderAnnouncements,
+  SidebarProjectSortOrder,
+  ToolCallVisibility,
+  globalIdleCompaction,
+  type DiffLayout,
+  type IdleCompactionMode,
+  type QuitConfirmationMode,
+  type ResponseStreamingMode,
+  type SidebarProjectGroupingMode,
+} from "@t3tools/contracts/settings";
 import { desktopDownloadPage, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
+import { Link, useNavigate } from "@tanstack/react-router";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
-import { AboutVersionTitle } from "./AboutVersionTitle";
-import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
+import { T, msg, part, plural, useGT, useMessages, type Msg } from "gt-react";
+import { CheckIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import { environmentIdsKey } from "~/state/environmentAtomList";
+import { environmentSessionStatesAtom } from "~/state/session";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS, VIBEBOSS_T3_TELEMETRY } from "~/vibeboss";
+import { HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
@@ -53,59 +45,68 @@ import {
   manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
-import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
-import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
+import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import {
+  DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
+  useResizeImageAttachments,
+} from "../../hooks/useResizeImageAttachments";
 import {
   readAppearanceModePreference,
   readThemeHalves,
   readThemePreference,
   useTheme,
 } from "../../hooks/useTheme";
-import {
-  useScopedSettings,
-  useScopedSettingsMixed,
-  useUpdateScopedSettings,
-} from "./useScopedSettings";
-import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
-import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
-import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
-import { scopedIdleCompaction } from "./scopedSettings";
-import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
-import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
-import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
-import { useDesktopUpdateState } from "../../state/desktopUpdate";
-import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
+import { SUPPORTED_LOCALES } from "../../i18n/locales";
+import { PRIVACY_POLICY_URL } from "../../legalLinks";
+import { isMacPlatform } from "../../lib/utils";
+import { ensureLocalApi, readLocalApi } from "../../localApi";
 import {
   getTextGenerationModelOptionsByInstance,
   resolveAppModelSelectionState,
   selectsPlanAgent,
 } from "../../modelSelection";
-import { useTextGenerationTargets } from "../../textGenerators";
-import { ensureLocalApi, readLocalApi } from "../../localApi";
-import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
-import {
-  isDefaultThreadDetailsOrder,
-  isDefaultThreadDetailsVisibility,
-  resolveThreadDetailsOrder,
-  resolveThreadDetailsVisibility,
-  RESET_THREAD_DETAILS_ITEMS,
-} from "../chat/threadDetailsItems";
-import { isMacPlatform } from "../../lib/utils";
+import { useDesktopUpdateState, useRunningAppVersion } from "../../state/desktopUpdate";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
 } from "../../state/environments";
+import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { useTextGenerationTargets } from "../../textGenerators";
+import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
+import { canUpdateServer } from "../ServerUpdateAction";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
+import {
+  RESET_THREAD_DETAILS_ITEMS,
+  isDefaultThreadDetailsOrder,
+  isDefaultThreadDetailsVisibility,
+  resolveThreadDetailsOrder,
+  resolveThreadDetailsVisibility,
+} from "../chat/threadDetailsItems";
+import { confirmAndInstallLocalUpdate } from "../sidebar/SidebarUpdatePill";
+import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
+import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
+import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
+import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { ScopedSwitch } from "./ScopedSwitch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { AboutVersionTitle } from "./AboutVersionTitle";
+import { AdvancedSettings } from "./AdvancedSettings";
+import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
+import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
+import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
+import { NotificationSettings } from "./NotificationSettings";
+import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { ScopedSwitch } from "./ScopedSwitch";
 import {
   autoSettleDaysField,
   cancelAutoSettleDaysField,
@@ -121,6 +122,15 @@ import {
   rememberEnabledProjectGroupingMode,
   syncAutoSettleDaysField,
 } from "./SettingsPanels.logic";
+import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
+import { StorageCleanupSections } from "./StorageSettings";
+import { TelemetrySettings } from "./TelemetrySettings";
+import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
+import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
+import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
+import { VibeBossWebPushSettings } from "./VibeBossWebPushSettings";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
@@ -128,24 +138,13 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
-import { VibeBossOnboardingSettingsSection } from "./VibeBossOnboardingSettings";
-import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
-import { SUPPORTED_LOCALES } from "../../i18n/locales";
-import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
-import { AdvancedSettings } from "./AdvancedSettings";
-import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
-import { StorageCleanupSections } from "./StorageSettings";
-import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
-import { environmentIdsKey } from "~/state/environmentAtomList";
-import { environmentSessionStatesAtom } from "~/state/session";
-import { VIBEBOSS_HIDDEN_SETTING_ROWS, VIBEBOSS_T3_TELEMETRY } from "~/vibeboss";
-import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
-import { canUpdateServer } from "../ServerUpdateAction";
-import { confirmAndInstallLocalUpdate } from "../sidebar/SidebarUpdatePill";
-import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
-import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
-import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
+import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
@@ -187,6 +186,7 @@ function AboutVersionSection() {
   const gt = useGT();
   const messages = useMessages();
   const updateState = useDesktopUpdateState();
+  const appVersion = useRunningAppVersion();
   const [switchChannel, setSwitchChannel] = useState<DesktopUpdateChannel | null>(null);
   const [isUpdateActionPending, setIsUpdateActionPending] = useState(false);
   const { environments } = useEnvironments();
@@ -214,7 +214,7 @@ function AboutVersionSection() {
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
   const appOffTrack =
-    updateState?.enabled !== false && desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
+    updateState?.enabled !== false && desktopUpdateChannelOf(appVersion) !== selectedUpdateChannel;
   const unswitchedMachines =
     (appOffTrack ? 1 : 0) +
     environments.filter(
@@ -879,6 +879,7 @@ function AutoSettleDaysInput({
 }
 
 export function GeneralSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
@@ -894,7 +895,7 @@ export function GeneralSettingsPanel() {
   return (
     <SettingsPageContainer>
       <VibeBossOnboardingSettingsSection />
-      <SettingsSection id="notifications" title={gt`Notifications`}>
+      <SettingsSection {...subsection("notifications")}>
         <NotificationSettings />
         <VibeBossWebPushSettings />
         <SettingsRow
@@ -949,7 +950,7 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="sidebar" title={gt`Sidebar`}>
+      <SettingsSection {...subsection("sidebar")}>
         <SidebarNavigationSettings />
         <SettingsRow
           {...setting("project-grouping")}
@@ -1063,7 +1064,7 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="confirmations" title={gt`Confirmations`}>
+      <SettingsSection {...subsection("confirmations")}>
         <SettingsRow
           {...setting("unpin-confirmation")}
           description={<T>Ask before unpinning a thread from the pinned section.</T>}
@@ -1211,7 +1212,7 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="display" title={gt`Display`}>
+      <SettingsSection {...subsection("display")}>
         <SettingsRow
           {...setting("usage-limits-show-used")}
           description={
@@ -1339,6 +1340,7 @@ export function GeneralSettingsPanel() {
 }
 
 export function ChatSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const modifierLabel = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
@@ -1356,7 +1358,7 @@ export function ChatSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="composer" title={gt`Composer`}>
+      <SettingsSection {...subsection("composer")}>
         <SettingsRow
           {...setting("composer-rich-text")}
           description={gt`Show formatted Markdown as you type.`}
@@ -1582,7 +1584,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="file-links" title={gt`File links`}>
+      <SettingsSection {...subsection("file-links")}>
         <SettingsRow
           {...setting("file-link-open-target")}
           description={gt`Where a click on a file in the chat opens it. The dialog leaves the side panel as it is.`}
@@ -1659,11 +1661,11 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="activity" title={gt`Activity`}>
+      <SettingsSection {...subsection("activity")}>
         <ToolCallVisibilityRow />
       </SettingsSection>
 
-      <SettingsSection id="screen-reader" title={gt`Screen reader`}>
+      <SettingsSection {...subsection("screen-reader")}>
         <ScreenReaderAnnouncementsRow />
         <ScreenReaderWindowTitleRow />
       </SettingsSection>
@@ -2141,6 +2143,7 @@ function ScopedCompactIdleThreadsRow() {
 }
 
 export function ThreadsSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const messages = useMessages();
   const gt = useGT();
@@ -2206,7 +2209,7 @@ export function ThreadsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="new-projects" title={gt`New projects`}>
+      <SettingsSection {...subsection("new-projects")}>
         <SettingsRow
           serverScoped
           settingKeys={["addProjectBaseDirectory"]}
@@ -2273,7 +2276,7 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="usage-limits" title={gt`Usage limits`}>
+      <SettingsSection {...subsection("usage-limits")}>
         <SettingsRow
           serverScoped
           {...setting("auto-resume-limited-threads")}
@@ -2309,7 +2312,7 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
 
       {hasServerTargets ? (
-        <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
+        <SettingsSection {...subsection("auto-settle")}>
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
@@ -2409,7 +2412,7 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="text-generation" title={gt`Text generation`}>
+      <SettingsSection {...subsection("text-generation")}>
         <SettingsRow
           serverScoped
           settingKeys={["textGenerationModelSelection"]}
@@ -2656,6 +2659,7 @@ function AgentFeedbackRow() {
 }
 
 export function MaintenanceSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const settings = useScopedSettings();
@@ -2667,7 +2671,7 @@ export function MaintenanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="updates" title={gt`Updates`}>
+      <SettingsSection {...subsection("updates")}>
         <SettingsRow
           serverScoped
           settingKeys={["enableProviderUpdateChecks"]}
@@ -2736,7 +2740,7 @@ export function MaintenanceSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="background" title={gt`Background activity`}>
+      <SettingsSection {...subsection("background")}>
         <BackgroundActivitySettingsRow />
         <SettingsRow
           serverScoped
@@ -2771,7 +2775,7 @@ export function MaintenanceSettingsPanel() {
 
       <StorageCleanupSections />
 
-      <SettingsSection id="diagnostics-section" title={gt`Diagnostics`}>
+      <SettingsSection {...subsection("diagnostics-section")}>
         {VIBEBOSS_HIDDEN_SETTING_ROWS.has("agent-feedback") ? null : <AgentFeedbackRow />}
         <SettingsRow
           {...setting("diagnostics")}
@@ -2798,6 +2802,7 @@ export function MaintenanceSettingsPanel() {
 }
 
 export function AboutSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const messages = useMessages();
@@ -2805,7 +2810,7 @@ export function AboutSettingsPanel() {
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
-      <SettingsSection id="about" title={gt`App`}>
+      <SettingsSection {...subsection("about")}>
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}

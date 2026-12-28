@@ -1,4 +1,4 @@
-import { prepareMarkdownChunk, splitMarkdown } from "@t3tools/shared/markdownChunks";
+import { markdownPieces } from "../files/markdownPieces";
 import { expect, it } from "vite-plus/test";
 
 import { wordsHast } from "~/markdown/wordsHast";
@@ -54,12 +54,10 @@ it("keeps same-named headings apart across the pieces of a long file", () => {
     { length: 40 },
     (_, index) => `## Same\n\n${`Part ${index}. `.repeat(60)}`,
   ).join("\n\n");
-  const { chunks, definitions, footnotes } = splitMarkdown(source);
-  expect(chunks.length).toBeGreaterThan(1);
-  const places = chunks.flatMap((chunk, piece) =>
-    headings(prepareMarkdownChunk(chunk.text, piece, definitions, footnotes).text).map(
-      ({ nth }) => `${piece}:${nth}`,
-    ),
+  const pieces = markdownPieces(source, false);
+  expect(pieces.length).toBeGreaterThan(1);
+  const places = pieces.flatMap(({ tree }, piece) =>
+    collectPieceHeadings(tree).map(({ nth }) => `${piece}:${nth}`),
   );
   expect(new Set(places).size).toBe(40);
 });

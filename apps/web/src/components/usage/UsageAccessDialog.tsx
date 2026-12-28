@@ -1,22 +1,16 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderUsageAccess,
-  type VibeBossPlanAgent,
-  withProviderUsageAccess,
-} from "@t3tools/contracts/providerInstance";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import { usageAccessReadsLabel } from "@t3tools/client-runtime/state/usage-access";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import {
+  usageAccessPromptKey as promptKey,
+  saveUsageAccess,
+  usageAccessReadsLabel,
+  type UsageAccessPrompt,
+} from "@t3tools/client-runtime/state/usage-access";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VibeBossPlanAgent } from "@t3tools/contracts/vibebossPlanUsage";
 import { T, useGT, useMessages } from "gt-react";
 import { MonitorIcon } from "lucide-react";
-import { type ReactNode, useContext, useState } from "react";
-
+import { useContext, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
@@ -35,21 +29,7 @@ import {
 } from "../ui/dialog";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
-
-export interface UsageAccessPrompt {
-  readonly environmentId: EnvironmentId;
-  /** Shown only when the prompt spans environments. */
-  readonly environmentLabel: string;
-  readonly instanceId: ProviderInstanceId;
-  readonly driver: ProviderDriverKind;
-  readonly plan?: VibeBossPlanAgent | undefined;
-  readonly supported?: boolean;
-  readonly iconKey?: string | undefined;
-  readonly iconUrl?: string | undefined;
-  readonly name?: string;
-}
-
-const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
+export type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 
 function planAccessDescription(plan: VibeBossPlanAgent, gt: ReturnType<typeof useGT>) {
   if (plan === "qoder" || plan === "qoder-cn")
@@ -71,49 +51,27 @@ export function useSaveUsageAccess() {
     prompts: readonly UsageAccessPrompt[],
     selected: (prompt: UsageAccessPrompt) => boolean,
   ) => {
-    const configs = prompts.map((prompt) =>
-      registry.get(serverEnvironment.configValueAtom(prompt.environmentId)),
-    );
-    // A save rewrites the instance from its saved settings, so it waits until they have loaded.
-    if (configs.some((config) => config === null)) {
-      toastManager.add({ type: "error", title: gt`Could not save usage access` });
-      return false;
-    }
+    let allSaved = true;
     setSaving(true);
-    const results = await Promise.all(
-      prompts.map((prompt, index) => {
-        const access: ProviderUsageAccess = selected(prompt) ? "allowed" : "denied";
-        const config = configs[index];
-        return mutateProviderInstance({
-          environmentId: prompt.environmentId,
-          input: {
-            patch: {},
-            providerInstanceMutation: {
-              operation: "upsert",
-              instanceId: prompt.instanceId,
-              instance: withProviderUsageAccess(
-                config?.settings.providerInstances[prompt.instanceId],
-                prompt.driver,
-                access,
-              ),
-            },
-          },
-        });
-      }),
+    const failure = await saveUsageAccess(
+      prompts,
+      selected,
+      (environmentId) => registry.get(serverEnvironment.configValueAtom(environmentId)),
+      async (target) => {
+        const result = await mutateProviderInstance(target);
+        if (result._tag === "Failure") allSaved = false;
+        return result;
+      },
     );
     setSaving(false);
-    const failure = results.find(
-      (result) => result._tag === "Failure" && !isAtomCommandInterrupted(result),
-    );
-    if (failure !== undefined && failure._tag === "Failure") {
-      const cause = squashAtomCommandFailure(failure);
+    if (failure !== null) {
       toastManager.add({
         type: "error",
         title: gt`Could not save usage access`,
-        ...(cause instanceof Error ? { description: cause.message } : {}),
+        ...(failure.cause instanceof Error ? { description: failure.cause.message } : {}),
       });
     }
-    return results.every((result) => result._tag === "Success");
+    return allSaved && failure === null;
   };
   return { save, saving };
 }

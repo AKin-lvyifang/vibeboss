@@ -17,10 +17,12 @@ import type {
   ToolActivityIcon,
   ToolActivitySource,
 } from "@t3tools/contracts/providerRuntime";
+import { systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
+import { nodesKeepAttempts } from "@t3tools/client-runtime/work-log/attempt-nodes";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { rulesGuideToolOf, type RulesGuideTool } from "@t3tools/client-runtime/rules-guide";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
@@ -476,7 +478,7 @@ function projectedWorkEntry(
     case "system_notice":
       return {
         ...common,
-        label: item.message,
+        label: systemNoticeLabel(item.message, resolve),
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
@@ -1040,7 +1042,7 @@ function reuseTimelineEntries(
     !shallow(input.anchoredMessages, before.anchoredMessages) ||
     !shallow(input.attachmentUrlById, before.attachmentUrlById) ||
     !shallow(input.attempts, before.attempts) ||
-    !shallow(input.nodes, before.nodes) ||
+    !nodesKeepAttempts(before.nodes, input.nodes, before.visibleTurnItems) ||
     !samePlanStatuses(input.plans, before.plans) ||
     input.resolve !== before.resolve
   ) {

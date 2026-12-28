@@ -1,89 +1,89 @@
-import { endpointDefaultPreferenceKey } from "@t3tools/client-runtime/environment-access";
+import {
+  endpointDefaultPreferenceKey,
+  type AccessClientSession,
+} from "@t3tools/client-runtime/environment-access";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { type ComponentProps, useState } from "react";
-import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
+import { useState, type ComponentProps } from "react";
+import { MobileAccessClients, type PairingLinkSharing } from "./AccessClientsSettings";
+import { CreatePairingLink } from "./AuthorizedClientsSettings";
 import { VibeBossMobileAccess } from "./VibeBossMobileAccess";
 import { useMobileAccess } from "./VibeBossMobileAccessProvider";
 
+export function isVibeBossMobileClient({ client, method, current }: AccessClientSession) {
+  return (
+    client.deviceType === "mobile" ||
+    client.deviceType === "tablet" ||
+    // Safari on iPad or in desktop mode identifies itself as a Mac.
+    (method === "browser-session-cookie" && !current && client.deviceType !== "bot")
+  );
+}
+
 type PairingOptions = Pick<
-  ComponentProps<typeof AuthorizedClientsHeaderAction>,
+  ComponentProps<typeof CreatePairingLink>,
   "delegatableScopes" | "onPairingLinkCreated"
 > & {
   visible: boolean;
-  environmentId: EnvironmentId | null;
   canRead: boolean;
-  list: ComponentProps<typeof PairingClientsList>;
+  canWrite: boolean;
+  environmentId: EnvironmentId | null;
+  sharing: PairingLinkSharing;
 };
 
 export function useVibeBossMobilePairing({
   visible,
-  environmentId,
   canRead,
+  canWrite,
+  environmentId,
   delegatableScopes,
   onPairingLinkCreated,
-  list,
+  sharing,
 }: PairingOptions) {
   const access = useMobileAccess(visible);
-  const [mobilePairingId, setMobilePairingId] = useState<string | null>(null);
+  const [mobileLinkId, setMobileLinkId] = useState<string | null>(null);
   const endpoint = visible ? access.endpoint : null;
   const clients = endpoint
     ? {
-        ...list,
-        endpoints: [endpoint, ...list.endpoints],
+        ...sharing,
+        endpoints: [endpoint, ...sharing.endpoints],
         defaultEndpointKey: endpointDefaultPreferenceKey(endpoint),
+        newestLinkId: sharing.newestLinkId === mobileLinkId ? null : sharing.newestLinkId,
       }
-    : list;
-  const latest = list.pairingLinks.find((link) => link.id === list.sharedPairingLinkId);
-  const showMobile = visible && access.available && environmentId !== null;
-  const mobileClients =
-    showMobile && canRead
-      ? list.clientSessions.filter(
-          ({ client, method, current }) =>
-            client.deviceType === "mobile" ||
-            client.deviceType === "tablet" ||
-            // Safari on iPad or in desktop mode identifies itself as a Mac.
-            (method === "browser-session-cookie" && !current && client.deviceType !== "bot"),
-        )
-      : [];
-  const mobileLinks =
-    endpoint && canRead ? list.pairingLinks.filter((link) => link.id === mobilePairingId) : [];
-
+    : sharing;
   return {
-    authorizedClients: <PairingClientsList {...clients} />,
-    latestLink:
-      latest && latest.id !== mobilePairingId ? (
-        <PairingClientsList {...clients} pairingLinks={[latest]} clientSessions={[]} />
-      ) : undefined,
-    mobileSection: showMobile ? (
-      <VibeBossMobileAccess
-        access={access}
-        pairing={
-          canRead && list.canRevoke ? (
-            <AuthorizedClientsHeaderAction
-              mobileOnly
+    sharing: clients,
+    mobileSection:
+      visible && access.available && environmentId !== null ? (
+        <VibeBossMobileAccess
+          access={access}
+          pairing={
+            canRead && canWrite ? (
+              <CreatePairingLink
+                mobileOnly
+                environmentId={environmentId}
+                delegatableScopes={delegatableScopes}
+                onPairingLinkCreated={(created, watched) => {
+                  if (watched) setMobileLinkId(created.id);
+                  onPairingLinkCreated(created, watched);
+                }}
+              />
+            ) : null
+          }
+        >
+          {canRead ? (
+            <MobileAccessClients
               environmentId={environmentId}
-              delegatableScopes={delegatableScopes}
-              onPairingLinkCreated={(created) => {
-                setMobilePairingId(created.id);
-                onPairingLinkCreated(created);
+              mobileLinkId={endpoint ? mobileLinkId : null}
+              isMobileSession={isVibeBossMobileClient}
+              sharing={{
+                ...clients,
+                newestLinkId: mobileLinkId,
+                servedByEnvironment: false,
+                endpointUrl: null,
+                endpoints: endpoint ? [endpoint] : [],
               }}
-              canRevokeOthers={false}
-              onRevokeOtherClients={() => {}}
             />
-          ) : null
-        }
-      >
-        {mobileLinks.length || mobileClients.length ? (
-          <PairingClientsList
-            {...clients}
-            servedByEnvironment={false}
-            endpointUrl={null}
-            endpoints={endpoint ? [endpoint] : []}
-            pairingLinks={mobileLinks}
-            clientSessions={mobileClients}
-          />
-        ) : null}
-      </VibeBossMobileAccess>
-    ) : null,
+          ) : null}
+        </VibeBossMobileAccess>
+      ) : null,
   };
 }

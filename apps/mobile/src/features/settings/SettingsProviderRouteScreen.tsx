@@ -1,5 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
+import { type StaticScreenProps, useNavigation, usePreventRemove } from "@react-navigation/native";
+import {
+  applyProviderDraft,
+  clearedProviderDraft,
+  EMPTY_PROVIDER_DRAFT,
+  hasProviderDraft,
+  providerDraftProblems,
+  type ProviderInstanceDraft,
+  type ProviderTextId,
+  savedProviderText,
+  withoutProviderDraftText,
+  withProviderDraftArguments,
+  withProviderDraftText,
+} from "@t3tools/client-runtime/provider-instance-draft";
 import {
   canManageProviderAccount,
   classifyProviderEnvironmentAccess,
@@ -14,30 +27,17 @@ import {
   withProviderAccentColor,
   withProviderEnabled,
 } from "@t3tools/client-runtime/provider-instance-settings";
-import {
-  applyProviderDraft,
-  clearedProviderDraft,
-  EMPTY_PROVIDER_DRAFT,
-  hasProviderDraft,
-  type ProviderInstanceDraft,
-  providerDraftProblems,
-  type ProviderTextId,
-  savedProviderText,
-  withoutProviderDraftText,
-  withProviderDraftArguments,
-  withProviderDraftText,
-} from "@t3tools/client-runtime/provider-instance-draft";
+import { providerPageStatus } from "@t3tools/client-runtime/provider-page-text";
+import { providerSecretSettings } from "@t3tools/client-runtime/provider-secret-forms";
 import {
   getProviderRestartNotice,
   isProviderUpdateActive,
 } from "@t3tools/client-runtime/provider-update";
-import { providerPageStatus } from "@t3tools/client-runtime/provider-page-text";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { groupIconColorLabels } from "@t3tools/client-runtime/thread-group-editor";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProjectIconColor } from "@t3tools/contracts/project";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { providerSecretSettings } from "@t3tools/client-runtime/provider-secret-forms";
 import { PROJECT_ICON_COLORS } from "@t3tools/shared/mobileTheme";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -45,9 +45,9 @@ import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Keyboard, Pressable, type ScrollViewInstance, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import type { AppBarConfirm } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
-import type { AppBarConfirm } from "../../components/ui/AppBar.types";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListInputRow } from "../../components/ui/ListInputRow";
 import { ListRow } from "../../components/ui/ListRow";
@@ -58,19 +58,23 @@ import { useEnvironments } from "../../state/environments";
 import { environmentSession } from "../../state/session";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { useReasonAlert } from "./components/ProblemRow";
+import { ProviderStatusDot } from "./components/ProviderStatusDot";
+import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { ProviderAccount } from "./ProviderAccount";
 import {
   ProviderConfigSections,
   ProviderEnvironmentSection,
-  ProviderSetupSections,
+  providerSignInKeyRow,
 } from "./ProviderFields";
-import { ProviderSecretSheet, ProviderVariableSheet } from "./ProviderSecretSheets";
-import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
-import { leaveSettingsPage } from "./settings-navigation";
-import { ProviderAccount } from "./ProviderAccount";
+import { ProviderModelsRow } from "./ProviderModelsRow";
 import { ProviderProgramSection, ProviderVersionSection } from "./ProviderProgram";
+import { ProviderSecretSheet, ProviderVariableSheet } from "./ProviderSecretSheets";
+import { ProviderUsageAccess } from "./ProviderUsageAccess";
+import { type SettingsTarget, useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { leaveSettingsPage, pushSettingsPage } from "./settings-navigation";
 import { useProviderInstanceEditor } from "./useProviderInstanceEditor";
 
 export function SettingsProviderRouteScreen({
@@ -252,7 +256,7 @@ function ProviderDetail(props: {
     return (
       <ProviderPage title={gt`Provider`} guarded={hasProviderDraft(draft)}>
         <Text className="px-2 text-foreground-muted">
-          {gt`This provider instance is no longer available on this device.`}
+          {gt`This provider is no longer available on this device.`}
         </Text>
       </ProviderPage>
     );
@@ -334,7 +338,12 @@ function ProviderDetail(props: {
   const { enablementNote, enableDenial, enablement } = description;
   // Off in some checkouts only: the switch can still turn off the rest.
   const denied = !enablement.enabled && !enablement.mixed && enableDenial !== undefined;
-  const status = providerPageStatus(provider, enablement, m);
+  const status = providerPageStatus(provider, enablement, instance.config, m);
+  const signInKey = providerSignInKeyRow({
+    description,
+    disabled,
+    onOpenSecret: ({ id }) => setSheet({ kind: "secret", id }),
+  });
   const restartNotice =
     provider && enablement.enabled && !isProviderUpdateActive(provider)
       ? getProviderRestartNotice(provider)
@@ -372,9 +381,14 @@ function ProviderDetail(props: {
       >
         <SettingsSection title={environment.label} separated footer={footer || undefined}>
           {status.full === null ? (
-            <ListRowLayout label={status.text} detail={description.versionLabel ?? undefined} />
+            <ListRowLayout
+              mark={<ProviderStatusDot tone={status.dot} />}
+              label={status.text}
+              detail={description.versionLabel ?? undefined}
+            />
           ) : (
             <ListRow
+              mark={<ProviderStatusDot tone={status.dot} />}
               label={status.text}
               detail={description.versionLabel ?? undefined}
               problem={status.line ?? undefined}
@@ -414,6 +428,93 @@ function ProviderDetail(props: {
             locked={locked}
           />
         ) : null}
+        {!locked && provider && canManageProviderAccount(provider) ? (
+          <ProviderAccount environment={environment} provider={provider} signInKey={signInKey} />
+        ) : signInKey === null ? null : (
+          <SettingsSection title={gt`Account`} footer={signInKey.footer}>
+            {signInKey.row}
+          </SettingsSection>
+        )}
+        <ProviderUsageAccess
+          instance={instance}
+          disabled={disabled}
+          onApply={(next) => void saveNow(next)}
+        />
+        {provider?.nativeSessions?.canList === true ? (
+          <SettingsSection>
+            <SettingsRow
+              icon="bubble.left.and.bubble.right"
+              label={gt`Native sessions`}
+              onPress={() =>
+                pushSettingsPage(navigation, "SettingsProviderSessions", {
+                  environmentId: environment.environmentId,
+                  instanceId,
+                  ...(projectIds?.[0] === undefined ? {} : { projectId: projectIds[0] }),
+                })
+              }
+            />
+          </SettingsSection>
+        ) : null}
+        {managedCodex ? null : (
+          <ProviderProgramSection
+            environment={environment}
+            provider={provider}
+            config={instance.config}
+            enabled={enablement.enabled}
+            locked={locked}
+          />
+        )}
+        {managedCodex ? (
+          <ProviderProgramSection
+            environment={environment}
+            provider={provider}
+            config={instance.config}
+            enabled={enablement.enabled}
+            locked={locked}
+            footer={gt`Use the existing CLI to set its path and home folder yourself.`}
+          >
+            <ListActionRow
+              label={gt`Use existing CLI`}
+              disabled={disabled}
+              onPress={() => void saveNow(withCodexSetupMode(instance, "existing"))}
+            />
+          </ProviderProgramSection>
+        ) : description.definition === undefined ? (
+          <SettingsSection
+            title={gt`Runtime`}
+            footer={
+              (row.driver === "grok" ? provider?.unavailableReason : undefined) ??
+              gt`This provider uses ${{ driver: String(row.driver) }}, which this version of VibeBoss doesn't include. Its settings are kept.`
+            }
+          >
+            <ListRowLayout label={gt`Driver`} detail={String(row.driver)} />
+          </SettingsSection>
+        ) : (
+          <ProviderConfigSections
+            description={description}
+            locked={textLocked}
+            disabled={disabled}
+            draft={draft}
+            problems={problems}
+            onPlaceSection={placeSection}
+            onOpenSecret={({ id }) => setSheet({ kind: "secret", id })}
+            onChangeText={changeText}
+            onChangeArguments={(rows) =>
+              setDraft((current) => withProviderDraftArguments(current, instance, rows))
+            }
+            onApply={(next) => void saveNow(next)}
+          />
+        )}
+        <ProviderModelsRow
+          environment={environment}
+          description={description}
+          providers={providers}
+        />
+        <ProviderEnvironmentSection
+          description={description}
+          disabled={disabled}
+          onOpenVariable={(variable) => setSheet({ kind: "variable", name: variable })}
+        />
         <View onLayout={({ nativeEvent }) => placeSection("accentColor", nativeEvent.layout.y)}>
           <SettingsSection
             title={gt`Appearance`}
@@ -457,76 +558,12 @@ function ProviderDetail(props: {
             )}
           </SettingsSection>
         </View>
-        {!locked && provider && canManageProviderAccount(provider) ? (
-          <ProviderAccount environment={environment} provider={provider} />
-        ) : null}
-        {managedCodex ? null : (
-          <ProviderProgramSection
-            environment={environment}
-            provider={provider}
-            config={instance.config}
-            enabled={enablement.enabled}
-            locked={locked}
-          />
-        )}
-        <ProviderSetupSections
-          description={description}
-          locked={locked}
-          disabled={disabled}
-          onOpenSecret={({ id }) => setSheet({ kind: "secret", id })}
-        />
-        {managedCodex ? (
-          <ProviderProgramSection
-            environment={environment}
-            provider={provider}
-            config={instance.config}
-            enabled={enablement.enabled}
-            locked={locked}
-            footer={gt`Use the existing CLI to set its path and home folder yourself.`}
-          >
-            <ListActionRow
-              label={gt`Use existing CLI`}
-              disabled={disabled}
-              onPress={() => void saveNow(withCodexSetupMode(instance, "existing"))}
-            />
-          </ProviderProgramSection>
-        ) : description.definition === undefined ? (
-          <SettingsSection
-            title={gt`Runtime`}
-            footer={
-              (row.driver === "grok" ? provider?.unavailableReason : undefined) ??
-              gt`This instance uses ${{ driver: String(row.driver) }}, which is not available in this build. Its configuration is preserved.`
-            }
-          >
-            <ListRowLayout label={gt`Driver`} detail={String(row.driver)} />
-          </SettingsSection>
-        ) : (
-          <ProviderConfigSections
-            description={description}
-            locked={textLocked}
-            disabled={disabled}
-            draft={draft}
-            problems={problems}
-            onPlaceSection={placeSection}
-            onOpenSecret={({ id }) => setSheet({ kind: "secret", id })}
-            onChangeText={changeText}
-            onChangeArguments={(rows) =>
-              setDraft((current) => withProviderDraftArguments(current, instance, rows))
-            }
-            onApply={(next) => void saveNow(next)}
-          />
-        )}
-        <ProviderEnvironmentSection
-          description={description}
-          disabled={disabled}
-          onOpenVariable={(variable) => setSheet({ kind: "variable", name: variable })}
-        />
         {row.isDefault && row.explicitInstance === undefined ? null : (
           <SettingsSection footer={description.removalDenial}>
             <ListActionRow
               icon={row.isDefault ? "arrow.uturn.backward" : "trash"}
               tone="danger"
-              label={row.isDefault ? gt`Reset to defaults` : gt`Delete provider`}
+              label={row.isDefault ? gt`Reset to defaults` : gt`Remove provider`}
               disabled={disabled || description.removalDenial !== undefined}
               onPress={confirmRemoval}
             />

@@ -1,4 +1,4 @@
-import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import type { ResolvedMcpServer, ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { GENERATE_IMAGE_TOOL_NAME } from "@t3tools/contracts/imageGeneration";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
@@ -77,7 +77,7 @@ export interface McpProviderSessionConfig {
   readonly proactiveVisuals?: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
-  /** True while a delegated task this thread started will wake it with its result. */
+  /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** Recheck gateway routes before deciding whether a live process can serve this turn. */
   readonly refreshGatewayTools?: (
@@ -91,7 +91,11 @@ export interface McpProviderSessionConfig {
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
   readonly mcpProject?:
-    | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
+    | {
+        readonly id: ProjectId;
+        readonly servers: ReadonlySet<string>;
+        readonly toolOverrides?: ThreadToolOverrides | undefined;
+      }
     | undefined;
   /**
    * MCP gateway: whether VibeBoss must sign this routed server in again before it can serve it.

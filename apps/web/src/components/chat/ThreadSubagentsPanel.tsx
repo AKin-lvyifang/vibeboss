@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { textDirection } from "~/textDirection";
+import { LegendList } from "@legendapp/list/react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   sideThreadComposer,
@@ -26,7 +26,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { subagentRequest, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   OrchestrationV2Subagent,
@@ -34,7 +34,6 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
-import { LegendList } from "@legendapp/list/react";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
@@ -47,14 +46,13 @@ import {
   SquareIcon,
 } from "lucide-react";
 import { createContext, Fragment, use, useState, type ReactNode } from "react";
-
 import { RelativeTime } from "~/components/RelativeTime";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   readThreadShell,
   useDescendantSubagentShells,
@@ -75,8 +73,8 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
-
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
@@ -201,6 +199,7 @@ function RowActionButton(props: {
 }
 
 export function SubagentRowTrailing(props: {
+  readonly environmentId: EnvironmentId;
   readonly status: ThreadSubagentOverviewRow["status"];
   readonly active: boolean;
   readonly attention?: string | null;
@@ -231,7 +230,7 @@ export function SubagentRowTrailing(props: {
         <>
           {props.active || failed || props.attention ? <span aria-hidden>·</span> : null}
           <span className="text-muted-foreground">
-            <AgentElapsed agent={props.timing} compact />
+            <AgentElapsed environmentId={props.environmentId} agent={props.timing} compact />
           </span>
         </>
       ) : null}
@@ -413,6 +412,7 @@ function RemoteSubagentRow(props: {
         }
         trailing={
           <SubagentRowTrailing
+            environmentId={ctx.threadRef.environmentId}
             status={row.status}
             active={row.active}
             timing={toSubagentElapsedInput(row)}
@@ -584,7 +584,11 @@ function SubagentRowItem(props: {
                       </span>
                     ) : null}
                     {member.cached || member.startedAt ? (
-                      <WorkflowMemberElapsed member={member} compact />
+                      <WorkflowMemberElapsed
+                        environmentId={ctx.threadRef.environmentId}
+                        member={member}
+                        compact
+                      />
                     ) : (
                       threadRelationshipStatusLabel(member.status, m)
                     )}
@@ -617,7 +621,12 @@ function SubagentRowItem(props: {
                         provider={provider}
                         providers={ctx.providers}
                         driver={driver}
-                        elapsed={<WorkflowMemberElapsed member={member} />}
+                        elapsed={
+                          <WorkflowMemberElapsed
+                            environmentId={ctx.threadRef.environmentId}
+                            member={member}
+                          />
+                        }
                         status={member.status}
                         result={member.result ?? member.error}
                         progress={member.progress}
@@ -680,6 +689,7 @@ function SubagentRowItem(props: {
         }
         trailing={
           <SubagentRowTrailing
+            environmentId={ctx.threadRef.environmentId}
             status={shownStatus}
             active={active}
             attention={attention}
@@ -724,7 +734,11 @@ function SubagentRowItem(props: {
                 provider={provider}
                 providers={ctx.providers}
                 driver={driver}
-                elapsed={hasElapsed ? <AgentElapsed agent={timing} /> : null}
+                elapsed={
+                  hasElapsed ? (
+                    <AgentElapsed environmentId={ctx.threadRef.environmentId} agent={timing} />
+                  ) : null
+                }
                 status={shownStatus}
                 result={subagent.result}
                 progress={subagent.progress}
@@ -830,7 +844,11 @@ function SubagentRowItem(props: {
                     {phase.settledCount}/{phase.members.length}
                   </span>
                   <span className="shrink-0 tabular-nums empty:hidden">
-                    <AgentElapsed agent={phaseElapsed(phase)} compact />
+                    <AgentElapsed
+                      environmentId={ctx.threadRef.environmentId}
+                      agent={phaseElapsed(phase)}
+                      compact
+                    />
                   </span>
                 </button>
                 {isOpen ? renderWorkflowMembers(phase.members) : null}

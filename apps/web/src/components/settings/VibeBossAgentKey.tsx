@@ -21,7 +21,7 @@ import { Button } from "../ui/button";
 import {
   nextProviderEnvironmentWithFieldSecret,
   nextProviderEnvironmentWithFieldValue,
-} from "./ProviderInstanceCard";
+} from "@t3tools/client-runtime/provider-environment-variables";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { SettingsRow } from "./settingsLayout";
 

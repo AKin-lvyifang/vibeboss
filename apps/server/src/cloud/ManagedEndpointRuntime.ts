@@ -11,7 +11,6 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
@@ -27,6 +26,10 @@ export interface CloudManagedEndpointRecoveryRequest {
   readonly config: RelayManagedEndpointRuntimeConfig;
   /** The edge rejected the tunnel itself, so recovery can replace it instead of retrying a local failure. */
   readonly tunnelRejected: boolean;
+  /** Public DNS lost the tunnel's hostname, so the relay must not trust its stored record. */
+  readonly dnsMissing: boolean;
+  /** Nothing else asked, so the connector is up and a failed repair can wait for the next request. */
+  readonly dnsOnly: boolean;
   /** Wakes a long cooldown if the edge rejects the tunnel while this request is waiting. */
   readonly nextRejection: Effect.Effect<void>;
 }
@@ -42,7 +45,10 @@ export class CloudManagedEndpointRuntime extends Context.Service<
     /** Emits when a connector registers a connection or its readiness changes. */
     readonly readinessChanged: Stream.Stream<void>;
     readonly recoveryRequests: Stream.Stream<CloudManagedEndpointRecoveryRequest>;
-    readonly requestRecovery: (config: RelayManagedEndpointRuntimeConfig) => Effect.Effect<void>;
+    readonly requestRecovery: (
+      config: RelayManagedEndpointRuntimeConfig,
+      reason?: { readonly dnsMissing: boolean },
+    ) => Effect.Effect<void>;
     /**
      * Restarts the connector if it still runs as `pid` and `stillDead` holds once it has
      * the lock. Returns whether it sent the restart.
@@ -79,26 +85,33 @@ export const make = Effect.gen(function* () {
   const recoveryRequests = yield* Queue.sliding<CloudManagedEndpointRecoveryRequest>(1);
   let nextRejection = yield* Deferred.make<void>();
   let pending: CloudManagedEndpointRecoveryRequest | undefined;
-  const offerRecovery = (config: RelayManagedEndpointRuntimeConfig, rejected = false) =>
+  const offerRecovery = (
+    config: RelayManagedEndpointRuntimeConfig,
+    { rejected = false, dnsMissing = false } = {},
+  ) =>
     Effect.sync(() => {
       if (rejected) {
         Deferred.doneUnsafe(nextRejection, Effect.void);
         nextRejection = Deferred.makeUnsafe<void>();
       }
-      // An exit or watchdog can replace the queued rejection before the consumer catches up.
+      // An exit or watchdog can replace the queued request before the consumer catches up.
+      const replaced =
+        pending &&
+        CloudflaredRuntime.runtimeConfigKey(pending.config) ===
+          CloudflaredRuntime.runtimeConfigKey(config)
+          ? pending
+          : undefined;
       pending = {
         config,
-        tunnelRejected:
-          rejected ||
-          (pending?.tunnelRejected === true &&
-            CloudflaredRuntime.runtimeConfigKey(pending.config) ===
-              CloudflaredRuntime.runtimeConfigKey(config)),
+        tunnelRejected: rejected || replaced?.tunnelRejected === true,
+        dnsMissing: dnsMissing || replaced?.dnsMissing === true,
+        dnsOnly: dnsMissing && replaced?.dnsOnly !== false,
         nextRejection: Deferred.await(nextRejection),
       };
       Queue.offerUnsafe(recoveryRequests, pending);
     });
   const linkStateSemaphore = yield* Semaphore.make(1);
-  // The relay client shares the server's process group, so it exits on these signals before the finalizer runs.
+  // Except on Linux, the relay client shares the server's process group, so it exits on these signals before the finalizer runs.
   let shutdownSignalReceived = false;
   const onShutdownSignal = () => {
     shutdownSignalReceived = true;
@@ -176,7 +189,7 @@ export const make = Effect.gen(function* () {
     track: relayClientLedger.track,
     fallbackStore: secrets,
     shuttingDown: () => shutdownSignalReceived,
-    requestRecovery: offerRecovery,
+    requestRecovery: (config, rejected = false) => offerRecovery(config, { rejected }),
     logger: relayClientLog,
   });
   return CloudManagedEndpointRuntime.of({
@@ -192,9 +205,11 @@ export const make = Effect.gen(function* () {
         }),
       ),
     ),
-    requestRecovery: Effect.fn("CloudManagedEndpointRuntime.requestRecovery")(function (config) {
-      return offerRecovery(config);
-    }),
+    requestRecovery: Effect.fn("CloudManagedEndpointRuntime.requestRecovery")(
+      function (config, reason) {
+        return offerRecovery(config, reason);
+      },
+    ),
     withLinkStateLock: linkStateSemaphore.withPermits(1),
   });
 });

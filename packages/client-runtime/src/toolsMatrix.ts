@@ -13,7 +13,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import { type ManagedPolicySummary, isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { isManagedSettingPath, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import type { McpGatewayServer, McpGatewayServers } from "@t3tools/contracts/provider";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -23,8 +23,7 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { msg, part, plural, type Msg } from "gt-i18n";
-
+import { msg, type Msg, part, plural } from "gt-i18n";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { type EnvironmentFormChoice, environmentFormTargets } from "./environmentForm.ts";
 import {
@@ -50,6 +49,7 @@ import {
 import type { AtomCommandResult } from "./state/runtime.ts";
 import { type createServerEnvironmentAtoms, writeAgentMcpServerOff } from "./state/server.ts";
 import {
+  canSetMcpStartup,
   configOf,
   type EnvironmentMcpFailures,
   GATEWAY_OFF_MESSAGES,
@@ -59,7 +59,6 @@ import {
   type McpServerFailure,
   mcpServerNote,
   mcpServerNoteCopy,
-  canSetMcpStartup,
   offersMcpSignIn,
   projectMcpServerConfigs,
   removeMcpServer,
@@ -740,14 +739,17 @@ const agentLock = (environment: ToolsEnvironment, projectSelected: boolean): Too
   managedLock(environment, "disabledAgentMcpServers");
 
 /**
- * Whether VibeBoss can keep agents from loading their own copy. Only Claude and Codex sessions apply the
- * switch, and Codex splits config keys on every dot, so it can't name a server with one.
+ * Whether VibeBoss can keep agents from loading their own copy. Only Claude, Codex and Copilot sessions
+ * apply the switch, and Codex splits config keys on every dot, so it can't name a server with one.
  */
 const canTurnCopyOff = ({ settings }: ToolsEnvironment, copy: AgentMcpServer) =>
   settings !== null &&
   !isT3McpServer(settings, copy.name) &&
   copy.sources.some(
-    ({ driver }) => driver === "claudeAgent" || (driver === "codex" && !copy.name.includes(".")),
+    ({ driver }) =>
+      driver === "claudeAgent" ||
+      driver === "githubCopilot" ||
+      (driver === "codex" && !copy.name.includes(".")),
   );
 
 export type ToolAction =
@@ -1021,6 +1023,20 @@ async function writeCell(
   }
 }
 
+/** Whether `buildToolRows` has nothing left to make the row from once these are removed. */
+export const toolRemovalClearsRow = (row: ToolRow, removed: ReadonlyArray<ToolCell>) =>
+  row.cells.every((cell) => {
+    const { environment, config, project, failures } = cell;
+    if (cell.copies.length > 0 || cell.agentNamesOff.length > 0) return false;
+    if (!removed.includes(cell)) return config === undefined && failures.length === 0;
+    // The server drops the failures of a config that's removed, but not an agent's own.
+    if (failures.some(({ definedBy }) => definedBy === "agent")) return false;
+    if (project !== undefined || environment.settings === null) return true;
+    // `agentNamesOff` leaves out a name for as long as VibeBoss has a server by it.
+    const { [row.name]: _removed, ...mcpServers } = environment.settings.mcpServers;
+    return !isAgentMcpServerOff({ ...environment.settings, mcpServers }, row.name);
+  });
+
 /** The cells "Remove server" clears, and the environments that keep it because they're locked. */
 export function toolRemoval(row: ToolRow, projectSelected: boolean) {
   const added = row.cells.filter((cell) => cell.config !== undefined);
@@ -1028,10 +1044,6 @@ export function toolRemoval(row: ToolRow, projectSelected: boolean) {
   return {
     cells,
     kept: added.filter((cell) => !cells.includes(cell)).map((cell) => cell.environment),
-    /** Nothing is left to show once it's done: no agent has a copy, and none is turned off. */
-    clearsRow:
-      cells.length === added.length &&
-      row.cells.every((cell) => cell.copies.length === 0 && cell.agentNamesOff.length === 0),
   };
 }
 
@@ -1318,7 +1330,7 @@ export const toolAgentsCopy = (row: ToolRow, projectSelected: boolean): Readonly
   )
     ? [
         msg(
-          "Turning it off for an environment stops Claude and Codex from loading it there. Other agents still do.",
+          "Turning it off for an environment stops Claude, Codex and GitHub Copilot from loading it there. Other agents still do.",
         ),
       ]
     : []),

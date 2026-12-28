@@ -1,9 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import type * as Electron from "electron";
 import { beforeEach, vi } from "vite-plus/test";
+import * as ElectronWindow from "./ElectronWindow.ts";
 
 const {
   activateWindowsForegroundMock,
@@ -61,8 +64,6 @@ vi.mock("electron", () => ({
     }),
   },
 }));
-
-import * as ElectronWindow from "./ElectronWindow.ts";
 
 const layerTestFor = (platform: NodeJS.Platform) =>
   ElectronWindow.layer.pipe(Layer.provide(Layer.succeed(HostProcess.Platform, platform)));
@@ -127,6 +128,38 @@ describe("ElectronWindow", () => {
       assert.strictEqual(synced.size, 2);
       assert.isTrue(synced.get(main));
       assert.isFalse(synced.get(popout));
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  // regression: #65664 quitting dropped the text typed just before it
+  it.effect("lets the main page unload before destroying windows, but not forever", () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      let answerClose: (() => void) | undefined;
+      const main = {
+        isDestroyed: () => false,
+        once: (_event: "closed", listener: () => void) => {
+          answerClose = listener;
+        },
+        close: () => events.push("close"),
+        destroy: () => events.push("destroy"),
+      } as unknown as Electron.BrowserWindow;
+      getAllWindowsMock.mockReturnValue([main]);
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      yield* electronWindow.setMain(main);
+
+      const answered = yield* Effect.forkChild(electronWindow.destroyAll, {
+        startImmediately: true,
+      });
+      assert.deepEqual(events, ["close"]);
+      answerClose?.();
+      yield* Fiber.join(answered);
+      assert.deepEqual(events, ["close", "destroy"]);
+
+      const hung = yield* Effect.forkChild(electronWindow.destroyAll, { startImmediately: true });
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(hung);
+      assert.deepEqual(events, ["close", "destroy", "close", "destroy"]);
     }).pipe(Effect.provide(layerTest)),
   );
 });

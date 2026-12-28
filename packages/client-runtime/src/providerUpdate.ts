@@ -4,8 +4,8 @@ import type {
   ServerProviderVersionAdvisory,
 } from "@t3tools/contracts/server";
 import { type M, mSource, msg } from "gt-i18n";
-
 import { getProviderVersionLabel } from "./providerStatus.ts";
+import { providerUpdateMessage } from "./providerUpdateMessages.ts";
 
 const COMPATIBILITY_TITLES = {
   graceful: msg("Limited support"),
@@ -15,13 +15,25 @@ const COMPATIBILITY_TITLES = {
 
 export interface ProviderVersionAdvisory {
   readonly title: string;
-  readonly detail: string;
+  readonly detail: string | null;
   /** Updates it by hand, where VibeBoss knows the command. */
   readonly updateCommand: string | null;
   readonly emphasis: "normal" | "strong";
   /** The version VibeBoss recommends when the latest isn't the one to install. */
   readonly targetVersion: string | null;
+  /** It says the lookup failed, not that there is an update. */
+  readonly checkFailed?: true;
 }
+
+/** The last lookup failed, and there is no usable update known from before to offer instead. */
+export const providerUpdateCheckFailed = (
+  advisory: ServerProviderVersionAdvisory | undefined,
+  compatibility: ServerProviderCompatibilityAdvisory | undefined,
+): boolean =>
+  advisory?.checkFailed === true &&
+  (advisory.status !== "behind_latest" ||
+    compatibility?.latestVersionStatus === "broken" ||
+    compatibility?.latestVersionStatus === "unsupported");
 
 export function getProviderVersionAdvisoryPresentation(
   advisory: ServerProviderVersionAdvisory | undefined,
@@ -58,6 +70,18 @@ export function getProviderVersionAdvisoryPresentation(
       targetVersion,
     };
   }
+  if (providerUpdateCheckFailed(advisory, compatibility)) {
+    return {
+      title: resolve(msg("Could not check for updates")),
+      detail: resolve(
+        msg("This machine could not look up the latest version. A newer one may be out."),
+      ),
+      updateCommand: null,
+      emphasis: "normal",
+      targetVersion: null,
+      checkFailed: true,
+    };
+  }
   if (
     !advisory ||
     advisory.status === "current" ||
@@ -66,14 +90,11 @@ export function getProviderVersionAdvisoryPresentation(
   ) {
     return null;
   }
-  const versionLabel = getProviderVersionLabel(advisory.latestVersion);
+  const current = getProviderVersionLabel(advisory.currentVersion);
+  const latest = getProviderVersionLabel(advisory.latestVersion);
   return {
     title: resolve(msg("Update available")),
-    detail:
-      advisory.message ??
-      (versionLabel
-        ? resolve(msg`Update available: install ${{ version: versionLabel }}.`)
-        : resolve(msg("Update available: install the latest provider version."))),
+    detail: advisory.message ?? (current && latest ? `${current} → ${latest}` : latest),
     updateCommand: advisory.updateCommand,
     emphasis: "normal",
     targetVersion: null,
@@ -138,6 +159,11 @@ export interface ProviderVersionState {
   readonly run: { readonly label: string; readonly targetVersion?: string } | null;
 }
 
+export const hasProviderCompatibilityWarning = (provider: ServerProvider | undefined): boolean => {
+  const status = provider?.compatibilityAdvisory?.status;
+  return status === "graceful" || status === "unsupported" || status === "broken";
+};
+
 /** What a provider's page says about its version, and what it can do about it. */
 export function providerVersionState(
   provider: ServerProvider | undefined,
@@ -191,17 +217,18 @@ export function providerVersionState(
         ? updateState.message
         : null) ?? resolve(msg("Starting update")))
     : null;
+  const restart =
+    enabled && !isUpdating && provider !== undefined ? getProviderRestartNotice(provider) : null;
   return {
     advisory,
     isReinstall,
     isUpdating,
-    progress,
+    progress: progress && providerUpdateMessage(progress, resolve),
     problem:
       !isUpdating && (updateState?.status === "failed" || updateState?.status === "unchanged")
-        ? updateState.message
+        ? updateState.message && providerUpdateMessage(updateState.message, resolve)
         : null,
-    restartNotice:
-      enabled && !isUpdating && provider !== undefined ? getProviderRestartNotice(provider) : null,
+    restartNotice: restart && providerUpdateMessage(restart, resolve),
     run: !runnable
       ? null
       : targetVersion !== null

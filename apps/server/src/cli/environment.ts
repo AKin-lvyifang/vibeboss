@@ -11,8 +11,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as References from "effect/References";
 import * as Option from "effect/Option";
+import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
@@ -21,17 +21,16 @@ import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
-
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { resolveServerEnvironmentLabel } from "../environment/ServerEnvironmentLabel.ts";
-import * as PeerLinks from "../peer/PeerLinks.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { expandHomePath } from "../os-jank.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import {
   authLocationFlags,
   baseDirFlag,
@@ -107,6 +106,10 @@ export class EnvironmentLinkUsageError extends Schema.TaggedError<EnvironmentLin
   override get message(): string {
     return this.detail;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 export class EnvironmentLinkBatchError extends Schema.TaggedError<EnvironmentLinkBatchError>()(
@@ -115,6 +118,10 @@ export class EnvironmentLinkBatchError extends Schema.TaggedError<EnvironmentLin
 ) {
   override get message(): string {
     return `${this.failed} of ${this.total} environments were not linked.`;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -216,7 +223,9 @@ const environmentLinkCommand = Command.make("link", {
     Argument.optional,
   ),
   alternateUrl: Flag.String("url").pipe(
-    Flag.withDescription("Another address for the same environment, tried after the first."),
+    Flag.withDescription(
+      "Another address for the same environment. An encrypted one is used instead of a plain http LAN address.",
+    ),
     Flag.atLeast(0),
   ),
   pairingCode: Flag.String("pairing-code").pipe(
@@ -237,7 +246,7 @@ const environmentLinkCommand = Command.make("link", {
   ),
 }).pipe(
   Command.withDescription(
-    "Link another VibeBoss environment, so agents here can work there. It shows up there under Authorized clients in Settings → Sharing & access, where it can be revoked.",
+    "Link another VibeBoss environment, so agents here can work there. It shows up there under Clients in Settings → Sharing & access, where it can be revoked.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -325,6 +334,10 @@ export class EnvironmentNameUsageError extends Schema.TaggedError<EnvironmentNam
 ) {
   override get message(): string {
     return this.detail;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 

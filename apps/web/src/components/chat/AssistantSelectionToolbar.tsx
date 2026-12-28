@@ -1,3 +1,6 @@
+import { useGT } from "gt-react";
+import { Button } from "../ui/button";
+import { QuoteIcon, Volume2Icon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
@@ -5,44 +8,43 @@ import {
 } from "@t3tools/contracts/assistantCitations";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useGT } from "gt-react";
-import { QuoteIcon, Volume2Icon } from "lucide-react";
 import {
-  type MouseEvent,
-  type RefObject,
   use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
   captureAssistantTextSelection,
+  withCiteClick,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
+  selectionClipRects,
   type SelectionPoint,
 } from "~/lib/selectionActions";
-import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { Button } from "../ui/button";
 import { Group } from "../ui/group";
 import { usePortalContainer } from "../ui/portal-container";
-import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {
   captureHtmlRenderSelection,
   clearHtmlRenderSelection,
-  type HeldHtmlRenderSelection,
   listenForHtmlRenderSelection,
+  type HeldHtmlRenderSelection,
 } from "../vibeboss/htmlRenderSelection";
+import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import { VibeBossSelectionSideChatButton } from "./VibeBossSelectionSideChatButton";
 
 function releaseFrameSelection(held: RefObject<HeldHtmlRenderSelection | null>) {
@@ -78,7 +80,7 @@ export function AssistantSelectionToolbar({
       Parameters<typeof resolveSelectionToolbarPosition>[0],
       "bounds" | "selection" | "anchorLeft" | "release"
     >;
-    sourceAnchor: AssistantCitationSourceAnchor;
+    sourceAnchor: AssistantCitationSourceAnchor & { range: Range };
   } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
@@ -218,26 +220,7 @@ export function AssistantSelectionToolbar({
         if (!fragment.toString().trim()) continue;
         const lines = Array.from(fragment.getClientRects());
         if (!lines.some((line) => isSelectionRectVisible(line, [viewportRect]))) continue;
-        const clips: Pick<DOMRect, "left" | "right" | "top" | "bottom">[] = [viewportRect];
-        for (
-          let element = node.parentElement;
-          element && element !== viewport;
-          element = element.parentElement
-        ) {
-          const style = getComputedStyle(element);
-          const clipX = style.overflowX !== "visible";
-          const clipY = style.overflowY !== "visible";
-          if (!clipX && !clipY) continue;
-          const bounds = element.getBoundingClientRect();
-          const left = bounds.left + element.clientLeft;
-          const top = bounds.top + element.clientTop;
-          clips.push({
-            left: clipX ? left : -Infinity,
-            right: clipX ? left + element.clientWidth : Infinity,
-            top: clipY ? top : -Infinity,
-            bottom: clipY ? top + element.clientHeight : Infinity,
-          });
-        }
+        const clips = [viewportRect, ...selectionClipRects(node.parentElement, viewport)];
         visible = lines.some((line) => isSelectionRectVisible(line, clips));
       }
       if (!visible) {
@@ -311,19 +294,8 @@ export function AssistantSelectionToolbar({
     setSelection(null);
   };
   const cite = (event: MouseEvent<HTMLButtonElement>) => {
-    let { sourceAnchor } = selection;
-    // Keyboard activation reports detail 0. Keep the editor clear of a tapping finger.
-    if (
-      event.detail > 0 &&
-      !("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
-    ) {
-      const source = sourceAnchor.source.getBoundingClientRect();
-      sourceAnchor = {
-        ...sourceAnchor,
-        clickedAt: { x: event.clientX - source.left, y: event.clientY - source.top },
-      };
-    }
-    if (tooLong || !onCite?.(selection.citation, sourceAnchor)) return false;
+    if (tooLong || !onCite?.(selection.citation, withCiteClick(selection.sourceAnchor, event)))
+      return false;
     view.getSelection()?.removeAllRanges();
     dismiss();
     return true;

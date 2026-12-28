@@ -1,22 +1,12 @@
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
-import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts/usage";
-import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
+import { useIsFocused, useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
 import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
   usageProgress,
 } from "@t3tools/client-runtime/state/usage-progress";
-import {
-  isCompatibleUsageContractVersion,
-  isModelCostUnknown,
-  splitOutputTokens,
-  type DailyTotals,
-  type MergedUsage,
-} from "@t3tools/shared/usageMerge";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts/usage";
 import {
   enumerateDays,
   enumerateHourStarts,
@@ -27,46 +17,61 @@ import {
   makeWindow,
 } from "@t3tools/shared/usageFormat";
 import {
-  formatUsageContractMismatch,
   formatCacheSavings,
+  formatUsageContractMismatch,
   usageSourceMessages,
 } from "@t3tools/shared/usageFormatCopy";
 import {
+  isCompatibleUsageContractVersion,
+  isModelCostUnknown,
+  splitOutputTokens,
+  type DailyTotals,
+  type MergedUsage,
+} from "@t3tools/shared/usageMerge";
+import { VIBEBOSS_WRAPPED } from "@t3tools/shared/VibeBossSettingsVisibility";
+import {
   msg,
+  part,
+  plural,
   T,
   useGT,
   useLocale,
   useMessages,
   Var,
-  plural,
-  part,
   type Msg,
 } from "gt-react-native";
 import { use, useRef, useState, type ReactNode } from "react";
-import { View } from "react-native";
-import { RefreshControl } from "../../components/ui/RefreshControl";
+import { Pressable, View } from "react-native";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { RefreshControl } from "../../components/ui/RefreshControl";
+import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { useEnvironmentSymbol } from "../../state/environmentSymbol";
+import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 
+import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 import { ProviderIcon } from "../../components/ProviderIcon";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { useReduceMotionEnabled } from "../../lib/appState";
 import { AppText as Text } from "../../components/ui/AppText";
-import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
-import { cn } from "../../lib/cn";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
-import { SettingsScreen } from "../settings/components/SettingsScreen";
+import { useReduceMotionEnabled } from "../../lib/appState";
+import { cn } from "../../lib/cn";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import { useWrappedUnopened } from "../../state/wrapped-notice";
+import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
+import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { UsageAccessCard } from "./UsageAccessCard";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
-import { UsageAccessCard, type UsageAccessPrompt } from "./UsageAccessCard";
+import type { UsageChartMetric } from "./usageChartData";
 import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
-import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
-import type { UsageChartMetric } from "./usageChartData";
+import { useRefreshLimits } from "./UsageLimitsSection";
 import {
   PROVIDER_LABEL,
   PROVIDER_ORDER,
@@ -131,6 +136,8 @@ function UsageScreen(props: {
   readonly tabParam: string | undefined;
 }) {
   const gt = useGT();
+  const isWrappedUnopened = useWrappedUnopened();
+  const navigation = useNavigation();
   const m = useMessages();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({
@@ -266,6 +273,7 @@ function UsageScreen(props: {
       onPress: () => setHiddenProviders((hidden) => toggleUsageProvider(hidden, provider)),
     })),
   };
+  const symbolOf = useEnvironmentSymbol();
   const filterMenu = {
     title: showingLimits ? gt`Filter usage environments` : gt`Filters`,
     icon:
@@ -282,6 +290,7 @@ function UsageScreen(props: {
       ...environments.map((environment) => ({
         id: `environment:${environment.environmentId}`,
         title: environment.label,
+        icon: symbolOf(environment.environmentId),
         subtitle: usageEnvironmentStatus(environment, refreshingUsage, m),
         selected:
           selectedEnvironmentIds === null || selectedEnvironmentIds.has(environment.environmentId),
@@ -319,6 +328,33 @@ function UsageScreen(props: {
           }
         >
           <View className="w-full gap-4 self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
+            {VIBEBOSS_WRAPPED ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Open Wrapped 2026`}
+                onPress={() =>
+                  (navigation as { navigate: (name: string) => void }).navigate("Wrapped")
+                }
+                className="flex-row items-center justify-between rounded-[24px] border-continuous bg-grouped-card px-4 py-3.5 active:opacity-80"
+              >
+                <View className="flex-1 gap-0.5 pr-3">
+                  <View className="flex-row items-center gap-1.5">
+                    <Text className="text-xs font-t3-semibold text-primary-text">
+                      <T>Wrapped 2026</T>
+                    </Text>
+                    {isWrappedUnopened ? <View className="size-2 rounded-full bg-primary" /> : null}
+                  </View>
+                  <Text className="text-base font-t3-medium text-foreground">
+                    <T>See your year across connected machines</T>
+                  </Text>
+                </View>
+                <SymbolView
+                  name="chevron.right"
+                  size={13}
+                  tintColorClassName="accent-foreground-tertiary"
+                />
+              </Pressable>
+            ) : null}
             {wide ? (
               <View className="flex-row items-center gap-3">
                 {showingLimits ? (

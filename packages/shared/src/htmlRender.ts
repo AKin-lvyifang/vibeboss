@@ -1,35 +1,37 @@
 import {
+  base as baseCss,
+  bootstrap,
+  escape,
+  filePreviewScroll,
+  nativeOpenImage,
+  selection,
+  vibebossSelection,
+} from "./htmlRender/assets.generated.ts";
+import {
+  CLEAR_SELECTION_METHOD,
+  CONTAIN_SCROLL_FRAGMENT_KEY,
+  FILE_PREVIEW_RESTORE_SCROLL_METHOD,
+  FILE_PREVIEW_SCROLL_METHOD,
+  FILE_PREVIEW_SCROLL_RESTORED_METHOD,
+  HOST_CONTEXT_CHANGED_METHOD,
+  INERT_LINKS_FRAGMENT_KEY,
+  KEY_DOWN_METHOD,
+  OPEN_IMAGE_METHOD,
+  OPEN_LINK_METHOD,
+  SELECTION_METHOD,
+  SHORTCUTS_METHOD,
+  SIZE_CHANGED_METHOD,
+  THEME_FRAGMENT_KEY,
+  VIBEBOSS_SELECTION_METHOD,
+} from "./htmlRender/protocol.ts";
+import { GENERIC_MIME_TYPES } from "./image.ts";
+import { graphemeCutIndex } from "./String.ts";
+import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
   type ThemeAppearance,
   type ThemeColors,
 } from "./themePalettes.ts";
-import { GENERIC_MIME_TYPES } from "./image.ts";
-import {
-  HOST_CONTEXT_CHANGED_METHOD,
-  OPEN_LINK_METHOD,
-  SIZE_CHANGED_METHOD,
-  SHORTCUTS_METHOD,
-  KEY_DOWN_METHOD,
-  OPEN_IMAGE_METHOD,
-  SELECTION_METHOD,
-  CLEAR_SELECTION_METHOD,
-  THEME_FRAGMENT_KEY,
-  CONTAIN_SCROLL_FRAGMENT_KEY,
-  INERT_LINKS_FRAGMENT_KEY,
-  FILE_PREVIEW_SCROLL_METHOD,
-  FILE_PREVIEW_RESTORE_SCROLL_METHOD,
-  FILE_PREVIEW_SCROLL_RESTORED_METHOD,
-} from "./htmlRender/protocol.ts";
-import {
-  base as baseCss,
-  bootstrap,
-  escape,
-  nativeOpenImage,
-  filePreviewScroll,
-  selection as selectionScript,
-} from "./htmlRender/assets.generated.ts";
-import { graphemeCutIndex } from "./String.ts";
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;
@@ -310,8 +312,8 @@ export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
 export const HTML_RENDER_ESCAPE_SCRIPT = `<script>${escape}</script>`;
 
 /** VibeBoss: asks for the selection script, served with the page so earlier pages get it too. */
-export const HTML_RENDER_SELECTION_PARAM = "vibeboss-selection";
-export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selectionScript}</script>`;
+export const VIBEBOSS_HTML_RENDER_SELECTION_PARAM = "vibeboss-selection";
+export const VIBEBOSS_HTML_RENDER_SELECTION_SCRIPT = `<script>${vibebossSelection}</script>`;
 
 export const HTML_RENDER_CLEAR_SELECTION_MESSAGE = {
   jsonrpc: "2.0",
@@ -338,10 +340,12 @@ export interface HtmlRenderSelectionReport {
   readonly release: { readonly x: number; readonly y: number } | null;
 }
 
-export function readHtmlRenderSelection(data: unknown): HtmlRenderSelectionReport | undefined {
+export function readVibeBossHtmlRenderSelection(
+  data: unknown,
+): HtmlRenderSelectionReport | undefined {
   if (typeof data !== "object" || data === null) return undefined;
   const { jsonrpc, method, params } = data as Record<string, unknown>;
-  if (jsonrpc !== "2.0" || method !== SELECTION_METHOD) return undefined;
+  if (jsonrpc !== "2.0" || method !== VIBEBOSS_SELECTION_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
   const { selection, release } = params as Record<string, unknown>;
   if (selection === null) return { selection: null, release: null };
@@ -380,28 +384,70 @@ export function readHtmlRenderContentHeight(data: unknown) {
   return readHtmlRenderContentSize(data)?.height;
 }
 
+const GROWTH_PAUSE_MS = 300;
+
 /**
- * A page that sizes itself from its frame's height can chase the frame forever and shake the
- * thread. Once reported heights change direction several times within a second, the frame holds
- * the taller of the last two for the rest of the page's life.
+ * Holds the frame of a page that chases its height: for good once it keeps changing direction, or
+ * until it shrinks or changes width once it keeps growing. A chasing page is quiet while the frame
+ * pauses and grows right after; the second pause is longer, so steady growth cannot match both.
  */
 export function htmlRenderHeightFollower() {
   let previous: number | undefined;
+  let previousWidth: number | undefined;
   let direction = 0;
   let flips: number[] = [];
-  let held: number | undefined;
-  return (reported: number, now: number): number => {
-    if (held !== undefined) return held;
-    // Flips count as the frame shows them, so a page past the fit cap is never held.
+  let flipHeld = false;
+  let grows: number[] = [];
+  let chases = 0;
+  let resumedAt = -Infinity;
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  return (reported: number, width: number, apply: (height: number) => void) => {
+    const now = performance.now();
+    const paused = pause !== undefined;
+    clearTimeout(pause);
+    pause = undefined;
+    if (flipHeld) return apply(previous!);
+    // Changes count as the frame shows them, so a page past the fit cap is never held.
     const height = clampHtmlRenderFitHeight(reported);
-    const next = previous === undefined ? 0 : Math.sign(height - previous);
+    const shown = previous ?? height;
+    const next = Math.sign(height - shown);
+    const resized = width !== previousWidth;
+    previousWidth = width;
     if (next !== 0 && next === -direction) {
       flips = [...flips.filter((at) => now - at < 1000), now];
-      if (flips.length >= 4) held = Math.max(height, previous ?? height);
+      flipHeld = flips.length >= 4;
     }
     if (next !== 0) direction = next;
+    if (flipHeld) {
+      previous = Math.max(height, shown);
+      return apply(previous);
+    }
+    if (resized || next < 0 || paused) {
+      grows = [];
+      chases = 0;
+    } else if (next > 0) {
+      if (chases === 2) return apply(shown);
+      grows = [...grows.filter((at) => now - at < 2000), now];
+      chases = now - resumedAt <= GROWTH_PAUSE_MS ? chases + 1 : 0;
+      if (chases > 0 || grows.length >= 8) {
+        if (chases < 2) {
+          // oxlint-disable-next-line effecttsgo/global-timers -- runs in the browser, outside Effect
+          pause = setTimeout(
+            () => {
+              pause = undefined;
+              grows = [];
+              resumedAt = performance.now();
+              previous = height;
+              apply(height);
+            },
+            GROWTH_PAUSE_MS * (chases + 1),
+          );
+        }
+        return apply(shown);
+      }
+    }
     previous = height;
-    return held ?? height;
+    apply(height);
   };
 }
 
@@ -685,4 +731,44 @@ export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
     method: FILE_PREVIEW_RESTORE_SCROLL_METHOD,
     params: { x: scroll.x, y: scroll.y },
   } as const;
+}
+
+export const HTML_RENDER_SELECTION_PARAM = "t3-selection";
+export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selection}</script>`;
+export const HTML_RENDER_NATIVE_SELECTION_SCRIPT = `${selection}true;`;
+
+export function readHtmlRenderSelection(data: unknown) {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== SELECTION_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { text, left, right, top, bottom } = params as Record<string, unknown>;
+  if (
+    typeof text !== "string" ||
+    text.length > 8001 ||
+    typeof left !== "number" ||
+    !Number.isFinite(left) ||
+    typeof top !== "number" ||
+    !Number.isFinite(top) ||
+    typeof bottom !== "number" ||
+    !Number.isFinite(bottom)
+  )
+    return undefined;
+  if (!text.trim()) return null;
+  return {
+    text,
+    left,
+    // Older servers inject a script that does not report it.
+    right: typeof right === "number" && Number.isFinite(right) ? right : undefined,
+    top,
+    bottom,
+  };
+}
+
+/** Whether a selection message was sent because the page scrolled, not because it lost focus. */
+export function isHtmlRenderSelectionScrolled(data: unknown): boolean {
+  return (
+    readHtmlRenderSelection(data) === null &&
+    (data as { params: Record<string, unknown> }).params.scrolled === true
+  );
 }

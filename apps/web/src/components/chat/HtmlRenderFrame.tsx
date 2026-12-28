@@ -2,38 +2,42 @@ import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  clampHtmlRenderFitHeight,
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_MAX_FIT_HEIGHT,
   HTML_RENDER_SELECTION_PARAM,
   htmlRenderFileName,
   htmlRenderFitHeight,
   type HtmlRenderReference,
+  VIBEBOSS_HTML_RENDER_SELECTION_PARAM,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
 import { type ComponentProps, useEffect, useState } from "react";
-
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
-
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { observeResize } from "~/lib/observeResize";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
-import { readRenderHeights, rememberRenderHeight, renderHeightKey } from "./htmlRenderHeights";
-import { HtmlRenderDialog } from "./HtmlRenderDialog";
-import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { toastManager } from "../ui/toast";
+import { HtmlRenderDialog } from "./HtmlRenderDialog";
+import { readRenderHeights, rememberRenderHeight, renderHeightKey } from "./htmlRenderHeights";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
 
-function withParam(url: string, param: string) {
+function previewSrc(url: string, fullscreen: boolean) {
   const src = new URL(url, window.location.href);
-  src.searchParams.set(param, "");
+  src.searchParams.set(
+    fullscreen ? HTML_RENDER_SELECTION_PARAM : VIBEBOSS_HTML_RENDER_SELECTION_PARAM,
+    "",
+  );
+  if (fullscreen) src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
   return src.href;
 }
-
-const fullscreenSrc = (url: string) => withParam(url, HTML_RENDER_FULLSCREEN_PARAM);
 
 /** The full-screen page. One that a dropped connection left unfinished loads again afterwards. */
 function ExpandedHtmlRender(
@@ -47,7 +51,7 @@ function ExpandedHtmlRender(
   const [page, setPage] = useState({ src: props.src, reconnects });
   const [completeSrc, setCompleteSrc] = useState<string | null>(null);
   if (page.reconnects !== reconnects && page.src !== completeSrc && assetUrl._tag === "Success") {
-    setPage({ src: fullscreenSrc(assetUrl.url), reconnects });
+    setPage({ src: previewSrc(assetUrl.url, true), reconnects });
   }
   return (
     <HtmlRenderDialog {...dialog} src={page.src} onComplete={() => setCompleteSrc(page.src)} />
@@ -55,6 +59,10 @@ function ExpandedHtmlRender(
 }
 
 export function HtmlRenderFrame(props: {
+  readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
+  readonly onCite?:
+    | ((text: string, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | undefined;
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
@@ -94,7 +102,7 @@ export function HtmlRenderFrame(props: {
     setLoaded({ src: props.staticSrc, expiresAt: Number.POSITIVE_INFINITY });
   } else if (loaded === null && assetUrl._tag === "Success") {
     setLoaded({
-      src: withParam(assetUrl.url, HTML_RENDER_SELECTION_PARAM),
+      src: assetUrl.url,
       expiresAt: assetUrl.expiresAt,
     });
   }
@@ -118,17 +126,21 @@ export function HtmlRenderFrame(props: {
       {src !== null ? (
         <>
           <HtmlRenderDocument
-            src={src}
+            src={props.staticSrc === undefined ? previewSrc(src, false) : src}
             title={title}
             threadRef={props.threadRef}
+            onAskInSideChat={props.onAskInSideChat}
+            onCite={props.onCite}
             className="block size-full"
             containScroll
             awaitingHeight={knownHeight === undefined}
             onContentHeight={(displayHeight, measured) => {
+              // A held page asks for more than it gets, so its height would reopen it taller.
+              const held = displayHeight < clampHtmlRenderFitHeight(measured.height);
               // Older published pages only send a height.
               rememberRenderHeight(
                 renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
-                measured.height,
+                held ? HTML_RENDER_MAX_FIT_HEIGHT : measured.height,
               );
               setContentHeight(displayHeight);
             }}
@@ -147,7 +159,7 @@ export function HtmlRenderFrame(props: {
                         ? src
                         : await refresh().catch(() => null);
                     if (url !== null) {
-                      setExpandedSrc(props.staticSrc === undefined ? fullscreenSrc(url) : url);
+                      setExpandedSrc(props.staticSrc === undefined ? previewSrc(url, true) : url);
                     } else
                       toastManager.add({
                         type: "error",
@@ -174,6 +186,8 @@ export function HtmlRenderFrame(props: {
               src={expandedSrc}
               htmlRender={props.htmlRender}
               threadRef={props.threadRef}
+              onAskInSideChat={props.onAskInSideChat}
+              onCite={props.onCite}
               onClose={() => setExpandedSrc(null)}
             />
           ) : null}

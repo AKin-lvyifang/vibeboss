@@ -30,3 +30,5 @@ export const VIBEBOSS_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   // MCP servers every agent gets live in Skills, MCP & plugins instead.
   "/settings/tools",
 ]);
+
+export const VIBEBOSS_WRAPPED = false;

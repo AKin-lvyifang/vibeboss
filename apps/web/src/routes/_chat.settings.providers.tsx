@@ -88,9 +88,8 @@ function EnvironmentProviders(props: {
     <>
       <ProviderSettingsPanel
         environmentId={props.environmentId}
-        {...(instanceId ? { instanceId } : {})}
+        instanceId={instanceId}
         projectIds={props.projectIds}
-        scoped
       />
       {preset && presetInstanceId === undefined ? (
         <AddProviderInstanceDialog

@@ -1,40 +1,56 @@
-import * as NodeZlib from "node:zlib";
-
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
-import * as Mime from "effect/http/Mime";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
-import { isDevProxiedPath } from "@t3tools/shared/devProxy";
-import {
-  injectMcpAppCookieBootstrap,
-  injectMcpAppDocumentBootstrap,
-  injectMcpAppThemeBootstrap,
-  MCP_APP_MAX_HTML_BYTES,
-} from "@t3tools/shared/mcpApp";
-import {
-  FILE_PREVIEW_SCROLL_SCRIPT,
-  HTML_RENDER_ESCAPE_SCRIPT,
-  HTML_RENDER_FULLSCREEN_PARAM,
-  HTML_RENDER_SELECTION_PARAM,
-  HTML_RENDER_SELECTION_SCRIPT,
-} from "@t3tools/shared/htmlRender";
-import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
-import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
   DESKTOP_READINESS_CHALLENGE_PARAM,
   DESKTOP_READINESS_PROOF_PATH,
   desktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
-import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
+import { isDevProxiedPath } from "@t3tools/shared/devProxy";
+import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
+import {
+  FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_RENDER_ESCAPE_SCRIPT,
+  HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_SELECTION_PARAM,
+  HTML_RENDER_SELECTION_SCRIPT,
+  VIBEBOSS_HTML_RENDER_SELECTION_PARAM,
+  VIBEBOSS_HTML_RENDER_SELECTION_SCRIPT,
+} from "@t3tools/shared/htmlRender";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
+import {
+  injectMcpAppCookieBootstrap,
+  injectMcpAppDocumentBootstrap,
+  injectMcpAppThemeBootstrap,
+  MCP_APP_MAX_HTML_BYTES,
+} from "@t3tools/shared/mcpApp";
+import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
+import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Function from "effect/Function";
+import * as Hash from "effect/Hash";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
+import * as HttpMiddleware from "effect/http/HttpMiddleware";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Mime from "effect/http/Mime";
 import * as Layer from "effect/Layer";
+import * as OtlpSerialization from "effect/observability/OtlpSerialization";
+import * as OtlpTracer from "effect/observability/OtlpTracer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -42,42 +58,27 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
-import * as Function from "effect/Function";
-import * as HttpBody from "effect/http/HttpBody";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as HttpEffect from "effect/http/HttpEffect";
-import * as HttpMiddleware from "effect/http/HttpMiddleware";
-import * as HttpPlatform from "effect/http/HttpPlatform";
-import * as HttpRouter from "effect/http/HttpRouter";
-import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import * as HttpServerRequest from "effect/http/HttpServerRequest";
-import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
-import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
-import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as OtlpTracer from "effect/observability/OtlpTracer";
-import * as OtlpSerialization from "effect/observability/OtlpSerialization";
-
-import * as ServerConfig from "./config.ts";
+import * as NodeZlib from "node:zlib";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
-import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
-import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
   storeAttachmentUpload,
   validateAttachmentUploadToken,
 } from "./assets/AttachmentUpload.ts";
-import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
+import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
+import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
-import { isDirectRouteRequest } from "./auth/utils.ts";
-import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
 import {
   annotateEnvironmentRequest,
-  failEnvironmentScopeRequired,
   failEnvironmentAuthInvalid,
   failEnvironmentInternal,
+  failEnvironmentScopeRequired,
 } from "./auth/http.ts";
+import { isDirectRouteRequest } from "./auth/utils.ts";
+import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
+import * as ServerConfig from "./config.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
+import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import {
   browserApiCorsAllowedHeaders,
   browserApiCorsAllowedMethods,
@@ -85,8 +86,8 @@ import {
   DESKTOP_RENDERER_ORIGINS,
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
-import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
+import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
@@ -280,7 +281,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly file?: OpenMediaFile;
     readonly renderIntent?: "mcp-app" | "file-preview";
     readonly mcpAppDocumentProof?: string;
-    readonly forwardHtmlEscape?: boolean;
+    readonly htmlRenderScript?: string;
     readonly reportHtmlSelection?: boolean;
   },
   rangeHeader?: string,
@@ -339,16 +340,35 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       );
     }
   }
-  const htmlScripts =
-    (asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : "") +
-    (asset.reportHtmlSelection ? HTML_RENDER_SELECTION_SCRIPT : "");
-  if (htmlScripts && !asset.download && headers["Content-Type"] === "text/html; charset=utf-8") {
+  const htmlRenderScript =
+    (asset.htmlRenderScript ?? "") +
+    (asset.reportHtmlSelection ? VIBEBOSS_HTML_RENDER_SELECTION_SCRIPT : "");
+  if (
+    htmlRenderScript &&
+    !asset.download &&
+    headers["Content-Type"] === "text/html; charset=utf-8"
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const info = yield* fs.stat(asset.path);
+    const modifiedAt = Option.getOrUndefined(info.mtime);
+    if (modifiedAt !== undefined) {
+      // The page is the file plus the script, so a VibeBoss update that changes the script must miss.
+      const scriptHash = Hash.string(htmlRenderScript).toString(16);
+      headers.ETag = weakFileEtag(info.size, modifiedAt.getTime(), `${scriptHash}-`);
+    }
+    if (matchesIfNoneMatch(conditionalHeaders?.ifNoneMatch, headers.ETag)) {
+      return HttpServerResponse.empty({
+        status: 304,
+        headers: { ...headers, Vary: "Accept-Encoding" },
+      });
+    }
     if (method === "HEAD") {
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
-    const fs = yield* FileSystem.FileSystem;
     return HttpServerResponse.stream(
-      fs.stream(asset.path).pipe(Stream.concat(Stream.make(new TextEncoder().encode(htmlScripts)))),
+      fs
+        .stream(asset.path)
+        .pipe(Stream.concat(Stream.make(new TextEncoder().encode(htmlRenderScript)))),
       { headers },
     );
   }
@@ -901,8 +921,14 @@ export const layerAssetRoute = HttpRouter.add(
     return yield* assetFileResponse(
       {
         ...asset,
-        forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM),
-        reportHtmlSelection: url.value.searchParams.has(HTML_RENDER_SELECTION_PARAM),
+        reportHtmlSelection: url.value.searchParams.has(VIBEBOSS_HTML_RENDER_SELECTION_PARAM),
+        htmlRenderScript:
+          (url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM)
+            ? HTML_RENDER_ESCAPE_SCRIPT
+            : "") +
+          (url.value.searchParams.has(HTML_RENDER_SELECTION_PARAM)
+            ? HTML_RENDER_SELECTION_SCRIPT
+            : ""),
       },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],

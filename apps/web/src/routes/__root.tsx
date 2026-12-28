@@ -1,81 +1,79 @@
-import { useBroadcastMode } from "~/hooks/useBroadcastMode";
-import { reportClientError } from "~/lib/clientErrorReporting";
-import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
+import { useAtomValue } from "@effect/atom-react";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import {
-  Outlet,
-  Link,
-  redirect,
-  createRootRoute,
-  type ErrorComponentProps,
-  useLocation,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
-import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-
-import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
-import { AppSidebarLayout } from "../components/AppSidebarLayout";
-import { CommandPalette } from "../components/CommandPalette";
-import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
-import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
-import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
-import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
-import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
-import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
-import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
-import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
-import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
-import { DevReplayHost } from "../components/DevReplayHost";
-import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
-import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
-import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
-import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
-import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
-import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
-import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
-import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
-import { isShellLessPage } from "../components/sidebar/mainAppLocation";
-import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
-import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "../vibeboss";
-import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
-import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
-import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
-import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-import { Button } from "../components/ui/button";
-import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
-import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
-import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
-import { isElectron } from "../env";
-import { VibeBossWhatsNewDialog } from "../components/vibeboss/VibeBossWhatsNewDialog";
-import { VibeBossOnboardingGate } from "../components/vibeboss/VibeBossOnboardingGate";
-import { VibeBossOnboardingHost } from "../components/vibeboss/VibeBossOnboardingHost";
-import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKeyFromPath,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { useUiStateStore } from "../uiStateStore";
-import { configureClientTracing } from "../observability/clientTracing";
+import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
+import {
+  createRootRoute,
+  type ErrorComponentProps,
+  Link,
+  Outlet,
+  redirect,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
+import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useBroadcastMode } from "~/hooks/useBroadcastMode";
+import { reportClientError } from "~/lib/clientErrorReporting";
+import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
+import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
+import { AppSidebarLayout } from "../components/AppSidebarLayout";
+import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
+import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
+import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
+import { ConnectOnboardingDialogHost } from "../components/cloud/ConnectOnboardingDialogHost";
+import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
+import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
+import { CommandPalette } from "../components/CommandPaletteHost";
+import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
+import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
+import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
+import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
+import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
+import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
+import { DevReplayHost } from "../components/DevReplayHost";
+import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
+import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
+import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
+import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
+import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
+import { isShellLessPage } from "../components/sidebar/mainAppLocation";
+import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
+import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
+import { Button } from "../components/ui/button";
+import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
+import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
+import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
+import { VibeBossOnboardingGate } from "../components/vibeboss/VibeBossOnboardingGate";
+import { VibeBossOnboardingHost } from "../components/vibeboss/VibeBossOnboardingHost";
+import { VibeBossWhatsNewDialog } from "../components/vibeboss/VibeBossWhatsNewDialog";
+import { VibeBossMascotSync } from "../components/VibeBossMascotSync";
+import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
+import { isElectron } from "../env";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { useClientSettings } from "../hooks/useSettings";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
-import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
-import { isLocalEnvironmentDisabled } from "../localEnvironment";
-import { useAtomValue } from "@effect/atom-react";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
-import { VibeBossMascotSync } from "../components/VibeBossMascotSync";
-import { readProject } from "../state/entities";
-
-import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
+import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
+import { isLocalEnvironmentDisabled } from "../localEnvironment";
+import { configureClientTracing } from "../observability/clientTracing";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readProject } from "../state/entities";
+import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
+import { useUiStateStore } from "../uiStateStore";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "../vibeboss";
 
 // Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
 // page must stay on its result instead of falling through to the hosted app.
@@ -208,7 +206,7 @@ function RootRouteBranch() {
       {isElectron ? <RunningThreadKeepAlive /> : null}
       {isElectron ? <VibeBossWhatsNewDialog /> : null}
       <RelayClientInstallDialog />
-      <ConnectOnboardingDialog />
+      <ConnectOnboardingDialogHost />
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />

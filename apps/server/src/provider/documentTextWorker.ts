@@ -1,15 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- isolated CLI worker; no server runtime is loaded here.
-import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
-import * as NodeStreamConsumers from "node:stream/consumers";
-import * as NodeUtil from "node:util";
-import { characterEntities } from "character-entities";
-import { SaxesParser, type SaxesTagPlain } from "saxes";
-import * as Yauzl from "yauzl";
 import {
   notebookOutputGroups,
-  notebookStripEscStrings,
   notebookStreamText,
+  notebookStripEscStrings,
 } from "@t3tools/shared/notebookOutput";
 import {
   RTF_CHARACTERS,
@@ -27,9 +20,16 @@ import {
   type RtfDecoder,
   type RtfParagraph,
 } from "@t3tools/shared/rtf";
-import { rtfDropDownChoices } from "@t3tools/shared/rtfFormField";
+import { rtfFormFieldChoices } from "@t3tools/shared/rtfFormField";
 import { scriptNumber } from "@t3tools/shared/scriptNumber";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
+import { characterEntities } from "character-entities";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeStreamConsumers from "node:stream/consumers";
+import * as NodeUtil from "node:util";
+import { SaxesParser, type SaxesTagPlain } from "saxes";
+import * as Yauzl from "yauzl";
 
 const MAX_INPUT = 16 * 1024 * 1024;
 const MAX_EXPANDED = 32 * 1024 * 1024;
@@ -3690,8 +3690,8 @@ function* rtfParts(
   const characterStyle = /\*[\r\n]*\\cs-?\d/y;
   const characterStyles = new Map<number, RtfCharacterStyle>();
   let footnoteDepth: number | undefined;
-  const dropDownChoice = rtfDropDownChoices(source);
-  let shownEntry: number | undefined;
+  const dropDownChoice = rtfFormFieldChoices(source);
+  let shownEntry: ReturnType<typeof dropDownChoice>;
   // Read ordinary printable ASCII as one span, but leave RTF syntax and encoded bytes
   // to the decoder. A multibyte code page may use an ASCII byte as its trailing byte.
   const plainAscii = /[\u0020-\u005b\u005d-\u007a|~]+/y;
@@ -3790,7 +3790,8 @@ function* rtfParts(
             i += button[0].length;
           } else if (field && !hidden(field)) {
             shownEntry = dropDownChoice(i + 1);
-            const glyph = rtfSymbolField(source, i + 1);
+            const glyph =
+              typeof shownEntry === "string" ? shownEntry : rtfSymbolField(source, i + 1);
             if (glyph) yield glyph;
           }
         }

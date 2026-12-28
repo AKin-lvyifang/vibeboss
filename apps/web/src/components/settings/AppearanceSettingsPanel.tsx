@@ -1,13 +1,10 @@
-import type { CSSProperties } from "react";
-import { useState } from "react";
-import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
+  type ChatWidth,
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
-  type ChatWidth,
-  type HtmlPreviewWidth,
   type EffortDisplay,
   type EnvironmentIdentificationMode,
+  type HtmlPreviewWidth,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
@@ -15,32 +12,34 @@ import {
   MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@t3tools/contracts/settings";
+import { msg, type Msg, useGT, useMessages } from "gt-react";
+import { type CSSProperties, useState } from "react";
+import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
+import { useCustomThemes } from "../../hooks/useCustomThemes";
+import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useTheme } from "../../hooks/useTheme";
 import {
   resolveSidebarStageBackdropVariant,
   type SidebarStageBackdropVariant,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
-import { useCustomThemes } from "../../hooks/useCustomThemes";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
-import { useTheme } from "../../hooks/useTheme";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { AdvancedSettings } from "./AdvancedSettings";
+import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
+import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 import { ThemeLibrary } from "./ThemeSettings";
+import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
+import { TypographySection } from "./TypographySettings";
+import { VibeBossAppearanceSection } from "./VibeBossAppearanceSection";
 import {
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
-import { AdvancedSettings } from "./AdvancedSettings";
-import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
-import { TypographySection } from "./TypographySettings";
-import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
-import { VibeBossAppearanceSection } from "./VibeBossAppearanceSection";
-import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
-import { VIBEBOSS_HIDDEN_SETTING_ROWS } from "~/vibeboss";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -96,6 +95,7 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
 };
 
 export function AppearanceSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const searchableSetting = useSearchableSetting();
   const {
     appearanceMode,
@@ -159,7 +159,7 @@ export function AppearanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
+      <SettingsSection {...subsection("appearance")} variant="plain" hideTitle>
         <div id={searchableSetting("theme").id}>
           <ThemeLibrary
             appearanceMode={appearanceMode}
@@ -179,7 +179,7 @@ export function AppearanceSettingsPanel() {
 
       <VibeBossAppearanceSection />
 
-      <SettingsSection id="appearance-interface" title={gt`Interface`}>
+      <SettingsSection {...subsection("appearance-interface")}>
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt`Adjust the contrast of colors and borders across the interface.`}

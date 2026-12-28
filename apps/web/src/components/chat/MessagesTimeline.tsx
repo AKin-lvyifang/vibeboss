@@ -1,11 +1,14 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  LegendList,
+  type LegendListRef,
+  type MaintainScrollAtEndOptions,
+} from "@legendapp/list/react";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
-import { readAloudController } from "../../speech/readAloud";
-import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
-import { readAloudSourceAt } from "../../speech/readAloudHighlight";
-import { toastReadAloudError } from "./ReadAloudButton";
-import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
+import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   historyGapSeamsByRow,
   INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
@@ -17,27 +20,6 @@ import {
   type ThreadHistoryAutoLoadViewport,
   type ThreadHistoryGapSeam,
 } from "@t3tools/client-runtime/state/threads";
-import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
-import type { ToolCallDiffTarget } from "../../diffPanelStore";
-import { AudioPreviewUnmountContext } from "../files/AudioPreview";
-import { ThreadFindTimelineContext } from "./ThreadFindProvider";
-import { MarkdownFindContext } from "./markdownFindContext";
-import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
-import { WorkLogBlock, WorkLogRow } from "./WorkLog";
-import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
-import {
-  type EnvironmentId,
-  type MessageId,
-  type RunAttemptId,
-  type RunId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
-import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   expandRunFold,
   INITIAL_RUN_FOLDS,
@@ -45,29 +27,43 @@ import {
   toggleRunFold,
 } from "@t3tools/client-runtime/work-log/run-folds";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
-import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
-import { flushSync } from "react-dom";
-import { observeResize } from "~/lib/observeResize";
-import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
-import { useStableCallback } from "~/hooks/useStableCallback";
-
-const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
-const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
-const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds"] = [];
-
-const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
-
+import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import {
+  ThreadId,
+  type EnvironmentId,
+  type MessageId,
+  type RunAttemptId,
+  type RunId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
-import { observeVisibleAnimation } from "../../lib/visibleAnimation";
+import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
+import { T, useGT, useMessages, Var } from "gt-react";
+import {
+  ArrowRightIcon,
+  BotIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CircleAlertIcon,
+  MessageSquareIcon,
+  MessagesSquareIcon,
+  Minimize2Icon,
+} from "lucide-react";
 import {
   memo,
   use,
   useContext,
-  useLayoutEffect,
   useEffect,
   useEffectEvent,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentRef,
@@ -75,127 +71,131 @@ import {
   type Ref,
   type SyntheticEvent,
 } from "react";
-import {
-  LegendList,
-  type LegendListRef,
-  type MaintainScrollAtEndOptions,
-} from "@legendapp/list/react";
-import { type PendingApproval, type TimelineEntry } from "../../session-logic";
-import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
-import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
-import {
-  ArrowRightIcon,
-  BotIcon,
-  CircleAlertIcon,
-  MessageSquareIcon,
-  MessagesSquareIcon,
-  Minimize2Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-} from "lucide-react";
+import { flushSync } from "react-dom";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import type { ShortcutMatchContext } from "~/keybindings";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { observeResize } from "~/lib/observeResize";
+import { useOpenPrLink } from "~/lib/openPullRequestLink";
+import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
+import { cn } from "~/lib/utils";
+import type { ToolCallDiffTarget } from "../../diffPanelStore";
+import { useClientSettings } from "../../hooks/useSettings";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
+import type { PendingApproval, TimelineEntry } from "../../session-logic";
+import { readAloudController } from "../../speech/readAloud";
+import { readAloudSourceAt, setReadAloudRevealer } from "../../speech/readAloudHighlight";
+import { serverEnvironment } from "../../state/server";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import type { ChatFileAttachment, TurnDiffSummary } from "../../types";
+import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
-import { ExpandedImagePreview } from "./ExpandedImagePreview";
-import {
-  CHAT_TIMELINE_ANCHOR_OFFSET,
-  readTimelinePosition,
-  type RememberedTimelinePosition,
-  rememberTimelinePosition,
-} from "./timelineScrollAnchoring";
+import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
+import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
+import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
+import { useMemoryProposalJump } from "../vibeboss/useMemoryProposalJump";
+import type { AssistantCitationRequest } from "./AssistantCitationSource";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
-import type { ShortcutMatchContext } from "~/keybindings";
-import { type AssistantCitationRequest } from "./AssistantCitationSource";
-import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
+import { ExpandedImagePreview } from "./ExpandedImagePreview";
+import { MarkdownFindContext } from "./markdownFindContext";
+import { threadLinkOrigins } from "./MarkdownThreadLink";
+import { McpServerIconsProvider } from "./McpServerIconsContext";
 import {
-  resolveTimelineIsAtEnd,
-  resolveTimelineMinimapHasPersistentGutter,
-  resolveTimelineMinimapCurrentIndex,
   isTimelineMinimapTurnVisible,
-  resolveTimelineMinimapVisibleRange,
-  resolveTimelineMinimapHitStrip,
-  TIMELINE_MINIMAP_TARGET_OFFSET,
-  timelineTurnFoldRunIdsByEntryId,
-  timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
+  resolveTimelineIsAtEnd,
+  resolveTimelineMinimapCurrentIndex,
+  resolveTimelineMinimapHasPersistentGutter,
+  resolveTimelineMinimapHitStrip,
+  resolveTimelineMinimapVisibleRange,
+  TIMELINE_MINIMAP_TARGET_OFFSET,
+  timelineEntryRunId,
+  timelineRowHistoryEndOrdinal,
+  timelineTurnFoldRunIdsByEntryId,
   type MessagesTimelineRow,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
-import { type ThreadFindMatch } from "./threadFind";
-import { useThreadFindNavigation } from "./useThreadFindNavigation";
-import { useMemoryProposalJump } from "../vibeboss/useMemoryProposalJump";
-import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
-import { WorktreeSetupCard } from "./WorktreeSetupCard";
-import { useOpenPrLink } from "~/lib/openPullRequestLink";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { cn } from "~/lib/utils";
-import { type TimestampFormat } from "@t3tools/contracts/settings";
-import { type HandoffTimelineRun } from "./V2LifecycleRow";
-import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { useVibeBossUnreadDivider, VibeBossUnreadDividerRow } from "./VibeBossUnreadDivider";
-import type { UnreadDividerSnapshot } from "./vibebossUnreadDivider.logic";
-
-import { TimelineMinimap } from "./TimelineMinimap";
+import { toastReadAloudError } from "./ReadAloudButton";
+import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
+import type { ThreadFindMatch } from "./threadFind";
+import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import {
-  type TimelineRowSharedState,
-  type TimelineRowActivityState,
-  TimelineRowCtx,
-  TimelineRowActivityCtx,
-  type WorkGroupViewState,
-  type TimelineRow,
-} from "./timelineRowContext";
-import { threadLinkOrigins } from "./MarkdownThreadLink";
-import { McpServerIconsProvider } from "./McpServerIconsContext";
-import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
-import {
-  WorkGroupSection,
-  WorkingTimelineRow,
-  WorkDisclosure,
-  ThinkingTimelineRow,
-  LiveWorkEntryTimelineRow,
-  WorkGroupToggleTimelineRow,
-} from "./TimelineWorkGroupRows";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
-import { GeneratedImagesTimelineRow } from "./VibeBossImageGeneration";
-import { UserMessageRow } from "./TimelineUserMessageRow";
-import { RulesGuideTimelineRow } from "../vibeboss/RulesGuideCards";
-import { useTasteInjections } from "../vibeboss/TasteInjectionLine";
-import {
-  KnowledgeNoticeSlot,
-  placeKnowledgeNotices,
-  useKnowledgeNotices,
-} from "./VibeBossKnowledgeNotices";
-import {
-  AssistantTimelineRow,
   AssistantMetaTimelineRow,
-  ProposedPlanTimelineRow,
-  HtmlRenderTimelineRow,
-  SentMessageTimelineRow,
+  AssistantTimelineRow,
   HomeWidgetTimelineRow,
+  HtmlRenderTimelineRow,
   McpAppTimelineRow,
+  ProposedPlanTimelineRow,
+  SentMessageTimelineRow,
 } from "./TimelineAssistantRows";
-import { V2EventTimelineRow } from "./TimelineV2EventRow";
+import { TimelineMinimap } from "./TimelineMinimap";
+import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import {
-  lastUserMessageRowIndex,
-  resolveTimelineOpeningTarget,
-  holdTimelineRowTarget,
-  startTimelinePositionRestore,
-  type TimelineRowTarget,
-} from "./useTimelinePositionRestore";
+  TimelineRowActivityCtx,
+  TimelineRowCtx,
+  type TimelineRow,
+  type TimelineRowActivityState,
+  type TimelineRowSharedState,
+  type WorkGroupViewState,
+} from "./timelineRowContext";
+import { ActivityShimmerOverlay, TimelineRowTimestamp } from "./TimelineRowParts";
+import {
+  CHAT_TIMELINE_ANCHOR_OFFSET,
+  readTimelinePosition,
+  rememberTimelinePosition,
+  type RememberedTimelinePosition,
+} from "./timelineScrollAnchoring";
+import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { UserMessageRow } from "./TimelineUserMessageRow";
+import { V2EventTimelineRow } from "./TimelineV2EventRow";
 import {
   attachTimelineViewport,
   nextListOpening,
   type TimelineListOpening,
   type TimelineViewport,
 } from "./timelineViewport";
+import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+import {
+  LiveWorkEntryTimelineRow,
+  ThinkingTimelineRow,
+  WorkDisclosure,
+  WorkGroupSection,
+  WorkGroupToggleTimelineRow,
+  WorkingTimelineRow,
+} from "./TimelineWorkGroupRows";
+import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
+import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
-import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
-import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
-import { useClientSettings } from "../../hooks/useSettings";
-import { useAtomValue } from "@effect/atom-react";
-import { serverEnvironment } from "../../state/server";
+import {
+  holdTimelineRowTarget,
+  lastUserMessageRowIndex,
+  resolveTimelineOpeningTarget,
+  startTimelinePositionRestore,
+  type TimelineRowTarget,
+} from "./useTimelinePositionRestore";
+import { useIncrementalTimelineRows, useStableHandoffRuns, useStableRows } from "./useTimelineRows";
+import { GeneratedImagesTimelineRow } from "./VibeBossImageGeneration";
+import {
+  KnowledgeNoticeSlot,
+  placeKnowledgeNotices,
+  useKnowledgeNotices,
+} from "./VibeBossKnowledgeNotices";
+import { useVibeBossUnreadDivider, VibeBossUnreadDividerRow } from "./VibeBossUnreadDivider";
+import type { UnreadDividerSnapshot } from "./vibebossUnreadDivider.logic";
+import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+import { WorktreeSetupCard } from "./WorktreeSetupCard";
+
+const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
+const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
+const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds"] = [];
+
+const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -297,7 +297,7 @@ interface MessagesTimelineProps {
   citationHistory?: CitedHistory;
   onCiteAssistantText?: (
     citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
+    sourceAnchor?: AssistantCitationSourceAnchor,
   ) => boolean;
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
@@ -384,7 +384,7 @@ interface MessagesTimelineProps {
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ProviderMentionSkill>;
-  runs: ReadonlyArray<HandoffTimelineRun>;
+  runs: ReadonlyArray<OrchestrationV2Run>;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -610,12 +610,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
 
-  const preserveDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
-    const list = listRef.current;
-    if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
-    list.cancelScroll();
-    list.anchorVisibleContent({ key: anchorKey });
-  };
+  const preserveDisclosurePosition = useStableCallback(
+    (anchorKey: string, pauseLiveFollow = false) => {
+      const list = listRef.current;
+      if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
+      list.cancelScroll();
+      list.anchorVisibleContent({ key: anchorKey });
+    },
+  );
+  const onToggleWorkEntry = useStableCallback((anchorKey: string) => {
+    preserveDisclosurePosition(anchorKey, true);
+  });
 
   // Turn and attempt folds reveal later rows rather than growing their own row.
   const onToggleTurnFold = (runId: RunId) => {
@@ -669,6 +674,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
+  // Find shows Zen as `hideAll`, but Zen ignores this toggle either way.
+  const foldBackgroundUpdates = useClientSettings(
+    (settings) => settings.foldBackgroundUpdates && settings.toolCallVisibility !== "zen",
+  );
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -685,6 +694,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           isWorking,
           runlessWorkActive,
           toolCallVisibility,
+          foldBackgroundUpdates,
           revealedMessageId,
         },
         m,
@@ -716,9 +726,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
             (entry.kind === "message" &&
               entry.message.role === "assistant" &&
               entry.message.id === citationRequest.citation.messageId) ||
-            ((entry.kind === "sent-message" ||
-              entry.kind === "proposed-plan" ||
-              entry.kind === "html-render") &&
+            ((entry.kind === "html-render" ||
+              entry.kind === "sent-message" ||
+              entry.kind === "proposed-plan") &&
               entry.id === citationRequest.citation.messageId),
         )
       : undefined;
@@ -733,6 +743,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           isWorking,
           runlessWorkActive,
           toolCallVisibility,
+          foldBackgroundUpdates,
           revealedMessageId,
         },
         m,
@@ -775,10 +786,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const pendingApprovalRequestIds = new Set(
     pendingApprovals.filter(isVisiblePendingApproval).map((approval) => approval.requestId),
   );
+  // The finished run the loaded history starts inside. A folded run's anchor is its start.
+  const firstWork = timelineEntries.find((entry) => timelineEntryRunId(entry) !== null);
+  const cutOffRunId =
+    historyControls?.hasMoreHistory &&
+    firstWork !== undefined &&
+    !(firstWork.kind === "work" && firstWork.entry.projectedItem?.item.deferredWork)
+      ? timelineEntryRunId(firstWork)
+      : null;
+  const cutOffRun = runsProp.find((run) => run.id === cutOffRunId && run.completedAt !== null);
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
     pendingApprovalRequestIds,
     latestRun,
+    cutOffRun,
     runningRunId,
     expandedRunIds,
     subagentRequests,
@@ -794,6 +815,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     availableRevertTurnCounts,
     worktreeSetup,
     toolCallVisibility,
+    foldBackgroundUpdates,
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
@@ -1098,9 +1120,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onAnchorSizeChanged(anchorMessageId, size);
     }
   };
+  // Rows that are not loaded may hold the thread's first message, so a message sent below them is
+  // a follow-up. Remembered per message: loading that history later must not pin it after all.
+  const [followUpAnchorId, setFollowUpAnchorId] = useState<MessageId | null>(null);
+  const anchorIsFollowUp =
+    anchorMessageId !== null &&
+    (followUpAnchorId === anchorMessageId || historyControls?.hasMoreHistory === true);
+  if (anchorIsFollowUp && followUpAnchorId !== anchorMessageId) {
+    setFollowUpAnchorId(anchorMessageId);
+  }
   const anchoredEndSpaceConfig = resolveChatListAnchoredEndSpace(
     rows,
-    anchorMessageId,
+    anchorIsFollowUp ? null : anchorMessageId,
     (row) => (row.kind === "message" && row.message.role === "user" ? row.message.id : null),
     { anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET },
   );
@@ -1414,8 +1445,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     if (settledSameThread) handleScrollStable();
   }, [positioningTarget, handleScrollStable, listIdentityKey]);
 
-  const measureTimelineGutter = (viewportElement: HTMLElement) => {
-    const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
+  const laneProbeRef = useRef<HTMLDivElement | null>(null);
+  const measureTimelineGutter = (
+    viewportElement: HTMLElement,
+    observedLane?: HTMLElement | null,
+  ) => {
+    const lane =
+      observedLane ??
+      laneProbeRef.current ??
+      viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
     // ChatCanvas can shift the lane off center, so measure the gutter the minimap sits in.
     const sideGutter = lane
       ? lane.getBoundingClientRect().left - viewportElement.getBoundingClientRect().left
@@ -1519,6 +1557,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // streamed content; measuring per content frame would force a layout on every chunk.
   const measuredLaneWidthRef = useRef<string | null>(null);
   const observeLaneWidth = (lane: HTMLDivElement | null) => {
+    laneProbeRef.current = lane;
     const frame = lane?.parentElement;
     if (!lane || !frame) return;
     return observeResize([frame, lane], () => {
@@ -1534,7 +1573,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       if (widths === measuredLaneWidthRef.current) return;
       measuredLaneWidthRef.current = widths;
       const viewportElement = lane.closest<HTMLElement>("[data-assistant-citation-viewport]");
-      if (viewportElement) measureTimelineGutter(viewportElement);
+      if (viewportElement) measureTimelineGutter(viewportElement, lane);
     });
   };
   const attachTimelineViewportElement = (viewportElement: HTMLDivElement | null) => {
@@ -1562,6 +1601,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     respondingRequestIds,
     canOperateThread,
     onRespondToApproval,
+    onCiteAssistantText,
+    onAskAssistantTextInSideChat,
     citationRequest: readyCitationRequest,
     onReplyToResponse,
     listRef,
@@ -1597,7 +1638,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleTurnFold,
     onToggleAttemptFold,
     onToggleWorkGroup,
-    onToggleWorkEntry: (anchorKey) => preserveDisclosurePosition(anchorKey, true),
+    onToggleWorkEntry,
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
@@ -1800,6 +1841,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isWorking,
     runlessWorkActive,
     toolCallVisibility,
+    foldBackgroundUpdates,
     rows,
     contentInsetEndAdjustment,
   });
@@ -1881,7 +1923,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
       >
         <div
-          ref={observeLaneWidth}
           // An HTML preview can run wider than this lane, which stays the chat column's width.
           className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
           data-timeline-root="true"
@@ -1895,7 +1936,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const listExtraData = {
     identity: listIdentityKey,
-    rowCount: rows.length,
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
@@ -1907,6 +1947,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onGrow={onFooterGrow}
       status={footerStatus}
     >
+      {/* Zero-height probe inside the scroll container observes width changes without firing on streamed line wraps. */}
+      <div
+        className="messages-timeline-row-frame pointer-events-none h-0 overflow-hidden"
+        aria-hidden="true"
+      >
+        <div ref={observeLaneWidth} className="chat-content-lane h-0" />
+      </div>
       {gapControls(null)}
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
@@ -2317,6 +2364,7 @@ function WorktreeSetupTimelineRow({
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
   return (
     <WorktreeSetupCard
+      environmentId={ctx.activeThreadEnvironmentId}
       snapshot={row.snapshot}
       projectRoot={ctx.workspaceRoot}
       embedded={row.embedded}

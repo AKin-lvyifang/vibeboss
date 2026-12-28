@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
   compactT3McpToolOutput,
-  imageGenerationFromToolItem,
   homeWidgetIdFromToolItem,
+  imageGenerationFromToolItem,
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
   sentMessageFromToolItem,
@@ -14,8 +13,8 @@ import {
 } from "./toolOutput.ts";
 
 describe("compactDynamicToolOutput", () => {
-  it("extracts IDs through the MCP result envelopes used by VibeBoss summaries", () => {
-    const metadata = { threadId: "thread-1", messageId: "message-1" };
+  it("extracts IDs and outcomes through the MCP result envelopes used by VibeBoss summaries", () => {
+    const metadata = { threadId: "thread-1", messageId: "message-1", watching: false };
     const json = JSON.stringify({ ...metadata, response: "Private response body" });
     for (const value of [
       { ...metadata, response: "Private response body" },
